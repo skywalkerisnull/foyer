@@ -24,13 +24,15 @@
     <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="Names" Value="@Loan.PaidFromAccountId" />
     <Field Name="charge_day" Label="Day of the month interest is charged" Value="@(Loan.ChargeDay == 0 ? "" : $"{Loan.ChargeDay}")" Hint="The 1st when left empty." inputmode="numeric" autocomplete="off" />
 </div>
-<OffsetChoices Names="Names" Today="Today" Saved="@(Loan.OffsetPeriods?.Periods ?? [])" WithEnd="true" />
+<OffsetChoices Names="Names" Today="Today" Saved="@(Loan.OffsetPeriods?.Periods ?? [])" WithEnd="true" ForHome="ForHome" />
 
 @code {
     [CascadingParameter] private PostForm Form { get; set; } = null!;
 
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>Whether it is a home loan.</summary>
+    [Parameter] public bool ForHome { get; set; }
     /// <summary>The terms saved; null when there are none.</summary>
     [Parameter] public LoanTerms? Saved { get; set; }
     /// <summary>What the household's transactions say about its repayments.</summary>

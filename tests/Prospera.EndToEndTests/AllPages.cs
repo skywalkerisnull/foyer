@@ -75,6 +75,7 @@ internal static class AllPages
             ["/prospera/import/{id:guid}/new-account"] = draft + "/new-account",
             ["/prospera/import/{id:guid}/mapping"] = draft + "/mapping",
             ["/prospera/import/{id:guid}/undo"] = imported + "/undo",
+            ["/prospera/import/{id:guid}/undo-all"] = imported + "/undo-all",
             // What only some accounts have, such as days as an offset, says so here. PageCheckTests adds an address of each that has one.
             ["/prospera/accounts/{id:guid}/balance"] = account + "/balance",
             ["/prospera/accounts/{id:guid}/close"] = account + "/close",

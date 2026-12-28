@@ -26,7 +26,7 @@ public partial class SharedSpendingTests
 
     /// <summary>A side that had a category when it was marked, so Prospera left it for a person instead of linking it.</summary>
     private static async Task<Transaction> MarkedApartAsync(Month month, Account account, Date date, long cents, Account other) =>
-        await month.Api.MarkTransferToAccountAsync(new() { TransactionId = (await month.Home.SpendAsync(account, date, cents, "Card payment", month.Groceries.Id)).Id, AccountId = other.Id }, Ct);
+        (await month.Api.MarkTransferToAccountAsync(new() { TransactionId = (await month.Home.SpendAsync(account, date, cents, "Card payment", month.Groceries.Id)).Id, AccountId = other.Id }, Ct)).Transaction;
 
     /// <summary>$250.00 leaves on the 1st and the 8th and arrives on the 5th and the 12th: $3,080.00 less $500.00.</summary>
     [Fact]

@@ -229,8 +229,27 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public async Task<int> LinkUnambiguousTransfersAsync(CancellationToken ct = default) =>
         (await SendAsync<LinkUnambiguousTransfersResponse>(HttpMethod.Post, "v1/transfers:linkUnambiguous", new LinkUnambiguousTransfersRequest(), ct)).Count;
 
-    public Task<Transaction> MarkTransferToAccountAsync(MarkTransferToAccountRequest request, CancellationToken ct = default) =>
-        SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}:markTransfer", request, ct);
+    public async Task<IReadOnlyList<LearntRoute>> ListLearntTransfersAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListLearntTransfersResponse>(HttpMethod.Get, "v1/transfers:learnt", null, ct)).Routes;
+
+    public Task<LinkedLot> LinkLearntTransfersAsync(bool oneSide, CancellationToken ct = default) =>
+        SendAsync<LinkedLot>(HttpMethod.Post, "v1/transfers:linkLearnt", new LinkLearntTransfersRequest { OneSide = oneSide }, ct);
+
+    /// <summary>Returns how many transfers were undone.</summary>
+    public async Task<int> UndoLinkedLotAsync(string token, CancellationToken ct = default) =>
+        (await SendAsync<UndoLinkedLotResponse>(HttpMethod.Post, "v1/transfers:undoLot", new UndoLinkedLotRequest { Token = token }, ct)).Count;
+
+    /// <summary>The others that say the same as a transaction, and could go to or come from an account when one is given.</summary>
+    public async Task<IReadOnlyList<Transaction>> ListAlikeTransactionsAsync(string transactionId, string? accountId = null, CancellationToken ct = default) =>
+        (await SendAsync<ListAlikeTransactionsResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/alike{Query(("account_id", accountId ?? ""))}", null, ct)).Transactions;
+
+    /// <summary>What Prospera linked together lately and can still be undone.</summary>
+    public async Task<ListLinkedLotsResponse> ListLinkedLotsAsync(string pageToken = "", CancellationToken ct = default) =>
+        await SendAsync<ListLinkedLotsResponse>(HttpMethod.Get, "v1/transfers:lots?page_token=" + Uri.EscapeDataString(pageToken), null, ct);
+
+    /// <summary>Returns the transaction, and the others that were marked with it.</summary>
+    public Task<MarkTransferToAccountResponse> MarkTransferToAccountAsync(MarkTransferToAccountRequest request, CancellationToken ct = default) =>
+        SendAsync<MarkTransferToAccountResponse>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}:markTransfers", request, ct);
 
     public Task<Transaction> UnlinkTransferAsync(string transactionId, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, $"v1/transactions/{Uri.EscapeDataString(transactionId)}:unlinkTransfer", new UnlinkTransferRequest(), ct);
@@ -286,6 +305,24 @@ public sealed partial class ProsperaApiClient(HttpClient http)
 
     public Task<ImportPreview> SetImportAccountAsync(SetImportAccountRequest request, CancellationToken ct = default) =>
         SendAsync<ImportPreview>(HttpMethod.Put, $"v1/imports/{Uri.EscapeDataString(request.Id)}/account", request, ct);
+
+    /// <summary>What importing several drafts together would do.</summary>
+    /// <param name="ids">Which drafts; none for the caller's own.</param>
+    /// <param name="ct">Stops waiting for it.</param>
+    public Task<GetImportPlanResponse> GetImportPlanAsync(IEnumerable<string>? ids = null, CancellationToken ct = default) =>
+        SendAsync<GetImportPlanResponse>(HttpMethod.Get, $"v1/imports:plan{Query([.. (ids ?? []).Select(id => ("import_ids", id))])}", null, ct);
+
+    /// <summary>Gives the plan's drafts their accounts, adding those that are new: all of it or none.</summary>
+    public Task<PrepareImportsResponse> PrepareImportsAsync(PrepareImportsRequest request, CancellationToken ct = default) =>
+        SendAsync<PrepareImportsResponse>(HttpMethod.Post, "v1/imports:prepare", request, ct);
+
+    /// <summary>Removes the imports confirmed together: all of them or none.</summary>
+    public Task<UndoImportsResponse> UndoImportsAsync(UndoImportsRequest request, CancellationToken ct = default) =>
+        SendAsync<UndoImportsResponse>(HttpMethod.Post, "v1/imports:undoBatch", request, ct);
+
+    /// <summary>Remembers what the bank's own words for categories mean.</summary>
+    public Task SetBankCategoriesAsync(SetBankCategoriesRequest request, CancellationToken ct = default) =>
+        SendAsync<SetBankCategoriesResponse>(HttpMethod.Post, "v1/imports:setBankCategories", request, ct);
 
     public Task<Import> ConfirmImportAsync(ConfirmImportRequest request, CancellationToken ct = default) =>
         SendAsync<Import>(HttpMethod.Post, $"v1/imports/{Uri.EscapeDataString(request.Id)}:confirm", request, ct);
@@ -641,6 +678,14 @@ public sealed partial class ProsperaApiClient(HttpClient http)
 
     private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// How long an answer may take. Large bank files take longest: giving up on one would leave nobody knowing whether it was saved.
+    /// </summary>
+    internal static TimeSpan LimitOf(string url) => url.StartsWith("v1/imports", StringComparison.Ordinal) ? Longest : TimeSpan.FromSeconds(100);
+
+    /// <summary>The most any answer may take.</summary>
+    internal static readonly TimeSpan Longest = TimeSpan.FromMinutes(10);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);
@@ -650,8 +695,10 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         }
 
         if (OnlyRemembered) request.Headers.Add(HouseholdMemory.OnlyRemembered, "true");
-        using var response = await http.SendAsync(request, ct);
-        var text = await response.Content.ReadAsStringAsync(ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(LimitOf(url));
+        using var response = await http.SendAsync(request, limit.Token);
+        var text = await response.Content.ReadAsStringAsync(limit.Token);
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();

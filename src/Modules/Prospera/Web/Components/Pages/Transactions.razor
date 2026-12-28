@@ -20,6 +20,13 @@
     }
 </PageHead>
 @if (Said is { } said) { <Notice Icon="check"><p>@said</p></Notice> }
+@if (State.Refused is null && Alike is > 0 and var others)
+{
+    <Notice Icon="check">
+        <p>Marked as a transfer, with @TransactionForms.Others(others).</p>
+        @if (Lot is { Length: > 0 }) { <PostButton Action="/prospera/transactions/undo-lot" Label="@(others == 1 ? "Undo the other" : "Undo the others")"><input type="hidden" name="token" value="@Lot" /></PostButton> }
+    </Notice>
+}
 @if (offer is not null)
 {
     <Notice Icon="rule"><p><strong>@offer.Row.Description</strong> is now <strong>@offer.CategoryName</strong>.</p><PanelLink Href="@($"/prospera/transactions/{offer.Row.Id}/rule")" Class="btn">Make a rule</PanelLink></Notice>
@@ -110,6 +117,10 @@ else
     [SupplyParameterFromQuery(Name = "recorded")] private bool? Recorded { get; set; }
     /// <summary>A transaction was just linked to its other half.</summary>
     [SupplyParameterFromQuery(Name = "linked")] private bool? LinkedNow { get; set; }
+    /// <summary>How many others became transfers with the one a person said it of, what undoes them, and how many were undone.</summary>
+    [SupplyParameterFromQuery(Name = "alike")] private int? Alike { get; set; }
+    [SupplyParameterFromQuery(Name = "lot")] private string? Lot { get; set; }
+    [SupplyParameterFromQuery(Name = "undone")] private int? Undone { get; set; }
 
     private TransactionFilter filter = new();
     private HouseholdNames? names;
@@ -133,6 +144,7 @@ else
     private string? Said => State.Refused is not null ? null
         : Shared is { } shared ? TransactionForms.SaidFor(shared, Left ?? 0)
         : Ran is { } ran ? TransactionForms.RuleAdded(ran)
+        : Undone is { } undone ? (undone == 1 ? "1 transfer undone." : FormattableString.Invariant($"{undone:N0} transfers undone."))
         : LinkedNow == true ? "Linked as a transfer."
         : Recorded == true ? "Value recorded."
         : Categorised is > 0 and var saved ? (saved == 1 ? "1 transaction was saved." : $"{saved} transactions were saved.") : null;

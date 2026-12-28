@@ -207,8 +207,9 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         var time = tell.At(Telling.HeldOr<string>(call, "time")) ?? dose.Time;
         var medicine = Telling.HeldOr<int?>(call, "medicineId") ?? dose.MedicineId;
         if (time.Equals(dose.Time) && medicine == dose.MedicineId) return null;
-        var name = medicine == dose.MedicineId ? dose.MedicineName : (await api.GetAsync<Medicine>("medicine", medicine, ct)).Name;
-        return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(name)}, given {tell.Said(time)}.");
+        var to = medicine == dose.MedicineId ? null : await api.GetAsync<Medicine>("medicine", medicine, ct);
+        var (name, unsaid) = (to?.Name ?? dose.MedicineName, to is { ForBaby.Said: false });
+        return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(name)}, given {tell.Said(time)}.{(unsaid ? " Nobody has said this child has it." : "")}");
     }
 
     [NeedsFeature(Switches.Measurements)]
@@ -287,6 +288,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     {
         var others = await tell.ChildrenAsync(alsoFor);
         using var whose = tell.Only(await tell.ChildAsync(child));
+        tell.Shared((newFoods ?? []).Select(f => f.Name));
         return await tell.OfAsync(await api.AddForAllAsync(new CreateServingsRequest
         {
             ClientId = Telling.IdOr(clientId), TimeZone = tell.Zone, Time = tell.At(time), MealOfDay = (MealOfDay)(int)(meal ?? 0), Notes = notes ?? "",
@@ -312,7 +314,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
             var inMeals = meals.SelectMany(m => m.Foods).Select(f => f.FoodId).ToHashSet();
             return [.. foods.Where(f => foodIds.Contains(f.Id) || inMeals.Contains(f.Id) || (!f.Deleted && added.Contains(f.Name, StringComparer.OrdinalIgnoreCase))), .. added.SelectMany(name => FoodTools.InName(name, [], 0, foods))];
         }) is not { } question) return null;
-        return $"Log {Telling.Named(names)}{await tell.ForAsync([first, .. others])}. {question}";
+        return $"Log {Telling.Named(names)}{await tell.ForAsync([first, .. others])}. {question} {tell.Shared(added)}".TrimEnd();
     }
 
     [NeedsFeature(Switches.Solids)]

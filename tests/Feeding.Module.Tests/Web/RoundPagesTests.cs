@@ -100,7 +100,7 @@ public class RoundPagesTests(Containers containers)
         Assert.Contains("Egg is an allergen, to be given every 3 days", Browsing.Words(await browser.PageAsync($"/feeding/log/solids?food={egg.Id}")));
         // One for one food on one day is short: which meal, and notes. The rest is folded, and stays so when it's sent and refused.
         var short_ = await browser.PageAsync($"/feeding/log/solids?food={egg.Id}&date={Rest.At(DateTime.UtcNow.AddDays(-2).ToString("yyyy-MM-ddT12:00Z")).ToDateTime():yyyy-MM-dd}");
-        Assert.Matches("(?s)<details class=\"more\"><summary>Add more, or change the time</summary>.*What was eaten.*name=\"new_food\".*name=\"time\".*</details>.*name=\"notes\"", short_);
+        Assert.Matches("(?s)<details class=\"more\"><summary>At <span data-at[^>]*>\\d\\d:\\d\\d</span>. Add more, or change the time</summary>.*What was eaten.*name=\"new_food\".*name=\"time\".*</details>.*name=\"notes\"", short_);
         Assert.Contains("Log Egg", Browsing.Words(short_));
         using (var refused = await browser.SubmitAsync(short_, "log-solids", ("time", "")))
         {
@@ -127,5 +127,11 @@ public class RoundPagesTests(Containers containers)
         await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
         var page = Browsing.Words(await browser.PageAsync("/feeding/reactions"));
         Assert.Matches("Record a reaction.*Egg Mild Hives.*Phone 000", page);
+        Assert.DoesNotContain("Could it be anaphylaxis?", page);
+        // Who may only look has no form to be told on, and mustn't have to go past every one of them.
+        await AccessTests.LeaveAsync(app, browser, "feeding.food");
+        var look = await browser.PageAsync("/feeding/reactions");
+        Assert.Matches("Could it be anaphylaxis\\? Phone 000.*Egg Mild Hives", Browsing.Words(look));
+        Assert.Matches("(?s)href=\"#phone-first\".*id=\"phone-first\"", look);
     }
 }

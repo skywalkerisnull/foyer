@@ -95,7 +95,7 @@
             }
             @if (!IsTransfer && !IsSplit)
             {
-                <Field Name="category_id" Label="Category" Value="@Row.CategoryId" Hint="@(Row.CategorisedByRule ? "Given by a rule." : null)" Context="f">
+                <Field Name="category_id" Label="Category" Value="@Row.CategoryId" Hint="@(Row.CategorisedByRule ? "Given by a rule." : Row.CategorisedByBank ? "Given by the bank’s own category." : null)" Context="f">
                     <select class="select" @attributes="f.Attributes">
                         <option value="">No category</option>
                         <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />

@@ -55,8 +55,8 @@ public class TableFilesTests(Containers containers)
         await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-12-20T15:00:59Z"), Wet = NappySize.Large });
         await api.PostAsync<Nappy>("nappies", new Nappy { Time = Rest.At("2026-12-20T15:10Z"), Dirty = NappySize.Small, Bowels = Bowels.Wet, Colour = NappyColour.Yellow });
         await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At("2026-12-20T10:00Z"), EndTime = Rest.At("2026-12-20T12:30Z") });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85, LengthCm = 68.5, HeadCm = 43, Scale = ScaleKind.Hospital, LengthMethod = LengthMethod.Tape, LengthPosture = LengthPosture.Standing });
-        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T02:00Z"), WeightKg = 7.9, Scale = ScaleKind.DigitalBaby });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), WeightKg = 7.85, ClothingGrams = 150, LengthCm = 68.5, HeadCm = 43, Scale = ScaleKind.Hospital, LengthMethod = LengthMethod.Tape, LengthPosture = LengthPosture.Standing });
+        await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T02:00Z"), WeightKg = 7.9, ClothingGrams = 150, Scale = ScaleKind.DigitalBaby });
         await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T03:00Z"), LengthCm = 69, LengthMethod = LengthMethod.Mat, LengthPosture = LengthPosture.Lying });
         await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T04:00Z"), HeadCm = 43.2 });
         await api.PostAsync<Measurement>("measurements", new Measurement { Time = Rest.At("2026-12-19T01:00Z"), TemperatureC = 37.2, TemperatureSite = TemperatureSite.Ear, RoomTemperatureC = 22, Notes = "+ a cough" });
@@ -108,6 +108,9 @@ public class TableFilesTests(Containers containers)
 
         foreach (var kind in Tables) Assert.Equal(await WordsAsync(there, kind), await WordsAsync(api, kind));
         await using var db = await ContextAsync(to);
+        // Weighed in clothes: what they weighed is kept, and shown without them.
+        var dressed = await db.Measurements.OfType<Models.Measurements.WeightMeasurement>().SingleAsync(Ct);
+        Assert.Equal((8050m, true, 150m), (dressed.WeightGrams, dressed.IsClothed, dressed.ClothingWeightGrams));
         // Eaten as a meal, it's one meal again.
         Assert.Equal((1, 2), (await db.MealLogs.CountAsync(Ct), await db.SolidFoodLogs.CountAsync(l => l.MealLogId != null, Ct)));
         Assert.Equal(new(2026, 12, 19), (await db.FoodReactions.SingleAsync(Ct)).ReactionDate);

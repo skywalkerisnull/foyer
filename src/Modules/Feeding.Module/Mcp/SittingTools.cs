@@ -41,6 +41,7 @@ internal sealed class SittingTools(FeedingClient api, Telling tell)
         };
         // Said again even when they're kept, so that what's added has them too.
         if (notes is not null || now.HasNotes) wanted.Notes = notes ?? now.Notes;
+        tell.Shared((newFoods ?? []).Select(f => f.Name));
         try
         {
             return tell.Of(await api.ChangeAsync(wanted, ct));

@@ -17,7 +17,8 @@ internal static class FeedingGuide
         When logging, send a clientId, and the same one again if no answer came.
         Medicines: when another dose may be given is only ever what list_medicines says (status.state and status.nextDoseTime). Never work it
         out yourself, suggest a dose, or say that one is safe when it says to wait. It knows only the doses that were logged,
-        and not that two brands are the same drug.
+        and not that two brands are the same drug. The list is every child's, but who has a medicine, and any limits of their own, are each child's.
+        What one has or may have says nothing about another. A limit is only ever what the person gave you, for whoever they said it was.
         Solids: never suggest or plan a food whose state is FOOD_STATE_REACTED, or a meal with reacted set. Whether to give it again is for their doctor.
         If they ask for one all the same, the tool asks them first, and only their yes will do.
         Any one of these is an emergency: difficult or noisy breathing, a swollen tongue, a swollen or tight throat, a wheeze or a cough that won't stop,

@@ -113,8 +113,8 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             // The same price within three days of the last file's end is a coincidence here, not a repeat.
             var alike = preview.Rows.Where(r => r.State == ImportRowState.PossibleDuplicate).ToList();
             var check = preview.BalanceCheck;
-            // Prospera can't tell which way round a file is when its rows are all on one day and cancel out, and then gives no balance for it.
-            var fileAgrees = check is { HasFileBalanceCents: true } ? check.FileBalanceCents == balances[account.Key] : rows[0].Date == rows[^1].Date;
+            // A file that ends where it began doesn't say where that was, nor does one with its rows all of one amount within two weeks of each other, and then Prospera gives no balance for it.
+            var fileAgrees = check is { HasFileBalanceCents: true } ? check.FileBalanceCents == balances[account.Key] : rows.Sum(r => r.Cents) == 0 || rows[^1].Date.DayNumber - rows[0].Date.DayNumber <= 14;
             if (preview.Rows.Count != rows.Count || preview.Counts.NewRows + alike.Count != rows.Count
                 || check is null || check.BalanceAfterCents + alike.Sum(r => r.AmountCents) != balances[account.Key] || !fileAgrees)
             {
@@ -224,7 +224,7 @@ internal sealed class HistoryStage(Ready ready, Household household, IReadOnlyLi
             }
             else if (entry.TransferTo is null && entry.Cents < 0)
             {
-                await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id }, ct);
+                await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = transaction.Id, InId = stored[entry.OtherHalf!].Id, OnlyThese = true }, ct);
             }
             else
             {

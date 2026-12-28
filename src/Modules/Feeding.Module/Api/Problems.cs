@@ -71,7 +71,8 @@ internal sealed class Problems
         var end = to?.ToDateTime() ?? now.AddMinutes(6);
         var start = from?.ToDateTime() ?? (end.Year > 1 ? end.AddDays(-7) : end);
         Unless(start < end, "from", "Start before the end.");
-        Unless(end - start <= TimeSpan.FromDays(92), "from", "Ask for 92 days or fewer.");
+        // An hour more, as the clocks may have gone back in them.
+        Unless(end - start <= TimeSpan.FromDays(92) + TimeSpan.FromHours(1), "from", "Ask for 92 days or fewer.");
         ThrowIfAny();
         return (start, end);
     }

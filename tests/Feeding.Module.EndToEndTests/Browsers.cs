@@ -87,6 +87,9 @@ public sealed class Visit : IAsyncDisposable
             () => {
               const main = document.getElementById('main'), out = [];
               if (main.scrollWidth > main.clientWidth) out.push(`main is ${main.scrollWidth} wide in ${main.clientWidth}`);
+              // On a phone with several children the page is in a strip of its own.
+              const pane = main.querySelector('.fd-pane');
+              if (pane && pane.scrollWidth > pane.clientWidth) out.push(`the page is ${pane.scrollWidth} wide in ${pane.clientWidth}`);
               for (const e of main.querySelectorAll('a.btn, button, summary, .seg label, .pick, .quick a')) {
                 const r = e.getBoundingClientRect();
                 if (r.width && (r.height < 44 || r.right > innerWidth + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${r.width}x${r.height}`);

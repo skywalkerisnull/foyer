@@ -105,7 +105,7 @@ public class LumenTests(Services services)
         Assert.Contains("alpha-child-1 wants pancakes. See", foyer.Gateway.Asked.Last().ToJsonString());
     }
 
-    [Theory]
+    [Theory, Setting("home.lumen")]
     [MemberData(nameof(Both))]
     public async Task Only_the_parts_turned_on_and_open_to_them_are_there(bool split)
     {
@@ -316,7 +316,7 @@ public class LumenTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await parent.GetAsync("/alpha/v1/notes", Ct)).StatusCode);
     }
 
-    [Fact]
+    [Fact, Setting("home.lumen_rounds"), Setting("home.lumen_length"), Setting("home.lumen_daily")]
     public async Task It_keeps_to_its_limits()
     {
         await using var foyer = await StartAsync();

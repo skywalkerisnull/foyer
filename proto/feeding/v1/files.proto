@@ -162,7 +162,7 @@ message GetRecordsKeptResponse {
   google.protobuf.Timestamp deleted_before = 4;
   // How many days a deleted record is kept at least.
   int32 days_kept = 5;
-  // Every time something was cleared out, the latest first. There's nothing else to say that it was ever here.
+  // Every time something was cleared out, the latest first. There's nothing else to say that it was ever here. Empty for anyone who may not clear out.
   repeated PastClearing cleared = 6;
 }
 

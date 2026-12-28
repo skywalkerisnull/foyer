@@ -11,11 +11,13 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<TransactionSplitEntity> TransactionSplits => Set<TransactionSplitEntity>();
     public DbSet<CategoryEntity> Categories => Set<CategoryEntity>();
     public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
+    public DbSet<LinkLotEntity> LinkLots => Set<LinkLotEntity>();
     public DbSet<ImportEntity> Imports => Set<ImportEntity>();
     public DbSet<AccountNumberEntity> AccountNumbers => Set<AccountNumberEntity>();
     public DbSet<AccountNumberKeyEntity> AccountNumberKeys => Set<AccountNumberKeyEntity>();
     public DbSet<ImportAnswerEntity> ImportAnswers => Set<ImportAnswerEntity>();
     public DbSet<ImportGivenIdEntity> ImportGivenIds => Set<ImportGivenIdEntity>();
+    public DbSet<BankCategoryEntity> BankCategories => Set<BankCategoryEntity>();
     public DbSet<ImportFileEntity> ImportFiles => Set<ImportFileEntity>();
     public DbSet<ImportRecognisedEntity> ImportRecognised => Set<ImportRecognisedEntity>();
     public DbSet<AccountCsvMappingEntity> AccountCsvMappings => Set<AccountCsvMappingEntity>();

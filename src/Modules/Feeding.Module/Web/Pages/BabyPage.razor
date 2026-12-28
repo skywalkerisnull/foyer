@@ -10,7 +10,7 @@
 @if (baby is not null && fields is not null)
 {
     <div class="wrap narrow fd">
-        <div class="head"><Up /><h1>@(baby.Name.Length > 0 ? baby.Name : "The baby")</h1></div>
+        <div class="head"><Up /><h1>@(baby.Name.Length > 0 ? baby.Name : "The baby")</h1><WhosePage /></div>
         @if (Done == "feature-not")
         {
             <div class="done" role="status"><Icon Name="bell" /><span>That wasn't changed. Try again.</span></div>
@@ -69,7 +69,7 @@
         var ct = Context.RequestAborted;
         if (!HttpMethods.IsGet(Context.Request.Method)) Rights.Need("baby");
         baby = await Api.GetAsync<Baby>("baby", 0, ct);
-        fields = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(ct)) : Forms.Of(baby);
+        fields = Context.Request.HasFormContentType ? Forms.InGrams(Posted.From(await Context.Request.ReadFormAsync(ct))) : Forms.Of(baby);
         if (!On[Switches.Measurements]) return;
         var points = (await Api.GrowthAsync(Home.Zone.Id, ct)).Points;
         measured = [.. new[] { Latest("Weight", GrowthMeasure.Weight, "kg", baby.HasBirthWeightKg ? baby.BirthWeightKg : null), Latest("Length", GrowthMeasure.Length, "cm", baby.HasBirthLengthCm ? baby.BirthLengthCm : null), Latest("Head", GrowthMeasure.Head, "cm", null) }.OfType<(string, string, string)>()];

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Prospera.Contracts.V1;
 
 namespace Prospera.Server.Web;
 
@@ -6,7 +7,8 @@ namespace Prospera.Server.Web;
 /// <param name="Show">One of the kinds below; empty for the page itself.</param>
 /// <param name="Shown">How many of those linked to list: each "Show 25 more" adds <see cref="Step"/>.</param>
 /// <param name="PageToken">Where the list of those linked goes on from; empty for the newest.</param>
-public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked.Step, string PageToken = "")
+/// <param name="LotsToken">The same for what was linked together.</param>
+public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked.Step, string PageToken = "", string LotsToken = "")
 {
     public const string Page = "/prospera/transfers";
     public const string Clear = "clear", Unsure = "unsure", Missing = "missing", Joined = "joined", Confirmed = "confirmed", Linked = "linked";
@@ -24,17 +26,24 @@ public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked
         var (confirmed, linked) = (Read("page_token"), Read("prospera_token"));
         var show = Read("show") is Clear or Unsure or Missing or Joined or Confirmed or Linked ? Read("show") : linked.Length > 0 ? Linked : confirmed.Length > 0 ? Confirmed : "";
         var shown = int.TryParse(Read("shown"), NumberStyles.None, CultureInfo.InvariantCulture, out var many) ? Math.Clamp(many / Step * Step, Step, Most) : Step;
-        return show is Confirmed or Linked ? new(show, shown, confirmed.Length > 0 ? confirmed : linked) : new(show);
+        return show is Confirmed or Linked ? new(show, shown, confirmed.Length > 0 ? confirmed : linked, show == Linked ? Read("lots") : "") : new(show);
     }
 
-    /// <summary>Its address, with how many were just confirmed when that is to be said.</summary>
-    public string Url(int? linked = null)
+    /// <summary>Its address, with what was just done when that is to be said.</summary>
+    /// <param name="linked">How many a person confirmed.</param>
+    /// <param name="lot">What Prospera linked, by itself or when asked to.</param>
+    /// <param name="undone">How many of such were undone.</param>
+    public string Url(int? linked = null, LinkedLot? lot = null, int? undone = null)
     {
         var query = new Microsoft.AspNetCore.Http.Extensions.QueryBuilder();
         if (Show.Length > 0) query.Add("show", Show);
         if (Shown != Step) query.Add("shown", Shown.ToString(CultureInfo.InvariantCulture));
         if (PageToken.Length > 0) query.Add("page_token", PageToken);
+        if (LotsToken.Length > 0) query.Add("lots", LotsToken);
         if (linked is { } count) query.Add("linked", count.ToString(CultureInfo.InvariantCulture));
+        if (lot is not null) query.Add("sure", lot.Count.ToString(CultureInfo.InvariantCulture));
+        if (lot is { Token.Length: > 0 }) query.Add("lot", lot.Token);
+        if (undone is { } many) query.Add("undone", many.ToString(CultureInfo.InvariantCulture));
         return Page + query.ToQueryString();
     }
 }

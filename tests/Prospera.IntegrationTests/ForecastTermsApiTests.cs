@@ -93,12 +93,12 @@ public class ForecastTermsApiTests(ProsperaFixture fixture) : IClassFixture<Pros
     }
 
     [Fact]
-    public async Task Offset_must_be_an_offset_account()
+    public async Task Offset_must_be_an_account_that_holds_cash_and_one_loans()
     {
         using var home = await CreateAsync(fixture);
         var (everyday, offset, loan, other) = (await home.AddAsync(), await home.AddAsync(AccountKind.Offset), await AddAsync(home, AccountKind.Mortgage), await AddAsync(home, AccountKind.Mortgage));
 
-        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, loan, new() { Loan = Loan(everyday, everyday) }));
+        Assert.Equal(["offset_account_ids"], await RefusedAsync(home, loan, new() { Loan = Loan(everyday, other) }));
         Assert.Equal(["offset_account_ids"], await RefusedAsync(home, loan, new() { Loan = Loan(everyday, offset, offset) }));
         await SetAsync(home, loan, new() { Loan = Loan(everyday, offset) });
         // Counted against two loans, its balance would save interest twice.

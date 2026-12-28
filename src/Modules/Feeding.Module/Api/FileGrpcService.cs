@@ -31,16 +31,16 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await using var db = await contexts.CreateDbContextAsync(ct);
         // One moment of all the tables.
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, ct));
+        if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, MayClear(context), ct));
         var child = ChildNames.OneOfSeveral(await ChildNames.ReadAsync(db, ct));
         if (request.Kind == FileKind.Workbook)
         {
             List<Table> sheets = [];
-            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, child, ct));
+            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, records.Now, child, ct));
             return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now, child));
         }
 
-        var table = await Tables.ReadAsync(db, request.Kind, days, zone, child, ct);
+        var table = await Tables.ReadAsync(db, request.Kind, days, zone, records.Now, child, ct);
         return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
 
         static HttpBody File(string type, byte[] data) => new() { ContentType = type, Data = UnsafeByteOperations.UnsafeWrap(data) };
@@ -53,7 +53,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var (days, _) = Span.Read(request.First, request.Last, request.TimeZone, problems);
         problems.ThrowIfAny();
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var happened = new Happened(db, days);
+        var happened = new Happened(db, days, records.Now);
         var reactions = await happened.Reactions.CountAsync(ct);
         return new()
         {
@@ -71,8 +71,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         // The household's, as what's cleared out is.
         using var all = WhoseRecords.Everyone();
         await WhoseAsync(db, request.OnlyBabyId, ct);
-        return await Kept.ReadAsync(db, records.Now - Clearing.Kept, request.OnlyBabyId, ct);
+        var kept = await Kept.ReadAsync(db, records.Now - Clearing.Kept, request.OnlyBabyId, ct);
+        // Who did it is for those who may do it.
+        if (!MayClear(context)) kept.Cleared.Clear();
+        return kept;
     }
+
+    private static bool MayClear(ServerCallContext context) => context.GetHttpContext().User is var person && person.IsAdult() && person.May(FeedingPolicies.Clear);
 
     [Authorize(Policy = FeedingPolicies.Clear)]
     public override async Task<ClearDeletedResponse> ClearDeleted(ClearDeletedRequest request, ServerCallContext context)

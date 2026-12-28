@@ -20,6 +20,7 @@
             </p>
             <a class="btn" href="/prospera/import">Go to Import</a>
         </Notice>
+        @if (batch.Count > 1) { <ImportedTogether Batch="batch" Current="@import.Id" Accounts="accounts" Waiting="waiting" /> }
     }
     else
     {
@@ -31,12 +32,14 @@
                 <a class="btn btn--primary" href="@($"/prospera/transactions?account_id={import.AccountId}&uncategorised=true")">Categorise them</a>
             }
         </Notice>
+        @if (batch.Count > 1) { <ImportedTogether Batch="batch" Current="@import.Id" Accounts="accounts" Waiting="waiting" /> }
+        else if (waiting > 0) { <p>@ImportWords.Count(waiting, "file still waits", "files still wait") to be checked. <a class="tap" href="@ImportsTogether.Address">Check @(waiting == 1 ? "it" : "them")</a></p> }
         @if (import.LinkedCount + import.WaitingCount > 0)
         {
             <Notice Icon="transfer">
                 @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
                 @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
-                <a class="btn" href="/prospera/transfers?show=linked">See them</a>
+                <a class="btn" href="/prospera/transfers?show=linked">See or undo them</a>
             </Notice>
         }
         @if (import.RepeatCount > 0)
@@ -191,9 +194,10 @@ else
         {
             <Notice><p>There is nothing new in this file@(preview.Counts.AlreadyImported > 0 ? $": what could be read is already in {accountName}" : "").</p></Notice>
         }
-        @if (CanImport && preview.BalanceCheck is { } check && selection.BeforeOpening == 0)
+        @if (OpensAsFileSays) { <p>@accountName opens with <Money Cents="account!.OpeningBalanceCents" /> on @ImportWords.Day(account.OpeningDate), as the file says.</p> }
+        @if (CanImport && BalanceAfter is { } check)
         {
-            <BalanceCheck Check="check" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" Form="@FormId" CurrentPage="page" />
+            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" Form="@FormId" CurrentPage="page" />
         }
         @if (CanImport && preview.Mismatch.Length == 0)
         {
@@ -205,6 +209,7 @@ else
                     <input type="hidden" name="shown_similar" value="@Shown(ImportRowState.PossibleDuplicate)" />
                     @if (OffersOpening) { @Opening }
                     @RowList
+                    <BankCategoryChoices Words="preview.BankCategories" Categories="categories" />
                     @if (preview.Counts.Problems > 0) { <p class="small soft">@ImportWords.Count(preview.Counts.Problems, "problem row") will not be saved.</p> }
                     <p class="small soft">@(pages > 1 ? "Your ticks on every page count, not only this one. " : "")Your rules run on the rows you import.</p>
                 </PostForm>
@@ -235,6 +240,9 @@ else
     private Dictionary<string, Account> accounts = [];
     private IReadOnlyList<Person> people = [];
     private List<Import> siblings = [];
+    private IReadOnlyList<Import> batch = [];
+    private int waiting;
+    private IReadOnlyList<Category> categories = [];
     private string accountName = "the account";
     private bool choicesWereDropped;
     private List<ImportPick> rows = [];
@@ -259,6 +267,27 @@ else
 
     /// <summary>An earlier opening is needed for what is ticked, or could be set with the account's first import.</summary>
     private bool OffersOpening => selection!.BeforeOpening > 0 || (preview!.FirstImport && preview.SuggestedOpening is not null);
+
+    /// <summary>Whether the box to use the file's opening is ticked: to begin with, only when nobody has said what the account opened with.</summary>
+    private bool TicksOpening => Sent?.ContainsKey("set_opening") ?? preview!.SuggestedOpeningFits;
+
+    private bool UsesOpening => preview!.SuggestedOpeningCheck is not null && (selection!.BeforeOpening > 0 || (preview.FirstImport && TicksOpening));
+
+    /// <summary>The account was added with what this file says it opened with.</summary>
+    private bool OpensAsFileSays => preview is { FirstImport: true, SuggestedOpening: null, Summary: { HasOpeningBalanceCents: true, From: { } from } } && account is { OpeningDate: { } opened }
+        && opened.Equals(from) && account.OpeningBalanceCents == preview.Summary.OpeningBalanceCents;
+
+    /// <summary>The balance the import would leave beside the file's own, with the opening as it stands in the form.</summary>
+    private ImportBalanceCheck? BalanceAfter
+    {
+        get
+        {
+            if (!UsesOpening) return selection!.BeforeOpening == 0 ? preview!.BalanceCheck : null;
+            var check = preview!.SuggestedOpeningCheck.Clone();
+            if (Sent is { } sent && MoneyText.TryParse(sent["new_opening.balance_cents"], out var typed)) check.BalanceNowCents += typed - preview.SuggestedOpening.BalanceCents;
+            return check;
+        }
+    }
 
     private string RowsAddress => $"/prospera/import/{Id}/rows{Context.Request.QueryString}";
 
@@ -295,10 +324,14 @@ else
         {
             detail = await Api.GetImportAsync(import.Id);
             import = detail.Import;
-            fileNames = (await Api.ListImportsAsync()).ToDictionary(i => i.Id, i => i.FileName);
+            var all = await Api.ListImportsAsync();
+            fileNames = all.ToDictionary(i => i.Id, i => i.FileName);
+            batch = ImportsTogether.Batch(import, all);
+            waiting = all.Count(i => i.State == ImportState.Draft);
             return;
         }
 
+        if (preview.BankCategories.Count > 0) categories = await Api.ListCategoriesAsync();
         var choices = ImportChoices.Of(Context.Request.Query);
         if (choices.Version != import.Version)
         {
@@ -326,16 +359,16 @@ else
                 <Notice Tone="Notice.NoticeTone.Warn">
                     <p><strong>@ImportWords.Count(selection.BeforeOpening, "ticked row is", "ticked rows are") before the account's opening date@(account?.OpeningDate is { } opened ? $", {ImportWords.Day(opened)}" : "").</strong>
                         To import @(selection.BeforeOpening == 1 ? "it" : "them"), give an earlier opening date, @(selection.Earliest is { } earliest ? DayText.Short(earliest) : "") at the latest, and the balance at the start of that day.
-                        The balance can't be checked until then.</p>
+                        @(BalanceAfter is null ? "The balance can't be checked until then." : "")</p>
                 </Notice>
             }
             else if (preview!.SuggestedOpening is { } suggested)
             {
                 <Notice>
                     <p><strong>This is the account's first import.</strong> The file suggests it had <Money Cents="suggested.BalanceCents" /> at the start of @ImportWords.Day(suggested.Date).
-                        In Prospera it opened with <Money Cents="@(account?.OpeningBalanceCents ?? 0)" />@(account?.OpeningDate is { } opened ? $" on {ImportWords.Day(opened)}" : ""), and that stays unless you tick the box.</p>
+                        In Prospera it opened with <Money Cents="@(account?.OpeningBalanceCents ?? 0)" />@(account?.OpeningDate is { } opened ? $" on {ImportWords.Day(opened)}" : ""), and that stays unless the box is ticked.</p>
                 </Notice>
-                <label class="check"><input type="checkbox" name="set_opening" value="true" checked="@(Sent?.ContainsKey("set_opening") ?? false)" />Change the opening date and balance to these</label>
+                <label class="check"><input type="checkbox" name="set_opening" value="true" checked="@TicksOpening" />Change the opening date and balance to these</label>
             }
             <div class="form-grid">
                 <Field Name="new_opening" Label="Opening date" Type="date" Value="@(Sent?["new_opening"].ToString() ?? (preview!.SuggestedOpening is { } from ? DayText.ForInput(from.Date.ToDay()) : ""))" />
@@ -343,7 +376,25 @@ else
                        Value="@(Sent?["new_opening.balance_cents"].ToString() ?? (preview!.SuggestedOpening is { } balance ? MoneyText.ForInput(balance.BalanceCents) : ""))"
                        Hint="@(preview!.SuggestedOpening is null ? "Use a minus for money owed." : "Worked out from the file. Banks can get it wrong, so check it against a statement. Use a minus for money owed.")" />
             </div>
+            @if (Shift is { } shift and not 0)
+            {
+                <Notice Tone="Notice.NoticeTone.Warn">
+                    <p><strong>This would change today’s balance by @MoneyText.Format(shift).</strong> The file doesn’t lead up to what @(account?.Name ?? "the account") opened with, so something between them is probably missing.
+                        Import the missing dates first, or leave this file until you have them.</p>
+                </Notice>
+            }
         </div>;
+
+    /// <summary>What the opening in the form does to every balance the account has already; null while there is none, or it has no transactions.</summary>
+    private long? Shift
+    {
+        get
+        {
+            if (preview!.FirstImport || selection!.BeforeOpening == 0 || account is null) return null;
+            if (Sent is { } sent && MoneyText.TryParse(sent["new_opening.balance_cents"], out var typed)) return selection.ShiftWith(typed, account.OpeningBalanceCents);
+            return preview.SuggestedOpening is { } suggested ? selection.ShiftWith(suggested.BalanceCents, account.OpeningBalanceCents) : null;
+        }
+    }
 
     private RenderFragment RowList =>
         @<div class="stack">
@@ -440,7 +491,8 @@ else
         {
             <section class="panel" aria-labelledby="same-file">
                 <h2 id="same-file">This file holds @siblings.Count accounts</h2>
-                <p class="small soft">Each is checked and imported on its own.</p>
+                @if (preview is null) { <p class="small soft">Each is checked and imported on its own.</p> }
+                else { <p class="small soft">Check each on its own, or <a class="tap" href="@ImportsTogether.Address">all of them together</a>.</p> }
                 <ul class="list">
                     @foreach (var (each, i) in siblings.Select((s, i) => (s, i)))
                     {

@@ -12,6 +12,8 @@ public enum CategorySource
     Rule,
     /// <summary>A person did, so no rule replaces it.</summary>
     Person,
+    /// <summary>The bank's own word did, by what someone said it means (<see cref="BankCategoryEntity"/>). A rule or a person replaces it.</summary>
+    Bank,
 }
 
 /// <summary>Who said which budget a transaction is for.</summary>
@@ -83,6 +85,8 @@ public sealed class TransactionEntity
     public LinkSource LinkedBy { get; set; }
     /// <summary>Why Prospera linked or marked it, in words to show; empty when it didn't.</summary>
     public string LinkedReason { get; set; } = "";
+    /// <summary>The lot in which Prospera linked or marked it (<see cref="LinkLotEntity"/>); null once a person has said otherwise, and on a side that was marked before its link was made.</summary>
+    public Guid? LinkLotId { get; set; }
     /// <summary>The budget a person or a rule said it is for; null when neither did.</summary>
     public Guid? ForBudgetId { get; set; }
     public ForSource ForChosenBy { get; set; }
@@ -130,6 +134,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         e.Property(t => t.IsSplit).HasColumnName("is_split");
         e.Property(t => t.LinkedBy).HasColumnName("linked_by").HasConversion<string>().HasMaxLength(20);
         e.Property(t => t.LinkedReason).HasColumnName("linked_reason").HasMaxLength(TransactionEntity.ReasonMax);
+        e.Property(t => t.LinkLotId).HasColumnName("link_lot_id");
         e.Property(t => t.ForBudgetId).HasColumnName("for_budget_id");
         e.Property(t => t.ForChosenBy).HasColumnName("for_chosen_by").HasConversion<string>().HasMaxLength(20);
         e.Property(t => t.SettledBy).HasColumnName("settled_by");
@@ -141,6 +146,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(t => t.AccountId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(t => t.TransferAccountId).OnDelete(DeleteBehavior.Restrict);
         e.HasOne<ImportEntity>().WithMany().HasForeignKey(t => t.ImportId).OnDelete(DeleteBehavior.Restrict);
+        e.HasOne<LinkLotEntity>().WithMany().HasForeignKey(t => t.LinkLotId).OnDelete(DeleteBehavior.SetNull);
         e.HasOne<CategoryEntity>().WithMany().HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.Restrict);
 
         // What makes a row in a bank file one that is already here.
@@ -155,6 +161,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         e.HasIndex(t => t.TransferId).HasFilter("transfer_id IS NOT NULL");
         // What waits for the other side of a transfer, and what a payment settled.
         e.HasIndex(t => t.TransferAccountId).HasFilter("transfer_account_id IS NOT NULL");
+        e.HasIndex(t => t.LinkLotId).HasFilter("link_lot_id IS NOT NULL");
         e.HasIndex(t => t.SettledBy).HasFilter("settled_by IS NOT NULL");
     }
 }

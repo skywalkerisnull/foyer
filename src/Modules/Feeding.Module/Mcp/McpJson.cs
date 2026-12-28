@@ -62,6 +62,7 @@ internal sealed class Telling(FeedingClient api, Uses uses, Household home, Time
     /// <summary>Whose it is, or that it's every child's, once a tool has asked for either: every answer and question says so first. Null with one child.</summary>
     private string? whose;
     private bool everyones;
+    private string? note;
 
     /// <summary>
     /// The child a tool was told of, for its calls to be about (<see cref="Only"/>). Null when none was said and there's only one. With several it's refused, saying who there are: one who's put away counts,
@@ -90,12 +91,13 @@ internal sealed class Telling(FeedingClient api, Uses uses, Household home, Time
     }
 
     /// <summary>For what's the household's, which is no child's: one of them to ask the API as, when there are several. Nothing that's only theirs is then said (<see cref="Of(IMessage)"/>).</summary>
-    public async Task<Baby?> AnyoneAsync()
+    public async Task<Baby?> AnyoneAsync(string? feature = null)
     {
         var all = await api.BabiesAsync();
         if (all.Count <= 1) return null;
         everyones = true;
-        return all.FirstOrDefault(b => !b.PutAway) ?? all[0];
+        // One child without it doesn't stop what's every child's.
+        return all.Where(b => feature is null || uses.Of(b)[feature]).OrderBy(b => b.PutAway).FirstOrDefault() ?? all[0];
     }
 
     /// <summary>Until it's disposed every call is about this one. To be used in the tool's own method: set in one that's awaited, it's gone when that returns.</summary>
@@ -103,6 +105,22 @@ internal sealed class Telling(FeedingClient api, Uses uses, Household home, Time
 
     /// <summary>Words of an answer or a question, with whose it is first when there are several.</summary>
     public string Say(string words) => everyones ? $"For every child: {words}" : whose is null ? words : $"For {AsksFirstAttribute.Named(whose)}: {words}";
+
+    /// <summary>The same for what every child shares, of something that's also about one.</summary>
+    public string SayAll(string words) => everyones || whose is not null ? $"For every child: {words}" : words;
+
+    /// <summary>
+    /// That these foods go in every child's list, though they're logged for one, for the question. The answer says so too, as its note. Nothing with one child. It's as true of one that was there already.
+    /// To be asked for once it's known whose it is.
+    /// </summary>
+    public string? Shared(IEnumerable<string> added)
+    {
+        var names = added.Select(n => n.Trim()).Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (whose is null || names.Count == 0) return null;
+        const string Where = "in the household's list of foods, for every child.";
+        note = $"{Named(names)} {(names.Count > 1 ? "are" : "is")} {Where}";
+        return $"{Named(names)} {(names.Count > 1 ? "go" : "goes")} {Where}";
+    }
 
     public async Task<IReadOnlyList<Baby>> ChildrenAsync(string[]? said)
     {
@@ -182,6 +200,7 @@ internal sealed class Telling(FeedingClient api, Uses uses, Household home, Time
             f.ClearUsualEveryDays();
         }
         else if (everyones && message is Meal m) (m.LastGiven, m.TimesGiven, m.Reacted, m.NamedReacted, m.WithinReacted) = ("", 0, false, false, false);
+        else if (everyones && message is Medicine d) (d.Active, d.Status, d.ForBaby) = (false, null, null);
         return Told(Node(message).AsObject());
     }
 
@@ -190,6 +209,7 @@ internal sealed class Telling(FeedingClient api, Uses uses, Household home, Time
     {
         if (everyones) answer.Insert(0, "for", "every child");
         else if (whose is not null) answer.Insert(0, "child", whose);
+        if (note is not null) answer["note"] = note;
         return answer.ToJsonString();
     }
 
@@ -262,6 +282,17 @@ internal sealed class Telling(FeedingClient api, Uses uses, Household home, Time
     public static DateOnly Date(string date) => DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : throw new McpException($"Give dates as YYYY-MM-DD, not \"{date}\".");
 
     /// <summary>The first instant of the first day, and the one after the last day ends.</summary>
+    /// <summary>The sleeps that were over between these, as everywhere: a night is the morning's. The API has them by when they began, so it's asked for the day before too, apart, as it gives 92 days at once.</summary>
+    public async Task<IEnumerable<Sleep>> SleepsAsync(DateTime from, DateTime to, CancellationToken ct)
+    {
+        var before = (await api.BetweenAsync<ListSleepsResponse>("sleeps", from.AddDays(-1), from, ct)).Sleeps;
+        var now = clock.GetUtcNow().UtcDateTime;
+        return (await api.BetweenAsync<ListSleepsResponse>("sleeps", from, to, ct)).Sleeps.Concat(before).Where(s => At(s) >= from && At(s) < to);
+
+        // Longer than a day, one of its times is wrong, and so is one never ended: it's where it began.
+        DateTime At(Sleep s) => s.StartTime.ToDateTime() is var began && (s.EndTime?.ToDateTime() ?? now) is var over && over - began <= TimeSpan.FromDays(1) ? over : began;
+    }
+
     public (DateTime From, DateTime To) Span(string from, string to) => (LocalTimes.StartOf(Date(from), home.Zone), LocalTimes.StartOf(Date(to).AddDays(1), home.Zone));
 
     public string Against(GetDoseCheckResponse check) => home.Against(check);

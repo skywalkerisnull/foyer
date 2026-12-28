@@ -21,7 +21,9 @@ internal static class Kept
         [typeof(Models.Medications.Medicine)] = "Medicines",
     };
 
-    private const string Noted = "ClearedOut:";
+    internal const string Noted = "ClearedOut:";
+    /// <summary>A later version may have said more, and then been gone back from.</summary>
+    private static readonly Google.Protobuf.JsonParser ReadPast = new(Google.Protobuf.JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 
     /// <summary>One for each time, and none is ever changed. Saved with what it's about, or not at all.</summary>
     public static async Task NoteAsync(FeedingContext db, PastClearing cleared, CancellationToken ct)
@@ -46,7 +48,7 @@ internal static class Kept
             // The tables, with their indexes and what's too long for a row. The database itself is all of Foyer's.
             SizeBytes = await db.Database.SqlQuery<long>($"""SELECT COALESCE(SUM(pg_total_relation_size(c.oid)), 0)::bigint AS "Value" FROM pg_class c WHERE c.relkind = 'r' AND c.relnamespace = current_schema()::regnamespace""").SingleAsync(ct),
         };
-        kept.Cleared.Add((await db.AppSettings.AsNoTracking().Where(s => s.Key.StartsWith(Noted)).OrderByDescending(s => s.Key).Select(s => s.Value).ToListAsync(ct)).Select(PastClearing.Parser.ParseJson));
+        kept.Cleared.Add((await db.AppSettings.AsNoTracking().Where(s => s.Key.StartsWith(Noted)).OrderByDescending(s => s.Key).Select(s => s.Value).ToListAsync(ct)).Select(ReadPast.Parse<PastClearing>));
         if (last is { } at) kept.LastWriteTime = at.ToTimestamp();
         return kept;
 

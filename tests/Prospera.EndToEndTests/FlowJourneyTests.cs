@@ -43,8 +43,12 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(Card(scene.Loan).Locator(".flow-ended")).ToBeVisibleAsync();
 
         // The same money from one pay to the next.
+        var period = page.Locator("details.flow-by");
+        await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: calendar month");
+        await period.Locator("summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Employer Pay", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "11 Dec 2026 to today" })).ToBeVisibleAsync();
+        await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: from one pay to the next");
         await page.GetByRole(AriaRole.Link, new() { Name = "Pay before" }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "27 Nov 2026 to 10 Dec 2026" })).ToBeVisibleAsync();
 

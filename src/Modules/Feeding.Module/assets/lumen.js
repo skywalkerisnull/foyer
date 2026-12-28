@@ -5,7 +5,7 @@
   let opened = '';
   const last = () => [...document.querySelectorAll('.talk .asked')].at(-1);
   // The shell's own scrolling part, and where it begins and ends on the screen.
-  const main = () => document.getElementById('main');
+  const main = () => window.feedingScrolls();
   const top = () => main().getBoundingClientRect().top + 8;
   const bottom = () => main().getBoundingClientRect().bottom;
   const open = () => {

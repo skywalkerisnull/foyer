@@ -14,7 +14,7 @@ namespace Prospera.Server.Transactions;
 
 /// <summary>Transactions and what the household says about them. Every write locks the accounts it touches first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, PaymentLinker linker, PaymentSettler settler)
+public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, PaymentLinker linker, PaymentSettler settler, Accounts.AccountGrpcService accountService)
     : TransactionService.TransactionServiceBase
 {
     private const int PageSize = 50, LargestPage = 1000;
@@ -336,6 +336,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 Description = row.Description,
                 CategoryId = row.CategoryId?.ToString() ?? "",
                 CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
+                CategorisedByBank = row.CategorisedBy == CategorySource.Bank,
                 Note = row.Note,
                 Imported = row.ImportId is not null,
                 ImportId = row.ImportId?.ToString() ?? "",

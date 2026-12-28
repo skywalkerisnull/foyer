@@ -57,10 +57,7 @@
                     <a class="row" href="/time-zone"><Icon Name="clock" /><span>Your time zone</span></a>
                     <a class="row" href="/connections"><Icon Name="link" /><span>Connections</span></a>
                     <a class="row" href="/assistants"><Icon Name="list" /><span>Assistants</span></a>
-                    }
-                    @if (Context.User.IsAdult())
-                    {
-                        <a class="row" href="/settings"><Icon Name="gear" /><span>Settings</span></a>
+                    <a class="row" href="/settings"><Icon Name="gear" /><span>Settings</span></a>
                     }
                     <button type="button" class="row" id="install" hidden><Icon Name="down" /><span>Install Foyer</span></button>
                     <details id="install-iphone" hidden>

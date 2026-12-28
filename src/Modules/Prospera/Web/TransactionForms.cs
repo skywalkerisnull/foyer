@@ -125,12 +125,29 @@ internal static class TransactionForms
         });
 
         // To or from an account whose side isn't here: one with a recorded value, or a file not imported yet.
-        app.MapForm("/prospera/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/transfer", Page, async (HttpContext context, string id, [FromForm(Name = "account_id")] string? accountId, [FromForm] bool? alike, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
             if (string.IsNullOrEmpty(accountId)) typed.Wrong("account_id", "Choose an account.");
             typed.ThrowIfWrong();
-            await api.MarkTransferToAccountAsync(new() { TransactionId = id, AccountId = accountId }, ct);
+            // A person stands for their account that isn't here yet.
+            var isPerson = accountId!.StartsWith(PersonPrefix, StringComparison.Ordinal);
+            var asked = new MarkTransferToAccountRequest { TransactionId = id, Alike = alike == true };
+            if (isPerson) asked.PersonId = accountId[PersonPrefix.Length..];
+            else asked.AccountId = accountId;
+            var marked = await api.MarkTransferToAccountAsync(asked, ct);
+            if (marked.Followed is { } others)
+            {
+                context.Say($"Marked as a transfer, with {Others(others.Count)}");
+                return BackWith(context, others);
+            }
+
+            if (isPerson)
+            {
+                context.Say("Marked as a transfer");
+                return Back(context, ("saved", "1"));
+            }
+
             // Its value is a figure someone records, so this is the time to ask for the new one.
             var account = await api.GetAccountAsync(accountId!, ct);
             if (account.Source != BalanceSource.Transactions) return Results.Redirect(LocalUrl.Safe($"{Page}/value/{account.Id}{context.Request.QueryString}"));
@@ -151,12 +168,23 @@ internal static class TransactionForms
         });
 
         // The two halves of a transfer, found from either.
-        app.MapForm("/prospera/transactions/{id}/link/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transactions/{id}/link/{otherId}", Page, async (HttpContext context, string id, string otherId, [FromForm] bool? alike, ProsperaApiClient api, CancellationToken ct) =>
         {
             var isOut = (await api.GetTransactionAsync(id, ct)).AmountCents < 0;
-            await api.LinkTransferAsync(isOut ? new() { OutId = id, InId = otherId } : new() { OutId = otherId, InId = id }, ct);
+            var (outId, inId) = isOut ? (id, otherId) : (otherId, id);
+            // The panel says how many others there are, so none that it didn't say follow.
+            var linked = await api.LinkTransferAsync(new() { OutId = outId, InId = inId, AlikeId = alike == true ? id : "", OnlyThese = true }, ct);
+            if (linked.Followed is { } others)
+            {
+                context.Say($"Linked as a transfer, with {Others(others.Count)}");
+                return BackWith(context, others);
+            }
+
             return Back(context, ("linked", "true"));
         });
+
+        app.MapForm("/prospera/transactions/undo-lot", Page, async (HttpContext context, [FromForm] string? token, ProsperaApiClient api, CancellationToken ct) =>
+            Back(context, ("undone", Number(await api.UndoLinkedLotAsync(token ?? "", ct)))));
 
         app.MapForm("/prospera/transactions/{id}/unlink", Page, async (HttpContext context, string id, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -193,6 +221,16 @@ internal static class TransactionForms
     /// <summary>The page with its filters, told once what happened. A panel says it itself, and goes back to the page exactly as it was.</summary>
     private static IResult Back(HttpContext context, params (string Name, string Value)[] told) => Results.Redirect(LocalUrl.Safe(
         context.Request.IsFromPanel() ? Page + context.Request.QueryString : TransactionFilter.Of(context.Request.Query).Url(told)));
+
+    /// <summary>Before a person's id, where an account's could be: their account that isn't in Prospera yet.</summary>
+    public const string PersonPrefix = "person:";
+
+    /// <summary>"12 others that say the same".</summary>
+    public static string Others(int count) => FormattableString.Invariant($"{count:N0} {(count == 1 ? "other that says" : "others that say")} the same");
+
+    /// <summary>The page, with what was linked besides, so that it can be undone together. A panel goes there too.</summary>
+    private static IResult BackWith(HttpContext context, LinkedLot others) => Results.Redirect(LocalUrl.Safe(
+        TransactionFilter.Of(context.Request.Query).Url(("alike", Number(others.Count)), ("lot", others.Token))));
 
     private static string Chosen(string? categoryId) =>
         string.IsNullOrEmpty(categoryId) ? throw new ApiValidationException("Choose a category.", new Dictionary<string, string> { ["category_id"] = "Choose a category." }) : categoryId;

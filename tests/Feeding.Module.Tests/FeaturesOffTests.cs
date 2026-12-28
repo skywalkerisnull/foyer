@@ -256,6 +256,24 @@ public class FeaturesOffTests(Containers containers)
         Assert.Empty((await api.GetAsync<ListServingsResponse>($"servings?first={DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(1):yyyy-MM-dd}&baby_id={second}")).Servings);
     }
 
+    [Fact]
+    public async Task Another_childs_page_is_offered_and_kept_only_where_they_have_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        await app.TurnAsync(Switches.Solids, false, second);
+        var browser = await app.SignInAsync("sam");
+        async Task<string> ToJayAsync(string from) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(await browser.PageAsync(from), $"<a href=\"([^\"]*)\" data-child=\"{second}\"").Groups[1].Value);
+        foreach (var gone in (string[])["foods", "solids", "reactions", "log/solids", "charts/solids"]) Assert.Equal($"/feeding/today?baby={second}", await ToJayAsync($"/feeding/{gone}?baby=1"));
+        foreach (var there in (string[])["medicines", "log/dose", "charts/sleep", "timeline", "more"]) Assert.Equal($"/feeding/{there}?baby={second}", await ToJayAsync($"/feeding/{there}?baby=1"));
+        var saves = JsonNode.Parse(await browser.GetStringAsync("/feeding/offline/data", Ct))!["saves"]!.AsArray().Select(s => (string)s!["url"]!).ToList();
+        Assert.Equal(["/feeding/log/reaction?baby=1", "/feeding/log/solids?baby=1"], saves.Where(u => (u.Contains("solids", StringComparison.Ordinal) || u.Contains("reaction", StringComparison.Ordinal)) && u.Contains('?', StringComparison.Ordinal)).Order());
+        Assert.Contains($"/feeding/log/dose?baby={second}", saves);
+        await app.TurnAsync(Switches.Solids, false);
+        Assert.DoesNotContain("solids", await browser.GetStringAsync("/feeding/offline/data", Ct), StringComparison.Ordinal);
+    }
+
     [Theory, InlineData(false), InlineData(true)]
     public async Task A_childs_page_has_their_own_switches_and_with_one_child_only_the_way_to_foyers(bool split)
     {

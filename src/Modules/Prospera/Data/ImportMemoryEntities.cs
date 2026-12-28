@@ -161,3 +161,27 @@ internal sealed class ImportGivenIdConfiguration : IEntityTypeConfiguration<Impo
         e.HasOne<TransactionEntity>().WithOne().HasForeignKey<ImportGivenIdEntity>(g => g.TransactionId).OnDelete(DeleteBehavior.Cascade);
     }
 }
+
+/// <summary>What one of the bank's own words for a category means in this household.</summary>
+public sealed class BankCategoryEntity
+{
+    public const int NameMax = 100;
+
+    /// <summary>The word as it is compared: <see cref="Imports.BankWords.Key"/>.</summary>
+    public required string Name { get; set; }
+    /// <summary>Null to leave its transactions unsorted.</summary>
+    public Guid? CategoryId { get; set; }
+}
+
+internal sealed class BankCategoryConfiguration : IEntityTypeConfiguration<BankCategoryEntity>
+{
+    public void Configure(EntityTypeBuilder<BankCategoryEntity> e)
+    {
+        e.ToTable("bank_categories");
+        e.HasKey(c => c.Name);
+        e.Property(c => c.Name).HasColumnName("name").HasMaxLength(BankCategoryEntity.NameMax);
+        e.Property(c => c.CategoryId).HasColumnName("category_id");
+        // Forgotten with its category, so that it is asked again.
+        e.HasOne<CategoryEntity>().WithMany().HasForeignKey(c => c.CategoryId).OnDelete(DeleteBehavior.Cascade);
+    }
+}

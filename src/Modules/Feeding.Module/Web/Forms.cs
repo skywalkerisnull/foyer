@@ -222,17 +222,20 @@ public sealed class Forms(Household home)
         (b.Name, b.BirthDate, b.Sex, b.Notes) = (p["name"].Trim(), p["birth_date"].Trim(), (BabySex)p.Choice("sex"), p["notes"].Trim());
         var born = b.HasBirthWeightKg ? b.BirthWeightKg : (double?)null;
         b.ClearBirthLengthCm();
-        // In grams, as it's told. A page from before it was asked so has its own box.
-        if (p.Asked("birth_weight_g") || p.Asked("birth_weight_kg"))
+        // In grams, as it's told.
+        if (p.Asked("birth_weight_g"))
         {
             b.ClearBirthWeightKg();
-            var weight = p.Asked("birth_weight_g") ? p.Figure("birth_weight_g", "g", errors) / 1000 : p.Figure("birth_weight_kg", "kg", errors);
+            var weight = p.Figure("birth_weight_g", "g", errors) / 1000;
             if (weight is < 0.3 or > 8 && weight != born) errors.TryAdd("birth_weight_g", "Use 300 to 8000 g.");
             if (weight is { } kg) b.BirthWeightKg = Math.Round(kg, 4);
         }
 
         if (p.Figure("birth_length_cm", "cm", errors) is { } length) b.BirthLengthCm = length;
     }
+
+    /// <summary>A page from before the weight at birth was asked for in grams has a box of its own, in kilograms.</summary>
+    public static Posted InGrams(Posted p) => p.Renamed("birth_weight_kg", "birth_weight_g", text => new Posted(new Dictionary<string, string> { ["kg"] = text }).Figure("kg", "kg", []) is { } kg ? Words.Figure(Math.Round(kg * 1000, 1)) : text);
 
     public static Posted Of(Baby b) => new Posted(new Dictionary<string, string>
     {
