@@ -27,6 +27,7 @@ public partial class EveryAddressTests(Containers containers)
         var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = egg.Id } } });
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true });
+        var eaten = (await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "UTC", FoodIds = { egg.Id } })).Servings[0].Id;
         var today = DateTime.UtcNow.ToString("yyyy-MM-dd");
         string[] forms = ["feed", "nappy", "sleep", "dose", "measurement", "event", "solids", "reaction"];
         var pages = typeof(FeedingModule).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes(typeof(RouteAttribute), false).Cast<RouteAttribute>()).Select(r => r.Template).ToList();
@@ -40,6 +41,7 @@ public partial class EveryAddressTests(Containers containers)
                 "/feeding/meals/{Id:int}" => [$"/feeding/meals/{meal.Id}"],
                 "/feeding/medicines/{Id:int}" => [$"/feeding/medicines/{medicine.Id}"],
                 "/feeding/timeline/{Kind}/{Id:int}" => [$"/feeding/timeline/feed/{feed.Id}"],
+                "/feeding/solids/sitting/{Id}" => [$"/feeding/solids/sitting/{eaten}", $"/feeding/timeline/solids/{eaten[5..]}"],
                 "/feeding/solids/plan/{Date}/{Meal}" => [$"/feeding/solids/plan/{today}/lunch"],
                 "/feeding/log/{Kind}" => forms.Select(f => "/feeding/log/" + f),
                 "/feeding/charts/{Name}" => Regex.Matches(await adult.PageAsync("/feeding/charts"), "href=\"(/feeding/charts/[a-z-]+)").Select(m => m.Groups[1].Value).Distinct(),

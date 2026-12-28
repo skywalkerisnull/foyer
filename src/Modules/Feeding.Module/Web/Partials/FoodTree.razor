@@ -1,0 +1,54 @@
+@* What's made from what, from the milk to the porridge. One made from two is under both. *@
+@if (made.Count > 0)
+{
+    <div class="trees">
+        @foreach (var top in made)
+        {
+            <section><ul class="tree">@Row(top, "")</ul></section>
+        }
+    </div>
+}
+@if (alone.Count > 0)
+{
+    <details class="shelf" id="alone" open="@(made.Count == 0)">
+        <summary><strong>On their own</strong><small>@alone.Count, in nothing else</small></summary>
+        <section><ul class="tree flat">@foreach (var one in alone)
+        {
+            @Row(one, "")
+        }</ul></section>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Food> Foods { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<FoodItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public Func<FoodItem, bool> Wanted { get; set; } = null!;
+    private List<FoodItem.Branch> made = [], alone = [];
+
+    protected override void OnParametersSet()
+    {
+        var tree = FoodItem.Tree(Foods, Items, Wanted);
+        (made, alone) = ([.. tree.Where(b => b.Under.Count > 0)], [.. tree.Where(b => b.Under.Count == 0)]);
+    }
+
+    /// <summary>Found by what it's under and what's under it as well, so that a branch is shown whole. Only its own name is counted.</summary>
+    private RenderFragment Row(FoodItem.Branch b, string above) => @<li data-name="@above @string.Join(' ', b.Names)" data-own="@b.Item.Finds">
+        <div class="tn"><FoodName Of="b.Item" /><small>@(b.Item.Meal is null ? "" : "Meal, ")×@b.Item.Times</small>
+            @if (b.Item.Itself)
+            {
+                <small><b class="alg">Allergen</b></small>
+            }
+            @if (b.Item.State != FoodState.Fine)
+            {
+                <FoodStateLine Is="b.Item.State" />
+            }
+        </div>
+        @if (b.Under.Count > 0)
+        {
+            <ul>@foreach (var under in b.Under)
+            {
+                @Row(under, $"{above} {b.Item.Name}")
+            }</ul>
+        }
+    </li>;
+}

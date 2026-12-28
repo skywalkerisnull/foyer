@@ -59,6 +59,8 @@ message MealFood {
   bool allergen = 4;
   // The food has been deleted. It may stay in a meal it was in, but not be added to one.
   bool deleted = 5;
+  // Itself if it's one, and those it's made from, by name: deleted ones too.
+  repeated string allergens = 6;
 }
 
 message Meal {
@@ -83,6 +85,9 @@ message Meal {
 
   // Only sent: a yes to putting these foods in it though they've been reacted to, as PlannedMeal's.
   repeated int32 even_if_reacted = 11;
+
+  // Read only. As Food's.
+  bool named_reacted = 12;
 }
 
 message ListMealsRequest { bool show_deleted = 1; }

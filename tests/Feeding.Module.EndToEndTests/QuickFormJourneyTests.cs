@@ -27,6 +27,19 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         var (less, box) = (await Press("Less: Formula, mL").BoundingBoxAsync(), await page.GetByLabel("Formula, mL", new() { Exact = true }).BoundingBoxAsync());
         Assert.True(less!.X + less.Width <= box!.X && Math.Abs(less.Y - box.Y) < 8, "The presses aren't beside the box.");
         await visit.LooksRightAsync($"quick-feed-{width}");
+        // A tap on the figure is to put another in its place: typed after it, 5 would be 1205. A second tap is to change part of it.
+        var formula = page.GetByLabel("Formula, mL", new() { Exact = true });
+        await formula.ClickAsync();
+        await page.Keyboard.TypeAsync("90");
+        await Expect(formula).ToHaveValueAsync("90");
+        await formula.ClickAsync();
+        await page.Keyboard.PressAsync("End");
+        await page.Keyboard.TypeAsync("5");
+        await Expect(formula).ToHaveValueAsync("905");
+        await page.GetByLabel("Notes").First.ClickAsync();
+        await formula.ClickAsync();
+        await page.Keyboard.TypeAsync("120");
+        await Expect(formula).ToHaveValueAsync("120");
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today")).ToContainTextAsync("120 mL");
 
@@ -50,6 +63,46 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
 
         await page.Locator("dialog.fd-sheet").EvaluateAsync("d => d.scrollTop = 0");
         await visit.LooksRightAsync($"quick-measure-{width}");
+    }
+
+    /// <summary>24 hours once read as 2, and 5 typed on 60 mL made 605. So every box for a figure shows all of the longest it takes, and a tap and a figure put that one in its place.</summary>
+    [Theory, InlineData(360), InlineData(390), InlineData(1280)]
+    public async Task Every_figure_shows_whole_and_is_replaced_by_the_next(int width)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        var food = await api.FoodAsync("Pear");
+        await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 7.65, Time = Rest.Ago(30) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, false);
+        var page = visit.Page;
+        SortedSet<string> tried = [];
+        foreach (var path in new[] { "log/feed", "log/measurement", $"medicines/{medicine.Id}", "medicines/new", "formula", "baby", "foods/new", $"foods/{food.Id}", "foods" })
+        {
+            await page.GotoAsync(app.Address + "feeding/" + path);
+            await page.EvaluateAsync("() => { for (const d of document.querySelectorAll('#main details')) d.open = true; for (const t of document.querySelectorAll('#main [name=breast], #main [name=ebm], #main [name=formula]')) if (!t.checked) t.click(); }");
+            foreach (var way in path == "formula" ? ["Feeds a day", "Hours between feeds"] : new[] { "" })
+            {
+                if (way.Length > 0) await page.GetByRole(AriaRole.Radio, new() { Name = way }).CheckAsync(new() { Force = true });
+                foreach (var box in await page.Locator("#main input:is([inputmode=numeric], [inputmode=decimal], [data-step])").AllAsync())
+                {
+                    if (!await box.IsVisibleAsync()) continue;
+                    var name = await box.GetAttributeAsync("name");
+                    var most = await box.GetAttributeAsync("maxlength") is { } said ? int.Parse(said, System.Globalization.CultureInfo.InvariantCulture) : 6;
+                    var longest = await box.GetAttributeAsync("inputmode") == "decimal" ? "28.885"[..Math.Min(most, 6)] : "8888"[..Math.Min(most, 4)];
+                    await box.FillAsync(longest);
+                    await visit.LooksRightAsync($"figure-{name}-{width}");
+                    await page.EvaluateAsync("() => document.activeElement.blur()");
+                    await box.ClickAsync();
+                    await page.Keyboard.TypeAsync("7");
+                    Assert.True(await box.InputValueAsync() == "7", $"{path}, {name}: 7 on {longest} made {await box.InputValueAsync()}.");
+                    tried.Add(name!);
+                }
+            }
+        }
+
+        Assert.Superset(new HashSet<string>(["breast_minutes", "ebm_ml", "formula_ml", "weight_kg", "temperature_c", "length_cm", "head_cm", "interval_hours", "max_doses", "period_hours", "age_months", "feeds_per_day", "hours_between_feeds",
+            "adjustment_percent", "birth_weight_kg", "birth_length_cm", "every_days", "every"]), tried);
     }
 
     [Fact]

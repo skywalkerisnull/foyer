@@ -11,12 +11,13 @@ using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
+using MealRow = Feeding.Models.Solids.Meal;
 
 namespace Feeding.Module.Api;
 
 /// <summary>What was eaten. A food on its own is one kind of row and a meal another, so an id says which.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : ServingService.ServingServiceBase
+internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : ServingService.ServingServiceBase
 {
     private const string What = "Serving";
     private const int Most = 40;
@@ -80,39 +81,19 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
         problems.Unless(meals.Count == mealIds.Count, "meal_ids", "Choose from the meals there are.");
         problems.Unless(meals.All(m => m.Components.Count > 0), "meal_ids", "There's nothing in that meal.");
 
-        var added = request.NewFoods.Select(f => (Name: f.Name.Trim(), f.Allergen)).Where(f => f.Name.Length > 0).DistinctBy(f => f.Name.ToLowerInvariant()).ToList();
-        problems.Unless(added.All(f => f.Name.Length <= 200), "new_foods", "Use 200 characters or fewer.");
+        var added = Called(request.NewFoods, problems);
         problems.Unless(foodIds.Count + mealIds.Count + added.Count > 0, "food_ids", "Choose what was eaten.");
         problems.Unless(foodIds.Count + mealIds.Count + added.Count <= Most, "food_ids", $"Choose {Most} or fewer.");
         problems.ThrowIfAny();
 
-        var names = added.Select(f => f.Name.ToLowerInvariant()).ToList();
-        var known = await db.SolidFoods.Where(f => names.Contains(f.Name.ToLower())).OrderBy(f => f.Id).ToListAsync(ct);
-        var order = added.Count > 0 ? await db.SolidFoods.IgnoreQueryFilters().MaxAsync(f => (int?)f.SortOrder, ct) ?? 0 : 0;
-        var n = 0;
-        foreach (var (name, allergen) in added)
-        {
-            if (known.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) is { } same)
-            {
-                if (!foods.Contains(same)) foods.Add(same);
-                continue;
-            }
-
-            var food = new SolidFood { ClientId = id is { } of ? Nth(of, n++) : null, Name = name, CreatedAt = now, SortOrder = order += 10 };
-            if (allergen) food.Classifications.Add(await FoodBook.AllergenAsync(db, now, ct));
-            db.Add(food);
-            foods.Add(food);
-        }
+        foreach (var food in await NamedAsync(db, added, id, now, ct))
+            if (!foods.Contains(food)) foods.Add(food);
 
         var (date, clock) = (LocalTimes.DayOf(at, zone), LocalTimes.ToLocal(at, zone));
         var meal = request.MealOfDay == MealOfDay.Unspecified ? SolidsService.InferMealType(clock) : request.MealOfDay.ToStored();
-        n = 0;
-        var given = foods.Select(f => new SolidFoodLog { ClientId = Next(), Food = f, LogDate = date, LoggedAt = at, MealType = meal, Notes = notes, CreatedAt = now }).ToList();
-        var had = meals.Select(m => new MealLog
-        {
-            ClientId = Next(), Meal = m, LogDate = date, LoggedAt = at, MealType = meal, Notes = notes, CreatedAt = now,
-            ComponentLogs = [.. m.Components.OrderBy(c => c.SortOrder).ThenBy(c => c.Id).Select(c => new SolidFoodLog { FoodId = c.FoodId, LogDate = date, LoggedAt = at, MealType = meal, Notes = c.Notes, CreatedAt = now })],
-        }).ToList();
+        var n = 0;
+        var given = foods.Select(f => Given(f, Next(), at, date, meal, notes, now)).ToList();
+        var had = meals.Select(m => Given(m, Next(), at, date, meal, notes, now)).ToList();
         db.AddRange(given);
         db.AddRange(had);
         // One save is one transaction: all of it, or none.
@@ -123,6 +104,49 @@ internal sealed class ServingGrpcService(Records records, IDbContextFactory<Feed
 
         Guid? Next() => id is { } sent ? Nth(sent, n++) : null;
     }
+
+    private static List<(string Name, bool Allergen)> Called(IEnumerable<NewFood> sent, Problems problems)
+    {
+        var added = sent.Select(f => (Name: f.Name.Trim(), f.Allergen)).Where(f => f.Name.Length > 0).DistinctBy(f => f.Name.ToLowerInvariant()).ToList();
+        problems.Unless(added.All(f => f.Name.Length <= 200), "new_foods", "Use 200 characters or fewer.");
+        return added;
+    }
+
+    /// <summary>The food there is of each name, or else a new one, saved along with what it was eaten in.</summary>
+    private static async Task<List<SolidFood>> NamedAsync(FeedingContext db, List<(string Name, bool Allergen)> added, Guid? id, DateTime now, CancellationToken ct)
+    {
+        var foods = new List<SolidFood>();
+        if (added.Count == 0) return foods;
+        var names = added.Select(f => f.Name.ToLowerInvariant()).ToList();
+        var known = await db.SolidFoods.Where(f => names.Contains(f.Name.ToLower())).OrderBy(f => f.Id).ToListAsync(ct);
+        var order = await db.SolidFoods.IgnoreQueryFilters().MaxAsync(f => (int?)f.SortOrder, ct) ?? 0;
+        var n = 0;
+        foreach (var (name, allergen) in added)
+        {
+            if (known.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) is { } same)
+            {
+                foods.Add(same);
+                continue;
+            }
+
+            var food = new SolidFood { ClientId = id is { } of ? Nth(of, n++) : null, Name = name, CreatedAt = now, SortOrder = order += 10 };
+            if (allergen) food.Classifications.Add(await FoodBook.AllergenAsync(db, now, ct));
+            db.Add(food);
+            foods.Add(food);
+        }
+
+        return foods;
+    }
+
+    private static SolidFoodLog Given(SolidFood food, Guid? id, DateTime at, DateOnly date, MealType? meal, string? notes, DateTime now) =>
+        new() { ClientId = id, Food = food, LogDate = date, LoggedAt = at, MealType = meal, Notes = notes, CreatedAt = now };
+
+    /// <summary>With what's in the meal now, which is then what was in it that time.</summary>
+    private static MealLog Given(MealRow of, Guid? id, DateTime at, DateOnly date, MealType? meal, string? notes, DateTime now) => new()
+    {
+        ClientId = id, Meal = of, LogDate = date, LoggedAt = at, MealType = meal, Notes = notes, CreatedAt = now,
+        ComponentLogs = [.. of.Components.OrderBy(c => c.SortOrder).ThenBy(c => c.Id).Select(c => new SolidFoodLog { FoodId = c.FoodId, LogDate = date, LoggedAt = at, MealType = meal, Notes = c.Notes, CreatedAt = now })],
+    };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateServingResponse> UpdateServing(UpdateServingRequest request, ServerCallContext context)
