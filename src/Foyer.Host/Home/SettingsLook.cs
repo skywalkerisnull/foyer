@@ -1,13 +1,13 @@
 using System.Globalization;
 using Foyer.Contracts.Home.V1;
 using Contract = Foyer.Contracts.Home.V1.Setting;
-using FeatureContract = Foyer.Contracts.Home.V1.Feature;
 using Kind = Foyer.Contracts.Home.V1.SettingKind;
 
 namespace Foyer.Host.Home;
 
 /// <summary>What someone is looking for among the settings, kept as each is saved.</summary>
-public sealed record SettingsView(string? Search, bool Changed)
+/// <param name="Page">The page it's on: Settings, or Running Foyer.</param>
+public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings")
 {
     public static readonly SettingsView All = new(null, false);
 
@@ -16,14 +16,16 @@ public sealed record SettingsView(string? Search, bool Changed)
     public static SettingsView Of(string? search, string? show) => new(search?.Trim() is { Length: > 0 } said ? said[..Math.Min(said.Length, 80)] : null, show == "changed");
 
     /// <param name="saved">The id on the page of what was just changed: the address goes to it, so that a browser without JavaScript does too.</param>
-    public string Address(string? error = null, string? saved = null)
+    /// <param name="refused">The id of what a change was refused for, where the page says why beside it.</param>
+    public string Address(string? error = null, string? saved = null, string? refused = null)
     {
         var said = new List<string>();
         if (Search is { } q) said.Add("q=" + Uri.EscapeDataString(q));
         if (Changed) said.Add("show=changed");
         if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
         if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
-        return (said.Count == 0 ? "/settings" : "/settings?" + string.Join('&', said)) + (saved is null ? "" : "#" + Uri.EscapeDataString(saved));
+        if (refused is not null) said.Add("refused=" + Uri.EscapeDataString(refused));
+        return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + ((saved ?? refused) is { } at ? "#" + Uri.EscapeDataString(at) : "");
     }
 }
 
@@ -35,23 +37,34 @@ internal static class SettingsLook
 
     /// <param name="First">Shown at once.</param>
     /// <param name="More">Behind "More in Mise (23)".</param>
-    internal sealed record Group(string Part, IReadOnlyList<Contract> First, IReadOnlyList<Contract> More);
+    /// <param name="Used">Its features: what can be turned off. All of them show, since what's hidden by one is looked for here.</param>
+    internal sealed record Group(string Part, IReadOnlyList<Contract> First, IReadOnlyList<Contract> More, IReadOnlyList<Contract> Used);
 
     public static IReadOnlyList<Group> Groups(IEnumerable<Contract> settings, SettingsView view, Func<string, string> nameOf) =>
     [
         .. from s in settings
-           where Shown(view, s.HasChosen, [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name)])
+           where Shown(view, IsChanged(s), [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name), .. s.Subjects.Select(o => o.Name)])
            group s by s.Part into part
-           let all = part.OrderBy(s => s.Group, StringComparer.Ordinal).ToList()
+           let all = part.Where(s => !s.Feature).OrderBy(s => s.Group, StringComparer.Ordinal).ToList()
            let first = !view.IsAll || all.Count <= Few ? all : [.. all.Where(s => s.Everyday).DefaultIfEmpty().OfType<Contract>()]
            let few = first.Count > 0 ? first : [.. all.Take(Few)]
-           select new Group(part.Key, few, [.. all.Except(few)])
+           select new Group(part.Key, few, [.. all.Except(few)], [.. part.Where(s => s.Feature)])
     ];
 
-    public static IReadOnlyList<FeatureContract> Features(IEnumerable<FeatureContract> features, SettingsView view, Func<string, string> nameOf) =>
-        [.. features.Where(f => Shown(view, IsChanged(f), [f.Title, f.Description, nameOf(f.Part), .. f.Subjects.Select(s => s.Name)]))];
+    /// <summary>Something was chosen, for the home or for one of what its part looks after.</summary>
+    public static bool IsChanged(Contract s) => s.HasChosen || s.Subjects.Any(o => o.HasChosen);
 
-    public static bool IsChanged(FeatureContract f) => f.On != f.UsuallyOn || f.Subjects.Any(s => s.HasChosen);
+    /// <summary>The id on the page of a setting, or of one subject's row under it.</summary>
+    public static string IdOf(string id, string? subject = null) => subject is { Length: > 0 } ? $"{id}-{subject}" : id;
+
+    /// <summary>What's said beside one subject.</summary>
+    public static string Where(Contract s, SettingSubject one, TimeZoneInfo zone)
+    {
+        if (!one.HasChosen) return s.Fixed ? "" : "As for everyone.";
+        var by = Changed(one.ChangedBy, one.ChangedAt, zone);
+        if (s.Kind == Kind.Flag) return (one.Value == "true" ? "" : "Off. ") + by;
+        return one.Chosen == one.Value ? by : $"{Words(s, one.Chosen)} was chosen, and isn't allowed here now. {by}";
+    }
 
     /// <summary>Turned off, or open to others than it was to begin with.</summary>
     public static bool IsChanged(Part p, ModuleInfo info) => !p.On || p.LetInOnly != info.StartsClosed || !p.LetInOnly && p.AdultsOnly != info.AdultsOnly;
@@ -75,7 +88,8 @@ internal static class SettingsLook
     public static string Where(Contract s, TimeZoneInfo zone)
     {
         var said = new List<string>();
-        if (s.Fixed) said.Add("Fixed by whoever runs Foyer.");
+        // What's fixed on and off here is the home's own doing.
+        if (s.Fixed && s.Source != SettingSource.Household) said.Add("Fixed by whoever runs Foyer.");
         else
         {
             said.Add(s.Source switch

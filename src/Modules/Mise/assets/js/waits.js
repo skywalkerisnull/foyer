@@ -158,6 +158,8 @@
 
   // Live cook mode without Foyer: keep what was pressed, and load again, which sw.js answers with the offline cook.
   function leaveLive(form, url) {
+    // Foyer is there and had too much at once: there's no offline cook to go to, and nothing here would be kept but steps and ticks. It's said that it didn't save.
+    if (!foyer.offline()) return false;
     if (!navigator.serviceWorker || !navigator.serviceWorker.controller) return false;
     var step = /\/steps\/(\d+)\/complete$/.exec(url), tick = /\/ingredients\/(\d+)\/tick$/.exec(url);
     if (/\/finish$/.test(url)) return false;

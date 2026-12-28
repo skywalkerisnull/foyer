@@ -45,7 +45,7 @@ public static class FoyerApp
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddSingleton<LiveSettings>();
-        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration)));
+        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), SettingsReader.Ignores(builder.Configuration[SettingsReader.IgnoreKey]) == true));
         services.AddSingleton<ISettings>(sp => sp.GetRequiredService<SettingsReader>());
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
@@ -102,6 +102,8 @@ public static class FoyerApp
 
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
+        services.AddSingleton<OwnCall>();
+        services.AddSingleton<RequestLimits>();
         services.AddFoyerApiClient<HomeClient>(builder.Configuration);
         services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = PartsGateway.Limit });
 
@@ -154,7 +156,10 @@ public static class FoyerApp
         }
 
         app.UseRouting();
+        // A part's own container is only ever asked by the front, which has counted already.
+        if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();
+        if (modules.IsFront) app.UseRequestLimits();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
         // After both of those, so that a feature that's off is known only to someone who could have used it.
@@ -178,6 +183,7 @@ public static class FoyerApp
             app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
             app.MapGrpcService<YourSettingsGrpcService>();
+            app.MapGrpcService<RunningGrpcService>();
             app.MapGrpcService<FeaturesGrpcService>();
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();

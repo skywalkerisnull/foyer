@@ -3,7 +3,7 @@ using Foyer.Host.Parts;
 namespace Foyer.Host.Home;
 
 /// <summary>
-/// Who runs Foyer: the adults the server's files name in <c>Foyer:RunBy</c>, and nobody when it's empty. They're asked for by <see cref="Policies.RunsFoyer"/>, which the Running Foyer page will be
+/// Who runs Foyer: the adults the server's files name in <c>Foyer:RunBy</c>, and nobody when it's empty. They're asked for by <see cref="Policies.RunsFoyer"/>, which the Running Foyer page is
 /// behind (ADR-0019). Being an adult of the home isn't enough, and nobody can be let in from a page.
 /// </summary>
 internal static partial class RunsFoyer

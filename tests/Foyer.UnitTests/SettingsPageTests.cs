@@ -35,6 +35,7 @@ public sealed partial class SettingsPageTests
 
     private static Task<string> RowAsync(Contract s, SettingsView? view = null) => DrawAsync<SettingRowForm>(new() { ["Of"] = s, ["Zone"] = Brisbane, ["View"] = view ?? SettingsView.All });
 
+    private static string Drawn(string html) => WebUtility.HtmlDecode(html);
     private static string Plain(string html) => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ").Trim();
 
     private static Contract Seats(Action<Contract>? with = null)
@@ -238,15 +239,101 @@ public sealed partial class SettingsPageTests
     {
         var view = SettingsView.Of(null, "changed");
         Assert.Equal("mise.s2", SettingsLook.Groups([One("mise", 1), One("mise", 2, chosen: true)], view, NameOf).Single().First.Single().Id);
-        Foyer.Contracts.Home.V1.Feature Rota(bool on, params bool?[] each)
+        Assert.Equal([false, true, true, true], new[] { Rota("true"), Rota("false", chosen: "false"), Rota("true", null, null, "false"), Rota("true", null, "true", null) }.Select(f => SettingsLook.Groups([f], view, NameOf).Count == 1));
+        Assert.Single(SettingsLook.Groups([Rota("true", null, null, null)], SettingsView.Of("juno", null), NameOf).Single().Used);
+    }
+
+    /// <param name="each">What was chosen for Robin, and for Juno.</param>
+    private static Contract Rota(string value, string? chosen = null, params string?[] each)
+    {
+        var f = new Contract { Id = "mise.rota", Part = "mise", Title = "Rota", Kind = Kind.Flag, UsualValue = "true", Value = value, Feature = true, ForEachSubject = true, Noun = "child", YoursToChange = true };
+        if (chosen is not null) f.Chosen = chosen;
+        foreach (var (name, said) in new[] { "Robin", "Juno" }.Zip(each))
         {
-            var f = new Foyer.Contracts.Home.V1.Feature { Id = "mise.rota", Part = "mise", Title = "Rota", UsuallyOn = true, On = on };
-            foreach (var said in each) { var s = new Foyer.Contracts.Home.V1.FeatureSubject { Name = "Robin" }; if (said is { } v) s.Chosen = v; f.Subjects.Add(s); }
-            return f;
+            var one = new SettingSubject { Id = name.ToLowerInvariant(), Name = name, Value = said ?? value, YoursToChange = true };
+            if (said is not null) (one.Chosen, one.ChangedBy, one.ChangedAt) = (said, "Alex", Timestamp.FromDateTimeOffset(new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero)));
+            f.Subjects.Add(one);
         }
 
-        Assert.Equal([false, true, true, false], new[] { Rota(true), Rota(false), Rota(true, null, false), Rota(true, null, null) }.Select(f => SettingsLook.Features([f], view, NameOf).Count == 1));
-        Assert.Single(SettingsLook.Features([Rota(true, null, null)], SettingsView.Of("robin", null), NameOf));
+        return f;
+    }
+
+    [Fact]
+    public void Features_are_with_their_parts_settings_and_none_is_behind_more()
+    {
+        List<Contract> all = [.. Enumerable.Range(1, 12).Select(n => One("mise", n)), Rota("true")];
+        var group = SettingsLook.Groups(all, SettingsView.All, NameOf).Single();
+        Assert.Equal((8, 4, 1), (group.First.Count, group.More.Count, group.Used.Count));
+    }
+
+    [Fact]
+    public async Task Each_child_has_a_row_with_its_own_way_back()
+    {
+        var row = Drawn(await RowAsync(Rota("true", null, "false", null)));
+        Assert.Contains("aria-label=\"Rota for Robin\"", row);
+        Assert.Contains("Off. Changed by Alex on 27 December.", row);
+        Assert.Contains("aria-label=\"Same as everyone: rota for Robin\"", row);
+        Assert.DoesNotContain("Same as everyone: rota for Juno", row);
+        Assert.Contains("As for everyone.", row);
+        // Off for everyone there's nothing to choose for one, and what was chosen is kept.
+        var off = Drawn(await RowAsync(Rota("false", "false", "false", null)));
+        Assert.DoesNotContain("Rota for Robin", off);
+        Assert.Contains("kept for when it's back on", off);
+        // Its part isn't answering: nobody is named.
+        var down = Rota("true");
+        down.SubjectsUnavailable = true;
+        Assert.Contains("is running and open to you", Drawn(await RowAsync(down)));
+    }
+
+    /// <summary>Fixed for the home, a child may still have a feature off. Anything else is the same for them all, and only told.</summary>
+    [Fact]
+    public async Task Whats_fixed_is_told_for_each()
+    {
+        var most = Seats(s => (s.ForEachSubject, s.Noun, s.Fixed, s.YoursToChange) = (true, "child", true, false));
+        most.Subjects.Add(new SettingSubject { Id = "1", Name = "Robin", Value = "4", Chosen = "9" });
+        var row = Drawn(await RowAsync(most));
+        Assert.DoesNotContain("<form", row);
+        Assert.Contains("9 was chosen, and isn't allowed here now.", row);
+    }
+
+    [Fact]
+    public async Task Fixed_on_the_home_may_still_have_a_feature_off()
+    {
+        var rota = Rota("false", "false");
+        (rota.Fixed, rota.Source, rota.ChangedBy, rota.ChangedAt) = (true, SettingSource.Household, "Alex", Timestamp.FromDateTimeOffset(new(2026, 12, 27, 0, 0, 0, TimeSpan.Zero)));
+        var row = Drawn(await RowAsync(rota));
+        Assert.Contains("Changed by Alex on 27 December.", row);
+        Assert.DoesNotContain("Fixed by", row);
+        Assert.Contains("/settings/reset", row);
+        rota = Rota("true");
+        (rota.Fixed, rota.Source) = (true, SettingSource.Platform);
+        row = Drawn(await RowAsync(rota));
+        Assert.Contains("Fixed by whoever runs Foyer.", row);
+        Assert.Contains("role=\"switch\"", row);
+    }
+
+    /// <summary>Started without what's stored, nothing can be put back, so no way back is offered.</summary>
+    [Fact]
+    public async Task While_whats_stored_is_ignored_theres_no_way_back()
+    {
+        var rota = Rota("true", "true", "true", "false");
+        (rota.OnlyOff, rota.Subjects[1].YoursToChange) = (true, false);
+        var row = Drawn(await RowAsync(rota));
+        Assert.DoesNotContain("/settings/reset", row);
+        Assert.Contains("aria-label=\"Rota for Robin\"", row);
+        Assert.DoesNotContain("aria-label=\"Rota for Juno\"", row);
+    }
+
+    /// <summary>A number for one child: the same control as the home's, called by what it is and whose.</summary>
+    [Fact]
+    public async Task A_child_may_have_a_number_of_their_own()
+    {
+        var most = Seats(s => (s.ForEachSubject, s.Noun) = (true, "child"));
+        most.Subjects.Add(new SettingSubject { Id = "1", Name = "Robin", Value = "7", Chosen = "7", YoursToChange = true });
+        var row = Drawn(await RowAsync(most));
+        Assert.Matches("<input[^>]*id=\"alpha.seats-1-value\"[^>]*value=\"7\"[^>]*aria-label=\"Seats for Robin\"", row);
+        Assert.Contains("name=\"subject\" value=\"1\"", row);
+        Assert.Contains("name=\"seen\" value=\"7\"", row);
     }
 
     [Fact]
@@ -255,6 +342,7 @@ public sealed partial class SettingsPageTests
         Assert.Equal("/settings", SettingsView.All.Address());
         Assert.Equal("/settings?q=a%26b%3D%2F%2F&show=changed&error=No%21", SettingsView.Of("a&b=//", "changed").Address("No!"));
         Assert.Equal("/settings?q=seats&saved=alpha.seats#alpha.seats", SettingsView.Of("seats", null).Address(saved: "alpha.seats"));
+        Assert.Equal("/running?error=No%21&refused=alpha.seats#alpha.seats", (SettingsView.All with { Page = "/running" }).Address("No!", refused: "alpha.seats"));
         Assert.Equal(80, SettingsView.Of(new('x', 300), "else").Search!.Length);
     }
 

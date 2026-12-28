@@ -195,7 +195,8 @@
     if (!e.detail.boosted || !isPage(e)) return;
     document.dispatchEvent(new CustomEvent('foyer:page'));
     // Or where the page says to look: htmx is never told what came after an address's #.
-    const back = (stay && document.getElementById(stay)) || document.querySelector('#main [data-land]');
+    // Why it was refused comes before where they were: that could be a long way from it.
+    const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]');
     stay = null;
     const folded = back?.closest('details:not([open])');
     if (folded) folded.open = true;
@@ -212,14 +213,19 @@
   // refusing us, a Wi-Fi sign-in page).
   document.addEventListener('htmx:beforeSwap', e => {
     const { xhr, boosted } = e.detail;
-    if (xhr.getResponseHeader('X-Foyer') && (boosted || xhr.status < 400)) return;
+    if (xhr.getResponseHeader('X-Foyer') && xhr.status !== 429 && (boosted || xhr.status < 400)) return;
     e.detail.shouldSwap = false;
     e.detail.isError = true;
   });
   // js/offline.js has already kept what can wait.
   for (const lost of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
     document.addEventListener(lost, e => {
-      const { elt, requestConfig } = e.detail, asked = requestConfig?.verb === 'get';
+      const { elt, requestConfig, xhr } = e.detail, asked = requestConfig?.verb === 'get';
+      if (xhr?.status === 429 && (!asked || e.detail.boosted)) {
+        // Foyer says which it turned away: what was sent, or the page after it.
+        return say(asked ? 'Too much at once. Wait a moment, then try again.' : xhr.getResponseHeader('X-Foyer-Refused') === 'GET'
+          ? 'Saved, but there was too much at once to show it. Wait a moment, then load the page again.' : "That didn't save: too much at once. Wait a moment, then try again.");
+      }
       // Not for the numbers on the tabs, a live page asking again, or a link whose own address is followed instead.
       if (asked && (!elt.closest?.('#main') || elt.matches('[data-live], a[data-panel]'))) return;
       say(asked ? "Can't reach Foyer. Check your connection, then try again." : "That didn't save. Check your connection, then try again.");

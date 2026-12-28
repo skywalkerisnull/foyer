@@ -57,6 +57,21 @@ public sealed class SettingsReaderTests
         Assert.Equal(2, reader.Kept.Answers.Count);
     }
 
+    /// <summary>One that isn't on or off is a child's own, over the home's, and may be more than it.</summary>
+    [Fact]
+    public void A_child_may_have_a_number_of_their_own()
+    {
+        var most = Setting.Number("odd.most", null, "Most", "In a day.", 3, 1, 9) with { Lowest = SettingLevel.Subject };
+        var modules = new ModuleSet([new Odd(most, Size), new Alpha()], new ConfigurationBuilder().Build());
+        Assert.Equal((true, false), (modules.HasSubjects("odd"), modules.HasSubjects("alpha")));
+        var reader = new SettingsReader(modules);
+        reader.TakeUp(new([Home("odd.most", "4"), new("odd.most", From.Subject, null, "1", new("7"))], People, 1));
+        Assert.Equal((7, 4, 4), (reader.Get(most, Whom.For("1")), reader.Get(most, Whom.For("2")), reader.Get(most)));
+        // Capped above, theirs is held to that as the home's is.
+        reader.TakeUp(new([new("odd.most", From.Platform, null, "", new(Most: 5)), new("odd.most", From.Subject, null, "1", new("7"))], People, 2));
+        Assert.Equal((5, 3), (reader.Get(most, Whom.For("1")), reader.Get(most)));
+    }
+
     [Fact]
     public void One_change_leaves_the_rest_and_is_in_use_at_the_next_question()
     {

@@ -43,6 +43,8 @@ services:
       Home__FirstIn: ${FOYER_FIRST_IN:-}
       # Who runs Foyer itself, written the same way. Empty, nobody does, and the server's own limits and timings stay as they are (docs/adr/0019).
       Foyer__RunBy: ${FOYER_RUN_BY:-}
+      # "true" starts Foyer without what's chosen on its settings pages, when one of those keeps it from working. Nothing is deleted, and what was turned off stays off.
+      Foyer__Settings__Ignore: ${FOYER_SETTINGS_IGNORE:-}
       Auth__ClientCertificatePath: /etc/foyer/certs/entra.pfx
       Coles__Enabled: "true"
       Coles__SearchPartner: ""

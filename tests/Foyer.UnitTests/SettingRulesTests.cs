@@ -169,4 +169,50 @@ public sealed class SettingRulesTests
         Assert.Null(No(Seats, From.Household, "6", (From.Household, new("5", Locked: true)), (From.Person, new(Locked: true, Most: 2))));
         Assert.Contains("already recorded", No(Seats with { Takes = Takes.Converts }, From.Household, "6"));
     }
+
+    [Fact]
+    public void Whoever_runs_foyer_may_fix_the_homes_at_something()
+    {
+        var homes = Seats with { Highest = SettingLevel.Household, Lowest = SettingLevel.Person };
+        var fixedAt = Of(homes, (From.Files, new("5")), (From.Platform, new("6", Locked: true)), (From.Household, new("7")), (From.Person, new("8")));
+        Assert.Equal(("6", From.Platform, From.Platform), (fixedAt.Value, fixedAt.Of, fixedAt.Locked!.Value));
+        Assert.Null(SettingRules.Refusal(homes, From.Platform, "6", new Dictionary<From, Said> { [From.Platform] = new("6", Locked: true) }));
+        // But never choose it for them and leave it open.
+        Assert.NotNull(SettingRules.Refusal(homes, From.Platform, "6", new Dictionary<From, Said> { [From.Platform] = new("6") }));
+        Assert.NotNull(SettingRules.Refusal(homes, From.Household, "7", new Dictionary<From, Said> { [From.Platform] = new("6", Locked: true) }));
+        // Nor fix it at more than the server's files allow, or more than their own cap.
+        Assert.NotNull(SettingRules.Refusal(homes, From.Platform, "9", new Dictionary<From, Said> { [From.Platform] = new("9", Most: 8, Locked: true) }));
+        // The home has no such way: a lock of its own is only ever at what it chose.
+        Assert.Equal("7", Of(homes, (From.Household, new("7", Locked: true)), (From.Person, new("8"))).Value);
+    }
+
+    [Fact]
+    public void Limits_only_tighten_and_only_where_theres_somebody_below()
+    {
+        var homes = Seats with { Highest = SettingLevel.Household, Lowest = SettingLevel.Household };
+        foreach (var good in new Said[] { new(), new(Most: 30), new(Least: 2, Most: 2), new(Locked: true), new("4", Locked: true) }) Assert.Null(SettingRules.Unfit(homes, From.Platform, good));
+        foreach (var bad in new Said[] { new(Most: 51), new(Least: 0), new(Least: 9, Most: 8), new(Least: 51), new(Choices: ["a"]) }) Assert.NotNull(SettingRules.Unfit(homes, From.Platform, bad));
+        Assert.NotNull(SettingRules.Unfit(homes, From.Household, new(Locked: true)));
+        Assert.NotNull(SettingRules.Unfit(homes with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform }, From.Platform, new(Most: 30)));
+        Assert.Null(SettingRules.Unfit(Style, From.Platform, new(Choices: ["a", "c"])));
+        foreach (var bad in new Said[] { new(Choices: []), new(Choices: ["a", "z"]), new(Most: 1) }) Assert.NotNull(SettingRules.Unfit(Style, From.Platform, bad));
+    }
+
+    [Fact]
+    public void The_same_said_twice_is_one_word()
+    {
+        Assert.Equal(new Said(Choices: ["a", "b"]), new Said(Choices: ["a", "b"]));
+        Assert.Equal(new Said(Choices: ["a", "b"]).GetHashCode(), new Said(Choices: ["a", "b"]).GetHashCode());
+        Assert.NotEqual(new Said(Choices: ["a", "b"]), new Said(Choices: ["a"]));
+        Assert.NotEqual(new Said(Choices: ["a"]), new Said());
+    }
+
+    [Fact]
+    public void Whats_tried_first_is_whoever_runs_foyers_and_in_use_at_once()
+    {
+        var risky = Seats with { Lowest = SettingLevel.Platform, Risky = true };
+        Assert.Null(risky.Fault);
+        Assert.NotNull((risky with { Takes = Takes.Restart }).Fault);
+        Assert.NotNull((risky with { Lowest = SettingLevel.Household }).Fault);
+    }
 }

@@ -151,10 +151,7 @@ internal static class AuthSetup
                 oidc.Events.OnRemoteFailure = context =>
                 {
                     context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(AuthSetup)).LogWarning("A sign-in didn't finish.");
-                    var tried = context.Request.Cookies.ContainsKey(TriedCookie);
-                    if (tried) context.Response.Cookies.Delete(TriedCookie);
-                    else context.Response.Cookies.Append(TriedCookie, "1", new CookieOptions { MaxAge = TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
-                    context.Response.Redirect(tried ? "/denied?unfinished=1" : "/");
+                    Unfinished(context.HttpContext);
                     context.HandleResponse();
                     return Task.CompletedTask;
                 };
@@ -233,6 +230,15 @@ internal static class AuthSetup
 
     /// <summary>A part's notify-only hubs: pages connect with their session, other clients with a token.</summary>
     public static bool IsHubRequest(HttpRequest request) => IsUnderPart(request, "hubs");
+
+    /// <summary>For a sign-in that can't be finished: once more by itself, and after that when they ask.</summary>
+    public static void Unfinished(HttpContext context)
+    {
+        var tried = context.Request.Cookies.ContainsKey(TriedCookie);
+        if (tried) context.Response.Cookies.Delete(TriedCookie);
+        else context.Response.Cookies.Append(TriedCookie, "1", new CookieOptions { MaxAge = TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
+        context.Response.Redirect(tried ? "/denied?unfinished=1" : "/");
+    }
 
     /// <summary>The server for assistants: tokens only, like the API it calls.</summary>
     private static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Assistants.McpSetup.Path);
