@@ -1,5 +1,6 @@
 @using Prospera.Server.Infrastructure
 @inject PersonClock Clock
+@inject HomeChoices Home
 @* What leads a budget: what is safe to spend, until when, and a word beside it when that may be out. /week/safe works it out. *@
 @if (view == SafeView.NotSetUp)
 {
@@ -10,7 +11,7 @@
 else
 {
     <h1 class="@($"lead-figure {(Safe.SafeCents < 0 ? "lead-figure--short" : "")}".TrimEnd())"><span class="visually-hidden">@Title. </span>@(Safe.SafeCents < 0 ? "Short by " : "")@MoneyText.Format(Math.Abs(Safe.SafeCents))</h1>
-    <p class="lead-says">@(Safe.SafeCents < 0 ? "" : view == SafeView.Safe ? "safe to spend " : "spare ")@(payday is not null ? "today" : view == SafeView.Safe ? $"until {SafeText.ShortDay(Safe.NextPay.ToDay())}" : "over the next five weeks")@How</p>
+    <p class="lead-says">@(Safe.SafeCents < 0 ? "" : view == SafeView.Safe ? "safe to spend " : "spare ")@(payday is not null ? "today" : view == SafeView.Safe ? $"until {SafeText.ShortDay(Safe.NextPay.ToDay())}" : $"over the next {SpanText.Next(Home.Get(ProsperaSettings.SafeWindow))}")@How</p>
 }
 @if (SafeText.Doubt(Safe) is { } doubt)
 {

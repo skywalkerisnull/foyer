@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Server;
 using Prospera.Server.Imports;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Transactions;
@@ -20,7 +21,7 @@ public class AccountFilesTests
 
     private static AccountFiles Plan(AccountNow? account, params FileToPlan[] files)
     {
-        var plan = new AccountFiles(account);
+        var plan = new AccountFiles(account, ProsperaSettings.DuplicateDays.Usually());
         var byId = files.ToDictionary(f => f.Id);
         foreach (var id in AccountFiles.Order(account, files.Select(f => (f.Id, f.File?.Rows.Min(r => (DateOnly?)r.Date), f.File?.Rows.Max(r => (DateOnly?)r.Date))))) plan.Add(byId[id]);
         plan.Finish();

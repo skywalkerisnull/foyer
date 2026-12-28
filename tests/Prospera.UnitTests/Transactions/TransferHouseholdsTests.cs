@@ -23,7 +23,7 @@ public sealed class TransferHouseholdsTests
 
     [Theory]
     [CombinatorialStyles]
-    public void Nothing_that_was_spent_or_earned_is_hidden(Style style, int confirmed, int behind, bool ragged, bool onlyPaid)
+    public void Nothing_that_was_spent_or_earned_is_hidden(Style style, int confirmed, int behind, bool ragged, bool onlyPaid, int apart)
     {
         var (made, truth, wrong) = (0, 0, new List<string>());
         for (var seed = 0; seed < 150; seed++)
@@ -48,7 +48,9 @@ public sealed class TransferHouseholdsTests
 
             foreach (var row in rows.Where(r => r.IsSorted)) routes.Against(accounts[row.Account], row.Cents > 0, Words(row), 1);
             var sides = rows.Where(r => !said.Contains(r.Id)).Select(r => new TransferSide(r.Id, accounts[r.Account], r.Date, r.Cents, Words(r), r.IsSorted)).ToList();
-            var (pairs, open) = RouteMatcher.Pair(sides, routes);
+            // As Prospera does by itself: the usual days, and in a home that chose others the tighter and the wider say the same.
+            var ways = new[] { Usual.Transfers.DaysApart, apart }.Distinct().Select(days => RouteMatcher.Pair(sides, routes, days)).ToList();
+            var (pairs, open) = (ways.Select(w => w.Pairs).Aggregate((a, b) => [.. a.Where(p => b.Any(o => (o.OutId, o.InId) == (p.OutId, p.InId)))]), ways.SelectMany(w => w.Open).ToHashSet());
             made += pairs.Count;
             truth += rows.Count(r => r.Cents < 0 && r.IsTransfer && byId.ContainsKey(r.Mate) && !said.Contains(r.Id));
             foreach (var (outId, inId, reason) in pairs)
@@ -59,7 +61,7 @@ public sealed class TransferHouseholdsTests
 
             var recorded = Enumerable.Range(0, Names.Length).ToDictionary(i => accounts[i], i => rows.Where(r => r.Account == i).Select(r => r.Date).ToList() is { Count: > 0 } days
                 ? ((DateOnly First, DateOnly Last)?)(days.Min(), days.Max()) : null);
-            foreach (var side in RouteMatcher.OneSided(sides, routes, new HashSet<Guid>([.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })]), recorded))
+            foreach (var side in RouteMatcher.OneSided(sides, routes, new HashSet<Guid>([.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })]), recorded, 3))
             {
                 var row = byId[side.Id];
                 if (!row.IsTransfer || accounts[row.Other] != side.OtherAccountId) wrong.Add($"{seed}: {row.Text} {row.Cents} marked, {side.Reason}");
@@ -132,8 +134,8 @@ public sealed class TransferHouseholdsTests
     private sealed class CombinatorialStylesAttribute : Xunit.v3.DataAttribute
     {
         public override ValueTask<IReadOnlyCollection<ITheoryDataRow>> GetData(System.Reflection.MethodInfo testMethod, Xunit.Sdk.DisposalTracker disposalTracker) =>
-            new([.. from style in Enum.GetValues<Style>() from confirmed in new[] { 1, 3 } from behind in new[] { 0, 30 } from ragged in new[] { false, true } from onlyPaid in new[] { false, true }
-                 select new TheoryDataRow(style, confirmed, behind, ragged, onlyPaid)]);
+            new([.. from style in Enum.GetValues<Style>() from confirmed in new[] { 1, 3 } from behind in new[] { 0, 30 } from ragged in new[] { false, true } from onlyPaid in new[] { false, true } from apart in new[] { 3, 2, 6 }
+                 select new TheoryDataRow(style, confirmed, behind, ragged, onlyPaid, apart)]);
 
         public override bool SupportsDiscoveryEnumeration() => true;
     }

@@ -11,8 +11,6 @@ internal static class AccountText
     public static string SameDay(int count, string where) =>
         $"Leave out anything the bank shows after it.{(count > 1 ? $" There are {count} {(where == "here" ? "here" : $"in {where}")} from that day. Use the balance beside whichever of them the bank ran last." : "")}";
 
-    /// <summary>A value older than this is shown with a warning beside its date.</summary>
-    public const int OldValueDays = 90;
 
     /// <summary>The kinds, in the order they are offered.</summary>
     public static readonly IReadOnlyList<AccountKind> Kinds = [.. Enum.GetValues<AccountKind>().Where(k => k != AccountKind.Unspecified)];
@@ -76,5 +74,9 @@ internal static class AccountText
         OwnershipShares.Split(cents, [.. account.Owners.Select((o, i) => new Share(Guid.Parse(o.PersonId), o.BasisPoints, DateTimeOffset.UnixEpoch.AddDays(i)))])
             .ToDictionary(p => p.Key.ToString(), p => p.Value);
 
-    public static bool IsOld(DateOnly value, DateOnly today) => value < today.AddDays(-OldValueDays);
+    /// <summary>Whether a value is shown with a warning beside its date.</summary>
+    /// <param name="value">When it was recorded.</param>
+    /// <param name="today">The day it is.</param>
+    /// <param name="after">After how many days, as <see cref="ProsperaSettings.OldValuation"/> has it.</param>
+    public static bool IsOld(DateOnly value, DateOnly today, int after) => value < today.AddDays(-after);
 }

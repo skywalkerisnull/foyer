@@ -36,7 +36,7 @@ public sealed partial class TransactionGrpcService
 
         var names = await db.BudgetNamesAsync(ct);
         if (budgetId is { } chosen && !names.ContainsKey(chosen)) throw RpcErrors.Invalid("for_budget_id", "Choose the household or a person.");
-        var inBudgets = await new BudgetLines(db).AccountsAsync(ct);
+        var inBudgets = await budgetLines.AccountsAsync(ct);
         var income = (await db.Categories.Where(c => c.Kind == CategoryKind.Income).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
         var others = await OtherAccountsAsync(rows, ct);
         var splits = (await db.TransactionSplits.Where(s => ids.Contains(s.TransactionId)).ToListAsync(ct)).ToLookup(s => s.TransactionId);
@@ -108,7 +108,7 @@ public sealed partial class TransactionGrpcService
         IReadOnlyList<TransactionEntity> rows, ILookup<Guid, TransactionSplitEntity> splits, Func<TransactionEntity, Guid?> otherAccount, CancellationToken ct)
     {
         var found = new Dictionary<(Guid, int), (Guid, ForReason)>();
-        var sharing = await new BudgetLines(db).SharingAsync(ct);
+        var sharing = await budgetLines.SharingAsync(ct);
         if (!sharing.IsOn) return found;
         var income = (await db.Categories.Where(c => c.Kind == CategoryKind.Income).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
         foreach (var row in rows.Where(r => r.Date >= sharing.From && sharing.BudgetByAccount.ContainsKey(r.AccountId)))

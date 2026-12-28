@@ -1,4 +1,6 @@
 @using System.Globalization
+@using Prospera.Server.Infrastructure
+@inject HomeChoices Home
 @* What leads Home: how much one budget can spend and until when, said as a sentence, with each budget's figure as the switch and the week. *@
 <header class="lead lead--two">
     <div class="lead-what">
@@ -11,7 +13,7 @@
         else
         {
             <h1 class="@($"lead-figure {(IsShort ? "lead-figure--short" : "")}".TrimEnd())"><span class="visually-hidden">Home. </span><PanelLink Href="@Working" Query="false">@if (IsShort) { <Icon Name="alert" /> }<Money Cents="Math.Abs(Safe.SafeCents)" /></PanelLink></h1>
-            <p class="lead-says">@Says&#32;<Explain Label="How safe to spend is worked out">The least these accounts would hold in the next five weeks, with everything due paid and your weekly envelopes spent, less what is set aside. An estimate, not financial advice.</Explain></p>
+            <p class="lead-says">@Says&#32;<Explain Label="How safe to spend is worked out">The least these accounts would hold in the next @SpanText.Next(Ahead), with everything due paid and your weekly envelopes spent, less what is set aside. An estimate, not financial advice.</Explain></p>
         }
         @if (SafeText.Doubts(Safe) is { Length: > 0 } doubts) { <p class="lead-doubts"><Icon Name="alert" /><span>@doubts <PanelLink Href="@Working" Query="false">See why</PanelLink></span></p> }
     </div>
@@ -57,7 +59,9 @@
     /// <summary>The working behind the figure: its panel, once Budget has one.</summary>
     private string Working => AppPages.PanelAt("/prospera/week/safe") is null ? At.Url : "/prospera/week/safe" + At.Query();
 
-    private string Says => $"{SafeText.Is(Safe)} in {BudgetText.Budget(At.Budget.Name)} {SafeText.When(Safe)}";
+    private int Ahead => Home.Get(ProsperaSettings.SafeWindow);
+
+    private string Says => $"{SafeText.Is(Safe)} in {BudgetText.Budget(At.Budget.Name)} {SafeText.When(Safe, Ahead)}";
 
     protected override void OnParametersSet() => view = SafeText.View(Safe);
 

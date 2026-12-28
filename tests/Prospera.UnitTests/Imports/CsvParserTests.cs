@@ -237,7 +237,7 @@ public class CsvParserTests
     [Fact]
     public void Limits_are_enforced()
     {
-        Assert.Throws<ImportFileException>(() => CsvParser.Parse(new byte[5 * 1024 * 1024 + 1], Plain));
+        Assert.Throws<ImportFileException>(() => CsvParser.Parse(new byte[5 * 1024 * 1024 + 1], Plain, null, ImportLimits.Of(new Chosen())));
         Assert.Throws<ImportFileException>(() => Parse("\n\n"));
         Assert.Throws<ImportFileException>(() => Parse("Date,Description,Debit,Credit\n", DebitCredit));
 

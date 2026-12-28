@@ -9,6 +9,7 @@
 @using Prospera.Server.Web.Components.Loans
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
 @inject NavigationManager Navigation
 @if (account is null || names is null) { return; } @* still loading, or sent on *@
 <a class="back" href="/prospera/accounts"><Icon Name="left" />Accounts</a>
@@ -49,7 +50,7 @@ else
             @if (account.ValueDate?.ToDay() is { } valued)
             {
                 @if (holds && entered) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(valued). <PanelLink Href="/prospera/shares/prices" Query="false" Class="tap tap--after">Enter prices</PanelLink></p> }
-                else if (AccountText.IsOld(valued, today)) { <p><span class="badge badge--warn"><Icon Name="history" />Recorded on @DayText.Short(valued), @(today.DayNumber - valued.DayNumber) days ago</span></p> }
+                else if (AccountText.IsOld(valued, today, Settings.Get(ProsperaSettings.OldValuation))) { <p><span class="badge badge--warn"><Icon Name="history" />Recorded on @DayText.Short(valued), @(today.DayNumber - valued.DayNumber) days ago</span></p> }
                 else { <p class="small soft">Recorded on @DayText.Short(valued)</p> }
             }
             @if (account.HasBalanceCents && account.Owners.Count > 1)
@@ -182,7 +183,8 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 </div>
 
 @code {
-    private const int Recent = 10, FewRecent = 5, ChartMonths = 3, Most = 1000;
+    private const int Recent = 10, FewRecent = 5, ChartMonths = 3;
+    private int most;
 
     [Parameter] public Guid Id { get; set; }
     /// <summary>"loan" or "investment" just after /loans/new added it.</summary>
@@ -271,6 +273,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         var imports = (await Api.ListImportsAsync(found.Id)).Where(i => i.State == ImportState.Confirmed).ToList();
         lastImport = imports.FirstOrDefault();
         openingImport = imports.LastOrDefault(i => i.FirstDate is not null && i.FirstDate.Equals(found.OpeningDate));
+        most = Settings.Get(ProsperaSettings.PageMost);
         var latest = await Api.ListTransactionsAsync(new() { AccountId = found.Id });
         total = latest.TotalCount;
         if (loan is not null) paidFrom = LoanFigures.PaidFromInstead(loan, latest.Transactions, names!.Accounts, today);
@@ -286,7 +289,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         budgets = await Api.ListBudgetsAsync();
         if (found.Kind.HoldsCash()) shortfalls = [.. (await Api.ListAccountShortfallsAsync()).Where(s => s.AccountId == found.Id)];
         balances = Balances(found, latest.NextPageToken.Length == 0 ? latest.Transactions
-            : (await Api.ListTransactionsAsync(new() { AccountId = found.Id, From = today.AddMonths(-ChartMonths).ToProto(), PageSize = Most })).Transactions);
+            : (await Api.ListTransactionsAsync(new() { AccountId = found.Id, From = today.AddMonths(-ChartMonths).ToProto(), PageSize = most })).Transactions);
     }
 
     /// <summary>Back from today's balance, over the chart's months or as many as there are.</summary>
@@ -295,7 +298,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         var (start, balance) = (today.AddMonths(-ChartMonths), found.BalanceCents);
         List<(DateOnly, long)> days = [(today, balance)];
         // More than are read at once: the days before them aren't known.
-        if (newestFirst.Count == Most) start = newestFirst[^1].Date.ToDay().AddDays(1);
+        if (newestFirst.Count == most) start = newestFirst[^1].Date.ToDay().AddDays(1);
         foreach (var day in newestFirst.GroupBy(t => t.Date.ToDay()).TakeWhile(d => d.Key >= start))
         {
             if (day.Key < today) days.Add((day.Key, balance));

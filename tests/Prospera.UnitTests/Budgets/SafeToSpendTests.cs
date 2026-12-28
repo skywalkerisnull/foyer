@@ -15,7 +15,7 @@ public class SafeToSpendTests
         (new(2027, 1, 15), 420000), (new(2027, 1, 28), -36800), (new(2027, 1, 28), 230000),
     ];
 
-    private static SafeToSpendResult Example() => SafeToSpend.Calculate(357546, Today, Pay, Schedule, [Reserve(28000), Reserve(9000)], [(156892, 223900), (80000, 0)]);
+    private static SafeToSpendResult Example() => SafeToSpend.Calculate(357546, Today, 35, Pay, Schedule, [Reserve(28000), Reserve(9000)], [(156892, 223900), (80000, 0)]);
 
     private static SpendingReserve Reserve(long weekly, params (DateOnly, long)[] bills) => new((from, to) => BudgetCalendar.PartsBetween(weekly, from, to), bills);
 
@@ -45,13 +45,13 @@ public class SafeToSpendTests
         var days = Example().Days;
 
         Assert.Equal((35, Today, new DateOnly(2027, 1, 28)), (days.Count, days[0].Date, days[^1].Date));
-        Assert.Equal(1000, SafeToSpend.Calculate(1000, Today, Pay, [(new(2027, 1, 29), -500)], [], []).SafeCents);
-        Assert.Equal(500, SafeToSpend.Calculate(1000, Today, Pay, [(new(2027, 1, 28), -500)], [], []).SafeCents);
+        Assert.Equal(1000, SafeToSpend.Calculate(1000, Today, 35, Pay, [(new(2027, 1, 29), -500)], [], []).SafeCents);
+        Assert.Equal(500, SafeToSpend.Calculate(1000, Today, 35, Pay, [(new(2027, 1, 28), -500)], [], []).SafeCents);
     }
 
     /// <summary>The example with Internet taken out of the schedule, to be paid from Eating out.</summary>
     private static SafeToSpendResult WithBill(DateOnly due, long cents) =>
-        SafeToSpend.Calculate(357546, Today, Pay, [.. Schedule.Where(s => s.Item2 != -8900)], [Reserve(28000), Reserve(9000, (due, cents))], [(156892, 215000), (80000, 0)]);
+        SafeToSpend.Calculate(357546, Today, 35, Pay, [.. Schedule.Where(s => s.Item2 != -8900)], [Reserve(28000), Reserve(9000, (due, cents))], [(156892, 215000), (80000, 0)]);
 
     [Fact]
     public void A_spending_envelope_pays_its_bill_from_what_is_reserved()
@@ -72,7 +72,7 @@ public class SafeToSpendTests
     [Fact]
     public void A_spending_envelopes_bill_before_the_pay_comes_off_as_well()
     {
-        var result = SafeToSpend.Calculate(100000, Today, Pay, [], [Reserve(7000, (new(2026, 12, 20), 500), (new(2026, 12, 30), 300))], []);
+        var result = SafeToSpend.Calculate(100000, Today, 35, Pay, [], [Reserve(7000, (new(2026, 12, 20), 500), (new(2026, 12, 30), 300))], []);
 
         // Late today; then the 30th; then a day's 1000 from the 31st.
         Assert.Equal((99500, 99200, 98200), (result.Days[0].Cents, result.Days[5].Cents, result.Days[6].Cents));
@@ -85,7 +85,7 @@ public class SafeToSpendTests
     public void Without_a_pay_in_these_days_envelopes_are_reserved_from_tomorrow(string? pay)
     {
         var result = SafeToSpend.Calculate(
-            357546, Today, pay is null ? null : DateOnly.Parse(pay), [(new(2026, 12, 28), -36800), (new(2027, 1, 28), -36800)], [Reserve(28000), Reserve(9000)], [(80000, 0)]);
+            357546, Today, 35, pay is null ? null : DateOnly.Parse(pay), [(new(2026, 12, 28), -36800), (new(2027, 1, 28), -36800)], [Reserve(28000), Reserve(9000)], [(80000, 0)]);
 
         Assert.Equal((null, new DateOnly(2026, 12, 26)), (result.NextPay, result.ReservedFrom));
         Assert.Equal((24232, 104232, new DateOnly(2027, 1, 28)), (result.SafeCents, result.LowPointCents, result.LowPointOn));
@@ -93,12 +93,12 @@ public class SafeToSpendTests
 
     [Fact]
     public void A_pay_on_the_last_day_is_known() =>
-        Assert.Equal(new DateOnly(2027, 1, 28), SafeToSpend.Calculate(0, Today, new(2027, 1, 28), [], [], []).NextPay);
+        Assert.Equal(new DateOnly(2027, 1, 28), SafeToSpend.Calculate(0, Today, 35, new(2027, 1, 28), [], [], []).NextPay);
 
     [Fact]
     public void What_is_late_or_due_today_counts_today()
     {
-        var result = SafeToSpend.Calculate(10000, Today, Pay, [(new(2026, 12, 15), -3000), (Today, -2000)], [], []);
+        var result = SafeToSpend.Calculate(10000, Today, 35, Pay, [(new(2026, 12, 15), -3000), (Today, -2000)], [], []);
 
         Assert.Equal((5000, 5000, Today), (result.Days[0].Cents, result.LowPointCents, result.LowPointOn));
     }
@@ -108,12 +108,12 @@ public class SafeToSpendTests
     [InlineData(156892, 223900, 0)]
     [InlineData(-5000, 0, 0)]
     public void Held_is_what_a_set_aside_envelope_has_beyond_its_bills(long left, long due, long held) =>
-        Assert.Equal(held, SafeToSpend.Calculate(1000000, Today, Pay, [], [], [(left, due)]).HeldCents);
+        Assert.Equal(held, SafeToSpend.Calculate(1000000, Today, 35, Pay, [], [], [(left, due)]).HeldCents);
 
     [Fact]
     public void Being_short_is_negative()
     {
-        var result = SafeToSpend.Calculate(-10000, Today, Pay, [(new(2027, 1, 5), -5000)], [], [(2000, 0)]);
+        var result = SafeToSpend.Calculate(-10000, Today, 35, Pay, [(new(2027, 1, 5), -5000)], [], [(2000, 0)]);
 
         Assert.Equal((-17000, -15000, new DateOnly(2027, 1, 5)), (result.SafeCents, result.LowPointCents, result.LowPointOn));
     }

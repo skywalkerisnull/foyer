@@ -5,6 +5,7 @@
 @using Prospera.Server.Web.Components.Scenarios
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject HomeChoices Home
 @if (view is null) { return; } @* still loading *@
 <PanelPage Title="@view.Of(edited).What" Subtitle="@view.Scenario.Name" Back="@($"/prospera/whatif/{Id}")">
     <div class="row">
@@ -36,7 +37,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var found = await ScenarioView.LoadAsync(Api, Clock, Id, Years, Context.RequestAborted);
+        var found = await ScenarioView.LoadAsync(Api, Clock, Id, Years, Home, Context.RequestAborted);
         at = found.Scenario.Changes.ToList().FindIndex(c => c.Id == Change.ToString());
         if (at < 0) throw new ApiNotFoundException();
         edited = found.Scenario.Changes[at];

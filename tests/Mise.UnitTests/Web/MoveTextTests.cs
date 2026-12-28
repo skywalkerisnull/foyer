@@ -61,7 +61,7 @@ public class MoveTextTests
         var rolls = Get("rolls");
         var thursday = new DateOnly(2026, 12, 24);
 
-        var lines = MoveText.Consequences(roast, thursday, [rolls], weekShopped: true, closesVote: true);
+        var lines = MoveText.Consequences(roast, thursday, [rolls], weekShopped: true, closesVote: true, DayOfWeek.Saturday);
         Assert.Equal(
             [
                 (AlertTone.Info, "Monday's Leftovers: Rolled rib eye roast depend on this meal. They'll move to Friday 25 too."),
@@ -72,17 +72,19 @@ public class MoveTextTests
             lines);
 
         // Three days later is still fresh. Not shopped, into next week: it follows to that week's list.
-        var nextWeek = MoveText.Consequences(Get("bolognese"), new DateOnly(2026, 12, 25), [], weekShopped: false, closesVote: false);
+        var nextWeek = MoveText.Consequences(Get("bolognese"), new DateOnly(2026, 12, 25), [], weekShopped: false, closesVote: false, DayOfWeek.Saturday);
         Assert.Empty(nextWeek);
         var friday = Get("bolognese");
         friday.Date = "2026-12-25";
         Assert.Equal([(AlertTone.Info, "It moves to that week's shopping list.")],
-            MoveText.Consequences(friday, new DateOnly(2026, 12, 28), [], weekShopped: false, closesVote: false));
+            MoveText.Consequences(friday, new DateOnly(2026, 12, 28), [], weekShopped: false, closesVote: false, DayOfWeek.Saturday));
 
         // Not shopped, same week: nothing to say.
-        Assert.Empty(MoveText.Consequences(roast, new DateOnly(2026, 12, 22), [], weekShopped: false, closesVote: false));
+        // Where weeks start on Monday, the same move from Sunday is into another week.
+        Assert.Contains(MoveText.Consequences(roast, new DateOnly(2026, 12, 22), [], weekShopped: false, closesVote: false, DayOfWeek.Monday), l => l.Text == "It moves to that week's shopping list.");
+        Assert.Empty(MoveText.Consequences(roast, new DateOnly(2026, 12, 22), [], weekShopped: false, closesVote: false, DayOfWeek.Saturday));
 
         // A freezer meal or takeaway isn't bought: no freshness or shopping lines.
-        Assert.Empty(MoveText.Consequences(Get("soup"), new DateOnly(2027, 1, 2), [], weekShopped: true, closesVote: false));
+        Assert.Empty(MoveText.Consequences(Get("soup"), new DateOnly(2027, 1, 2), [], weekShopped: true, closesVote: false, DayOfWeek.Saturday));
     }
 }
