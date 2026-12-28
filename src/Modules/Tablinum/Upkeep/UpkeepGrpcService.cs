@@ -9,7 +9,7 @@ using Tablinum.Infrastructure;
 namespace Tablinum.Upkeep;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Household household, INotifier notifier) : UpkeepService.UpkeepServiceBase
+public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, IPeople home, INotifier notifier) : UpkeepService.UpkeepServiceBase
 {
     /// <summary>How long before a warranty ends it's worth saying.</summary>
     public const int WarrantyDays = 30;
@@ -20,7 +20,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
     {
         var ct = context.CancellationToken;
         var today = clock.Today;
-        var me = await household.MeAsync(User(context), ct);
+        var me = await home.MeAsync(User(context), ct);
         var jobs = await JobsAsync(db.Jobs.Where(j => j.PersonId == null || (me != null && j.PersonId == me.Id)), context);
         var soon = today.AddDays(WarrantyDays);
         var ending = await db.Things.AsNoTracking().Where(t => t.WarrantyUntil >= today && t.WarrantyUntil <= soon).OrderBy(t => t.WarrantyUntil).ThenBy(t => t.Name).ToListAsync(ct);
@@ -149,7 +149,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         check.Done();
         var work = await db.Work.AsNoTracking().Include(w => w.Thing).Where(w => (thing == null || w.ThingId == thing) && (job == null || w.JobId == job) && (trade == null || w.TradeId == trade))
             .OrderByDescending(w => w.DoneOn).ThenByDescending(w => w.RecordedAt).Take(limit).ToListAsync(context.CancellationToken);
-        var me = await household.MeAsync(User(context), context.CancellationToken);
+        var me = await home.MeAsync(User(context), context.CancellationToken);
         return new ListWorkResponse { Work = { work.Select(w => ToContract(w, me, context)) } };
     }
 
@@ -190,7 +190,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var job = of.JobId is null ? null : await db.Jobs.FromSql($"SELECT * FROM tablinum.jobs WHERE id = {of.JobId} FOR UPDATE").FirstOrDefaultAsync(ct);
         if (job is not null) await HoldTradesAsync(job.Id, ct);
         var work = await db.Work.FromSql($"SELECT * FROM tablinum.work WHERE id = {id} FOR UPDATE").AsNoTracking().Include(w => w.Uses).FirstOrDefaultAsync(ct) ?? throw Checks.NotFound("Record");
-        if (!MayUndo(work, await household.MeAsync(User(context), ct), context)) throw Checks.NotYours();
+        if (!MayUndo(work, await home.MeAsync(User(context), ct), context)) throw Checks.NotYours();
         foreach (var use in work.Uses.OrderBy(u => u.ConsumableId))
         {
             if (await LockConsumableAsync(use.ConsumableId, ct) is not { } one) continue;
@@ -220,8 +220,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
 
     public override async Task<ListPeopleResponse> ListPeople(ListPeopleRequest request, ServerCallContext context)
     {
-        var me = await household.MeAsync(User(context), context.CancellationToken);
-        return new ListPeopleResponse { People = { (await household.PeopleAsync(context.CancellationToken)).Select(p => new Person { Id = p.Id.ToString(), Name = p.Name, IsMe = p.Id == me?.Id }) } };
+        var me = await home.MeAsync(User(context), context.CancellationToken);
+        return new ListPeopleResponse { People = { (await home.AllAsync(context.CancellationToken)).Everyone.Select(p => new Person { Id = p.Id.ToString(), Name = p.Name, IsMe = p.Id == me?.Id }) } };
     }
 
     /// <summary>Every consumable there won't be enough of, and when.</summary>
@@ -284,7 +284,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         job.Tools = check.Text("tools", said.Tools, 300);
         job.ManualPage = check.Number("manualPage", said.ManualPage, 0, 9999);
         job.PersonId = check.Id("personId", said.PersonId, "Choose somebody in the household.");
-        if (job.PersonId is { } person && (await household.PeopleAsync(ct)).All(p => p.Id != person)) check.Wrong("personId", "Choose somebody in the household.");
+        if (job.PersonId is { } person && (await home.AllAsync(ct)).Find(person) is null) check.Wrong("personId", "Choose somebody in the household.");
 
         var uses = new Dictionary<Guid, int>();
         foreach (var use in said.Uses)
@@ -308,7 +308,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
     private async Task<WorkEntity> RecordAsync(Work said, Guid id, Guid thing, ServerCallContext context, CancellationToken ct)
     {
         var check = new Checks();
-        var me = await household.MeAsync(User(context), ct);
+        var me = await home.MeAsync(User(context), ct);
         var work = new WorkEntity { Id = id, ThingId = thing, RecordedBy = me?.Id, RecordedAt = clock.Now };
         work.What = check.Text("what", said.What, 80, "Enter what was done.");
         work.DoneOn = check.Date("doneOn", said.DoneOn) ?? clock.Today;
@@ -325,7 +325,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
         var by = me;
         if (check.Id("personId", said.PersonId, "Choose somebody in the household.") is { } person)
         {
-            by = (await household.PeopleAsync(ct)).FirstOrDefault(p => p.Id == person);
+            by = (await home.AllAsync(ct)).Find(person);
             if (by is null) check.Wrong("personId", "Choose somebody in the household.");
         }
 
@@ -341,7 +341,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
     private async Task<Work> WorkAsync(WorkEntity work, ServerCallContext context)
     {
         await db.Entry(work).Reference(w => w.Thing).LoadAsync(context.CancellationToken);
-        return ToContract(work, await household.MeAsync(User(context), context.CancellationToken), context);
+        return ToContract(work, await home.MeAsync(User(context), context.CancellationToken), context);
     }
 
     private static Work ToContract(WorkEntity w, HomePerson? me, ServerCallContext context) => new()
@@ -355,8 +355,8 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
     private async Task<IReadOnlyList<Job>> JobsAsync(IQueryable<JobEntity> which, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var people = (await household.PeopleAsync(ct)).ToDictionary(p => p.Id);
-        var me = await household.MeAsync(User(context), ct);
+        var people = await home.AllAsync(ct);
+        var me = await home.MeAsync(User(context), ct);
         var jobs = await which.AsNoTracking().Include(j => j.Thing).Include(j => j.Uses).ThenInclude(u => u.Consumable).OrderBy(j => j.NextDue).ThenBy(j => j.Name).ThenBy(j => j.Id).ToListAsync(ct);
         return
         [
@@ -371,7 +371,7 @@ public sealed class UpkeepGrpcService(TablinumDbContext db, HomeClock clock, Hou
                     _ => null,
                 },
                 Steps = { j.Steps }, Minutes = j.Minutes, Tools = j.Tools, ManualPage = j.ManualPage,
-                PersonId = j.PersonId?.ToString() ?? "", PersonName = j.PersonId is { } p && people.TryGetValue(p, out var who) ? who.Name : "", IsMine = j.PersonId is not null && j.PersonId == me?.Id,
+                PersonId = j.PersonId?.ToString() ?? "", PersonName = people.Find(j.PersonId)?.Name ?? "", IsMine = j.PersonId is not null && j.PersonId == me?.Id,
                 NextDue = j.NextDue.Iso(), LastDone = j.LastDone.Iso(), Revision = j.Revision.ToString(CultureInfo.InvariantCulture), Round = j.Round.ToString(CultureInfo.InvariantCulture),
                 Uses = { j.Uses.OrderBy(u => u.Consumable.Name, StringComparer.OrdinalIgnoreCase).Select(u => new Use { ConsumableId = u.ConsumableId.ToString(), Amount = u.Amount, Name = u.Consumable.Name, Size = u.Consumable.Size, Left = u.Consumable.Remaining }) },
             }),
