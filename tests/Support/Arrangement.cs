@@ -162,12 +162,13 @@ public sealed class Arrangement : IAsyncDisposable
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            if (jar.Count > 0) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
+            // Many may be asked at once.
+            lock (jar) if (jar.Count > 0) request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
             var response = await base.SendAsync(request, ct);
             foreach (var set in response.Headers.TryGetValues("Set-Cookie", out var all) ? all : [])
             {
                 var pair = set.Split(';')[0].Split('=', 2);
-                if (pair[1].Length == 0) jar.Remove(pair[0]); else jar[pair[0]] = pair[1];
+                lock (jar) if (pair[1].Length == 0) jar.Remove(pair[0]); else jar[pair[0]] = pair[1];
             }
 
             return response;
