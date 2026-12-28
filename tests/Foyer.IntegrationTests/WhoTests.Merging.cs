@@ -529,5 +529,8 @@ public sealed partial class WhoTests
         // Whoever changed the home's is still known.
         Assert.Equal(keep.ToString(), await SqlAsync(data, "SELECT changed_by FROM home.setting_values WHERE setting = 'alpha.seats' AND level = 4"));
         Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.setting_values WHERE value IS NOT NULL AND (person_id = '{other}' OR subject = '{other}')"));
+        // Nothing is left with somebody who's gone, but for an empty row that tells the other containers so.
+        Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.setting_values WHERE person_id = '{other}' OR changed_by = '{other}'"));
+        Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.setting_changes WHERE person_id = '{other}' OR subject = '{other}' OR changed_by = '{other}'"));
     }
 }
