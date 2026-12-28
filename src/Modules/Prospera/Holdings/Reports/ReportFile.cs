@@ -2,7 +2,9 @@ using System.Globalization;
 using System.Text;
 using ExcelDataReader;
 using ExcelDataReader.Exceptions;
+using Prospera.Server.Data;
 using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Holdings.Reports;
 
@@ -23,9 +25,19 @@ internal sealed record ReportTrade(
 /// <param name="Unreadable">The rows of the two sheets that couldn't be read, as people count rows.</param>
 internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOnlyList<ReportTrade> Trades, int Elsewhere, int Income, IReadOnlyList<string> Unreadable)
 {
+    /// <summary>The largest file that is read, in bytes.</summary>
+    public const int MostBytes = 8 * 1024 * 1024;
+    /// <summary>The longest word for a movement. Real ones have a few words.</summary>
+    public const int WordMax = 100;
     private const int MostRows = 20_000, MostColumns = 60, MostBlankRows = 500, HeadingsWithin = 15;
     private const string HoldingsSheet = "Domestic Holdings", TradesSheet = "Domestic Portfolio Transactions", Asx = ".ASX";
     private static readonly string[] Abroad = ["International Holdings", "Int. Portfolio Transactions"];
+
+    /// <summary>Whether all of what is held was read, so that what isn't among <see cref="Holdings"/> is held no more.</summary>
+    public bool HasAllHoldings { get; private init; }
+
+    /// <summary>How many of the broker's accounts the rows are from.</summary>
+    public int Accounts => Holdings.Select(h => h.Account).Concat(Trades.Select(t => t.Account)).Where(a => a.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Count();
 
     static ReportFile() => Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
 
@@ -35,6 +47,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
     /// <exception cref="ImportFileException">It isn't a report that can be read. The message is for a person.</exception>
     public static ReportFile Read(byte[] content)
     {
+        if (content.Length > MostBytes) throw new ImportFileException("The file is larger than 8 MB. Export a shorter period.");
         var sheets = Sheets(content);
         var (held, traded) = (sheets.GetValueOrDefault(HoldingsSheet), sheets.GetValueOrDefault(TradesSheet));
         if (held is null && traded is null) throw new ImportFileException("This Excel file isn't nabtrade's Transactions report. For a bank account, export CSV, OFX or QIF.");
@@ -43,7 +56,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         foreach (var row in held is null ? [] : Rows(held, HoldingsSheet, "Code", "Quantity"))
         {
             if (Code(row["Code"]) is not { } code) elsewhere++;
-            else if (Number(row["Quantity"], 8) is not { } units) unreadable.Add($"{HoldingsSheet}, row {row.Number}");
+            else if (!CanBeKept(code) || Number(row["Quantity"], 8) is not { } units || !IsCount(units)) unreadable.Add($"{HoldingsSheet}, row {row.Number}");
             else
             {
                 holdings.Add(new(row.Number, Text(row["Account"]), code, Text(row["Description"]), units, Price(row["Market Price"]), Day(row["Market Price As At"]), Price(row["Average Price"])));
@@ -53,7 +66,9 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         foreach (var row in traded is null ? [] : Rows(traded, TradesSheet, "Code", "Date", "Movement Type", "Quantity"))
         {
             if (Code(row["Code"]) is not { } code || Text(row["Exchange Currency"]) is not ("" or "AUD")) elsewhere++;
-            else if (Day(row["Date"]) is not { } date || Number(row["Quantity"], 8) is not { } units || units == 0 || Text(row["Movement Type"]) is not { Length: > 0 } movement)
+            else if (Day(row["Date"]) is not { } date || Number(row["Quantity"], 8) is not { } units || units == 0 || !IsCount(units)
+                || Text(row["Movement Type"]) is not { Length: > 0 and <= WordMax } movement || !CanBeKept(code) || Text(row["Confirmation Number"]).Length > HoldingEntryEntity.ReferenceMax
+                || date.Year < Fields.EarliestYear || new[] { "Value", "Brokerage", "Other Fees", "Settlement Amount (AUD)" }.Any(money => Cents(row[money]) is < -Fields.MaxCents or > Fields.MaxCents))
             {
                 unreadable.Add($"{TradesSheet}, row {row.Number}");
             }
@@ -66,8 +81,19 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         }
 
         elsewhere += Abroad.Sum(name => Count(sheets.GetValueOrDefault(name), "Code"));
-        return new(holdings, trades, elsewhere, Count(sheets.GetValueOrDefault("Interest and dividends"), "Date"), unreadable);
+        return new(holdings, trades, elsewhere, Count(sheets.GetValueOrDefault("Interest and dividends"), "Date"), unreadable)
+        {
+            HasAllHoldings = held is not null && !unreadable.Any(row => row.StartsWith(HoldingsSheet, StringComparison.Ordinal)),
+        };
     }
+
+    /// <summary>Without what is dated after a day, which can't have happened: those trades can't be read right, and such a price is nobody's.</summary>
+    public ReportFile UpTo(DateOnly latest) => this with
+    {
+        Holdings = [.. Holdings.Select(h => h.PricedOn > latest ? h with { PriceMicros = null, PricedOn = null } : h)],
+        Trades = [.. Trades.Where(t => t.Date <= latest)],
+        Unreadable = [.. Unreadable, .. Trades.Where(t => t.Date > latest).Select(t => $"{TradesSheet}, row {t.Row}")],
+    };
 
     private static Dictionary<string, List<object?[]>> Sheets(byte[] content)
     {
@@ -170,7 +196,12 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         return DateOnly.TryParseExact(Text(cell), ["d/M/yyyy", "d MMM yyyy", "d-MMM-yyyy", "yyyy-MM-dd"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) ? day : null;
     }
 
-    private static long? Price(object? cell) => Number(cell, 6) is > 0 and var micros ? micros : null;
+    /// <summary>Whether a security here can have the code.</summary>
+    private static bool CanBeKept(string code) => code.Length <= SecurityEntity.CodeMax && code.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-');
+
+    private static bool IsCount(long unitsE8) => unitsE8 is >= -Whole.MostUnits and <= Whole.MostUnits;
+
+    private static long? Price(object? cell) => Number(cell, 6) is > 0 and <= Whole.MostPrice and var micros ? micros : null;
     private static long? Cents(object? cell) => Number(cell, 2);
     private static long? Abs(long? cents) => cents is { } some ? Math.Abs(some) : null;
 

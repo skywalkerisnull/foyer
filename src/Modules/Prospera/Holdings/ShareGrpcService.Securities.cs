@@ -55,6 +55,7 @@ public sealed partial class ShareGrpcService
 
         (security.Exchange, security.Code, security.Name, security.Kind, security.NoLongerTradesFrom) = (asked.Exchange, asked.Code, asked.Name, asked.Kind, gone);
         var fields = FieldChange.Between(before, Describe(security));
+        if (fields.Count > 0) security.ShareReportId = null;
         if (fields.Count > 0) changes.Record(RecordTypes.Security, id, "changed", [new("security", before[0].Value, before[0].Value), .. fields]);
         await SaveCodeAsync(ct);
         var book = (await db.SecurityBooksAsync([id], onlyOn: clock.Today(), ct))[id];
@@ -240,7 +241,7 @@ public sealed partial class ShareGrpcService
             new("price", price is null ? null : UnitText.Price(price.PriceMicros), UnitText.Price(micros)),
         ]);
         if (price is null) db.SecurityPrices.Add(price = new() { SecurityId = security.Id, Date = date, Source = PriceSource.Typed });
-        price.PriceMicros = micros;
+        (price.PriceMicros, price.ShareReportId) = (micros, null);
         return true;
     }
 

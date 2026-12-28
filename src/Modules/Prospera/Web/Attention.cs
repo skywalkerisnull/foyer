@@ -88,11 +88,12 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var uncategorised = api.ListTransactionsAsync(new() { Uncategorised = true, PageSize = 1 }, ct);
         var payments = api.ListCardPaymentsAsync(countOnly: true, ct);
         var imports = api.ListImportsAsync(ct: ct);
+        var reports = api.ListShareReportsAsync(ct);
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
         var recurring = api.ListRecurringSuggestionsAsync(ct);
         var cleared = api.GetStartAgainAsync(ct);
-        await Task.WhenAll(cleared, recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, worth, statements);
+        await Task.WhenAll(cleared, recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, reports, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -140,6 +141,9 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
 
         found.AddRange((await imports).Where(i => i.State == ImportState.Draft)
             .Select(i => new AttentionItem(AttentionAbout.Activity, false, "import", $"{i.FileName} isn't imported yet", "It waits for you to check it.", $"/prospera/import/{i.Id}", "Check")));
+
+        found.AddRange((await reports).Where(r => r.State == ImportState.Draft)
+            .Select(r => new AttentionItem(AttentionAbout.Activity, false, "import", $"{r.FileName} isn't imported yet", "It waits for you to check it.", ShareReportForms.Address(r.Id), "Check")));
 
         found.AddRange((await statements).Where(s => s.DisagreesOn is not null)
             .Select(s => new AttentionItem(AttentionAbout.Accounts, false, "equal", $"{names.AccountName(s.AccountId)} no longer agrees with its statement of {DayText.Short(s.DisagreesOn)}",

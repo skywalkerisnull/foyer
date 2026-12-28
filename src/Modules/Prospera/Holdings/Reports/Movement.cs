@@ -18,6 +18,9 @@ internal static class Movement
     public static readonly IReadOnlyList<HoldingEntryKind> Choices =
         [HoldingEntryKind.Buy, HoldingEntryKind.Sell, HoldingEntryKind.Reinvested, HoldingEntryKind.TransferIn, HoldingEntryKind.TransferOut];
 
+    /// <summary>Whether a word can only mean one thing, so that nobody is asked.</summary>
+    public static bool IsPlain(string word) => Known.ContainsKey(word);
+
     /// <summary>Null when nobody has said and it isn't plain. An answer of Unspecified leaves it out.</summary>
     public static HoldingEntryKind? Of(string word, IReadOnlyDictionary<string, HoldingEntryKind> answers) =>
         answers.TryGetValue(word, out var said) || Known.TryGetValue(word, out said) ? said : null;

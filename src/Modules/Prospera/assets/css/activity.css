@@ -204,3 +204,4 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .account-picks .account-pick:hover strong { text-decoration: underline; }
 .balance-check { background: var(--c-surface); }
 }
+.imp-entries { margin: 0; padding: 0; list-style: none; }

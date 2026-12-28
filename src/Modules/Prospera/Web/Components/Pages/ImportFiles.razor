@@ -1,5 +1,6 @@
 @page "/prospera/import"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
@@ -26,13 +27,14 @@ else if (!IsAll)
             }
             <FileDrop Next="@next" />
         </PostForm>
-        <p class="part-note imp-how">Nothing is saved until you confirm.<Explain Label="How importing works">Download a file from your bank: CSV, OFX or QIF, up to 5 MB and 20,000 rows each, 20 files at a time. Prospera works out which account it is from, or asks you. You then check its rows, and choose which to save. Any import can be removed later.</Explain></p>
+        <p class="part-note imp-how">Nothing is saved until you confirm.<Explain Label="How importing works">Download a file from your bank: CSV, OFX or QIF, up to 5 MB and 20,000 rows each, 20 files at a time. Prospera works out which account it is from, or asks you. You then check its rows, and choose which to save. Any import can be removed later. For shares, drop nabtrade’s Transactions report, an Excel file (.xls) up to 8 MB.</Explain></p>
     </div></section>
 }
 @if (!IsAll && next is null && waiting > 1)
 {
     <Notice Icon="import"><p><strong>@waiting files are waiting to be checked.</strong> They are kept for a day.</p><a class="btn btn--primary" href="@ImportsTogether.Address">Check them together</a></Notice>
 }
+@if (!IsAll) { <ReportsWaiting Reports="reports" /> }
 @if (all.Count > 0)
 {
     <section class="sheet" aria-labelledby="history">
@@ -84,6 +86,37 @@ else if (!IsAll)
         <div class="pager"><a class="btn" href="@($"/prospera/import?show=all{(string.IsNullOrEmpty(ShowAccount) ? "" : $"&show_account={ShowAccount}")}&shown={shown.Count + Step}#file-{shown[^1].Id}")">Show @Step more</a></div>
     }
 }
+@if (string.IsNullOrEmpty(ShowAccount) && reports.Count > 0)
+{
+    <section class="sheet" aria-labelledby="reports">
+        <div class="part">
+            <div class="part-head">
+                <h2 id="reports">Shares reports</h2>
+                @if (!IsAll && reports.Count > Recent) { <a href="/prospera/import?show=all#reports">All @reports.Count</a> }
+            </div>
+            <ul class="rows">
+                @foreach (var report in reports.Take(IsAll ? reports.Count : Recent))
+                {
+                    <li>
+                        <div class="row-main">
+                            <a class="row-name" href="@ShareReportForms.Address(report.Id)">@report.FileName</a>
+                            <span class="row-meta">@(accounts.TryGetValue(report.AccountId, out var into) ? into.Name : "No account chosen yet"). Uploaded @Day(report.CreatedAt) by @people.GetValueOrDefault(report.CreatedBy, "someone").</span>
+                            <span class="row-meta">@(report.State switch { ImportState.Draft => "It is kept for a day.", ImportState.Undone => "Taken out again.", _ => $"{ShareReportForms.Brought(report.EntryCount, report.PriceCount)} brought in." })</span>
+                        </div>
+                        <div class="row-end--acts">
+                            @if (report.State == ImportState.Draft) { <a class="row-act" href="@ShareReportForms.Address(report.Id)">Check<span class="visually-hidden"> @report.FileName</span></a> }
+                            @if (report.State == ImportState.Undone) { <span class="badge"><Icon Name="close" />Removed</span> }
+                            @if (report.State == ImportState.Confirmed)
+                            {
+                                <RowMenu Label="@Unique($"More for {report.FileName}, shares report")"><PanelLink Href="@(ShareReportForms.Address(report.Id) + "/undo")" Query="false" Class="is-danger"><Icon Name="bin" />Take this report out</PanelLink></RowMenu>
+                            }
+                        </div>
+                    </li>
+                }
+            </ul>
+        </div>
+    </section>
+}
 
 @code {
     private const int Recent = 5, Step = 25;
@@ -100,6 +133,7 @@ else if (!IsAll)
     private Account? aimed;
     private Dictionary<string, string> people = [];
     private IReadOnlyList<Import> all = [];
+    private IReadOnlyList<ShareReport> reports = [];
     private List<Import> imports = [];
     private List<Account> filters = [];
     private Dictionary<string, string> names = [];
@@ -126,6 +160,7 @@ else if (!IsAll)
         choices = [.. listed.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn is null)];
         aimed = choices.FirstOrDefault(a => a.Id == AccountId);
         people = (await Api.ListPeopleAsync()).ToDictionary(p => p.Id, p => p.DisplayName);
+        reports = await Api.ListShareReportsAsync();
         all = await Api.ListImportsAsync();
         next = Context.Items[ImportForms.ReadItem] as string;
         waiting = all.Count(i => i.State == ImportState.Draft);

@@ -31,7 +31,7 @@ internal static class ChangeText
             "rule" => Rule(change, fields),
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer"
                 : Value(fields, "by") is null ? "linked a transfer" : "had Prospera link a transfer", Lines(change, "by")),
-            "import" => Import(change, fields),
+            "import" or "share_report" => Import(change, fields),
             "recurring_item" => Recurring(change, fields, names),
             "scenario" => Scenario(change, fields),
             "goal" => Goal(change, fields),
@@ -332,6 +332,9 @@ internal static class ChangeText
         "target_date" => "Reach it by",
         "text" => "Text to look for",
         "saved_count" => "Transactions",
+        "entry_count" => "Buys, sales and other entries",
+        "price_count" => "Prices",
+        "security_count" => "New shares or funds",
         "from_account" => "From",
         "to_account" => "To",
         "transfer_account" => "Other account",

@@ -1,7 +1,9 @@
 @page "/prospera/import/together"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 <a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+<ReportsWaiting />
 @if (plan is null) { return; } @* still loading *@
 @if (plan.Accounts.Count == 0 && plan.Others.Count == 0)
 {

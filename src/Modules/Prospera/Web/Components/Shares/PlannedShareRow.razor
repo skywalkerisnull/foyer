@@ -1,0 +1,41 @@
+@* What a report would do to one security, in the list of its draft. *@
+<div class="row-main">
+    <span class="row-name">@Share.Code <span class="soft">@Share.Name</span></span>
+    @if (Share.Entries.Count > 0)
+    {
+        <ul class="imp-entries">
+            @foreach (var entry in Share.Entries)
+            {
+                <li class="row-meta">@ImportWords.Day(entry.Date): @(entry.IsFromBefore ? "Already owned before the trades" : ShareText.Name(entry.Kind)), @UnitText.Units(entry.UnitsE8) units@(Cost(entry))</li>
+            }
+        </ul>
+    }
+    @foreach (var line in Lines) { <span class="row-meta">@line</span> }
+    @if (Share.UnknownWords.Count > 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Say what @string.Join(" and ", Share.UnknownWords.Select(w => $"“{w}”")) means first</span> }
+    @if (Share.Problem != ShareReportProblem.Unspecified) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />@ShareReportForms.Why(Share.Problem)</span> }
+    @if (Share.Entries.Count > 0 && Share.OutByE8 != 0) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />Not what the report holds</span> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PlannedShare Share { get; set; } = null!;
+
+    private IEnumerable<string> Lines
+    {
+        get
+        {
+            if (Share.Problem == ShareReportProblem.Unspecified && Share.UnknownWords.Count == 0) yield return ShareReportForms.Ends(Share);
+            if (Share.AlreadyHereCount > 0) yield return $"{ImportWords.Count(Share.AlreadyHereCount, "trade is", "trades are")} here already.";
+            if (Share.LeftOutCount > 0) yield return $"{ImportWords.Count(Share.LeftOutCount, "movement is", "movements are")} left out, as you said.";
+            if (Share.RowsWithoutAmount.Count > 0) yield return $"{ShareReportForms.Rows(Share.RowsWithoutAmount)} of the transactions sheet {(Share.RowsWithoutAmount.Count == 1 ? "doesn’t" : "don’t")} say what was paid, so {(Share.RowsWithoutAmount.Count == 1 ? "it doesn’t" : "they don’t")} come in.";
+            foreach (var price in Share.Prices) yield return $"Price {UnitText.Price(price.PriceMicros)} on {ImportWords.Day(price.Date)}.";
+            if (Share.FarPrice is { } far) yield return $"The price {UnitText.Price(far.PriceMicros)} on {ImportWords.Day(far.Date)} doesn’t come in: it is more than double the last one here, or less than half of it. Enter it yourself if it is right.";
+        }
+    }
+
+    private static string Cost(PlannedShareEntry entry) => entry.CostBasis switch
+    {
+        CostBasis.NotKnown => ", what they cost isn’t known",
+        CostBasis.Estimate => $", cost about {MoneyText.Format(entry.AmountCents)}",
+        _ => entry.AmountCents == 0 ? "" : $", {MoneyText.Format(entry.AmountCents)}",
+    };
+}

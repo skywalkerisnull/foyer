@@ -8,6 +8,10 @@ internal static class Uploads
 {
     public static FilePayload Csv(string text, string name = "bank.csv") => new() { Name = name, MimeType = "text/csv", Buffer = Encoding.UTF8.GetBytes(text) };
 
+    /// <summary>The invented report in nabtrade's layout.</summary>
+    public static FilePayload Report(string name = "nabtrade.xls") =>
+        new() { Name = name, MimeType = "application/vnd.ms-excel", Buffer = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Holdings", "Samples", "nabtrade-invented.xls")) };
+
     /// <summary>Chooses a file on /import and waits for its page. With scripts it goes by itself.</summary>
     public static async Task ChooseFileAsync(this IPage page, string baseUrl, FilePayload file, bool javaScript = true)
     {
