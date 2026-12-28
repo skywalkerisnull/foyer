@@ -306,6 +306,72 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Single(Regex.Matches(await parent.GetStringAsync(Turns, Ct), "bath"));
     }
 
+    /// <summary>Sent and saved, and the answer lost on the way back: turning the feature off since doesn't have the phone say it never went. Only its sender is told so.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task What_was_saved_before_it_was_turned_off_isnt_called_unsent(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        var (alex, sam, robin) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("sam"), await foyer.SignInAsync("child-robin"));
+        using var parent = await foyer.ApiAsync("parent");
+        using var child = await foyer.ApiAsync("child");
+        async Task<string> SendAsync(HttpClient browser, string id)
+        {
+            var token = TokenField().Match(await browser.GetStringAsync("/chores/jobs", Ct)).Groups[1].Value;
+            using var sent = new HttpRequestMessage(HttpMethod.Post, "/chores/rota/add") { Content = new FormUrlEncodedContent([new("__RequestVerificationToken", token), new("text", "Robin: bath")]), Headers = { { "X-Foyer-Change", id } } };
+            var answer = await browser.SendAsync(sent, Ct);
+            return $"{(int)answer.StatusCode} {answer.Headers.Location?.OriginalString.Split('?')[^1]}";
+        }
+
+        async Task<HttpStatusCode> CallAsync(HttpClient api, string id)
+        {
+            using var sent = new HttpRequestMessage(HttpMethod.Post, Turns) { Content = JsonContent.Create(new { text = "Juno: bins" }), Headers = { { "X-Foyer-Change", id } } };
+            return (await api.SendAsync(sent, Ct)).StatusCode;
+        }
+
+        var (form, call) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        Assert.Equal("302 /chores/jobs", await SendAsync(alex, form));
+        Assert.Equal(HttpStatusCode.OK, await CallAsync(parent, call));
+        await SetAsync(parent, Rota, new { on = false });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "false");
+
+        const string Off = "302 error=Rota%20is%20turned%20off%20in%20Foyer%27s%20settings.&keep=1";
+        for (var i = 0; i < 2; i++) Assert.Equal("204 ", await SendAsync(alex, form));
+        Assert.Equal(HttpStatusCode.NoContent, await CallAsync(parent, call));
+        Assert.Equal(Off, await SendAsync(alex, Guid.NewGuid().ToString()));
+        // Another's id is answered as one never seen, on a page or the API.
+        Assert.Equal(Off, await SendAsync(sam, form));
+        Assert.Equal(HttpStatusCode.BadRequest, await CallAsync(parent, form));
+        // Signed out, not permitted and closed still come first.
+        using var signedOut = new HttpClient { BaseAddress = foyer.Address };
+        Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(signedOut, call));
+        Assert.Equal(HttpStatusCode.Forbidden, await CallAsync(child, call));
+        await parent.PutAsJsonAsync("/v1/parts/chores", new { on = true, adultsOnly = true }, Ct);
+        await Arrangement.SettleAsync();
+        using var closed = new HttpRequestMessage(HttpMethod.Post, "/chores/rota/add") { Content = new FormUrlEncodedContent([new("text", "Robin: bath")]), Headers = { { "X-Foyer-Change", form } } };
+        Assert.Equal(HttpStatusCode.NotFound, (await robin.SendAsync(closed, Ct)).StatusCode);
+
+        // On again, it's still the one that was saved.
+        await SetAsync(parent, Rota, new { on = true });
+        await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "true");
+        Assert.Equal("204 ", await SendAsync(alex, form));
+        Assert.Single(Regex.Matches(await parent.GetStringAsync(Turns, Ct), "bath"));
+    }
+
+    /// <summary>Saved before Foyer noted whose a change was: still answered as done, since doing it twice is worse.</summary>
+    [Fact]
+    public async Task A_change_from_before_senders_were_kept_is_still_done()
+    {
+        await using var foyer = await StartAsync(split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        var id = Guid.NewGuid();
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var older = data.CreateCommand($"INSERT INTO home.sent_changes (id, received_at) VALUES ('{id}', now())")) await older.ExecuteNonQueryAsync(Ct);
+        await SetAsync(parent, Rota, new { on = false });
+        var alex = await foyer.SignInAsync("alex");
+        using var sent = new HttpRequestMessage(HttpMethod.Post, "/chores/rota/add") { Content = new FormUrlEncodedContent([new("text", "Robin: bath")]), Headers = { { "X-Foyer-Change", id.ToString() } } };
+        Assert.Equal(HttpStatusCode.NoContent, (await alex.SendAsync(sent, Ct)).StatusCode);
+    }
+
     [Fact]
     public async Task A_part_with_no_features_sees_no_change()
     {

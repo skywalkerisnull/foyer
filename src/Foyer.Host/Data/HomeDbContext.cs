@@ -264,6 +264,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasKey(c => c.Id);
             e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(c => c.ReceivedAt).HasColumnName("received_at");
+            e.Property(c => c.SentBy).HasColumnName("sent_by");
             e.HasIndex(c => c.ReceivedAt);
         });
         model.Entity<PushDeviceEntity>(e =>
@@ -326,6 +327,8 @@ public sealed class SentChangeEntity
 {
     public Guid Id { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
+    /// <summary>The sign-in that sent it. None on one from before this was kept.</summary>
+    public string? SentBy { get; set; }
 }
 
 public sealed class PersonEntity

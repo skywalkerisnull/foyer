@@ -48,6 +48,11 @@ internal static class FeatureGate
         {
             await next(context);
         }
+        else if (await SentChanges.IsRepeatAsync(context))
+        {
+            // Saved while it was on, and the answer lost: "not sent" would have it logged twice.
+            context.Response.StatusCode = StatusCodes.Status204NoContent;
+        }
         else if (AuthSetup.IsApiRequest(context.Request))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
