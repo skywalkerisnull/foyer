@@ -29,6 +29,7 @@
     <Compile Include="../Prospera.UnitTests/Excel/ExcelFile.cs" Link="ExcelFile.cs" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="../Prospera.UnitTests/Holdings/Samples/*" LinkBase="Holdings/Samples" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

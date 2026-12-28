@@ -1,0 +1,13 @@
+@* What a new shares account is asked for, in a form. ShareForms.NewAccount reads it. *@
+@using Prospera.Server.Web.Components.Accounts
+<div class="form-grid">
+    <Field Name="name" Label="Name" Hint="What you call it, such as Index funds." autocomplete="off" />
+    <Field Name="institution" Label="Broker (optional)" Value="@Broker" autocomplete="off" />
+</div>
+<OwnersField People="People" />
+<p class="small soft">Money waiting in the broker's cash account isn't counted here. Add that as an everyday account.</p>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Person> People { get; set; } = [];
+    [Parameter] public string? Broker { get; set; }
+}

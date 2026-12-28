@@ -288,6 +288,28 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.False((await home.AccountAsync(account.Id)).OnlyAName);
     }
 
+    [Fact]
+    public async Task What_was_marked_before_the_records_of_an_account_that_was_only_a_name_is_not_missing()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var joint = await home.AddAsync(home.NewJointAccount());
+        // The oldest transaction there is isn't one of Sam's, and an older one still comes after the account began.
+        await home.SpendAsync(joint, Day(2026, 3, 2), -NewAmount(), "Groceries");
+        var paid = await home.SpendAsync(joint, Day(2026, 4, 10), NewAmount(), "Sam house");
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{paid.Id}:markTransfer", new MarkTransferToAccountRequest { PersonId = home.Sam.Id });
+        await home.SpendAsync(joint, Day(2026, 1, 20), -NewAmount(), "Groceries");
+        var theirs = Assert.Single((await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts, a => a.OnlyAName);
+
+        await home.SpendAsync(theirs, Day(2026, 5, 10), -NewAmount(), "Fuel");
+        Assert.Empty((await home.GetAsync<ListMissingSidesResponse>("/prospera/v1/transfers:missing")).Missing);
+
+        // From where their records begin, one without its other side is.
+        var later = await home.SpendAsync(joint, Day(2026, 5, 20), NewAmount(), "Sam house");
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{later.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = theirs.Id });
+        Assert.Equal(later.Id, Assert.Single((await home.GetAsync<ListMissingSidesResponse>("/prospera/v1/transfers:missing")).Missing).TransactionId);
+    }
+
     /// <summary>$650 a week from Sam's account that isn't here: $390 of it recurs and $260 is sent by hand. None of it can leave a balance nobody knows.</summary>
     [Fact]
     public async Task A_forecast_takes_money_from_an_account_that_is_not_here_as_from_outside()
@@ -396,6 +418,34 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Empty((await home.ReadAsync(other)).TransferAccountId);
         marked = await home.ReadAsync(marked);
         Assert.Equal((rainy.Id, ""), (marked.TransferAccountId, marked.TransferTransactionId));
+    }
+
+    [Fact]
+    public async Task Once_a_person_joins_a_marked_side_to_plain_words_the_next_is_completed_by_itself()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var (first, second, to) = (await home.AddAsync(), await home.AddAsync(), await home.AddAsync(AccountKind.Savings));
+        var known = await PairAsync(home, first, to, 1, 5, NewAmount(), "One way");
+        await LinkAsync(home, known.Paid, known.Received);
+
+        // "Deposit" has only ever come from the first account, so a person says it can come from this one too.
+        var marked = await MarkAsync("2026-02-05");
+        var came = await home.SpendAsync(to, Day(2026, 2, 5), -marked.AmountCents, "Deposit");
+        Assert.Empty(came.TransferTransactionId);
+        await LinkAsync(home, marked, came);
+        Assert.Equal(marked.Id, (await home.ReadAsync(came)).TransferTransactionId);
+
+        var next = await MarkAsync("2026-03-05");
+        Assert.Equal(next.Id, (await home.SpendAsync(to, Day(2026, 3, 5), -next.AmountCents, "Deposit")).TransferTransactionId);
+
+        async Task<Transaction> MarkAsync(string on)
+        {
+            var day = DateOnly.Parse(on, System.Globalization.CultureInfo.InvariantCulture);
+            var paid = await home.SpendAsync(second, Day(day.Year, day.Month, day.Day), -NewAmount(), "Other way");
+            await home.PostAsync<Transaction>($"/prospera/v1/transactions/{paid.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = to.Id });
+            return paid;
+        }
     }
 
     [Fact]

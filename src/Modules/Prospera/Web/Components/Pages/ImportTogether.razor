@@ -1,7 +1,9 @@
 @page "/prospera/import/together"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 <a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+<ReportsWaiting />
 @if (plan is null) { return; } @* still loading *@
 @if (plan.Accounts.Count == 0 && plan.Others.Count == 0)
 {
@@ -148,7 +150,7 @@ else
         if (file.From is not null) parts.Add($"{ImportWords.Day(file.From)} to {ImportWords.Day(file.To)}.");
         if (file.NewRows > 0) parts.Add($"{ImportWords.Count(file.NewRows, "transaction")}.");
         if (file.AlreadyHere > 0) parts.Add($"{ImportWords.Count(file.AlreadyHere, "is", "are")} here or in another of these files already, and {(file.AlreadyHere == 1 ? "counts" : "count")} once.");
-        if (file.PossibleDuplicates > 0 && file.Repeats == ImportRepeats.Separate) parts.Add($"{ImportWords.Count(file.PossibleDuplicates, "looks like a repeat", "look like repeats")}, but the bank’s balance counts {(file.PossibleDuplicates == 1 ? "it" : "them")}.");
+        if (file.PossibleDuplicates > 0 && file.Repeats == ImportRepeats.Separate) parts.Add(ImportWords.Counted(file));
         if (file.PossibleDuplicates > 0 && file.Repeats == ImportRepeats.TheSame) parts.Add($"{ImportWords.Count(file.PossibleDuplicates, "repeat")} left out: the bank’s balance comes out without {(file.PossibleDuplicates == 1 ? "it" : "them")}.");
         parts.Add(file.Hold switch
         {

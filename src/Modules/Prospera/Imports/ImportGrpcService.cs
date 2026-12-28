@@ -246,7 +246,7 @@ public sealed partial class ImportGrpcService(
 
         // Planned again under the lock: the account may have changed since the preview.
         var file = ImportReader.Read(import.Format, await ContentAsync(import, ct), ToMapping(import.Mapping), await theirs.LatestAsync(ct), import.Section);
-        var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
+        var reading = await PlanAsync(account, file, ct);
         if (request.PlanToken.Length > 0 && request.PlanToken != PlanToken(reading)) throw RpcErrors.Stale();
         var included = request.IncludeLines.ToHashSet();
         var excluded = request.ExcludeLines.ToHashSet();
@@ -1030,6 +1030,13 @@ public sealed partial class ImportGrpcService(
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
     }
 
+    /// <summary>Plans a draft's file against its account and what that comes to on the file's last date, the same way to show it and to save it.</summary>
+    private async Task<ImportReading> PlanAsync(AccountEntity account, ParsedFile file, CancellationToken ct)
+    {
+        var balance = file.Rows.Count == 0 ? null : (await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), file.Rows.Max(r => r.Date), ct)).GetValueOrDefault(account.Id)?.Cents;
+        return await ImportReader.PlanAsync(db, account.Id, file, ct, stands: ((account.OpeningDate, account.OpeningBalanceCents), balance));
+    }
+
     private async Task<ImportPreview> PreviewAsync(ImportEntity import, CancellationToken ct)
     {
         var mapping = ToMapping(import.Mapping);
@@ -1055,7 +1062,7 @@ public sealed partial class ImportGrpcService(
             .Select(a => new ImportAccountSuggestion { AccountId = a.Id.ToString(), Mismatch = AccountMatcher.Mismatch(About(import), a, numbers) }));
         var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == accountId, ct);
         preview.Mismatch = await MismatchAsync(import, account, ct);
-        var reading = await ImportReader.PlanAsync(db, account.Id, file, ct);
+        var reading = await PlanAsync(account, file, ct);
         var similarIds = reading.Plan.Where(p => p.SimilarTo is not null || p.Answered).Select(p => (p.SimilarTo ?? p.Recognised)!.Value).ToList();
         var similar = await db.Transactions.Where(t => similarIds.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.Description, t.AmountCents }).ToDictionaryAsync(t => t.Id, ct);
 

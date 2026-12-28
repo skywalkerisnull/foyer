@@ -22,6 +22,7 @@ internal static class WebEndpoints
         app.MapReconcileForms();
         app.MapLoanForms();
         app.MapShareForms();
+        app.MapShareReportForms();
         app.MapOffsetForms();
         app.MapSearch();
         app.MapAttention();

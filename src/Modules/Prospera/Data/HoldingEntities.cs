@@ -18,6 +18,8 @@ public sealed class SecurityEntity
     public SecurityKind Kind { get; set; }
     /// <summary>When it was delisted or taken over; null while it trades. Its last price then stands for good.</summary>
     public DateOnly? NoLongerTradesFrom { get; set; }
+    /// <summary>The report that brought it (<see cref="ShareReportEntity"/>); null once a person has changed it, and for one that was typed.</summary>
+    public Guid? ShareReportId { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -53,6 +55,8 @@ public sealed class SecurityPriceEntity
     public PriceSource Source { get; set; }
     /// <summary>Millionths of a dollar for one unit.</summary>
     public long PriceMicros { get; set; }
+    /// <summary>The report that brought it (<see cref="ShareReportEntity"/>); null once a person has changed it, and for one that was typed.</summary>
+    public Guid? ShareReportId { get; set; }
 }
 
 /// <summary>
@@ -87,6 +91,8 @@ public sealed class HoldingEntryEntity
     /// <summary>The shares account that units went to; null when they left the household, and for every other kind.</summary>
     public Guid? OtherAccountId { get; set; }
     public string? Reference { get; set; }
+    /// <summary>The report that brought it (<see cref="ShareReportEntity"/>); null once a person has changed it, and for one that was typed.</summary>
+    public Guid? ShareReportId { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -103,6 +109,9 @@ internal sealed class SecurityConfiguration : IEntityTypeConfiguration<SecurityE
         e.Property(s => s.Name).HasColumnName("name").HasMaxLength(SecurityEntity.NameMax);
         e.Property(s => s.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(20);
         e.Property(s => s.NoLongerTradesFrom).HasColumnName("no_longer_trades_from");
+        e.Property(s => s.ShareReportId).HasColumnName("share_report_id");
+        e.HasIndex(s => s.ShareReportId).HasFilter("share_report_id IS NOT NULL");
+        e.HasOne<ShareReportEntity>().WithMany().HasForeignKey(s => s.ShareReportId).OnDelete(DeleteBehavior.SetNull);
         e.Property(s => s.Version).IsRowVersion();
         e.HasIndex(s => new { s.Exchange, s.Code }).IsUnique();
     }
@@ -146,6 +155,9 @@ internal sealed class SecurityPriceConfiguration : IEntityTypeConfiguration<Secu
         e.Property(p => p.Date).HasColumnName("date");
         e.Property(p => p.Source).HasColumnName("source").HasConversion<string>().HasMaxLength(20);
         e.Property(p => p.PriceMicros).HasColumnName("price_micros");
+        e.Property(p => p.ShareReportId).HasColumnName("share_report_id");
+        e.HasIndex(p => p.ShareReportId).HasFilter("share_report_id IS NOT NULL");
+        e.HasOne<ShareReportEntity>().WithMany().HasForeignKey(p => p.ShareReportId).OnDelete(DeleteBehavior.SetNull);
         e.HasOne<SecurityEntity>().WithMany().HasForeignKey(p => p.SecurityId).OnDelete(DeleteBehavior.Cascade);
     }
 }
@@ -177,6 +189,9 @@ internal sealed class HoldingEntryConfiguration : IEntityTypeConfiguration<Holdi
         e.Property(h => h.CarriedForwardCents).HasColumnName("carried_forward_cents");
         e.Property(h => h.OtherAccountId).HasColumnName("other_account_id");
         e.Property(h => h.Reference).HasColumnName("reference").HasMaxLength(HoldingEntryEntity.ReferenceMax);
+        e.Property(h => h.ShareReportId).HasColumnName("share_report_id");
+        e.HasIndex(h => h.ShareReportId).HasFilter("share_report_id IS NOT NULL");
+        e.HasOne<ShareReportEntity>().WithMany().HasForeignKey(h => h.ShareReportId).OnDelete(DeleteBehavior.SetNull);
         e.Property(h => h.Version).IsRowVersion();
         e.HasIndex(h => new { h.AccountId, h.SecurityId, h.Date });
         e.HasIndex(h => h.SecurityId);

@@ -215,8 +215,11 @@ public sealed class PaymentLinker(
             pairs.Where(p => p.Waiting.Id == side.Id && p.Arrived.Id != arrived.Id && p.Arrived.AccountId == arrived.AccountId)
                 .Any(p => !pairs.Exists(o => o.Arrived.Id == p.Arrived.Id && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= TransferMatcher.MaxDaysApart));
 
+        // What a person marked is so whatever it says. What Prospera marked by itself may have been learnt otherwise since.
         bool IsFromElsewhere(TransactionEntity side, TransactionEntity arrived) =>
-            learnt.Routes.Never(new(arrived.Id, arrived.AccountId, arrived.Date, arrived.AmountCents, learnt.Words.Of(arrived.AccountId, arrived.AmountCents > 0, arrived.MatchText)), side.AccountId);
+            learnt.Routes.Never(Side(arrived), side.AccountId) || (side.LinkedBy == LinkSource.Prospera && learnt.Routes.Never(Side(side), arrived.AccountId));
+
+        TransferSide Side(TransactionEntity row) => new(row.Id, row.AccountId, row.Date, row.AmountCents, learnt.Words.Of(row.AccountId, row.AmountCents > 0, row.MatchText));
 
         void Complete(TransactionEntity side, TransactionEntity arrived)
         {
