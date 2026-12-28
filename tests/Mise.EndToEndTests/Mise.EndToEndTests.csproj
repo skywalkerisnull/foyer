@@ -25,6 +25,11 @@
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Mise's own service worker and offline script as phones have them (its cecbfe0), and what takes its place. For MovedJourneyTests. -->
+    <None Include="mise-as-it-was/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../deploy/mise/moved/**" LinkBase="moved" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Compile Include="../Support/Ports.cs" LinkBase="Support" />
   </ItemGroup>
 </Project>

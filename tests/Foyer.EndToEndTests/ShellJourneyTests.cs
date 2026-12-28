@@ -54,6 +54,26 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Area(page, name).ClickAsync();
     }
 
+    /// <summary>An iPhone never offers to install anything, so the menu says how. Nowhere else does.</summary>
+    [Fact]
+    public async Task On_an_iPhone_the_menu_says_how_to_put_it_on_the_home_screen()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new()
+        {
+            UserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1",
+            ViewportSize = new() { Width = 390, Height = 844 },
+        });
+        await page.Locator("#me > summary").ClickAsync();
+        await page.GetByText("Put Foyer on your Home Screen").ClickAsync();
+        await Expect(page.GetByText("Tap Add to Home Screen, then Add.")).ToBeVisibleAsync();
+        await Expect(page.Locator("#me")).ToHaveAttributeAsync("open", "");
+
+        var computer = await SignInAsync(foyer, "alex");
+        await computer.Locator("#me > summary").ClickAsync();
+        await Expect(computer.Locator("#install-iphone")).ToBeHiddenAsync();
+    }
+
     /// <summary>A phone somewhere new says so by itself, once; choosing a zone holds wherever the phone is.</summary>
     [Fact]
     public async Task Foyer_goes_by_where_the_device_is_until_told_otherwise()

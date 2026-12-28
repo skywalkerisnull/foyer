@@ -444,6 +444,22 @@ public partial class BoundaryTests(Services services)
         foreach (Match asked in PageFile().Matches(page)) Assert.Contains(asked.Groups[1].Value, files);
     }
 
+    /// <summary>Held down, the installed app's icon offers a part's pages while the part is on. The browser asks for them without saying who for.</summary>
+    [Fact]
+    public async Task Its_icon_offers_the_pages_of_parts_that_are_on()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var anyone = new HttpClient { BaseAddress = foyer.Address };
+        async Task<string[]> OffersAsync() => (await anyone.GetFromJsonAsync<JsonElement>("/manifest.webmanifest", Ct)).TryGetProperty("shortcuts", out var all)
+            ? [.. all.EnumerateArray().Select(s => s.GetProperty("name").GetString() + " " + s.GetProperty("url").GetString())] : [];
+        Assert.Equal(["Tonight /alpha/plan"], await OffersAsync());
+
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PutAsJsonAsync("/v1/parts/alpha", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.Empty(await OffersAsync());
+    }
+
     /// <summary>The API can stop taking a session's token before the session ends. The change waits for them to sign in again.</summary>
     [Fact]
     public async Task A_change_the_api_refused_to_hear_isnt_counted_as_done()

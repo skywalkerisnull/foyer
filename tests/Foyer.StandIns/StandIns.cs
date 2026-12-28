@@ -26,7 +26,8 @@ public sealed class Alpha : IModule, IHasCard, ILumen
             new("alpha.style", "Alpha:Style", "Cooking", "What dinner is mostly.", SettingKind.Choice, "roast", [("roast", "Roasts"), ("curry", "Curries")]),
             Setting.Number("alpha.seats", "Alpha:Seats", "Seats", "At the table.", 4, 1, 12),
             new("alpha.motto", "Alpha:Motto", "Motto", "On the menu.", SettingKind.Text, ""),
-        ]);
+        ],
+        Shortcuts: [new("Tonight", "/alpha/plan")]);
 
     public sealed class Options
     {

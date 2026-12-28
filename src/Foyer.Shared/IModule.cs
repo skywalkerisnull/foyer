@@ -52,6 +52,7 @@ public interface IModule
 /// <param name="OwnStyles">True while its pages still bring their own look: the shell's styles for page content then stop at its edge.</param>
 /// <param name="PicturesFrom">Other sites its pages show pictures from: "productimages.example.com".</param>
 /// <param name="SharedTo">Where a page shared to the installed app goes, as <c>?title=&amp;text=&amp;url=</c>. A GET, so it saves nothing. One part can have it.</param>
+/// <param name="Shortcuts">Pages reached by holding the installed app's icon, on phones that have that. Everyone's are the same, whatever they may open.</param>
 /// <param name="Worker">A script of its rules for being used without a connection, for the service worker (js/sw.js says what's in one).</param>
 /// <param name="Notifications">What it tells people's phones about, sent through <see cref="INotifier"/>. Each is a switch on the notifications page.</param>
 /// <param name="Permissions">What can be given to a person or taken away. Few, and named for what someone would say. Each is a policy by its id.</param>
@@ -63,7 +64,11 @@ public interface IModule
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
-    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false);
+    IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
+    IReadOnlyList<Shortcut>? Shortcuts = null);
+
+/// <param name="Name">"Shopping".</param>
+public sealed record Shortcut(string Name, string Path);
 
 /// <summary>Something a person may do in a part. Its id is a policy, for <c>[Authorize]</c> and <c>RequireAuthorization</c>, and what <see cref="Roles.May"/> is asked.</summary>
 /// <param name="Id">The part's id and a name: "mise.plan". Kept with people's choices, so it never changes.</param>

@@ -248,9 +248,16 @@
 
   // ---- Install ----
 
-  if (matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) navigator.storage?.persist?.();
+  const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (installed) navigator.storage?.persist?.();
+  // An iPhone never offers it, so the menu says how. An iPad calls itself a Mac, but a Mac has no touch.
+  const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   let prompt = null;
-  const offer = () => { const b = document.getElementById('install'); if (b) b.hidden = !prompt; };
+  const offer = () => {
+    const button = document.getElementById('install'), steps = document.getElementById('install-iphone');
+    if (button) button.hidden = !prompt;
+    if (steps) steps.hidden = !iPhone || installed;
+  };
   window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); prompt = event; offer(); });
   document.addEventListener('click', event => {
     if (!prompt || !event.target.closest?.('#install')) return;
