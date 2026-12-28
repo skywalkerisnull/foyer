@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228173834_HouseholdAndSignIns";
+    public override string LastMigrationId => "20261228174218_SignInUsername";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1458,6 +1458,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("boolean")
                     .HasDefaultValue(false)
                     .HasColumnName("unconfirmed");
+
+                b.Property<string>("Username")
+                    .HasMaxLength(320)
+                    .HasColumnType("character varying(320)")
+                    .HasColumnName("username");
 
                 b.HasKey("Id");
 
