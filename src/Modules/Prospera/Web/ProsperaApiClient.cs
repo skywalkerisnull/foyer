@@ -244,8 +244,8 @@ public sealed partial class ProsperaApiClient(HttpClient http)
         (await SendAsync<ListAlikeTransactionsResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/alike{Query(("account_id", accountId ?? ""))}", null, ct)).Transactions;
 
     /// <summary>What Prospera linked together lately and can still be undone.</summary>
-    public async Task<IReadOnlyList<LinkedLot>> ListLinkedLotsAsync(CancellationToken ct = default) =>
-        (await SendAsync<ListLinkedLotsResponse>(HttpMethod.Get, "v1/transfers:lots", null, ct)).Lots;
+    public async Task<ListLinkedLotsResponse> ListLinkedLotsAsync(string pageToken = "", CancellationToken ct = default) =>
+        await SendAsync<ListLinkedLotsResponse>(HttpMethod.Get, "v1/transfers:lots?page_token=" + Uri.EscapeDataString(pageToken), null, ct);
 
     /// <summary>Returns the transaction, and the others that were marked with it.</summary>
     public Task<MarkTransferToAccountResponse> MarkTransferToAccountAsync(MarkTransferToAccountRequest request, CancellationToken ct = default) =>

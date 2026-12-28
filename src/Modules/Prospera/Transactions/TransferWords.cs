@@ -38,6 +38,9 @@ internal sealed partial class TransferWords
         }
     }
 
+    /// <summary>What stands where a reference was.</summary>
+    public const char Reference = '#';
+
     /// <summary>The words, with every number that may say where the money went. Empty when there are only references.</summary>
     public string Of(Guid accountId, bool moneyIn, string text)
     {
@@ -47,9 +50,9 @@ internal sealed partial class TransferWords
         var said = Hole().Replace(shape, _ =>
         {
             var at = next++;
-            return slots.TryGetValue((accountId, moneyIn, shape, at), out var slot) && slot.IsReference(numbers[at]) ? " " : numbers[at];
+            return slots.TryGetValue((accountId, moneyIn, shape, at), out var slot) && slot.IsReference(numbers[at]) ? $" {Reference} " : numbers[at];
         });
-        return Tidy(said);
+        return said.All(c => c == Reference || char.IsWhiteSpace(c)) ? "" : Tidy(said);
     }
 
     /// <summary>A description without dates and times, with a mark for each number that isn't a masked one's end.</summary>
@@ -77,7 +80,11 @@ internal sealed partial class TransferWords
     [GeneratedRegex(@"(?<mask>(?:[Xx]{1,}|\*+|\.{2,}|#+)[\s-]*)?[0-9]+")]
     private static partial Regex Number();
 
-    // 25/12/2026, 25-12-26, 25/12, 2026-12-25, 25 DEC 2026, 25DEC, 08:15, 8:15:02
-    [GeneratedRegex(@"(?<![0-9])(?:[0-9]{4}-[0-9]{1,2}-[0-9]{1,2}|[0-9]{1,2}([/.-])[0-9]{1,2}\1(?:[0-9]{4}|[0-9]{2})|[0-9]{1,2}/[0-9]{1,2}|[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?|[0-9]{1,2}[ -]?(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*(?:[ -]?(?:20)?[0-9]{2})?)(?![0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // 25/12/2026, 25-12-26, 25/12, 2026-12-25, 25 DEC 2026, 25DEC, 08:15, 8:15:02. Not "12 JANE", nor unit 3 of "3/14 SMITH ST".
+    private const string Day = "(?:0?[1-9]|[12][0-9]|3[01])", Month = "(?:0?[1-9]|1[0-2])", Time = "(?:[01]?[0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9])?";
+    private const string MonthName = "(?:JAN(?:UARY)?|FEB(?:RUARY)?|MAR(?:CH)?|APR(?:IL)?|MAY|JUNE?|JULY?|AUG(?:UST)?|SEPT?(?:EMBER)?|OCT(?:OBER)?|NOV(?:EMBER)?|DEC(?:EMBER)?)(?![A-Z])";
+
+    [GeneratedRegex("(?<![0-9/])(?:[0-9]{4}-" + Month + "-" + Day + "|" + Day + "([/.-])" + Month + @"\1(?:[0-9]{4}|[0-9]{2})|" + Day + "/" + Month + "|" + Time + "|" + Day + "[ -]?" + MonthName + "(?:[ -]?(?:20)?[0-9]{2})?)(?![0-9/])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Moment();
 }

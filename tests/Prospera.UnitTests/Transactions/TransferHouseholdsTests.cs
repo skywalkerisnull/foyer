@@ -11,8 +11,8 @@ public sealed class TransferHouseholdsTests
     private static readonly string[] Names = ["PAY", "JOINT", "SAVINGS", "HOLIDAY", "SAM", "CARD", "LOAN"];
     private static readonly DateOnly Start = new(2026, 1, 1);
 
-    /// <summary>How a bank writes it: the account's name, a masked number, the end of a number, or that with a reference that is new each time.</summary>
-    public enum Style { Names, Masked, Ends, EndsWithReference }
+    /// <summary>How a bank writes it: the account's name, a masked number, the end of a number, or that with a reference that is new each time; or only a reference.</summary>
+    public enum Style { Names, Masked, Ends, EndsWithReference, OnlyReference }
 
     private sealed record Row(Guid Id, int Account, DateOnly Date, long Cents, string Text, int Other)
     {
@@ -23,14 +23,14 @@ public sealed class TransferHouseholdsTests
 
     [Theory]
     [CombinatorialStyles]
-    public void Nothing_that_was_spent_or_earned_is_hidden(Style style, int confirmed, int behind)
+    public void Nothing_that_was_spent_or_earned_is_hidden(Style style, int confirmed, int behind, bool ragged, bool onlyPaid)
     {
         var (made, truth, wrong) = (0, 0, new List<string>());
         for (var seed = 0; seed < 150; seed++)
         {
             var random = new Random(7400 + seed);
             var accounts = Names.Select(_ => Guid.NewGuid()).ToArray();
-            var rows = Household(random, style, behind);
+            var rows = Household(random, style, behind, ragged);
             var byId = rows.ToDictionary(r => r.Id);
             var words = new TransferWords(rows.GroupBy(r => (accounts[r.Account], r.Cents > 0, r.Text)).Select(g => (g.Key.Item1, g.Key.Item2, g.Key.Text, g.Count())));
             string Words(Row r) => words.Of(accounts[r.Account], r.Cents > 0, r.Text);
@@ -41,7 +41,9 @@ public sealed class TransferHouseholdsTests
                 var mate = byId[one.Mate];
                 said.UnionWith([one.Id, mate.Id]);
                 routes.Confirmed(accounts[one.Account], false, Words(one), accounts[mate.Account], 1, one.Date);
-                routes.Confirmed(accounts[mate.Account], true, Words(mate), accounts[one.Account], 1, mate.Date);
+                // A mark on what was paid, whose other side Prospera then found, teaches one side.
+                if (onlyPaid) routes.Linked(accounts[mate.Account], true, Words(mate), accounts[one.Account]);
+                else routes.Confirmed(accounts[mate.Account], true, Words(mate), accounts[one.Account], 1, mate.Date);
             }
 
             foreach (var row in rows.Where(r => r.IsSorted)) routes.Against(accounts[row.Account], row.Cents > 0, Words(row), 1);
@@ -65,11 +67,12 @@ public sealed class TransferHouseholdsTests
         }
 
         Assert.True(wrong.Count == 0, $"{wrong.Count} wrong of {made}:\n{string.Join('\n', wrong.Take(8))}");
-        // It has to be of some use as well.
+        // It has to be of some use as well, where the bank says where the money went.
+        if (style == Style.OnlyReference) return;
         Assert.True(made * 10 >= truth * 6, $"only {made} of {truth} were linked");
     }
 
-    private static List<Row> Household(Random random, Style style, int behind)
+    private static List<Row> Household(Random random, Style style, int behind, bool ragged)
     {
         var rows = new List<Row>();
         long[] sums = [2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 65_000, 100_000];
@@ -98,12 +101,20 @@ public sealed class TransferHouseholdsTests
         }
 
         rows.RemoveAll(r => r.Date > Start.AddDays(days - 1) || (behind > 0 && r.Account is 2 or 3 && r.Date > Start.AddDays(days - 1 - behind)));
+        if (ragged)
+        {
+            // Each file ends on a day of its own, and one account's begins late.
+            var (ends, late) = (Names.Select(_ => Start.AddDays(days - 1 - random.Next(12))).ToArray(), random.Next(1, 4));
+            rows.RemoveAll(r => r.Date > ends[r.Account] || (r.Account == late && r.Date < Start.AddDays(60)));
+        }
+
         return rows;
 
         string Friend() => new[] { "MIA", "NOAH", "TRADIE" }[random.Next(3)];
         string Reference() => style == Style.EndsWithReference ? $" REF {random.Next(1_000, 10_000)}" : "";
-        string To(int number) => (style == Style.Masked ? $"TRANSFER TO XX{number} APP" : $"TRANSFER TO {number}") + Reference();
-        string From(int number) => (style == Style.Masked ? $"TRANSFER FROM XX{number} APP" : $"TRANSFER FROM {number}") + Reference();
+        string Plain() => $"INTERNET TRANSFER {random.Next(100_000, 1_000_000)}";
+        string To(int number) => style == Style.OnlyReference ? Plain() : (style == Style.Masked ? $"TRANSFER TO XX{number} APP" : $"TRANSFER TO {number}") + Reference();
+        string From(int number) => style == Style.OnlyReference ? Plain() : (style == Style.Masked ? $"TRANSFER FROM XX{number} APP" : $"TRANSFER FROM {number}") + Reference();
         int Number(int account) => 1_111 * (account + 1);
 
         void Other(int account, DateOnly day, long cents, string text, double sorted) =>
@@ -121,7 +132,8 @@ public sealed class TransferHouseholdsTests
     private sealed class CombinatorialStylesAttribute : Xunit.v3.DataAttribute
     {
         public override ValueTask<IReadOnlyCollection<ITheoryDataRow>> GetData(System.Reflection.MethodInfo testMethod, Xunit.Sdk.DisposalTracker disposalTracker) =>
-            new([.. from style in Enum.GetValues<Style>() from confirmed in new[] { 1, 3 } from behind in new[] { 0, 30 } select new TheoryDataRow(style, confirmed, behind)]);
+            new([.. from style in Enum.GetValues<Style>() from confirmed in new[] { 1, 3 } from behind in new[] { 0, 30 } from ragged in new[] { false, true } from onlyPaid in new[] { false, true }
+                 select new TheoryDataRow(style, confirmed, behind, ragged, onlyPaid)]);
 
         public override bool SupportsDiscoveryEnumeration() => true;
     }

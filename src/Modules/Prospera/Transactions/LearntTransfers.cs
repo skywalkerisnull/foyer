@@ -44,6 +44,12 @@ internal static class LearntTransfers
                             select new { g.Key, Times = g.Count(), Last = g.Max() }).ToListAsync(ct);
         foreach (var way in linked.Concat(marked)) routes.Confirmed(way.Key.AccountId, way.Key.MoneyIn, words.Of(way.Key.AccountId, way.Key.MoneyIn, way.Key.MatchText), way.Key.Other, way.Times, way.Last);
         if (routes.IsEmpty) return new(words, routes);
+        var own = await (from t in db.Transactions
+                         where t.TransferId != null && t.LinkedBy == LinkSource.Prospera
+                         join o in db.Transactions on t.TransferId equals o.TransferId
+                         where o.Id != t.Id
+                         select new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText, Other = o.AccountId }).Distinct().ToListAsync(ct);
+        foreach (var way in own) routes.Linked(way.AccountId, way.MoneyIn, words.Of(way.AccountId, way.MoneyIn, way.MatchText), way.Other);
         var against = await db.Transactions.Where(t => t.TransferId == null && t.TransferAccountId == null
                 && (t.LinkedBy == LinkSource.Undone || t.IsSplit || (t.CategoryId != null && t.CategorisedBy != CategorySource.Bank)
                     || db.RecurringItems.Any(i => i.AccountId == t.AccountId && i.Kind != RecurringKind.Transfer && i.MatchText != "" && t.MatchText.Contains(i.MatchText))))

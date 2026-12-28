@@ -30,7 +30,7 @@
 }
 @if (asked.Show is TransfersAsked.Confirmed or TransfersAsked.Linked)
 {
-    @if (lots.Count > 0)
+    @if (lots.Count > 0 || olderLots.Length > 0)
     {
         <section class="sheet">
             <section class="part" id="lots">
@@ -51,6 +51,7 @@
                         </li>
                     }
                 </ul>
+                @if (olderLots.Length > 0) { <a class="btn" href="@((asked with { LotsToken = olderLots }).Url())">Older ones</a> }
             </section>
         </section>
     }
@@ -258,6 +259,14 @@ else
     private int AloneCount => sure.Sum(r => r.WaitingCount);
     /// <summary>What was linked together lately and can be undone together.</summary>
     private IReadOnlyList<LinkedLot> lots = [];
+    private string olderLots = "";
+
+    private async Task<ListLinkedLotsResponse> LotsAsync(CancellationToken ct)
+    {
+        try { return await Api.ListLinkedLotsAsync(asked.LotsToken, ct); }
+        catch (ApiValidationException) when (asked.LotsToken.Length > 0) { return await Api.ListLinkedLotsAsync(ct: ct); } // An address changed by hand: the newest.
+    }
+
 
     private string When(LinkedLot lot)
     {
@@ -291,9 +300,9 @@ else
         var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ListAsync(TransferLinker.Person, TransfersAsked.Confirmed), ListAsync(TransferLinker.Prospera, TransfersAsked.Linked));
         var (lost, joining) = (Api.ListMissingSidesAsync(ct), Api.ListJoinedPaymentsAsync(ct));
         var learning = asked.Show.Length == 0 ? Api.ListLearntTransfersAsync(ct) : Task.FromResult<IReadOnlyList<LearntRoute>>([]);
-        var lately = asked is { Show: TransfersAsked.Linked, PageToken.Length: 0 } ? Api.ListLinkedLotsAsync(ct) : Task.FromResult<IReadOnlyList<LinkedLot>>([]);
+        var lately = asked is { Show: TransfersAsked.Linked, PageToken.Length: 0 } ? LotsAsync(ct) : Task.FromResult(new ListLinkedLotsResponse());
         await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning, lately);
-        lots = await lately;
+        (lots, olderLots) = (await lately) is var found ? (found.Lots, found.NextPageToken) : default;
         sure = await learning;
         joined = await joining;
         together = joined.SelectMany(p => p.Left.Concat(p.Arrived)).Select(s => s.TransactionId).ToHashSet();

@@ -14,7 +14,7 @@ public sealed class TransferSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Setting.Flag("prospera.link-both-sides", Section + ":" + nameof(LinkBothSides), "Link transfers by themselves",
-            "When both sides are in Prospera and earlier ones with the same words were confirmed. Off, they wait on the Transfers page.", true),
+            "When both sides are in Prospera and earlier ones with the same words were confirmed. Off, they wait on the Transfers page. The other side of one that someone marked is still found.", true),
         Setting.Flag("prospera.mark-one-side", Section + ":" + nameof(MarkOneSide), "Take one side for a transfer by its words",
             "When the other account's file isn't here yet, and the same words went to that account at least three times and never anywhere else. Off, Prospera asks first.", false),
     ];

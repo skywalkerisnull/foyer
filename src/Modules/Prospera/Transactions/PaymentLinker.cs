@@ -64,11 +64,13 @@ public sealed class PaymentLinker(
         var fits = await CompleteAsync(fresh, first, last, suggested, learnt.Words, accounts, ct);
 
         var paid = await PaidTransfersAsync(first, last, ct);
-        await LinkCertainAsync(suggestions, fresh, fits, paid, learnt, accounts, ct);
+        // Off is off: only the other side of what someone marked is still found.
+        var byItself = chosen.Value.LinkBothSides;
+        if (byItself) await LinkCertainAsync(suggestions, fresh, fits, paid, learnt, accounts, ct);
         // The bank's word gives way to the transfer. Undoing the link puts it back.
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
         await db.SaveChangesAsync(ct);
-        await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
+        if (byItself) await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
         await db.SaveChangesAsync(ct);
         // Only what came now. What was there before waits for someone to ask, on the Transfers page.
@@ -246,7 +248,7 @@ public sealed class PaymentLinker(
             string reason;
             // Both have to be the two sides of one date. The other side is found by its amount, which a refund can have too.
             if (paid.TryGetValue(outgoing.Id, out var due) && paid.GetValueOrDefault(incoming.Id) == due && !refunds.Contains(incoming.Id) && due.From == outgoing.AccountId && due.To == incoming.AccountId) reason = $"pays {due.Item}, due {Day(due.Due)}";
-            else if (before.TryGetValue((outgoing.AccountId, incoming.AccountId, Words(outgoing), Words(incoming)), out var last) && !InDoubt(outgoing) && !InDoubt(incoming)) reason = $"as on {Day(last)}";
+            else if (before.TryGetValue((outgoing.AccountId, incoming.AccountId, Words(outgoing), Words(incoming)), out var last) && learnt.Routes.Certain(Side(outgoing), Side(incoming))) reason = $"as on {Day(last)}";
             else continue;
 
             var id = Guid.CreateVersion7();
@@ -257,7 +259,7 @@ public sealed class PaymentLinker(
         }
 
         string Words(TransactionEntity row) => learnt.Words.Of(row.AccountId, row.AmountCents > 0, row.MatchText);
-        bool InDoubt(TransactionEntity row) => learnt.Routes.InDoubt(new(row.Id, row.AccountId, row.Date, row.AmountCents, Words(row)));
+        TransferSide Side(TransactionEntity row) => new(row.Id, row.AccountId, row.Date, row.AmountCents, Words(row));
     }
 
     /// <summary>Marks what pays a recurring transfer, and whose other side isn't here, as waiting for it.</summary>

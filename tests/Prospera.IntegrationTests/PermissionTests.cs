@@ -25,7 +25,7 @@ public class PermissionTests(Services services)
         GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetPayDetail GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetSharing GetStartAgain GetTransaction GetUnlinkedPayments
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
         ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
-        ListRecurringSuggestions ListRules ListScenarios ListSecurities ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues CountAlikeTransactions PreviewBudgetAccount SuggestBudgetAccounts
+        ListRecurringSuggestions ListRules ListScenarios ListSecurities ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
         LinkMe AllowAssistant StopAssistant

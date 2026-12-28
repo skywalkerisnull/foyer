@@ -28,8 +28,11 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
     private static async Task<int> UndoAsync(Household home, string token) =>
         (await home.PostAsync<UndoLinkedLotResponse>("/prospera/v1/transfers:undoLot", new UndoLinkedLotRequest { Token = token })).Count;
 
-    private static async Task<(Transaction Paid, Transaction Received)> PairAsync(Household home, Account from, Account to, int month, int day, long cents, string words = "Sent across") =>
-        (await home.SpendAsync(from, Day(2026, month, day), -cents, words), await home.SpendAsync(to, Day(2026, month, day), cents, "Deposit"));
+    /// <summary>What this test's transfers say. The tests share a database, and words that go to many accounts name none.</summary>
+    private readonly string sent = "Sent " + string.Concat(Guid.NewGuid().ToString("N").Select(c => (char)(c <= '9' ? c - '0' + 'g' : c)));
+
+    private async Task<(Transaction Paid, Transaction Received)> PairAsync(Household home, Account from, Account to, int month, int day, long cents, string? words = null) =>
+        (await home.SpendAsync(from, Day(2026, month, day), -cents, words ?? sent), await home.SpendAsync(to, Day(2026, month, day), cents, "Deposit"));
 
     [Fact]
     public async Task What_a_person_links_teaches_those_like_it_however_old()
@@ -80,7 +83,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         using var home = await CreateAsync(fixture);
         var (from, to, other) = (await home.AddAsync(), await home.AddAsync(), await home.AddAsync());
         var category = await home.AddCategoryAsync();
-        var sorted = await home.SpendAsync(from, Day(2026, 1, 5), -NewAmount(), "Sent across", category.Id);
+        var sorted = await home.SpendAsync(from, Day(2026, 1, 5), -NewAmount(), sent, category.Id);
         await home.SpendAsync(to, Day(2026, 1, 5), -sorted.AmountCents, "Deposit");
         var (there, elsewhere) = (await PairAsync(home, from, to, 2, 3, NewAmount()), await PairAsync(home, from, other, 2, 4, NewAmount()));
         Assert.Null((await LinkAsync(home, there.Paid, there.Received)).Followed);
@@ -93,7 +96,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var cents = NewAmount();
         await home.SpendAsync(to, Day(2026, 4, 3), cents, "Deposit");
         await home.SpendAsync(other, Day(2026, 4, 3), cents, "Deposit");
-        var paid = await home.SpendAsync(from, Day(2026, 4, 3), -cents, "Sent across");
+        var paid = await home.SpendAsync(from, Day(2026, 4, 3), -cents, sent);
         Assert.Empty(paid.TransferAccountId);
 
         // What was undone isn't made again, by itself or when asked.
@@ -112,7 +115,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         await home.SpendAsync(card, Day(2026, 2, 1), -cents, "Harvey Homewares");
         var refund = await home.SpendAsync(card, Day(2026, 2, 4), cents, "Harvey Homewares");
 
-        var paid = await home.SpendAsync(from, Day(2026, 2, 4), -cents, "Sent across");
+        var paid = await home.SpendAsync(from, Day(2026, 2, 4), -cents, sent);
 
         Assert.Equal(("", ""), (paid.TransferTransactionId, (await home.ReadAsync(refund)).TransferTransactionId));
     }
@@ -130,8 +133,8 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         }
 
         // The other account has records from 10 January to 10 March.
-        var covered = await home.SpendAsync(from, Day(2026, 2, 20), -NewAmount(), "Sent across");
-        var after = await home.SpendAsync(from, Day(2026, 4, 10), -NewAmount(), "Sent across");
+        var covered = await home.SpendAsync(from, Day(2026, 2, 20), -NewAmount(), sent);
+        var after = await home.SpendAsync(from, Day(2026, 4, 10), -NewAmount(), sent);
 
         // Its words alone say it, so a person is shown it first.
         Assert.Empty(after.TransferAccountId);
@@ -162,7 +165,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
             {
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, note, occurrence)
-                    VALUES (gen_random_uuid(), {Guid.Parse(from.Id)}, DATE '2026-01-20', {-cents}, 'Sent across', 'SENT ACROSS', 'None', '', 1),
+                    VALUES (gen_random_uuid(), {Guid.Parse(from.Id)}, DATE '2026-01-20', {-cents}, {sent}, {sent.ToUpperInvariant()}, 'None', '', 1),
                         (gen_random_uuid(), {Guid.Parse(to.Id)}, DATE '2026-01-20', {cents}, 'Deposit', 'DEPOSIT', 'None', '', 1)
                     """, Ct);
             }
@@ -307,7 +310,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
 
         Assert.DoesNotContain(run.Accounts, a => a.Id == sams.Id);
         Assert.Equal(260_00, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory && g.WeeklyCents > 0).WeeklyCents);
-        Assert.Contains(run.Gaps, g => g.Name == "Sam house" && g.Detail.Contains("taken as money from outside", StringComparison.Ordinal));
+        Assert.Contains(run.Gaps, g => g.Name == "Sam house" && g.Message.Contains("taken as money from outside", StringComparison.Ordinal));
         // January has four Mondays and four Wednesdays.
         Assert.Equal(4 * (260_00 + 390_00), run.Points[2].MoneyInCents);
         Assert.DoesNotContain(run.Warnings, w => w.Kind == ForecastWarningKind.Shortfall && w.AccountId == sams.Id);
@@ -320,9 +323,9 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var (from, to) = (await home.AddAsync(), await home.AddAsync());
         await home.SpendAsync(to, Day(2026, 1, 1), -NewAmount(), "Opening day");
         await home.SpendAsync(to, Day(2026, 3, 1), -NewAmount(), "Lunch");
-        var covered = await home.SpendAsync(from, Day(2026, 2, 1), -NewAmount(), "Sent across");
-        var later = await home.SpendAsync(from, Day(2026, 4, 1), -NewAmount(), "Sent across");
-        var said = await home.SpendAsync(from, Day(2026, 5, 1), -NewAmount(), "Sent across");
+        var covered = await home.SpendAsync(from, Day(2026, 2, 1), -NewAmount(), sent);
+        var later = await home.SpendAsync(from, Day(2026, 4, 1), -NewAmount(), sent);
+        var said = await home.SpendAsync(from, Day(2026, 5, 1), -NewAmount(), sent);
         Assert.Equal([later.Id, covered.Id], (await home.GetAsync<ListAlikeTransactionsResponse>($"/prospera/v1/transactions/{said.Id}/alike")).Transactions.Select(t => t.Id));
         Assert.Equal([later.Id], (await home.GetAsync<ListAlikeTransactionsResponse>($"/prospera/v1/transactions/{said.Id}/alike?account_id={to.Id}")).Transactions.Select(t => t.Id));
 
@@ -370,7 +373,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         using var home = await CreateAsync(fixture, factory);
         var (from, to) = (await home.AddAsync(), await home.AddAsync());
         var cents = NewAmount();
-        var marked = await home.SpendAsync(from, Day(2026, 1, 5), -cents, "Sent across");
+        var marked = await home.SpendAsync(from, Day(2026, 1, 5), -cents, sent);
         await home.PostAsync<Transaction>($"/prospera/v1/transactions/{marked.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = to.Id });
         var came = await home.SpendAsync(to, Day(2026, 1, 5), cents, "Salary Acme");
         Assert.Equal(marked.Id, came.TransferTransactionId);
@@ -392,8 +395,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
     [InlineData("Transfer to 3333", true)]
     public async Task Another_number_is_another_place_and_a_bill_is_no_transfer(string words, bool goes)
     {
-        await using var set = fixture.OnNewDatabase();
-        await using var factory = set.WithWebHostBuilder(b => b.UseSetting("Prospera:Transfers:MarkOneSide", "true"));
+        await using var factory = fixture.OnNewDatabase(chosen: ("Prospera:Transfers:MarkOneSide", "true"));
         using var home = await CreateAsync(fixture, factory);
         var (from, to) = (await home.AddAsync(), await home.AddAsync());
         for (var month = 1; month <= 3; month++)
@@ -410,6 +412,69 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
         });
         await home.SpendAsync(from, Day(2026, 5, 10), -500_00, "Transfer to 3333");
         Assert.Empty((await home.SpendAsync(from, Day(2026, 5, 20), -NewAmount(), "Transfer to 3333")).TransferAccountId);
+    }
+
+    [Fact]
+    public async Task Off_links_nothing_by_itself_but_what_someone_marked()
+    {
+        await using var factory = fixture.OnNewDatabase(chosen: ("Prospera:Transfers:LinkBothSides", "false"));
+        using var home = await CreateAsync(fixture, factory);
+        var (from, to) = (await home.AddAsync(), await home.AddAsync());
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Savings", Kind = RecurringKind.Transfer, AccountId = from.Id, OtherAccountId = to.Id, AmountCents = 77_00, Frequency = Frequency.Monthly, FirstDue = Day(2026, 4, 10), MatchText = "Put away",
+        });
+        var known = await PairAsync(home, from, to, 1, 9, NewAmount());
+        Assert.Equal(0, (await LinkAsync(home, known.Paid, known.Received)).Followed?.Count ?? 0);
+
+        var (next, due) = (await PairAsync(home, from, to, 2, 9, NewAmount()), await PairAsync(home, from, to, 4, 10, 77_00, "Put away"));
+        Assert.Empty((await home.ReadAsync(next.Paid)).TransferAccountId);
+        Assert.Empty((await home.ReadAsync(due.Paid)).TransferAccountId);
+
+        var marked = await home.SpendAsync(from, Day(2026, 3, 9), -5_55, "Anything");
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{marked.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = to.Id });
+        Assert.Equal(marked.Id, (await home.SpendAsync(to, Day(2026, 3, 9), 5_55, "Deposit")).TransferTransactionId);
+        // Asked, it does.
+        Assert.True((await LinkSureAsync(home)).Count >= 1);
+        Assert.NotEmpty((await home.ReadAsync(next.Paid)).TransferTransactionId);
+    }
+
+    /// <summary>An older version of Prospera knows nothing of lots, and leaves the lot's id on what a person links with it.</summary>
+    [Fact]
+    public async Task A_persons_own_link_is_never_a_lots_to_undo_whatever_an_older_version_left()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var (from, to) = (await home.AddAsync(), await home.AddAsync());
+        var known = await PairAsync(home, from, to, 1, 9, NewAmount());
+        await LinkAsync(home, known.Paid, known.Received);
+        var next = await PairAsync(home, from, to, 2, 9, NewAmount());
+        var token = Assert.Single((await home.GetAsync<ListLinkedLotsResponse>("/prospera/v1/transfers:lots")).Lots).Token;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync($"UPDATE transactions SET linked_by = 'Person' WHERE link_lot_id IS NOT NULL", Ct);
+        }
+
+        Assert.Empty((await home.GetAsync<ListLinkedLotsResponse>("/prospera/v1/transfers:lots")).Lots);
+        Assert.Equal(0, await UndoAsync(home, token));
+        Assert.Equal(next.Received.Id, (await home.ReadAsync(next.Paid)).TransferTransactionId);
+    }
+
+    [Fact]
+    public async Task Every_lot_can_be_found_however_old()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var (from, to) = (await home.AddAsync(), await home.AddAsync());
+        var known = await PairAsync(home, from, to, 1, 1, NewAmount());
+        await LinkAsync(home, known.Paid, known.Received);
+        for (var day = 1; day <= 12; day++) await PairAsync(home, from, to, 2, day, NewAmount());
+
+        var first = await home.GetAsync<ListLinkedLotsResponse>("/prospera/v1/transfers:lots");
+        var second = await home.GetAsync<ListLinkedLotsResponse>($"/prospera/v1/transfers:lots?page_token={first.NextPageToken}");
+
+        Assert.Equal((10, 2, ""), (first.Lots.Count, second.Lots.Count, second.NextPageToken));
+        Assert.Equal(12, first.Lots.Concat(second.Lots).Select(l => l.Token).Distinct().Count());
     }
 
     [Theory]
@@ -439,7 +504,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
             INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, note, occurrence)
             SELECT gen_random_uuid(), CASE side WHEN 0 THEN {Guid.Parse(from.Id)} ELSE {Guid.Parse(to.Id)} END, DATE '2024-01-02' + i % 700,
                 CASE WHEN side = 0 THEN -(100000 + i) WHEN i < 400 THEN 100000 + i ELSE 900000 + i END,
-                CASE WHEN side = 0 THEN 'Sent across ' ELSE 'Deposit ' END || i, CASE WHEN side = 0 THEN 'SENT ACROSS ' ELSE 'DEPOSIT ' END || i, 'None', '', 1
+                CASE WHEN side = 0 THEN {sent}::text || ' ' ELSE 'Deposit ' END || i, CASE WHEN side = 0 THEN {sent.ToUpperInvariant()}::text || ' ' ELSE 'DEPOSIT ' END || i, 'None', '', 1
             FROM generate_series(0, 3999) i, generate_series(0, 1) side
             """, Ct);
 
