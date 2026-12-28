@@ -45,7 +45,7 @@
                 <form class="li part now" id="@($"agree-{use.Id}-{i}")" method="post" action="/settings/agree">
                     <AntiforgeryToken /><input type="hidden" name="use" value="@use.Id" /><input type="hidden" name="to" value="@to.SentTo" /><input type="hidden" name="agreed" value="false" />
                     <span class="grow"><strong id="@($"agree-{use.Id}-{i}-title")">Send to @to.SentTo</strong><small id="@($"agree-{use.Id}-{i}-about")">@About(part, use, to)</small></span>
-                    <label class="onoff"><input class="sw2" type="checkbox" role="switch" name="agreed" value="true" checked="@to.Agreed" aria-labelledby="@($"model-{use.Id}-title agree-{use.Id}-{i}-title")" aria-describedby="@($"agree-{use.Id}-{i}-about")" /></label>
+                    <label class="onoff"><input class="sw2" id="@($"agree-{use.Id}-{i}-on")" type="checkbox" role="switch" name="agreed" value="true" checked="@to.Agreed" aria-labelledby="@($"model-{use.Id}-title agree-{use.Id}-{i}-title")" aria-describedby="@($"agree-{use.Id}-{i}-about")" /></label>
                     <button class="btn save" aria-label="@($"Save whether {Called(part, use)} may send to {to.SentTo}")">Save</button>
                 </form>
             }
