@@ -6,9 +6,6 @@ namespace Prospera.Server.Web;
 /// <summary>Shares accounts and what they hold, in words.</summary>
 internal static class ShareText
 {
-    /// <summary>A price older than this many days is marked as old, as the API has it.</summary>
-    public const int FreshDays = 5;
-
     /// <summary>What can be entered, in the order it is offered, with what each is called in an address.</summary>
     public static readonly IReadOnlyList<(HoldingEntryKind Kind, string Slug, string Name)> Kinds =
     [
@@ -33,13 +30,17 @@ internal static class ShareText
         (HoldingPeriod.All, "all", "All"),
     ];
 
-    /// <summary>All, when an address has none or one that isn't known.</summary>
-    public static HoldingPeriod PeriodOf(string? slug) => Periods.FirstOrDefault(p => p.Slug == slug).Period is not HoldingPeriod.Unspecified and var period ? period : HoldingPeriod.All;
+    /// <summary>The one an address asks for; else, or when it isn't known, the one that shares open on (<see cref="ProsperaSettings.SharesPeriod"/>).</summary>
+    public static HoldingPeriod PeriodOf(string? slug, HoldingPeriod opensOn = HoldingPeriod.All) =>
+        Periods.FirstOrDefault(p => p.Slug == slug).Period is not HoldingPeriod.Unspecified and var period ? period : opensOn;
 
-    /// <summary>A page's address with a period, and a person when one is chosen.</summary>
-    public static string WithPeriod(string page, HoldingPeriod period, string? personId = null)
+    /// <summary>What shares open on for whoever is asking.</summary>
+    public static HoldingPeriod OpensOn(ISettings settings, HttpContext? context) => PeriodOf(settings.Get(ProsperaSettings.SharesPeriod, context));
+
+    /// <summary>A page's address with a period, unless it opens on that by itself or none is given, and a person when one is chosen.</summary>
+    public static string WithPeriod(string page, HoldingPeriod? period, HoldingPeriod opensOn, string? personId = null)
     {
-        var query = string.Join('&', new[] { period == HoldingPeriod.All ? null : $"period={Periods.First(p => p.Period == period).Slug}", personId is null ? null : $"person={personId}" }.OfType<string>());
+        var query = string.Join('&', new[] { period is null || period == opensOn ? null : $"period={Periods.First(p => p.Period == period).Slug}", personId is null ? null : $"person={personId}" }.OfType<string>());
         return query.Length == 0 ? page : $"{page}?{query}";
     }
 
@@ -123,13 +124,14 @@ internal static class ShareText
     public const string FarPrices = "Some of these are more than double the last price, or less than half of it. Check them, and tick that they are right if they are.";
 
     /// <summary>"Last: $98.765 on 24 Dec", to type a new one beside.</summary>
-    public static string LastPrice(Security security, DateOnly today) => security.LastPrice is not { } price ? "No price yet."
-        : $"{(security.NoLongerTradesFrom is null && IsOld(price.Date.ToDay(), today) ? "Old" : "Last")}: {UnitText.Price(price.PriceMicros)} on {DayText.Short(price.Date)}{From(price.Source)}.";
+    public static string LastPrice(Security security, DateOnly today, int freshDays) => security.LastPrice is not { } price ? "No price yet."
+        : $"{(security.NoLongerTradesFrom is null && IsOld(price.Date.ToDay(), today, freshDays) ? "Old" : "Last")}: {UnitText.Price(price.PriceMicros)} on {DayText.Short(price.Date)}{From(price.Source)}.";
 
     /// <summary>Where a price that nobody entered is from.</summary>
     public static string From(PriceSource source) => source switch { PriceSource.Trade => ", from your own trade", PriceSource.Cost => ", worked out from what they cost", _ => "" };
 
-    public static bool IsOld(DateOnly price, DateOnly today) => price < today.AddDays(-FreshDays);
+    /// <summary>As the API has it, after <see cref="ProsperaSettings.PriceFresh"/> days.</summary>
+    public static bool IsOld(DateOnly price, DateOnly today, int freshDays) => price < today.AddDays(-freshDays);
 
     /// <summary>A holding's figures for everyone, or one person's part of them.</summary>
     public static (long Worth, long? Gain) For(Holding holding, string? personId)

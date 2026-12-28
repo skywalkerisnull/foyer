@@ -17,7 +17,7 @@ namespace Prospera.Server.Transactions;
 public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, PaymentLinker linker, PaymentSettler settler, BudgetLines budgetLines, HomeChoices home, Accounts.AccountGrpcService accountService)
     : TransactionService.TransactionServiceBase
 {
-    private const int PageSize = 50, LargestPage = 1000;
+    private const int PageSize = 50;
     private const int CategoriseMax = 1000;
 
     public override async Task<ListTransactionsResponse> ListTransactions(ListTransactionsRequest request, ServerCallContext context)
@@ -31,7 +31,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var to = read.Day("to", request.To);
         var after = ReadPageToken(read, request.PageToken);
         if (request.Search.Length > SearchTerms.TextMax) read.Wrong("search", $"Use at most {SearchTerms.TextMax} characters.");
-        if (request.PageSize is < 0 or > LargestPage) read.Wrong("page_size", $"Ask for 1 to {LargestPage}, or 0 for {PageSize}.");
+        var largest = home.Get(ProsperaSettings.PageMost);
+        if (request.PageSize < 0 || request.PageSize > largest) read.Wrong("page_size", $"Ask for 1 to {largest}, or 0 for {PageSize}.");
         read.ThrowIfInvalid();
 
         var query = db.Transactions.AsNoTracking();
@@ -53,7 +54,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         if (request.Uncategorised) query = uncategorised;
         var totalCount = request.Uncategorised ? uncategorisedCount : await query.CountAsync(context.CancellationToken);
 
-        var (page, next) = await PageAsync(query, after, context.CancellationToken, request.PageSize == 0 ? PageSize : request.PageSize);
+        var (page, next) = await PageAsync(query, after, context.CancellationToken, request.PageSize == 0 ? PageSize : request.PageSize, request.OldestFirst);
         return new()
         {
             Transactions = { await ToMessagesAsync(page, context.CancellationToken) },
@@ -274,13 +275,14 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         return note;
     }
 
-    /// <summary>A page of transactions, newest first, and the token for the next; empty on the last.</summary>
+    /// <summary>A page of transactions, newest first unless asked otherwise, and the token for the next; empty on the last.</summary>
     private static async Task<(IReadOnlyList<TransactionEntity> Page, string Next)> PageAsync(
-        IQueryable<TransactionEntity> query, (DateOnly Date, Guid Id)? after, CancellationToken ct, int size = PageSize)
+        IQueryable<TransactionEntity> query, (DateOnly Date, Guid Id)? after, CancellationToken ct, int size = PageSize, bool oldestFirst = false)
     {
-        if (after is var (date, id)) query = query.Where(t => t.Date <= date && (t.Date < date || t.Id > id));
+        if (after is var (date, id)) query = oldestFirst ? query.Where(t => t.Date >= date && (t.Date > date || t.Id < id)) : query.Where(t => t.Date <= date && (t.Date < date || t.Id > id));
         // One more than a page, to know whether there is another.
-        var rows = await query.OrderByDescending(t => t.Date).ThenBy(t => t.Id).Take(size + 1).ToListAsync(ct);
+        var ordered = oldestFirst ? query.OrderBy(t => t.Date).ThenByDescending(t => t.Id) : query.OrderByDescending(t => t.Date).ThenBy(t => t.Id);
+        var rows = await ordered.Take(size + 1).ToListAsync(ct);
         var page = rows.Take(size).ToList();
         return (page, rows.Count > size ? $"{page[^1].Date:yyyyMMdd}-{page[^1].Id:N}" : "");
     }

@@ -12,6 +12,7 @@ using Prospera.Server.Goals;
 using Prospera.Server.Holdings;
 using Prospera.Server.Holdings.Reports;
 using Prospera.Server.Imports;
+using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Loans;
 using Prospera.Server.NetWorth;
@@ -99,7 +100,8 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<AccountGrpcService>(grpc);
         Guard<TransactionGrpcService>(grpc);
         Guard<CategoryGrpcService>(grpc);
-        Guard<ImportGrpcService>(grpc, ImportGrpcService.MaxRequestBytes);
+        // Fixed as it starts, so for the largest file there can ever be. The one in force is asked for with each file.
+        Guard<ImportGrpcService>(grpc, ImportLimits.Widest.CallBytes);
         Guard<NetWorthGrpcService>(grpc);
         Guard<RecurringGrpcService>(grpc);
         Guard<BudgetGrpcService>(grpc);

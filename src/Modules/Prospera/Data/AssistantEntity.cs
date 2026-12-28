@@ -9,10 +9,9 @@ namespace Prospera.Server.Data;
 /// </summary>
 public sealed class AssistantAgreementEntity
 {
-    public static readonly TimeSpan Lasts = TimeSpan.FromDays(90);
-
     public Guid PersonId { get; set; }
     public DateTimeOffset AgreedAt { get; set; }
+    /// <summary>Settled when they agreed, by <see cref="ProsperaSettings.AgreementLasts"/> as it was then.</summary>
     public DateTimeOffset EndsAt { get; set; }
 }
 
@@ -22,7 +21,6 @@ public sealed class AssistantAgreementEntity
 public sealed class AssistantCallEntity
 {
     public const int ToolMax = 40;
-    public static readonly TimeSpan KeptFor = TimeSpan.FromDays(90);
 
     public long Id { get; set; }
     public DateTimeOffset At { get; set; }

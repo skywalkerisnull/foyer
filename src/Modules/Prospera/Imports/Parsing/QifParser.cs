@@ -20,8 +20,9 @@ public static class QifParser
     public static ParsedFile Parse(byte[] content) => ParseAll(content)[0];
 
     /// <summary>One file for each account with rows, in the order their first rows come.</summary>
-    public static IReadOnlyList<ParsedFile> ParseAll(byte[] content)
+    public static IReadOnlyList<ParsedFile> ParseAll(byte[] content, ImportLimits? limits = null)
     {
+        limits ??= ImportLimits.Widest;
         var accounts = new List<(string Name, List<ParsedRow> Rows, List<ProblemRow> Problems, bool IsCard)>();
         var count = 0;
         var fields = new Dictionary<char, string>();
@@ -30,7 +31,7 @@ public static class QifParser
         int line = 0, recordLine = 0;
         var isCard = false;
 
-        using var reader = new StringReader(ImportText.Decode(content));
+        using var reader = new StringReader(ImportText.Decode(content, limits));
         while (reader.ReadLine() is { } text)
         {
             line++;
@@ -69,12 +70,12 @@ public static class QifParser
         void EndRecord()
         {
             if (fields.Count == 0) return;
-            if (count >= ImportText.MaxRows) throw ImportText.TooManyRows();
+            if (count >= limits.Rows) throw ImportText.TooManyRows(limits);
             count++;
             var at = accounts.FindIndex(a => a.Name == account);
             if (at < 0)
             {
-                if (accounts.Count >= ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+                if (accounts.Count >= limits.Accounts) throw ImportText.TooManyAccounts(limits);
                 accounts.Add((account, [], [], isCard));
                 at = accounts.Count - 1;
             }

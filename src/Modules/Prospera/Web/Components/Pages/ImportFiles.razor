@@ -1,6 +1,8 @@
 @page "/prospera/import"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Imports.Parsing
 @using Prospera.Server.Web.Components.Shares
+@inject ISettings Settings
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
@@ -8,7 +10,7 @@
 <PageHead Title="@(IsAll ? "Your files" : "Import")" />
 @if (IsTooLarge && State.Refused is null)
 {
-    <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@ImportForms.AllTooLarge Nothing was uploaded.</p></Notice>
+    <Notice Tone="Notice.NoticeTone.Error" Focus="true"><p>@ImportForms.AllTooLarge(Limits) Nothing was uploaded.</p></Notice>
 }
 @if (choices.Count == 0 && people.Count == 0)
 {
@@ -27,12 +29,12 @@ else if (!IsAll)
             }
             <FileDrop Next="@next" />
         </PostForm>
-        <p class="part-note imp-how">Nothing is saved until you confirm.<Explain Label="How importing works">Download a file from your bank: CSV, OFX or QIF, up to 5 MB and 20,000 rows each, 20 files at a time. Prospera works out which account it is from, or asks you. You then check its rows, and choose which to save. Any import can be removed later. For shares, drop nabtrade’s Transactions report, an Excel file (.xls) up to 8 MB.</Explain></p>
+        <p class="part-note imp-how">Nothing is saved until you confirm.<Explain Label="How importing works">Download a file from your bank: CSV, OFX or QIF, up to @Limits.Size and @Limits.RowsText rows each, 20 files at a time. Prospera works out which account it is from, or asks you. You then check its rows, and choose which to save. Any import can be removed later. For shares, drop nabtrade’s Transactions report, an Excel file (.xls) up to 8 MB.</Explain></p>
     </div></section>
 }
 @if (!IsAll && next is null && waiting > 1)
 {
-    <Notice Icon="import"><p><strong>@waiting files are waiting to be checked.</strong> They are kept for a day.</p><a class="btn btn--primary" href="@ImportsTogether.Address">Check them together</a></Notice>
+    <Notice Icon="import"><p><strong>@waiting files are waiting to be checked.</strong> They are kept for @Kept.</p><a class="btn btn--primary" href="@ImportsTogether.Address">Check them together</a></Notice>
 }
 @if (!IsAll) { <ReportsWaiting Reports="reports" /> }
 @if (all.Count > 0)
@@ -62,7 +64,7 @@ else if (!IsAll)
                         <div class="row-main">
                             <a class="row-name" href="@($"/prospera/import/{import.Id}")">@import.FileName</a>
                             <span class="row-meta">@AccountName(import)@Covered(import, import.State != ImportState.Confirmed)</span>
-                            @if (import.State == ImportState.Draft) { <span class="row-meta">It is kept for a day.</span> }
+                            @if (import.State == ImportState.Draft) { <span class="row-meta">It is kept for @Kept.</span> }
                             else if (import.State == ImportState.Undone) { <span class="row-meta">Removed@(import.RemovedAt is { } at ? $" {Day(at)} by {people.GetValueOrDefault(import.RemovedBy, "someone")}" : "").</span> }
                             else { <span class="row-meta">@ImportWords.Result(import.Result)</span> }
                             @if (IsAll) { <span class="row-meta">Uploaded @Day(import.CreatedAt) by @people.GetValueOrDefault(import.CreatedBy, "someone")</span> }
@@ -101,7 +103,7 @@ else if (!IsAll)
                         <div class="row-main">
                             <a class="row-name" href="@ShareReportForms.Address(report.Id)">@report.FileName</a>
                             <span class="row-meta">@(accounts.TryGetValue(report.AccountId, out var into) ? into.Name : "No account chosen yet"). Uploaded @Day(report.CreatedAt) by @people.GetValueOrDefault(report.CreatedBy, "someone").</span>
-                            <span class="row-meta">@(report.State switch { ImportState.Draft => "It is kept for a day.", ImportState.Undone => "Taken out again.", _ => $"{ShareReportForms.Brought(report.EntryCount, report.PriceCount)} brought in." })</span>
+                            <span class="row-meta">@(report.State switch { ImportState.Draft => $"It is kept for {Kept}.", ImportState.Undone => "Taken out again.", _ => $"{ShareReportForms.Brought(report.EntryCount, report.PriceCount)} brought in." })</span>
                         </div>
                         <div class="row-end--acts">
                             @if (report.State == ImportState.Draft) { <a class="row-act" href="@ShareReportForms.Address(report.Id)">Check<span class="visually-hidden"> @report.FileName</span></a> }
@@ -120,6 +122,9 @@ else if (!IsAll)
 
 @code {
     private const int Recent = 5, Step = 25;
+
+    private ImportLimits Limits => ImportLimits.Of(Settings);
+    private string Kept => ImportWords.Kept(Settings.Get(ProsperaSettings.DraftsKept));
 
     [SupplyParameterFromQuery(Name = "account_id")] private string? AccountId { get; set; }
     [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }

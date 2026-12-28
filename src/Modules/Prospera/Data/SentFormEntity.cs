@@ -9,9 +9,6 @@ namespace Prospera.Server.Data;
 /// </summary>
 public sealed class SentFormEntity
 {
-    /// <summary>Longer than a page is left open on a phone.</summary>
-    public static readonly TimeSpan KeptFor = TimeSpan.FromDays(60);
-
     /// <summary>What the page gave the form.</summary>
     public Guid Id { get; set; }
     public Guid PersonId { get; set; }

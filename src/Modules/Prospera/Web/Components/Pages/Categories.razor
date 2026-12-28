@@ -2,6 +2,7 @@
 @using System.Globalization
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject ISettings Settings
 @if (names is null) { return; } @* still loading *@
 <PageHead Title="Categories and rules">
     @if (IsRules) { <PanelLink Href="/prospera/rules/add" Class="btn btn--primary"><Icon Name="plus" /><span>Add<span class="visually-hidden"> rule</span></span></PanelLink> }
@@ -106,7 +107,7 @@ else
     </section>
     @if (found.Count > Shown)
     {
-        <div class="pager"><a class="btn" href="@More">Show @Math.Min(CategoryForms.PageSize, found.Count - Shown) more</a></div>
+        <div class="pager"><a class="btn" href="@More">Show @Math.Min(PageSize, found.Count - Shown) more</a></div>
     }
 }
 
@@ -127,13 +128,15 @@ else
     private List<(int Place, CategoryRule Rule)> found = [];
     private List<Category> archived = [];
 
+    /// <summary>How many rules show at first, and how many more each time.</summary>
+    private int PageSize => Settings.Get(ProsperaSettings.RulesShown, Context);
     private bool IsRules => View == "rules";
-    private int Shown => int.TryParse(Show, NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Max(show, CategoryForms.PageSize) : CategoryForms.PageSize;
+    private int Shown => int.TryParse(Show, NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Max(show, PageSize) : PageSize;
 
     private string Summary => string.IsNullOrWhiteSpace(Find) ? $"{ImportWords.Count(rules.Count, "rule")}, tried from the top." : $"{found.Count} of {ImportWords.Count(rules.Count, "rule")}.";
 
     // Opened at the first of those that weren't there.
-    private string More => CategoryForms.Rules + (string.IsNullOrWhiteSpace(Find) ? "" : "&find=" + Uri.EscapeDataString(Find)) + $"&show={Shown + CategoryForms.PageSize}#rule-{found[Shown - 1].Rule.Id}";
+    private string More => CategoryForms.Rules + (string.IsNullOrWhiteSpace(Find) ? "" : "&find=" + Uri.EscapeDataString(Find)) + $"&show={Shown + PageSize}#rule-{found[Shown - 1].Rule.Id}";
 
     private string Moving(CategoryRule rule) => $"/prospera/rules/{rule.Id}/move{Context.Request.QueryString}";
 

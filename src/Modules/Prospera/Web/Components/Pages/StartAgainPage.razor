@@ -5,6 +5,7 @@
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject HouseholdClock Clock
+@inject ISettings Settings
 <PageHead Title="Start again" Subtitle="Clear everything in Prospera, for everyone, or put back what was cleared." Tabs="IsSomeone" />
 @if (status is null) { return; } @* still loading *@
 @if (kept.Count > 0)
@@ -12,7 +13,7 @@
     <section class="sheet" aria-labelledby="kept">
         <div class="part stack">
             <h2 id="kept">What can be put back</h2>
-            <p>Putting something back swaps it with what is here now. That is then kept for 7 days in its turn. A bank file that is uploaded but not imported yet goes then, and can't come back. AI assistants stay off until everyone allows them again.</p>
+            <p>Putting something back swaps it with what is here now. That is then kept for @ImportWords.Count(KeptDays, "day") in its turn. A bank file that is uploaded but not imported yet goes then, and can't come back. AI assistants stay off until everyone allows them again.</p>
             <p>@OnRecord</p>
             @if (!State.MayChange) { <p>You can look at Prospera but not change it, so someone who can has to do this.</p> }
         </div>
@@ -24,6 +25,7 @@
                 <PostForm Action="@StartAgainForms.PutBack(each.Id)" Submit="@($"Put back what was here before {StartAgainText.Time(Clock, each.At)}")">
                     <input type="hidden" name="request_id" value="@Guid.NewGuid()" />
                     <input type="hidden" name="latest_id" value="@status.LatestId" />
+                    <input type="hidden" name="kept_days" value="@KeptDays" />
                 </PostForm>
             </div>
         }
@@ -36,16 +38,16 @@
             <h2 id="clear">Clear everything</h2>
             <p><strong>What goes:</strong> every account, transaction, import, statement, category and rule, every budget, bill, goal, what-if and share, the forecast's settings, the list of changes, and everyone's names here. Prospera is then as it was on its first day.</p>
             <p><strong>What stays:</strong> who can open Prospera, and everything in the rest of Foyer. Each of you chooses your name here again. @OnRecord</p>
-            <p><strong>How long it can be undone:</strong> 7 days. Until then, anyone who can change Prospera can put it all back from this page. After that it is deleted for good. Only a bank file that is uploaded but not imported yet can't come back.</p>
+            <p><strong>How long it can be undone:</strong> @ImportWords.Count(KeptDays, "day"). Until then, anyone who can change Prospera can put it all back from this page. After that it is deleted for good. Only a bank file that is uploaded but not imported yet can't come back.</p>
             <p><strong>Backups:</strong> Foyer's nightly backups aren't touched. Those made until it is deleted for good have what is here now, and some of them are kept for about a year.</p>
         </div>
         @if (!State.MayChange)
         {
             <div class="part"><p>You can look at Prospera but not change it, so someone who can has to do this.</p></div>
         }
-        else if (kept.Count >= KeptCopies.Most)
+        else if (kept.Count >= MostCopies)
         {
-            <div class="part"><p>Prospera keeps @KeptCopies.Most copies at most, and has that many. You can clear it again after @StartAgainText.Time(Clock, kept.Min(k => k.KeptUntil)!).</p></div>
+            <div class="part"><p>Prospera keeps @ImportWords.Count(MostCopies, "copy", "copies") at most, and has that many. You can clear it again after @StartAgainText.Time(Clock, kept.Min(k => k.KeptUntil)!).</p></div>
         }
         else
         {
@@ -58,6 +60,7 @@
                 <PostForm Action="@StartAgainForms.Clear" Submit="Clear everything in Prospera" Danger="true">
                     <input type="hidden" name="request_id" value="@Guid.NewGuid()" />
                     <input type="hidden" name="latest_id" value="@status.LatestId" />
+                    <input type="hidden" name="kept_days" value="@KeptDays" />
                     <Field Name="phrase" Label="@($"Type \"{status.Phrase}\" to confirm")" autocomplete="off" autocapitalize="none" spellcheck="false" />
                 </PostForm>
             </div>
@@ -82,6 +85,9 @@ else
 }
 
 @code {
+    private int KeptDays => Settings.Get(ProsperaSettings.CopiesKeptFor);
+    private int MostCopies => Settings.Get(ProsperaSettings.CopiesKept);
+
     private const string OnRecord = "Whoever clears Prospera or puts something back stays on record here, with their name and sign-in, though everyone's names are cleared.";
 
     private StartAgainStatus? status;

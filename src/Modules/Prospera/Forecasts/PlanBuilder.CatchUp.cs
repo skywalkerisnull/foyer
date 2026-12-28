@@ -59,7 +59,7 @@ public sealed partial class PlanBuilder
     }
 
     private async Task<Records> RecordsAsync(Dictionary<Guid, AccountEntity> open, IReadOnlyDictionary<Guid, AccountBalance> opening, DateOnly start, CancellationToken ct) =>
-        new(start, await db.AccountRecordsAsync([.. open.Keys], start, ct), opening.Where(b => b.Value is { ValueDate: not null, FromHoldings: false }).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open, occurrences.Match);
+        new(start, await db.AccountRecordsAsync([.. open.Keys], start, RecordDays.Of(home), ct), opening.Where(b => b.Value is { ValueDate: not null, FromHoldings: false }).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open, occurrences.Match);
 
     /// <param name="Flows">What the opening balances lack, all on the first day.</param>
     /// <param name="Known">For each account with terms for interest or repayments, how far its balance goes.</param>

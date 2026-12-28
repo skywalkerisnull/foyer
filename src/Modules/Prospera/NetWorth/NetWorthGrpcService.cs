@@ -17,16 +17,14 @@ namespace Prospera.Server.NetWorth;
 /// with each other while someone is saving.
 /// </summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances balances, HouseholdClock clock, BudgetLines budgetLines) : NetWorthService.NetWorthServiceBase
+public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances balances, HouseholdClock clock, BudgetLines budgetLines, HomeChoices home) : NetWorthService.NetWorthServiceBase
 {
-    private const int OldValueDays = 90;
-
     [AssistantMayRead]
     public override async Task<GetNetWorthResponse> GetNetWorth(GetNetWorthRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var today = clock.Today();
+        var (today, oldAfter) = (clock.Today(), home.Get(ProsperaSettings.OldValuation));
         var people = await PeopleAsync(ct);
         var accounts = await AccountsAsync(ct);
         var worth = await balances.DetailAsync(db.Accounts, today, ct);
@@ -44,7 +42,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
                 Kind = account.Kind,
                 BalanceCents = balance.Cents,
                 ValueDate = balance.ValueDate.ToProto(),
-                ValueIsOld = balance.ValueDate < today.AddDays(-OldValueDays),
+                ValueIsOld = balance.ValueDate < today.AddDays(-oldAfter),
             };
             Add(household, balance.Cents, balance.Cents);
             var parts = OwnershipShares.Split(balance.Cents, Share.Of(account));
