@@ -7,6 +7,7 @@ using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
 using Potager.Data;
 
 namespace Potager.IntegrationTests;
@@ -131,6 +132,25 @@ public sealed partial class FiguresTests(Services services)
         // Without one, it's whatever's there, as before.
         plant["revision"] = "";
         (await api.PutAsJsonAsync("/potager/v1/plants/" + (string)plant["id"]!, plant, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Whats_being_saved_as_theyre_used_isnt_written_over()
+    {
+        await using var foyer = await FromBeforeAsync("UPDATE potager.plants SET chosen = true WHERE key = 'beans'");
+        using var api = await foyer.ApiAsync("parent");
+        var id = (string)(await PlantsAsync(api))["Tomatoes"]["id"]!;
+        await using var scope = foyer.Of("potager").Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<PotagerDbContext>();
+        await using var saving = await db.Database.BeginTransactionAsync(Ct);
+        await db.Database.ExecuteSqlAsync($"UPDATE potager.plants SET days_from = 75, days_to = NULL, old_days = false WHERE id = {Guid.Parse(id)}", Ct);
+        var use = api.AddAsync(Use, new { plantIds = new[] { id } });
+        // Until it's waiting for that.
+        while (await db.Database.SqlQuery<int>($"SELECT count(*)::int AS \"Value\" FROM pg_locks WHERE NOT granted AND pid IN (SELECT pid FROM pg_stat_activity WHERE datname = current_database())").SingleAsync(Ct) == 0 && !use.IsCompleted) await Task.Delay(20, Ct);
+        await saving.CommitAsync(Ct);
+        await use;
+        var now = (await PlantsAsync(api))["Tomatoes"];
+        Assert.Equal((75, 0, 45), (Of(now, "daysFrom"), Of(now, "daysTo"), Of(now, "spacingFromCm")));
     }
 
     /// <summary>The plant form as a browser without JavaScript would send it.</summary>
