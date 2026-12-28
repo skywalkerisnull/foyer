@@ -206,7 +206,7 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
             var on = db.Transactions.Where(t => t.AccountId == Guid.Parse(jointCard.Id)).ToList();
             on.Single(t => t.AmountCents > 0).Settling = Prospera.Server.Data.Settling.Person;
             foreach (var bought in on.Where(t => t.AmountCents < -50_00)) bought.SettledBy = Guid.Parse(row.Id);
-            return await db.SaveChangesAsync(Ct);
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }, host);
         followed = (await FlowAsync($"?date.year=2026&date.month=11&date.day=9&accountId={everyday.Id}")).Followed;
         Assert.Equal((200_00, true), (followed.Cards.Single().MatchedCents, followed.Cards.Single().Exact));
