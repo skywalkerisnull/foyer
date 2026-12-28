@@ -10,6 +10,12 @@ public enum From : short { Usual = 0, Followed = 1, Files = 2, Platform = 3, Hou
 internal sealed record Said(string? Value = null, int? Least = null, int? Most = null, IReadOnlyList<string>? Choices = null, bool Locked = false)
 {
     public bool IsNothing => Value is null && Least is null && Most is null && Choices is null && !Locked;
+
+    // Two lists of the same choices are the same word.
+    public bool Equals(Said? other) => other is not null && (Value, Least, Most, Locked) == (other.Value, other.Least, other.Most, other.Locked)
+        && (Choices is null ? other.Choices is null : other.Choices is not null && Choices.SequenceEqual(other.Choices, StringComparer.Ordinal));
+
+    public override int GetHashCode() => HashCode.Combine(Value, Least, Most, Locked, Choices?.Count);
 }
 
 /// <summary>What may be chosen: from the least to the most, or among these.</summary>
@@ -76,6 +82,15 @@ internal static class SettingRules
         _ => true,
     };
 
+    /// <summary>What isn't whoever runs Foyer's to choose may still be fixed by them, and then they say at what.</summary>
+    private static bool FixedAt(From from, Said level) => from == From.Platform && level.Locked;
+
+    public static bool IsOff(Setting setting, string? value) => setting.Kind == SettingKind.Flag ? value == "false" : setting.NoneIsOff && value is not null && setting.Read(value) == "0";
+
+    /// <summary>What's left of a level's word when Foyer starts without what's stored: only what turns something off, or nothing.</summary>
+    public static Said? OnlyOff(Setting setting, Said? said) =>
+        IsOff(setting, said?.Value) ? new(said!.Value, Locked: said.Locked) : setting.NoneIsOff && said?.Most == 0 ? new(Most: 0) : null;
+
     /// <param name="said">What each level says for whoever it's asked for; a level that says nothing may be left out.</param>
     /// <param name="followed">What's in force for them of the setting it follows.</param>
     public static Worked Work(Setting setting, IReadOnlyDictionary<From, Said> said, string? followed = null)
@@ -95,7 +110,7 @@ internal static class SettingRules
             }
 
             bounds = bounds.Narrowed(setting, level);
-            if (Holds(setting, from) && setting.Read(level.Value) is { } value) values.Add((from, value));
+            if ((Holds(setting, from) || FixedAt(from, level)) && setting.Read(level.Value) is { } value) values.Add((from, value));
             if (level.Locked) locked = from;
         }
 
@@ -144,7 +159,7 @@ internal static class SettingRules
     public static string? Refusal(Setting setting, From at, string value, IReadOnlyDictionary<From, Said> above)
     {
         if (setting.Takes == Takes.Converts) return $"{setting.Title} changes what's already recorded, so it's changed where those records are.";
-        if (!Holds(setting, at)) return $"{setting.Title} isn't set there.";
+        if (!Holds(setting, at) && !(Counts(setting, at) && above.TryGetValue(at, out var own) && FixedAt(at, own))) return $"{setting.Title} isn't set there.";
         if (setting.Read(value) is not { } kept) return $"{setting.Title} can't be that.";
         // Only a cap of this level's own, never its lock: whoever locked it may still change it.
         var over = above.Where(a => a.Key < at || a.Key == at).ToDictionary(a => a.Key, a => a.Key == at ? a.Value with { Value = null, Locked = false } : a.Value);
@@ -152,6 +167,22 @@ internal static class SettingRules
         // Off is always theirs to say of what narrows, and on again where it's on above.
         if (there.Locked is { } by && !(setting.Narrowing && (kept == "false" || there.Value == "true"))) return by >= From.Household ? $"{setting.Title} is fixed for the home." : $"{setting.Title} is fixed by whoever runs Foyer.";
         if (there.Bounds.Fit(setting, kept) != kept) return $"{setting.Title} can't be that here.";
+        return null;
+    }
+
+    /// <summary>What's wrong with the limits a level says, or null. They only ever tighten what the setting could be.</summary>
+    public static string? Unfit(Setting setting, From at, Said said)
+    {
+        if (said with { Value = null } is { IsNothing: true }) return null;
+        if ((SettingLevel)((int)at - (int)From.Platform) >= setting.Lowest) return $"{setting.Title} is set nowhere below that, so there's nothing to limit or fix.";
+        if (said.Least is not null || said.Most is not null)
+        {
+            if (!setting.IsFigure) return $"{setting.Title} has no least or most.";
+            var (least, most) = (said.Least ?? setting.Least, said.Most ?? setting.Most);
+            if (least < setting.Least || most > setting.Most || least > most) return $"{setting.Title} can't be limited to that.";
+        }
+
+        if (said.Choices is { } only && (setting.Kind is not (SettingKind.Choice or SettingKind.Weekday) || only.Count == 0 || only.Any(c => setting.Choices!.All(known => known.Value != c)))) return $"{setting.Title} can't be limited to that.";
         return null;
     }
 }

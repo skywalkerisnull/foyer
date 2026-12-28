@@ -1,0 +1,38 @@
+@page "/running/changes"
+@attribute [Authorize(Policy = Policies.RunsFoyer)]
+@inject HomeClient Api
+@inject ModuleSet Modules
+@inject IZones Zones
+<PageTitle>Past changes to running Foyer</PageTitle>
+@if (changes is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@(Of is { Length: > 0 } && changes.Count > 0 ? $"Past changes to {changes[0].Title.ToLowerInvariant()}" : "Past changes")</h1><p class="n"><a href="/running">Back to Running Foyer</a>@if (Of is { Length: > 0 }) { <text> · <a href="/running/changes">Everything that was changed</a></text> }</p></div>
+        @if (changes.Count == 0) { <p>Nothing has been changed.</p> }
+        else
+        {
+            <ol class="changes">
+                @foreach (var c in changes)
+                {
+                    <li class="li"><span class="grow"><strong>@(Modules.Known.FirstOrDefault(m => m.Id == c.Part)?.Name ?? "Foyer"): @c.Title</strong><small>From @Said(c.Was) to @Said(c.Became)@(c.ChangedBy.Length > 0 ? $", by {c.ChangedBy}" : ""), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", System.Globalization.CultureInfo.InvariantCulture)</small></span></li>
+                }
+            </ol>
+            @if (changes.Count >= SettingChanges.Most) { <p class="n">These are the newest @SettingChanges.Most.</p> }
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Of { get; set; }
+    private IReadOnlyList<Contracts.Home.V1.PastChange>? changes;
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        changes = await Api.RunningChangesAsync(Of is { Length: <= 100 } one ? one : "", Context.RequestAborted);
+    }
+
+    private static string Said(string words) => words.Length == 0 ? "nothing said" : words;
+}

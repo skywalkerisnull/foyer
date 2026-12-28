@@ -9,13 +9,16 @@ public sealed class ModuleSet
     /// <summary>The name in <c>Modules</c> for the front: sign-in, Home, people and settings, and passing requests on.</summary>
     public const string Front = "foyer";
 
-    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants", "connections", "calendar", "lumen", "weather"];
+    private static readonly string[] Reserved = [Front, "v1", "error", "denied", "people", "settings", "running", "search", "attention", "theme", "health", "home", "mcp", "signin-oidc", "signout", "signout-oidc", "signout-callback-oidc", "notifications", "assistants", "connections", "calendar", "lumen", "weather"];
 
     /// <summary>"Foyer itself", where something belongs to no part.</summary>
     public const string Home = "home";
 
     /// <summary>Every setting this image knows, Foyer's own first, with whose it is.</summary>
     public IReadOnlyList<(string Part, Setting Setting)> Settings { get; }
+
+    /// <summary>Whether anything of a part's, a feature or another setting, can be chosen for one of what it looks after.</summary>
+    public bool HasSubjects(string part) => Settings.Any(s => s.Part == part && s.Setting.Lowest == SettingLevel.Subject);
 
     /// <summary>Every part's features, by id, with whose each is.</summary>
     public IReadOnlyDictionary<string, (string Part, Feature Feature)> Features { get; }

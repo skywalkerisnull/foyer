@@ -1,29 +1,65 @@
+using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 
 namespace Foyer.Host.Parts;
 
-/// <summary>Draws what a part puts round its own pages (<see cref="IHasAround"/>). In a scope and a renderer of its own, so one that fails or dawdles leaves the page as it was.</summary>
-internal sealed partial class Around(ModuleSet modules, IServiceScopeFactory scopes, ILoggerFactory logs)
+/// <summary>
+/// Draws what a part puts round its own pages (<see cref="IHasAround"/>). In a scope, a renderer and a request of its own, so one that fails or dawdles leaves the page as it was. The page's own request isn't for more
+/// than one thread: its query, cookies and items are made the first time they're read, and it's used for another once the page is done.
+/// </summary>
+internal sealed partial class Around(ModuleSet modules, IServiceScopeFactory scopes, IHttpContextAccessor accessor, ILoggerFactory logs)
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
     private readonly ILogger log = logs.CreateLogger<Around>();
 
     /// <summary>Both at once. Null is nothing to show: the part has none, runs elsewhere, or it didn't work.</summary>
-    public async Task<(MarkupString? Above, MarkupString? Beside)> OfAsync(string part, CancellationToken ct)
+    public async Task<(MarkupString? Above, MarkupString? Beside)> OfAsync(string part, HttpContext page, CancellationToken ct)
     {
-        if (modules.Here.FirstOrDefault(m => m.Info.Id == part) is not IHasAround has) return (null, null);
-        var (above, beside) = (DrawAsync(part, has.Above, ct), DrawAsync(part, has.Beside, ct));
+        if (modules.Here.FirstOrDefault(m => m.Info.Id == part) is not IHasAround has || (has.Above ?? has.Beside) is not { } any) return (null, null);
+        DefaultHttpContext forAbove, forBeside;
+        try
+        {
+            // Both before either is drawn, while nobody else has the page's.
+            var token = await AccessTokenHandler.TokenAsync(page);
+            (forAbove, forBeside) = (Like(page, token), Like(page, token));
+        }
+        catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            LogFailed(e, part, any.Name);
+            return (null, null);
+        }
+
+        var (above, beside) = (DrawAsync(part, has.Above, forAbove, ct), DrawAsync(part, has.Beside, forBeside, ct));
         return (await above, await beside);
     }
 
-    private async Task<MarkupString?> DrawAsync(string part, Type? what, CancellationToken ct)
+    /// <summary>A request that says what the page's does, and shares nothing with it that's made or changed as it's read. What's answered to it goes nowhere.</summary>
+    private static DefaultHttpContext Like(HttpContext page, string? token)
+    {
+        var like = new DefaultHttpContext { User = page.User, TraceIdentifier = page.TraceIdentifier, RequestAborted = page.RequestAborted };
+        var (from, to) = (page.Request, like.Request);
+        (to.Method, to.Protocol, to.Scheme, to.Host, to.PathBase, to.Path, to.QueryString) = (from.Method, from.Protocol, from.Scheme, from.Host, from.PathBase, from.Path, from.QueryString);
+        // The cookies are among them, and are read from there.
+        foreach (var (name, value) in from.Headers) to.Headers[name] = value;
+        foreach (var (name, value) in from.RouteValues) to.RouteValues[name] = value;
+        foreach (var (key, value) in page.Items) like.Items[key] = value;
+        (like.Connection.RemoteIpAddress, like.Connection.RemotePort) = (page.Connection.RemoteIpAddress, page.Connection.RemotePort);
+        like.SetEndpoint(page.GetEndpoint());
+        AccessTokenHandler.Keep(like, token);
+        return like;
+    }
+
+    private async Task<MarkupString?> DrawAsync(string part, Type? what, DefaultHttpContext request, CancellationToken ct)
     {
         if (what is null) return null;
         try
         {
-            // On another thread: one that blocks holds the page up no longer than one that waits.
-            var html = await Task.Run(() => RenderAsync(what), ct).WaitAsync(Limit, ct);
+            // On another thread: one that blocks holds the page up no longer than one that waits. Nothing flows there with it, as giving it a request of its own would otherwise take the page's away.
+            Task<string> drawing;
+            var activity = Activity.Current;
+            using (ExecutionContext.SuppressFlow()) drawing = Task.Run(() => RenderAsync(what, request, activity), ct);
+            var html = await drawing.WaitAsync(Limit, ct);
             return string.IsNullOrWhiteSpace(html) ? null : new MarkupString(html);
         }
         catch (TimeoutException)
@@ -39,9 +75,10 @@ internal sealed partial class Around(ModuleSet modules, IServiceScopeFactory sco
     }
 
     /// <summary>Left behind when it's slow, it still puts away what it used once it ends.</summary>
-    private async Task<string> RenderAsync(Type what)
+    private async Task<string> RenderAsync(Type what, DefaultHttpContext request, Activity? activity)
     {
         await using var scope = scopes.CreateAsyncScope();
+        (request.RequestServices, accessor.HttpContext, Activity.Current) = (scope.ServiceProvider, request, activity);
         await using var renderer = new HtmlRenderer(scope.ServiceProvider, logs);
         return await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync(what)).ToHtmlString());
     }

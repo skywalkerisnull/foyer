@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject SettingsReader Reader
 @inject ShellData Shell
 @inject Assets Files
 @inject IFeatures Features
@@ -106,6 +107,10 @@
             {
                 <p class="notice" role="alert">You'd been signed out, so your last change wasn't saved. Please make it again.</p>
             }
+            @if (Reader.Ignoring && Context.User.IsAdult())
+            {
+                <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual.</p>
+            }
             <p id="offline-bar" class="notice" role="status" hidden></p>
             <div id="sync-bar" class="notice" hidden></div>
             <p id="update-bar" class="notice" role="status" hidden>Foyer has been updated. <button type="button" class="words" id="update-now">Update now</button></p>
@@ -170,7 +175,7 @@
         {
             under = [.. (current?.Under ?? []).Where(u => Shown(u.Needs, u.Feature))];
             at = under.Where(u => path.StartsWithSegments(u.Path)).MaxBy(u => u.Path.Length);
-            (above, beside) = await Around.OfAsync(here.Info.Id, Context.RequestAborted);
+            (above, beside) = await Around.OfAsync(here.Info.Id, Context, Context.RequestAborted);
         }
 
         areas = open;

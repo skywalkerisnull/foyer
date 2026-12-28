@@ -10,12 +10,13 @@ option csharp_namespace = "Foyer.Contracts.Home.V1";
 // What the household decides about how Foyer and its parts work, features turned on or off among them. Adults only, and no assistant.
 // A change is in use everywhere within a few seconds. Secrets are never settings.
 service SettingsService {
-  // Lists every setting of Foyer and the parts installed. One its part hasn't yet started with isn't listed, and can't be changed.
+  // Lists every setting of Foyer and the parts installed, features among them, with what was chosen for each of what a part looks after. One its part hasn't yet started with isn't listed, and can't be changed.
   rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse) {
     option (google.api.http) = {get: "/v1/settings"};
   }
 
-  // Changes one. INVALID_ARGUMENT when it can't have that value.
+  // Changes one, for the household or for one subject. INVALID_ARGUMENT when it can't have that value. For a subject it's FAILED_PRECONDITION while
+  // the part isn't running or isn't open to the caller, and NOT_FOUND when there's no such subject.
   rpc UpdateSetting(UpdateSettingRequest) returns (UpdateSettingResponse) {
     option (google.api.http) = {
       put: "/v1/settings/{id}"
@@ -24,7 +25,7 @@ service SettingsService {
     };
   }
 
-  // Takes back what the household chose, so that it's what is usual again. Nothing happens when nothing was chosen.
+  // Takes back what the household chose, so that it's what is usual again, or what was chosen for a subject, so that it's the household's. Nothing happens when nothing was chosen.
   rpc ResetSetting(ResetSettingRequest) returns (ResetSettingResponse) {
     option (google.api.http) = {
       post: "/v1/settings/{id}:reset"
@@ -135,6 +136,31 @@ message Setting {
   bool yours_to_change = 20;
   // What the caller would have to be allowed to do, by the name it has on a person's page. Empty when they are.
   string needs = 21;
+  // Something of the part's that can be turned off (FeaturesService). Off for the household is off for every subject.
+  bool feature = 22;
+  // Whether it can also be chosen for one of what the part looks after: Feeding's children.
+  bool for_each_subject = 23;
+  // What a subject is called: "child". Empty when they can't be had.
+  string noun = 24;
+  repeated SettingSubject subjects = 25;
+  // The part isn't running or isn't open to the caller, so its subjects aren't here and can't be changed.
+  bool subjects_unavailable = 26;
+  // Foyer was started without what's chosen on its pages: until it's started as usual this can only be turned off, for the household or for one, and not put back.
+  bool only_off = 27;
+}
+
+message SettingSubject {
+  string id = 1;
+  string name = 2;
+  // What it is for this one now.
+  string value = 3;
+  // What was chosen for this one. Left out, it follows the household. It isn't always what's in use.
+  optional string chosen = 4;
+  // Who last chose it and when. Left out when nothing is chosen.
+  string changed_by = 5;
+  google.protobuf.Timestamp changed_at = 6;
+  // Whether the caller may change it for this one.
+  bool yours_to_change = 7;
 }
 
 message SettingChoice {
@@ -152,6 +178,8 @@ message UpdateSettingRequest {
   string id = 1;
   // Needed, even when it's empty words.
   optional string value = 2;
+  // Left out, it's for the household.
+  optional string subject = 3;
 }
 
 message UpdateSettingResponse {
@@ -162,6 +190,8 @@ message ResetSettingRequest {
   string id = 1;
   // What the caller was shown as chosen. Given, it's INVALID_ARGUMENT when something else has been chosen since, so nobody's newer choice is taken back unseen.
   optional string chosen = 2;
+  // Left out, it's for the household.
+  optional string subject = 3;
 }
 
 message ResetSettingResponse {
