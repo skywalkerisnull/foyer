@@ -1,6 +1,9 @@
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Feeding.Module.Tests;
 using Feeding.Module.Tests.Api;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -49,11 +52,31 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
             await page.GotoAsync(app.Address + "feeding/more");
             await page.GetByRole(AriaRole.Link, new() { Name = "Files" }).ClickAsync();
             await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Files", Level = 1 })).ToBeVisibleAsync();
-            await visit.LooksRightAsync(Named("files", script, width));
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "All days" })).ToHaveAttributeAsync("aria-pressed", "true");
             await page.GetByRole(AriaRole.Radio, new() { Name = "Nappies", Exact = true }).CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "7 days", Exact = true }).ClickAsync();
+            await Expect(page.GetByRole(AriaRole.Button, new() { Name = "7 days", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
+            await Expect(page.GetByText("2 entries")).ToBeVisibleAsync();
+            await Expect(page.GetByRole(AriaRole.Radio, new() { Name = "Nappies", Exact = true })).ToBeCheckedAsync();
+            // Enter in a box counts again, and downloads nothing.
+            await page.GetByLabel("To", new() { Exact = true }).FillAsync(DateTime.UtcNow.AddDays(-3).ToString("yyyy-MM-dd"));
+            await page.GetByLabel("To", new() { Exact = true }).PressAsync("Enter");
+            await Expect(page.GetByText("0 entries")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "All days" }).ClickAsync();
+            await Expect(page.GetByText("2 entries")).ToBeVisibleAsync();
+            await visit.LooksRightAsync(Named("files", script, width));
+            // The lower half of it.
+            await page.GetByRole(AriaRole.Button, new() { Name = "Download for Excel" }).ScrollIntoViewIfNeededAsync();
+            await visit.LooksRightAsync(Named("files-out", script, width));
+            await page.GetByRole(AriaRole.Heading, new() { Name = "What's kept" }).ScrollIntoViewIfNeededAsync();
+            await Expect(page.GetByText("2 kept, 0 deleted")).ToBeVisibleAsync();
+            await page.Locator("#kept .li").Last.ScrollIntoViewIfNeededAsync();
+            await visit.LooksRightAsync(Named("files-kept", script, width));
             var table = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true }).ClickAsync());
             Assert.EndsWith(".csv", table.SuggestedFilename);
-            var all = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Link, new() { Name = "Download everything" }).ClickAsync());
+            var book = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download for Excel" }).ClickAsync());
+            Assert.EndsWith(".xlsx", book.SuggestedFilename);
+            var all = await page.RunAndWaitForDownloadAsync(() => page.GetByRole(AriaRole.Button, new() { Name = "Download everything" }).ClickAsync());
             Assert.EndsWith(".json", all.SuggestedFilename);
             using var reader = new StreamReader(await all.CreateReadStreamAsync());
             file = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
@@ -67,7 +90,7 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await there.GotoAsync(empty.Address + "feeding/files");
         await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
         await Expect(there.GetByText("Choose a file.")).ToBeVisibleAsync();
-        await there.GetByLabel("A file that Everything made").SetInputFilesAsync(new FilePayload { Name = "everything.json", MimeType = "application/json", Buffer = System.Text.Encoding.UTF8.GetBytes(file) });
+        await there.GetByLabel("A file taken out here").SetInputFilesAsync(new FilePayload { Name = "everything.json", MimeType = "application/json", Buffer = System.Text.Encoding.UTF8.GetBytes(file) });
         await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
         await Expect(there.GetByRole(AriaRole.Button, new() { Name = "Bring in 2" })).ToBeVisibleAsync();
         await Expect(there.GetByRole(AriaRole.Button, new() { Name = "Download", Exact = true })).ToHaveCountAsync(0);
@@ -75,7 +98,49 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await there.GetByRole(AriaRole.Button, new() { Name = "Bring in 2" }).ClickAsync();
         await Expect(there.GetByText("2 brought in")).ToBeVisibleAsync();
         await other.LooksRightAsync(Named("files-in", script, width));
+        // A table with a row that can't be right: it's said which and why, and the rest comes in.
+        await there.GetByLabel("A file taken out here").SetInputFilesAsync(new FilePayload { Name = "nappies.csv", MimeType = "text/csv", Buffer = "When,Wet,Dirty,Bowels,Colour,Notes\n2026-12-01 10:00,L,,,,\n2026-12-01 11:00,Soaked,,,,\n"u8.ToArray() });
+        await there.GetByRole(AriaRole.Button, new() { Name = "Look at it" }).ClickAsync();
+        await Expect(there.GetByText("Nappies, row 3: Wet can't be Soaked.")).ToBeVisibleAsync();
+        await other.LooksRightAsync(Named("files-rows", script, width));
+        await there.GetByRole(AriaRole.Button, new() { Name = "Bring in 1" }).ClickAsync();
+        await Expect(there.GetByText("1 brought in")).ToBeVisibleAsync();
         await there.GotoAsync(empty.Address + "feeding");
         await Expect(there.GetByText("120").First).ToBeVisibleAsync();
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task What_was_deleted_long_ago_is_cleared_out_once_the_word_is_typed(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            DateTime At(int days) => DateTime.UtcNow.AddDays(-days);
+            db.AddRange(new Feeding.Models.FeedingEntry { DateTime = At(60), IsBF = true, IsDeleted = true, DeletedAt = At(40) }, new Feeding.Models.FeedingEntry { DateTime = At(50), IsBF = true });
+            db.Add(new Feeding.Models.Solids.SolidFoodLog { Food = new() { Name = "Egg", IsDeleted = true, DeletedAt = At(40) }, LogDate = DateOnly.FromDateTime(At(50)), LoggedAt = At(50) });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/files");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "What's kept" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Clear out" })).ToHaveCountAsync(0);
+        await app.GiveAsync("feeding.clear", "sam");
+        await page.GotoAsync(app.Address + "feeding/files");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Clear out what was deleted long ago" }).ClickAsync();
+        await Expect(page.GetByText("1 stays: something kept still points to it")).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named("files-clear", script, width));
+        await page.GetByLabel("Type DELETE").FillAsync("yes");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Clear them out for good" }).ClickAsync();
+        await Expect(page.GetByLabel("Type DELETE")).ToHaveAttributeAsync("aria-invalid", "true");
+        await visit.LooksRightAsync(Named("files-clear-refused", script, width));
+        await page.GetByLabel("Type DELETE").FillAsync("DELETE");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Clear them out for good" }).ClickAsync();
+        await Expect(page.GetByText("1 cleared out for good")).ToBeVisibleAsync();
+        await Expect(page.GetByText("2 kept, 1 deleted")).ToBeVisibleAsync();
+        await page.GotoAsync(app.Address + "feeding/files/clear");
+        await Expect(page.GetByText("Nothing was deleted over 30 days ago that can go.")).ToBeVisibleAsync();
+        await Expect(page.GetByLabel("Type DELETE")).ToHaveCountAsync(0);
     }
 }

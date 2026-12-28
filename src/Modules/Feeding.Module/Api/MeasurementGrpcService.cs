@@ -104,9 +104,8 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
             TemperatureMeasurement => (false, false, false, true),
             _ => (true, true, sent.HasHeadCm, false),
         };
-        // What an old one holds stays as it is until it's changed, whatever may be typed now. Forms have three decimals.
+        // What an old one holds stays as it is until it's changed, whatever may be typed now.
         var old = row.Id == 0 ? new() : ToContract(row);
-        static bool Same(double a, double b) => Math.Abs(a - b) < 0.00051;
         Figure(sent.HasWeightKg, sent.WeightKg, weight, 0.3, 40, "weight_kg", "a weight", "kg");
         Figure(sent.HasLengthCm, sent.LengthCm, length, 20, 130, "length_cm", "a length", "cm");
         Figure(sent.HasHeadCm, sent.HeadCm, head, 15, 65, "head_cm", "a head size", "cm");
@@ -126,13 +125,41 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
             case HeadCircumferenceMeasurement h: h.HeadCircumferenceCm = (decimal)sent.HeadCm; break;
             case TemperatureMeasurement t:
                 t.TemperatureCelsius = (decimal)sent.TemperatureC;
-                if (Sites.FirstOrDefault(s => s.Site == sent.TemperatureSite) is { Site: not TemperatureSite.Unspecified } at) t.Method = at.Method;
                 break;
             case GrowthMeasurement g:
                 if (row.Id == 0 || !Same(sent.WeightKg, old.WeightKg)) g.WeightGrams = Grams(sent.WeightKg) + Clothes(g.IsClothed, g.ClothingWeightGrams);
                 (g.HeightCentimetres, g.HeadCircumferenceCm) = ((decimal)sent.LengthCm, sent.HasHeadCm ? (decimal)sent.HeadCm : null);
                 break;
         }
+
+        Say(row, sent, old);
+
+        void How<T>(bool given, T said, bool wanted, string field, string of) where T : struct, Enum
+        {
+            if (given && !said.Equals(default(T))) problems.Unless(wanted && Enum.IsDefined(said), field, wanted ? "Choose one of these." : $"This is only for {of}.");
+        }
+
+        void Figure(bool given, double figure, bool wanted, double least, double most, string field, string what, string unit)
+        {
+            if (wanted) problems.Unless(given && (figure >= least && figure <= most || row.Id != 0 && Same(figure, field switch { "weight_kg" => old.WeightKg, "length_cm" => old.LengthCm, "head_cm" => old.HasHeadCm ? old.HeadCm : -1, _ => old.TemperatureC })), field, given ? $"Use {least} to {most} {unit}." : $"Enter {what}.");
+            else problems.Unless(!given, field, row is TemperatureMeasurement || field == "temperature_c" ? "Record a temperature on its own."
+                : field == "head_cm" && row is HeightMeasurement { Id: 0 } ? "Add the weight too, or record this on its own."
+                : field == "head_cm" && row is WeightMeasurement && sent.HasWeightKg ? "Add the length too, or record this on its own." : $"This has no {what[2..]} to change. Record {what} as well.");
+        }
+    }
+
+    /// <summary>Forms have three decimals.</summary>
+    private static bool Same(double a, double b) => Math.Abs(a - b) < 0.00051;
+
+    /// <summary>How it was measured, where that's another answer than the old one. A file that's brought in says it too.</summary>
+    public static void Say(BaseMeasurement row, Measurement sent, Measurement old)
+    {
+        if (row is TemperatureMeasurement t && Sites.FirstOrDefault(s => s.Site == sent.TemperatureSite) is { Site: not TemperatureSite.Unspecified } at)
+        {
+            t.Method = at.Method;
+            t.Say(HowMeasured.NoSite, false);
+        }
+
 
         // What isn't sent, or isn't changed, is left as today's app wrote it. When nobody says, its usual answer goes back, as it has nothing for none.
         if (sent.HasScale && sent.Scale != old.Scale)
@@ -162,19 +189,6 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
         {
             warm.RoomTemperature = sent.HasRoomTemperatureC ? (decimal)sent.RoomTemperatureC : null;
             row.Say(HowMeasured.Room, sent.HasRoomTemperatureC);
-        }
-
-        void How<T>(bool given, T said, bool wanted, string field, string of) where T : struct, Enum
-        {
-            if (given && !said.Equals(default(T))) problems.Unless(wanted && Enum.IsDefined(said), field, wanted ? "Choose one of these." : $"This is only for {of}.");
-        }
-
-        void Figure(bool given, double figure, bool wanted, double least, double most, string field, string what, string unit)
-        {
-            if (wanted) problems.Unless(given && (figure >= least && figure <= most || row.Id != 0 && Same(figure, field switch { "weight_kg" => old.WeightKg, "length_cm" => old.LengthCm, "head_cm" => old.HasHeadCm ? old.HeadCm : -1, _ => old.TemperatureC })), field, given ? $"Use {least} to {most} {unit}." : $"Enter {what}.");
-            else problems.Unless(!given, field, row is TemperatureMeasurement || field == "temperature_c" ? "Record a temperature on its own."
-                : field == "head_cm" && row is HeightMeasurement { Id: 0 } ? "Add the weight too, or record this on its own."
-                : field == "head_cm" && row is WeightMeasurement && sent.HasWeightKg ? "Add the length too, or record this on its own." : $"This has no {what[2..]} to change. Record {what} as well.");
         }
     }
 
@@ -230,7 +244,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
                 break;
             case HeadCircumferenceMeasurement h: m.HeadCm = (double)h.HeadCircumferenceCm; break;
             case TemperatureMeasurement t:
-                (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.FirstOrDefault(s => s.Method == t.Method).Site);
+                (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, t.Says(HowMeasured.NoSite) ? default : Sites.FirstOrDefault(s => s.Method == t.Method).Site);
                 if (t.RoomTemperature is { } room && (t.Says(HowMeasured.Room) || room != HowMeasured.UsualRoom)) m.RoomTemperatureC = (double)room;
                 break;
             case GrowthMeasurement g:
