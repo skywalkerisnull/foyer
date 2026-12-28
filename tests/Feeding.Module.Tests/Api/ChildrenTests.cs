@@ -204,8 +204,8 @@ public class ChildrenTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
         using var api = await app.ApiAsync();
         var second = await SecondAsync(api);
-        var medicine = await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
-        var drops = await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
+        var medicine = await api.PostAsync<Medicine>($"medicines?baby_id=1&also_baby_ids={second}", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        var drops = await api.PostAsync<Medicine>($"medicines?baby_id=1&also_baby_ids={second}", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
         var egg = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Egg", Tier = FoodTier.Ingredient, Allergen = true })).Id;
         await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
         await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 90, VitaminD = true });

@@ -332,20 +332,98 @@ public class ChildrenPagesTests(Containers containers)
         Assert.True(said > 0, "Never said whose last feed it is.");
     }
 
-    /// <summary>There's one list of them for the household, until each child has a list of their own.</summary>
+    /// <summary>The list is the household's. Whether each child is given one, and any limits of their own, are theirs.</summary>
     [Fact]
-    public async Task Changing_a_medicine_says_its_for_every_child()
+    public async Task A_medicines_page_says_whats_for_every_child_and_stops_it_for_one()
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
-        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var id = (await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true })).Id;
         var browser = await app.SignInAsync("sam");
-        const string Says = "for every child";
-        foreach (var path in (string[])["/feeding/medicines", $"/feeding/medicines/{medicine.Id}", "/feeding/medicines/new"]) Assert.DoesNotContain(Says, Browsing.Words(await browser.PageAsync(path)), StringComparison.Ordinal);
-        await ChildrenTests.SecondAsync(api, "Jay");
-        foreach (var path in (string[])["/feeding/medicines", $"/feeding/medicines/{medicine.Id}", "/feeding/medicines/new"]) Assert.Contains(Says, Browsing.Words(await browser.PageAsync(path)), StringComparison.Ordinal);
-        Assert.Matches("Stop\\s+giving Panadol for every child", Browsing.Words(await browser.PageAsync("/feeding/medicines")));
-        Assert.Matches("Stop giving it, for every child", Browsing.Words(await browser.PageAsync($"/feeding/medicines/{medicine.Id}")));
+        string[] pages = ["/feeding/medicines", $"/feeding/medicines/{id}", "/feeding/medicines/new"];
+        foreach (var path in pages) Assert.DoesNotMatch("every child|own limits|Wren|Only for", Browsing.Words(Browsing.Inside(await browser.PageAsync(path))));
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        foreach (var path in pages) Assert.Contains("for every child", Browsing.Words(await browser.PageAsync(path + "?baby=1")), StringComparison.Ordinal);
+        // Deleting is for them all too, and is said where it's pressed.
+        Assert.Matches("Delete it It goes for every child", Browsing.Words(await browser.PageAsync($"/feeding/medicines/{id}?baby=1")));
+
+        // Nobody has said the second has it, so there's nothing to give, and it isn't called stopped.
+        var list = await browser.PageAsync($"/feeding/medicines?baby={second}");
+        Assert.Contains("Nobody has said Jay has it", Browsing.Words(list), StringComparison.Ordinal);
+        Assert.DoesNotMatch("May be given now|No longer given", Browsing.Words(list));
+        Assert.DoesNotContain($"/feeding/log/dose?medicine={id}", list, StringComparison.Ordinal);
+        var form = Browsing.Words(await browser.PageAsync($"/feeding/log/dose?medicine={id}&baby={second}"));
+        Assert.DoesNotContain("Panadol", form, StringComparison.Ordinal);
+        Assert.Contains("No medicine is given to Jay yet", form, StringComparison.Ordinal);
+
+        async Task<string> PressAsync(int baby, string says)
+        {
+            var page = await browser.PageAsync($"/feeding/medicines?baby={baby}");
+            Assert.Matches(says, Browsing.Words(page));
+            var button = Regex.Match(page, "<button[^>]*form=\"given\"[^>]*>").Value;
+            // Another tab goes on to the other child first.
+            await browser.PageAsync($"/feeding/today?baby={(baby == 1 ? second : 1)}");
+            using var sent = await browser.PostAsync(Regex.Match(button, "formaction=\"([^\"]+)\"").Groups[1].Value, new FormUrlEncodedContent(Browsing.Form(page, "given", ("given", Regex.Match(button, " value=\"([^\"]+)\"").Groups[1].Value)).Fields), Ct);
+            return Browsing.Words(await browser.PageAsync(sent.Headers.Location!.ToString()));
+        }
+
+        async Task<(bool, bool)> GivenAsync() => ((await api.GetAsync<Medicine>($"medicines/{id}?baby_id=1")).Active, (await api.GetAsync<Medicine>($"medicines/{id}?baby_id={second}")).Active);
+        Assert.Contains("May be given now", await PressAsync(second, "Jay has it\\s*: Panadol"), StringComparison.Ordinal);
+        Assert.Equal((true, true), await GivenAsync());
+        Assert.Contains("No longer given", await PressAsync(1, "Stop\\s+giving Panadol\\s+for Wren"), StringComparison.Ordinal);
+        Assert.Equal((false, true), await GivenAsync());
+        Assert.Matches("Start giving it to Wren again", Browsing.Words(await browser.PageAsync($"/feeding/medicines/{id}?baby=1")));
+        Assert.Matches("Stop giving it to Jay", Browsing.Words(await browser.PageAsync($"/feeding/medicines/{id}?baby={second}")));
+        await PressAsync(1, "Start again\\s+giving Panadol\\s+for Wren");
+        Assert.Equal((true, true), await GivenAsync());
+    }
+
+    [Fact]
+    public async Task A_childs_own_limits_are_typed_on_their_page_and_a_new_medicine_asks_about_the_others()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = await ChildrenTests.SecondAsync(api, "Jay");
+        await ChildrenTests.SecondAsync(api, "Robin");
+        var browser = await app.SignInAsync("sam");
+        var blank = await browser.PageAsync("/feeding/medicines/new?baby=1");
+        // Asked, and never assumed.
+        Assert.Matches($"<input(?![^>]*checked)[^>]*name=\"also_baby_ids\"[^>]*value=\"{second}\"", blank);
+        Assert.Contains("Who else has it? Jay Robin", Browsing.Words(blank), StringComparison.Ordinal);
+        // Its answer stays ticked when something else is wrong.
+        using var refused = await browser.SubmitAsync(blank, "medicine", ("name", ""), ("interval_hours", "4"), ("also_baby_ids", $"{second}"));
+        var again = await refused.Content.ReadAsStringAsync(Ct);
+        using (await browser.SubmitAsync(again, "medicine", ("name", "Panadol"))) { }
+        async Task<Medicine> OfAsync(int baby) => Assert.Single((await api.GetAsync<ListMedicinesResponse>($"medicines?baby_id={baby}")).Medicines);
+        Assert.Equal((true, true, false), ((await OfAsync(1)).Active, (await OfAsync(second)).Active, (await OfAsync(second + 1)).ForBaby.Said));
+
+        var at = $"/feeding/medicines/{(await OfAsync(1)).Id}";
+        var page = await browser.PageAsync($"{at}?baby={second}");
+        Assert.Contains("Only for Jay", Browsing.Words(page), StringComparison.Ordinal);
+        using (var wrong = await browser.SubmitAsync(page, "medicine", ("own_interval_hours", "0"), ("own_max_doses", "2")))
+        {
+            var html = await wrong.Content.ReadAsStringAsync(Ct);
+            Assert.Matches("id=\"own_interval_hours-error\"[^>]*>Use 1 to 744", html);
+            Assert.Matches("id=\"own_period_hours-error\"[^>]*>Say in how many hours", html);
+        }
+
+        using (await browser.SubmitAsync(page, "medicine", ("own_interval_hours", "6"), ("own_notes", "Half a dose"))) { }
+        var (mine, theirs) = (await OfAsync(1), await OfAsync(second));
+        Assert.Equal((4, 4, 6, "Half a dose"), (mine.ForBaby.Limits.IntervalHours, theirs.IntervalHours, theirs.ForBaby.Limits.IntervalHours, theirs.ForBaby.Notes));
+        var words = Browsing.Words(await browser.PageAsync($"/feeding/medicines?baby={second}"));
+        Assert.Contains("At least 6h apart, no most set. These are Jay's own limits. Usually: At least 4h apart", words, StringComparison.Ordinal);
+        Assert.Contains("Half a dose", words, StringComparison.Ordinal);
+        Assert.DoesNotMatch("6h apart|Half a dose", Browsing.Words(await browser.PageAsync("/feeding/medicines?baby=1")));
+
+        // Too soon by theirs: the question says whose it is, and which limit.
+        await api.PostAsync<Dose>($"doses?baby_id={second}", new Dose { MedicineId = mine.Id, Time = Rest.Ago(5) });
+        using var asked = await browser.SubmitAsync(await browser.PageAsync($"/feeding/log/dose?medicine={mine.Id}&baby={second}"), "log-dose");
+        words = Browsing.Words(await asked.Content.ReadAsStringAsync(Ct));
+        Assert.Contains("For Jay: There's another dose at", words, StringComparison.Ordinal);
+        Assert.Contains("needs 6h between doses", words, StringComparison.Ordinal);
+        Assert.Contains("It was given to Jay. Record it anyway", words, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -355,7 +433,8 @@ public class ChildrenPagesTests(Containers containers)
         using var api = await app.ApiAsync();
         await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
         var second = await ChildrenTests.SecondAsync(api, "Jay");
-        var medicine = await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var medicine = await api.PostAsync<Medicine>($"medicines?baby_id=1&also_baby_ids={second}", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PostAsync<Medicine>("medicines?baby_id=1", new Medicine { Name = "Panadol night", IntervalHours = 4, Active = true });
         var (once, early) = (Rest.NewId(), Rest.NewId());
         await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, ClientId = once, Time = Rest.Ago(1) });
         await api.PostAsync<Dose>("doses?baby_id=1", new Dose { MedicineId = medicine.Id, ClientId = early });
@@ -365,6 +444,7 @@ public class ChildrenPagesTests(Containers containers)
         var found = await answer.Content.ReadAsStringAsync(Ct);
         Assert.Contains("Wren: Medicine, last given", Browsing.Words(found), StringComparison.Ordinal);
         Assert.Contains("Jay: Medicine, never given", Browsing.Words(found), StringComparison.Ordinal);
+        Assert.Contains("Jay: Medicine, nobody has said they have it", Browsing.Words(found), StringComparison.Ordinal);
         Assert.Contains("Jay: Event", Browsing.Words(found), StringComparison.Ordinal);
         Assert.DoesNotContain("Wren: Event", Browsing.Words(found), StringComparison.Ordinal);
         Assert.Contains($"/feeding/log/dose?medicine={medicine.Id}&baby={second}", WebUtility.HtmlDecode(found), StringComparison.Ordinal);

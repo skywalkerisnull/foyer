@@ -32,7 +32,7 @@
         {
             <section>
                 <h2>Delete it</h2>
-                <p class="n">@open.GoesToo It can be undone. @Instead</p>
+                <p class="n">@(Kind == "medicine" && Api.OneOfSeveral is not null ? "It goes for every child." : "") @open.GoesToo It can be undone. @Instead</p>
                 <form method="post" action="@Here" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><div class="btns"><button class="btn danger">Delete</button></div></form>
             </section>
         }

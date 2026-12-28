@@ -7,7 +7,9 @@ import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
 
-// The medicines the household gives, and when each may be given again. The rules on update_time and restoring are FeedService's.
+// The medicines the household has, and when each may be given to a child again. The name, the usual limits, the notes and the order are the
+// household's: changing them, deleting or restoring is for every child. Whether a child is given it, and any limits and notes of their own, are
+// that child's. The rules on update_time and restoring are FeedService's.
 service MedicineService {
   // Lists medicines in the household's own order.
   rpc ListMedicines(ListMedicinesRequest) returns (ListMedicinesResponse) {
@@ -21,7 +23,8 @@ service MedicineService {
     };
   }
 
-  // Adds a medicine. Names are unique, ignoring case.
+  // Adds a medicine, for this child and any others that are named. It isn't offered for a child nobody has said has it. Names are unique,
+  // ignoring case.
   rpc CreateMedicine(CreateMedicineRequest) returns (CreateMedicineResponse) {
     option (google.api.http) = {
       post: "/v1/medicines"
@@ -112,20 +115,40 @@ message Medicine {
   // Set by the server.
   int32 id = 1;
   string name = 2;
-  // The least time between doses.
+  // The least time between doses, usually. A child may have limits of their own: for_baby.limits are those that count.
   int32 interval_hours = 3;
-  // The most doses in any period of that many hours. Both or neither.
+  // The most doses in any period of that many hours, usually. Both or neither.
   optional int32 max_doses = 4;
   optional int32 period_hours = 5;
   string notes = 6;
-  // Offered when giving a dose.
+  // Offered when giving this child a dose. Changing it changes no other child's.
   bool active = 7;
   int32 sort_order = 8;
-  // Read only, as of when it was asked for.
+  // Read only, as of when it was asked for, by this child's doses and limits. Unset while nobody has said they have it.
   MedicineStatus status = 9;
   google.protobuf.Timestamp update_time = 10;
   // Read only.
   bool deleted = 11;
+  // What's this child's own of it. Left out of a change, it stays as it is.
+  MedicineForBaby for_baby = 12;
+}
+
+message MedicineForBaby {
+  // Read only. Whether anyone has said if this child has it. What's fine for one child may be wrong for another, so until then it isn't active.
+  bool said = 1;
+  // Limits for this child alone, where a doctor gave them. Left out, the medicine's own hold. The last two go together.
+  optional int32 interval_hours = 2;
+  optional int32 max_doses = 3;
+  optional int32 period_hours = 4;
+  string notes = 5;
+  // Read only. What counts for this child: their own limits, and the usual where they have none.
+  MedicineLimits limits = 6;
+}
+
+message MedicineLimits {
+  int32 interval_hours = 1;
+  optional int32 max_doses = 2;
+  optional int32 period_hours = 3;
 }
 
 message MedicineStatus {
@@ -155,7 +178,13 @@ message ListMedicinesRequest { bool show_deleted = 1; int32 baby_id = 2; }
 message ListMedicinesResponse { repeated Medicine medicines = 1; }
 message GetMedicineRequest { int32 id = 1; int32 baby_id = 2; }
 message GetMedicineResponse { Medicine medicine = 1; }
-message CreateMedicineRequest { Medicine medicine = 1; int32 baby_id = 2; }
+message CreateMedicineRequest {
+  Medicine medicine = 1;
+  // Whose, as BabyService says.
+  int32 baby_id = 2;
+  // Other children who have it too. The usual limits hold for them.
+  repeated int32 also_baby_ids = 3;
+}
 message CreateMedicineResponse { Medicine medicine = 1; }
 message UpdateMedicineRequest { Medicine medicine = 1; int32 baby_id = 2; }
 message UpdateMedicineResponse { Medicine medicine = 1; }
@@ -191,6 +220,7 @@ message GetDoseCheckRequest {
 message GetDoseCheckResponse {
   // Nothing is against it.
   bool fine = 1;
+  // Its for_baby.limits are what it was checked by.
   Medicine medicine = 2;
   google.protobuf.Timestamp time = 3;
   // The nearest other dose, when there's less than the medicine's hours between them.
@@ -199,10 +229,12 @@ message GetDoseCheckResponse {
   int32 given = 5;
   // Asked by client_id: it was ticked on a feed.
   bool on_feed = 6;
+  // Nobody has said this child has that medicine, so it isn't fine.
+  bool unsaid = 7;
 }
 message CreateDoseRequest {
   Dose dose = 1;
-  // Refuse it, under this field's name, when it's too soon or more than the most. Left out, what happened is recorded whatever it was,
+  // Refuse it, under this field's name, when it's too soon, more than the most, or of a medicine nobody has said this child has. Left out, what happened is recorded whatever it was,
   // even of a medicine deleted since.
   bool only_if_due = 2;
   // Whose, as BabyService says.

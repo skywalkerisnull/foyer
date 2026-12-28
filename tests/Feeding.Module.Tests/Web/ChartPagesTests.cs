@@ -544,7 +544,7 @@ public partial class ChartPagesTests(Containers containers)
         var first = today.AddDays(-900);
         await using (var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
         {
-            var medicine = new Feeding.Models.Medications.Medicine { Name = "Panadol", IntervalHours = 4, MaxDosesPerPeriod = 4, PeriodHours = 24, IsActive = true };
+            var medicine = new Feeding.Models.Medications.Medicine { Name = "Panadol", IntervalHours = 4, MaxDosesPerPeriod = 4, PeriodHours = 24 };
             // Years apart by more than the API gives at once, with one on each side of where it's asked for in two.
             foreach (var ago in new[] { 900, 450, 449, 451, 3 })
             {

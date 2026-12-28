@@ -9,7 +9,8 @@ namespace Feeding.Module.Tests.Web;
 public class BabyTests(Containers containers)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-    private static string Born(int daysAgo) => DateTime.UtcNow.AddDays(-daysAgo).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    /// <summary>By the household's day, as an age is: in UTC it's still the day before for half of theirs.</summary>
+    private static string Born(int daysAgo) => TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Australia/Sydney").AddDays(-daysAgo).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task Details_are_checked_kept_and_shared_with_todays_app()

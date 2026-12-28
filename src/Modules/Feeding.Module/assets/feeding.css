@@ -193,3 +193,5 @@
 /* How bad a reaction was: said in words, and the worse the fuller. */
 .fd .sev{display:inline-block;margin:2px 0;padding:0 8px;border:1px solid var(--k-reaction);border-radius:999px;font-size:13px;font-weight:640;line-height:20px;color:var(--ink)}.fd .sev[data-is=Moderate]{background:color-mix(in srgb,var(--k-reaction) 22%,var(--surface))}.fd .sev[data-is=Severe]{background:var(--k-reaction);color:var(--surface)}
 .fd form legend [data-on]{margin-left:8px;font-weight:400;font-size:14px;color:var(--soft)}
+/* With several children a button names one: it goes on a line of its own, as a name may be long. */
+.fd .named{max-width:100%;padding-block:6px;overflow-wrap:anywhere}.fd .med>.stop.named{position:static;margin:6px 0 2px}.fd .switch:has(.named){flex-wrap:wrap}.fd fieldset.own>.n{margin:0 0 12px}

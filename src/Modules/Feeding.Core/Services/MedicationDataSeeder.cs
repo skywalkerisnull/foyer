@@ -44,7 +44,6 @@ public static class MedicationDataSeeder
                 PeriodHours       = def.PeriodHours,
                 Notes             = def.Notes,
                 SortOrder         = def.SortOrder,
-                IsActive          = true,
                 CreatedAt         = DateTime.UtcNow
             });
         }

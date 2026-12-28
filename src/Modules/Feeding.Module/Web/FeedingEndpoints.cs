@@ -152,7 +152,7 @@ internal static class FeedingEndpoints
 
             return Results.LocalRedirect(await api.ToAsync("/feeding/medicines?done=restored"));
         });
-        // Stopping one, or giving it again, without opening it. What it's to be is said, so that pressed twice is the same as once.
+        // Stopping one, or giving it again, for the child it says, without opening it. What it's to be is said, so that pressed twice is the same as once.
         routes.MapPost("/medicines/{id:int}/given", async (int id, [FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, HttpContext http, CancellationToken ct) =>
         {
             rights.Need("medicine");
@@ -160,10 +160,11 @@ internal static class FeedingEndpoints
             {
                 var medicine = await api.GetAsync<Medicine>("medicine", id, ct);
                 medicine.Active = form["given"] == "true";
+                var first = medicine.Active && !medicine.ForBaby.Said;
                 try
                 {
                     await api.ChangeAsync("medicine", id, medicine, home.Zone.Id, ct);
-                    return await DoneAsync(medicine.Active ? "started" : "stopped", $"{medicine.Name}: {(medicine.Active ? "being given again" : "no longer given")}");
+                    return await DoneAsync(first ? "given" : medicine.Active ? "started" : "stopped", $"{medicine.Name}: {(first ? "being given" : medicine.Active ? "being given again" : "no longer given")}");
                 }
                 catch (ApiChangedException) when (again)
                 {

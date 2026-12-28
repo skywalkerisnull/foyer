@@ -54,7 +54,7 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
             Sleeps = sleeps.Count,
             // By its times, as everywhere: the length kept beside them has been wrong.
             SleepMinutes = sleeps.Sum(s => Math.Max(0, (int)((s.EndTime ?? now) - s.StartTime).TotalMinutes)),
-            Medicines = { (await medicines.GetActiveStatusesAsync()).Select(s => MedicineGrpcService.ToContract(s.Medicine, s)) },
+            Medicines = { (await medicines.GetActiveStatusesAsync()).Select(MedicineGrpcService.ToContract) },
         };
     }
 }

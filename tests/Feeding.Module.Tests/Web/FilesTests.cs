@@ -132,7 +132,7 @@ public class FilesTests(Containers containers)
         Assert.Equal((0, 0, 1, 1, 1, 1, 1), (Of("feedingEntries"), Of("temperatureMeasurements"), Of("events"), Of("medicationDoses"), Of("foodLogs"), Of("reactions"), Of("foodReactionFoods")));
         Assert.Equal("2026-12-18", (string)day["range"]!["last"]!);
         // It comes in as any other.
-        Assert.Equal([("Events", 0, 1)], (await BringAsync(api, day.ToJsonString(), false)).Kinds.Select(k => (k.Name, k.Added, k.AlreadyThere)));
+        Assert.Equal([("Events", 0, 1), ("Medicines given", 0, 1)], (await BringAsync(api, day.ToJsonString(), false)).Kinds.Select(k => (k.Name, k.Added, k.AlreadyThere)));
         Assert.Equal(["first"], (await api.RefusedAsync(HttpMethod.Get, "files/export?kind=1&first=2026-12-22&last=2026-12-21")).Keys);
 
         int Of(string name) => day[name]!.AsArray().Count;
