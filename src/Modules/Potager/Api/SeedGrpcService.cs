@@ -24,10 +24,11 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
     {
         var packet = await FindAsync(request.Id, context.CancellationToken);
         var sown = await db.Plantings.AsNoTracking().Include(p => p.Bed).Where(p => p.PacketId == packet.Id).OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);
+        var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
         return new()
         {
             Packet = ToContract(packet, clock.Today),
-            Sowings = { sown.Select(p => new PacketSowing { PlantingId = p.Id.ToString(), StartedOn = p.StartedOn.Day(), BedName = p.Bed?.Name ?? "", CameUp = (CameUp)p.CameUp, Outcome = (Outcome)p.Outcome }) },
+            Sowings = { sown.Select(p => new PacketSowing { PlantingId = p.Id.ToString(), StartedOn = p.StartedOn.Day(), BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), CameUp = (CameUp)p.CameUp, Outcome = (Outcome)p.Outcome }) },
         };
     }
 

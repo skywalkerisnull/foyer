@@ -20,7 +20,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
         var due = await DueAsync(ct);
-        var response = new GetGardenResponse { Garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct) is { } garden ? ToContract(garden) : null, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, Marks(due, b.Id, growing[b.Id]))) } };
+        var areas = await AreaNames.ReadAsync(db, ct);
+        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, b.Id, growing[b.Id]))) } };
         if (await weather.GetAsync(today, today, ct) is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.FetchedAt is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
@@ -52,42 +53,65 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var bed = await db.Beds.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw Rpc.NotFound("Bed");
         var all = await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Where(p => p.BedId == id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         PlantingEntity[] growing = [.. all.Where(p => p.FinishedOn is null)];
-        var garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct);
+        var areas = await AreaNames.ReadAsync(db, ct);
         return new()
         {
-            Bed = BedGrpcService.ToContract(bed, growing, today, Marks(await DueAsync(ct), id, growing)),
-            Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, garden) },
-            Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, garden)) },
+            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(ct), id, growing)),
+            Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, areas) },
+            Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, areas)) },
         };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
-    public override async Task<SetGardenResponse> SetGarden(SetGardenRequest request, ServerCallContext context)
+    public override async Task<CreateAreaResponse> CreateArea(CreateAreaRequest request, ServerCallContext context)
     {
-        var (said, ct) = (request.Garden ?? new(), context.CancellationToken);
+        var area = new AreaEntity { Id = Guid.CreateVersion7(), AddedAt = clock.Now };
+        Say(area, request.Area ?? new());
+        db.Areas.Add(area);
+        await db.SaveNamedAsync("Area", area.Name, context.CancellationToken);
+        return new() { Area = ToContract(area) };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<UpdateAreaResponse> UpdateArea(UpdateAreaRequest request, ServerCallContext context)
+    {
+        var (said, ct) = (request.Area ?? new(), context.CancellationToken);
         await using var held = await db.Database.BeginTransactionAsync(ct);
-        var garden = await db.Garden.FromSql($"SELECT * FROM potager.garden FOR UPDATE").FirstOrDefaultAsync(ct);
-        if (said.Revision != (garden is null ? "" : Revisions.Of(garden.UpdatedAt))) Problems.Throw("revision", Revisions.Changed);
+        var area = await HeldAreaAsync(said.Id, ct);
+        if (said.Revision.Length > 0 && said.Revision != Revisions.Of(area.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
+        Say(area, said);
+        if (await db.Beds.Where(b => b.AreaId == area.Id && (b.XCm > said.WidthCm || b.YCm > said.LengthCm)).OrderBy(b => b.NameKey).Select(b => new { b.Name, Across = b.XCm > said.WidthCm }).FirstOrDefaultAsync(ct) is { } outside)
+            Problems.Throw(outside.Across ? "width_cm" : "length_cm", $"{outside.Name} would be outside it. Move that first.");
+        await db.SaveNamedAsync("Area", area.Name, ct);
+        await held.CommitAsync(ct);
+        return new() { Area = ToContract(area) };
+    }
+
+    [Authorize(Policy = PotagerPolicies.Plan)]
+    public override async Task<DeleteAreaResponse> DeleteArea(DeleteAreaRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        // Held first: whatever is being put on it is either there by now, or waits and finds it gone.
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var area = await HeldAreaAsync(request.Id, ct);
+        if (await db.Beds.CountAsync(b => b.AreaId == area.Id, ct) is > 0 and var there) Problems.Throw("id", $"There {(there == 1 ? "is a bed" : $"are {there} beds")} on its map. Move {(there == 1 ? "it" : "them")} to another area, or take {(there == 1 ? "it" : "them")} off the map, first.");
+        db.Areas.Remove(area);
+        await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
+        return new();
+    }
+
+    private async Task<AreaEntity> HeldAreaAsync(string said, CancellationToken ct) =>
+        Rpc.Id(said, "Area") is var id && await db.Areas.FromSql($"SELECT * FROM potager.areas WHERE id = {id} FOR UPDATE").FirstOrDefaultAsync(ct) is { } area ? area : throw Rpc.NotFound("Area");
+
+    private void Say(AreaEntity area, Area said)
+    {
         var problems = new Problems();
+        (area.Name, area.NameKey) = problems.Name(said.Name, "Give it a name.");
         foreach (var (cm, field) in ((int, string)[])[(said.WidthCm, "width_cm"), (said.LengthCm, "length_cm")]) problems.Check(cm is >= MapGeometry.LeastGarden and <= MapGeometry.MostGarden, field, "Between 1 and 200 metres.");
         problems.Check(said.NorthDeg is >= 0 and < 360, "north_deg", "Between 0 and 359 degrees.");
         problems.Throw();
-        if (await db.Beds.Where(b => b.XCm > said.WidthCm || b.YCm > said.LengthCm).OrderBy(b => b.NameKey).Select(b => new { b.Name, Across = b.XCm > said.WidthCm }).FirstOrDefaultAsync(ct) is { } outside)
-            Problems.Throw(outside.Across ? "width_cm" : "length_cm", $"{outside.Name} would be outside it. Move that first.");
-        if (garden is null) db.Garden.Add(garden = new());
-        (garden.WidthCm, garden.LengthCm, garden.NorthDeg, garden.UpdatedAt) = (said.WidthCm, said.LengthCm, (short)said.NorthDeg, MapPlaces.After(garden.UpdatedAt, clock.Now));
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            // Two people said how big it is for the first time at once.
-            Problems.Throw("revision", Revisions.Changed);
-        }
-
-        await held.CommitAsync(ct);
-        return new() { Garden = ToContract(garden) };
+        (area.WidthCm, area.LengthCm, area.NorthDeg, area.UpdatedAt) = (said.WidthCm, said.LengthCm, (short)said.NorthDeg, MapPlaces.After(area.UpdatedAt, clock.Now));
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -95,12 +119,12 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     {
         var (id, ct) = (Rpc.Id(request.Id, "Bed"), context.CancellationToken);
         await using var held = await db.Database.BeginTransactionAsync(ct);
-        var garden = request.Placement is null ? null : await MapPlaces.GardenAsync(db, ct);
+        IReadOnlyList<AreaEntity> areas = request.Placement is null ? [] : await MapPlaces.AreasAsync(db, ct);
         var bed = await MapPlaces.HeldAsync(db, id, request.Revision, Moved, ct);
         var problems = new Problems();
-        var place = MapPlaces.Read(problems, "", bed.Place, request.Shape, request.WidthCm, request.LengthCm, request.Placement, garden);
+        var place = MapPlaces.Read(problems, "", bed.Place, request.Shape, request.WidthCm, request.LengthCm, request.Placement, areas);
         problems.Throw();
-        if (request.Placement is null) place = place with { XCm = null, YCm = null, TurnDeg = null };
+        if (request.Placement is null) place = place with { AreaId = null, XCm = null, YCm = null, TurnDeg = null };
         var move = "";
         if (place != bed.Place)
         {
@@ -121,14 +145,14 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var who = await gardeners.WhoAsync(context.User(), ct);
         // Held first, as every change to the map does.
-        var garden = await MapPlaces.GardenAsync(db, ct);
+        var areas = await MapPlaces.AreasAsync(db, ct);
         // Then its bed, and only then this: whoever removes a bed takes them in that order too. Pressed twice, the second waits for the first and finds it done.
         var mine = db.MapMoves.AsNoTracking().Where(m => m.Id == id && m.MovedBy == who);
         if (await mine.Select(m => (Guid?)m.BedId).FirstOrDefaultAsync(ct) is not { } its || await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {its} FOR UPDATE").FirstOrDefaultAsync(ct) is not { } bed
             || await mine.FirstOrDefaultAsync(ct) is not { } move) return new();
         await db.MapMoves.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
         var why = bed.UpdatedAt != move.MadeRevision ? "It's been changed since, so that can't be undone."
-            : !Fits(move.Before, garden) ? "The garden has been made smaller since, so that can't be undone."
+            : !Fits(move.Before, areas) ? "Its area has been made smaller since, so that can't be undone."
             : move.Added && await db.Plantings.AnyAsync(p => p.BedId == bed.Id, ct) ? "Something has been planted there since, so it stays." : "";
         if (why.Length > 0)
         {
@@ -152,10 +176,10 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         return new() { Bed = await ReadAsync(bed, ct) };
     }
 
-    private static bool Fits(BedPlace place, GardenEntity? garden) => place is not { XCm: { } x, YCm: { } y } || (garden is not null && MapGeometry.Inside(x, y, garden.WidthCm, garden.LengthCm));
+    private static bool Fits(BedPlace place, IReadOnlyList<AreaEntity> areas) => place is not { AreaId: { } its, XCm: { } x, YCm: { } y } || (areas.FirstOrDefault(a => a.Id == its) is { } area && MapGeometry.Inside(x, y, area.WidthCm, area.LengthCm));
 
     private async Task<Bed> ReadAsync(BedEntity bed, CancellationToken ct) =>
-        BedGrpcService.ToContract(bed, await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct), clock.Today);
+        BedGrpcService.ToContract(bed, await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct), clock.Today, await AreaNames.ReadAsync(db, ct));
 
-    private static Contracts.Garden.V1.Garden ToContract(GardenEntity g) => new() { WidthCm = g.WidthCm, LengthCm = g.LengthCm, NorthDeg = g.NorthDeg, Revision = Revisions.Of(g.UpdatedAt) };
+    private static Area ToContract(AreaEntity a) => new() { Id = a.Id.ToString(), Name = a.Name, WidthCm = a.WidthCm, LengthCm = a.LengthCm, NorthDeg = a.NorthDeg, Revision = Revisions.Of(a.UpdatedAt) };
 }

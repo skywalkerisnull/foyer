@@ -61,7 +61,12 @@ internal static class GardenText
     public static bool IsPart(FreeSpace space) => space.Where != Rules.ClearSpace.All;
 
     /// <summary>The form to plant something in a clear space.</summary>
-    public static string PlantAt(FreeSpace space) => $"/potager/plantings/new?bed={space.BedId}&x={space.Area.XCm + space.Area.WidthCm / 2}&y={space.Area.YCm + space.Area.LengthCm / 2}";
+    public static string PlantAt(FreeSpace space) => $"/potager/plantings/new?bed={space.BedId}&x={space.Patch.XCm + space.Patch.WidthCm / 2}&y={space.Patch.YCm + space.Patch.LengthCm / 2}";
+    /// <summary>The same, among beds of every area.</summary>
+    public static string Among(Bed bed) => string.Join(" · ", new[] { bed.AreaName, Bed(bed) }.Where(t => t.Length > 0));
+
+    /// <summary>"Small box 2, Patio": where a planting is. Empty when its bed has gone.</summary>
+    public static string In(Planting p) => JobRules.In(p.BedName, p.AreaName);
 
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";

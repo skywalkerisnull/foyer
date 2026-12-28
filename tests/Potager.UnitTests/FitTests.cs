@@ -100,4 +100,11 @@ public sealed class ClearSpaceTests
         Assert.Equal([new Plot(0, 0, 40, 40)], ClearSpace.In(40, 40, true, []));
         Assert.Empty(ClearSpace.In(40, 40, true, [new(0, 0, 40, 40)]));
     }
+
+    [Fact]
+    public void Half_a_small_box_is_still_room()
+    {
+        Assert.Equal([new Plot(25, 0, 22, 47)], ClearSpace.In(47, 47, false, [new(0, 0, 24, 47)]));
+        Assert.Empty(ClearSpace.In(47, 47, false, [new(0, 0, 35, 47)]));
+    }
 }

@@ -11,21 +11,23 @@ public readonly record struct Plot(int X, int Y, int Width, int Length)
 public static class ClearSpace
 {
     public const string All = "all of it";
-    private const int Cell = MapGeometry.Step, Most = 3;
+    private const int Most = 3;
 
     /// <summary>The largest first, up to three that don't overlap, none narrower than <paramref name="least"/>. Something with no place takes none: nobody knows where it is.</summary>
     /// <param name="round">All of a round one is one place, so whatever has a place in it has it all.</param>
-    public static IReadOnlyList<Plot> In(int width, int length, bool round, IEnumerable<Plot> taken, int least = 2 * Cell)
+    public static IReadOnlyList<Plot> In(int width, int length, bool round, IEnumerable<Plot> taken, int least = 20)
     {
         ArgumentNullException.ThrowIfNull(taken);
         Plot[] plots = [.. taken];
         if (width <= 0 || length <= 0) return [];
         if (plots.Length == 0) return [new(0, 0, width, length)];
         if (round) return [];
-        var (across, down) = (Math.Max(1, width / Cell), Math.Max(1, length / Cell));
+        // Fine enough for a box of 45 cm, and coarse enough that a bed of 50 m isn't a million squares.
+        var cell = Math.Max(width, length) <= 1000 ? 5 : 10;
+        var (across, down) = (Math.Max(1, width / cell), Math.Max(1, length / cell));
         // The last square goes to the edge, however wide the bed is.
-        int X(int cell) => cell == across ? width : cell * Cell;
-        int Y(int cell) => cell == down ? length : cell * Cell;
+        int X(int n) => n == across ? width : n * cell;
+        int Y(int n) => n == down ? length : n * cell;
         var full = new bool[down, across];
         void Take(Plot p)
         {

@@ -94,4 +94,12 @@ public class JobRulesTests
         Assert.Equal(key, JobKey.Parse(key.ToString()));
         foreach (var bad in (string[])["", "water", "water-", "dig-" + Id, "1-" + Id, Id.ToString()]) Assert.Null(JobKey.Parse(bad));
     }
+
+    [Fact]
+    public void An_area_is_named_when_there_is_more_than_one()
+    {
+        var today = new DateOnly(2030, 1, 10);
+        var due = JobRules.Due([new(Guid.NewGuid(), "Box 2", ["Basil"], 1, null, today.AddDays(-9), "Patio")], [], [new(Guid.NewGuid(), "Basil", "Box 2", today, null, "Patio"), new(Guid.NewGuid(), "Beans", "Box 3", today, null)], new Dictionary<JobKey, DateOnly>(), today);
+        Assert.Equal(["Box 2, Patio. Ready from today", "Box 3. Ready from today", "Patio. Basil. Every day"], due.Select(j => j.Detail));
+    }
 }

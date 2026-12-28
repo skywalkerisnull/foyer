@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const JOB = /^\/potager\/jobs\/(done|undo)$/, NEW = /^\/potager\/(harvests|plantings)\/new$/, FINISH = /^\/potager\/plantings\/([0-9a-f-]{36})\?finish=1$/;
-  const WAITS = 'waiting to send';
+  const GARDEN = /^\/potager\/garden(\/[0-9a-f-]{36})?$/, WAITS = 'waiting to send';
   const chosen = select => (select.selectedOptions[0].dataset.name ?? select.selectedOptions[0].textContent).trim();
   const amount = form => {
     const unit = form.querySelector('[name="Form.Unit"]:checked');
@@ -43,7 +43,13 @@
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
-        if (location.pathname === '/potager/garden') document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0])?.append(line(change.label, WAITS));
+        if (!GARDEN.test(location.pathname)) return;
+        const its = document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0]);
+        if (its) { its.append(line(change.label, WAITS)); return; }
+        // In an area that isn't the one that's showing.
+        const list = document.createElement('section');
+        list.append(line(change.label, WAITS));
+        document.querySelector('.garden>.col')?.prepend(list);
       } },
     { url: FINISH,
       label: form => `Finished: ${form.closest('.wrap').querySelector('h1').textContent}`,

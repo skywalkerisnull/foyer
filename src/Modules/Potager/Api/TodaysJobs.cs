@@ -15,17 +15,18 @@ internal static class TodaysJobs
     {
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
         var growing = await db.Plantings.AsNoTracking().Where(p => p.FinishedOn == null).OrderBy(p => p.ReadyOn).ThenBy(p => p.Id)
-            .Select(p => new { p.Id, p.Plant.Name, p.BedId, Bed = p.Bed!.Name, p.StartedOn, p.ReadyOn, Picked = db.Harvests.Where(h => h.PlantingId == p.Id).Max(h => (DateOnly?)h.PickedOn) }).ToListAsync(ct);
+            .Select(p => new { p.Id, p.Plant.Name, p.BedId, p.Bed, p.StartedOn, p.ReadyOn, Picked = db.Harvests.Where(h => h.PlantingId == p.Id).Max(h => (DateOnly?)h.PickedOn) }).ToListAsync(ct);
         var plants = await db.Plants.AsNoTracking().Where(p => p.Chosen).OrderBy(p => p.NameKey)
             .Select(p => new { p.Id, p.Name, p.Start, p.SowFrom, p.SowTo, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
         var ticked = await db.JobTicks.AsNoTracking().GroupBy(t => new { t.Kind, t.About }).Select(g => new { g.Key.Kind, g.Key.About, On = g.Max(t => t.DoneOn) }).ToListAsync(ct);
+        var areas = await AreaNames.ReadAsync(db, ct);
         var inBed = growing.ToLookup(p => p.BedId);
 
         return JobRules.Due(
             beds.Select(b => new BedToTend(b.Id, b.Name, [.. inBed[b.Id].Select(p => p.Name).Distinct()], b.WaterEveryDays, b.FeedEveryWeeks,
-                b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min())),
+                b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min(), areas.Of(b))),
             plants.Select(p => new PlantToSow(p.Id, p.Name, Whole(p.Start), SowingWindow.Of(p.SowFrom, p.SowTo), p.Last)),
-            growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed, p.ReadyOn, p.Picked)),
+            growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed?.Name, p.ReadyOn, p.Picked, areas.Of(p.Bed))),
             ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today);
     }
 }

@@ -5,7 +5,7 @@
 @if (bed is not null && found is not null)
 {
     <div class="wrap narrow">
-        <div class="head"><h1>@bed.Name</h1><p class="n">@GardenText.Bed(bed)</p></div>
+        <div class="head"><h1>@bed.Name</h1><p class="n">@GardenText.Among(bed)</p></div>
         <section>
             @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
             @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
@@ -15,12 +15,12 @@
                 <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@GardenText.Growing(g, Clock.Today)</small></span><Icon Name="right" /></a>
             }
             @if (bed.Growing.Count == 0) { <p>Nothing now.</p> }
-            @if (found.Free.Count > 0 && bed.Shape != BedShape.Round && bed.Growing.Any(g => g.Area is null)) { <p class="n">Something's in here somewhere: say where on its page, and it's on the map.</p> }
+            @if (found.Free.Count > 0 && bed.Shape != BedShape.Round && bed.Growing.Any(g => g.Patch is null)) { <p class="n">Something's in here somewhere: say where on its page, and it's on the map.</p> }
             @if (may)
             {
                 @foreach (var space in found.Free.Where(GardenText.IsPart))
                 {
-                    <div class="li"><span class="grow"><strong>Room at the @space.Where</strong><small>@GardenText.Sides(space.Area.WidthCm, space.Area.LengthCm)</small></span><a href="@GardenText.PlantAt(space)" aria-label="Plant something at the @space.Where">Plant</a></div>
+                    <div class="li"><span class="grow"><strong>Room at the @space.Where</strong><small>@GardenText.Sides(space.Patch.WidthCm, space.Patch.LengthCm)</small></span><a href="@GardenText.PlantAt(space)" aria-label="Plant something at the @space.Where">Plant</a></div>
                 }
                 <div class="btns">
                     <a class="btn p" href="/potager/plantings/new?bed=@bed.Id"><Icon Name="plus" />Plant something here</a><a class="btn" href="/potager/beds/@bed.Id/edit">Edit</a>

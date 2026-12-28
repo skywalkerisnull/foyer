@@ -8,9 +8,9 @@ import "potager/garden/v1/plantings.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
-// The garden from above, to scale. Anyone who can open the garden may look; changing it needs the permission "potager.plan".
+// The garden from above, to scale: one map, or one for each of its areas. Anyone who can open the garden may look; changing it needs the permission "potager.plan".
 service GardenService {
-  // The map: the garden's size, every bed whether or not it's on the map, and the weather in a line.
+  // The maps: each area's size, every bed whether or not it's on one, and the weather in a line.
   rpc GetGarden(GetGardenRequest) returns (GetGardenResponse) {
     option (google.api.http) = {get: "/v1/garden"};
   }
@@ -20,16 +20,30 @@ service GardenService {
     option (google.api.http) = {get: "/v1/beds/{id}"};
   }
 
-  // Says how big the garden is and which way it faces. It can't be made too small for what's on the map.
-  rpc SetGarden(SetGardenRequest) returns (SetGardenResponse) {
+  // Adds an area: "Back yard", with how big it is and which way it faces. Two can't have the same name.
+  rpc CreateArea(CreateAreaRequest) returns (CreateAreaResponse) {
     option (google.api.http) = {
-      put: "/v1/garden"
-      body: "garden"
-      response_body: "garden"
+      post: "/v1/areas"
+      body: "area"
+      response_body: "area"
     };
   }
 
-  // Puts a bed on the map, or moves, turns or measures it, or takes it off. Remembered for a day, so whoever did it can undo it.
+  // Changes an area's name, size or north. Nothing in it moves, and it can't be made too small for what's there.
+  rpc UpdateArea(UpdateAreaRequest) returns (UpdateAreaResponse) {
+    option (google.api.http) = {
+      put: "/v1/areas/{area.id}"
+      body: "area"
+      response_body: "area"
+    };
+  }
+
+  // Removes an area with nothing on its map. What's there has to be moved to another, or taken off the map, first.
+  rpc DeleteArea(DeleteAreaRequest) returns (DeleteAreaResponse) {
+    option (google.api.http) = {delete: "/v1/areas/{id}"};
+  }
+
+  // Puts a bed on a map, or moves, turns or measures it, moves it to another area, or takes it off. What's planted in it goes with it. Remembered for a day, so whoever did it can undo it.
   rpc PlaceBed(PlaceBedRequest) returns (PlaceBedResponse) {
     option (google.api.http) = {
       post: "/v1/beds/{id}:place"
@@ -47,22 +61,27 @@ service GardenService {
   }
 }
 
-message Garden {
+// Somewhere beds are, with a map of its own.
+message Area {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Up to 60 characters: "Back yard". Required.
+  string name = 2;
   // Across the map, 100 to 20000.
-  int32 width_cm = 1;
+  int32 width_cm = 3;
   // Down the map, 100 to 20000.
-  int32 length_cm = 2;
+  int32 length_cm = 4;
   // The compass bearing of the map's top, 0 to 359: 0 when north is up, 90 when east is.
-  int32 north_deg = 3;
-  // Of what was read. A change drawn from an older one is refused. Empty on the first.
+  int32 north_deg = 5;
+  // Of what was read. A change drawn from an older one is refused. Empty on update: whatever is there is changed.
   string revision = 7;
 }
 
 message GetGardenRequest {}
 
 message GetGardenResponse {
-  // Absent until someone has said how big it is.
-  Garden garden = 1;
+  // The first made first. None until someone has drawn one.
+  repeated Area areas = 1;
   // By name, with today's marks.
   repeated Bed beds = 2;
   // "24° · wind 9 km/h · no rain today". Empty with no weather, or with none from the last day.
@@ -98,14 +117,30 @@ message GetBedResponse {
   repeated Planting before = 3;
 }
 
-message SetGardenRequest {
-  Garden garden = 1;
+message CreateAreaRequest {
+  Area area = 1;
 }
 
-message SetGardenResponse {
+message CreateAreaResponse {
   // As stored.
-  Garden garden = 1;
+  Area area = 1;
 }
+
+message UpdateAreaRequest {
+  // With its id.
+  Area area = 1;
+}
+
+message UpdateAreaResponse {
+  // As stored.
+  Area area = 1;
+}
+
+message DeleteAreaRequest {
+  string id = 1;
+}
+
+message DeleteAreaResponse {}
 
 message PlaceBedRequest {
   string id = 1;
@@ -114,7 +149,7 @@ message PlaceBedRequest {
   // Zero: as it was. It has to be measured to go on the map.
   int32 width_cm = 3;
   int32 length_cm = 4;
-  // Absent: off the map. Its centre has to be inside the garden.
+  // Absent: off the map. Its centre has to be inside the area.
   Placement placement = 5;
   // From the bed as it was read. Empty: whatever is there is changed.
   string revision = 6;
