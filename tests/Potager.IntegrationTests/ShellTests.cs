@@ -290,7 +290,8 @@ public partial class ShellTests(Services services)
     }
 
     [Theory]
-    [InlineData("INSERT INTO potager.fills (id, bed_id, filled_at, found, only_looked, factor_before, factor_after) SELECT gen_random_uuid(), id, now(), 4, true, 1.2, 1.2 FROM potager.beds")]
+    // Nearly full: three quarters is low again in under three days, which before 3 am is a day too soon.
+    [InlineData("INSERT INTO potager.fills (id, bed_id, filled_at, found, only_looked, factor_before, factor_after) SELECT gen_random_uuid(), id, now(), 3, true, 1.2, 1.2 FROM potager.beds")]
     [InlineData("UPDATE home.weather_days SET rain_mm = 60 WHERE day = (now() AT TIME ZONE 'Australia/Brisbane')::date - 1")]
     public async Task Low_well_above_and_low_again_is_said_again(string better)
     {
