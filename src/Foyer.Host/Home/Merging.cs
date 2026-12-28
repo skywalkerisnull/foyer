@@ -1,0 +1,189 @@
+using System.Security.Claims;
+using Foyer.Host.Data;
+using Foyer.Host.Infrastructure;
+using Foyer.Host.Parts;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace Foyer.Host.Home;
+
+/// <summary>
+/// Removing people, making two who are the same person one, and saying who a part's own people are. Each holds the turn throughout (<see cref="ChangingPeople"/>), and
+/// the parts are asked again just before anyone goes, with the person held so that nothing new can point at them.
+/// </summary>
+internal sealed class Merging(HomeDbContext db, HouseholdSettings settings, SignIns signIns, LettingIn letting, PartsAboutPeople about, PartsStore parts, ChangingPeople changing, TimeProvider clock)
+{
+    /// <summary>Every part is asked first, and any that has something of theirs, or can't say, stops it.</summary>
+    public async Task RemoveAsync(Guid id, string? asking, CancellationToken ct)
+    {
+        await using var turn = await changing.BeginAsync(ct);
+        var person = await FindAsync(id, ct);
+        if (person.Subject is not null && person.Subject == asking) throw RpcErrors.Invalid("id", "You can't remove yourself.");
+        if (MergeRules.StopsRemoving(person.Name, await about.HoldsAsync(id, ct)) is { } why) throw RpcErrors.Invalid("id", why);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await HoldStillAsync(id, ct);
+        if (MergeRules.StopsRemoving(person.Name, await about.StillHoldsAsync(id, ct)) is { } since) throw RpcErrors.Invalid("id", since);
+        if (await letting.RemovalStoppedByAsync(id, asking, ct) is { } part) throw RpcErrors.Invalid("id", $"Only an adult who's in {part} can remove {person.Name}.");
+        await GoAsync(id, person.Name, ct);
+        await transaction.CommitAsync(ct);
+        parts.Forget();
+    }
+
+    /// <summary>
+    /// Makes two people one: the first is kept, with whatever was the other's. When whoever asks is one of the two nothing changes yet: another adult is asked,
+    /// about both (<see cref="SignInRules.WaitsForAnother"/>).
+    /// </summary>
+    /// <returns>The person kept, or null when it waits for another adult.</returns>
+    public async Task<PersonEntity?> MergeAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var turn = await changing.BeginAsync(ct);
+        if (!SignInRules.WaitsForAnother(me.Id == keepId || me.Id == otherId, true, letting.MayEnter(user))) return await MergeHereAsync(keepId, otherId, me, user, ct);
+        await CheckAsync(keepId, otherId, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await db.MergeRequests.Where(m => m.AskedBy == me.Id).ExecuteDeleteAsync(ct);
+        db.MergeRequests.Add(new() { Id = Guid.CreateVersion7(), KeepId = keepId, OtherId = otherId, AskedBy = me.Id, AskedAt = clock.GetUtcNow() });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return null;
+    }
+
+    /// <summary>Another adult says they are the same. It's done as if they'd asked for it themselves.</summary>
+    public async Task<PersonEntity> ApproveAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var turn = await changing.BeginAsync(ct);
+        var asked = await db.MergeRequests.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw RpcErrors.NotFound("Merge");
+        if (!MergeRules.MayAnswer(asked, me.Id)) throw RpcErrors.Invalid("id", "Another adult has to say so.");
+        return await MergeHereAsync(asked.KeepId, asked.OtherId, me, user, ct);
+    }
+
+    /// <summary>Another adult says they aren't, or whoever asked takes it back. Nothing had changed.</summary>
+    public async Task DropAsync(Guid id, CancellationToken ct)
+    {
+        await using var turn = await changing.BeginAsync(ct);
+        await db.MergeRequests.Where(m => m.Id == id).ExecuteDeleteAsync(ct);
+    }
+
+    /// <summary>What's waiting for an adult, with whether there's one who could say, besides whoever asked.</summary>
+    public async Task<IReadOnlyList<(MergeRequestEntity Asked, bool SomebodyCan)>> WaitingAsync(CancellationToken ct)
+    {
+        var asked = await db.MergeRequests.AsNoTracking().OrderBy(m => m.AskedAt).ToListAsync(ct);
+        if (asked.Count == 0) return [];
+        var adults = await db.People.Where(p => p.Subject != null && p.SignedInAsAdult == true && !db.SignIns.Any(s => s.PersonId == p.Id && s.Unconfirmed)).Select(p => p.Id).ToListAsync(ct);
+        return [.. asked.Select(m => (m, adults.Exists(a => MergeRules.MayAnswer(m, a))))];
+    }
+
+    /// <summary>If a part fails half way both are still here, and so is what was asked: doing it again finishes it.</summary>
+    private async Task<PersonEntity> MergeHereAsync(Guid keepId, Guid otherId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var (keep, other) = await CheckAsync(keepId, otherId, ct);
+        var closed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (id, part) in await parts.AllAsync(ct))
+        {
+            if (!LettingIn.MayChange(part, part.LetInOnly ? await letting.AdultsInAsync(id, ct) : [], me.Id)) closed.Add(id);
+        }
+
+        var (holds, mayMove) = (await about.HoldsAsync(otherId, ct), await about.MayMoveAsync(otherId, keepId, ct));
+        if (MergeRules.StopsMerging(keep.Name, other.Name, holds, mayMove, closed) is { } why) throw RpcErrors.Invalid("other_id", why);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (await letting.RemovalStoppedByAsync(otherId, me.Subject, ct) is { } part) throw RpcErrors.Invalid("other_id", $"Only an adult who's in {part} can do that.");
+        }
+
+        // Before anything moves: half done, some of it is already the first's.
+        await NoteAsync(keepId, other, me, user, ct);
+        if (other.Subject is not null) await signIns.MoveHereAsync(otherId, keepId, me, user, ct, same: true);
+        foreach (var part in about.Installed)
+        {
+            if ((await about.MoveAsync(part, otherId, keepId, ct)).Answer is not { Is: true })
+            {
+                throw RpcErrors.Invalid("other_id", $"{part.Name} didn't answer half way through. Nothing is lost, and both are still here: do it again to finish.");
+            }
+        }
+
+        db.ChangeTracker.Clear();
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var version = await settings.HoldAsync(db, ct);
+            await HoldStillAsync(otherId, ct);
+            if (MergeRules.StopsFinishing(other.Name, await about.StillPointsAtAsync(otherId, ct)) is { } since) throw RpcErrors.Invalid("other_id", since);
+            (keep, other) = (await FindAsync(keepId, ct), await FindAsync(otherId, ct));
+            await SignIns.CloseToAsync(db, otherId, keepId, ct);
+            await settings.FollowAsync(db, version, otherId, keepId, same: true, me.Id, ct);
+            (keep.BirthYear, keep.UpdatedAt) = (keep.BirthYear ?? other.BirthYear, clock.GetUtcNow());
+            await db.SaveChangesAsync(ct);
+            // Whoever became the second is part of the first now.
+            await db.Merges.Where(m => m.PersonId == otherId && m.OtherId != keepId).ExecuteUpdateAsync(m => m.SetProperty(x => x.PersonId, keepId), ct);
+            await GoAsync(otherId, other.Name, ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        parts.Forget();
+        await settings.FollowedAsync();
+        return keep;
+    }
+
+    /// <summary>Once for each who did it: finishing what failed half way isn't another, and doesn't hide who began.</summary>
+    private async Task NoteAsync(Guid keepId, PersonEntity other, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var by = PeopleRules.Read(user)!;
+        if (await db.Merges.AnyAsync(m => m.PersonId == keepId && m.OtherId == other.Id && m.BySubject == by.Subject, ct)) return;
+        db.Merges.Add(new() { Id = Guid.CreateVersion7(), PersonId = keepId, OtherId = other.Id, OtherName = other.Name, ByName = me.Name, BySubject = by.Subject, ByIssuer = by.Issuer, ByObjectId = by.ObjectId, At = clock.GetUtcNow() });
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The two, if they may be made one as far as Foyer itself goes.</summary>
+    private async Task<(PersonEntity Keep, PersonEntity Other)> CheckAsync(Guid keepId, Guid otherId, CancellationToken ct)
+    {
+        if (keepId == otherId) throw RpcErrors.Invalid("other_id", "Choose two different people.");
+        var (keep, other) = (await FindAsync(keepId, ct), await FindAsync(otherId, ct));
+        if (keep.Subject is not null && other.Subject is not null) throw RpcErrors.Invalid("other_id", $"{keep.Name} and {other.Name} both sign in. Take the sign-in away from one of them first.");
+        var unconfirmed = await db.SignIns.Where(s => s.Unconfirmed && (s.PersonId == keepId || s.PersonId == otherId)).Select(s => (Guid?)s.PersonId).FirstOrDefaultAsync(ct);
+        if (unconfirmed is { } one) throw RpcErrors.Invalid("other_id", $"Nobody has confirmed yet that it's {(one == keepId ? keep : other).Name} who signs in. An adult has to do that first.");
+        return (keep, other);
+    }
+
+    /// <summary>
+    /// Until the transaction ends, nothing new can point at them, in any part: a foreign key waits for this row. What was being written has been by now, so
+    /// what the parts say next is the last word.
+    /// </summary>
+    private async Task HoldStillAsync(Guid person, CancellationToken ct)
+    {
+        if ((await db.Database.SqlQuery<Guid>($"""SELECT id AS "Value" FROM home.people WHERE id = {person} FOR UPDATE""").ToListAsync(ct)).Count == 0) throw RpcErrors.NotFound("Person");
+    }
+
+    private async Task GoAsync(Guid person, string name, CancellationToken ct)
+    {
+        try
+        {
+            await db.People.Where(p => p.Id == person).ExecuteDeleteAsync(ct);
+        }
+        catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation)
+        {
+            // A part that has something and said it hadn't: the database has the last word.
+            throw RpcErrors.Invalid("id", $"Something here is still {name}'s, so they can't be removed.");
+        }
+    }
+
+    private async Task<PersonEntity> FindAsync(Guid id, CancellationToken ct) => await db.People.FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw RpcErrors.NotFound("Person");
+
+    /// <summary>
+    /// The people parts have of their own whom nobody has said is anyone here, from the parts this adult can open: a closed one's names are private. Null for
+    /// one that didn't answer.
+    /// </summary>
+    public async Task<IReadOnlyList<PartSaid<List<PartPerson>>>> ToLinkAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var open = new List<ModuleInfo>();
+        foreach (var part in about.Installed) if (await parts.StateAsync(part.Id, user, ct: ct) != PartState.Hidden) open.Add(part);
+        return await Task.WhenAll(open.Select(p => about.UnlinkedAsync(p, ct)));
+    }
+
+    public async Task LinkAsync(string part, string id, Guid person, ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (about.Installed.FirstOrDefault(m => m.Id == part) is not { } info || await parts.StateAsync(part, user, ct: ct) == PartState.Hidden) throw RpcErrors.NotFound("Part");
+        await using var turn = await changing.BeginAsync(ct);
+        var name = (await FindAsync(person, ct)).Name;
+        var said = await about.LinkAsync(info, id, person, ct);
+        if (said.Answer is null) throw RpcErrors.Invalid("person_id", $"{info.Name} didn't answer. Try again in a moment.");
+        if (!said.Answer.Is) throw RpcErrors.Invalid("person_id", $"{info.Name} couldn't do that. {name} may be somebody else there already.");
+    }
+}

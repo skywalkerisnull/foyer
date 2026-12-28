@@ -45,6 +45,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<ISearch, GardenSearch>();
         services.AddScoped<IAttention, GardenAttention>();
         services.AddScoped<IDates, GardenDates>();
+        services.AddScoped<IAboutPeople, GardenPeople>();
         AddClient(services, configuration);
     }
 

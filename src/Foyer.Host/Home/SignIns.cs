@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 /// Linking a sign-in to a person by somebody's say-so: their own at first, or an adult's. Whoever ends up with it starts with what anyone new
 /// has, less what an adult has closed to them, so nobody reaches more by becoming somebody else.
 /// </summary>
-internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, TimeProvider clock)
+internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, PersonDirectory directory, HouseholdRecords records, LettingIn letting, PartsStore parts, ModuleSet modules, ChangingPeople people, TimeProvider clock)
 {
     /// <summary>Private to whoever signs in, so it goes where their sign-in goes and is never left for the next.</summary>
     public static readonly IReadOnlyList<Type> GoWithIt =
@@ -21,7 +21,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     ];
 
     /// <summary>About the person, or seen to here.</summary>
-    public static readonly IReadOnlyList<Type> StayWithThePerson = [typeof(MembershipEntity), typeof(SignInEntity), typeof(PersonAccessEntity)];
+    public static readonly IReadOnlyList<Type> StayWithThePerson = [typeof(MembershipEntity), typeof(SignInEntity), typeof(PersonAccessEntity), typeof(MergeEntity), typeof(MergeRequestEntity)];
 
     /// <summary>What they chose for themselves. It goes with their sign-in as well, by way of <see cref="HouseholdSettings.FollowAsync"/>, so that every container hears of it.</summary>
     public static readonly IReadOnlyList<Type> GoAsSettings = [typeof(SettingValueEntity), typeof(SettingChangeEntity), typeof(NotificationChoiceEntity)];
@@ -29,6 +29,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// <summary>They say who they are: one of those it could be, or someone new.</summary>
     public async Task<PersonEntity> ChooseAsync(SignIn signIn, Guid? chosen, CancellationToken ct)
     {
+        await using var turn = await people.BeginAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         var (answer, couldBe) = await directory.LookAsync(signIn, ct);
@@ -41,6 +42,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         {
             await settings.ForgetNoticesOfAsync(db, await settings.HoldAsync(db, ct), person.Id, ct);
             await StartAfreshAsync(person.Id, ct);
+            await ForgetMergesAsync(ct, person.Id);
         }
 
         await LinkAsync(person, signIn.Subject, signIn.IsAdult, ct);
@@ -56,6 +58,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// <summary>An adult says it's them.</summary>
     public async Task<PersonEntity> ConfirmAsync(Guid id, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
     {
+        await using var turn = await people.BeginAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
         if (!await MaySayAsync(id, me, user, ct)) throw RpcErrors.Invalid("id", id == me.Id ? "Another adult has to say it's you." : First);
@@ -70,6 +73,19 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
     /// what anyone new can, doesn't. What's closed to the first is closed to the second as well. Their own, to somebody here, waits for another adult to confirm.
     /// </summary>
     public async Task<PersonEntity> MoveAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct)
+    {
+        await using var turn = await people.BeginAsync(ct);
+        var to = await MoveHereAsync(fromId, toId, me, user, ct);
+        await ForgetMergesAsync(ct, fromId, to.Id);
+        return to;
+    }
+
+    /// <summary>What was asked about someone was asked while they were somebody else.</summary>
+    private Task ForgetMergesAsync(CancellationToken ct, params Guid[] about) => db.MergeRequests.Where(m => about.Contains(m.KeepId) || about.Contains(m.OtherId)).ExecuteDeleteAsync(ct);
+
+    /// <summary>The same, for one who has the turn (<see cref="ChangingPeople"/>).</summary>
+    /// <param name="same">The two are being made one, so what the second chose is their own and holds.</param>
+    internal async Task<PersonEntity> MoveHereAsync(Guid fromId, Guid? toId, PersonEntity me, ClaimsPrincipal user, CancellationToken ct, bool same = false)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await PersonDirectory.OneAtATimeAsync(db, ct);
@@ -97,7 +113,7 @@ internal sealed class SignIns(HomeDbContext db, HouseholdSettings settings, Pers
         await CloseAsync(from, me, ct);
         await db.SaveChangesAsync(ct);
         await StartAfreshAsync(to.Id, ct);
-        await settings.ForgetNoticesOfAsync(db, version, to.Id, ct);
+        if (!same) await settings.ForgetNoticesOfAsync(db, version, to.Id, ct);
         await settings.FollowAsync(db, version, fromId, to.Id, same: false, me.Id, ct);
         await db.PersonAccess.Where(a => a.PersonId == fromId && a.Allowed).ExecuteDeleteAsync(ct);
         await CloseToAsync(db, fromId, to.Id, ct);

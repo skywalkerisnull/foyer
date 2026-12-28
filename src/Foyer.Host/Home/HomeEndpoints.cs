@@ -23,9 +23,26 @@ internal static class HomeEndpoints
         var anyone = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
         app.MapPost("/people/remove", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
-            await api.RemoveAsync(id, ct);
-            return Results.LocalRedirect("/people");
+            try
+            {
+                await api.RemoveAsync(id, ct);
+                return Results.LocalRedirect("/people");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect($"/people/{Uri.EscapeDataString(id)}?kept={Uri.EscapeDataString(ex.Message)}#remove");
+            }
         }).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge", ([FromForm] string? keep, [FromForm] string? other, HomeClient api, CancellationToken ct) =>
+            SameAsync(keep, other, async () => (await api.MergeAsync(keep!, other!, ct)).Waits ? "waits" : "merged")).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge/approve", ([FromForm] string id, HomeClient api, CancellationToken ct) => AnswerAsync("attention", () => api.ApproveMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/merge/drop", ([FromForm] string id, [FromForm] string? from, HomeClient api, CancellationToken ct) => AnswerAsync(from, () => api.DropMergeAsync(id, ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/people/link", ([FromForm] string part, [FromForm] string id, [FromForm] string? person, HomeClient api, CancellationToken ct) =>
+            SameAsync(id, person, async () =>
+            {
+                await api.LinkPersonAsync(part, id, person!, ct);
+                return "linked";
+            })).RequireAuthorization(Policies.Adult);
 
         // The form says which switches it showed and which were on, so only those moved are changed: not another adult's change since.
         app.MapPost("/people/access", async ([FromForm] string id, [FromForm] string[]? shown, [FromForm] string[]? was, [FromForm] string[]? on, HomeClient api, CancellationToken ct) =>
@@ -264,7 +281,7 @@ internal static class HomeEndpoints
         {
             var (look, asks) = (api.AttentionAsync(ct), api.AssistantAsksAsync(ct));
             await Task.WhenAll(look, asks);
-            var toAnswer = http.User.IsAdult() ? SignInsToCheck.For(await api.PeopleAsync(ct)).Count : 0;
+            var toAnswer = http.User.IsAdult() ? SignInsToCheck.For(await api.PeopleAsync(ct)).Count + (await api.MergesToAnswerAsync(ct)).Count : 0;
             return Results.Content((await look).Items.Count + (await asks).Count + toAnswer is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> waiting</span></b>" : "", "text/html");
         });
 
@@ -329,6 +346,35 @@ internal static class HomeEndpoints
             shortcuts = shortcuts.Length > 0 ? shortcuts : null,
         }, new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }, contentType: "application/manifest+json");
         }).AllowAnonymous();
+    }
+
+    /// <summary>An answer to a merge that waits, and back to where it was given.</summary>
+    private static async Task<IResult> AnswerAsync(string? from, Func<Task> answer)
+    {
+        var page = from == "attention" ? "/attention" : "/people/same";
+        try
+        {
+            await answer();
+            return Results.LocalRedirect(page);
+        }
+        catch (ApiValidationException ex)
+        {
+            return Results.LocalRedirect(page + "?error=" + Uri.EscapeDataString(ex.Message));
+        }
+    }
+
+    /// <summary>One of the forms of "Are these the same people?", and back to it.</summary>
+    private static async Task<IResult> SameAsync(string? one, string? two, Func<Task<string>> save)
+    {
+        if (string.IsNullOrEmpty(one) || string.IsNullOrEmpty(two)) return Results.LocalRedirect("/people/same?error=" + Uri.EscapeDataString("Choose who it is."));
+        try
+        {
+            return Results.LocalRedirect("/people/same?done=" + await save());
+        }
+        catch (ApiValidationException ex)
+        {
+            return Results.LocalRedirect("/people/same?error=" + Uri.EscapeDataString(ex.Message));
+        }
     }
 
     private sealed record Tapped(string? Key);

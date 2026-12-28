@@ -1,0 +1,31 @@
+@* Whose histories come with being this person, for the adult who's asked. *@
+@inject IZones Zones
+@inject TimeProvider Clock
+@foreach (var line in said) { <p>@line</p> }
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<MergeNote> Notes { get; set; } = [];
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyList<string> said = [];
+
+    protected override async Task OnParametersSetAsync() =>
+        said = Notes.Count == 0 ? [] : Say(Notes, await Zones.OfAsync(Context.User, Context.RequestAborted), Clock.GetUtcNow());
+
+    /// <summary>What whoever is asking did themselves comes first.</summary>
+    public static IReadOnlyList<string> Say(IReadOnlyList<MergeNote> notes, TimeZoneInfo zone, DateTimeOffset now)
+    {
+        if (notes.Count == 0) return [];
+        var year = TimeZoneInfo.ConvertTime(now, zone).Year;
+        string Day(MergeNote n)
+        {
+            var at = TimeZoneInfo.ConvertTime(n.At.ToDateTimeOffset(), zone);
+            return at.ToString(at.Year == year ? "d MMMM" : "d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+        }
+
+        return
+        [
+            .. notes.OrderByDescending(n => n.ByThem).Select(n => $"{(n.ByThem ? "Whoever is asking did this themselves: " : "")}{n.Name} was made the same person as {n.Into} by {n.By} on {Day(n)}."),
+            notes.Count == 1 ? "Saying yes gives them both histories." : "Saying yes gives them all of these histories.",
+        ];
+    }
+}

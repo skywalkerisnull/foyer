@@ -10,7 +10,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>What each person may open and do (ADR-0007). PartRules decides; this shows it and keeps what adults say.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, LettingIn letting, ModuleSet modules, TimeProvider clock) : AccessService.AccessServiceBase
+public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, PartsStore parts, LettingIn letting, ModuleSet modules, TimeProvider clock, ChangingPeople changing) : AccessService.AccessServiceBase
 {
     public override async Task<GetPersonAccessResponse> GetPersonAccess(GetPersonAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(await FindAsync(request.PersonId, context), context) };
@@ -33,6 +33,7 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
         if (modules.Known.FirstOrDefault(m => m.NoChildren && !adult && request.Changes.Any(c => c.Key == m.Id && c.Value)) is { } closed) throw RpcErrors.Invalid("changes", $"{closed.Name} isn't ready for children yet.");
         // Before the transaction: it has one of its own.
         var me = await MeAsync(context);
+        await using var turn = await changing.BeginAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // While nobody says who they are: a yes given to a person without a sign-in would be the next one's to have it.
         await PersonDirectory.OneAtATimeAsync(db, ct);

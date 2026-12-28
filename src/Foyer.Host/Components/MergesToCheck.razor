@@ -1,0 +1,28 @@
+@* Someone says they and another entry are the same person. Nothing changes until another adult says so. *@
+@foreach (var m in Merges)
+{
+    <section aria-labelledby="merge-@m.Id">
+        <h2 id="merge-@m.Id">Are @m.KeepName and @m.OtherName the same person?</h2>
+        @if (OnHome)
+        {
+            <p>@m.AskedBy says they are.</p>
+            <div class="btns"><a class="btn p" href="/attention">Have a look</a></div>
+        }
+        else
+        {
+            <MergedBefore Notes="m.Merged" />
+            <p>@m.AskedBy says they are. If you agree, everything of @(m.OtherName)'s becomes @(m.KeepName)'s in every part, whoever signs in as either is @m.KeepName, and @m.OtherName is removed. It can't be undone.</p>
+            <div class="btns">
+                <form method="post" action="/people/merge/approve" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@m.Id" /><button class="btn danger">Yes, make them one person</button></form>
+                <form method="post" action="/people/merge/drop" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@m.Id" /><input type="hidden" name="from" value="attention" /><button class="btn">No, they're different people</button></form>
+            </div>
+            <p class="n">"No" leaves both just as they are. Nothing has been changed.</p>
+        }
+    </section>
+}
+
+@code {
+    /// <summary>Those this person may answer.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Merge> Merges { get; set; } = [];
+    [Parameter] public bool OnHome { get; set; }
+}

@@ -3,6 +3,7 @@ syntax = "proto3";
 package foyer.home.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
@@ -46,7 +47,8 @@ service PeopleService {
     };
   }
 
-  // Removes a person. You can't remove the person linked to your own sign-in.
+  // Removes a person. You can't remove the person linked to your own sign-in, nor one any part holds records about. A part turned off in
+  // Settings is asked too; one that can't be reached is taken to hold some.
   rpc DeletePerson(DeletePersonRequest) returns (DeletePersonResponse) {
     option (google.api.http) = {delete: "/v1/people/{id}"};
   }
@@ -85,6 +87,51 @@ service PeopleService {
       post: "/v1/people/{id}/sign-in:move"
       body: "*"
       response_body: "person"
+    };
+  }
+
+  // Makes two entries for the same person one. The first is kept, with its name, and has what was the other's in every part, and its
+  // sign-in if it has one; the other is then removed. It can't be undone. It's refused if both sign in, if nobody has confirmed whose the
+  // sign-in is, or if any part can't be reached or can't put the two together. If a part fails half way both are still there, and calling
+  // it again finishes it.
+  //
+  // When the caller is one of the two nothing changes: it waits for another adult to approve it. Asking again replaces what they asked before.
+  rpc MergePeople(MergePeopleRequest) returns (MergePeopleResponse) {
+    option (google.api.http) = {
+      post: "/v1/people/{id}:merge"
+      body: "*"
+    };
+  }
+
+  // Lists the merges waiting for another adult. Empty for anyone who isn't an adult, or whom nobody has confirmed.
+  rpc ListMerges(ListMergesRequest) returns (ListMergesResponse) {
+    option (google.api.http) = {get: "/v1/merges"};
+  }
+
+  // Says the two are the same person, and makes them one. It's for an adult who isn't either of them.
+  rpc ApproveMerge(ApproveMergeRequest) returns (ApproveMergeResponse) {
+    option (google.api.http) = {
+      post: "/v1/merges/{id}:approve"
+      body: "*"
+      response_body: "person"
+    };
+  }
+
+  // Says they aren't, or takes back one's own request. Nothing had changed, and nothing does.
+  rpc DropMerge(DropMergeRequest) returns (DropMergeResponse) {
+    option (google.api.http) = {delete: "/v1/merges/{id}"};
+  }
+
+  // Lists the people parts have of their own whom nobody has said is anyone here, from the parts the caller can open.
+  rpc ListPeopleToLink(ListPeopleToLinkRequest) returns (ListPeopleToLinkResponse) {
+    option (google.api.http) = {get: "/v1/people-to-link"};
+  }
+
+  // Says who one of a part's own people is. Each can be linked to one person, and each person to one in a part.
+  rpc LinkPerson(LinkPersonRequest) returns (LinkPersonResponse) {
+    option (google.api.http) = {
+      post: "/v1/people-to-link/{part}/{id}:link"
+      body: "*"
     };
   }
 }
@@ -133,6 +180,21 @@ message Person {
   bool yours_to_confirm = 11;
   // The username it signs in with, on the same terms as signed_in_as.
   string signed_in_username = 12;
+  // Who has been made the same person as this one: whoever is confirmed as them has their histories too. On the same terms as signed_in_as.
+  repeated MergeNote merged = 13;
+}
+
+// That someone was made the same person as another.
+message MergeNote {
+  // The one who went.
+  string name = 1;
+  // The one who has what was theirs, by the name they have now.
+  string into = 2;
+  // Whoever did it, by the name they had then.
+  string by = 3;
+  // Whether the sign-in that's now asking is the one that did it, whoever it was then.
+  bool by_them = 4;
+  google.protobuf.Timestamp at = 5;
 }
 
 message ListPeopleRequest {}
@@ -208,3 +270,85 @@ message MoveSignInResponse {
   // The person who has it now.
   Person person = 1;
 }
+
+message MergePeopleRequest {
+  // The person to keep.
+  string id = 1;
+  // The other entry for them, which goes.
+  string other_id = 2;
+}
+
+message MergePeopleResponse {
+  // The person kept. Not set when it waits.
+  Person person = 1;
+  // It waits for another adult to approve it.
+  bool waits = 2;
+}
+
+message ListMergesRequest {}
+
+message ListMergesResponse {
+  // The first asked for first.
+  repeated Merge merges = 1;
+}
+
+// Two entries that one of them says are the same person.
+message Merge {
+  string id = 1;
+  // The person who'd be kept.
+  string keep_id = 2;
+  string keep_name = 3;
+  // The person who'd be removed.
+  string other_id = 4;
+  string other_name = 5;
+  // The name of whoever asked: one of the two.
+  string asked_by = 6;
+  // Whether the caller may approve it.
+  bool yours_to_answer = 7;
+  // Whether there's any adult who could. Without one it waits until there is.
+  bool somebody_can_answer = 8;
+  // Who had been made the same person as either of them before.
+  repeated MergeNote merged = 9;
+}
+
+message ApproveMergeRequest {
+  string id = 1;
+}
+
+message ApproveMergeResponse {
+  // The person kept.
+  Person person = 1;
+}
+
+message DropMergeRequest {
+  string id = 1;
+}
+
+message DropMergeResponse {}
+
+message ListPeopleToLinkRequest {}
+
+message ListPeopleToLinkResponse {
+  repeated PersonToLink people = 1;
+  // The ids of parts that didn't answer, whose people are missing here.
+  repeated string not_answering = 2;
+}
+
+// One of a part's own people, not linked to anyone in the household.
+message PersonToLink {
+  // The part's id: "mise".
+  string part = 1;
+  // The part's own id for them.
+  string id = 2;
+  string name = 3;
+}
+
+message LinkPersonRequest {
+  string part = 1;
+  // The part's own id for them.
+  string id = 2;
+  // The person in the household they are.
+  string person_id = 3;
+}
+
+message LinkPersonResponse {}

@@ -12,6 +12,7 @@
         {
             @foreach (var p in People)
             {
+                <MergedBefore Notes="p.Merged" />
                 <p>@Called(p) says they're @p.Name. Until you say so, they can do only what anyone new can.</p>
                 <div class="btns">
                     <form method="post" action="/people/sign-in/confirm" hx-boost="false"><AntiforgeryToken /><input type="hidden" name="id" value="@p.Id" /><button class="btn p">Yes, that's @p.Name</button></form>
