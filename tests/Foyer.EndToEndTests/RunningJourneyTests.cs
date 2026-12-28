@@ -99,6 +99,8 @@ public class RunningJourneyTests(Services services, Browser browser)
             async Task PictureAsync(string name, bool whole = true)
             {
                 await page.EvaluateAsync("document.fonts.ready");
+                // Not while one page fades into the next.
+                await page.EvaluateAsync("async () => { do { await new Promise(r => setTimeout(r, 100)); await Promise.allSettled(document.getAnimations().map(a => a.finished)); } while (document.getAnimations().some(a => a.playState === 'running')); }");
                 if (whole) await page.SetViewportSizeAsync(width, await page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }"));
                 await page.ScreenshotAsync(new() { Path = $"{folder}/running-{name}-{width}{scheme}.png" });
                 await page.SetViewportSizeAsync(width, 844);
