@@ -79,9 +79,15 @@ public class RunningJourneyTests(Services services, Browser browser)
 
     private static async Task RefusedAsync(IPage page, Arrangement foyer)
     {
-        await page.EvaluateAsync("async () => { for (let i = 0; i < 12; i++) await Promise.all(Array.from({ length: 100 }, () => fetch('/attention/count').then(r => r.text()))); }");
-        await page.GotoAsync(foyer.Address + "running");
-        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Too much at once" })).ToBeVisibleAsync();
+        var refused = page.GetByRole(AriaRole.Heading, new() { Name = "Too much at once" });
+        // Ten are given back each second, so on a slow moment there may be one again by when the page is asked for.
+        for (var times = 0; times < 10 && await refused.CountAsync() == 0; times++)
+        {
+            await page.EvaluateAsync("async n => { for (let i = 0; i < n; i++) await Promise.all(Array.from({ length: 100 }, () => fetch('/attention/count').then(r => r.text()))); }", times == 0 ? 12 : 1);
+            await page.GotoAsync(foyer.Address + "running");
+        }
+
+        await Expect(refused).ToBeVisibleAsync();
     }
 
     /// <summary>With FOYER_SHOTS set to a folder, the pages are put there to look at, by phone and computer, light and dark: with a trial running, one row open, a slip refused, and too much at once.</summary>
