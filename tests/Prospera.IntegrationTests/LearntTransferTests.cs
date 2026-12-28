@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
@@ -393,6 +394,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
     [Theory]
     [InlineData("Transfer to 8001", false)]
     [InlineData("Transfer to 3333", true)]
+    [Setting("prospera.mark_one_side")]
     public async Task Another_number_is_another_place_and_a_bill_is_no_transfer(string words, bool goes)
     {
         await using var factory = fixture.OnNewDatabase(chosen: ("Prospera:Transfers:MarkOneSide", "true"));
@@ -415,6 +417,7 @@ public class LearntTransferTests(ProsperaFixture fixture) : IClassFixture<Prospe
     }
 
     [Fact]
+    [Setting("prospera.link_both_sides")]
     public async Task Off_links_nothing_by_itself_but_what_someone_marked()
     {
         await using var factory = fixture.OnNewDatabase(chosen: ("Prospera:Transfers:LinkBothSides", "false"));

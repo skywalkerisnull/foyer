@@ -59,7 +59,6 @@ public sealed class ProsperaModule : IModule, IHasCard
     {
         services.AddModuleDatabaseOfItsOwn<ProsperaDbContext>(QuietDatabase.Of(configuration), Id);
         services.Configure<ForecastSettings>(configuration.GetSection(ForecastSettings.Section));
-        services.Configure<TransferSettings>(configuration.GetSection(TransferSettings.Section));
         services.AddSingleton<HouseholdClock>();
         services.AddScoped<CurrentPerson>();
         services.AddScoped<PersonClock>();
