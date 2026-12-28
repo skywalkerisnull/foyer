@@ -1,11 +1,27 @@
-@* To the form with this chosen. Not for what's been reacted to: nothing here may suggest giving it again. *@
-@if (Of.State != FoodState.Reacted)
+@inject Rights Rights
+@* To logging this: the form with it chosen, or at once for today. Not for what's been reacted to: nothing here may suggest giving it again. *@
+@if (May(Of) && Rights.Log)
 {
-    <LogLink Kind="solids" Class="btn log" Food="@(Of.Meal is null ? Of.Id : null)" Meal="@(Of.Meal is null ? null : Of.Id)"><Icon Name="plus" /><span class="@(Says is null ? "unseen" : null)">@(Says ?? $"Log {Of.Name}")</span></LogLink>
+    @if (Now)
+    {
+        <button class="btn p" type="submit" form="log-now" name="what" value="@Of.Key"><Icon Name="plus" />Log now</button>
+    }
+    <LogLink Kind="solids" Class="@(Now ? "btn" : "btn log")" Food="@(Of.Meal is null ? Of.Id : null)" Meal="@(Of.Meal is null ? null : Of.Id)">
+        @if (Now)
+        {
+            <text>Log with more</text>
+        }
+        else
+        {
+            <Icon Name="plus" /><span class="unseen">Log @Of.Name</span>
+        }
+    </LogLink>
 }
 
 @code {
+    /// <summary>Whether it may be offered at all. Everything that offers one, or logs one in a press, asks here.</summary>
+    public static bool May(FoodItem of) => of.State != FoodState.Reacted;
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
-    /// <summary>Beside the plus, where there's room.</summary>
-    [Parameter] public string? Says { get; set; }
+    /// <summary>In one press as well. The page has a LogNow for it.</summary>
+    [Parameter] public bool Now { get; set; }
 }

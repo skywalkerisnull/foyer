@@ -1,0 +1,55 @@
+@inject Household Home
+@inject Rights Rights
+@* What there is to say of a meal: on its own page, and beside the drawing. *@
+@if (!Page)
+{
+    <h2>@Meal.Name</h2>
+}
+<FoodStateLine Is="Of.State" />
+@if (Of.State != FoodState.NotYet)
+{
+    <p>@(Meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Meal.LastGiven)}.", _ => $"Given {Meal.TimesGiven} times, last {Home.Day(Meal.LastGiven)}." })</p>
+}
+<p class="n">@(allergens.Count == 0 ? "None of its foods is marked as an allergen." : $"Allergens: {allergens.Count} of {Words.Count(Meal.Foods.Count, "food", "foods")}. {string.Join(", ", Of.Allergens)}.")</p>
+@if (Meal.Notes.Length > 0)
+{
+    <p class="lines">@Meal.Notes</p>
+}
+@if (Meal.Reacted)
+{
+    <p class="n">To something in it. Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+}
+<div class="btns"><LogFood Of="Of" Now="true" />
+    @if (Rights.Food)
+    {
+        <a class="btn" href="@Edit">Edit</a>
+    }
+</div>
+<p class="sub">What's in it</p>
+<p class="tags">@foreach (var f in Meal.Foods)
+{
+    <span>@if (f.Deleted)
+    {
+        @f.Name
+    }
+    else
+    {
+        <a class="fname" href="/feeding/foods/@f.FoodId">@f.Name</a>
+    }<small> @f.Amount</small>
+    @if (allergens.Contains(f.FoodId))
+    {
+        <small><b class="alg">Allergen</b></small>
+    }</span>
+}</p>
+
+@code {
+    [Parameter, EditorRequired] public Meal Meal { get; set; } = null!;
+    [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
+    /// <summary>All there are, by their keys.</summary>
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, FoodItem> Items { get; set; } = null!;
+    /// <summary>On its own page, which has its name at the top and the form to change it below.</summary>
+    [Parameter] public bool Page { get; set; }
+    private string Edit => (Page ? "" : $"/feeding/meals/{Meal.Id}") + "#change";
+    private HashSet<int> allergens = [];
+    protected override void OnParametersSet() => allergens = [.. Meal.Foods.Where(f => f.Allergen || Items.GetValueOrDefault($"food-{f.FoodId}") is { Allergen: true }).Select(f => f.FoodId)];
+}

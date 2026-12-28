@@ -1,0 +1,61 @@
+@inject Household Home
+@inject Rights Rights
+@* What there is to say of a food: on its own page, and beside the drawing. *@
+@if (!Page)
+{
+    <h2>@Food.Name</h2>
+}
+<FoodStateLine Is="Food.State" />
+@if (Food.State != FoodState.NotYet || Food.LastHad.Length > 0)
+{
+    <p>@Given@(Food.TimesGiven > 0 && Of.InOthers(Home).Length > 0 ? $" Had in other foods since, last {Home.Day(Food.LastHad)}." : "")</p>
+}
+<p class="n">@(Food.Tier == FoodTier.Ingredient ? "Ingredient. " : "")<FoodMarks Of="Of" Kinds="Kinds" /></p>
+@if (Of.Often.Length > 0)
+{
+    <p class="n">Meant to be given @Of.Often.</p>
+}
+@if (Food.State == FoodState.Reacted)
+{
+    <p class="n">Ask your doctor before giving it again. <a href="/feeding/reactions">Reactions</a></p>
+}
+<div class="btns"><LogFood Of="Of" Now="true" />
+    @if (Rights.Food || !Page)
+    {
+        <a class="btn" href="@Edit">@(Rights.Food ? "Edit" : "More")</a>
+    }
+    @if (Rights.Food && LogFood.May(Of))
+    {
+        <a class="btn" href="/feeding/meals/new?from=@Food.Id">Make a meal of it</a>
+    }
+    <LogLink Kind="reaction" Class="btn" Food="Food.Id">Record a reaction</LogLink>
+</div>
+@Links("Made from", Food.MadeFrom.Select(id => $"food-{id}"))
+@Links("Found in", Food.UsedIn.Select(id => $"food-{id}"))
+@Links("In these meals", Food.MealIds.Select(id => $"meal-{id}"))
+
+@code {
+    [Parameter, EditorRequired] public Food Food { get; set; } = null!;
+    [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
+    /// <summary>All there are, by their keys.</summary>
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, FoodItem> Items { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<int, string> Kinds { get; set; } = null!;
+    /// <summary>On its own page, which has its name at the top and the form to change it below.</summary>
+    [Parameter] public bool Page { get; set; }
+
+    private string Edit => (Page ? "" : $"/feeding/foods/{Food.Id}") + (Rights.Food ? "#change" : "");
+    private string Given => Food.TimesGiven switch
+    {
+        0 when Food.LastHad.Length > 0 => $"Not given by itself yet. Had in other foods, last {Home.Day(Food.LastHad)}.", 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Food.LastGiven)}.",
+        _ => $"Given {Food.TimesGiven} times. First {Home.Day(Food.FirstGiven)}, last {Home.Day(Food.LastGiven)}.",
+    };
+
+    private RenderFragment Links(string title, IEnumerable<string> keys) => @<text>@if (keys.Select(k => Items.GetValueOrDefault(k)).OfType<FoodItem>().ToList() is { Count: > 0 } all)
+    {
+        <div class="rel"><p class="sub">@title</p>
+        <p class="tags">@foreach (var i in all)
+        {
+            <span><FoodName Of="i" /> <small>×@i.Times</small></span>
+        }</p></div>
+    }</text>;
+}

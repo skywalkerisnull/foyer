@@ -18,6 +18,7 @@
       kind.open = wanted || only ? !kind.hidden : kind.dataset.was === 'true';
       if (!wanted && !only) delete kind.dataset.was;
     }
+    for (const one of all.querySelectorAll('.web .node')) one.classList.toggle('no', !plain(one.dataset.find).includes(wanted));
     // A heading with nothing left under it, and a box round nothing.
     for (const some of all.querySelectorAll('.picks')) if (some.previousElementSibling?.matches('.sub')) some.previousElementSibling.hidden = !some.querySelector('[data-name]:not([hidden])');
     for (const some of all.querySelectorAll('.trees > section')) some.hidden = !some.querySelector('[data-name]:not([hidden])');
@@ -76,7 +77,57 @@
   // Which groups someone has folded away, over a refresh: what comes has them all open.
   const held = new Map();
   document.addEventListener('feeding:swapped', event => { for (const kind of event.detail.old.querySelectorAll('.shelf[id]')) held.set(kind.id, kind.dataset.was ?? String(kind.open)); });
+  // What the foods page shows is in its address. Changed here, where it is: the page keeps its place, and the filter what's being chosen.
+  let late = null;
+  const show = to => {
+    if (foyer.offline()) { foyer.say("Can't reach Foyer. Check your connection, then try again."); return; }
+    to.searchParams.delete('done');
+    to.hash = '';
+    history.replaceState(history.state, '', to);
+    clearTimeout(late);
+    late = setTimeout(() => foyer.say("Can't reach Foyer. Check your connection, then try again."), 8000);
+    document.dispatchEvent(new CustomEvent('feeding:look'));
+  };
+  let pressed = false;
+  document.addEventListener('feeding:fresh', () => {
+    clearTimeout(late);
+    if (!pressed) return;
+    pressed = false;
+    // Its details have come up from the bottom: not over what was pressed.
+    const under = document.querySelector('.fd .web [aria-current] rect')?.getBoundingClientRect().bottom - document.querySelector('.fd #live-of section')?.getBoundingClientRect().top + 14;
+    if (under > 0) document.getElementById('main').scrollBy({ top: under });
+  });
+  // Logged from here, it comes back to what's shown now, and not what was when the page came.
+  document.addEventListener('htmx:configRequest', event => {
+    if (event.detail.elt.id === 'log-now' && location.pathname === '/feeding/foods') event.detail.path = '/feeding/foods/log' + location.search;
+  });
+  document.addEventListener('change', event => event.target.closest?.('.fd .sift-by form')?.requestSubmit());
+  document.addEventListener('submit', event => {
+    if (!event.target.matches?.('.fd .sift-by form')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const to = new URL(location.href), its = new FormData(event.target);
+    for (const name of ['type', 'kind', 'every']) {
+      to.searchParams.delete(name);
+      for (const value of its.getAll(name)) if (value) to.searchParams.append(name, value);
+    }
+    show(to);
+  }, true);
+  document.addEventListener('click', event => {
+    const link = event.target.closest?.('.fd .web .node, .fd #live-of .shut');
+    if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    pressed = link.matches('.node');
+    show(new URL(link.getAttribute('href'), location.href));
+  });
+  // What was typed to find something stays while the same page shows something else.
+  let typed = '';
   const ready = () => {
+    const page = document.querySelector('.fd.finds[data-version]'), finder = page?.querySelector('.sift input');
+    if (!page) typed = '';
+    else if (typed && !finder.value) finder.value = typed;
+    const by = page?.querySelector('.sift-by');
+    if (by && matchMedia('(min-width:1000px)').matches) by.open = true;
     for (const [id, was] of held) { const kind = document.getElementById(id); if (kind) kind.open = was === 'true'; }
     held.clear();
     for (const all of document.querySelectorAll('.fd.finds, .fd .finds')) {
@@ -88,7 +139,7 @@
       if (field.querySelector('input').value || field.querySelector('[data-only][aria-pressed=true]')?.dataset.only) find(all);
     }
   };
-  document.addEventListener('input', event => { if (event.target.matches?.('.fd .sift input')) find(event.target.closest('.finds')); });
+  document.addEventListener('input', event => { if (!event.target.matches?.('.fd .sift input')) return; if (event.target.closest('.fd.finds[data-version]')) typed = event.target.value; find(event.target.closest('.finds')); });
   document.addEventListener('change', event => { if (event.target.matches?.('.fd .finds .pick input')) tray(event.target.closest('.finds')); });
   document.addEventListener('click', event => {
     const press = event.target.closest?.('.fd .sift [data-only]');

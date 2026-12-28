@@ -48,10 +48,12 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await shows.GetByRole(AriaRole.Link, new() { NameRegex = new("^All \\d") }).ClickAsync();
         await Expect(Link(page, "Pear")).ToBeVisibleAsync();
 
-        await page.Locator("summary", new() { HasText = "Filter" }).ClickAsync();
+        // Beside the rest where there's room, and always open there.
+        if (width < 1000) await page.Locator("summary", new() { HasText = "Filter" }).ClickAsync();
         await page.GetByRole(AriaRole.Radio, new() { Name = "Meals" }).CheckAsync();
         await visit.LooksRightAsync(Named("foods-filter", script, width));
-        await Button(page, "Show").ClickAsync();
+        // With the script each choice is shown as it's made.
+        if (!script) await Button(page, "Show").ClickAsync();
         await Expect(Link(page, "Pear")).ToHaveCountAsync(0);
         await Expect(Link(page, "Brunch")).ToBeVisibleAsync();
         await Link(page, "Clear").ClickAsync();
@@ -61,6 +63,21 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await views.GetByRole(AriaRole.Link, new() { Name = "Made from" }).ClickAsync();
         await Expect(page.Locator(".tree li li li", new() { HasText = "Brunch" }).First).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("foods-from", script, width));
+        // Pressed in the drawing, its details open, and it can be logged there and then.
+        await page.Locator(".web").GetByRole(AriaRole.Link, new() { NameRegex = new("^Pancakes:") }).ClickAsync();
+        var details = page.Locator("#live-of");
+        await Expect(details).ToContainTextAsync("Pancakes");
+        await Expect(page.Locator(".edge.lit")).ToHaveCountAsync(4);
+        await Expect(details.GetByRole(AriaRole.Button, new() { Name = "Log now" })).ToBeInViewportAsync();
+        await visit.LooksRightAsync(Named("foods-chosen", script, width));
+        await details.GetByRole(AriaRole.Button, new() { Name = "Log now" }).ClickAsync();
+        await Expect(page.Locator(".done")).ToContainTextAsync("Pancakes recorded");
+        await Expect(details).ToContainTextAsync("Pancakes");
+        await visit.LooksRightAsync(Named("foods-logged", script, width));
+        await Button(page, "Undo").ClickAsync();
+        await Expect(page.Locator(".done")).ToContainTextAsync("Taken off again");
+        await details.GetByRole(AriaRole.Link, new() { Name = "Close Pancakes" }).ClickAsync();
+        await Expect(details).ToBeHiddenAsync();
         await views.GetByRole(AriaRole.Link, new() { Name = "List" }).ClickAsync();
         await page.GetByRole(AriaRole.Columnheader).GetByRole(AriaRole.Link, new() { Name = "Times" }).ClickAsync();
         await Expect(page.Locator("tbody tr").First).ToContainTextAsync("Pear");
@@ -81,6 +98,92 @@ public class FoodsJourneyTests(Containers containers, Browsers browsers) : Journ
         await Link(page, "Pancakes").ClickAsync();
         await Expect(page.Locator("#live-food")).ToContainTextAsync("in Brunch");
         await visit.LooksRightAsync(Named("food-history", script, width));
+    }
+
+    [Theory, InlineData(390, false), InlineData(1280, true)]
+    public async Task Each_filter_is_shown_at_once_and_the_page_keeps_its_place(int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await StockAsync(app);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, width, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/foods?view=from");
+        await visit.ListeningAsync();
+        await page.EvaluateAsync("window.same = document.querySelector('.fd.finds')");
+        if (width < 1000) await page.Locator("summary", new() { HasText = "Filter" }).ClickAsync();
+        await Expect(Button(page, "Show")).ToBeHiddenAsync();
+        var fruit = page.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("^Fruit") });
+        await fruit.CheckAsync();
+        // Four, and the meal with a pear in it. The rest are dimmed where they are.
+        await Expect(page.Locator("#live-count")).ToHaveTextAsync("5 of 10: 4 foods, 1 meal");
+        await Expect(page.Locator(".web .node.dim")).ToHaveCountAsync(5);
+        await Expect(fruit).ToBeFocusedAsync();
+        await page.GetByLabel("Meant to be given").SelectOptionAsync("7");
+        await Expect(page.Locator("#live-count")).ToHaveTextAsync("4 of 10: 4 foods, 0 meals");
+        await Expect(page.Locator("#live-on")).ToHaveTextAsync(": 2 on");
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("view=from&kind=\\d+&every=7$"));
+        // The drawing scrolls by itself, and stays where it was when something in it is pressed.
+        await page.EvaluateAsync("document.querySelector('.drawn .over').scrollLeft = 20");
+        var left = await page.EvaluateAsync<double>("document.querySelector('.drawn .over').scrollLeft");
+        if (width < 800) Assert.Equal(20, left);
+        await page.Locator(".web .node[aria-label^='Banana']").FocusAsync();
+        left = await page.EvaluateAsync<double>("document.querySelector('.drawn .over').scrollLeft");
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.Locator("#live-of")).ToContainTextAsync("Banana");
+        await Expect(page.Locator(".web .node[aria-label^='Banana']")).ToBeFocusedAsync();
+        // Its details aren't over it.
+        await page.WaitForFunctionAsync("() => document.querySelector('.web [aria-current] rect').getBoundingClientRect().bottom < document.querySelector('#live-of section').getBoundingClientRect().top");
+        Assert.Equal(left, await page.EvaluateAsync<double>("document.querySelector('.drawn .over').scrollLeft"));
+        // What's typed to find something counts here too, and stays from view to view.
+        await page.GetByRole(AriaRole.Searchbox).FillAsync("brunch");
+        await Expect(page.Locator(".web .node:not(.no)")).ToHaveCountAsync(1);
+        Assert.True(await page.EvaluateAsync<bool>("window.same === document.querySelector('.fd.finds')"));
+        await page.GetByRole(AriaRole.Navigation, new() { Name = "View" }).GetByRole(AriaRole.Link, new() { Name = "Cards" }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Searchbox)).ToHaveValueAsync("brunch");
+        await Expect(Link(page, "Banana")).ToBeHiddenAsync();
+    }
+
+    [Fact]
+    public async Task A_second_quick_press_doesnt_log_it_twice()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await StockAsync(app);
+        using var api = await app.ApiAsync();
+        var apple = (await api.GetAsync<ListFoodsResponse>("foods")).Foods.Single(f => f.Name == "Apple");
+        foreach (var script in (bool[])[true, false])
+        {
+            await using var visit = await Visit.StartAsync(Browsers, app, script, 390, false);
+            var page = visit.Page;
+            await page.GotoAsync($"{app.Address}feeding/foods/{apple.Id}");
+            await visit.LooksRightAsync(Named("food-now", script, 390));
+            // What it is and what to do with it come first, and the form to change it after.
+            foreach (var first in (ILocator[])[page.Locator("#live-food .state"), Link(page, "Edit"), Link(page, "Make a meal of it"), Button(page, "Log now")]) await Expect(first).ToBeInViewportAsync(new() { Ratio = 1 });
+            await Link(page, "Edit").ClickAsync();
+            await Expect(page.GetByLabel("Name", new() { Exact = true })).ToBeInViewportAsync();
+            await Button(page, "Log now").DblClickAsync();
+            await Expect(page.Locator(".done")).ToContainTextAsync("Apple recorded");
+            await visit.LooksRightAsync(Named("food-logged", script, 390));
+            Assert.Equal(1, (await api.GetAsync<Food>($"foods/{apple.Id}")).TimesGiven);
+        }
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task A_phone_shows_as_many_foods_at_once_as_the_app_before(bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        List<int> ids = [];
+        foreach (var name in (string[])["Oats", "Milk", "Egg", "Cheese", "Peanuts", "Almond", "Wheat", "Sesame", "Salmon", "Prawn"]) ids.Add((await api.FoodAsync(name, allergen: true)).Id);
+        foreach (var (name, at) in (ValueTuple<string, int>[])[("Porridge", 0), ("Pumpkin mash", 3)]) await api.PostAsync<Meal>("meals", new Meal { Name = name, Foods = { new MealFood { FoodId = ids[at] }, new MealFood { FoodId = ids[at + 1] } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(25), TimeZone = "UTC", FoodIds = { ids } });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, dark);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/foods");
+        await Expect(page.GetByRole(AriaRole.Searchbox)).ToBeVisibleAsync();
+        await visit.LooksRightAsync(Named(dark ? "foods-many-dark" : "foods-many", true, 390));
+        // It showed two meals and four foods whole, above the tabs, on a screen a little taller than this.
+        var whole = await page.EvaluateAsync<int>("[...document.querySelectorAll('.fc')].filter(c => c.getBoundingClientRect().bottom <= document.getElementById('main').getBoundingClientRect().bottom).length");
+        Assert.True(whole >= 6, $"{whole} shown whole");
     }
 
     [Fact]
