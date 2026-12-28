@@ -165,8 +165,9 @@ internal static class RecentPayments
     /// <param name="due">Its dates in the weeks.</param>
     /// <param name="paid">When it was paid, a little either side of the weeks too.</param>
     /// <param name="cents">What it pays, without a sign.</param>
+    /// <param name="match">How early and late a payment may be.</param>
     /// <param name="others">What moved the same way on its account that nothing recurring stands for: when, how much, and what of that the average has. Without signs.</param>
-    public static long Unrecognised(IEnumerable<DateOnly> due, IEnumerable<DateOnly> paid, long cents, IEnumerable<(DateOnly On, long Cents, long Counted)> others)
+    public static long Unrecognised(IEnumerable<DateOnly> due, IEnumerable<DateOnly> paid, long cents, IEnumerable<(DateOnly On, long Cents, long Counted)> others, Recurring.PaymentMatch match)
     {
         var (left, may) = (paid.Order().ToList(), others.Where(o => IsAbout(cents, o.Cents)).OrderBy(o => o.On).ToList());
         var off = 0L;
@@ -185,7 +186,7 @@ internal static class RecentPayments
 
         return off;
 
-        static bool IsFor(DateOnly on, DateOnly date) => on.DayNumber - date.DayNumber is >= -Recurring.OccurrenceMatcher.DaysBefore and <= Recurring.OccurrenceMatcher.DaysAfter;
+        bool IsFor(DateOnly on, DateOnly date) => on >= date.AddDays(-match.DaysBefore) && on <= date.AddDays(match.DaysAfter);
     }
 
     /// <summary>From two thirds to one and a half times as much.</summary>

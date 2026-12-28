@@ -1,6 +1,7 @@
 @using Case = Prospera.Contracts.V1.ScenarioChange.ChangeOneofCase
 @using Prospera.Server.Web.Components.Accounts
 @using Prospera.Server.Web.Components.Forecast
+@inject Prospera.Server.Infrastructure.HomeChoices Choices
 @* The fields of one change, in a PostForm: a saved one, or one from ScenarioDefaults. ScenarioInput reads them. *@
 <input type="hidden" name="kind" value="@Kind.Slug" />
 @switch (Change.ChangeCase)
@@ -112,7 +113,7 @@
             <div class="for-transfer"><PickField Name="to_account_id" Label="Transferred to" Value="@flow.ToAccountId" Options="Open" None="Choose an account" /></div>
             <Field Name="first" Label="First on" Type="date" Value="@DayOf(flow.First)" />
             <Field Name="last" Label="Last on (optional)" Type="date" Value="@DayOf(flow.Last)" />
-            <PickField Name="indexation" Label="Each July it rises" Value="@flow.Indexation.ToString()" Options="@([("None", "Not at all"), ("Inflation", "With inflation"), ("Wages", "With wages"), ("Own", "By a rate of its own")])" />
+            <PickField Name="indexation" Label="@($"Each {Assumed.Month(Prospera.Server.Forecasts.PlanBuilder.RisesOn(Choices).Month)} it rises")" Value="@flow.Indexation.ToString()" Options="@([("None", "Not at all"), ("Inflation", "With inflation"), ("Wages", "With wages"), ("Own", "By a rate of its own")])" />
             <div class="for-own-rate"><Field Name="own_rate_bp" Label="Rises by, % a year" Value="@(flow.Indexation == Indexation.Own ? RateText.ForInput(flow.OwnRateBp) : "")" inputmode="decimal" autocomplete="off" /></div>
         </div>
         <label class="check for-income"><input type="checkbox" name="taxable" value="true" checked="@Ticked("taxable", flow.Taxable)" /> It is taxed as income</label>

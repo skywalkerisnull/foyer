@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using AssistantCall = Prospera.Contracts.V1.AssistantCall;
 
@@ -12,7 +13,7 @@ internal static class AssistantForms
 
     public static void MapAssistantForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm(Allow, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.AllowAssistantAsync(ct), changes: false);
+        app.MapForm(Allow, Page, ([FromForm] int? days, ProsperaApiClient api, CancellationToken ct) => (Task)api.AllowAssistantAsync(days ?? 0, ct), changes: false);
         app.MapForm(Stop, Page, (ProsperaApiClient api, CancellationToken ct) => (Task)api.StopAssistantAsync(ct), changes: false);
     }
 

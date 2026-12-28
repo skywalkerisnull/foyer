@@ -162,20 +162,20 @@ internal static class RouteMatcher
     }
 
     /// <summary>
-    /// Pairs opposite amounts in different accounts, at most three days apart. One whose words are known and never went to the other's account
+    /// Pairs opposite amounts in different accounts, at most so many days apart. One whose words are known and never went to the other's account
     /// isn't a pair, or with a side that waits is one only a person makes. Of what is left, two are linked when <see cref="TransferRoutes.Certain"/> says so. Everything else either could belong to must be as good: in that same account, and with the same words, or words known to go there where
     /// this one's are too. Which of those it is then changes nothing that counts.
     /// The nearest dates come first, and each pair that is made may settle another.
     /// </summary>
     /// <returns>The pairs, and every side that could still belong to one that wasn't made.</returns>
-    public static (IReadOnlyList<LearntPair> Pairs, IReadOnlySet<Guid> Open) Pair(IEnumerable<TransferSide> sides, TransferRoutes routes)
+    public static (IReadOnlyList<LearntPair> Pairs, IReadOnlySet<Guid> Open) Pair(IEnumerable<TransferSide> sides, TransferRoutes routes, int daysApart)
     {
         var pairs = new List<LearntPair>();
         var open = new HashSet<Guid>();
         foreach (var same in sides.Where(s => s.AmountCents != 0).GroupBy(s => Math.Abs(s.AmountCents)))
         {
             var rows = same.Select(s => new Row(s) { IsBarred = s.Refused || routes.InDoubt(s) }).OrderBy(r => r.Side.Date).ThenBy(r => r.Side.Id).ToList();
-            var edges = Edges(rows, routes);
+            var edges = Edges(rows, routes, daysApart);
             // First all of them, then those whose rivals a pair took away.
             var next = edges.Where(e => e.IsKnown).ToList();
             while (next.Count > 0)
@@ -202,15 +202,15 @@ internal static class RouteMatcher
         return (pairs, open);
     }
 
-    private static List<Edge> Edges(List<Row> rows, TransferRoutes routes)
+    private static List<Edge> Edges(List<Row> rows, TransferRoutes routes, int daysApart)
     {
         var edges = new List<Edge>();
         var received = rows.Where(r => r.Side.AmountCents > 0).ToList();
         var first = 0;
         foreach (var outgoing in rows.Where(r => r.Side.AmountCents < 0))
         {
-            while (first < received.Count && received[first].Side.Date.DayNumber < outgoing.Side.Date.DayNumber - TransferMatcher.MaxDaysApart) first++;
-            for (var i = first; i < received.Count && received[i].Side.Date.DayNumber <= outgoing.Side.Date.DayNumber + TransferMatcher.MaxDaysApart; i++)
+            while (first < received.Count && received[first].Side.Date.DayNumber < outgoing.Side.Date.DayNumber - daysApart) first++;
+            for (var i = first; i < received.Count && received[i].Side.Date.DayNumber <= outgoing.Side.Date.DayNumber + daysApart; i++)
             {
                 var (paid, got) = (outgoing.Side, received[i].Side);
                 if (paid.AccountId == got.AccountId || (paid.WaitsFor ?? got.AccountId) != got.AccountId || (got.WaitsFor ?? paid.AccountId) != paid.AccountId) continue;
@@ -244,16 +244,16 @@ internal static class RouteMatcher
     /// <param name="open">Those that could still belong to a pair: a person says which.</param>
     /// <param name="recorded">The first and last date of each account's transactions; null for one that has none.</param>
     public static IReadOnlyList<LearntSide> OneSided(
-        IEnumerable<TransferSide> sides, TransferRoutes routes, IReadOnlySet<Guid> open, IReadOnlyDictionary<Guid, (DateOnly First, DateOnly Last)?> recorded) =>
+        IEnumerable<TransferSide> sides, TransferRoutes routes, IReadOnlySet<Guid> open, IReadOnlyDictionary<Guid, (DateOnly First, DateOnly Last)?> recorded, int daysApart) =>
     [
         .. from side in sides
            where !side.Refused && side.WaitsFor is null && side.AmountCents != 0 && !open.Contains(side.Id)
            let always = routes.Always(side)
-           where always is not null && recorded.TryGetValue(always.Value.AccountId, out var records) && !Covers(records, side.Date)
+           where always is not null && recorded.TryGetValue(always.Value.AccountId, out var records) && !Covers(records, side.Date, daysApart)
            select new LearntSide(side.Id, always.Value.AccountId, routes.Why(side, always.Value.AccountId)),
     ];
 
     /// <summary>Whether an account's records go on past the few days a transfer takes, so that the other side would be there.</summary>
-    public static bool Covers((DateOnly First, DateOnly Last)? recorded, DateOnly date) =>
-        recorded is { } r && r.First <= date && r.Last.DayNumber > date.DayNumber + TransferMatcher.MaxDaysApart;
+    public static bool Covers((DateOnly First, DateOnly Last)? recorded, DateOnly date, int daysApart) =>
+        recorded is { } r && r.First <= date && r.Last.DayNumber > date.DayNumber + daysApart;
 }

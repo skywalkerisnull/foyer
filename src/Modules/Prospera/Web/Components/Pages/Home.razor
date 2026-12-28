@@ -122,7 +122,7 @@ else
             if (budgets.Count > 0)
             {
                 (var budget, week) = budgets.FirstOrDefault(b => Budget is not null && (Budget == "joint" ? b.Budget.PersonId.Length == 0 : b.Budget.PersonId == Budget), budgets[0]);
-                at = new(budget, BudgetView.Week, today, today);
+                at = new(budget, BudgetView.Week, today, today, BudgetOpens.Of(Context, [.. budgets.Select(b => b.Budget)]));
             }
 
             (look, month) = (await lookRead, await monthRead);

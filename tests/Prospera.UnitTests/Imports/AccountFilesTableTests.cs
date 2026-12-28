@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Server;
 using Prospera.Server.Imports;
 using Prospera.Server.Imports.Parsing;
 
@@ -70,7 +71,7 @@ public class AccountFilesTableTests
         var account = into switch { Into.New => null, Into.EmptyBefore => new AccountNow(new(2026, 8, 1), 0, true), Into.EmptyAmid => new AccountNow(new(2026, 9, 17), 0, true), Into.EmptyAfter => new AccountNow(new(2026, 12, 1), 0, true), _ => new AccountNow(new(2026, 8, 1), opening, false) };
         var parts = Parts(kinds, opening);
         if (IsEmpty(into)) parts = [.. parts.Select(p => p with { File = p.File with { BalanceCents = null, LatestCents = 0 } })];
-        var plan = new AccountFiles(account);
+        var plan = new AccountFiles(account, ProsperaSettings.DuplicateDays.Usually());
         foreach (var id in AccountFiles.Order(account, parts.Select(p => (p.File.Id, p.File.File?.Rows.Min(r => (DateOnly?)r.Date), p.File.File?.Rows.Max(r => (DateOnly?)r.Date))))) plan.Add(parts.Single(p => p.File.Id == id).File);
         plan.Finish();
         return (plan, parts);

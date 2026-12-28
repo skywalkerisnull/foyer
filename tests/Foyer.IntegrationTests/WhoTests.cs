@@ -84,6 +84,20 @@ public sealed partial class WhoTests(Services services)
         Assert.Equal("1", await SqlAsync(data, "SELECT count(*) FROM home.sign_ins"));
     }
 
+    /// <summary>What a container keeps for a second says there's nobody they could be: the database is asked before anyone is let past as new.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Someone_added_a_moment_ago_is_asked_about(bool split)
+    {
+        await using var foyer = await StartAsync(services, split);
+        var alex = await foyer.SignInAsync("alex");
+        using var app = await foyer.ApiAsync("parent");
+        await Arrangement.SettleAsync();
+        // Nobody they could be.
+        Assert.Equal(HttpStatusCode.OK, (await app.GetAsync("/alpha/v1/notes", Ct)).StatusCode);
+        await AddAsync(alex, "Sam", 1);
+        Assert.Equal(HttpStatusCode.Forbidden, (await app.GetAsync("/alpha/v1/notes", Ct)).StatusCode);
+    }
+
     /// <summary>The one that matters: saying "I'm Sam" gives what anyone new has, whatever had been said of Sam, until an adult confirms it.</summary>
     [Theory, MemberData(nameof(Both))]
     public async Task Saying_who_you_are_never_gives_more_than_anyone_new_has(bool split)

@@ -27,7 +27,9 @@ public sealed record AllTransactions(IReadOnlyList<Transaction> Rows, bool Compl
 /// The web front end's only way to the data: the API's transcoded REST/JSON routes. Messages are the proto-generated types,
 /// in proto3 JSON form.
 /// </summary>
-public sealed partial class ProsperaApiClient(HttpClient http)
+/// <param name="http">Where the API is.</param>
+/// <param name="settings">What is chosen; without it, what is usual.</param>
+public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settings = null)
 {
     private static readonly JsonParser Parser = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 
@@ -146,17 +148,17 @@ public sealed partial class ProsperaApiClient(HttpClient http)
             ("person_id", request.PersonId), ("account_id", request.AccountId), ("category_id", request.CategoryId),
             ("uncategorised", request.Uncategorised ? "true" : ""), .. Day("from", request.From), .. Day("to", request.To),
             ("text", request.Text), ("search", request.Search), ("page_token", request.PageToken), ("rule_text", request.RuleText),
-            ("page_size", request.PageSize == 0 ? "" : Number(request.PageSize)),
+            ("page_size", request.PageSize == 0 ? "" : Number(request.PageSize)), ("oldest_first", request.OldestFirst ? "true" : ""),
         ]), null, ct);
 
     /// <summary>Every transaction the filters find, newest first, however many pages that takes.</summary>
     public async Task<AllTransactions> ListAllTransactionsAsync(ListTransactionsRequest request, CancellationToken ct = default)
     {
-        const int tries = 3;
+        var (tries, most) = settings is null ? (ProsperaSettings.OwnApiTries.Usually(), ProsperaSettings.PageMost.Usually()) : (settings.Get(ProsperaSettings.OwnApiTries), settings.Get(ProsperaSettings.PageMost));
         for (var tried = 1; ; tried++)
         {
             var (all, last, totals, next) = (new List<Transaction>(), new Dictionary<string, int>(), new HashSet<int>(), request.Clone());
-            (next.PageToken, next.PageSize) = ("", 1000);
+            (next.PageToken, next.PageSize) = ("", most);
             do
             {
                 var page = await ListTransactionsAsync(next, ct);
@@ -174,7 +176,7 @@ public sealed partial class ProsperaApiClient(HttpClient http)
             // One whose date is changed between two pages can be missed or come twice. Then a count is off, or changes on the way.
             var complete = totals.Count == 1 && totals.Contains(all.Count) && last.Count == all.Count;
             // The last copy of one that came twice is the newer.
-            if (complete || tried == tries) return new([.. all.Where((row, i) => last[row.Id] == i)], complete);
+            if (complete || tried >= tries) return new([.. all.Where((row, i) => last[row.Id] == i)], complete);
         }
     }
 
@@ -642,8 +644,8 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public Task<AssistantAccess> GetAssistantAccessAsync(CancellationToken ct = default) =>
         SendAsync<AssistantAccess>(HttpMethod.Get, "v1/assistant", null, ct);
 
-    public Task<AssistantAccess> AllowAssistantAsync(CancellationToken ct = default) =>
-        SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:allow", new AllowAssistantRequest(), ct);
+    public Task<AssistantAccess> AllowAssistantAsync(int days = 0, CancellationToken ct = default) =>
+        SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:allow", new AllowAssistantRequest { Days = days }, ct);
 
     public Task<AssistantAccess> StopAssistantAsync(CancellationToken ct = default) =>
         SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:stop", new StopAssistantRequest(), ct);

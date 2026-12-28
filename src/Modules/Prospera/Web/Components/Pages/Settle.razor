@@ -1,6 +1,7 @@
 @page "/prospera/settle"
 @inject ProsperaApiClient Api
 @inject NavigationManager Navigation
+@inject Prospera.Server.Infrastructure.HomeChoices Home
 @if (names is null) { return; } @* still loading *@
 @if (!sharing.On)
 {

@@ -1,6 +1,8 @@
 @* The file of an upload form marked data-drop. js/drop.js sends it as soon as one is chosen or dropped anywhere on the page;
-   without it this is an ordinary file field beside the form's button. *@
-<div class="drop">
+   without it this is an ordinary file field beside the form's button. What a file may be, and what is said of one that isn't, is here for the script. *@
+@using Prospera.Server.Imports.Parsing
+@inject ISettings Settings
+<div class="drop" data-drop-limits data-largest="@limits.Bytes" data-too-large="@ImportForms.TooLarge(limits)" data-all-too-large="@ImportForms.AllTooLarge(limits)">
     <label class="drop-area" for="@Form.IdOf("content")">
         <Icon Name="import" />
         <strong class="drop-title drop-idle"><span class="drop-wide">Drop your bank files here, or choose them</span><span class="drop-narrow">Choose bank files</span></strong>
@@ -20,6 +22,10 @@
 </div>
 
 @code {
+    private ImportLimits limits = null!;
+
+    protected override void OnInitialized() => limits = ImportLimits.Of(Settings);
+
     [CascadingParameter] private PostForm Form { get; set; } = null!;
 
     /// <summary>Where the files that could be read went, when others couldn't.</summary>

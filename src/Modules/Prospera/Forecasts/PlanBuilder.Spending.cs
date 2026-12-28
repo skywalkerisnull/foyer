@@ -321,6 +321,7 @@ public sealed partial class PlanBuilder
     private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
         IReadOnlyList<PlanAccount> accounts, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
+        var match = occurrences.Match;
         var (flows, spending) = (new List<Flow>(), new List<SpendingLine>());
         var known = budgets.Where(b => b is { History: not null, Main: not null }).ToList();
         foreach (var budget in budgets.Where(b => b is { HasEnvelopes: false, History: null, Main: not null }))
@@ -505,7 +506,7 @@ public sealed partial class PlanBuilder
         {
             var from = open.GetValueOrDefault(item.AccountId)?.OpeningDate is { } opened && opened > weeks.From ? opened : weeks.From;
             var due = item.Schedule.BackTo(from).Concat(item.Schedule.Between(from, weeks.To)).Where(d => d <= weeks.To);
-            return RecentPayments.Unrecognised(due, times.Where(t => t.Item == item.Id).Select(t => t.On).OfType<DateOnly>(), Math.Abs(item.AmountNext(start).AmountCents), others);
+            return RecentPayments.Unrecognised(due, times.Where(t => t.Item == item.Id).Select(t => t.On).OfType<DateOnly>(), Math.Abs(item.AmountNext(start).AmountCents), others, match);
         }
 
         // An account to save in has no spending, and what comes in from outside isn't a transfer either, so nothing else would say it.
@@ -528,7 +529,7 @@ public sealed partial class PlanBuilder
                          where o.Id != t.Id
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
             // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
-            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, ct)).Where(m => m.On >= first && m.On <= last && !matched.Overlaps(IdsOf(m))).ToList();
+            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct)).Where(m => m.On >= first && m.On <= last && !matched.Overlaps(IdsOf(m))).ToList();
             var chosen = await db.Transactions.Where(t => t.Date >= first && (t.TransferId != null || t.TransferAccountId != null) && (t.ForBudgetId != null || t.SettledFor != null))
                 .Select(t => new { t.Id, For = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId }).ToDictionaryAsync(t => t.Id, t => t.For, ct);
             var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId])))
@@ -611,7 +612,7 @@ public sealed partial class PlanBuilder
                 var within = moved.Where(m => m.To == loan && m.Date >= weeks.From && m.Date <= weeks.To).ToList();
                 var repaid = byLoan[loan];
                 // One due just outside the weeks may have been made in them.
-                var (from, to) = (weeks.From.AddDays(-OccurrenceMatcher.DaysAfter), weeks.To.AddDays(OccurrenceMatcher.DaysBefore));
+                var (from, to) = (weeks.From.AddDays(-match.DaysAfter), weeks.To.AddDays(match.DaysBefore));
                 var dates = repaid.Repayments.BackTo(from).Concat(repaid.Repayments.Between(from, to)).Where(d => d <= to).Distinct().ToList();
                 var inside = dates.Count(d => d >= weeks.From && d <= weeks.To);
                 var times = inside + (dates.Count > inside ? 1 : 0);
@@ -632,11 +633,12 @@ public sealed partial class PlanBuilder
     private async Task<(HashSet<Guid> Taken, IReadOnlyCollection<(Guid Item, DateOnly? On)> Times)> RecurringAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly first, DateOnly last, CancellationToken ct)
     {
         if (items.Count == 0) return ([], []);
-        var found = (await occurrences.BetweenAsync(first.AddDays(-OccurrenceMatcher.Margin), last.AddDays(OccurrenceMatcher.Margin), ct))
+        var match = occurrences.Match;
+        var found = (await occurrences.BetweenAsync(first.AddDays(-match.Margin), last.AddDays(match.Margin), ct))
             .Where(o => o.Occurrence.TransactionId is not null).Select(o => (Item: o.Item.Id, On: o.Occurrence.PaidOn, Id: o.Occurrence.TransactionId!.Value)).ToList();
         var taken = found.Select(f => f.Id).ToHashSet();
         var had = found.Select(f => (f.Item, f.On)).ToHashSet();
-        var (from, to) = (first.AddDays(-OccurrenceMatcher.DaysBefore), last.AddDays(OccurrenceMatcher.DaysAfter));
+        var (from, to) = (first.AddDays(-match.DaysBefore), last.AddDays(match.DaysAfter));
         var accounts = items.SelectMany(i => new[] { i.AccountId, i.OtherAccountId ?? i.AccountId }).Distinct().ToList();
         var rows = (await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= from && t.Date <= to)
             .Select(t => new Recurring.Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct))
@@ -645,13 +647,13 @@ public sealed partial class PlanBuilder
         {
             foreach (var row in rows[item.AccountId])
             {
-                if (Like(item, row) && !taken.Contains(row.Id) && had.Add((item.Id, row.Date))) taken.Add(row.Id);
+                if (Like(item, row, match) && !taken.Contains(row.Id) && had.Add((item.Id, row.Date))) taken.Add(row.Id);
             }
 
             if (item.OtherAccountId is not { } other) continue;
-            foreach (var row in rows[item.AccountId].Where(r => taken.Contains(r.Id) && Like(item, r)))
+            foreach (var row in rows[item.AccountId].Where(r => taken.Contains(r.Id) && Like(item, r, match)))
             {
-                var half = rows[other].Where(r => r.AmountCents == -row.AmountCents && !taken.Contains(r.Id) && Math.Abs(r.Date.DayNumber - row.Date.DayNumber) <= TransferMatcher.MaxDaysApart)
+                var half = rows[other].Where(r => r.AmountCents == -row.AmountCents && !taken.Contains(r.Id) && Math.Abs(r.Date.DayNumber - row.Date.DayNumber) <= match.DaysApart)
                     .MinBy(r => Math.Abs(r.Date.DayNumber - row.Date.DayNumber));
                 if (half is not null) taken.Add(half.Id);
             }
@@ -660,16 +662,17 @@ public sealed partial class PlanBuilder
         return (taken, had);
 
         // By the amount in force when it was paid, or on a date it could have been early or late for.
-        static bool Like(RecurringItemEntity item, Recurring.Candidate row) =>
-            new[] { -OccurrenceMatcher.DaysAfter, 0, OccurrenceMatcher.DaysBefore }.Any(days => OccurrenceMatcher.Recognises(RecurringOccurrences.ToDue(item, row.Date.AddDays(days)), row));
+        static bool Like(RecurringItemEntity item, Recurring.Candidate row, PaymentMatch match) =>
+            new[] { -match.DaysAfter, 0, match.DaysBefore }.Any(days => OccurrenceMatcher.Recognises(RecurringOccurrences.ToDue(item, row.Date.AddDays(days)), row, match));
     }
 
     /// <summary>What was paid to one of these accounts, and is suggested as a transfer but not linked yet.</summary>
     /// <returns><c>IsOpen</c> is when nobody undid a link of either, or chose a category for one.</returns>
     private async Task<IReadOnlyList<(Transactions.Candidate Out, Transactions.Candidate In, bool IsOpen)>> UnlinkedAsync(HashSet<Guid> accounts, CancellationToken ct)
     {
-        var free = (await TransferCandidates.FreeAsync(db, ct)).ToDictionary(c => c.Id);
-        return [.. TransferMatcher.Suggest([.. free.Values]).Where(s => accounts.Contains(free[s.InId].AccountId) && !s.Undone)
+        var apart = occurrences.Match.DaysApart;
+        var free = (await TransferCandidates.FreeAsync(db, apart, ct)).ToDictionary(c => c.Id);
+        return [.. TransferMatcher.Suggest([.. free.Values], apart).Where(s => accounts.Contains(free[s.InId].AccountId) && !s.Undone)
             .Select(s => (free[s.OutId], free[s.InId], !free[s.OutId].Sorted && !free[s.InId].Sorted))];
     }
 

@@ -16,12 +16,17 @@ public sealed record Seen(Guid AccountId, DateOnly Date, long AmountCents, strin
 public sealed record Suggestion(
     string Key, Guid AccountId, string Text, Frequency Frequency, long AmountCents, bool Varies, DateOnly NextDue, IReadOnlyList<Seen> Evidence, Guid? OtherAccountId = null, int SameDay = 1);
 
+/// <summary>How alike amounts must be to be the same thing's, as the home chose.</summary>
+/// <param name="SamePercent">Within this of each other they are one amount, as they are where a payment is matched with an item: <see cref="PaymentMatch.AmountPercent"/>.</param>
+/// <param name="SteadyPercent">Within this money out is a bill whose amount varies. Never less than the other: their bounds see to it.</param>
+public sealed record AmountsAlike(int SamePercent, int SteadyPercent)
+{
+    public static AmountsAlike Of(Infrastructure.HomeChoices home) => new(home.Get(ProsperaSettings.MatchAmount), home.Get(ProsperaSettings.FoundAmount));
+}
+
 /// <summary>Finds likely recurring items by how steadily similar transactions come, and how alike their amounts are.</summary>
 public static partial class RecurringDetector
 {
-    private const int FixedPercent = 5;
-    private const int SteadyPercent = 25;
-
     /// <summary>How many days apart each frequency's transactions may be. Four-weekly comes first: monthly holds its range too.</summary>
     private static readonly (Frequency Frequency, int Shortest, int Longest)[] Ranges =
     [
@@ -46,11 +51,11 @@ public static partial class RecurringDetector
 
     /// <summary>What is likely among transactions that aren't transfers.</summary>
     /// <param name="account">Everything in their accounts, transfers too, that a suggestion must be told apart from.</param>
-    public static IReadOnlyList<Suggestion> Suggest(IReadOnlyList<Seen> history, IReadOnlyList<Seen>? account = null)
+    public static IReadOnlyList<Suggestion> Suggest(IReadOnlyList<Seen> history, AmountsAlike alike, IReadOnlyList<Seen>? account = null)
     {
         var beside = Beside(account ?? history);
         return [.. history.GroupBy(s => (s.AccountId, Key: KeyOf(s.MatchText))).Where(g => g.Key.Key.Length > 0)
-            .Select(g => Look([.. g], g.Key.Key, null, seen => [.. beside[seen].Where(o => o.Key != g.Key.Key).Select(o => o.Seen)])).OfType<Suggestion>()];
+            .Select(g => Look([.. g], g.Key.Key, null, alike, seen => [.. beside[seen].Where(o => o.Key != g.Key.Key).Select(o => o.Seen)])).OfType<Suggestion>()];
     }
 
     /// <summary>
@@ -58,7 +63,7 @@ public static partial class RecurringDetector
     /// between two accounts aren't steady, extra ones may hide a steady one, so they are looked at by description.
     /// </summary>
     /// <param name="account">As for <see cref="Suggest"/>.</param>
-    public static IReadOnlyList<Suggestion> SuggestTransfers(IReadOnlyList<(Guid OtherAccountId, Seen Seen)> history, IReadOnlyList<Seen>? account = null)
+    public static IReadOnlyList<Suggestion> SuggestTransfers(IReadOnlyList<(Guid OtherAccountId, Seen Seen)> history, AmountsAlike alike, IReadOnlyList<Seen>? account = null)
     {
         var beside = Beside(account ?? [.. history.Select(t => t.Seen)]);
         return [.. history.GroupBy(t => (t.Seen.AccountId, t.OtherAccountId))
@@ -74,7 +79,7 @@ public static partial class RecurringDetector
         {
             var all = group.Select(t => t.Seen).ToList();
             var mine = all.ToHashSet();
-            return Look(all, key, other, seen => [.. beside[seen].Select(o => o.Seen).Where(o => !mine.Contains(o))]);
+            return Look(all, key, other, alike, seen => [.. beside[seen].Select(o => o.Seen).Where(o => !mine.Contains(o))]);
         }
     }
 
@@ -90,7 +95,7 @@ public static partial class RecurringDetector
     public static string KeyOf(string matchText) => Transactions.MatchText.From(LongNumbers().Replace(matchText, ""));
 
     /// <param name="besides">Gives the account's other transactions that go the same way.</param>
-    private static Suggestion? Look(List<Seen> all, string key, Guid? otherAccountId, Func<(Guid AccountId, bool MoneyOut), List<Seen>> besides)
+    private static Suggestion? Look(List<Seen> all, string key, Guid? otherAccountId, AmountsAlike alike, Func<(Guid AccountId, bool MoneyOut), List<Seen>> besides)
     {
         // Two phone plans at one price are charged as two of the same on one day. Each is an item of its own.
         var group = all.DistinctBy(s => (s.Date, s.AmountCents)).OrderBy(s => s.Date).ToList();
@@ -100,8 +105,8 @@ public static partial class RecurringDetector
 
         var twiceMedian = TwiceMedian([.. group.Select(s => s.AmountCents)]);
         // Otherwise groceries would look like a weekly bill.
-        if (moneyOut && !AllWithin(SteadyPercent)) return null;
-        var varies = !AllWithin(FixedPercent);
+        if (moneyOut && !AllWithin(alike.SteadyPercent)) return null;
+        var varies = !AllWithin(alike.SamePercent);
         var last = group[^1];
         if (new Schedule(frequency, last.Date).NextAfter(last.Date) is not { } nextDue) return null;
         var others = besides((last.AccountId, moneyOut));
@@ -114,7 +119,7 @@ public static partial class RecurringDetector
 
         // The same amount on the same day is one more just like it, which is an item of its own.
         bool IsTakenForIt(Seen other) => other.MatchText.Contains(text, StringComparison.Ordinal)
-            && Math.Abs(other.AmountCents - last.AmountCents) * 100 <= Math.Abs(last.AmountCents) * FixedPercent
+            && Math.Abs(other.AmountCents - last.AmountCents) * 100 <= Math.Abs(last.AmountCents) * alike.SamePercent
             && !group.Exists(s => (s.Date, s.AmountCents) == (other.Date, other.AmountCents));
     }
 

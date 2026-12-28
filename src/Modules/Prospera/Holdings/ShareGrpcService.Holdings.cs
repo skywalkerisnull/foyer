@@ -171,14 +171,14 @@ public sealed partial class ShareGrpcService
         return figures;
     }
 
-    private static Holding ToMessage(HeldNow held, DateOnly today)
+    private Holding ToMessage(HeldNow held, DateOnly today)
     {
         var (book, level) = (held.Book, held.Line.On(today));
         var price = book.PriceOn(today);
         var message = new Holding
         {
             AccountId = held.Account.Id.ToString(), Security = ToMessage(held.Security, held.PastCodes, book, today), UnitsE8 = held.UnitsE8, Price = Price(book, price, today),
-            PriceIsOld = held.UnitsE8 > 0 && held.Security.NoLongerTradesFrom is null && price?.Date < today.AddDays(-FreshDays),
+            PriceIsOld = held.UnitsE8 > 0 && held.Security.NoLongerTradesFrom is null && price?.Date < today.AddDays(-settings.Get(ProsperaSettings.PriceFresh)),
             Figures = Figures([held]), CostBasis = level?.Basis ?? CostBasis.Exact, FirstEntry = held.Line.First.ToProto(), Parts = { held.Parts },
         };
         if (level?.CostCents is { } cost) message.CostCents = cost;

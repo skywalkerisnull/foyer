@@ -42,14 +42,15 @@ internal static partial class CsvAccount
 
     /// <summary>
     /// One part, unless the column naming the account or its BSB holds more than one value: then one for each, in the order their
-    /// first rows come. Throws <see cref="ImportFileException"/> for more than <see cref="ImportText.MaxAccounts"/>.
+    /// first rows come. Throws <see cref="ImportFileException"/> for more than <see cref="ImportLimits.Accounts"/>.
     /// </summary>
-    public static IReadOnlyList<Part> ReadAll(byte[] content)
+    public static IReadOnlyList<Part> ReadAll(byte[] content, ImportLimits? limits = null)
     {
+        limits ??= ImportLimits.Widest;
         // Any file past this has too many rows, whichever of its first lines are above them. CsvParser counts the rows themselves.
-        const int Most = ImportText.MaxRows + HeaderWithin;
-        var all = CsvReader.Read(ImportText.Decode(content)).Take(Most + 1).ToList();
-        if (all.Count > Most) throw ImportText.TooManyRows();
+        var most = limits.Rows + HeaderWithin;
+        var all = CsvReader.Read(ImportText.Decode(content, limits)).Take(most + 1).ToList();
+        if (all.Count > most) throw ImportText.TooManyRows(limits);
         var records = all.FindAll(r => r.Problem is null);
         var header = HeaderIndex(records);
         var firstDated = records.FindIndex(r => r.Cells.Any(IsDate));
@@ -76,8 +77,8 @@ internal static partial class CsvAccount
             {
                 (string Number, string Bsb) KeyOf(CsvRecord r) => (r.Cell(numberAt).Trim(), bsbAt < 0 ? "" : r.Cell(bsbAt).Trim());
                 // Totals and notes under the rows go with the first; a dated row that names no account is a part of its own.
-                var keys = rows.Select(KeyOf).Where(k => k.Number.Length > 0).Distinct().Take(ImportText.MaxAccounts + 1).ToList();
-                if (keys.Count > ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+                var keys = rows.Select(KeyOf).Where(k => k.Number.Length > 0).Distinct().Take(limits.Accounts + 1).ToList();
+                if (keys.Count > limits.Accounts) throw ImportText.TooManyAccounts(limits);
                 if (keys.Count > 1)
                 {
                     groups = [.. after.GroupBy(r => r.Cells.Any(IsDate) ? KeyOf(r) is { Number.Length: > 0 } key ? key : ("", "") : keys[0])
@@ -115,7 +116,7 @@ internal static partial class CsvAccount
         }
 
         if (groups.Count < 2) return [new(Of(number, bsb, name, bank), null)];
-        if (groups.Count > ImportText.MaxAccounts) throw ImportText.TooManyAccounts();
+        if (groups.Count > limits.Accounts) throw ImportText.TooManyAccounts(limits);
         return [.. groups.Select(g => new Part(
             g.Key.Number.Length == 0 ? FileAccount.Unknown : Of(g.Key.Number, g.Key.Bsb.Length > 0 ? g.Key.Bsb : null, null, bank), g.Lines.ToHashSet()))];
     }

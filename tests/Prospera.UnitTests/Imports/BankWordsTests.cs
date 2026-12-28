@@ -1,5 +1,6 @@
 using System.Text;
 using Prospera.Contracts.V1;
+using Prospera.Server;
 using Prospera.Server.Imports;
 using Prospera.Server.Imports.Parsing;
 
@@ -7,6 +8,9 @@ namespace Prospera.UnitTests.Imports;
 
 public class BankWordsTests
 {
+    private static IReadOnlyList<PlannedRow> Planned(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, IReadOnlySet<int>? insisted = null) =>
+        ImportPlanner.Plan(rows, existing, ProsperaSettings.DuplicateDays.Usually(), insisted);
+
     private static readonly (Guid Id, string Name)[] Categories = [.. new[] { "Groceries", "Eating out", "Medical", "Internet and phone" }.Select(n => (Guid.NewGuid(), n))];
 
     [Theory]
@@ -52,7 +56,7 @@ public class BankWordsTests
         var day = new DateOnly(2026, 2, 3);
         ParsedRow[] rows = [new(2, day, -5_00, "Coffee shop", null), new(3, day, -5_00, "Coffee stall", null), new(4, day, -7_00, "Bus", null)];
         var existing = new[] { "one", "two" }.Select(t => new ExistingRow(Guid.NewGuid(), day, -5_00, t, null, 1));
-        var plan = ImportPlanner.Plan(rows, [.. existing]);
+        var plan = Planned(rows, [.. existing]);
         Assert.Equal(2, plan.Count(p => p.State == RowState.PossibleDuplicate));
         Assert.Equal(expected, AccountFiles.Settle(difference, plan));
     }
