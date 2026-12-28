@@ -94,6 +94,7 @@ public class GrowthMeasurementSplitter
                     WeightGrams = g.WeightGrams,
                     IsClothed = g.IsClothed,
                     ScaleType = g.ScaleType,
+                    HowSaid = g.HowSaid,
                     ClothingWeightGrams = g.ClothingWeightGrams,
                     Notes = g.Notes,
                     CreatedAt = DateTime.UtcNow
@@ -109,6 +110,7 @@ public class GrowthMeasurementSplitter
                     HeightCentimetres = g.HeightCentimetres,
                     IsMeasuredLyingDown = g.IsMeasuredLyingDown,
                     Method = g.HeightMethod,
+                    HowSaid = g.HowSaid,
                     Notes = g.Notes,
                     CreatedAt = DateTime.UtcNow
                 });

@@ -13,8 +13,8 @@ using NpgsqlTypes;
 namespace Feeding.Migrations;
 
 [DbContext(typeof(FeedingContext))]
-[Migration("20261227223023_AddBabies")]
-partial class _20261227223023_AddBabies
+[Migration("20261228071118_AddHowMeasuredSaid")]
+partial class _20261228071118_AddHowMeasuredSaid
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -58,67 +58,6 @@ partial class _20261227223023_AddBabies
                 b.ToTable("AppSettings");
             });
 
-        modelBuilder.Entity("Feeding.Models.Baby", b =>
-            {
-                var id = b.Property<int>("Id")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer");
-
-                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<DateOnly?>("BirthDate")
-                    .HasColumnType("date");
-
-                b.Property<decimal?>("BirthLengthCm")
-                    .HasColumnType("numeric");
-
-                b.Property<decimal?>("BirthWeightGrams")
-                    .HasColumnType("numeric");
-
-                b.Property<Guid?>("ClientId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreatedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<DateTime?>("DeletedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("FormulaSettings")
-                    .HasColumnType("text");
-
-                b.Property<bool>("IsDeleted")
-                    .HasColumnType("boolean");
-
-                b.Property<string>("Name")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<string>("Notes")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<bool>("PutAway")
-                    .HasColumnType("boolean");
-
-                b.Property<string>("Sex")
-                    .IsRequired()
-                    .HasColumnType("text");
-
-                b.Property<int>("SortOrder")
-                    .HasColumnType("integer");
-
-                b.Property<DateTime?>("UpdatedAt")
-                    .HasColumnType("timestamp with time zone");
-
-                b.HasKey("Id");
-
-                b.HasIndex("ClientId")
-                    .IsUnique();
-
-                b.ToTable("Babies");
-            });
-
         modelBuilder.Entity("Feeding.Models.Chat.ChartInsight", b =>
             {
                 var id = b.Property<int>("Id")
@@ -126,10 +65,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
 
                 b.Property<string>("ChartKey")
                     .IsRequired()
@@ -154,7 +89,7 @@ partial class _20261227223023_AddBabies
 
                 b.HasKey("Id");
 
-                b.HasIndex("BabyId", "ChartKey", "RangeKey")
+                b.HasIndex("ChartKey", "RangeKey")
                     .IsUnique();
 
                 b.ToTable("ChartInsights");
@@ -167,10 +102,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
 
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
@@ -218,8 +149,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("UpdatedAt");
 
@@ -369,10 +298,6 @@ partial class _20261227223023_AddBabies
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
                 b.Property<string>("Category")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -407,8 +332,6 @@ partial class _20261227223023_AddBabies
 
                 b.HasKey("Id");
 
-                b.HasIndex("BabyId");
-
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -432,10 +355,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("text");
 
                 b.Property<int?>("BFDurationMinutes")
-                    .HasColumnType("integer");
-
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
                     .HasColumnType("integer");
 
                 b.Property<string>("Bowels")
@@ -488,8 +407,6 @@ partial class _20261227223023_AddBabies
 
                 b.HasKey("Id");
 
-                b.HasIndex("BabyId");
-
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -503,10 +420,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
 
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
@@ -522,6 +435,9 @@ partial class _20261227223023_AddBabies
 
                 b.Property<int?>("FeedingEntryId")
                     .HasColumnType("integer");
+
+                b.Property<string>("HowSaid")
+                    .HasColumnType("text");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -541,8 +457,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -567,10 +481,6 @@ partial class _20261227223023_AddBabies
                 b.Property<DateTime>("AdministeredAt")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -594,8 +504,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -811,10 +719,6 @@ partial class _20261227223023_AddBabies
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -840,8 +744,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -891,10 +793,6 @@ partial class _20261227223023_AddBabies
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -928,8 +826,6 @@ partial class _20261227223023_AddBabies
 
                 b.HasKey("Id");
 
-                b.HasIndex("BabyId");
-
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -947,10 +843,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
-
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
 
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
@@ -988,8 +880,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -1077,10 +967,6 @@ partial class _20261227223023_AddBabies
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -1112,8 +998,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -1197,10 +1081,6 @@ partial class _20261227223023_AddBabies
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
-                b.Property<int>("BabyId")
-                    .IsConcurrencyToken()
-                    .HasColumnType("integer");
-
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -1235,8 +1115,6 @@ partial class _20261227223023_AddBabies
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
-
-                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -1453,24 +1331,6 @@ partial class _20261227223023_AddBabies
                 b.HasDiscriminator().HasValue("Weight");
             });
 
-        modelBuilder.Entity("Feeding.Models.Chat.ChartInsight", b =>
-            {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Feeding.Models.Chat.ChatConversation", b =>
-            {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Feeding.Models.Chat.ChatMessage", b =>
             {
                 b.HasOne("Feeding.Models.Chat.ChatConversation", "Conversation")
@@ -1482,32 +1342,8 @@ partial class _20261227223023_AddBabies
                 b.Navigation("Conversation");
             });
 
-        modelBuilder.Entity("Feeding.Models.Events.BabyEvent", b =>
-            {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
-        modelBuilder.Entity("Feeding.Models.FeedingEntry", b =>
-            {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Feeding.Models.Measurements.BaseMeasurement", b =>
             {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
                 b.HasOne("Feeding.Models.FeedingEntry", "FeedingEntry")
                     .WithMany()
                     .HasForeignKey("FeedingEntryId")
@@ -1518,12 +1354,6 @@ partial class _20261227223023_AddBabies
 
         modelBuilder.Entity("Feeding.Models.Medications.MedicationDose", b =>
             {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
                 b.HasOne("Feeding.Models.Medications.Medicine", "Medicine")
                     .WithMany("Doses")
                     .HasForeignKey("MedicineId")
@@ -1544,23 +1374,8 @@ partial class _20261227223023_AddBabies
                 b.Navigation("PumpSession");
             });
 
-        modelBuilder.Entity("Feeding.Models.SleepSession", b =>
-            {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-            });
-
         modelBuilder.Entity("Feeding.Models.Solids.FoodPlan", b =>
             {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
                 b.HasOne("Feeding.Models.Solids.SolidFood", "Food")
                     .WithMany()
                     .HasForeignKey("FoodId")
@@ -1574,15 +1389,6 @@ partial class _20261227223023_AddBabies
                 b.Navigation("Food");
 
                 b.Navigation("Meal");
-            });
-
-        modelBuilder.Entity("Feeding.Models.Solids.FoodReaction", b =>
-            {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
             });
 
         modelBuilder.Entity("Feeding.Models.Solids.MealComponent", b =>
@@ -1606,12 +1412,6 @@ partial class _20261227223023_AddBabies
 
         modelBuilder.Entity("Feeding.Models.Solids.MealLog", b =>
             {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
                 b.HasOne("Feeding.Models.Solids.Meal", "Meal")
                     .WithMany("Logs")
                     .HasForeignKey("MealId")
@@ -1642,12 +1442,6 @@ partial class _20261227223023_AddBabies
 
         modelBuilder.Entity("Feeding.Models.Solids.SolidFoodLog", b =>
             {
-                b.HasOne("Feeding.Models.Baby", null)
-                    .WithMany()
-                    .HasForeignKey("BabyId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
                 b.HasOne("Feeding.Models.Solids.SolidFood", "Food")
                     .WithMany("Logs")
                     .HasForeignKey("FoodId")

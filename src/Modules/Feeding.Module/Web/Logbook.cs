@@ -5,13 +5,27 @@ using Foyer;
 namespace Feeding.Module.Web;
 
 /// <summary>What became of a form: the words to say, or its mistakes by field. One that belongs to no field is under "".</summary>
-public sealed record Outcome(string? Said, IReadOnlyDictionary<string, string> Errors);
+/// <param name="Next">Where to go on to, if it isn't back.</param>
+/// <param name="Left">What the form is to hold now, if that isn't what was sent.</param>
+public sealed record Outcome(string? Said, IReadOnlyDictionary<string, string> Errors, Reacting? Next = null, Posted? Left = null);
+
+/// <summary>To the reaction form, with what was eaten and when.</summary>
+public sealed record Reacting(IReadOnlyList<int> Foods, string Date, string Time)
+{
+    public string Url => $"/feeding/log/reaction{Logbook.Had(Foods, Date, Time)}&after=meal";
+}
 
 /// <summary>Turns the logging forms into calls to the API, for the page and for the panel alike.</summary>
 public sealed class Logbook(FeedingClient api, Household home, Forms forms)
 {
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "feed", "nappy", "sleep", "dose", "measurement", "event", "solids", "reaction" };
     public static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
+    /// <summary>The end of the address of a form about what was eaten, and when.</summary>
+    public static string Had(IEnumerable<int> foods, string date, string time) => $"?{string.Concat(foods.Distinct().Select(f => $"food={f}&"))}date={date}&time={time}";
+
+    // Set by the one form being saved, besides what's said of it.
+    private Reacting? next;
+    private Posted? left;
 
     /// <summary>
     /// For a food or a meal, on a day from the grid, or for what was eaten at a time, when it's a reaction to it. A day that's no day, still to come or
@@ -37,7 +51,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
             ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = "60", ["formula_ml"] = "110",
-            ["clothing_grams"] = "0", ["temperature_site"] = "1", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
+            ["clothing_grams"] = "0", ["temperature_site"] = "1", ["scale"] = "0", ["length_method"] = "0", ["length_posture"] = "0", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
         });
     }
 
@@ -60,7 +74,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
                 "log-reaction" => await ReactionAsync(p, errors, ct),
                 _ => throw new ApiNotFoundException(),
             };
-            return new(said, errors);
+            return new(said, errors, next, left);
         }
         catch (ApiNotFoundException) when (p.Form == "log-end")
         {
@@ -139,9 +153,55 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     {
         var measured = new Measurement { ClientId = p["client_id"] };
         forms.Fill(measured, p, errors);
+        // The other of the two is recorded, and its id is taken.
+        if (p["half"] is { Length: > 0 } half)
+        {
+            foreach (var name in new[] { "weight_kg", "length_cm", "temperature_c" }.Where(n => p[n].Trim().Length > 0)) errors[name] = name == half ? "That's recorded already. To change it, open it on the timeline." : "Save the head first, then this by itself.";
+        }
+
         if (errors.Count > 0) return null;
+        // A record holds a head by itself, or with both the others. With only one of them it's two records.
+        if (measured.HasHeadCm && measured.HasWeightKg != measured.HasLengthCm && !measured.HasTemperatureC) return await BothAsync(p, measured, errors, ct);
         var made = await api.AddAsync(measured, ct);
         return $"{Words.Of(made)} recorded, {home.When(made.Time)}";
+    }
+
+    /// <summary>
+    /// The one and then the head. Each has its own id by the form's, so that however often it's sent there are only these two. If the head
+    /// can't be saved after the other was, that's said, and the form keeps only the head.
+    /// </summary>
+    private async Task<string?> BothAsync(Posted p, Measurement measured, Dictionary<string, string> errors, CancellationToken ct)
+    {
+        foreach (var (name, figure) in new[] { ("weight_kg", measured.HasWeightKg ? measured.WeightKg : (double?)null), ("length_cm", measured.HasLengthCm ? measured.LengthCm : null), ("head_cm", measured.HeadCm) })
+        {
+            var box = Partials.MeasureForm.Boxes.First(b => b.Name == name);
+            if (figure < double.Parse(box.Least, CultureInfo.InvariantCulture) || figure > double.Parse(box.Most, CultureInfo.InvariantCulture)) errors[name] = $"Use {box.Least} to {box.Most} {box.Unit}.";
+        }
+
+        if (errors.Count > 0) return null;
+        var head = new Measurement { ClientId = Guid.TryParse(p["client_id"], out var id) ? Beside(id).ToString() : "", Time = measured.Time, HeadCm = measured.HeadCm };
+        measured.ClearHeadCm();
+        var one = await api.AddAsync(measured, ct);
+        try
+        {
+            await api.AddAsync(head, ct);
+        }
+        // One sent late is sent again by itself, until both are there.
+        catch (Exception e) when (e is ApiValidationException || (p["later"] != "true" && !ct.IsCancellationRequested && e is HttpRequestException or TaskCanceledException))
+        {
+            errors[""] = $"{Words.Of(one)} is recorded. {(e is ApiValidationException wrong ? $"The head isn't: {string.Join(" ", wrong.Fields.Values.DefaultIfEmpty(wrong.Message))}" : "The head isn't yet: press Save again for that.")}";
+            left = p.With("weight_kg", "").With("length_cm", "").With("clothing_grams", "0").With("scale", "0").With("length_method", "0").With("length_posture", "0").With("notes", "").With("client_id", head.ClientId).With("half", measured.HasWeightKg ? "weight_kg" : "length_cm");
+            return null;
+        }
+
+        return $"{Words.Of(one)} and {Words.Of(head)} recorded, {home.When(one.Time)}";
+    }
+
+    private static Guid Beside(Guid id)
+    {
+        var bytes = id.ToByteArray();
+        bytes[15] ^= 1;
+        return new(bytes);
     }
 
     private async Task<string?> SolidsAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
@@ -149,13 +209,13 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         var sitting = new CreateServingsRequest
         {
             ClientId = p["client_id"], Time = home.Instant(p, "date", "time", errors), TimeZone = home.Zone.Id, MealOfDay = (MealOfDay)p.Choice("meal_of_day"), Notes = p["notes"].Trim(),
-            FoodIds = { p.Ids("food_ids") }, MealIds = { p.Ids("meal_ids") },
+            FoodIds = { p.Ids("food_ids") }, MealIds = { p.Ids("meal_ids") }, NewFoods = { p.NewFoods() },
         };
-        if (p["new_food"].Trim() is { Length: > 0 } name) sitting.NewFoods.Add(new NewFood { Name = name, Allergen = p.Ticked("new_allergen") });
         if (errors.Count > 0) return null;
         try
         {
             var made = await api.AddAsync(sitting, ct);
+            if (p["then"] == "reaction") next = new([.. made.SelectMany(s => s.Foods).Select(f => f.FoodId).Distinct()], made[0].Date, home.Time(made[0].Time));
             return $"{Words.And([.. made.Select(s => s.Name)])} recorded, {home.When(made[0].Time)}";
         }
         catch (ApiValidationException e) when (e.Fields.TryGetValue("new_foods", out var wrong))

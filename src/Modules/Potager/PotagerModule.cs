@@ -1,3 +1,4 @@
+using Microsoft.Extensions.FileProviders;
 using Potager.Api;
 using Potager.Data;
 using Potager.Links;
@@ -17,14 +18,16 @@ public sealed class PotagerModule : IModule, IHasCard
         [
             new("/potager/garden", "Garden", "potager", ["/potager/beds", "/potager/plantings"]),
             new("/potager/jobs", "Jobs", "check", Badge: "/potager/_parts/jobs"),
-            new("/potager/plants", "Plants", "book"),
+            new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
         ],
-        [], Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind], Permissions: PotagerPolicies.All);
+
+    public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 
     public Type Card => typeof(Web.Parts.HomeCard);
 
-    public IReadOnlyList<Type> Tools => [typeof(GardenTools)];
+    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools), typeof(MapTools), typeof(BoxTools)];
     public string ToolsGuide => GardenTools.Guide;
 
     public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<PotagerClient>(configuration);
@@ -34,8 +37,10 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddModuleDatabase<PotagerDbContext>(PotagerDbContext.Schema);
         services.AddSingleton<GardenClock>();
         services.AddScoped<Gardeners>();
+        services.AddScoped<Boxes>();
         services.AddScoped<ReadyNotices>();
-        services.AddHostedService<ReadyWorker>();
+        services.AddScoped<FillNotices>();
+        services.AddHostedService<NoticeWorker>();
         services.AddOtherPartClient<MisePantry>(configuration, MisePantry.Limit);
         services.AddScoped<ISearch, GardenSearch>();
         services.AddScoped<IAttention, GardenAttention>();
@@ -45,10 +50,13 @@ public sealed class PotagerModule : IModule, IHasCard
 
     public void Map(IEndpointRouteBuilder routes)
     {
+        routes.MapGrpcService<GardenGrpcService>();
         routes.MapGrpcService<BedGrpcService>();
         routes.MapGrpcService<PlantGrpcService>();
         routes.MapGrpcService<PlantingGrpcService>();
+        routes.MapGrpcService<SeedGrpcService>();
         routes.MapGrpcService<JobGrpcService>();
+        routes.MapGrpcService<WickingGrpcService>();
         routes.MapGrpcService<HarvestGrpcService>();
         routes.MapGardenEndpoints();
     }

@@ -103,7 +103,7 @@ public sealed class ScenarioHousehold
     private static async Task<IReadOnlyList<ScenarioSpending>> SpendingAsync(ProsperaApiClient api, RunForecastResponse baseline, CancellationToken ct)
     {
         var budgets = await api.ListBudgetsAsync(ct);
-        var envelopes = (await EachAsync(budgets, b => api.ListEnvelopesAsync(b.Id, ct: ct))).Zip(budgets).SelectMany(b => b.First.Select(e => (e.Id, Budget: b.Second.Name))).ToDictionary(e => e.Id, e => e.Budget);
+        var envelopes = (await api.ListEnvelopesOfEachAsync(budgets, ct: ct)).ToDictionary(e => e.Envelope.Id, e => e.Budget.Name);
         return [.. baseline.Spending.Where(s => s.WholeCents > 0).Select(s => new ScenarioSpending(s.Id, NameOf(s), s.WeeklyCents, s.WholeCents, s.IntoAccountsCents))];
 
         string NameOf(ForecastSpending spending) => envelopes.TryGetValue(spending.Id, out var budget) ? budgets.Count > 1 ? $"{spending.Name} ({budget})" : spending.Name

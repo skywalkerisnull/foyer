@@ -1,0 +1,659 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Foyer.EndToEndTests;
+using Foyer.Tests;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Potager.EndToEndTests;
+
+/// <summary>The garden's map, on a phone. The garden is invented: 9 by 7 metres.</summary>
+public class MapJourneyTests(Services services, Browser browser)
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+    private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+
+    private static async Task<JsonNode> AddAsync(HttpClient api, string path, object body)
+    {
+        using var answer = await api.PostAsJsonAsync("/potager/v1/" + path, body, Ct);
+        var said = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.True(answer.IsSuccessStatusCode, said);
+        return JsonNode.Parse(said)!;
+    }
+
+    private sealed record Phone(Arrangement Foyer, HttpClient Api, IPage Page, List<string> Problems) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            Api.Dispose();
+            await Page.Context.CloseAsync();
+            await Foyer.DisposeAsync();
+        }
+
+        public Task GoAsync(string path) => Page.GotoAsync(new Uri(Foyer.Address, "/potager/" + path).ToString());
+
+        /// <summary>Where a bed is, as the server has it: across, down, turned, wide and long.</summary>
+        public async Task<string> WhereAsync(string name)
+        {
+            var bed = (await Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]!.AsArray().FirstOrDefault(b => (string)b!["name"]! == name);
+            return bed?["placement"] is { } at ? $"{at["xCm"]} {at["yCm"]} {at["turnDeg"]} {bed["widthCm"]} {bed["lengthCm"]}" : "";
+        }
+
+        public async Task HasAsync(string name, string where)
+        {
+            for (var i = 0; i < 50 && await WhereAsync(name) != where; i++) await Task.Delay(100, Ct);
+            Assert.Equal(where, await WhereAsync(name));
+        }
+
+        /// <summary>A place on the map, in points on the screen.</summary>
+        public async Task<(double X, double Y)> AtAsync(double x, double y)
+        {
+            var point = await Page.EvaluateAsync<double[]>("([x, y]) => { const p = new DOMPoint(x, y).matrixTransform(document.querySelector('.map .ground').getScreenCTM()); return [p.x, p.y]; }", new[] { x, y });
+            return (point[0], point[1]);
+        }
+
+        public async Task<(double X, double Y)> GripAsync(string which)
+        {
+            var box = (await Page.Locator($"[data-grip={which}]").BoundingBoxAsync())!;
+            // A finger's width.
+            Assert.True(box is { Width: >= 43, Height: >= 43 }, $"{box.Width} by {box.Height}");
+            return (box.X + box.Width / 2, box.Y + box.Height / 2);
+        }
+
+        /// <summary>The service worker has taken charge, as it has on any phone that has been here before.</summary>
+        public async Task WorkerAsync()
+        {
+            await Page.EvaluateAsync("navigator.serviceWorker.ready.then(() => null)");
+            // A page that opened as it took over isn't its own; the next one is.
+            await Page.ReloadAsync();
+            await Page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        }
+
+        /// <summary>One page has faded into the next: until then the browser hears no finger.</summary>
+        public Task StillAsync() => Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.effect?.pseudoElement?.startsWith('::view-transition'))");
+
+        /// <summary>One finger, put down, moved in steps and lifted: real touches, so the browser would scroll if it were going to.</summary>
+        public async Task DragAsync((double X, double Y) from, (double X, double Y) to)
+        {
+            await StillAsync();
+            var touch = await Page.Context.NewCDPSessionAsync(Page);
+            Task SendAsync(string type, params object[] points) => touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+            await SendAsync("touchStart", new { x = from.X, y = from.Y });
+            for (var i = 1; i <= 8; i++) await SendAsync("touchMove", new { x = from.X + (to.X - from.X) * i / 8, y = from.Y + (to.Y - from.Y) * i / 8 });
+            await SendAsync("touchEnd");
+            await touch.DetachAsync();
+            // No finger is down again sooner, and a browser takes one that is for part of the same.
+            await Task.Delay(300, Ct);
+        }
+    }
+
+    private async Task<Phone> StartAsync(bool script = true, bool drawn = true, bool touch = true)
+    {
+        var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var api = await foyer.ApiAsync("parent");
+        if (drawn)
+        {
+            (await api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 900, lengthCm = 700 }, Ct)).EnsureSuccessStatusCode();
+            await AddAsync(api, "beds", new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 300, lengthCm = 200, placement = new { xCm = 300, yCm = 300 } });
+        }
+
+        var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, HasTouch = touch, ViewportSize = touch ? new() { Width = 390, Height = 844 } : new() { Width = 1280, Height = 900 } });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        var problems = new List<string>();
+        page.PageError += (_, e) => problems.Add(e);
+        page.Console += (_, m) => { if (m.Type == "error") problems.Add(m.Text); };
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        return new(foyer, api, page, problems);
+    }
+
+    /// <summary>An empty garden, drawn for the first time: nine boxes, and a patio. Every press is counted, and so is everything typed.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_whole_garden_is_drawn_in_two_dozen_presses_and_one_word(bool touch)
+    {
+        await using var phone = await StartAsync(drawn: false, touch: touch);
+        var (page, presses) = (phone.Page, 0);
+        Task PressAsync(ILocator what) { presses++; return touch ? what.TapAsync() : what.ClickAsync(); }
+        Task LinkAsync(string name) => PressAsync(page.Locator("main").GetByRole(AriaRole.Link, new() { Name = name, Exact = true }));
+        Task ButtonAsync(string name) => PressAsync(Button(page, name));
+        async Task DragAsync((double X, double Y) from, (double X, double Y) to)
+        {
+            if (touch) { await phone.DragAsync(from, to); return; }
+            await page.Mouse.MoveAsync((float)from.X, (float)from.Y);
+            await page.Mouse.DownAsync();
+            await page.Mouse.MoveAsync((float)to.X, (float)to.Y, new() { Steps = 8 });
+            await page.Mouse.UpAsync();
+        }
+
+        await phone.GoAsync("garden");
+        await LinkAsync("Draw the garden");
+        await ButtonAsync("10 × 8 m");
+        await LinkAsync("Wicking box");
+        await LinkAsync("WaterUps Oasis 1680");
+        await Expect(page.GetByLabel("How much water it holds, litres")).ToHaveValueAsync("140");
+        await Expect(page.GetByLabel("It has a float that shows its level")).Not.ToBeCheckedAsync();
+        await PressAsync(page.GetByLabel("It has a float that shows its level"));
+        await ButtonAsync("Put it on the map");
+        await phone.HasAsync("Box 1", "500 400 0 167 87");
+        await ButtonAsync("Add 2 more like Box 1");
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(3);
+
+        await DragAsync(await phone.AtAsync(500, 400), await phone.AtAsync(500, 150));
+        var moved = "";
+        for (var i = 0; i < 50 && (moved = await phone.WhereAsync("Box 1")).StartsWith("500 400", StringComparison.Ordinal); i++) await Task.Delay(100, Ct);
+        Assert.InRange(int.Parse(moved.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture), 130, 170);
+        await ButtonAsync("Turn 90°");
+        await phone.HasAsync("Box 1", moved.Replace(" 0 167", " 90 167", StringComparison.Ordinal));
+        await LinkAsync("Close");
+
+        await LinkAsync("Wicking box");
+        await LinkAsync("WaterUps Square Planter");
+        await PressAsync(page.GetByLabel("It has a float that shows its level"));
+        await ButtonAsync("Put it on the map");
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 4");
+        await ButtonAsync("Add 5 more like Box 4");
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(9);
+        await LinkAsync("Close");
+
+        await LinkAsync("Add another area");
+        presses++;
+        await page.GetByLabel("What it's called").FillAsync("Patio");
+        await ButtonAsync("5 × 4 m");
+        await Expect(page.Locator(".areas [aria-current]")).ToHaveTextAsync("Patio");
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(0);
+        await PressAsync(page.Locator(".areas a").First);
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(9);
+        await PressAsync(page.Locator(".map a.b", new() { HasText = "Box 2" }));
+        await ButtonAsync("Move to Patio");
+        await Expect(page.Locator(".areas [aria-current]")).ToHaveTextAsync("Patio");
+        await phone.HasAsync("Box 2", "250 200 0 167 87");
+        await PressAsync(page.GetByRole(AriaRole.Button, new() { Name = "Undo the last change" }));
+        for (var i = 0; i < 50 && await phone.WhereAsync("Box 2") == "250 200 0 167 87"; i++) await Task.Delay(100, Ct);
+        Assert.NotEqual("250 200 0 167 87", await phone.WhereAsync("Box 2"));
+
+        var beds = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]!.AsArray();
+        Assert.Equal([.. Enumerable.Repeat((167, 87, 140, true), 3), .. Enumerable.Repeat((47, 47, 18, true), 6)], beds.OrderBy(b => (string)b!["name"]!, StringComparer.Ordinal).Select(b => ((int)b!["widthCm"]!, (int)b["lengthCm"]!, (int)b["reservoirLitres"]!, (bool)b["hasFloat"]!)));
+        // And opening the garden, which every start is by. The drag isn't a press.
+        Assert.Equal(22, presses);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Six_small_boxes_side_by_side_are_told_apart_and_each_can_be_tapped()
+    {
+        await using var phone = await StartAsync(drawn: false);
+        var page = phone.Page;
+        (await phone.Api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 1000, lengthCm = 800 }, Ct)).EnsureSuccessStatusCode();
+        var ids = new List<string>();
+        foreach (var (_, _, _, body) in Boxes.Nine()) ids.Add((string)(await AddAsync(phone.Api, "beds", body))["id"]!);
+        await phone.GoAsync("garden");
+        // Their numbers for their names, none on another.
+        var shown = "[...document.querySelectorAll('.map .name, .map .num')].filter(t => t.getBoundingClientRect().width > 0)";
+        Assert.Equal(["4", "5", "6", "7", "8", "9"], (await page.EvaluateAsync<string[]>(shown + ".map(t => t.textContent)")).Where(t => t.Length == 1));
+        Assert.False(await page.EvaluateAsync<bool>($"(() => {{ const at = {shown}.map(t => t.getBoundingClientRect()); return at.some((a, i) => at.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)); }})()"));
+
+        // A finger that's on two of them looks closer, and then it's on one.
+        foreach (var n in (int[])[4, 6, 9])
+        {
+            await phone.GoAsync("garden");
+            var (_, x, y, _) = Boxes.Nine().ElementAt(n - 1);
+            // Between it and its neighbour.
+            var near = await phone.AtAsync(n == 9 ? x - 25 : x + 25, y);
+            await page.Touchscreen.TapAsync((float)near.X, (float)near.Y);
+            await Expect(page.Locator($"#map-{ids[n - 1]}")).Not.ToHaveClassAsync(new System.Text.RegularExpressions.Regex("small"));
+            Assert.EndsWith("/potager/garden", page.Url, StringComparison.Ordinal);
+            var body = (await page.Locator($"#map-{ids[n - 1]} .shape").BoundingBoxAsync())!;
+            Assert.True(body is { Width: >= 44, Height: >= 44 }, $"{body.Width} by {body.Height}");
+            var on = await phone.AtAsync(x, y + 12);
+            await page.Touchscreen.TapAsync((float)on.X, (float)on.Y);
+            await page.WaitForURLAsync(url => url.Contains(ids[n - 1], StringComparison.Ordinal));
+        }
+
+        Assert.Empty(phone.Problems);
+    }
+
+    /// <summary>Five more of one, without the script.</summary>
+    [Fact]
+    public async Task Copies_and_a_known_planter_need_no_script()
+    {
+        await using var phone = await StartAsync(script: false, drawn: false);
+        var page = phone.Page;
+        (await phone.Api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 1000, lengthCm = 800 }, Ct)).EnsureSuccessStatusCode();
+        await phone.GoAsync("garden/edit?add=box&model=square-planter");
+        // Something typed goes over what the list filled in, and nothing typed is worked out only when asked.
+        await page.GetByLabel("How much water it holds, litres").FillAsync("");
+        await page.GetByLabel("Not sure: use about 20 litres").CheckAsync();
+        await Button(page, "Put it on the map").ClickAsync();
+        await Button(page, "Add 5 more like Box 1").ClickAsync();
+        await Expect(page.Locator(".map a.b")).ToHaveCountAsync(6);
+        var beds = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]!.AsArray();
+        Assert.All(beds, b => Assert.Equal((47, 47, 20), ((int)b!["widthCm"]!, (int)b["lengthCm"]!, (int)b["reservoirLitres"]!)));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_garden_is_drawn_with_numbers_alone(bool script)
+    {
+        await using var phone = await StartAsync(script, drawn: false);
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("How big is the garden?");
+        await Expect(page.GetByLabel("What it's called")).ToHaveValueAsync("Garden");
+        await page.GetByLabel("Across, m").FillAsync("9");
+        await page.GetByLabel("Up and down, m").FillAsync("7");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Changing the garden");
+
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Bed", Exact = true }).ClickAsync();
+        await page.GetByLabel("Raised bed").CheckAsync();
+        await page.GetByLabel("Wide, m").FillAsync("2");
+        await page.GetByLabel("Long, m").FillAsync("1");
+        await page.GetByLabel("Name").FillAsync("Box 1");
+        await Button(page, "Put it on the map").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.HasAsync("Box 1", "450 350 0 200 100");
+        await Button(page, "Right 5 cm").ClickAsync();
+        await phone.HasAsync("Box 1", "455 350 0 200 100");
+        await Button(page, "Turn 15° clockwise").ClickAsync();
+        await phone.HasAsync("Box 1", "455 350 15 200 100");
+        await page.GetByLabel("From the left, m").FillAsync("3.4");
+        await Button(page, "Save").ClickAsync();
+        await phone.HasAsync("Box 1", "340 350 15 200 100");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Undo the last change" }).ClickAsync();
+        await phone.HasAsync("Box 1", "455 350 15 200 100");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task A_bed_is_dragged_resized_and_turned_by_touch()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        // What isn't chosen isn't moved: the map is, or nothing.
+        await phone.DragAsync(await phone.AtAsync(300, 300), await phone.AtAsync(500, 400));
+        await phone.HasAsync("Box 1", "300 300 0 300 200");
+        var bed = await phone.AtAsync(300, 300);
+        await page.Touchscreen.TapAsync((float)bed.X, (float)bed.Y);
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+
+        await phone.DragAsync(await phone.AtAsync(300, 300), await phone.AtAsync(502, 399));
+        await phone.HasAsync("Box 1", "500 400 0 300 200");
+        await Expect(page.GetByLabel("From the left, m")).ToHaveValueAsync("5.00");
+
+        // By the corner: the one across from it stays.
+        var (from, one, two) = (await phone.GripAsync("size"), await phone.AtAsync(0, 0), await phone.AtAsync(-100, 40));
+        await phone.DragAsync(from, (from.X + two.X - one.X, from.Y + two.Y - one.Y));
+        await phone.HasAsync("Box 1", "450 420 0 200 240");
+
+        // A quarter turn: the handle goes from the top to the right.
+        await phone.DragAsync(await phone.GripAsync("turn"), await phone.AtAsync(700, 420));
+        await phone.HasAsync("Box 1", "450 420 90 200 240");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Undo_puts_it_back()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".hold")).ToBeAttachedAsync();
+        // Two in a row, without waiting for the first to be heard.
+        await phone.DragAsync(await phone.AtAsync(300, 300), await phone.AtAsync(500, 300));
+        await phone.DragAsync(await phone.AtAsync(500, 300), await phone.AtAsync(500, 500));
+        await phone.HasAsync("Box 1", "500 500 0 300 200");
+        var undo = page.Locator("#undo");
+        await undo.ClickAsync();
+        await phone.HasAsync("Box 1", "500 300 0 300 200");
+        await Expect(page.GetByLabel("From the top, m")).ToHaveValueAsync("3.00");
+        await undo.ClickAsync();
+        await phone.HasAsync("Box 1", "300 300 0 300 200");
+        // And the bed itself, which was drawn a moment ago by whoever set this up: not theirs to undo.
+        await Expect(undo).ToHaveCountAsync(0);
+
+        // Pressed before the arrows' change is sent, it's only that which goes.
+        await Button(page, "Right 5 cm").ClickAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
+        await phone.HasAsync("Box 1", "310 300 0 300 200");
+        await undo.ClickAsync();
+        await phone.HasAsync("Box 1", "300 300 0 300 200");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("back")]
+    [InlineData("reload")]
+    public async Task What_the_arrows_did_is_sent_when_the_page_is_left(string how)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        // As on a phone that has been here before: then a page being left can't send anything by itself.
+        await phone.WorkerAsync();
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.StillAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
+        // Straight away: a change waits 600 ms for the next press.
+        if (how == "closed") await page.GotoAsync("about:blank");
+        else if (how == "back") await page.EvaluateAsync("history.back()");
+        else await page.ReloadAsync();
+        await phone.HasAsync("Box 1", "305 300 0 300 200");
+    }
+
+    /// <summary>The bell and search swap the page in, which no page being left is told of.</summary>
+    [Theory]
+    [InlineData("/search")]
+    [InlineData("/attention")]
+    public async Task What_the_arrows_did_is_sent_before_a_link_at_the_top_is_followed(string to)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.StillAsync();
+        await Button(page, "Right 5 cm").ClickAsync();
+        await page.Locator($"header a[href='{to}']").ClickAsync();
+        await page.WaitForURLAsync("**" + to);
+        await phone.HasAsync("Box 1", "305 300 0 300 200");
+        Assert.Empty(phone.Problems);
+    }
+
+    /// <summary>A phone stops what a hidden page was sending, so nothing the page itself sends then gets anywhere here.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_move_just_before_the_app_is_put_away_is_sent_or_said_to_be_lost(bool lost)
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        await phone.WorkerAsync();
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        await phone.StillAsync();
+        await page.EvaluateAsync("window.seen = on => { Object.defineProperty(document, 'hidden', { value: !on, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }");
+        if (lost)
+        {
+            var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!;
+            await AddAsync(phone.Api, $"beds/{bed["id"]}:place", new { placement = new { xCm = 600, yCm = 500 } });
+        }
+
+        await page.RouteAsync("**/potager/garden/edit*", route => route.Request.Method == "POST" ? route.AbortAsync() : route.ContinueAsync());
+        await Button(page, "Right 5 cm").ClickAsync();
+        await page.EvaluateAsync("window.seen(false)");
+        await Task.Delay(1000, Ct);
+        Assert.Equal(lost ? "600 500 0 300 200" : "305 300 0 300 200", await phone.WhereAsync("Box 1"));
+        await page.UnrouteAllAsync();
+        await page.EvaluateAsync("window.seen(true)");
+        if (lost) await Expect(page.GetByText("Your last move wasn't saved.")).ToBeVisibleAsync();
+        await Expect(page.GetByLabel("From the left, m")).ToHaveValueAsync(lost ? "6.00" : "3.05");
+        // And it goes on from there.
+        await Button(page, "Right 5 cm").ClickAsync();
+        await phone.HasAsync("Box 1", lost ? "605 500 0 300 200" : "310 300 0 300 200");
+    }
+
+    [Fact]
+    public async Task What_is_sent_on_leaving_never_goes_over_someone_elses_move()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        // As on a phone that has been here before: then a page being left can't send anything by itself.
+        await phone.WorkerAsync();
+        await page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true }).ClickAsync();
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        // The first one gets no answer.
+        var (held, sent) = (new TaskCompletionSource(), new TaskCompletionSource<string>());
+        await page.RouteAsync("**/potager/garden/edit*", async route =>
+        {
+            if (route.Request.Method != "POST" || held.Task.IsCompleted) await route.ContinueAsync();
+            else held.SetResult();
+        });
+        await page.EvaluateAsync("(() => { const post = ServiceWorker.prototype.postMessage; ServiceWorker.prototype.postMessage = function (m, ...more) { if (m.move) console.info('move ' + JSON.stringify(m.move)); return post.call(this, m, ...more); }; })()");
+        page.Console += (_, m) => { if (m.Text.StartsWith("move ", StringComparison.Ordinal)) sent.TrySetResult(m.Text); };
+        await Button(page, "Right 5 cm").ClickAsync();
+        await held.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!;
+        await AddAsync(phone.Api, $"beds/{bed["id"]}:place", new { placement = new { xCm = 600, yCm = 500 } });
+        await Button(page, "Right 5 cm").ClickAsync();
+        await page.EvaluateAsync("history.back()");
+        Assert.Contains((string)bed["revision"]!, await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct), StringComparison.Ordinal);
+        await Task.Delay(1000, Ct);
+        Assert.Equal("600 500 0 300 200", await phone.WhereAsync("Box 1"));
+        await Expect(page.GetByText("Your last move wasn't saved.")).ToBeVisibleAsync();
+    }
+
+    [Fact]
+    public async Task A_page_that_goes_under_a_finger_doesnt_hold_the_next_map()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?bed=" + (string)(await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!["id"]!);
+        var (touch, from) = (await page.Context.NewCDPSessionAsync(page), await phone.AtAsync(300, 300));
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchStart", ["touchPoints"] = new[] { new { x = from.X, y = from.Y } } });
+        // The other page comes while it's down, and the finger's lifting is never heard.
+        await page.EvaluateAsync("addEventListener('pointerup', event => event.stopImmediatePropagation(), { capture: true, once: true }); document.querySelector('main a[href=\"/potager/garden\"]').click()");
+        await Expect(page.Locator("[data-map=view]")).ToBeVisibleAsync();
+        await touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = "touchEnd", ["touchPoints"] = Array.Empty<object>() });
+        await page.Locator("[data-zoom=in]").ClickAsync();
+        await page.Locator("[data-zoom=in]").ClickAsync();
+        var (box, to) = ((await page.Locator(".map .frame").BoundingBoxAsync())!, await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));
+        // One finger moves it; were the last one still counted, this would be a pinch.
+        await phone.DragAsync((box.X + 150, box.Y + 150), (box.X + 90, box.Y + 100));
+        var now = await page.Locator(".map svg").First.GetAttributeAsync("viewBox");
+        Assert.NotEqual(to, now);
+        Assert.Equal(to!.Split(' ')[2], now!.Split(' ')[2]);
+        await phone.HasAsync("Box 1", "300 300 0 300 200");
+    }
+
+    [Fact]
+    public async Task A_tap_on_the_map_goes_without_loading_the_page_again()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.EvaluateAsync("window.still = true");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        Assert.True(await page.EvaluateAsync<bool>("window.still === true"));
+    }
+
+    [Fact]
+    public async Task A_new_bed_is_drawn_with_a_finger()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=bed");
+        await phone.DragAsync(await phone.AtAsync(500, 450), await phone.AtAsync(801, 649));
+        await Expect(page.GetByLabel("Wide, m")).ToHaveValueAsync("3.00");
+        await Expect(page.GetByLabel("Long, m")).ToHaveValueAsync("2.00");
+        await page.GetByLabel("Name").FillAsync("Back bed");
+        await Button(page, "Put it on the map").ClickAsync();
+        await phone.HasAsync("Back bed", "650 550 0 300 200");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task One_whose_size_is_known_is_moved_and_never_drawn_again()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=bed");
+        await page.GetByLabel("Wide, m").FillAsync("1.67");
+        await page.GetByLabel("Long, m").FillAsync("0.87");
+        // Its outline is in the middle, where it is until it's put somewhere.
+        await phone.DragAsync(await phone.AtAsync(450, 350), await phone.AtAsync(601, 549));
+        await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("6.00");
+        await Expect(page.Locator("input[name='New.Y']")).ToHaveValueAsync("5.50");
+        // Two fingers look closer, and leave it where it was.
+        var touch = await page.Context.NewCDPSessionAsync(page);
+        Task SendAsync(string type, params object[] points) => touch.SendAsync("Input.dispatchTouchEvent", new() { ["type"] = type, ["touchPoints"] = points });
+        var (x, y) = await phone.AtAsync(450, 350);
+        await SendAsync("touchStart", new { x, y, id = 0 });
+        await SendAsync("touchMove", new { x = x + 12, y, id = 0 });
+        await SendAsync("touchStart", new { x = x + 12, y, id = 0 }, new { x = x + 60, y, id = 1 });
+        await SendAsync("touchMove", new { x = x - 10, y, id = 0 }, new { x = x + 90, y, id = 1 });
+        await SendAsync("touchEnd");
+        await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("6.00");
+        // A tap puts it there, on another bed or not, and opens nothing.
+        var on = await phone.AtAsync(400, 380);
+        await page.Touchscreen.TapAsync((float)on.X, (float)on.Y);
+        await Expect(page.Locator("input[name='New.X']")).ToHaveValueAsync("4.00");
+        await Expect(page.GetByLabel("Wide, m")).ToHaveValueAsync("1.67");
+        await page.GetByLabel("Name").FillAsync("Back bed");
+        await Button(page, "Put it on the map").ClickAsync();
+        await phone.HasAsync("Back bed", "400 380 0 167 87");
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Dragging_scrolls_the_page_until_the_map_is_looked_at_closer()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        for (var i = 0; i < 6; i++) await AddAsync(phone.Api, "beds", new { name = "Pot " + i, kind = "BED_KIND_POT" });
+        await phone.GoAsync("garden");
+        var frame = (await page.Locator(".map .frame").BoundingBoxAsync())!;
+        Assert.True(frame.Height <= 844 * 0.6 + 1, $"{frame.Height}");
+        // All of it's there to see: nothing to pan, so it's the page that goes.
+        await phone.DragAsync((195, frame.Y + frame.Height / 2.0), (195, frame.Y + frame.Height / 2.0 - 120));
+        Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
+        // It runs on a little by itself.
+        await Task.Delay(1000, Ct);
+        await page.EvaluateAsync("document.querySelector('main').scrollTo(0, 0)");
+        await page.Locator("[data-zoom=in]").ClickAsync();
+        await page.Locator("[data-zoom=in]").ClickAsync();
+        var (centre, box) = ((X: frame.X + frame.Width / 2.0, Y: frame.Y + frame.Height / 2.0), await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));
+        await phone.DragAsync(centre, (centre.X - 60, centre.Y - 100));
+        Assert.Equal(0, await page.EvaluateAsync<int>("document.querySelector('main').scrollTop"));
+        Assert.NotEqual(box, await page.Locator(".map svg").First.GetAttributeAsync("viewBox"));
+        Assert.EndsWith("/potager/garden", new Uri(page.Url).AbsolutePath, StringComparison.Ordinal);
+        // Beside it, the page scrolls as ever.
+        await phone.DragAsync((195, frame.Y + frame.Height + 60), (195, frame.Y + frame.Height - 200));
+        Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
+        await phone.HasAsync("Box 1", "300 300 0 300 200");
+        await Task.Delay(1000, Ct);
+
+        // Dragged out of sight, it's there again when all of it is; and a tap on a bed's name goes to its page.
+        await page.EvaluateAsync("document.querySelector('main').scrollTo(0, 0)");
+        await page.Locator("[data-zoom=out]").ClickAsync();
+        await page.Locator("[data-zoom=out]").ClickAsync();
+        await page.Locator(".map .its .name").TapAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Box 1");
+    }
+
+    private static async Task<(string Bed, string Basil)> PlantedAsync(Phone phone)
+    {
+        var bed = (string)(await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/beds", Ct))!["beds"]![0]!["id"]!;
+        var basil = (string)(await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == "Basil")!["id"]!;
+        // The left half.
+        return (bed, (string)(await AddAsync(phone.Api, "plantings", new { plantId = basil, bedId = bed, patch = new { xCm = 0, yCm = 0, widthCm = 150, lengthCm = 200 } }))["id"]!);
+    }
+
+    private static async Task TapAsync(Phone phone, double x, double y)
+    {
+        var (across, down) = await phone.AtAsync(x, y);
+        await phone.Page.Touchscreen.TapAsync((float)across, (float)down);
+    }
+
+    [Fact]
+    public async Task Tapping_bare_ground_offers_what_to_plant_there()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        var (bed, _) = await PlantedAsync(phone);
+        await phone.GoAsync("garden");
+        // The bed goes from 150 to 450 across; the right half is bare.
+        await TapAsync(phone, 400, 350);
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Plant something");
+        await Expect(page.GetByLabel("Where")).ToHaveValueAsync(bed + ":150:0:150:200");
+        // To the point on the screen, which is some centimetres.
+        var spot = System.Text.RegularExpressions.Regex.Match(new Uri(page.Url).Query, $"^\\?bed={bed}&x=(\\d+)&y=(\\d+)$");
+        Assert.InRange(int.Parse(spot.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), 246, 254);
+        Assert.InRange(int.Parse(spot.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), 146, 154);
+        await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = await page.Locator("#plant option[data-name=Beans]").First.TextContentAsync() });
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator(".map .plot")).ToHaveCountAsync(2);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Tapping_a_planting_opens_it()
+    {
+        await using var phone = await StartAsync();
+        var (_, basil) = await PlantedAsync(phone);
+        await phone.GoAsync("garden");
+        await TapAsync(phone, 190, 370);
+        await Expect(phone.Page.Locator("h1")).ToHaveTextAsync("Basil");
+        Assert.EndsWith("/potager/plantings/" + basil, phone.Page.Url, StringComparison.Ordinal);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task The_garden_on_another_day_is_only_looked_at()
+    {
+        await using var phone = await StartAsync();
+        await PlantedAsync(phone);
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        var before = page.Locator("section", new() { HasText = "Another day" }).Locator("a").Nth(3);
+        await before.ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("The garden on 15 ");
+        await Expect(page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.Locator("a.bare, a.plot")).ToHaveCountAsync(0);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Back to today" }).ClickAsync();
+        await Expect(page.Locator("a.plot")).Not.ToHaveCountAsync(0);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task The_map_is_worked_by_keyboard()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").FocusAsync();
+        await page.Keyboard.PressAsync("Enter");
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 1");
+        for (var i = 0; i < 3; i++) await page.Keyboard.PressAsync("ArrowRight");
+        await page.Keyboard.PressAsync("Shift+ArrowDown");
+        await phone.HasAsync("Box 1", "315 400 0 300 200");
+        // In a box, an arrow is the box's.
+        await page.GetByLabel("Wide, m").FocusAsync();
+        await page.Keyboard.PressAsync("ArrowLeft");
+        await page.GetByLabel("Wide, m").FillAsync("2.5");
+        await page.Keyboard.PressAsync("Enter");
+        await phone.HasAsync("Box 1", "315 400 0 250 200");
+    }
+
+    [Fact]
+    public async Task Editing_is_greyed_without_a_connection()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden");
+        var edit = page.Locator("main").GetByRole(AriaRole.Link, new() { Name = "Edit", Exact = true });
+        await page.Context.SetOfflineAsync(true);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('offline'))");
+        await Expect(edit).ToHaveAttributeAsync("aria-disabled", "true");
+        await Expect(page.Locator(".why")).ToHaveTextAsync("Changing the garden needs a connection.");
+        await Expect(page.Locator(".map")).ToBeVisibleAsync();
+        await page.Context.SetOfflineAsync(false);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
+        await Expect(page.Locator(".why")).ToHaveCountAsync(0);
+    }
+}

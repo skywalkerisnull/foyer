@@ -5,8 +5,7 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What someone sends never reaches the log, even when it can't be understood.</summary>
-[Collection(ProsperaCollection.Name)]
-public class LogPrivacyTests(ProsperaFixture fixture)
+public class LogPrivacyTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Sentinel = "sentinel-7391-private";
 

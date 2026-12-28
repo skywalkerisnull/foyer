@@ -13,8 +13,7 @@ namespace Prospera.IntegrationTests;
 /// The join between what the records show and the forecast's first day: whatever each account's file has got to, every payment is
 /// counted once, and so is a loan's interest. The one exception is what is named as left out.
 /// </summary>
-[Collection(ProsperaCollection.Name)]
-public class RecordsJoinTests(ProsperaFixture fixture)
+public class RecordsJoinTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly DateOnly Start = new(2026, 12, 28);
     private static readonly DateOnly End = new(2027, 1, 31);

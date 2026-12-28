@@ -21,7 +21,7 @@ internal sealed class WhoseInterceptor(IDbContextFactory<FeedingContext> context
     {
         ListBabiesRequest.Descriptor, CreateBabyRequest.Descriptor, DeleteBabyRequest.Descriptor, RestoreBabyRequest.Descriptor,
         ListFoodKindsRequest.Descriptor, DeleteFoodRequest.Descriptor, DeleteMealRequest.Descriptor, DeleteMedicineRequest.Descriptor,
-        GetRoomRequest.Descriptor, ListRoomTemperaturesRequest.Descriptor, GetLumenRequest.Descriptor,
+        GetRecordsKeptRequest.Descriptor, ClearDeletedRequest.Descriptor, GetRoomRequest.Descriptor, ListRoomTemperaturesRequest.Descriptor, GetLumenRequest.Descriptor,
     };
 
     public override async Task<TResponse> UnaryServerHandler<TRequest, TResponse>(TRequest request, ServerCallContext context, UnaryServerMethod<TRequest, TResponse> continuation)

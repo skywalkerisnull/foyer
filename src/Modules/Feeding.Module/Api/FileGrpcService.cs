@@ -1,9 +1,9 @@
-using System.Globalization;
 using Feeding.Contracts.V1;
 using Feeding.Data;
 using Feeding.Models;
 using Feeding.Models.Events;
 using Feeding.Models.Measurements;
+using Feeding.Models.Solids;
 using Feeding.Module.Auth;
 using Feeding.Services;
 using Foyer;
@@ -24,65 +24,74 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
     {
         var ct = context.CancellationToken;
         var problems = new Problems();
-        var zone = TimeZoneInfo.Utc;
-        problems.Unless(request.TimeZone.Length == 0 || LocalTimes.TryZone(request.TimeZone, out zone), "time_zone", "Send a time zone, such as Australia/Sydney.");
+        var (days, zone) = Span.Read(request.First, request.Last, request.TimeZone, problems);
         problems.Unless(request.Kind != FileKind.Unspecified && Enum.IsDefined(request.Kind), "kind", "Choose what to take out.");
-        var (first, last) = (Day(request.First, "first") ?? new(2000, 1, 1), Day(request.Last, "last") ?? new(2200, 1, 1));
-        problems.Unless(first <= last, "first", "Start before the end.");
-        problems.Unless(request.Kind != FileKind.Everything || request.First.Length + request.Last.Length == 0, "first", "Everything is from the beginning until now.");
         problems.ThrowIfAny();
 
         await using var db = await contexts.CreateDbContextAsync(ct);
-        if (request.Kind == FileKind.Everything)
+        // One moment of all the tables.
+        await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, ct));
+        if (request.Kind == FileKind.Workbook)
         {
-            // One moment of all the tables.
-            await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-            return new() { ContentType = "application/json", Data = UnsafeByteOperations.UnsafeWrap(await Everything.WriteAsync(db, records.Now, ct)) };
+            List<Table> sheets = [];
+            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, ct));
+            return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now));
         }
 
-        var (from, to) = (LocalTimes.StartOf(first, zone), LocalTimes.StartOf(last.AddDays(1), zone));
-        var (columns, rows) = request.Kind switch
+        var table = await Tables.ReadAsync(db, request.Kind, days, zone, ct);
+        return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
+
+        static HttpBody File(string type, byte[] data) => new() { ContentType = type, Data = UnsafeByteOperations.UnsafeWrap(data) };
+    }
+
+    public override async Task<GetExportCountsResponse> GetExportCounts(GetExportCountsRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var problems = new Problems();
+        var (days, _) = Span.Read(request.First, request.Last, request.TimeZone, problems);
+        problems.ThrowIfAny();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var happened = new Happened(db, days);
+        var reactions = await happened.Reactions.CountAsync(ct);
+        return new()
         {
-            FileKind.Feeds => ((string[])["When", "Breast", "Minutes", "Expressed", "Expressed mL", "Formula", "Formula mL", "Attachment", "Vitamin D", "Notes"],
-                (await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct)).Where(FeedGrpcService.IsFeed).Select(FeedGrpcService.ToContract)
-                .Select(f => (string[])[When(f.Time.ToDateTime()), Yes(f.Breast), f.HasBreastMinutes ? Text(f.BreastMinutes) : "", Yes(f.Ebm), f.HasEbmMl ? Text(f.EbmMl) : f.EbmNote, Yes(f.Formula), f.HasFormulaMl ? Text(f.FormulaMl) : f.FormulaNote, f.Attachment, Yes(f.VitaminD), f.Notes])),
-            FileKind.Nappies => ((string[])["When", "Wet", "Dirty", "Bowels", "Colour", "Notes"],
-                (await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct)).Where(NappyGrpcService.IsNappy)
-                .Select(e => (string[])[When(e.DateTime), Text(e.WetNappies), Text(e.DirtyNappies), Text(e.Bowels), e.NappiesColour ?? "", e.ClinicalComments ?? ""])),
-            FileKind.Sleeps => ((string[])["Fell asleep", "Woke", "Minutes"],
-                (await db.SleepSessions.AsNoTracking().Where(s => s.StartTime >= from && s.StartTime < to).OrderBy(s => s.StartTime).ToListAsync(ct))
-                .Select(s => (string[])[When(s.StartTime), s.EndTime is { } end ? When(end) : "", s.EndTime is { } woke ? Text((int)Math.Round((woke - s.StartTime).TotalMinutes)) : ""])),
-            FileKind.Solids => ((string[])["Day", "Logged", "Food", "Meal", "Meal of the day", "Notes"],
-                (await db.SolidFoodLogs.AsNoTracking().Where(l => l.LogDate >= first && l.LogDate <= last).OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id)
-                    // A food that has been deleted since was still given.
-                    .Select(l => new { l.LogDate, l.LoggedAt, l.MealType, l.Notes, Food = db.SolidFoods.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(f => f.Id == l.FoodId), Meal = db.MealLogs.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).Where(m => m.Id == l.MealLogId).Select(m => db.Meals.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(x => x.Id == m.MealId).Name).FirstOrDefault() }).ToListAsync(ct))
-                .Select(l => (string[])[Date(l.LogDate), When(l.LoggedAt), l.Food.Name, l.Meal ?? "", Text(l.MealType), l.Notes ?? ""])),
-            FileKind.Reactions => ((string[])["When", "What was seen", "How bad", "Foods", "Suspected", "Notes"],
-                (await db.FoodReactions.AsNoTracking().Where(r => r.ReactionDate >= first && r.ReactionDate <= last).OrderBy(r => r.ReactionDate).ThenBy(r => r.ObservedAt)
-                    .Select(r => new { Row = r, Foods = db.FoodReactions.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).Where(x => x.Id == r.Id).SelectMany(x => x.SuspectedFoods).Select(f => f.Name).ToList() }).ToListAsync(ct))
-                .Select(r => (string[])[When(r.Row.ObservedAt), r.Row.Description, Text<Feeding.Models.Solids.ReactionSeverity>(r.Row.Severity), string.Join(", ", r.Foods.Order(StringComparer.CurrentCultureIgnoreCase)), r.Row.SuspectedCause ?? "", r.Row.Notes ?? ""])),
-            FileKind.Doses => ((string[])["When", "Medicine", "Notes"],
-                (await db.MedicationDoses.AsNoTracking().Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).OrderBy(d => d.AdministeredAt)
-                    .Select(d => new { d.AdministeredAt, d.Notes, Name = db.Medicines.IgnoreQueryFilters(new[] { FeedingContext.Deleted }).First(m => m.Id == d.MedicineId).Name }).ToListAsync(ct))
-                .Select(d => (string[])[When(d.AdministeredAt), d.Name, d.Notes ?? ""])),
-            FileKind.Measurements => ((string[])["When", "Weight kg", "Length cm", "Head cm", "Temperature °C", "Notes"],
-                (await db.Measurements.AsNoTracking().Where(m => m.DateTime >= from && m.DateTime < to && m.MeasurementType != "Sleep").OrderBy(m => m.DateTime).ThenBy(m => m.Id).ToListAsync(ct)).Select(MeasurementGrpcService.ToContract)
-                .Select(m => (string[])[When(m.Time.ToDateTime()), m.HasWeightKg ? Figure(m.WeightKg) : "", m.HasLengthCm ? Figure(m.LengthCm) : "", m.HasHeadCm ? Figure(m.HeadCm) : "", m.HasTemperatureC ? Figure(m.TemperatureC) : "", m.Notes])),
-            _ => ((string[])["When", "Kind", "What", "Notes"],
-                (await db.Events.AsNoTracking().Where(e => e.OccurredAt >= from && e.OccurredAt < to).OrderBy(e => e.OccurredAt).ToListAsync(ct))
-                .Select(e => (string[])[When(e.OccurredAt), e.Category.ToString(), e.Title, e.Notes ?? ""])),
+            Entries = await happened.Feeds.CountAsync(ct) + await happened.Measurements.CountAsync(ct) + await happened.Sleeps.CountAsync(ct) + await happened.Events.CountAsync(ct) + await happened.Doses.CountAsync(ct)
+                + await happened.Foods.CountAsync(l => l.MealLogId == null, ct) + await happened.Meals.CountAsync(ct) + reactions,
+            Reactions = reactions, Foods = await db.SolidFoods.CountAsync(ct), Medicines = await db.Medicines.CountAsync(ct),
         };
-        return new() { ContentType = Csv.ContentType, Data = UnsafeByteOperations.UnsafeWrap(Csv.Of(columns, rows)) };
+    }
 
-        DateOnly? Day(string sent, string field)
-        {
-            if (sent.Length == 0) return null;
-            if (DateOnly.TryParseExact(sent, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day.Year is >= 2000 and <= 2200) return day;
-            problems.Add(field, "Enter a date.");
-            return null;
-        }
+    public override async Task<GetRecordsKeptResponse> GetRecordsKept(GetRecordsKeptRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        // The household's, as what's cleared out is.
+        using var all = WhoseRecords.Everyone();
+        return await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
+    }
 
-        string When(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+    [Authorize(Policy = FeedingPolicies.Clear)]
+    public override async Task<ClearDeletedResponse> ClearDeleted(ClearDeletedRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var problems = new Problems();
+        problems.Unless(request.Confirm == "DELETE", "confirm", "Type DELETE.");
+        problems.Unless(request.DeletedBefore is { } sent && sent.ToDateTime() <= records.Now - Clearing.Kept, "deleted_before", "Only what was deleted over 30 days ago can be cleared out.");
+        problems.ThrowIfAny();
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        // Not while a file is brought in, which looks at what was deleted too.
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
+        // Every child's: a food nobody else's records point to may have been another's.
+        using var all = WhoseRecords.Everyone();
+        var answer = new ClearDeletedResponse();
+        foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime()).FindAsync(hold: true, ct))
+            if (await kind.ClearAsync(ct) is > 0 and var cleared) answer.Kinds.Add(new ClearedKind { Name = Kept.Names[kind.Of], Cleared = cleared });
+        await held.CommitAsync(ct);
+        if (answer.Kinds.Count > 0) await changes.NotifyDataChanged();
+        return answer;
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -90,18 +99,57 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
     {
         var ct = context.CancellationToken;
         var problems = new Problems();
-        problems.Unless((request.File?.Data.Length ?? 0) <= Most, "file", "That file is over 25 MB.");
+        var file = request.File?.Data.ToByteArray() ?? [];
+        var (_, zone) = Span.Read("", "", request.TimeZone, problems);
+        problems.Unless(file.Length <= Most, "file", "That file is over 25 MB.");
         problems.ThrowIfAny();
+        var sheets = Sheets(file, ref zone);
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var sent = Everything.Read(request.File?.Data.ToByteArray() ?? [], records.Now, await WhoAsync(db, ct));
+        var sent = sheets is null ? Everything.Read(file, records.Now, await WhoAsync(db, ct)) : null;
         await using var held = await db.Database.BeginTransactionAsync(ct);
         // One file at a time, so that the same one sent twice finds itself there.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
-        var answer = new ImportRecordsResponse { LeftOut = { sent.LeftOut } };
-        await PutAsync("Feeds and nappies", sent.Feeds, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
-        await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
-        await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
-        await PutAsync("Events", sent.Events, e => (e.OccurredAt, e.Title));
+        var answer = new ImportRecordsResponse();
+        if (sent is not null)
+        {
+            answer.LeftOut.Add(sent.LeftOut);
+            await PutAsync("Feeds and nappies", sent.Feeds, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
+            await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
+            await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
+            await PutAsync("Events", sent.Events, e => (e.OccurredAt, e.Title));
+        }
+        else
+        {
+            var names = await Names.ReadAsync(db, ct);
+            var table = new TableFile(names, zone, records.Now);
+            problems.Unless(table.Read(sheets!), "file", NotOurs);
+            problems.ThrowIfAny();
+            var told = table.Told;
+            await PutAsync("Feeds and nappies", table.Visits, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
+            // A feed with a nappy is one record here and a row in each of the tables.
+            await PutAsync("Feeds", table.Feeds, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF), FeedGrpcService.IsFeed);
+            await PutAsync("Nappies", table.Nappies, e => (told(e.DateTime), e.WetNappies is not null, e.DirtyNappies is not null), NappyGrpcService.IsNappy);
+            await PutAsync("Measurements", table.Measurements, m => (told(m.DateTime), m.MeasurementType));
+            await PutAsync("Sleeps", table.Sleeps, s => told(s.StartTime));
+            await PutAsync("Events", table.Events, e => (told(e.OccurredAt), e.Title));
+            await PutAsync("Doses", table.Doses, d => (told(d.AdministeredAt), names.MedicineKey(d.MedicineId)));
+            // What's missing of a meal that's there already goes back into that one.
+            Dictionary<MealLog, int> eaten = [];
+            await PutAsync("Solids", table.Solids, l => (l.LogDate, told(l.LoggedAt), names.FoodKey(l.FoodId)), there: (row, was) =>
+            {
+                if (row.MealLog is { } meal && was.MealLogId is { } id) eaten[meal] = id;
+            }, fresh: rows =>
+            {
+                foreach (var row in rows)
+                    if (row.MealLog is { } meal && eaten.TryGetValue(meal, out var id)) (row.MealLog, row.MealLogId) = (null, id);
+            });
+            await PutAsync("Reactions", table.Reactions, r => (told(r.ObservedAt), r.Description));
+            answer.LeftOut.Add(table.LeftOut);
+            answer.Warnings.Add(table.Warnings);
+            answer.Problems.Add(table.Problems.Take(50));
+            answer.ProblemCount = table.Problems.Count;
+        }
+
         if (!request.Save) return answer;
         try
         {
@@ -109,7 +157,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         }
         catch (DbUpdateException)
         {
-            // Longer or larger than the database keeps, which nothing Everything made can be.
+            // Longer or larger than the database keeps, which no file made here or by the old app is.
             problems.Add("file", "Nothing was brought in: something in the file is too long or too large to keep.");
             problems.ThrowIfAny();
         }
@@ -118,10 +166,10 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await changes.NotifyDataChanged();
         return answer;
 
-        async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same) where T : class, IMadeOnce, IOfABaby where TKey : notnull
+        async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same, Func<T, bool>? among = null, Action<T, T>? there = null, Action<List<T>>? fresh = null) where T : class, IMadeOnce, IOfABaby where TKey : notnull
         {
             if (rows.Count == 0) return;
-            var there = await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct);
+            var all = (await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct)).Where(among ?? (_ => true)).ToList();
             var baby = WhoseRecords.Baby;
             HashSet<Guid> others;
             using (WhoseRecords.Everyone()) others = [.. await db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => r.ClientId != null && r.BabyId != baby).Select(r => r.ClientId!.Value).ToListAsync(ct)];
@@ -129,11 +177,12 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             problems.Unless(!rows.Any(r => r.ClientId is { } id && others.Contains(id)), "file", Everything.AnothersFile);
             problems.ThrowIfAny();
             // The same record by its number, though its time was corrected since. The rest by what they are: two alike in the file are two, and as many as are missing are brought in.
-            var ids = there.Select(r => r.ClientId).OfType<Guid>().ToHashSet();
+            var ids = all.Select(r => r.ClientId).OfType<Guid>().ToHashSet();
             var taken = ids.ToHashSet();
             var known = rows.Select(r => r.ClientId).OfType<Guid>().Where(ids.Contains).ToHashSet();
-            var left = there.Where(r => r.ClientId is not { } id || !known.Contains(id)).GroupBy(same).ToDictionary(g => g.Key, g => g.Count());
+            var left = all.Where(r => r.ClientId is not { } id || !known.Contains(id)).GroupBy(same).ToDictionary(g => g.Key, g => new Queue<T>(g));
             var kind = new ImportedKind { Name = name };
+            var added = new List<T>();
             foreach (var row in rows)
             {
                 if (row.ClientId is { } number && known.Remove(number))
@@ -142,22 +191,28 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
                     continue;
                 }
 
-                if (left.GetValueOrDefault(same(row)) is > 0 and var n)
+                if (left.GetValueOrDefault(same(row)) is { Count: > 0 } alike)
                 {
-                    left[same(row)] = n - 1;
+                    there?.Invoke(row, alike.Dequeue());
                     kind.AlreadyThere++;
                     continue;
                 }
 
+                added.Add(row);
+            }
+
+            fresh?.Invoke(added);
+            foreach (var row in added)
+            {
                 // Its own number here, and nothing of the other household's.
                 var entry = db.Entry(row);
                 (entry.Property(nameof(IRecord.Id)).CurrentValue, entry.Property(nameof(IRecord.UpdatedAt)).CurrentValue, entry.Property("DeletedAt").CurrentValue) = (0, null, null);
                 entry.Property(nameof(IRecord.CreatedAt)).CurrentValue = records.Now;
                 if (row.ClientId is { } id && !taken.Add(id)) entry.Property(nameof(IMadeOnce.ClientId)).CurrentValue = null;
                 db.Add(row);
-                kind.Added++;
             }
 
+            kind.Added = added.Count;
             answer.Kinds.Add(kind);
         }
     }
@@ -169,9 +224,37 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         return new(all.Single(b => b.Id == WhoseRecords.Baby).ClientId, [.. all.Where(b => b.Id != WhoseRecords.Baby).Select(b => b.ClientId).OfType<Guid>()]);
     }
 
-    private static string Yes(bool so) => so ? "Yes" : "";
-    private static string Text(int n) => n.ToString(CultureInfo.InvariantCulture);
-    private static string Text<T>(T? choice) where T : struct, Enum => choice?.ToString() ?? "";
-    private static string Date(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-    private static string Figure(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
+    private const string NotOurs = "This isn't a file of records. Choose one that was taken out here or in the old app.";
+
+    /// <summary>The tables in it, told by its first bytes; null for JSON. A workbook says which time zone it's in.</summary>
+    private static IReadOnlyList<Grid>? Sheets(byte[] file, ref TimeZoneInfo zone)
+    {
+        var start = file.AsSpan(file.AsSpan().StartsWith("\uFEFF"u8) ? 3 : 0).TrimStart(" \t\r\n"u8);
+        if (start.StartsWith("{"u8) || start.StartsWith("["u8)) return null;
+        var problems = new Problems();
+        problems.Unless(start.Length > 0, "file", "That file is empty.");
+        problems.Unless(file.Length <= TableFile.Most, "file", "That file is over 5 MB. Take out fewer days at a time.");
+        // The Excel of before 2007, and any that has a password.
+        problems.Unless(!start.StartsWith((ReadOnlySpan<byte>)[0xD0, 0xCF, 0x11, 0xE0]), "file", "That's an old Excel file, or it has a password. Save it as .xlsx without one, and choose that.");
+        problems.ThrowIfAny();
+        List<Grid> sheets = [];
+        try
+        {
+            if (start.StartsWith("PK"u8))
+            {
+                (sheets, var said) = Excel.Read(file);
+                if (LocalTimes.TryZone(said, out var its)) zone = its;
+            }
+            else if (TableFile.Csv(file) is { } table) sheets.Add(table);
+            else problems.Add("file", $"That CSV file can't be read: it has over {TableFile.MostRows:N0} rows, or a quotation mark that's never closed.");
+        }
+        catch (InvalidDataException e)
+        {
+            problems.Add("file", e.Message);
+        }
+
+        problems.Unless(sheets.Sum(s => s.Rows.Count) <= TableFile.MostRows + 20, "file", $"That file has over {TableFile.MostRows:N0} rows. Take out fewer days at a time.");
+        problems.ThrowIfAny();
+        return sheets;
+    }
 }

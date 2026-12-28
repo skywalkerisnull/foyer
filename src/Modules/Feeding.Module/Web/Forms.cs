@@ -46,16 +46,22 @@ public sealed class Forms(Household home)
         m.ClearLengthCm();
         m.ClearHeadCm();
         m.ClearTemperatureC();
+        m.ClearRoomTemperatureC();
+        (m.Scale, m.LengthMethod, m.LengthPosture) = (0, 0, 0);
         if (p.Figure("weight_kg", "kg", errors) is { } weight)
         {
-            m.WeightKg = weight;
+            (m.WeightKg, m.Scale) = (weight, (ScaleKind)p.Choice("scale"));
             // The box is what the scales say.
             if (m.Id == 0 && p.Choice("clothing_grams") is > 0 and var worn) (m.WeightKg, m.ClothingGrams) = (Math.Round(weight - worn / 1000d, 4), worn);
         }
 
-        if (p.Figure("length_cm", "cm", errors) is { } length) m.LengthCm = length;
+        if (p.Figure("length_cm", "cm", errors) is { } length) (m.LengthCm, m.LengthMethod, m.LengthPosture) = (length, (LengthMethod)p.Choice("length_method"), (LengthPosture)p.Choice("length_posture"));
         if (p.Figure("head_cm", "cm", errors) is { } head) m.HeadCm = head;
-        if (p.Figure("temperature_c", "°C", errors) is { } heat) (m.TemperatureC, m.TemperatureSite) = (heat, (TemperatureSite)p.Choice("temperature_site"));
+        if (p.Figure("temperature_c", "°C", errors) is { } heat)
+        {
+            (m.TemperatureC, m.TemperatureSite) = (heat, (TemperatureSite)p.Choice("temperature_site"));
+            if (p.Figure("room_temperature_c", "°C", errors) is { } room) m.RoomTemperatureC = room;
+        }
     }
 
     public void Fill(Event e, Posted p, Dictionary<string, string> errors) =>
@@ -115,6 +121,8 @@ public sealed class Forms(Household home)
     public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors)
     {
         var settings = Rest(p, errors);
+        // A page from before the switch was on it says nothing of it, which isn't no.
+        if (p["asks_expressed"].Length > 0) settings.AdjustExpressed = p.Ticked("adjust_expressed");
         if (p["schedule"] == "hours") settings.HoursBetweenFeeds = p.Figure("hours_between_feeds", "hours", errors) ?? 0;
         else settings.FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0;
         return settings;
@@ -128,7 +136,7 @@ public sealed class Forms(Household home)
     public static Posted Of(FormulaSettings s) => new(new Dictionary<string, string>
     {
         ["schedule"] = s.HasHoursBetweenFeeds ? "hours" : "feeds", ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)),
-        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
+        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["asks_expressed"] = "true", ["adjust_expressed"] = s.AdjustExpressed ? "true" : "", ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
     });
 
     public Posted Of(Medicine m) => Read(m.UpdateTime, null, new()
@@ -139,7 +147,8 @@ public sealed class Forms(Household home)
     public Posted Of(Measurement m) => Read(m.UpdateTime, m.Time, new()
     {
         ["weight_kg"] = m.HasWeightKg ? Words.Figure(m.WeightKg) : "", ["length_cm"] = m.HasLengthCm ? Words.Figure(m.LengthCm) : "", ["head_cm"] = m.HasHeadCm ? Words.Figure(m.HeadCm) : "",
-        ["temperature_c"] = m.HasTemperatureC ? Words.Figure(m.TemperatureC) : "", ["temperature_site"] = Text((int)m.TemperatureSite), ["notes"] = m.Notes, ["clothing"] = m.HasClothingGrams ? Words.Figure(m.ClothingGrams) : "",
+        ["temperature_c"] = m.HasTemperatureC ? Words.Figure(m.TemperatureC) : "", ["temperature_site"] = Text((int)m.TemperatureSite), ["room_temperature_c"] = m.HasRoomTemperatureC ? Words.Figure(m.RoomTemperatureC) : "",
+        ["scale"] = Text((int)m.Scale), ["length_method"] = Text((int)m.LengthMethod), ["length_posture"] = Text((int)m.LengthPosture), ["notes"] = m.Notes, ["clothing"] = m.HasClothingGrams ? Words.Figure(m.ClothingGrams) : "",
         ["of"] = m.HasTemperatureC ? "temperature_c" : m is { HasWeightKg: true, HasLengthCm: true } ? "weight_kg length_cm head_cm" : m.HasWeightKg ? "weight_kg" : m.HasLengthCm ? "length_cm" : "head_cm",
     });
 

@@ -50,6 +50,8 @@ message FormulaSettings {
   bool suggest = 4;
   // Said this way instead, feeds_per_day is worked out from it and what's sent there isn't read. 1 to 24.
   optional double hours_between_feeds = 5;
+  // Whether adjustment_percent is for expressed milk as well. Left out of a change: as it was.
+  optional bool adjust_expressed = 6;
 }
 
 message FormulaGuide {
@@ -66,6 +68,8 @@ message FormulaGuide {
   FormulaSettings settings = 8;
   // YYYY-MM-DD, from the baby's profile. Empty when it isn't recorded there.
   string birth_date = 9;
+  // For expressed milk: ml_per_feed, but without the adjustment when it isn't for that. 0 unless READY.
+  int32 expressed_ml_per_feed = 10;
 }
 
 message GetFormulaGuideRequest {

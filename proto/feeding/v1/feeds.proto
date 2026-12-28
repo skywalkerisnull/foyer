@@ -88,8 +88,10 @@ message ListFeedsRequest {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp to = 2;
   bool show_deleted = 3;
+  // Only so many, the latest of them. Then what's left out of the two above is no limit, and there may be any number of days between. 0 for all.
+  int32 latest = 4;
   // Whose, as BabyService says.
-  int32 baby_id = 4;
+  int32 baby_id = 5;
 }
 message ListFeedsResponse { repeated Feed feeds = 1; }
 message GetFeedRequest { int32 id = 1; int32 baby_id = 2; }

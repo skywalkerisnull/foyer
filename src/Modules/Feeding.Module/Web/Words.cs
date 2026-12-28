@@ -19,6 +19,17 @@ internal static class Words
         m.HasWeightKg ? $"{Figure(m.WeightKg)} kg" : "", m.HasLengthCm ? $"{Figure(m.LengthCm)} cm" : "",
         m.HasHeadCm ? $"head {Figure(m.HeadCm)} cm" : "", m.HasTemperatureC ? $"{Figure(m.TemperatureC)} °C" : "");
 
+    /// <summary>How it was measured, each answer in the words it's chosen by. Nothing for one nobody gave.</summary>
+    public static readonly IReadOnlyList<(string Value, string Name)> Scales = [("0", "Not said"), ("1", "Digital baby"), ("2", "Mechanical"), ("3", "Hospital"), ("4", "Digital adult"), ("5", "Other")];
+    public static readonly IReadOnlyList<(string Value, string Name)> Methods = [("0", "Not said"), ("1", "Infant mat"), ("4", "Tape"), ("3", "Length board"), ("5", "Hospital board"), ("2", "Height measure"), ("6", "Other")];
+    public static readonly IReadOnlyList<(string Value, string Name)> Postures = [("0", "Not said"), ("1", "Lying"), ("2", "Standing")];
+    public static readonly IReadOnlyList<(string Value, string Name)> Sites = [("1", "Under the arm"), ("2", "Mouth"), ("3", "Ear"), ("4", "Forehead"), ("5", "Bottom"), ("6", "No contact")];
+    public static string Of(ScaleKind of) => Chosen(Scales, (int)of);
+    public static string Of(LengthMethod of) => Chosen(Methods, (int)of);
+    public static string Of(LengthPosture of) => Chosen(Postures, (int)of);
+    public static string Of(TemperatureSite of) => Chosen(Sites, (int)of);
+    private static string Chosen(IReadOnlyList<(string Value, string Name)> from, int of) => of == 0 ? "" : from.FirstOrDefault(o => o.Value == of.ToString(System.Globalization.CultureInfo.InvariantCulture)).Name ?? "";
+
     /// <summary>What was measured. A lone "43 cm" could be two things.</summary>
     public static string NameOf(Measurement m) => m.HasTemperatureC ? "Temperature" : m is { HasWeightKg: true, HasLengthCm: true } ? "Weight and length" : m.HasWeightKg ? "Weight" : m.HasLengthCm ? "Length" : "Head";
 
@@ -26,6 +37,9 @@ internal static class Words
     public static string Rules(Medicine m) => $"At least {m.IntervalHours}h apart{(m.HasMaxDoses ? $", at most {m.MaxDoses} in {m.PeriodHours}h" : "")}";
 
     public static string Figure(double n) => n.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>How much room something takes up: "1.4 MB".</summary>
+    public static string Size(long bytes) => bytes < 1_000_000 ? $"{Math.Ceiling(bytes / 1000.0):0} kB" : bytes < 1_000_000_000 ? $"{(bytes / 1e6).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} MB" : $"{(bytes / 1e9).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)} GB";
 
     public static string List(params string[] parts) => string.Join(", ", parts.Where(p => p.Length > 0));
 
@@ -35,6 +49,8 @@ internal static class Words
         0 => "", 1 => all[0], <= 4 => $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}", _ => $"{string.Join(", ", all.Take(2))} and {all.Count - 2} others",
     };
 
+    /// <summary>As the day goes, for the plan.</summary>
+    public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsInOrder = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Snack, "Snack"), (MealOfDay.Dinner, "Dinner")];
     public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsOfDay = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Dinner, "Dinner"), (MealOfDay.Snack, "Snack")];
 
     /// <summary>With a comma after, when there's anything to say.</summary>
@@ -54,6 +70,15 @@ internal static class Words
         var months = (today.Year - born.Year) * 12 + today.Month - born.Month - (today.Day < born.Day ? 1 : 0);
         if (months < 3) return Count(days / 7, "week", "weeks") + " old";
         return months < 24 ? Count(months, "month", "months") + " old" : List(Count(months / 12, "year", "years"), months % 12 > 0 ? Count(months % 12, "month", "months") : "") + " old";
+    }
+
+    /// <summary>The same with the days left over: "7 months, 10 days old".</summary>
+    public static string AgeToTheDay(DateOnly born, DateOnly today)
+    {
+        var (days, months) = (today.DayNumber - born.DayNumber, (today.Year - born.Year) * 12 + today.Month - born.Month - (today.Day < born.Day ? 1 : 0));
+        if (days < 14 || months >= 24) return Age(born, today);
+        var left = months < 3 ? days % 7 : today.DayNumber - born.AddMonths(months).DayNumber;
+        return left == 0 ? Age(born, today) : List(months < 3 ? Count(days / 7, "week", "weeks") : Count(months, "month", "months"), Count(left, "day", "days")) + " old";
     }
 
     private static string Amount(int? ml, string note) => ml is null ? note : $"{ml} mL";

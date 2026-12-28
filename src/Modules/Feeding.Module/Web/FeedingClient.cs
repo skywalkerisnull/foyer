@@ -58,6 +58,8 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public Task<Baby> RestoreBabyAsync(int id, CancellationToken ct) => base.SendAsync<Baby>(HttpMethod.Post, $"{At}babies/{id}:restore", null, ct);
 
     public Task<GetTodayResponse> TodayAsync(string zone, CancellationToken ct) => SendAsync<GetTodayResponse>(HttpMethod.Get, $"{At}today?time_zone={Uri.EscapeDataString(zone)}", null, ct);
+    /// <summary>However long ago it was, and nothing else of the day.</summary>
+    public async Task<Feed?> LastFeedAsync(CancellationToken ct) => (await SendAsync<ListFeedsResponse>(HttpMethod.Get, At + "feeds?latest=1", null, ct)).Feeds.FirstOrDefault();
     public async Task<IReadOnlyList<TimelineEntry>> TimelineAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
         (await SendAsync<ListTimelineResponse>(HttpMethod.Get, $"{At}timeline?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Entries;
 
@@ -160,10 +162,18 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
         return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
     }
 
-    public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, CancellationToken ct)
+    public Task<GetExportCountsResponse> ExportCountsAsync(string first, string last, string zone, CancellationToken ct) =>
+        SendAsync<GetExportCountsResponse>(HttpMethod.Get, $"{At}files/counts?first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
+
+    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept", null, ct);
+
+    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, CancellationToken ct) =>
+        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { Confirm = confirm, DeletedBefore = before }, ct);
+
+    public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, string zone, CancellationToken ct)
     {
-        using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/json") } };
-        using var response = await files.PostAsync(await ForAsync($"{At}files:import?save={(save ? "true" : "false")}"), content, ct);
+        using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/octet-stream") } };
+        using var response = await files.PostAsync(await ForAsync($"{At}files:import?save={(save ? "true" : "false")}&time_zone={Uri.EscapeDataString(zone)}"), content, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
         switch (response.StatusCode)
         {

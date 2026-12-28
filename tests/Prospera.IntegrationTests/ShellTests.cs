@@ -4,8 +4,7 @@ using System.Text.RegularExpressions;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What every page has: its headers, its theme, its navigation and colours from one file.</summary>
-[Collection(ProsperaCollection.Name)]
-public partial class ShellTests(ProsperaFixture fixture)
+public partial class ShellTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

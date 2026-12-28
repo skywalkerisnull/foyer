@@ -190,15 +190,26 @@
     for (var checked of [true, false]) {
       var some = ticks.filter(function (tick) { return tick.checked === checked; });
       if (some.length === 0) continue;
-      var body = new URLSearchParams({ __RequestVerificationToken: session.token, checked: String(checked) });
-      some.forEach(function (tick) { body.append('keys', tick.key); });
-      var sent = await foyer.live('/mise/shopping/' + week + '/check', { method: 'POST', body: body, headers: { 'HX-Request': 'true' } });
-      if (!sent.response.ok || sent.response.redirected) throw new Error(String(sent.response.status));
-      // Answered again meanwhile: that answer still has to go.
-      var queue = read();
-      some.forEach(function (tick) { var id = week + ' ' + tick.key; if (queue[id] && queue[id].at === tick.at) delete queue[id]; });
-      write(queue);
+      if (await sendTicks(week, some, checked, session) || some.length === 1) continue;
+      // One of them is from before Mise's records were replaced: each by itself, so only those are lost.
+      for (var tick of some) await sendTicks(week, [tick], checked, session);
     }
+  }
+
+  // False when they were refused. One refused by itself is dropped, and the bar says why.
+  async function sendTicks(week, some, checked, session) {
+    var body = new URLSearchParams({ __RequestVerificationToken: session.token, checked: String(checked) });
+    some.forEach(function (tick) { body.append('keys', tick.key); });
+    var sent = await foyer.live('/mise/shopping/' + week + '/check', { method: 'POST', body: body, headers: { 'HX-Request': 'true', 'X-Foyer-Made': String(Math.floor(Math.min.apply(null, some.map(function (tick) { return tick.at; })))) } });
+    var why = sent.response.redirected && new URL(sent.response.url).searchParams.get('error');
+    if (why && some.length > 1) return false;
+    if (why) foyer.couldnt((checked ? 'Have it: ' : 'Need to buy: ') + some[0].key.split('#')[0], why);
+    else if (!sent.response.ok || sent.response.redirected) throw new Error(String(sent.response.status));
+    // Answered again meanwhile: that answer still has to go.
+    var queue = read();
+    some.forEach(function (tick) { var id = week + ' ' + tick.key; if (queue[id] && queue[id].at === tick.at) delete queue[id]; });
+    write(queue);
+    return !why;
   }
 
   // The recipe search asks Mise; on the saved list it looks through the rows.
@@ -223,8 +234,8 @@
   ownWay.mine = weekOf;
   foyer.takes(ownWay);
   foyer.sends({
-    waiting: function () { return waiting().length > 0; },
-    says: function () { var n = waiting().length; return n === 0 ? '' : ' ' + (n === 1 ? '1 tick' : n + ' ticks') + " will be sent when you're back."; },
+    waiting: function () { return waiting().length; },
+    says: function () { var n = waiting().length; return n === 0 ? '' : ' ' + (n === 1 ? '1 tick' : n + ' ticks') + (foyer.offline() ? " will be sent when you're back." : ' still to send.'); },
     send: async function () {
       var ticks = waiting();
       for (var week of new Set(ticks.map(function (tick) { return tick.week; }))) {

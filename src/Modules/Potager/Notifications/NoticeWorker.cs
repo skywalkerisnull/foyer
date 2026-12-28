@@ -1,0 +1,38 @@
+namespace Potager.Notifications;
+
+/// <summary>Looks every minute: people choose the time to the minute.</summary>
+internal sealed class NoticeWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<NoticeWorker> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken))
+            {
+                await RoundAsync("ready notices", s => s.GetRequiredService<ReadyNotices>().RunOnceAsync(stoppingToken), stoppingToken);
+                await RoundAsync("fill notices", s => s.GetRequiredService<FillNotices>().RunOnceAsync(stoppingToken), stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+
+    /// <summary>One that fails is tried again next time, and doesn't hold up the others.</summary>
+    private async Task RoundAsync(string what, Func<IServiceProvider, Task> run, CancellationToken stopping)
+    {
+        try
+        {
+            await Telemetry.RoundAsync(PotagerModule.Id, what, async () =>
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                await run(scope.ServiceProvider);
+            });
+        }
+        catch (Exception e) when (!stopping.IsCancellationRequested)
+        {
+            log.LogWarning(e, "Working out the {What} failed; trying again next time.", what);
+        }
+    }
+}

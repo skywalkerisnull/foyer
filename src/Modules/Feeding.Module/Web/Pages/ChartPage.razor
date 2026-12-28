@@ -8,8 +8,8 @@
 <PageTitle>@(at?.Title ?? "Charts")</PageTitle>
 @if (at is not null && chart is not null)
 {
-    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@(at.Lately(Home.Today) ? Math.Min(Home.Left, 300) : Home.Left)">
-        <div class="head"><h1>@at.Title</h1><WhosePage /></div>
+    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Left" data-picture="feeding-@at.Name-@Iso(Home.Today)">
+        <div class="head"><Up /><h1>@at.Title</h1><WhosePage /></div>
         <nav class="seg tight" aria-label="How long">
             @foreach (var (id, name) in at.Ranges)
             {
@@ -35,12 +35,12 @@
                 <div class="field"><label for="from">From</label><input class="box" id="from" type="date" name="from" required max="@Iso(Home.Today)" value="@Iso(at.First)" /></div>
                 <div class="field"><label for="to">To</label><input class="box" id="to" type="date" name="to" required max="@Iso(Home.Today)" value="@Iso(at.Last)" /></div>
                 <button class="btn p">Show</button>
-                <p class="n">Up to @(at.Each ? "90 days here" : "a year"), counted back from the last day.</p>
+                <p class="n">Up to @(at.Each ? "90 days here" : "six years"), counted back from the last day.</p>
             </form>
         }
-        @if (at.Views.Count > 0)
+        @if (at.Views.Count > 0 && (!at.ByAge || chart.Parts.Any(p => p.Id == "curves")))
         {
-            <nav class="seg tight" aria-label="View">
+            <nav class="@(at.Name == "sleep" ? "seg tight run" : "seg tight")" aria-label="@(at.ByAge ? "WHO lines" : "View")">
                 @foreach (var (id, name) in at.Views)
                 {
                     <a href="@((at with { View = id }).Url(Home.Today))" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
@@ -52,7 +52,10 @@
                 @if (!at.ByAge)
                 {
                     <nav class="span" aria-label="When">
-                        <a class="btn" href="@at.Moved(-1, Home.Today).Url(Home.Today)">Earlier</a>
+                        @if (at.Range != ChartAt.Ever)
+                        {
+                            <a class="btn" href="@at.Moved(-1, Home.Today).Url(Home.Today)">Earlier</a>
+                        }
                         <p class="n">@(at.Days > 1 ? $"{Date(at.First)} to {Date(at.Last)}" : at.Lately(Home.Today) ? "The last 24 hours" : Date(at.Last))</p>
                         @if (at.Last < Home.Today)
                         {
@@ -64,6 +67,11 @@
                 {
                     <p class="hero small">@chart.Headline</p>
                 }
+                @* What each colour is goes under the first plot, so that a phone has all of it in view. *@
+                @foreach (var plot in chart.Plots.Take(1))
+                {
+                    <PlotView Of="plot" />
+                }
                 @if (chart.Parts.Count > 0)
                 {
                     <nav class="chips" aria-label="Show or hide">@foreach (var part in chart.Parts)
@@ -71,7 +79,7 @@
                         <a id="show-@part.Id" class="@(at.Shows(part.Id) ? null : "off")" href="@at.Turned(part.Id).Url(Home.Today)"><i class="@part.Look" style="@(part.Colour.Length > 0 ? $"--c1:var(--k-{part.Colour})" : null)"></i><span>@part.Name</span><span class="unseen">@(at.Shows(part.Id) ? "is shown: hide it" : "is hidden: show it")</span></a>
                     }</nav>
                 }
-                @foreach (var plot in chart.Plots)
+                @foreach (var plot in chart.Plots.Skip(1))
                 {
                     <PlotView Of="plot" />
                 }
@@ -120,6 +128,8 @@
     [SupplyParameterFromQuery] private string? To { get; set; }
     [SupplyParameterFromQuery] private string[]? Off { get; set; }
     private LumenRange Over => at!.ByAge ? LumenRange.All : at.Days switch { <= 7 => LumenRange.Week, <= 30 => LumenRange.Month, <= 90 => LumenRange.ThreeMonths, _ => LumenRange.All };
+    /// <summary>The nursery's readings are no one's record, so nothing is told of them: it's asked again every few minutes.</summary>
+    private int Left => at!.Name == "nursery" && at.Last == Home.Today ? Math.Min(Home.Left, at.Days <= 14 ? 120 : 900) : Home.Left;
     private string Asked => at!.Last < Home.Today && !at.ByAge ? $", {Date(at.First)} to {Date(at.Last)}" : "";
     private ChartAt? at;
     private Chart? chart;
@@ -127,7 +137,7 @@
 
     private static string Date(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
-    private static string Long(string id, string name) => id switch { "1" => "24 hours", "7" => "7 days", "30" => "30 days", "90" => "90 days", "year" => "A year", _ => name };
+    private static string Long(string id, string name) => id switch { "1" => "24 hours", "7" => "7 days", "30" => "30 days", "90" => "90 days", "year" => "A year", ChartAt.Ever => "All time", _ => name };
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     protected override async Task OnInitializedAsync()
@@ -142,6 +152,6 @@
 
         at = at with { Baby = await Api.OneOfSeveralAsync() };
         chart = await Maker.MakeAsync(at, Context.RequestAborted);
-        if (at.Range.Length == 0) at = at with { Range = chart.Range ?? at.Ranges[0].Id };
+        at = at with { Since = chart.Since, Range = at.Range.Length > 0 ? at.Range : chart.Range ?? at.Ranges[0].Id };
     }
 }

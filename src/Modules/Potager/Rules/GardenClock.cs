@@ -1,11 +1,12 @@
 namespace Potager.Rules;
 
-/// <summary>What day it is at home. The time zone is a setting, so it's read each time.</summary>
-public sealed class GardenClock(TimeProvider clock, IConfiguration configuration)
+/// <summary>What day it is at home. Which zone that is belongs to Foyer.</summary>
+public sealed class GardenClock(TimeProvider clock, IZones zones)
 {
     public DateTimeOffset Now => clock.GetUtcNow();
-    public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
-    public DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Now, Zone).DateTime);
+    public TimeZoneInfo Zone => zones.Home;
+    public DateOnly Today => DayOf(Now);
+    public DateOnly DayOf(DateTimeOffset moment) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(moment, Zone).DateTime);
 
     /// <summary>When a clock on the wall at home says this. An hour the clocks skip is the one after.</summary>
     public static DateTimeOffset At(DateOnly day, TimeOnly time, TimeZoneInfo zone)

@@ -12,7 +12,7 @@ internal static class Garden
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) =>
-        Arrangement.StartAsync(services, split, parts ?? ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, ["--Push:Enabled=false", .. extra]);
+        Arrangement.StartAsync(services, split, parts ?? ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], Arrangement.NoRounds, extra);
 
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(10));
     public static string Day(int fromToday) => Today.AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -40,6 +40,9 @@ internal static class Garden
     }
 
     public static async Task<string> BedAsync(this HttpClient api, string name = "Back fence", object? also = null) => (string)(await api.AddAsync("/potager/v1/beds", also ?? new { name }))["id"]!;
+
+    public static async Task<string> AreaAsync(this HttpClient api, string name = "Garden", int width = 900, int length = 600, int north = 0) =>
+        (string)(await api.AddAsync("/potager/v1/areas", new { name, widthCm = width, lengthCm = length, northDeg = north }))["id"]!;
 
     public static async Task<string> PlantAsync(this HttpClient api, string name) =>
         (string)(await api.ReadAsync("/potager/v1/plants"))["plants"]!.AsArray().First(p => (string)p!["name"]! == name)!["id"]!;

@@ -4,6 +4,7 @@ package potager.garden.v1;
 
 import "google/api/annotations.proto";
 import "potager/garden/v1/beds.proto";
+import "potager/garden/v1/packets.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
@@ -33,7 +34,7 @@ service PlantService {
     };
   }
 
-  // Removes a plant that has never been planted or picked. One with a history is refused: take it off the family's list instead.
+  // Removes a plant that has never been planted or picked, with no seed of it kept. One with a history is refused: take it off the family's list instead.
   rpc DeletePlant(DeletePlantRequest) returns (DeletePlantResponse) {
     option (google.api.http) = {delete: "/v1/plants/{id}"};
   }
@@ -45,6 +46,37 @@ service PlantService {
 }
 
 // How it's started.
+// What it's related to, for not growing the same family in the same place too soon.
+enum Family {
+  // Nobody has said.
+  FAMILY_UNSPECIFIED = 0;
+  // Tomatoes, capsicums, potatoes, eggplant.
+  FAMILY_TOMATO = 1;
+  // Broccoli, cabbage, kale, radishes.
+  FAMILY_CABBAGE = 2;
+  // Beans and peas.
+  FAMILY_PEA = 3;
+  // Garlic, onions, leeks.
+  FAMILY_ONION = 4;
+  // Carrots, parsley, coriander.
+  FAMILY_CARROT = 5;
+  // Beetroot, silverbeet, spinach.
+  FAMILY_BEET = 6;
+  // Pumpkins, cucumbers, zucchini.
+  FAMILY_PUMPKIN = 7;
+  // Lettuce, sunflowers.
+  FAMILY_DAISY = 8;
+  // Basil, mint, rosemary.
+  FAMILY_MINT = 9;
+  // Sweet corn.
+  FAMILY_GRASS = 10;
+  // Strawberries, apples.
+  FAMILY_ROSE = 11;
+  // Sweet potatoes.
+  FAMILY_MORNING_GLORY = 12;
+  FAMILY_OTHER = 13;
+}
+
 enum Start {
   START_UNSPECIFIED = 0;
   // Sown where it will grow.
@@ -82,6 +114,9 @@ message Plant {
   string note = 11;
   // Where its figures came from, up to 200 characters.
   string source = 12;
+  // How long its seed keeps, in years. Zero when it isn't known.
+  int32 seed_keeps_years = 13;
+  Family family = 14;
 }
 
 message ListPlantsRequest {}
@@ -115,15 +150,23 @@ message DeletePlantRequest {
 
 message DeletePlantResponse {}
 
-message GetPlantingGuideRequest {}
+message GetPlantingGuideRequest {
+  // For this bed: only its clear spaces come back as free, and each plant says how many fit.
+  string bed_id = 1;
+  // A spot in it, as in Area: the clear space there comes first.
+  optional int32 x_cm = 2;
+  optional int32 y_cm = 3;
+}
 
 message GetPlantingGuideResponse {
   // The first day of the month this is for, which is always now.
   string month = 1;
-  // The family's own first, then by name.
+  // Those there's good seed for first, then the family's own, then by name.
   repeated PlantNow plants = 2;
   // Beds and pots with nothing growing in them.
   repeated Bed free_beds = 3;
+  // Clear spaces in the beds that have been measured, whether or not something else grows in them.
+  repeated FreeSpace free = 5;
 }
 
 // A plant that can go in this month.
@@ -135,4 +178,8 @@ message PlantNow {
   bool last_weeks = 3;
   // Whether some has gone in already since the window opened.
   bool started = 4;
+  // The seed there is for it, whatever its age.
+  repeated SeedPacket packets = 5;
+  // With a bed asked about, how many fit in the first clear space there at the plant's closest spacing. Zero when that can't be said.
+  int32 fits = 10;
 }

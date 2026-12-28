@@ -1,0 +1,27 @@
+/* The foods page's filter and drawing, and what goes with them, all under .fd. The rest of foods is in feeding.css. */
+/* As many foods on a phone's screen as there's room for: what's above them is kept low, and a card's words go under its button. */
+.fd.finds>.head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 8px;padding:0 0 0 4px}.fd.finds>.head .btns{margin:0;gap:6px}.fd #live-count{font-variant-numeric:tabular-nums}
+.fd .fc{display:block}.fd .fc .log{float:right;margin:-2px 0 0 4px}
+@media(max-width:799px){.fd.finds{gap:6px}.fd.finds>.head{flex-wrap:nowrap;gap:4px}.fd.finds>.head h1{font-size:15px;line-height:1.2}.fd.finds>.head>.up{margin-right:-10px}.fd.finds>.head .btns{flex:none;gap:4px}.fd.finds>.head .btn{min-height:44px;padding:0 8px;gap:2px;font-size:15px}.fd.finds>.head .btn svg{width:14px;height:14px}.fd.finds .sift .box{min-height:44px}.fd.finds .sift{margin:0}.fd .sift .n:empty{display:none}.fd .sifted{gap:2px;position:relative}.fd #live-count{position:absolute;right:4px;top:12px}.fd .shelf{margin-top:-4px}.fd .fc{padding:7px 6px 6px 8px}.fd .fc small{font-size:13px;line-height:1.3}}
+.fd .sifted{display:grid;gap:10px;align-items:start}.fd .any{display:contents}.fd #live-clear{display:contents}.fd.finds .sift-by fieldset,.fd.finds .sift-by .field{margin-bottom:12px}.fd.finds .sift-by .btns{margin-top:0}.js .fd.finds .sift-by button{display:none}
+@media(min-width:1000px){
+.fd .sifted{grid-template-columns:248px minmax(0,1fr)}.fd #live-count{grid-column:1/-1}.fd.finds .sift-by{position:sticky;top:0;padding:12px 14px;border-radius:18px;background:var(--surface)}.fd.finds .sift-by summary{display:none}.fd.finds .sift-by form{padding:0}
+/* Always open here, also without a script. */
+.fd.finds .sift-by::details-content{display:block;content-visibility:visible;block-size:auto}
+}
+/* A row for each step from the milk down to the meals. It scrolls by itself, both ways. */
+.fd .drawn{padding:10px 0}.fd .drawn>.over{max-height:62vh;overflow:auto;overscroll-behavior:auto;touch-action:manipulation;padding:0 6px}.fd .drawn .n{padding:0 8px;position:sticky;left:0;width:max-content}.fd .drawn .key{padding:8px 14px 0;border-top:1px solid var(--line);margin:0;gap:4px 14px}.fd .web-key svg.i{width:16px;height:16px}
+.fd .web{display:block;margin:auto}.fd .web a{text-decoration:none}.fd .web text{fill:var(--ink);font-size:15px;font-weight:600}.fd .web .kind{fill:var(--soft);font-weight:400;font-size:13px}.fd .web .alone{fill:var(--soft);font-size:14px}
+.fd .edge{fill:none;stroke:var(--strong);stroke-width:1.5}.fd .edge.meal{stroke-dasharray:6 4}.fd .edge.lit{stroke:var(--ink);stroke-width:2.5}.fd .edge.dim{opacity:.25}.fd #tip path{fill:var(--strong)}.fd #tip-lit path{fill:var(--ink)}
+.fd .node{cursor:pointer;outline:0;--s:var(--strong)}.fd .node rect{fill:var(--surface);stroke:var(--s);stroke-width:1.5}.fd .node .is{fill:none;stroke:var(--s);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.fd .node .alg-mark{fill:var(--k-reaction)}
+/* Only what wants a look has a colour, and a shape of its own as well. */
+.fd .node.due,.fd .node.duesoon{--s:var(--amber)}.fd .node.overdue,.fd .node.reacted{--s:var(--red)}.fd :is(.node.due,.node.duesoon,.node.overdue,.node.reacted) rect{fill:color-mix(in srgb,var(--s) 13%,var(--surface))}.fd .node.notyet rect{stroke-dasharray:4 3}
+.fd .node:hover rect{fill:var(--sunken)}.fd .node.near rect{stroke-width:2.5}.fd .node[aria-current] rect{fill:color-mix(in srgb,var(--s) 22%,var(--surface));stroke:var(--ink);stroke-width:3;stroke-dasharray:none}.fd .node:focus-visible rect{stroke:var(--ink);stroke-width:4}
+/* Left out by the filter or by what's typed, but still in its place. */
+.fd .node.dim:not([aria-current]) :is(text,.is,.alg-mark),.fd .node.no:not([aria-current]) :is(text,.is,.alg-mark){opacity:.4}.fd .node.dim:not([aria-current]) rect,.fd .node.no:not([aria-current]) rect{stroke:var(--line)}
+/* The details of what's chosen, in sight at the bottom while the drawing is. */
+.fd #live-of{position:sticky;bottom:-32px;z-index:3}.fd #live-of section{position:relative;max-height:40vh;overflow:auto;border:1.5px solid var(--strong);box-shadow:var(--shadow)}.fd #live-of h2{margin-right:48px}.fd #live-of .shut{position:absolute;top:6px;right:6px}.fd #live-of .btns{margin-top:10px;gap:8px}.fd #live-of .btn{padding:0 12px;min-height:44px}
+@media(min-width:800px){.fd #live-of{bottom:-48px}}
+.fd .foods details a{display:inline-flex;align-items:center;min-height:44px}.fd .foods details li small{display:inline}
+.fd .rel{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.fd .rel .sub{margin:0}
+.fd #live-food .btns,.fd #live-meal .btns{margin-top:10px;gap:8px}.fd :is(#live-food,#live-meal,#live-of) .btn{padding:0 13px;min-height:44px}

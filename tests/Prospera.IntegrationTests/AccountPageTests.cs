@@ -5,8 +5,7 @@ using Prospera.Contracts.V1;
 namespace Prospera.IntegrationTests;
 
 /// <summary>The accounts list, an account's page and their forms.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed partial class AccountPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed partial class AccountPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private Household home = null!;

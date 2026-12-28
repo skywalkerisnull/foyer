@@ -1,10 +1,15 @@
 @* Whether a food is due, in words and a shape as well as a colour. *@
-<small class="state"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@ShapeOf(Is)" /></svg><span>@Say(Is)</span></small>
+<small class="state"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@ShapeOf(Is, Named || Within)" /></svg><span>@Say(Is, Named, Within)</span></small>
 
 @code {
     [Parameter, EditorRequired] public FoodState Is { get; set; }
-    public static string Say(FoodState state) => state switch { FoodState.Reacted => "Reaction recorded", FoodState.Overdue => "Overdue", FoodState.Due => "Due today", FoodState.DueSoon => "Due soon", FoodState.NotYet => "Not given yet", _ => "Not due" };
-    public static string ShapeOf(FoodState state) => state switch
+    /// <summary>It's only called after something reacted to, or made from what is.</summary>
+    [Parameter] public bool Named { get; set; }
+    /// <summary>Something it's in was reacted to.</summary>
+    [Parameter] public bool Within { get; set; }
+    public const string Inside = "Could be what a reaction was to";
+    public static string Say(FoodState state, bool named = false, bool within = false) => named ? "Named like something reacted to" : within && state != FoodState.Reacted ? Inside : state switch { FoodState.Reacted => "Reaction recorded", FoodState.Overdue => "Overdue", FoodState.Due => "Due today", FoodState.DueSoon => "Due soon", FoodState.NotYet => "Not given yet", _ => "Not due" };
+    public static string ShapeOf(FoodState state, bool named = false) => (named ? FoodState.Reacted : state) switch
     {
         // A hexagon as a stop sign, a triangle, a full clock, a clock, an empty ring, a tick.
         FoodState.Reacted => "M8 3h8l5 5v8l-5 5H8l-5-5V8zM8 12h8", FoodState.Overdue => "M12 4 21 20H3zM12 10v5M12 17.5v.5", FoodState.Due => "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 6v6M12 12v5",

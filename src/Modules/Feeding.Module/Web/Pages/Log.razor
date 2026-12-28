@@ -23,7 +23,7 @@
         {
             <PhoneFirst />
         }
-        <section><LogForm Kind="@Kind" Posted="posted" Errors="errors" Medicine="Medicine" OnSave="SaveAsync" /></section>
+        <section><LogForm Kind="@Kind" Posted="posted" Errors="errors" Medicine="Medicine" After="@(Kind == "reaction" && After == "meal")" OnSave="SaveAsync" /></section>
     </div>
 }
 
@@ -34,6 +34,7 @@
     [SupplyParameterFromQuery] private int? Meal { get; set; }
     [SupplyParameterFromQuery] private string? Date { get; set; }
     [SupplyParameterFromQuery] private string? Time { get; set; }
+    [SupplyParameterFromQuery] private string? After { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     /// <summary>Sent from a page of before forms said whose they are, when there's more than one child.</summary>
     [SupplyParameterFromQuery] private bool Unsaid { get; set; }
@@ -59,7 +60,7 @@
         var outcome = await Book.SaveAsync(later ? posted!.With("later", "true") : posted!.With("ended", "").With("later", ""), Context.RequestAborted);
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
-        else if (outcome.Said is null) errors = outcome.Errors;
-        else Nav.NavigateTo(await Api.ToAsync("/feeding/today"));
+        else if (outcome.Said is null) (posted, errors) = (outcome.Left ?? posted, outcome.Errors);
+        else Nav.NavigateTo(await Api.ToAsync(outcome.Next?.Url ?? "/feeding/today"));
     }
 }

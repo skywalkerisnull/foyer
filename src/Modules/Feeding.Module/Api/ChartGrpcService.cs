@@ -210,7 +210,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     public override async Task<ListRoomTemperaturesResponse> ListRoomTemperatures(ListRoomTemperaturesRequest request, ServerCallContext context)
     {
         var (_, first, last, from, to) = Range(request.First, request.Last, request.TimeZone);
-        var each = (last.DayNumber - first.DayNumber + 1) switch { <= 2 => 15, <= 14 => 60, _ => 360 };
+        var each = (last.DayNumber - first.DayNumber + 1) switch { <= 2 => 5, <= 7 => 15, <= 30 => 60, _ => 180 };
         var answer = new ListRoomTemperaturesResponse { MinutesEach = each };
         // As today's app is set: which of the house's sensors is the baby's.
         if (configuration.GetValue<int?>("Ecowitt:NurseryChannel") is not { } channel) return answer;

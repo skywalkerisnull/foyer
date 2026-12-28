@@ -10,7 +10,7 @@ namespace Feeding.Migrations;
 /// Whose record each is. The only child there was becomes a row, and everything there is, deleted or not, is given to them. EF runs all of it
 /// in one transaction, so what can't be given to a child leaves the database as it was.
 /// </summary>
-public partial class _20261227223023_AddBabies : Migration
+public partial class _20261228100000_AddBabies : Migration
 {
     private static readonly string[] Theirs = ["FeedingEntries", "Measurements", "SleepSessions", "SolidFoodLogs", "MealLogs", "FoodReactions", "FoodPlans", "MedicationDoses", "Events", "ChatConversations", "ChartInsights"];
 

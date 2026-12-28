@@ -1,0 +1,39 @@
+@inject Sittings Sittings
+@* One entry to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
+@if (Panel)
+{
+    <h2 tabindex="-1">@TitleOf(Kind)</h2>
+}
+<Clashed With="Clash" />
+@if (Kind is "solids" or "meal")
+{
+    <EatenWith Id="@($"{(Kind == "meal" ? "meal" : "food")}-{Id}")" At="At" />
+}
+<section><LogForm Kind="@Kind" Posted="Fields" Errors="Errors" OnSave="OnSave" Action="@Alone(At.Url(Here))" Back="@At.Url()" Panel="Panel" PanelAt="@Alone(At.Url(Here + "/panel"))" /></section>
+@if (Open is not null)
+{
+    <section>
+        <h2>Delete it</h2>
+        <p class="n">@Open.GoesToo It can be undone.</p>
+        <form method="post" action="@Alone(At.Url(Here))" @formname="delete" @onsubmit="OnDelete" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><div class="btns"><button class="btn danger">Delete</button></div></form>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter, EditorRequired] public int Id { get; set; }
+    [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    [Parameter, EditorRequired] public Posted Fields { get; set; } = null!;
+    [Parameter] public IReadOnlyDictionary<string, string> Errors { get; set; } = Logbook.NoErrors;
+    [Parameter] public Clash? Clash { get; set; }
+    /// <summary>Nothing, if it was deleted meanwhile.</summary>
+    [Parameter] public Open? Open { get; set; }
+    [Parameter] public bool Panel { get; set; }
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+
+    public static string TitleOf(string kind) => $"Change {(kind == "event" ? "an" : "a")} {Marks.NameOf(kind).ToLowerInvariant()}";
+    private string Here => $"/feeding/timeline/{Kind}/{Id}";
+    /// <summary>One of several foods, by itself: said in its address, or that would open them all.</summary>
+    private string Alone(string url) => Kind is "solids" or "meal" ? url + "&alone=true" : url;
+}

@@ -4,7 +4,7 @@
     <legend>@Legend</legend>
     @foreach (var (value, name) in Names)
     {
-        <label class="pick"><input type="radio" name="@Name" value="@value" checked="@(EqualityComparer<T>.Default.Equals(value, Value))" />@name</label>
+        <label class="pick"><input type="radio" name="@Name" value="@value" checked="@(EqualityComparer<T>.Default.Equals(value, Value))" required="@Required" />@name</label>
     }
     <p class="wrong">@Error</p>
 </fieldset>
@@ -14,5 +14,7 @@
     [Parameter, EditorRequired] public string Name { get; set; } = "";
     [Parameter, EditorRequired] public (T Value, string Name)[] Names { get; set; } = [];
     [Parameter] public T Value { get; set; }
+    /// <summary>Asked for by the phone when there's no connection to ask the garden.</summary>
+    [Parameter] public bool Required { get; set; }
     [Parameter] public string? Error { get; set; }
 }

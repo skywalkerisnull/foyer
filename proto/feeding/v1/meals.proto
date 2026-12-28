@@ -86,8 +86,10 @@ message Meal {
   // Only sent: a yes to putting these foods in it though they've been reacted to, as PlannedMeal's.
   repeated int32 even_if_reacted = 11;
 
-  // Read only. As Food's.
+  // Read only. As Food's, of its own name or of any food in it.
   bool named_reacted = 12;
+  // Read only. As Food's, of any food in it.
+  bool within_reacted = 13;
 }
 
 message ListMealsRequest { bool show_deleted = 1; int32 baby_id = 2; }

@@ -92,6 +92,7 @@ public class FeedsTests(Containers containers)
         Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Get, $"feeds/{feed.Id}"));
         Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Put, $"feeds/{feed.Id}", feed));
         Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds?latest=1")).Feeds);
         Assert.True(Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?show_deleted=true")).Feeds).Deleted);
         Assert.False((await api.PostAsync<Feed>($"feeds/{feed.Id}:restore")).Deleted);
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
@@ -145,5 +146,20 @@ public class FeedsTests(Containers containers)
         Assert.Null((await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime);
         await api.PostAsync<Feed>("feeds", new Feed { Breast = true });
         Assert.NotNull((await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime);
+    }
+
+    /// <summary>The last feed is over every page, so it's asked for by itself.</summary>
+    [Fact]
+    public async Task The_latest_are_found_however_long_ago_they_were()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        foreach (var (hours, ml) in ((int, int)[])[(24 * 200, 60), (24 * 100, 70), (24 * 150, 80)])
+            await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = ml, Time = Rest.Ago(hours) });
+        Assert.Empty((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
+        Assert.Equal([70], (await api.GetAsync<ListFeedsResponse>("feeds?latest=1")).Feeds.Select(f => f.FormulaMl));
+        Assert.Equal([70, 80], (await api.GetAsync<ListFeedsResponse>("feeds?latest=2")).Feeds.Select(f => f.FormulaMl));
+        using var wrong = await api.GetAsync("/feeding/v1/feeds?latest=-1", TestContext.Current.CancellationToken);
+        Assert.Equal(System.Net.HttpStatusCode.BadRequest, wrong.StatusCode);
     }
 }

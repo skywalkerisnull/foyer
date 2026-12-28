@@ -80,7 +80,7 @@ public class SignInTests(E2eFixture fixture)
     {
         var page = await fixture.SignInAsync($"alex-{Guid.NewGuid():N}");
 
-        await page.ClickAsync("#me summary");
+        await page.ClickAsync("#me > summary");
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();
         await page.WaitForURLAsync(url => !url.StartsWith(fixture.BaseUrl, StringComparison.Ordinal));
 

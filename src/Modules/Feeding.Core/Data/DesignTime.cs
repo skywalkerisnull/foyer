@@ -3,8 +3,8 @@ using Microsoft.EntityFrameworkCore.Design;
 
 namespace Feeding.Data;
 
-/// <summary>For <c>dotnet ef migrations add</c>, which connects to nothing.</summary>
+/// <summary>Lets <c>dotnet ef migrations add</c> build the model with no host, and never against a database: it has no address.</summary>
 internal sealed class DesignTime : IDesignTimeDbContextFactory<FeedingContext>
 {
-    public FeedingContext CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql("Host=nowhere").Options);
+    public FeedingContext CreateDbContext(string[] args) => new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql().Options);
 }

@@ -72,14 +72,14 @@ public class SolidsPagesTests(Containers containers)
         IEnumerable<string> Given(string row) => Regex.Matches(row, "data-day=\"([\\d-]+)\" data-given").Select(m => m.Groups[1].Value);
 
         var page = await browser.PageAsync("/feeding/solids");
-        // Egg was had in the omelette, and milk in the custard. What it's made into has no row of its own.
+        // Egg was had in the omelette, and milk in the custard. What it's made into has a row of its own, after them.
         Assert.Equal([Date(2)], Given(Row(page, egg.Id)));
         Assert.Equal([Date(1)], Given(Row(page, milk.Id)));
         Assert.Equal([Date(1)], Given(Row(page, pear.Id)));
-        Assert.Empty(Row(page, omelette.Id));
+        Assert.Equal([Date(2)], Given(Row(page, omelette.Id)));
         Assert.Empty(Given(Row(page, leek.Id)));
         Assert.Equal(7, Regex.Count(Row(page, egg.Id), "data-day="));
-        // What was never had is folded away.
+        // What was never had comes last.
         Assert.True(page.IndexOf($"data-food=\"{leek.Id}\"", StringComparison.Ordinal) > page.IndexOf("Other foods", StringComparison.Ordinal));
 
         // An empty day leads to the form with both filled in.
@@ -147,13 +147,14 @@ public class SolidsPagesTests(Containers containers)
             var kind = serving.HasMealId ? "meal" : "solids";
             var at = $"/feeding/timeline/{kind}/{serving.Id[5..]}";
             Assert.Contains($"href=\"{at}?", await browser.PageAsync("/feeding/timeline?view=list"));
-            var page = await browser.PageAsync(at);
+            // Eaten with another, it opens the two of them unless it's asked for alone.
+            var page = await browser.PageAsync(at + "?alone=true");
             Assert.Contains("Oats", Browsing.Words(page));
             using var saved = await browser.SubmitAsync(page, "log-solids", ("meal_of_day", "3"), ("notes", "Half"));
             Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
             var now = await api.GetAsync<Serving>($"servings/{serving.Id}");
             Assert.Equal((MealOfDay.Dinner, "Half", serving.Time), (now.MealOfDay, now.Notes, now.Time));
-            using var gone = await browser.SubmitAsync(await browser.PageAsync(at), "delete");
+            using var gone = await browser.SubmitAsync(await browser.PageAsync(at + "?alone=true"), "delete");
             Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Get, $"servings/{serving.Id}"));
             using var back = await browser.SubmitAsync(await browser.PageAsync(gone.Headers.Location!.OriginalString), "undo");
             Assert.Equal(serving.Name, (await api.GetAsync<Serving>($"servings/{serving.Id}")).Name);
@@ -250,7 +251,7 @@ public class SolidsPagesTests(Containers containers)
         var page = await browser.PageAsync(at);
         using var saved = await browser.SubmitAsync(page, "plan", ("food_ids", $"{egg.Id}"));
         Assert.EndsWith("/feeding/solids/plan?done=saved", saved.Headers.Location!.OriginalString, StringComparison.Ordinal);
-        Assert.Matches("today, dinner.{0,20}Egg", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        Assert.Matches("Today, dinner.{0,20}Egg", Browsing.Words(await browser.PageAsync("/feeding/today")));
 
         // Someone else had it open from before there was anything.
         using var clash = await browser.SubmitAsync(page, "plan", ("food_ids", $"{pear.Id}"));
@@ -261,7 +262,7 @@ public class SolidsPagesTests(Containers containers)
         Assert.Equal(["Egg", "Pear"], planned.Items.Select(i => i.Name));
 
         await ServeAsync(api, 0, egg.Id, pear.Id);
-        Assert.DoesNotContain("today, dinner", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        Assert.DoesNotContain("Today, dinner", Browsing.Words(await browser.PageAsync("/feeding/today")));
         foreach (var bad in (string[])[$"/feeding/solids/plan/{Today:yyyy-MM-dd}/brunch", "/feeding/solids/plan/2026-13-01/lunch", "/feeding/foods/999", "/feeding/meals/999"])
         {
             using var answer = await browser.GetAsync(bad, Ct);

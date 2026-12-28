@@ -13,7 +13,103 @@ public sealed class BedEntity
     public short? FeedEveryWeeks { get; set; }
     /// <summary>The day at home it was added: a tree has been looked after since then.</summary>
     public DateOnly AddedOn { get; set; }
+    public short Shape { get; set; } = 1;
+    /// <summary>Null when nobody has measured it.</summary>
+    public int? WidthCm { get; set; }
+    public int? LengthCm { get; set; }
+    /// <summary>The area whose map it's on, and its centre there. Null when it isn't on one.</summary>
+    public Guid? AreaId { get; set; }
+    public int? XCm { get; set; }
+    public int? YCm { get; set; }
+    public short? TurnDeg { get; set; }
+    /// <summary>What it holds underneath. Null when it isn't a wicking box.</summary>
+    public short? ReservoirLitres { get; set; }
+    /// <summary>Shows how full it is.</summary>
+    public bool HasFloat { get; set; }
+    public decimal WaterFactor { get; set; } = (decimal)Rules.Reservoir.StartingFactor;
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public BedPlace Place
+    {
+        get => new(Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg);
+        set => (Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg) = value;
+    }
+}
+
+/// <summary>A time a wicking box was filled.</summary>
+public sealed class FillEntity
+{
+    public Guid Id { get; set; }
+    public Guid BedId { get; set; }
+    public BedEntity? Bed { get; set; }
+    public DateTimeOffset FilledAt { get; set; }
+    public short Found { get; set; }
+    /// <summary>Its float was read and nothing was added.</summary>
+    public bool OnlyLooked { get; set; }
+    public decimal FactorBefore { get; set; }
+    public decimal FactorAfter { get; set; }
+    /// <summary>What the estimate had left just before.</summary>
+    public decimal? ExpectedLeft { get; set; }
+    public Guid? FilledBy { get; set; }
+    public HomePerson? Person { get; set; }
+    /// <summary>When it was first seen to need filling after this, and when it was first probably empty. They stay put while the estimate wavers a little, so what someone cleared isn't back each time.</summary>
+    public DateTimeOffset? LowFrom { get; set; }
+    public DateTimeOffset? EmptyFrom { get; set; }
+}
+
+/// <summary>Someone was told that a box needs filling, since it was last filled.</summary>
+public sealed class FillNoticeEntity
+{
+    public Guid FillId { get; set; }
+    public string Subject { get; set; } = "";
+    /// <summary>That it's probably empty, rather than low.</summary>
+    public bool Empty { get; set; }
+}
+
+/// <summary>What a change to the map changes about a bed.</summary>
+public sealed record BedPlace(short Shape, int? WidthCm, int? LengthCm, Guid? AreaId, int? XCm, int? YCm, short? TurnDeg);
+
+/// <summary>A part of the garden with a map of its own. What's true of all of it (shade, a frost pocket, under cover) belongs here when it comes.</summary>
+public sealed class AreaEntity
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public int WidthCm { get; set; }
+    public int LengthCm { get; set; }
+    public short NorthDeg { get; set; }
+    /// <summary>They're shown in the order they were made.</summary>
+    public DateTimeOffset AddedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A change someone made to the map in the last day, and how the bed was before it.</summary>
+public sealed class MapMoveEntity
+{
+    public Guid Id { get; set; }
+    public Guid BedId { get; set; }
+    public BedEntity? Bed { get; set; }
+    public Guid MovedBy { get; set; }
+    public HomePerson? Person { get; set; }
+    public DateTimeOffset MovedAt { get; set; }
+    /// <summary>The bed was made by it.</summary>
+    public bool Added { get; set; }
+    public short Shape { get; set; }
+    public int? WidthCm { get; set; }
+    public int? LengthCm { get; set; }
+    public Guid? AreaId { get; set; }
+    public int? XCm { get; set; }
+    public int? YCm { get; set; }
+    public short? TurnDeg { get; set; }
+    /// <summary>The bed's revision that was changed, and the one this made. It can be undone only while the bed is still at that.</summary>
+    public DateTimeOffset FromRevision { get; set; }
+    public DateTimeOffset MadeRevision { get; set; }
+
+    public BedPlace Before
+    {
+        get => new(Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg);
+        set => (Shape, WidthCm, LengthCm, AreaId, XCm, YCm, TurnDeg) = value;
+    }
 }
 
 public sealed class PlantEntity
@@ -33,6 +129,9 @@ public sealed class PlantEntity
     public string Source { get; set; } = "";
     /// <summary>What this part last wrote about it in Mise's pantry, so what someone else wrote is known from it.</summary>
     public string PantryNote { get; set; } = "";
+    /// <summary>How long its seed keeps, in years.</summary>
+    public short? SeedKeepsYears { get; set; }
+    public short Family { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -49,7 +148,54 @@ public sealed class PlantingEntity
     public DateOnly? ReadyOn { get; set; }
     public DateOnly? FinishedOn { get; set; }
     public short Outcome { get; set; }
+    /// <summary>Null for seedlings, and once its packet has been removed.</summary>
+    public Guid? PacketId { get; set; }
+    public SeedPacketEntity? Packet { get; set; }
+    public string Variety { get; set; } = "";
+    public short CameUp { get; set; }
+    public int? SeedsUsed { get; set; }
+    /// <summary>Its place in the bed, before that's turned: all four or none.</summary>
+    public int? PlotXCm { get; set; }
+    public int? PlotYCm { get; set; }
+    public int? PlotWidthCm { get; set; }
+    public int? PlotLengthCm { get; set; }
+    public short Layout { get; set; }
+    public short? SpacingCm { get; set; }
+    public short? RowSpacingCm { get; set; }
+    public int? Count { get; set; }
     public string Note { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public Rules.Plot? Plot
+    {
+        get => (PlotXCm, PlotYCm, PlotWidthCm, PlotLengthCm) is ({ } x, { } y, { } width, { } length) ? new(x, y, width, length) : null;
+        set => (PlotXCm, PlotYCm, PlotWidthCm, PlotLengthCm) = (value?.X, value?.Y, value?.Width, value?.Length);
+    }
+}
+
+public sealed class SeedPacketEntity
+{
+    public Guid Id { get; set; }
+    public Guid PlantId { get; set; }
+    public PlantEntity Plant { get; set; } = null!;
+    public string Variety { get; set; } = "";
+    public short Origin { get; set; }
+    public string Supplier { get; set; } = "";
+    public DateOnly? PackedOn { get; set; }
+    public DateOnly? UseBy { get; set; }
+    public short AmountLeft { get; set; }
+    public int? SeedsLeft { get; set; }
+    public string KeptIn { get; set; } = "";
+    public short? DepthMm { get; set; }
+    public short? SpacingCm { get; set; }
+    public short? RowSpacingCm { get; set; }
+    public short? DaysFrom { get; set; }
+    public short? DaysTo { get; set; }
+    public Guid? SavedFrom { get; set; }
+    public PlantingEntity? Source { get; set; }
+    public string Note { get; set; } = "";
+    public Guid? AddedBy { get; set; }
+    public HomePerson? Person { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 

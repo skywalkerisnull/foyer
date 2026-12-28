@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Mvc;
 using Potager.Contracts.Garden.V1;
+using Potager.Rules;
 
 namespace Potager.Web;
 
@@ -12,21 +13,66 @@ internal static class GardenEndpoints
         routes.MapGet("/_parts/jobs", async (PotagerClient api, CancellationToken ct) =>
             Results.Content((await api.JobsAsync(ct)).Jobs.Count is > 0 and var n ? $"<b>{n}<span class=\"unseen\"> to do</span></b>" : "", "text/html"));
 
-        routes.MapPost("/jobs/done", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        routes.MapGet("/offline/data", Later.KeepAsync).RequireAuthorization(Policies.Member);
+
+        routes.MapPost("/jobs/done", async ([FromForm] string id, [FromForm] string? at, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct) =>
         {
-            await api.DoneAsync(id, ct);
+            await api.DoneAsync(id, Later.Day(http, at, clock), ct);
             return Results.LocalRedirect("/potager/jobs");
         }).RequireAuthorization(PotagerPolicies.Jobs);
-        routes.MapPost("/jobs/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        routes.MapPost("/jobs/undo", async ([FromForm] string id, [FromForm] string? on, PotagerClient api, CancellationToken ct) =>
         {
-            await api.UndoAsync(id, ct);
+            await api.UndoAsync(id, on ?? "", ct);
             return Results.LocalRedirect("/potager/jobs");
         }).RequireAuthorization(PotagerPolicies.Jobs);
 
+        // Filled, or its float read and nothing added.
+        async Task<IResult> Fill(Guid bed, string id, string? at, Found? found, string? from, bool onlyLooked, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct)
+        {
+            var page = from == "jobs" ? "/potager/jobs" : "/potager/beds/" + bed;
+            try
+            {
+                await api.FillAsync(new() { BedId = bed.ToString(), Id = id, Found = found ?? Found.Unspecified, OnlyLooked = onlyLooked, FilledAt = Later.Moment(http, at, clock) }, ct);
+                return Results.LocalRedirect(page);
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect(Later.Is(http) ? Later.Refused(page, ex) : $"/potager/beds/{bed}?kept=1");
+            }
+        }
+        routes.MapPost("/beds/{bed:guid}/fill", (Guid bed, [FromForm] string id, [FromForm] string? at, [FromForm] Found? found, [FromForm] string? from, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct) =>
+            Fill(bed, id, at, found, from, false, http, clock, api, ct)).RequireAuthorization(PotagerPolicies.Jobs);
+        routes.MapPost("/beds/{bed:guid}/float", (Guid bed, [FromForm] string id, [FromForm] string? at, [FromForm] Found? found, HttpContext http, GardenClock clock, PotagerClient api, CancellationToken ct) =>
+            Fill(bed, id, at, found, null, true, http, clock, api, ct)).RequireAuthorization(PotagerPolicies.Jobs);
+        routes.MapPost("/fills/delete", async ([FromForm] string id, [FromForm] Guid bed, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.RemoveFillAsync(id, ct);
+            return Results.LocalRedirect("/potager/beds/" + bed);
+        }).RequireAuthorization(PotagerPolicies.Jobs);
+
         routes.MapPost("/beds/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
-            RemoveAsync(() => api.RemoveBedAsync(id, ct), "/potager/garden", $"/potager/beds/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+            RemoveAsync(() => api.RemoveBedAsync(id, ct), "/potager/garden", $"/potager/beds/{WebUtility.UrlEncode(id)}/edit")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/areas/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveAreaAsync(id, ct), "/potager/garden/edit", $"/potager/garden/setup?area={WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        // Back to what it was about, in the garden being changed.
+        routes.MapPost("/garden/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                return Results.LocalRedirect("/potager/garden/edit" + ((await api.UndoMoveAsync(id, ct)).Bed is { } bed ? "?bed=" + bed.Id : ""));
+            }
+            catch (ApiValidationException)
+            {
+                return Results.LocalRedirect("/potager/garden/edit?kept=1");
+            }
+        }).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/plants/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemovePlantAsync(id, ct), "/potager/plants", $"/potager/plants/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/seeds/delete", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.RemoveSeedAsync(id, ct);
+            return Results.LocalRedirect("/potager/seeds");
+        }).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/plantings/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemovePlantingAsync(id, ct), "/potager/garden", $"/potager/plantings/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
 
@@ -62,7 +108,7 @@ internal static class GardenEndpoints
         catch (ApiValidationException)
         {
             // The one reason there is, in the page's own words.
-            return Results.LocalRedirect(stay + "?kept=1");
+            return Results.LocalRedirect(stay + (stay.Contains('?') ? "&" : "?") + "kept=1");
         }
     }
 }

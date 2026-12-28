@@ -62,7 +62,7 @@ public sealed class FeedingApp : IAsyncDisposable
             "--environment=Testing", $"--urls=http://127.0.0.1:{at};http://[::1]:{at}", $"--Self:BaseUrl=http://127.0.0.1:{at}/",
             $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
-        ], [new FeedingModule()]);
+        ], [new FeedingModule { LumenStarts = true }]);
         // What it starts goes on for as long as it runs, and must say itself which child it's about.
         using (Feeding.Data.WhoseRecords.Nobody()) await server.StartFoyerAsync();
         return server;

@@ -48,6 +48,19 @@
     } catch { told = false; }
   };
 
+  // Puts away what this phone still shows of things that are off the list: opened or cleared on another screen, withdrawn, or past their time. What it shows is asked first,
+  // so one that arrives meanwhile is left. Some iPhones ignore it (WebKit bug 258922), and nothing relies on it.
+  const putAway = async () => {
+    try {
+      const showing = (await (await navigator.serviceWorker?.getRegistration())?.getNotifications?.() ?? []).filter(n => n.data?.key);
+      if (!showing.length || foyer.offline()) return;
+      const { response, text } = await foyer.live('/attention/listed');
+      if (!response.ok) return;
+      const listed = new Set(JSON.parse(text));
+      for (const n of showing) if (!listed.has(n.data.key)) n.close();
+    } catch { /* next time */ }
+  };
+
   let shell = app()?.dataset.shell;
   const arrived = () => {
     // Said once: loading the page again doesn't say it again.
@@ -58,6 +71,7 @@
       if (app().dataset.shell !== shell) { location.reload(); return; }
       remember();
       whereabouts();
+      putAway();
     }
     foyer.arrived();
     aheadSoon();
@@ -69,6 +83,8 @@
   // a tap within FRESH shows one at once; any other link is fetched from the moment a finger lands. Any change made here throws
   // them away, so a page from before it is never shown. Forms are htmx's (hx-boost on the body).
 
+  // Where a link goes. One drawn in a picture has an object for its href, and for its target.
+  const to = a => new URL(a.getAttribute('href'), location.href).href;
   const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
   const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
   let ahead = {}, aheadTimer = null, taps = 0;
@@ -78,8 +94,8 @@
 
   const swappable = event => {
     const a = event.target.closest?.('a[href]');
-    if (!a?.closest('#app') || a.target || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('hx-get')) return null;
-    const url = new URL(a.href, location.href);
+    if (!a?.closest('#app') || a.getAttribute('target') || a.hasAttribute('download') || a.hasAttribute('data-panel') || a.hasAttribute('hx-get')) return null;
+    const url = new URL(to(a));
     if (url.origin !== location.origin || NOT_PAGES.test(url.pathname) || whole.some(w => w.test(url.pathname))) return null;
     return url.hash && url.pathname === location.pathname && url.search === location.search ? null : a;
   };
@@ -122,7 +138,7 @@
 
   document.addEventListener('pointerdown', event => {
     const a = swappable(event);
-    if (a && canSwap() && !(event.button > 0) && !fresh(a.href)) get(a.href);
+    if (a && canSwap() && !(event.button > 0) && !fresh(to(a))) get(to(a));
   }, { passive: true });
   document.addEventListener('click', event => {
     if (event.defaultPrevented || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
@@ -134,7 +150,7 @@
     for (const menu of document.querySelectorAll('details.menu[open]')) menu.open = false;
     if (!canSwap()) return;
     event.preventDefault();
-    const href = a.href, mine = ++taps;
+    const href = to(a), mine = ++taps;
     (fresh(href) ?? get(href)).page.then(got => {
       if (mine !== taps) return; // another was tapped meanwhile
       delete ahead[href];

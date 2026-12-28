@@ -3,6 +3,8 @@ syntax = "proto3";
 package potager.garden.v1;
 
 import "google/api/annotations.proto";
+import "potager/garden/v1/beds.proto";
+import "potager/garden/v1/packets.proto";
 import "potager/garden/v1/plants.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
@@ -14,7 +16,8 @@ service PlantingService {
     option (google.api.http) = {get: "/v1/plantings"};
   }
 
-  // Records something sown or planted. Without a ready_on, it's worked out from the plant's days to harvest.
+  // Records something sown or planted. Without a ready_on, it's worked out from the plant's days to harvest. One whose id is
+  // already here is answered as it is; anything different under that id is refused.
   rpc CreatePlanting(CreatePlantingRequest) returns (CreatePlantingResponse) {
     option (google.api.http) = {
       post: "/v1/plantings"
@@ -55,10 +58,27 @@ enum Outcome {
   OUTCOME_FAILED = 3;
 }
 
+// How they're set out.
+enum Layout {
+  LAYOUT_UNSPECIFIED = 0;
+  // As far apart both ways.
+  LAYOUT_BLOCK = 1;
+  // Along the longer side of their place.
+  LAYOUT_ROWS = 2;
+}
+
+// How the seed came up.
+enum CameUp {
+  CAME_UP_UNSPECIFIED = 0;
+  CAME_UP_WELL = 1;
+  CAME_UP_PATCHY = 2;
+  CAME_UP_HARDLY = 3;
+}
+
 message Planting {
-  // Server-assigned identifier (UUID). Empty on create.
+  // Identifier (UUID). On create it may be the client's own, so the same planting sent twice is recorded once; empty, the server gives one.
   string id = 1;
-  // Required.
+  // Required, unless there's a packet_id.
   string plant_id = 2;
   // Output only.
   string plant_name = 3;
@@ -66,6 +86,8 @@ message Planting {
   string bed_id = 4;
   // Output only.
   string bed_name = 5;
+  // The bed's area, when there's more than one. Output only.
+  string area_name = 26;
   // When it was sown or planted. Empty on create means today.
   string started_on = 6;
   // How. Unspecified on create means the plant's own way.
@@ -83,6 +105,32 @@ message Planting {
   // Which state of it this is. Send back the one that was read: an update is refused, with a violation of this field, if
   // it's been changed since. Empty on an update means whatever is there.
   string revision = 13;
+  // The seed packet it came from; empty for seedlings and the like. Set on create, and kept after that whatever an update says.
+  // One that's been removed since is left out if plant_id is given too: what went in is still recorded.
+  string packet_id = 14;
+  // Up to 60 characters. Empty on create means its packet's.
+  string variety = 15;
+  // For something sown from seed.
+  CameUp came_up = 16;
+  // How many seeds went in, taken from a packet whose seeds are counted. Set on create, as packet_id is. Zero when it isn't said.
+  int32 seeds_used = 17;
+  // What's left in its packet afterwards. Only read on create; unspecified leaves the packet as it was.
+  SeedLeft packet_left = 18;
+  // Whereabouts in its bed, which has to be measured. Absent when it isn't said. A round bed is one place, so there it's always absent.
+  // Moved to another bed without a new place, it has none.
+  // It may lie over another planting's: see warnings.
+  Patch patch = 19;
+  Layout layout = 20;
+  // Between plants, 1 to 500. Zero on create means its packet's or its plant's.
+  int32 spacing_cm = 21;
+  // Between rows, 1 to 500.
+  int32 row_spacing_cm = 22;
+  // How many plants, up to 10000. Zero on create means as many as fit in its place, when that and the spacing are known.
+  int32 count = 23;
+  // Worth knowing, and never in the way: "This overlaps the basil.", or that its family was there less than three years before. Output only, while it's growing.
+  repeated string warnings = 24;
+  // Its place in words: "north end", "south-west corner", "middle", "all of it". Empty when it isn't said. Output only.
+  string where = 25;
 }
 
 message ListPlantingsRequest {
@@ -92,6 +140,10 @@ message ListPlantingsRequest {
   string ready_from = 2;
   // Only what's expected on or before this day.
   string ready_to = 3;
+  // Only what was in the ground that day, today or before.
+  string on = 4;
+  // Only what's in, or was in, this bed.
+  string bed_id = 5;
 }
 
 message ListPlantingsResponse {
@@ -125,6 +177,8 @@ message FinishPlantingRequest {
   Outcome outcome = 3;
   // Added to the planting's own note.
   string note = 4;
+  // Seed was kept from it: adds a packet, saved that day, even when someone else had finished it already. Sent twice, it's one.
+  bool save_seed = 5;
 }
 
 message FinishPlantingResponse {

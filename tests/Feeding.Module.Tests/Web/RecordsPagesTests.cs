@@ -126,15 +126,6 @@ public class RecordsPagesTests(Containers containers)
     }
 
     [Fact]
-    public async Task A_length_and_head_without_a_weight_says_what_to_do()
-    {
-        var (app, browser, _) = await OpenAsync();
-        await using var __ = app;
-        using var refused = await browser.SubmitAsync(await browser.PageAsync("/feeding/log/measurement"), "log-measurement", ("length_cm", "67"), ("head_cm", "43"));
-        Assert.Matches("id=\"head_cm-error\"[^>]*>Add the weight too, or record this on its own", await refused.Content.ReadAsStringAsync(Ct));
-    }
-
-    [Fact]
     public async Task Every_event_there_has_ever_been()
     {
         await using var app = await FeedingApp.StartAsync(containers);
@@ -148,6 +139,10 @@ public class RecordsPagesTests(Containers containers)
         var page = await browser.PageAsync("/feeding/events");
         Assert.Matches("href=\"/feeding/more\"[^>]*aria-current=\"page\"", page);
         Assert.Matches("Bumped head.*On the cot.*First laugh", Browsing.Words(page));
+        // Under its day, with its kind in words and in a shape of its own.
+        Assert.Contains("<h2>02/03/2024</h2>", page);
+        Assert.Matches("First laugh</a>\\s*</span>\\s*<span class=\"pill\"[^>]*>Milestone</span>", page);
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(page, "data-kind=\"(\\d)\"[^>]*><svg[^>]*>(.*?)</svg>", System.Text.RegularExpressions.RegexOptions.Singleline).Select(m => m.Groups[2].Value.Trim()).Distinct().Count());
         Assert.Contains($"/feeding/timeline/event/{laugh.Id}", page);
         Assert.Contains("/feeding/log/event", page);
         Assert.DoesNotContain("A mistake", page);

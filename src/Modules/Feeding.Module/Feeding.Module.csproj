@@ -5,6 +5,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="EPPlus" />
     <PackageReference Include="Grpc.StatusProto" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
     <PackageReference Include="Microsoft.Extensions.FileProviders.Embedded" />
@@ -13,5 +14,5 @@
     <ProjectReference Include="../Feeding.Core/Feeding.Core.csproj" />
   </ItemGroup>
   <ItemGroup><EmbeddedResource Include="assets/**" /></ItemGroup>
-  <ItemGroup><InternalsVisibleTo Include="Feeding.Module.Tests" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="Feeding.Module.Tests" /><InternalsVisibleTo Include="Feeding.Module.EndToEndTests" /></ItemGroup>
 </Project>

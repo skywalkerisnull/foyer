@@ -22,19 +22,24 @@ using Npgsql;
 namespace Feeding.Module;
 
 /// <summary>Feeds, sleep, nappies and medicines, as a part of Foyer.</summary>
-public sealed partial class FeedingModule : IModule, IHasCard
+public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
 {
     public const string Id = "feeding";
 
     public ModuleInfo Info { get; } = new(Id, "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/log", "Log", "plus", Needs: FeedingPolicies.Log, Plus: true),
-            new("/feeding/camera", "Camera", "camera", Needs: FeedingPolicies.Camera), new("/feeding/charts", "Charts", "up", GivesWay: true),
+            new("/feeding/camera", "Camera", "camera", Needs: FeedingPolicies.Camera), new("/feeding/charts", "Charts", "up", GivesWay: true, Under: [.. ChartAt.All.Select(c => new Under($"/feeding/charts/{c.Name}", c.Title))]),
             new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula", "/feeding/lumen", "/feeding/events", "/feeding/baby", "/feeding/files"])], [], AdultsOnly: true,
-        Stylesheets: ["/feeding/_assets/feeding.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All, Settings: LumenSettings.All);
+        Stylesheets: ["/feeding/_assets/feeding.css", "/feeding/_assets/foods.css"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js", "/feeding/_assets/formula.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All);
+
+    /// <summary>For the tests of Feeding's own Lumen, which nothing else starts (<see cref="LumenSettings"/>).</summary>
+    internal bool LumenStarts { get; init; }
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(FeedingModule).Assembly, "assets");
 
     public Type Card => typeof(HomeCard);
+    public Type? Above => typeof(RoundAbove);
+    public Type? Beside => typeof(RoundBeside);
 
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
@@ -79,7 +84,7 @@ public sealed partial class FeedingModule : IModule, IHasCard
         services.AddScoped<ZonedSession>();
         services.AddScoped<ITimezoneSessionService>(sp => sp.GetRequiredService<ZonedSession>());
         services.AddLumen(configuration);
-        services.AddSingleton<LumenSettings>();
+        services.AddSingleton(new LumenSettings(configuration, LumenStarts));
         services.AddSingleton<Feeding.Services.FeatureFlags.IChatbotCapabilities>(sp => sp.GetRequiredService<LumenSettings>());
         services.AddSingleton<Answers>();
         services.AddSingleton<Records>();

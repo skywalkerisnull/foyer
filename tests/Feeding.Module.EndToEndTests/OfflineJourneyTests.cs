@@ -79,7 +79,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         // A reaction saved without its food would leave the food among what's due.
         await page.GotoAsync(app.Address + $"feeding/log/reaction?food={egg}");
         await Expect(page.Locator($"[name=food_ids][value='{egg}']")).ToBeCheckedAsync();
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
@@ -117,7 +117,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         var feeds = (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds;
         Assert.Equal([95, 80], feeds.Select(f => f.FormulaMl));
         await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
-        await Expect(page.Locator("#today")).ToContainTextAsync("175 mL formula");
+        await Expect(page.Locator("#today")).ToContainTextAsync("175 mL");
     }
 
     [Fact]
@@ -273,6 +273,8 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         using (var api = await app.ApiAsync()) await api.PostAsync<Dose>("doses", new Dose { MedicineId = id });
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/feed");
+        // It has been given since this page was kept, by someone else.
+        await Expect(page.Locator("#vitamin-d-now")).ToContainTextAsync("It may have been since");
         await page.GetByText("Vitamin D given").ClickAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
@@ -374,7 +376,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         // Still typing, so the page isn't loaded again.
         await page.GetByLabel("Notes").FillAsync("typing");
         await BackAsync(app, visit);
-        await Button(page, "Save").ClickAsync();
+        await Button(page, "Save combo feed").ClickAsync();
         await Expect(page.Locator("#formula_ml-error")).ToContainTextAsync("whole number");
         await Expect(page.Locator("input[name=time]")).ToHaveValueAsync("00:01");
     }
@@ -411,6 +413,8 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
         // And it isn't given twice for want of being told.
         await Expect(page.Locator("#today .sums")).ToContainTextAsync("Given, not sent yet");
+        await page.GotoAsync(app.Address + "feeding/log/feed");
+        await Expect(page.Locator("#vitamin-d-now")).ToHaveTextAsync("Already given today, on this phone");
     }
 
     [Fact]
@@ -457,6 +461,30 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task What_was_said_of_a_temperature_waits_with_it()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/measurement");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Temperature", Exact = true }).ClickAsync();
+        await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("37.1");
+        await page.GetByText("How warm the room was").ClickAsync();
+        var room = page.GetByLabel("Room, °C", new() { Exact = true });
+        await room.FillAsync("72");
+        await Button(page, "Save").ClickAsync();
+        Assert.Equal("Use 0 to 50 °C.", await room.EvaluateAsync<string>("box => box.validationMessage"));
+        await room.FillAsync("21,5");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToContainTextAsync("37.1 °C");
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        Assert.Equal((37.1, 21.5), Assert.Single((await api.GetAsync<ListMeasurementsResponse>("measurements")).Measurements) is var made ? (made.TemperatureC, made.RoomTemperatureC) : default);
+    }
+
+    [Fact]
     public async Task Solids_and_a_reaction_wait_too()
     {
         await using var app = await FeedingApp.StartAsync(Containers);
@@ -479,7 +507,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#today .waits li")).ToContainTextAsync("Egg, Pear, Kiwi");
 
         await page.GotoAsync(app.Address + "feeding/log/reaction");
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await Button(page, "Save").ClickAsync();
         Assert.Equal("Say how bad it was.", await page.Locator("[name=severity]").First.EvaluateAsync<string>("box => box.validationMessage"));
         await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
@@ -514,7 +542,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator(".lead")).ToContainTextAsync("Asleep since");
         await BackAsync(app, visit);
         await page.GotoAsync(app.Address + "feeding/log/sleep");
-        await Expect(Button(page, "Awake now")).ToBeVisibleAsync();
+        await Expect(page.Locator("main .btn.p", new() { HasText = "Awake now, save" })).ToBeVisibleAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
     }
 

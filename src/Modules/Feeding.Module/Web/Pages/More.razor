@@ -1,11 +1,13 @@
 @page "/feeding/more"
 @using System.Globalization
+@using Microsoft.AspNetCore.Authorization
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
 @inject Rights Rights
+@inject IAuthorizationService Doors
 <PageTitle>More</PageTitle>
-<div class="wrap fd" id="more" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+<div class="wrap fd" id="more" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
     <div class="head"><h1>More</h1></div>
     <div class="menu" id="live-more" data-fresh data-ages="@asleep">
         <section class="whose">
@@ -15,9 +17,9 @@
         {
             <section>
                 <h2>@heading</h2>
-                @foreach (var (path, name, about, icon, kind) in pages.Where(p => p.Path != "camera" || Rights.Camera))
+                @foreach (var (path, name, about, icon, kind) in pages.Where(p => (p.Path != "camera" || Rights.Camera) && (p.Path != Settings || settings)))
                 {
-                    <div class="li"><span class="tile s" style="@Marks.Colour(kind)"><Icon Name="@icon" /></span><span class="grow"><a class="over-row" href="@($"/feeding/{path}")">@name</a><small>@(said.GetValueOrDefault(path) is { Length: > 0 } now ? now : about)</small></span><Icon Name="right" /></div>
+                    <div class="li"><span class="tile s" style="@Marks.Colour(kind)"><Icon Name="@icon" /></span><span class="grow"><a class="over-row" href="@(path == Settings ? path : $"/feeding/{path}")">@name</a><small>@(said.GetValueOrDefault(path) is { Length: > 0 } now ? now : about)</small></span><Icon Name="right" /></div>
                 }
             </section>
         }
@@ -25,26 +27,31 @@
 </div>
 
 @code {
+    /// <summary>Foyer's own page, and not one of these: its full address.</summary>
+    private const string Settings = "/settings";
     /// <summary>What each says until there's a figure for it, or when it can't be found out.</summary>
     private static readonly IReadOnlyList<(string Heading, IReadOnlyList<(string Path, string Name, string About, string Icon, string Kind)> Pages)> Groups =
     [
-        ("Records", [("camera", "Camera", "The baby's room, live", "camera", "sleep"), ("charts", "Charts", "Milk, sleep, growth and more", "up", "nappy"), ("lumen", "Lumen", "Ask about the records", "search", "feed"),
-            ("files", "Files", "Take records out, or bring them in", "down", "nappy")]),
-        ("Food", [("solids", "Solids", "Allergens, and what was eaten this week", "mise", "solids"), ("solids/plan", "Plan", "Solids for the next two weeks", "week", "solids"), ("foods", "Foods and meals", "What there is to give", "pantry", "solids"),
-            ("reactions", "Reactions", "What was seen, and to what", "bell", "reaction"), ("formula", "Formula guide", "How much, by weight and age", "drop", "feed")]),
-        ("Health", [("medicines", "Medicines", "What's given, and how often", "pill", "dose"), ("vitamin-d", "Vitamin D", "The last 30 days", "check", "dose"), ("sleep", "Sleep", "The last 30 days", "moon", "sleep"),
-            ("observations", "Observations", "Measurements, doses and notes, for a clinic visit", "list", "measurement"), ("events", "Events", "Firsts, falls, illnesses and appointments", "star", "event")]),
+        // Today's app's groups, in its order.
+        ("Monitor", [("camera", "Camera", "The baby's room, live", "camera", "sleep"), ("lumen", "Lumen", "What was asked about the records before", "search", "feed")]),
+        ("Tracking", [("events", "Events", "Firsts, falls, illnesses and appointments", "star", "event"), ("solids", "Solids", "Allergens, and what was eaten this week", "mise", "solids"), ("reactions", "Reactions", "What was seen, and to what", "bell", "reaction"),
+            ("solids/plan", "Plan", "Solids for the next two weeks", "week", "solids"), ("foods", "Foods and meals", "What there is to give", "pantry", "solids"), ("medicines", "Medicines", "What's given, and how often", "pill", "dose"),
+            ("vitamin-d", "Vitamin D", "The last 30 days", "check", "dose"), ("formula", "Formula guide", "How much, by weight and age", "drop", "feed")]),
+        ("Measurements", [("sleep", "Sleep", "The last 30 days", "moon", "sleep"), ("observations", "Observations", "Measurements, doses and notes, for a clinic visit", "list", "measurement"), ("charts", "Charts", "Milk, sleep, growth and more", "up", "nappy")]),
+        ("Settings", [("baby", "Baby's details", "Name, date of birth and notes", "people", "feed"), ("files", "Files", "Take records out, or bring them in", "down", "nappy"), (Settings, "Foyer's settings", "Lumen, and what's turned on", "gear", "event")]),
     ];
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private (string Name, string About) baby = ("The baby", "Age, details and notes");
     private readonly Dictionary<string, string> said = [];
-    private bool asleep;
+    private bool asleep, settings;
     private string version = "";
 
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
+        // As that page itself asks.
+        settings = (await Doors.AuthorizeAsync(Context.User, Policies.Adult)).Succeeded;
         var (today, now) = (Home.Today, DateTime.UtcNow);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Context.RequestAborted);
         limit.CancelAfter(TimeSpan.FromSeconds(5));
@@ -72,7 +79,7 @@
             }),
             Say("sleep", async () =>
             {
-                var slept = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(today.AddDays(-1), Home.Zone), limit.Token)).Sleeps.Where(s => Home.DayOf(s) == today).ToList();
+                var slept = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(today.AddDays(-1), Home.Zone), limit.Token)).Sleeps.Where(s => Home.DayOf(s) == today && !Sleeps.TooLong(s)).ToList();
                 asleep = slept.Any(Home.UnderWay);
                 return slept.Count == 0 ? "None yet today" : $"{Words.Count(slept.Count, "sleep", "sleeps")} today, {Household.Span(slept.Sum(Home.Minutes))}{(asleep ? ", asleep now" : "")}";
             }),

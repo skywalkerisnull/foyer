@@ -2,8 +2,11 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 using Feeding.Contracts.V1;
+using Feeding.Data;
 using Google.Protobuf;
 using Google.Protobuf.Reflection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace Feeding.Module.Tests.Api;
@@ -428,5 +431,60 @@ public class ChildrenTests(Containers containers)
         var (status, text) = await BringAsync(api, await FileAsync(api, $"&baby_id={second.Id}"), $"&baby_id={second.Id}");
         Assert.True(status == HttpStatusCode.OK, text);
         Assert.Single((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={second.Id}")).Feeds);
+    }
+
+    /// <summary>What's shared is held by every child's records, whoever asks: what another ate mustn't go.</summary>
+    [Fact]
+    public async Task Clearing_out_looks_at_every_childs_records()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await SecondAsync(api);
+        var day = DateTime.UtcNow.AddDays(-90);
+        using (WhoseRecords.Of(second))
+        {
+            await using var db = await app.Services.GetRequiredService<IDbContextFactory<FeedingContext>>().CreateDbContextAsync(Ct);
+            var gone = DateTime.UtcNow.AddDays(-40);
+            db.Add(new Models.Solids.SolidFoodLog { Food = new() { Name = "Fig", IsDeleted = true, DeletedAt = gone }, LogDate = DateOnly.FromDateTime(day), LoggedAt = day });
+            db.Add(new Models.FeedingEntry { DateTime = day, IsBF = true, IsDeleted = true, DeletedAt = gone });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        // Both are asked about no child, and answer for them all.
+        var kept = await api.GetAsync<GetRecordsKeptResponse>("files/kept");
+        var kinds = kept.Kinds.ToDictionary(k => k.Name);
+        Assert.Equal((0, 1), (kinds["Foods"].Clearable, kinds["Foods"].Held));
+        Assert.Equal(1, kinds["Foods eaten"].Kept);
+        Assert.Equal(1, kinds["Feeds and nappies"].Clearable);
+        var cleared = await api.PostAsync<ClearDeletedResponse>("files:clearDeleted", new ClearDeletedRequest { Confirm = "DELETE", DeletedBefore = kept.DeletedBefore });
+        Assert.Equal(("Feeds and nappies", 1), Assert.Single(cleared.Kinds) is var only ? (only.Name, only.Cleared) : default);
+        Assert.Equal("Fig", Assert.Single((await api.GetAsync<ListServingsResponse>($"servings?first={day:yyyy-MM-dd}&last={day:yyyy-MM-dd}&baby_id={second}")).Servings).Name);
+    }
+
+    /// <summary>A table says nothing of whose it is: it's for whoever was chosen, and what's another's isn't there already.</summary>
+    [Fact]
+    public async Task A_table_is_brought_in_for_the_child_chosen_and_counts_are_one_childs()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await SecondAsync(api);
+        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 111, Time = Rest.Ago(5) });
+        var table = await api.GetStringAsync($"feeding/v1/files/export?kind={(int)FileKind.Feeds}&time_zone=UTC&baby_id=1", Ct);
+        for (var turn = 0; turn < 2; turn++)
+        {
+            foreach (var baby in (int[])[1, second])
+            {
+                var (status, text) = await BringAsync(api, table, $"&time_zone=UTC&baby_id={baby}");
+                Assert.True(status == HttpStatusCode.OK, text);
+                Assert.Equal(111, Assert.Single((await api.GetAsync<ListFeedsResponse>($"feeds?baby_id={baby}")).Feeds).FormulaMl);
+            }
+        }
+
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Breast = true });
+        Assert.Equal(1, (await api.GetAsync<GetExportCountsResponse>("files/counts?baby_id=1")).Entries);
+        Assert.Equal(2, (await api.GetAsync<GetExportCountsResponse>($"files/counts?baby_id={second}")).Entries);
+        Assert.Equal(3, (await api.GetAsync<GetRecordsKeptResponse>("files/kept")).Kinds.Sum(k => k.Kept));
+        Assert.True(Assert.Single((await api.GetAsync<ListFeedsResponse>($"feeds?latest=1&baby_id={second}")).Feeds).Breast);
+        Assert.Equal(111, Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?latest=1&baby_id=1")).Feeds).FormulaMl);
     }
 }

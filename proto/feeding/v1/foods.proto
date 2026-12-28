@@ -116,8 +116,15 @@ message Food {
 
   // Read only. The allergens it's made from, by name, at any remove: deleted ones too, as deleting egg takes none out of an omelette. Not itself.
   repeated string made_from_allergens = 20;
-  // Read only. Its name has something in it that's been reacted to, though made_from doesn't say so: "Egg fingers". Nothing may suggest giving it.
+  // Read only. Its name, or that of something it's made from, has something in it that's been reacted to, though made_from doesn't say so: "Egg fingers". Nothing may suggest giving it.
   bool named_reacted = 21;
+  // Read only. It's in something a reaction was recorded to, at any remove, or is made from what is, and isn't counted with that itself: the pear and the pear puree, after one to pear
+  // crumble. After one to egg, the milk in an omelette isn't. Nothing may suggest giving it, as nobody knows yet which it was.
+  bool within_reacted = 22;
+  // Read only. When it was first had: itself, or in anything made from it. As YYYY-MM-DD, and empty when it hasn't been.
+  string first_had = 23;
+  // Read only. What it was in that time: the meal's name, or that of the food made from it. Empty when it was given as itself.
+  string first_had_via = 24;
 }
 
 message FoodKind {
@@ -138,6 +145,10 @@ message Allergen {
   int32 times_this_week = 7;
   // It and everything made from it, those given lately first.
   repeated Food foods = 8;
+  // Read only. As Food's: then it's never due.
+  bool named_reacted = 9;
+  // Read only. As Food's: then it's never due either.
+  bool within_reacted = 10;
 }
 
 message ListFoodsRequest {

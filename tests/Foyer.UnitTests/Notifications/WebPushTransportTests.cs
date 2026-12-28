@@ -102,7 +102,7 @@ public class WebPushTransportTests
         using var browser = new Browser();
         var payload = new Notice("Time to start Lasagne", "Out of the fridge. Eat at 6:30 pm.", "/mise/cook", "start-1");
 
-        var outcome = await transport.SendAsync(browser.Subscription("https://fcm.googleapis.com/fcm/send/abc"), payload, TimeSpan.FromMinutes(10), urgent: true, Ct);
+        var outcome = await transport.SendAsync(browser.Subscription("https://fcm.googleapis.com/fcm/send/abc"), payload, "alpha.key", TimeSpan.FromMinutes(10), urgent: true, Ct);
 
         Assert.Equal(PushOutcome.Delivered, outcome);
         var request = service.Request!;
@@ -144,7 +144,7 @@ public class WebPushTransportTests
         var (transport, _) = Transport(new PushService(status));
         using var browser = new Browser();
 
-        Assert.Equal(outcome, await transport.SendAsync(browser.Subscription("https://web.push.apple.com/abc"), new Notice("t", "b", "/", "x"), TimeSpan.FromMinutes(1), false, Ct));
+        Assert.Equal(outcome, await transport.SendAsync(browser.Subscription("https://web.push.apple.com/abc"), new Notice("t", "b", "/", "x"), null, TimeSpan.FromMinutes(1), false, Ct));
     }
 
     [Fact]

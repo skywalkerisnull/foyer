@@ -7,16 +7,8 @@
 @if (allergens is not null)
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Solids</h1><WhosePage /></div>
-        @if (said is not null)
-        {
-            <div class="done" role="status"><Icon Name="check" /><span>@said</span>
-                @if (undo is not null && Rights.Log)
-                {
-                    <form method="post" action="@Sittings.Address(undo)/restore"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@(Done!.StartsWith("less", StringComparison.Ordinal) ? "Put it back" : "Undo")</button></form>
-                }
-            </div>
-        }
+        <div class="head"><Up /><h1>Solids</h1><WhosePage /></div>
+        <Said Done="@Done" Back="solids" />
         <div class="btns">@if (Rights.Log)
         {
             <a class="btn p" href="/feeding/log/solids"><Icon Name="plus" />Log solids</a>
@@ -34,8 +26,8 @@
             }
             @foreach (var a in allergens)
             {
-                <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" />
-                    <small>@(a.State == FoodState.Reacted ? "Reaction recorded. Ask your doctor before giving it again." : a.LastGiven.Length == 0 ? "" : $"Last had {Day(a.LastGiven)}, {Words.Count(a.TimesThisWeek, "time", "times")} in 7 days")</small></span></div>
+                <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" Named="a.NamedReacted" Within="a.WithinReacted" />
+                    <small>@(a.State != FoodState.Reacted && (a.NamedReacted || a.WithinReacted) ? "Ask your doctor before giving it." : a.State == FoodState.Reacted ? "Reaction recorded. Ask your doctor before giving it again." : a.LastGiven.Length == 0 ? "" : $"Last had {Day(a.LastGiven)}, {Words.Count(a.TimesThisWeek, "time", "times")} in 7 days")</small></span></div>
             }
         </section>
         <section id="live-week" data-fresh>
@@ -66,7 +58,7 @@
                                 continue;
                             }
 
-                            <span class="ate"><a href="/feeding/timeline/@(s.HasMealId ? "meal" : "solids")/@s.Id[5..]">@s.Name</a><LogLink Kind="reaction" Had="(s.Foods.Select(f => f.FoodId), s.Date, s.Time)" Class="ib" aria-label="@($"Log a reaction to {s.Name}")"><Icon Name="bell" /></LogLink></span>
+                            <span class="ate"><a href="@Sittings.Address(s.Id)">@s.Name</a><LogLink Kind="reaction" Had="(s.Foods.Select(f => f.FoodId), s.Date, s.Time)" Class="ib" aria-label="@($"Log a reaction to {s.Name}")"><Icon Name="bell" /></LogLink></span>
                         }</span></div>
                 }
             }
@@ -77,7 +69,6 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Done { get; set; }
-    private string? said, undo;
     private IReadOnlyList<Allergen>? allergens;
     private IReadOnlyList<Serving> servings = [];
     private IReadOnlyList<Food> foods = [];
@@ -88,8 +79,6 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
-        if (Done?.Split('-', 2) is [("deleted" or "less") and var how, var gone] && System.Text.RegularExpressions.Regex.IsMatch(gone, "^(food|meal)-[0-9]{1,9}$")) (said, undo) = (how == "less" ? "Saved, with less in it" : "Deleted", gone);
         servings = await Api.ServingsAsync(Home.Today.AddDays(-6), Home.Today, Context.RequestAborted);
         foods = await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted);
         // What wants doing first.

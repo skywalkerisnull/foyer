@@ -74,6 +74,8 @@ public class MoveTests(Containers containers)
             await old.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync("20260526120612_AddPersistenceTables", Ct);
             await old.Database.ExecuteSqlRawAsync("""
                 INSERT INTO "SleepSessions" ("StartTime", "EndTime", "DurationMinutes", "CreatedAt", "IsDeleted") VALUES (now() - interval '3 hours', now() - interval '2 hours', 60, now(), false);
+                INSERT INTO "Measurements" ("DateTime", "MeasurementType", "WeightMeasurement_WeightGrams", "WeightMeasurement_IsClothed", "WeightMeasurement_ScaleType", "CreatedAt", "IsDeleted")
+                VALUES (now() - interval '2 hours', 'Weight', 7800, false, 'DigitalBaby', now(), false), (now() - interval '3 hours', 'Weight', 7700, false, 'MechanicalBaby', now(), false);
                 INSERT INTO "Medicines" ("Name", "IntervalHours", "IsActive", "SortOrder", "CreatedAt", "IsDeleted") VALUES ('Panadol', 4, true, 1, now(), false);
                 INSERT INTO "MedicationDoses" ("MedicineId", "AdministeredAt", "CreatedAt", "IsDeleted") SELECT "Id", now() - interval '1 hour', now(), false FROM "Medicines" WHERE "Name" = 'Panadol';
                 """, Ct);
@@ -81,9 +83,12 @@ public class MoveTests(Containers containers)
 
         await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
         await using var app = await FeedingApp.StartAsync(containers, database);
-        Assert.Contains("20261227113526_AddLumenClientIds", await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\""));
+        Assert.Contains("20261228071118_AddHowMeasuredSaid", await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\""));
         using var api = await app.ApiAsync();
         Assert.Equal(60, Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps).Minutes);
+        // What it wrote for a weight is there as it was. The kind of scales it always says isn't taken for an answer, and another is.
+        Assert.Equal([(7.8, ScaleKind.Unspecified), (7.7, ScaleKind.MechanicalBaby)], (await api.GetAsync<ListMeasurementsResponse>("measurements")).Measurements.Select(m => (m.WeightKg, m.Scale)));
+        Assert.Equal(["DigitalBaby", "MechanicalBaby"], await ReadAsync(database, "SELECT \"WeightMeasurement_ScaleType\" FROM feeding.\"Measurements\" WHERE \"HowSaid\" IS NULL ORDER BY \"Id\""));
         Assert.Equal(MedicineState.Waiting, (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines.Single(m => m.Name == "Panadol").Status.State);
         // And what those migrations are for works.
         var sent = new Feed { Breast = true, ClientId = Rest.NewId() };
@@ -92,7 +97,7 @@ public class MoveTests(Containers containers)
 
     private static FeedingContext Open(string database) => new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options);
 
-    private const string BeforeBabies = "20261227113526_AddLumenClientIds";
+    private const string BeforeBabies = "20261228071118_AddHowMeasuredSaid";
     private static readonly string[] Theirs = ["ChartInsights", "ChatConversations", "Events", "FeedingEntries", "FoodPlans", "FoodReactions", "MealLogs", "Measurements", "MedicationDoses", "SleepSessions", "SolidFoodLogs"];
 
     /// <summary>In the shape today's app has, with invented rows in every table there is, half of them deleted. The profile is as given, or there's none.</summary>

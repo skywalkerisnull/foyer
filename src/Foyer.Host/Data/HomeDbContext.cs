@@ -26,6 +26,15 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<LumenMessageEntity> LumenMessages => Set<LumenMessageEntity>();
     public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
     public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
+    public DbSet<ModelUseEntity> ModelUse => Set<ModelUseEntity>();
+    public DbSet<NoticeEntity> Notices => Set<NoticeEntity>();
+    public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
+    public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
+
+    public DbSet<WeatherPlaceEntity> WeatherPlace => Set<WeatherPlaceEntity>();
+    public DbSet<WeatherHourEntity> WeatherHours => Set<WeatherHourEntity>();
+    public DbSet<WeatherDayEntity> WeatherDays => Set<WeatherDayEntity>();
+    public DbSet<ClimateMonthEntity> ClimateMonths => Set<ClimateMonthEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -118,6 +127,96 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(c => c.StartsAt);
             e.HasOne<CalendarEntity>().WithMany().HasForeignKey(c => c.CalendarId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<WeatherPlaceEntity>(e =>
+        {
+            e.ToTable("weather_place", t =>
+            {
+                t.HasCheckConstraint("ck_weather_place_one", "id = 1");
+                t.HasCheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
+                t.HasCheckConstraint("ck_weather_place_height", "elevation_m BETWEEN 0 AND 5000 AND elevation_m % 50 = 0");
+                t.HasCheckConstraint("ck_weather_place_climate", "climate BETWEEN 0 AND 5 AND suggested_climate BETWEEN 0 AND 5");
+                t.HasCheckConstraint("ck_weather_place_source", "source BETWEEN 0 AND 2 AND (source = 2) = (house_weather IS NOT NULL) AND (source = 2 OR NOT fill_in)");
+                t.HasCheckConstraint("ck_weather_place_own_frost", "(own_first_frost IS NULL) = (own_last_frost IS NULL)");
+            });
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(p => p.Town).HasColumnName("town").HasMaxLength(80);
+            e.Property(p => p.LatitudeTenths).HasColumnName("latitude_tenths");
+            e.Property(p => p.LongitudeTenths).HasColumnName("longitude_tenths");
+            e.Property(p => p.ElevationM).HasColumnName("elevation_m");
+            e.Property(p => p.Climate).HasColumnName("climate");
+            e.Property(p => p.SuggestedClimate).HasColumnName("suggested_climate");
+            e.Property(p => p.FirstFrost).HasColumnName("first_frost");
+            e.Property(p => p.LastFrost).HasColumnName("last_frost");
+            e.Property(p => p.OwnFirstFrost).HasColumnName("own_first_frost");
+            e.Property(p => p.OwnLastFrost).HasColumnName("own_last_frost");
+            e.Property(p => p.Source).HasColumnName("source");
+            e.Property(p => p.HouseWeather).HasColumnName("house_weather").HasMaxLength(255);
+            e.Property(p => p.RainSensor).HasColumnName("rain_sensor").HasMaxLength(255);
+            e.Property(p => p.WindSensor).HasColumnName("wind_sensor").HasMaxLength(255);
+            e.Property(p => p.GustSensor).HasColumnName("gust_sensor").HasMaxLength(255);
+            e.Property(p => p.TemperatureSensor).HasColumnName("temperature_sensor").HasMaxLength(255);
+            e.Property(p => p.HumiditySensor).HasColumnName("humidity_sensor").HasMaxLength(255);
+            e.Property(p => p.FillIn).HasColumnName("fill_in");
+            e.Property(p => p.HouseCredit).HasColumnName("house_credit").HasMaxLength(200);
+            e.Property(p => p.Trouble).HasColumnName("trouble").HasMaxLength(300);
+            e.Ignore(p => p.AsksOpenMeteo);
+            e.Ignore(p => p.UsualFirstFrost);
+            e.Ignore(p => p.UsualLastFrost);
+            e.Property(p => p.ClimateFrom).HasColumnName("climate_from");
+            e.Property(p => p.ClimateTo).HasColumnName("climate_to");
+            e.Property(p => p.SetBy).HasColumnName("set_by");
+            e.Property(p => p.SetAt).HasColumnName("set_at");
+            e.Property(p => p.NextFetchAt).HasColumnName("next_fetch_at");
+            e.Property(p => p.LastTriedAt).HasColumnName("last_tried_at");
+            e.Property(p => p.LastOkAt).HasColumnName("last_ok_at");
+            e.Property(p => p.Failures).HasColumnName("failures");
+            e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(p => p.SetBy).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<WeatherHourEntity>(e =>
+        {
+            e.ToTable("weather_hours");
+            e.HasKey(h => h.At);
+            e.Property(h => h.At).HasColumnName("at").ValueGeneratedNever();
+            e.Property(h => h.TemperatureC).HasColumnName("temperature_c").HasPrecision(4, 1);
+            e.Property(h => h.HumidityPct).HasColumnName("humidity_pct");
+            e.Property(h => h.DewPointC).HasColumnName("dew_point_c").HasPrecision(4, 1);
+            e.Property(h => h.RainMm).HasColumnName("rain_mm").HasPrecision(5, 2);
+            e.Property(h => h.RainChancePct).HasColumnName("rain_chance_pct");
+            e.Property(h => h.WindKmh).HasColumnName("wind_kmh").HasPrecision(5, 1);
+            e.Property(h => h.GustKmh).HasColumnName("gust_kmh").HasPrecision(5, 1);
+            e.Property(h => h.WindFromDeg).HasColumnName("wind_from_deg");
+            e.Property(h => h.CloudPct).HasColumnName("cloud_pct");
+            e.Property(h => h.Et0Mm).HasColumnName("et0_mm").HasPrecision(5, 2);
+            e.Property(h => h.SoilC).HasColumnName("soil_c").HasPrecision(4, 1);
+            e.Property(h => h.Forecast).HasColumnName("forecast");
+        });
+        model.Entity<WeatherDayEntity>(e =>
+        {
+            e.ToTable("weather_days");
+            e.HasKey(d => d.Day);
+            e.Property(d => d.Day).HasColumnName("day").ValueGeneratedNever();
+            e.Property(d => d.MinC).HasColumnName("min_c").HasPrecision(4, 1);
+            e.Property(d => d.MaxC).HasColumnName("max_c").HasPrecision(4, 1);
+            e.Property(d => d.RainMm).HasColumnName("rain_mm").HasPrecision(7, 2);
+            e.Property(d => d.Et0Mm).HasColumnName("et0_mm").HasPrecision(6, 2);
+            e.Property(d => d.Et0Rough).HasColumnName("et0_rough");
+            e.Property(d => d.GustKmh).HasColumnName("gust_kmh").HasPrecision(5, 1);
+            e.Property(d => d.Hours).HasColumnName("hours");
+            e.Property(d => d.Forecast).HasColumnName("forecast");
+        });
+        model.Entity<ClimateMonthEntity>(e =>
+        {
+            e.ToTable("climate_months", t => t.HasCheckConstraint("ck_climate_months_month", "month BETWEEN 1 AND 12"));
+            e.HasKey(m => m.Month);
+            e.Property(m => m.Month).HasColumnName("month").ValueGeneratedNever();
+            e.Property(m => m.MeanMinC).HasColumnName("mean_min_c").HasPrecision(4, 1);
+            e.Property(m => m.MeanMaxC).HasColumnName("mean_max_c").HasPrecision(4, 1);
+            e.Property(m => m.MeanRainMm).HasColumnName("mean_rain_mm").HasPrecision(6, 1);
+            e.Property(m => m.MeanEt0Mm).HasColumnName("mean_et0_mm").HasPrecision(5, 2);
+            e.Property(m => m.FrostNights).HasColumnName("frost_nights").HasPrecision(4, 1);
+        });
         model.Entity<SettingEntity>(e =>
         {
             e.ToTable("settings");
@@ -196,6 +295,14 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(u => u.TokensSent).HasColumnName("tokens_sent");
             e.Property(u => u.TokensWritten).HasColumnName("tokens_written");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(u => u.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<ModelUseEntity>(e =>
+        {
+            e.ToTable("model_use");
+            e.HasKey(u => new { u.Use, u.Day });
+            e.Property(u => u.Use).HasColumnName("use").HasMaxLength(80);
+            e.Property(u => u.Day).HasColumnName("day");
+            e.Property(u => u.Asked).HasColumnName("asked");
         });
         model.Entity<AssistantGrantEntity>(e =>
         {
@@ -286,6 +393,54 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(d => d.PersonId);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(d => d.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
+        model.Entity<ClearedAttentionEntity>(e =>
+        {
+            e.ToTable("cleared_attention");
+            e.HasKey(c => new { c.PersonId, c.Part, c.Item });
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(c => c.Item).HasColumnName("item").HasMaxLength(64);
+            e.Property(c => c.At).HasColumnName("at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<NoticeEntity>(e =>
+        {
+            e.ToTable("notices");
+            e.HasKey(n => n.Id);
+            e.Property(n => n.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(n => n.PersonId).HasColumnName("person_id");
+            e.Property(n => n.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(n => n.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(n => n.Tag).HasColumnName("tag").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Item).HasColumnName("item").HasMaxLength(64);
+            e.Property(n => n.About).HasColumnName("about").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Occasion).HasColumnName("occasion").HasMaxLength(Notice.LongestAbout);
+            e.Property(n => n.Words).HasColumnName("words");
+            e.Property(n => n.At).HasColumnName("at");
+            e.Property(n => n.Until).HasColumnName("until");
+            e.HasIndex(n => new { n.PersonId, n.Part, n.Tag }).IsUnique();
+            e.HasIndex(n => new { n.Part, n.About });
+            e.HasIndex(n => n.Until);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<HeardBackEntity>(e =>
+        {
+            e.ToTable("heard_back");
+            e.HasKey(h => h.Id);
+            e.Property(h => h.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(h => h.Turn).HasColumnName("turn").UseIdentityAlwaysColumn();
+            e.Property(h => h.PersonId).HasColumnName("person_id");
+            e.Property(h => h.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(h => h.What).HasColumnName("what");
+            e.Property(h => h.Kind).HasColumnName("kind").HasMaxLength(80);
+            e.Property(h => h.About).HasColumnName("about").HasMaxLength(Notice.LongestAbout);
+            e.Property(h => h.Occasion).HasColumnName("occasion").HasMaxLength(Notice.LongestAbout);
+            e.Property(h => h.At).HasColumnName("at");
+            e.Property(h => h.Tries).HasColumnName("tries");
+            e.Property(h => h.NextAt).HasColumnName("next_at");
+            e.HasIndex(h => new { h.Part, h.Turn });
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(h => h.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
         model.Entity<NotificationChoiceEntity>(e =>
         {
             e.ToTable("notification_choices", t => t.HasCheckConstraint("ck_notification_choices_lead", "lead_days BETWEEN 0 AND 7"));
@@ -342,7 +497,7 @@ public sealed class PersonEntity
     public short Colour { get; set; }
     /// <summary>The sign-in's OIDC subject.</summary>
     public string? Subject { get; set; }
-    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do. Null until they sign in.</summary>
+    /// <summary>Whether their latest sign-in was an adult's, for showing what they may do and for what they're told. Null until they sign in, and again once they do with no role here.</summary>
     public bool? SignedInAsAdult { get; set; }
     /// <summary>The zone they chose, or null to go by where their device is.</summary>
     public string? TimeZone { get; set; }

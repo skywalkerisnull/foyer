@@ -9,24 +9,25 @@
     <div class="wrap narrow">
         <div class="head"><h1>Record a harvest</h1></div>
         <section>
-            <form method="post" @onsubmit="SaveAsync" @formname="harvest" novalidate>
+            <form method="post" action="/potager/harvests/new" @onsubmit="SaveAsync" @formname="harvest" data-home="@Clock.Zone.Id" novalidate>
                 <AntiforgeryToken />
                 <input type="hidden" name="Form.Id" value="@Form.Id" />
                 @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
                 <Field Id="what" Label="What" Error="@(Error("plant_id") ?? Error("planting_id"))">
-                    <select class="box" id="what" name="Form.What" aria-describedby="what-error">
+                    <select class="box" id="what" name="Form.What" required aria-describedby="what-error">
                         <option value="">Choose what was picked</option>
                         @if (growing.Count > 0)
                         {
-                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {p.BedName}" : p.PlantName) }</optgroup>
+                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {GardenText.In(p)}" : p.PlantName) }</optgroup>
                         }
                         <optgroup label="Anything else">@foreach (var p in plants) { @Option("plant:" + p.Id, p.Name) }</optgroup>
                     </select>
                 </Field>
-                <Field Id="amount" Label="How much" Error="@Error("amount")"><input class="box" id="amount" name="Form.Amount" value="@Form.Amount" inputmode="decimal" autocomplete="off" aria-invalid="@(Error("amount") is null ? null : "true")" aria-describedby="amount-error" /></Field>
+                <Field Id="amount" Label="How much" Error="@Error("amount")"><input class="box" id="amount" name="Form.Amount" value="@Form.Amount" inputmode="decimal" autocomplete="off" required pattern="[0-9.,\s]*[1-9][0-9.,\s]*" title="A number, more than nothing" aria-invalid="@(Error("amount") is null ? null : "true")" aria-describedby="amount-error" /></Field>
                 <Choices T="HarvestUnit" Legend="In" Name="Form.Unit" Names="GardenText.Units" Value="Form.Unit" Error="@Error("unit")" />
-                <Field Id="on" Label="When" Error="@Error("picked_on")"><input class="box" type="date" id="on" name="Form.On" value="@Form.On" max="@Today" aria-describedby="on-error" /></Field>
+                <Field Id="on" Label="When" Error="@Error("picked_on")"><input class="box" type="date" id="on" name="Form.On" value="@Form.On" required max="@Today" aria-describedby="on-error" /></Field>
                 <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                @if (Context.User.May(PotagerPolicies.Plan)) { <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Seed" value="true" checked="@Form.Seed" />Kept seed from it</label></div> }
                 @if (pantry == Pantry.Ready)
                 {
                     <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked in the last two weeks.</p></div>
@@ -51,6 +52,7 @@
         public string? On { get; set; }
         public string? Note { get; set; }
         public bool InPantry { get; set; }
+        public bool Seed { get; set; }
     }
 
     [SupplyParameterFromForm(FormName = "harvest")] private Input? Form { get; set; }
@@ -84,16 +86,17 @@
             saved = await Api.RecordAsync(new Harvest
             {
                 Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
-            }, Form.InPantry, Context.RequestAborted);
+            }, Form.InPantry, Form.Seed, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
+            if (Later.Is(Context)) Nav.NavigateTo(Later.Refused("/potager/harvests/new", ex));
             errors = ex.Fields;
             // Sending it again is meant this time.
             if (errors.ContainsKey("id")) Form.Id = Guid.CreateVersion7().ToString();
             return;
         }
 
-        Nav.NavigateTo(GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry));
+        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry));
     }
 }

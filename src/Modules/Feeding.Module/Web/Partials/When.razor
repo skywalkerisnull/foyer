@@ -6,6 +6,10 @@
         <input class="box" type="date" name="@Date" value="@Of.Posted[Date]" aria-label="@Label: date" />
         <input class="box" type="time" name="@Time" value="@Of.Posted[Time]" aria-label="@Label: time" aria-invalid="@(Of.Error(Time) is null ? null : "true")" />
     </div>
+    @if (Ago)
+    {
+        <p class="n says" data-ago></p>
+    }
     <p class="wrong" id="@Time-error">@Of.Error(Time)</p>
 </fieldset>
 
@@ -14,4 +18,6 @@
     [Parameter] public string Label { get; set; } = "When";
     [Parameter] public string Date { get; set; } = "date";
     [Parameter] public string Time { get; set; } = "time";
+    /// <summary>Says how long ago that is, as it's moved (feeding.js).</summary>
+    [Parameter] public bool Ago { get; set; }
 }

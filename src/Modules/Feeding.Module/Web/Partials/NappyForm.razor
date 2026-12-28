@@ -1,6 +1,6 @@
 <LogShell Name="log-nappy">
-    <Choice Name="wet" Label="Wet" Options="Sizes" />
-    <Choice Name="dirty" Label="Dirty" Options="Sizes" />
+    <Choice Name="wet" Label="Wet" Options="Sizes" Short="Letters" />
+    <Choice Name="dirty" Label="Dirty" Options="Sizes" Short="Letters" />
     <Choice Name="bowels" Label="Bowels" Class="if-dirty" Options="@([("1", "Wet"), ("2", "Dry")])" />
     <fieldset class="if-dirty" aria-describedby="colour-error">
         <legend>Colour</legend>
@@ -17,11 +17,12 @@
         <p class="wrong" id="colour-error">@Of.Error("colour")</p>
     </fieldset>
     <When />
-    <Field Name="notes" Label="Notes" Long="true" Max="4000" />
+    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as mucus, or a strong smell" Max="4000" />
 </LogShell>
 
 @code {
-    private static readonly IReadOnlyList<(string, string)> Sizes = [("0", "No"), ("1", "Small"), ("2", "Medium"), ("3", "Large")];
+    private static readonly IReadOnlyList<(string, string)> Sizes = [("0", "None"), ("1", "Small"), ("2", "Medium"), ("3", "Large")];
+    private static readonly IReadOnlyList<string> Letters = ["None", "S", "M", "L"];
     private static readonly IReadOnlyList<(NappyColour, string, string)> Colours =
     [
         (NappyColour.Black, "Black", "#1a1a1a"), (NappyColour.GreenishBrown, "Green-brown", "#5a6b3a"), (NappyColour.Yellow, "Yellow", "#e8c25a"),

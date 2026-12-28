@@ -4,6 +4,7 @@ package feeding.v1;
 
 import "google/api/annotations.proto";
 import "google/api/httpbody.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
 
@@ -15,20 +16,43 @@ service FileService {
     option (google.api.http) = {get: "/v1/files/export"};
   }
 
-  // Brings in what isn't there yet from a file of EVERYTHING, made here or by today's app: feeds and nappies, measurements, sleeps and
-  // events. Something of the same kind at the same time is taken to be there already, deleted or not. Nothing there is changed or taken
-  // away. If any of it can't be read, none of it is brought in. At most 25 MB.
+  // Brings in what isn't there yet from a file made here or by today's app. What kind of file it is, is told from what's in it.
+  // Something of the same kind at the same time is taken to be there already, deleted or not. Nothing there is changed or taken away.
+  // From EVERYTHING: feeds and nappies, measurements, sleeps and events. If any of it can't be read, none of it is brought in. At most 25 MB.
+  // From a table, which is any of the CSV files or an Excel workbook: every kind there's a table of. What was given is found by its name
+  // among the foods, meals and medicines there are. A row that can't be right is left out and named in problems, and the rest is brought in.
+  // At most 5 MB and 50,000 rows.
   rpc ImportRecords(ImportRecordsRequest) returns (ImportRecordsResponse) {
     option (google.api.http) = {
       post: "/v1/files:import"
       body: "file"
     };
   }
+
+  // How much there is to take out for some days.
+  rpc GetExportCounts(GetExportCountsRequest) returns (GetExportCountsResponse) {
+    option (google.api.http) = {get: "/v1/files/counts"};
+  }
+
+  // How much is kept, and what of it was deleted long enough ago to be cleared out.
+  rpc GetRecordsKept(GetRecordsKeptRequest) returns (GetRecordsKeptResponse) {
+    option (google.api.http) = {get: "/v1/files/kept"};
+  }
+
+  // Takes away for good what was deleted over 30 days ago: all of it, or nothing if that fails. What something kept still points to stays, such
+  // as a food that was eaten or a medicine with doses. It can't be undone, and no assistant may do it.
+  rpc ClearDeleted(ClearDeletedRequest) returns (ClearDeletedResponse) {
+    option (google.api.http) = {
+      post: "/v1/files:clearDeleted"
+      body: "*"
+    };
+  }
 }
 
 enum FileKind {
   FILE_KIND_UNSPECIFIED = 0;
-  // JSON of all that's recorded, deleted or not, but for talks with Lumen and the nursery's temperatures.
+  // JSON of all that's recorded, deleted or not, but for talks with Lumen and the nursery's temperatures. For some days it's what happened on
+  // those, and still every food, meal, medicine and setting.
   FILE_KIND_EVERYTHING = 1;
   // CSV, a line each, oldest first, without what's deleted. Times are the household's own, such as 2026-12-27 14:05.
   FILE_KIND_FEEDS = 2;
@@ -39,11 +63,13 @@ enum FileKind {
   FILE_KIND_DOSES = 7;
   FILE_KIND_MEASUREMENTS = 8;
   FILE_KIND_EVENTS = 9;
+  // An Excel workbook with a sheet for each of the kinds from FEEDS to EVENTS, as their CSV files have them.
+  FILE_KIND_WORKBOOK = 10;
 }
 
 message GetExportRequest {
   FileKind kind = 1;
-  // YYYY-MM-DD, both included. Left out: from the beginning, or to the end. EVERYTHING takes neither.
+  // YYYY-MM-DD, both included. Left out: from the beginning, or to the end.
   string first = 2;
   string last = 3;
   // An IANA name. Left out: UTC.
@@ -56,8 +82,10 @@ message ImportRecordsRequest {
   google.api.HttpBody file = 1;
   // False: only counts what there is to bring in.
   bool save = 2;
+  // An IANA name: the zone a table's times are in, where the file itself doesn't say. Left out: UTC.
+  string time_zone = 3;
   // Whose, as BabyService says.
-  int32 baby_id = 3;
+  int32 baby_id = 4;
 }
 
 message ImportedKind {
@@ -72,4 +100,78 @@ message ImportRecordsResponse {
   repeated ImportedKind kinds = 1;
   // What's in the file that isn't brought in, in words. Empty when that's nothing.
   repeated string left_out = 2;
+  // The first 50 rows of a table that can't be brought in.
+  repeated ImportProblem problems = 3;
+  // How many there are altogether.
+  int32 problem_count = 4;
+  // What to know before bringing it in, in words.
+  repeated string warnings = 5;
+}
+
+message ImportProblem {
+  // The sheet, or the kind of record in a CSV file.
+  string table = 1;
+  // As a spreadsheet numbers them: the headings are row 1.
+  int32 row = 2;
+  // In words.
+  string reason = 3;
+}
+
+message GetExportCountsRequest {
+  // As for GetExport.
+  string first = 1;
+  string last = 2;
+  string time_zone = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
+}
+
+message GetExportCountsResponse {
+  // What happened on those days, reactions too. A meal is one, whatever was in it, and so is a nappy changed at a feed.
+  int32 entries = 1;
+  // Of the entries.
+  int32 reactions = 2;
+  // All there are, whatever the days.
+  int32 foods = 3;
+  int32 medicines = 4;
+}
+
+message GetRecordsKeptRequest {}
+
+message KindKept {
+  // In words, such as "Feeds and nappies".
+  string name = 1;
+  int32 kept = 2;
+  int32 deleted = 3;
+  // Of those deleted, how many ClearDeleted would take away.
+  int32 clearable = 4;
+  // Of those deleted, how many are as old and stay, since something kept still points to them.
+  int32 held = 5;
+}
+
+message GetRecordsKeptResponse {
+  repeated KindKept kinds = 1;
+  // What all of Feeding takes up in the database, the nursery's temperatures and talks with Lumen too.
+  int64 size_bytes = 2;
+  // When a record was last added, changed or deleted. Left out when there are none.
+  google.protobuf.Timestamp last_write_time = 3;
+  // Clearable is what was deleted before this.
+  google.protobuf.Timestamp deleted_before = 4;
+}
+
+message ClearDeletedRequest {
+  // The word DELETE, as whoever asks for it typed it.
+  string confirm = 1;
+  // From GetRecordsKept, so that what's taken away is what was counted. At least 30 days ago.
+  google.protobuf.Timestamp deleted_before = 2;
+}
+
+message ClearedKind {
+  string name = 1;
+  int32 cleared = 2;
+}
+
+message ClearDeletedResponse {
+  // Only the kinds there were any of.
+  repeated ClearedKind kinds = 1;
 }

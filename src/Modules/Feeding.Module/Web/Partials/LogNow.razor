@@ -1,0 +1,49 @@
+@* What the "Log now" buttons on a page send. It's here once, outside what's kept up to date, and they name it. *@
+@inject FeedingClient Api
+@inject Household Home
+@inject Rights Rights
+@if (said is not null)
+{
+    <div class="done" role="status"><Icon Name="@(made is not null || Done == "unlogged" ? "check" : "bell")" /><span>@said</span>
+        @if (made is not null && !already && Rights.Log)
+        {
+            <form method="post" action="@FoodEndpoints.UndoAt(made.Id, At)"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo-log" /><button class="btn">Undo</button></form>
+        }
+    </div>
+}
+@if (Rights.Log)
+{
+    <form method="post" id="log-now" action="@FoodEndpoints.LogAt(At)" hx-disabled-elt="[form=log-now]" hidden><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="log-now" /><input type="hidden" name="client_id" value="@Guid.NewGuid()" /></form>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>The page to come back to, as FoodEndpoints has it.</summary>
+    [Parameter, EditorRequired] public string At { get; set; } = "";
+    /// <summary>What the page's address ended with.</summary>
+    [Parameter] public string? Done { get; set; }
+    private string? said;
+    private Serving? made;
+    /// <summary>By another press, or by someone else.</summary>
+    private bool already;
+
+    protected override async Task OnInitializedAsync()
+    {
+        said = Done switch
+        {
+            "unlogged" => "Taken off again", "gone" => "That's been deleted, so it wasn't logged.",
+            "reacted" => "A reaction to it, or to something in it or made with it, has been recorded. It wasn't logged.", _ => null,
+        };
+        if (Done?.Split('-') is not [("logged" or "already") and var how, ("food" or "meal") and var kind, var number] || !int.TryParse(number, out var id)) return;
+        try
+        {
+            made = await Api.GetAsync<Serving>(kind == "food" ? "solids" : kind, id, Context.RequestAborted);
+            already = how == "already";
+            said = $"{made.Name} {(already ? "was already recorded" : "recorded")}, {Home.When(made.Time)}";
+        }
+        catch (ApiNotFoundException)
+        {
+            // Taken off since.
+        }
+    }
+}

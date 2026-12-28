@@ -1,22 +1,25 @@
 using System.Globalization;
 using System.Security.Claims;
 using Potager.Contracts.Garden.V1;
+using Potager.Notifications;
+using Potager.Rules;
 
 namespace Potager.Web;
 
-/// <summary>The garden in Foyer's search: plants, and beds with what's in them.</summary>
+/// <summary>The garden in Foyer's search: plants, beds with what's in them, and packets of seed.</summary>
 internal sealed class GardenSearch(PotagerClient api) : ISearch
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlants", "ListBeds")]
+    [Rpc("ListPlants", "ListBeds", "ListSeedPackets")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
     {
-        var (plants, beds) = (api.PlantsAsync(ct), api.BedsAsync(ct));
+        var (plants, beds, seeds) = (api.PlantsAsync(ct), api.BedsAsync(ct), api.SeedsAsync(ct: ct));
         bool Has(string text) => text.Contains(words, StringComparison.OrdinalIgnoreCase);
         var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
-            .Select(b => new SearchHit(b.Name, b.Growing.Count == 0 ? "In the garden" : $"In the garden: {string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/garden#bed-" + b.Id));
-        return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id))).Take(8)];
+            .Select(b => new SearchHit(b.Name, $"{(b.AreaName.Length > 0 ? b.AreaName : "In the garden")}{(b.Growing.Count == 0 ? "" : ": ")}{string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/beds/" + b.Id));
+        return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id)))
+            .Concat((await seeds).Where(p => Has(p.PlantName) || Has(p.Variety)).Select(p => new SearchHit(p.Variety.Length > 0 ? p.Variety : p.PlantName, $"Seed: {p.PlantName}, {GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()}{(p.Left == SeedLeft.Some ? " left" : "")}", "/potager/seeds/" + p.Id))).Take(8)];
     }
 }
 
@@ -32,31 +35,57 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
     [
         // Two rows of the same thing in one bed are one thing to look at.
-        .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
-            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", p.BedName, "/potager/plantings/" + p.Id)),
+        .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct: ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
+            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", GardenText.In(p), "/potager/plantings/" + p.Id)),
     ];
 
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-/// <summary>What won't wait: something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
-internal sealed class GardenAttention(PotagerClient api) : IAttention
+/// <summary>What won't wait: wicking boxes to fill, something ready to pick, or the last weeks to sow something on the family's list. Only what this person may do something about.</summary>
+internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IAttention
 {
     public string Module => PotagerModule.Id;
 
     [Rpc("ListJobs")]
-    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct) =>
-    [
-        .. from j in (await api.JobsAsync(ct)).Jobs
-           where j.Pressing && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
-           select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant"),
-    ];
+    public async Task<IReadOnlyList<AttentionItem>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
+    {
+        var jobs = (await api.JobsAsync(ct)).Jobs;
+        List<Job> fills = user.May(PotagerPolicies.Jobs) ? [.. jobs.Where(j => j.Kind == JobKind.Fill)] : [];
+        return
+        [
+            .. fills.Count > 0 ? (AttentionItem[])[Fill(fills, GardenClock.At(clock.Today, TimeOnly.MinValue, clock.Zone))] : [],
+            .. from j in jobs
+               where j.Kind == JobKind.FirstFill && user.May(PotagerPolicies.Jobs)
+               select new AttentionItem(j.Title, j.Detail, "/potager/jobs", "Say", j.AboutId, "boxes-new"),
+            .. from j in jobs
+               where j.Pressing && j.Kind != JobKind.Fill && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
+               select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? ReadyNotices.About(j.AboutId) : null),
+        ];
+    }
+
+    /// <summary>One line for all of them, as they're told of: it's one trip with the hose.</summary>
+    /// <param name="today">When today began, for one low since the last look.</param>
+    internal static AttentionItem Fill(IReadOnlyList<Job> jobs, DateTimeOffset today)
+    {
+        static DateTimeOffset? At(string at) => at.Length == 0 ? null : DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
+        List<string> Names(IEnumerable<Job> of) => [.. of.Select(j => j.Title[JobRules.Fills.Length..])];
+        var (names, empty) = (Names(jobs), Names(jobs.Where(j => j.Pressing)));
+        return new(FillNotices.Title(names),
+            jobs.Count == 1 ? jobs[0].Detail : empty.Count > 0 ? $"{JobRules.List(empty)} {(empty.Count == 1 ? "is" : "are")} probably empty, by our estimate" : $"{JobRules.List(names)}, by our estimate",
+            jobs.Count == 1 ? Do(jobs[0]) : "/potager/jobs", "Fill", FillNotices.Occasion(jobs.Select(j => (At(j.SeenFrom) ?? today, At(j.WorseFrom)))), FillNotices.About);
+    }
+
+    /// <summary>What's ready is worse left. What's to sow is only here in its last weeks: it's late already.</summary>
+    internal static string Occasion(Job job, DateOnly today) =>
+        job.Kind == JobKind.Harvest ? AttentionItem.When(DateOnly.ParseExact(job.DueFrom, "yyyy-MM-dd", CultureInfo.InvariantCulture), today) : job.DueFrom;
 
     /// <summary>Where a job is done.</summary>
     public static string Do(Job job) => job.Kind switch
     {
         JobKind.Harvest => "/potager/harvests/new?planting=" + job.AboutId,
         JobKind.Sow => "/potager/plantings/new?plant=" + job.AboutId,
+        JobKind.Fill => "/potager/beds/" + job.AboutId,
         _ => "/potager/jobs",
     };
 }

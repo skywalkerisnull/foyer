@@ -8,7 +8,7 @@ using ModelContextProtocol.Server;
 namespace Foyer.Host.Assistants;
 
 /// <summary>What Foyer needs to know of a tool to allow it, beyond what the assistant is told.</summary>
-/// <param name="Part">Whose it is; <see cref="AssistantProof.Home"/> for Foyer's own.</param>
+/// <param name="Part">Whose it is; one of <see cref="AssistantProof.Own"/> for Foyer's.</param>
 /// <param name="Outside">It reaches beyond Foyer, or doesn't say that it doesn't: a page someone gives the address of, a shop's search.</param>
 /// <param name="ForItsAnswer">It changes something, and is called for what it says back.</param>
 /// <param name="Ids">What its arguments are the ids of, where their names don't say (<see cref="IdOfAttribute"/>).</param>
@@ -45,12 +45,12 @@ internal sealed record ToolFacts(string Name, string Title, string Part, bool Ch
 internal sealed class ToolSet
 {
     private static readonly Type[] Free = [typeof(HomeTools), typeof(AssistantTools)];
-    public static readonly Type[] Ours = [.. Free, typeof(NotificationTools)];
+    public static readonly Type[] Ours = [.. Free, typeof(NotificationTools), typeof(Weather.WeatherTools)];
     private readonly Dictionary<string, ToolFacts> tools = new(StringComparer.Ordinal);
 
     public ToolSet(IReadOnlyList<IModule> catalogue)
     {
-        foreach (var (part, type) in Ours.Select(t => (AssistantProof.Home, t)).Concat(catalogue.SelectMany(m => m.Tools.Select(t => (m.Info.Id, t)))))
+        foreach (var (part, type) in Ours.Select(t => (t == typeof(Weather.WeatherTools) ? AssistantProof.Weather : AssistantProof.Home, t)).Concat(catalogue.SelectMany(m => m.Tools.Select(t => (m.Info.Id, t)))))
         {
             foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static))
             {

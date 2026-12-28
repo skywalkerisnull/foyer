@@ -10,12 +10,19 @@
 {
     @* What's said above the form keeps up with what's logged. The form is left alone. *@
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-left="@Home.Left">
-        <div class="head"><h1>@Title</h1></div>
+        <div class="head"><Up /><h1>@(Name ?? Title)</h1></div>
         <Clashed With="clash" />
+        @if (open is not null)
+        {
+            @Above
+        }
         @ChildContent
         @if (Rights.Change(Kind))
         {
-        <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
+        <section id="change">@if (Name is not null)
+        {
+            <h2>@Title</h2>
+        }<LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
         }
         @if (open is not null && Rights.Change(Kind))
         {
@@ -33,6 +40,8 @@
     /// <summary>In words, such as "a food".</summary>
     [Parameter, EditorRequired] public string One { get; set; } = "";
     [Parameter] public int? Id { get; set; }
+    /// <summary>What it's called, for a page that's about it first and changes it further down.</summary>
+    [Parameter] public string? Name { get; set; }
     /// <summary>Where one of these is, and where they're all listed.</summary>
     [Parameter, EditorRequired] public string At { get; set; } = "";
     [Parameter, EditorRequired] public string List { get; set; } = "";
@@ -40,6 +49,8 @@
     /// <summary>What a new one starts with.</summary>
     [Parameter] public IReadOnlyDictionary<string, string> Fresh { get; set; } = Logbook.NoErrors;
     [Parameter] public RenderFragment? ChildContent { get; set; }
+    /// <summary>What can be done to one there is without its form. Only for someone who may change it.</summary>
+    [Parameter] public RenderFragment? Above { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private Open? open;
     private Posted? fields;

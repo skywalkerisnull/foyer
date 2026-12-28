@@ -8,15 +8,16 @@ namespace Feeding.Module.Web;
 /// <param name="Show">One of <see cref="Shows"/>.</param>
 /// <param name="Kinds">Any of these. None is every kind.</param>
 /// <param name="Every">Only what's meant to be given at least this often, in days.</param>
+/// <param name="Open">What's chosen in the drawing, by its key, or nothing.</param>
 /// <param name="Sort">The list's column, with "-" before it for the other way up.</param>
-public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyList<int> Kinds, int? Every, string Sort, bool Deleted)
+public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyList<int> Kinds, int? Every, string Sort, bool Deleted, string Open = "")
 {
     public static readonly IReadOnlyList<(string Id, string Name)> Views = [("cards", "Cards"), ("list", "List"), ("from", "Made from")];
     public static readonly IReadOnlyList<(string Id, string Name)> Types = [("", "Everything"), ("ingredient", "Ingredients"), ("food", "Foods"), ("meal", "Meals")];
     /// <summary>What's been reacted to is under that, and never among what's due or still to try.</summary>
     public static readonly IReadOnlyList<(string Id, string Name, Func<FoodItem, bool> Has)> Shows =
     [
-        ("", "All", _ => true), ("allergens", "Allergens", i => i.Allergen), ("due", "Due", i => i.Due), ("never", "Not had yet", i => i.State == FoodState.NotYet),
+        ("", "All", _ => true), ("allergens", "Allergens", i => i.Allergen), ("due", "Due", i => i.Due), ("never", "Not had yet", i => i.State == FoodState.NotYet && !i.Named),
         ("had", "Had", i => i.Had.Length > 0), ("reacted", "Reaction", i => i.State == FoodState.Reacted),
     ];
     private static readonly string[] Columns = ["name", "state", "last", "times"];
@@ -27,7 +28,8 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
         Shows.Any(s => s.Id == query["show"]) ? query["show"].ToString() : "",
         Types.Any(t => t.Id == query["type"]) ? query["type"].ToString() : "",
         [.. query["kind"].Select(Number).OfType<int>().Distinct().Order()],
-        Number(query["every"]), Columns.Any(c => query["sort"] == c || query["sort"] == "-" + c) ? query["sort"].ToString() : Columns[0], query["deleted"] == "true");
+        Number(query["every"]), Columns.Any(c => query["sort"] == c || query["sort"] == "-" + c) ? query["sort"].ToString() : Columns[0], query["deleted"] == "true",
+        query["view"] == "from" && query["open"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && Number(id) is { } open ? $"{kind}-{open}" : "");
 
     private static int? Number(string? sent) => int.TryParse(sent, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
 
@@ -55,7 +57,10 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
     /// <summary>Pressing a column again turns it over. Dates and figures begin with the most.</summary>
     public FoodsAt By(string column) => this with { Sort = column is "last" or "times" ? Sort == "-" + column ? column : "-" + column : Sort == column ? "-" + column : column };
 
-    public string Url()
+    /// <param name="done">What was just done here, to be said once.</param>
+    public string Url(string done = "") => "/feeding/foods" + Query(done);
+
+    public string Query(string done = "")
     {
         List<string> query = [];
         if (View != Views[0].Id) query.Add($"view={View}");
@@ -65,6 +70,8 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
         if (Every is { } days) query.Add($"every={days}");
         if (Sort != Columns[0]) query.Add($"sort={Sort}");
         if (Deleted) query.Add("deleted=true");
-        return "/feeding/foods" + (query.Count > 0 ? "?" + string.Join('&', query) : "");
+        if (Open.Length > 0 && View == "from") query.Add($"open={Open}");
+        if (done.Length > 0) query.Add($"done={done}");
+        return query.Count > 0 ? "?" + string.Join('&', query) : "";
     }
 }

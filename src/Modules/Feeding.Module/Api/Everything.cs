@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -18,55 +19,67 @@ internal static class Everything
 
     public const string AnothersFile = "This file is about another child here. Choose that child first.";
 
-    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, CancellationToken ct)
+    public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, Span days, CancellationToken ct)
     {
         // The household's: every child, and each record says whose it is.
         using var all = WhoseRecords.Everyone();
+        // Things there are, such as foods and medicines, are in it whatever the days.
+        var happened = new Happened(db, days, withDeleted: true);
         using var file = new MemoryStream();
         await using (var json = new Utf8JsonWriter(file, new() { Indented = true }))
         {
             json.WriteStartObject();
             json.WriteString("exportedAtUtc", now);
-            await PutAsync<Models.Baby>("babies");
-            await PutAsync<FeedingEntry>("feedingEntries");
-            await PutAsync<TemperatureMeasurement>("temperatureMeasurements");
-            await PutAsync<WeightMeasurement>("weightMeasurements");
-            await PutAsync<HeightMeasurement>("heightMeasurements");
-            await PutAsync<GrowthMeasurement>("growthMeasurements");
-            await PutAsync<HeadCircumferenceMeasurement>("headCircumferenceMeasurements");
-            await PutAsync<SleepMeasurement>("sleepMeasurements");
-            await PutAsync<SleepSession>("sleepSessions");
-            await PutAsync<BabyEvent>("events");
-            await PutAsync<Models.Medications.Medicine>("medicines");
-            await PutAsync<MedicationDose>("medicationDoses");
-            await PutAsync<SolidFood>("foods");
-            await PutAsync<FoodClassification>("foodClassifications");
-            await PutAsync<SolidFoodHierarchy>("foodHierarchy");
-            await PutAsync<SolidFoodLog>("foodLogs");
-            await PutAsync<Models.Solids.Meal>("meals");
-            await PutAsync<MealComponent>("mealComponents");
-            await PutAsync<MealLog>("mealLogs");
-            await PutAsync<FoodReaction>("reactions");
-            await PutAsync<FoodPlan>("plans");
-            await PutAsync<PumpSession>("pumpSessions");
-            await PutAsync<PumpSessionSegment>("pumpSessionSegments");
+            if (days != Span.All)
+            {
+                json.WriteStartObject("range");
+                if (days.First != Span.All.First) json.WriteString("first", days.First.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                if (days.Last != Span.All.Last) json.WriteString("last", days.Last.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                json.WriteEndObject();
+            }
+
+            await PutAsync("babies", db.Set<Models.Baby>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("feedingEntries", happened.Feeds);
+            await PutAsync("temperatureMeasurements", happened.Measured<TemperatureMeasurement>());
+            await PutAsync("weightMeasurements", happened.Measured<WeightMeasurement>());
+            await PutAsync("heightMeasurements", happened.Measured<HeightMeasurement>());
+            await PutAsync("growthMeasurements", happened.Measured<GrowthMeasurement>());
+            await PutAsync("headCircumferenceMeasurements", happened.Measured<HeadCircumferenceMeasurement>());
+            await PutAsync("sleepMeasurements", happened.Measured<SleepMeasurement>());
+            await PutAsync("sleepSessions", happened.Sleeps);
+            await PutAsync("events", happened.Events);
+            await PutAsync("medicines", db.Set<Models.Medications.Medicine>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("medicationDoses", happened.Doses);
+            await PutAsync("foods", db.Set<SolidFood>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("foodClassifications", db.Set<FoodClassification>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("foodHierarchy", db.Set<SolidFoodHierarchy>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("foodLogs", happened.Foods);
+            await PutAsync("meals", db.Set<Models.Solids.Meal>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("mealComponents", db.Set<MealComponent>().IgnoreQueryFilters([FeedingContext.Deleted]));
+            await PutAsync("mealLogs", happened.Meals);
+            await PutAsync("reactions", happened.Reactions);
+            await PutAsync("plans", happened.Plans);
+            await PutAsync("pumpSessions", happened.Pumping);
+            await PutAsync("pumpSessionSegments", db.PumpSessionSegments.Where(s => happened.Pumping.Any(p => p.Id == s.PumpSessionId)));
             // Which kinds a food is of, and which foods are suspected: tables EF keeps for itself.
+            var reactions = days == Span.All ? null : await happened.Reactions.Select(r => r.Id).ToHashSetAsync(ct);
             foreach (var between in db.Model.GetEntityTypes().Where(e => e.HasSharedClrType).OrderBy(e => e.Name, StringComparer.Ordinal))
             {
                 Start(JsonNamingPolicy.CamelCase.ConvertName(between.GetTableName()!));
-                foreach (var row in await db.Set<Dictionary<string, object>>(between.Name).AsNoTracking().ToListAsync(ct)) JsonSerializer.Serialize(json, row, Options);
+                foreach (var row in await db.Set<Dictionary<string, object>>(between.Name).AsNoTracking().ToListAsync(ct))
+                    if (reactions is null || !row.TryGetValue("FoodReactionId", out var reaction) || reactions.Contains((int)reaction)) JsonSerializer.Serialize(json, row, Options);
                 json.WriteEndArray();
             }
 
-            await PutAsync<AppSetting>("settings");
+            await PutAsync("settings", db.Set<AppSetting>().IgnoreQueryFilters([FeedingContext.Deleted]));
             json.WriteEndObject();
 
-            async Task PutAsync<T>(string name) where T : class
+            async Task PutAsync<T>(string name, IQueryable<T> rows) where T : class
             {
                 // What's stored, and not what it leads to.
                 var stored = db.Model.FindEntityType(typeof(T))!.GetProperties().Select(p => p.PropertyInfo).OfType<PropertyInfo>().ToList();
                 Start(name);
-                foreach (var row in await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct))
+                foreach (var row in await rows.AsNoTracking().ToListAsync(ct))
                 {
                     json.WriteStartObject();
                     foreach (var property in stored)
@@ -171,7 +184,7 @@ internal static class Everything
 
         void NotOurs()
         {
-            problems.Add("file", "This isn't a file of records. Choose one that Everything made, ending in .json.");
+            problems.Add("file", "This isn't a file of records. Choose one that was taken out here or in the old app.");
             problems.ThrowIfAny();
         }
 
@@ -225,7 +238,7 @@ internal static class Everything
     }
 
     /// <summary>As what's typed on a page, but for clothes in a weight. Words have no figure to doubt.</summary>
-    private static bool Can(BaseMeasurement m) => m switch
+    public static bool Can(BaseMeasurement m) => m switch
     {
         WeightMeasurement w => Weight(w.WeightGrams, w.ClothingWeightGrams),
         HeightMeasurement h => h.HeightCentimetres is >= 20 and <= 130,
@@ -238,7 +251,7 @@ internal static class Everything
 
     private static bool Weight(decimal grams, decimal? clothes) => grams is >= 300 and <= 45_000 && clothes is null or (>= 0 and <= 5000);
 
-    private static bool Can(string? amount) => Amounts.Read(amount).Ml is null or (>= 0 and <= 2000);
+    public static bool Can(string? amount) => Amounts.Read(amount).Ml is null or (>= 0 and <= 2000);
 
     private static bool Defined(object row) => row.GetType().GetProperties().All(p => (Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType) is not { IsEnum: true } choice || !p.CanWrite || p.GetValue(row) is not { } value || Enum.IsDefined(choice, value));
 

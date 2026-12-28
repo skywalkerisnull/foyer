@@ -6,80 +6,126 @@
 @if (entries is not null)
 {
     <div class="wrap fd" id="timeline" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
-        <div class="head"><h1>Timeline</h1><WhosePage /></div>
+        <div class="tl-bar" id="tl-bar">
+            <h1>Timeline</h1><WhosePage />
+            <nav class="seg mini" aria-label="View">
+                @foreach (var (id, name) in TimelineAt.Views)
+                {
+                    <a href="@((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)">@name</a>
+                }
+            </nav>
+        </div>
         @if (said is not null)
         {
             <div class="done" role="status"><Icon Name="check" /><span>@said</span>
                 @if (undo is { } gone)
                 {
-                    <UndoButton Kind="@gone.Kind" Id="gone.Id" At="at" Name="Undo" />
+                    <UndoButton Kind="@gone.Kind" Id="gone.Id" At="at" Name="@(Done!.StartsWith("less", StringComparison.Ordinal) ? "Put it back" : "Undo")" />
                 }
             </div>
         }
-        <div class="tl-bar">
-            <nav class="seg" aria-label="View">
-                @foreach (var (id, name) in TimelineAt.Views)
-                {
-                    <a href="@((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
-                }
-            </nav>
-            <nav class="seg" aria-label="How many days">
-                @foreach (var days in TimelineAt.Stretches)
-                {
-                    <a href="@((at with { From = null, Days = days }).Url())" aria-label="@days days" aria-current="@(at.From is null && at.Days == days ? "page" : null)"><Icon Name="check" />@(days)d</a>
-                }
-            </nav>
-            <nav class="btns" aria-label="Days">
-                <a class="btn" href="@Moved(-1)">Earlier</a>
-                @if (last < Home.Today)
-                {
-                    <a class="btn" href="@Moved(1)">Later</a>
-                }
-            </nav>
-        </div>
-        <details class="sift-by" open="@(at.Kinds.Count > 0 || at.Deleted || at.From is not null)">
-            <summary><Icon Name="search" />Filter@(at.Kinds.Count > 0 ? $": {at.Kinds.Count} of {Marks.Kinds.Count} kinds" : "")</summary>
-            <form method="get" action="/feeding/timeline">
-                @if (at.Baby is { } baby)
-                {
-                    <input type="hidden" name="@CurrentBaby.Field" value="@baby" />
-                }
-                <input type="hidden" name="view" value="@at.View" />
-                <input type="hidden" name="days" value="@at.Days" />
-                <fieldset>
-                    <legend>Only these. None ticked is everything.</legend>
-                    <div class="seg">
-                        @foreach (var (kind, name) in Marks.Kinds)
-                        {
-                            <label><input type="checkbox" name="kind" value="@((int)kind)" checked="@at.Kinds.Contains((int)kind)" /><span><Icon Name="check" />@name</span></label>
-                        }
-                    </div>
-                </fieldset>
-                <div class="when">
-                    <div class="field"><label for="from">From</label><input class="box" id="from" type="date" name="from" value="@at.From?.ToString("yyyy-MM-dd")" /></div>
-                    <div class="field"><label for="day">To</label><input class="box" id="day" type="date" name="day" value="@at.Day?.ToString("yyyy-MM-dd")" /></div>
-                </div>
-                <label class="pick"><input type="checkbox" name="deleted" value="true" checked="@at.Deleted" />What's been deleted too</label>
-                <div class="btns"><button class="btn p">Show</button>
-                    @if (at.Kinds.Count > 0 || at.Deleted || at.From is not null)
+        @* The days follow each change. The form itself is left alone, so that a date half typed and the place in it are kept. *@
+        <form class="tl-sift" method="get" action="/feeding/timeline" hx-get="/feeding/timeline" hx-trigger="change delay:250ms, submit" hx-target="#live-days" hx-select="#live-days" hx-swap="outerHTML" hx-select-oob="#tl-bar,#tl-days,#sift-says,#tl-more,#tl-ends" hx-replace-url="true" hx-sync="this:replace">
+            @if (at.Baby is { } baby)
+            {
+                <input type="hidden" name="@CurrentBaby.Field" value="@baby" />
+            }
+            <input type="hidden" name="view" value="@at.View" />
+            <input type="hidden" name="days" value="@at.Days" />
+            <input type="hidden" name="filter" value="open" />
+            <input type="hidden" name="kind" value="0" />
+            @if (at.Deleted)
+            {
+                <input type="hidden" name="deleted" value="true" />
+            }
+            @if (at.From is null && at.Day is { } day)
+            {
+                <input type="hidden" name="day" value="@Iso(day)" />
+            }
+            <div class="sifts">
+                <nav class="seg mini" id="tl-days" aria-label="How many days">
+                    @foreach (var days in TimelineAt.Stretches)
                     {
-                        <a class="btn" href="@((at with { From = null, Kinds = [], Deleted = false }).Url())">Clear</a>
+                        <a href="@((at with { From = null, Days = days }).Url())" aria-label="@days days" aria-current="@(at.From is null && at.Days == days ? "page" : null)">@(days)d</a>
                     }
+                    <a href="@((at with { From = first, Day = last < Home.Today ? last : null }).Url())" aria-current="@(at.From is not null ? "page" : null)">Dates</a>
+                </nav>
+                <details class="sift-by" open="@(at.Kinds.Count > 0 || Filter == "open")">
+                    <summary><Icon Name="search" /><span id="sift-says"><span class="@(at.Kinds.Count > 0 ? "unseen" : null)">Filter@(at.Kinds.Count > 0 ? ": " : "")</span>@(at.Kinds.Count > 0 ? $"{(at.ShowsNone ? 0 : at.Kinds.Count)} of {Marks.Kinds.Count}" : "")</span></summary>
+                    <div class="seg tight">
+                        <div id="tl-kinds" role="group" aria-label="Kinds to show">
+                            @foreach (var (kind, name) in Marks.Kinds)
+                            {
+                                <label><input type="checkbox" name="kind" value="@((int)kind)" checked="@at.Has(kind)" /><span><Icon Name="check" />@name</span></label>
+                            }
+                        </div>
+                        @foreach (var (name, kinds) in new (string, IReadOnlyList<int>)[] { ("All", []), ("None", TimelineAt.None) })
+                        {
+                            var to = (at with { Kinds = kinds }).Url() + "&filter=open";
+                            <a class="words" id="kinds-@name" href="@to" hx-get="@to" hx-select-oob="#tl-bar,#tl-days,#sift-says,#tl-more,#tl-ends,#tl-kinds">@name</a>
+                        }
+                        <noscript><button class="btn p">Show</button></noscript>
+                    </div>
+                </details>
+                <div class="seg mini" id="tl-more">
+                    <a href="@((at with { Deleted = !at.Deleted }).Url())" aria-label="@(at.Deleted ? "Hide" : "Show") what's been deleted" title="@(at.Deleted ? "Hide" : "Show") what's been deleted" aria-current="@(at.Deleted ? "true" : null)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg></a>
                 </div>
-            </form>
-        </details>
+            </div>
+            @if (at.From is not null)
+            {
+                <div class="own">
+                    <div class="field"><label for="from">From</label><input class="box" id="from" type="date" name="from" required min="2001-01-01" max="@Iso(Home.Today)" value="@Iso(first)" /></div>
+                    <div class="field"><label for="day">To</label><input class="box" id="day" type="date" name="day" required min="2001-01-01" max="@Iso(Home.Today)" value="@Iso(last)" /></div>
+                    <noscript><button class="btn p">Show</button></noscript>
+                    <p class="n">Up to 90 days, counted back from the last day.</p>
+                </div>
+            }
+        </form>
         <div class="wrap" id="live-days" data-fresh>
-        @foreach (var day in Enumerable.Range(0, Days).Select(n => last.AddDays(-n)))
+        @if (at.ShowsNone)
         {
-            <TimelineDay Day="day" Entries="entries" At="at" />
+            <section><p class="n">No kinds are ticked under Filter, so there's nothing to show.</p></section>
+        }
+        else if (!entries.Any(Shown))
+        {
+            <section><p class="n">Nothing in this view. Try widening the range or clearing the type filter.</p></section>
+        }
+        else
+        {
+            if (at.View != "list" && Drawn() is { Count: > 0 } drawn)
+            {
+                <p class="key">
+                    @foreach (var (shape, name) in drawn)
+                    {
+                        <span><i class="mk @shape"></i>@name</span>
+                    }
+                </p>
+            }
+            foreach (var each in Enumerable.Range(0, Days).Select(n => last.AddDays(-n)))
+            {
+                <TimelineDay Day="each" Entries="entries" At="at" />
+            }
         }
         </div>
+        <nav class="btns" id="tl-ends" aria-label="Other days">
+            <a class="btn" href="@Moved(-1)">Earlier</a>
+            @if (last < Home.Today)
+            {
+                <a class="btn" href="@Moved(1)">Later</a>
+            }
+            @if (at.From is null && at.Day is null)
+            {
+                <LumenLink Label="Timeline" Range="@(at.Days switch { 7 => LumenRange.Week, 30 => LumenRange.Month, _ => LumenRange.ThreeMonths })" Text="@($"Summarise the last {at.Days} days.")">Summarise<span class="unseen"> the last @at.Days days</span></LumenLink>
+            }
+        </nav>
     </div>
 }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Done { get; set; }
+    /// <summary>"open" once it's been used, so that ticking everything again doesn't close it.</summary>
+    [SupplyParameterFromQuery] private string? Filter { get; set; }
     private TimelineAt at = null!;
     private string version = "";
     private DateOnly first, last;
@@ -87,6 +133,25 @@
     private IReadOnlyList<TimelineEntry>? entries;
     private string? said;
     private (string Kind, int Id)? undo;
+
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>On a day that's shown: a day either side was asked for too.</summary>
+    private bool Shown(TimelineEntry e) => DateOnly.FromDateTime(Home.Local(e.StartTime ?? e.Time)) <= last && DateOnly.FromDateTime(e.UnderWay ? Home.Now : Home.Local(e.Time)) >= first;
+
+    /// <summary>The marks there are and what each is. A lane says which kind it is, so only what differs within one is left to say.</summary>
+    private List<(string Shape, string Name)> Drawn()
+    {
+        var shown = entries!.Where(Shown).ToList();
+        var warm = shown.Any(e => e.MeasurementKind == MeasurementKind.Temperature);
+        return
+        [
+            .. from kind in Marks.Kinds
+               where at.View == "ribbon" || kind.Kind == EntryKind.Event || kind.Kind == EntryKind.Measurement && warm
+               from one in shown.Where(e => e.Kind == kind.Kind).DistinctBy(Marks.Shape).OrderBy(e => e.EventCategory).ThenByDescending(e => e.MeasurementKind == MeasurementKind.Temperature)
+               select (Marks.Shape(one), one.Kind == EntryKind.Event ? $"{Marks.Of(one.EventCategory).Name}{(one.EventCategory == EventCategory.Other ? " event" : "")}" : one.MeasurementKind == MeasurementKind.Temperature ? "Temperature" : kind.Name),
+        ];
+    }
 
     /// <summary>As many days on, or back. Today is said by saying nothing, so that it's still today tomorrow.</summary>
     private string Moved(int by)
@@ -101,9 +166,7 @@
         version = Live.Version;
         at = TimelineAt.Of(Context.Request.Query) with { Baby = await Api.OneOfSeveralAsync() };
         (first, last) = at.Shown(Home.Today);
-        var parts = Done?.Split('-') ?? [];
-        if (parts is ["deleted", var kind, var id] && Corrections.Kinds.Contains(kind) && int.TryParse(id, out var gone)) (said, undo) = ($"{Marks.NameOf(kind)} deleted", (kind, gone));
-        else said = Done switch { "saved" => "Saved", "restored" => "Restored", _ => null };
+        (said, undo) = Corrections.Done(Done);
         // A day more at each end: a sleep is listed by when it ended, and shown on every day it was part of.
         var found = await Api.TimelineAsync(first.AddDays(-1), last.AddDays(1), Home.Zone.Id, at.Deleted, Context.RequestAborted);
         entries = [.. found.Where(e => at.Has(e.Kind))];

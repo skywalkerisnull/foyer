@@ -1,0 +1,10 @@
+@* What the shapes and lines in the drawing mean. *@
+<div class="key web-key">
+    @foreach (var state in (FoodState[])[FoodState.Fine, FoodState.DueSoon, FoodState.Due, FoodState.Overdue, FoodState.NotYet, FoodState.Reacted])
+    {
+        <FoodStateLine Is="state" />
+    }
+    <small><b class="alg">Allergen</b> or has one</small>
+    <span><svg width="30" height="10" aria-hidden="true"><path class="edge" d="M1 5H29" /></svg>To what's made from it</span>
+    <span><svg width="30" height="10" aria-hidden="true"><path class="edge meal" d="M1 5H29" /></svg>To a meal it's in</span>
+</div>

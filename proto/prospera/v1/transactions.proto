@@ -636,6 +636,8 @@ message ListCardPaymentsResponse {
   repeated CardPayment settled = 3;
   // How many of those there are in all.
   int32 settled_count = 4;
+  // The id of the newest of those that wait, given when only counting too: as many as before can still be a new one. Empty when none waits.
+  string newest_waiting_id = 5;
 }
 
 // How the purchases of a payment were chosen.
