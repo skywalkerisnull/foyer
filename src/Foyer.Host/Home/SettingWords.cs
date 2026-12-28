@@ -26,6 +26,21 @@ internal static class SettingWords
         string NameOf(string one) => choices?.FirstOrDefault(c => c.Value == one).Name ?? one;
     }
 
+    /// <summary>All that a level says of a setting: "30, from 5 to 40, fixed". Empty when it says nothing.</summary>
+    public static string Of(Setting setting, Said said)
+    {
+        var words = new List<string>();
+        if (said.Value is { } value) words.Add(Of(setting.Kind, value, setting.Choices));
+        if (said.Least is { } least) words.Add("at least " + Limit(setting.Kind, least));
+        if (said.Most is { } most) words.Add("at most " + Limit(setting.Kind, most));
+        if (said.Choices is { } only) words.Add("only " + string.Join(" or ", only.Select(c => Of(setting.Kind, c, setting.Choices))));
+        if (said.Locked) words.Add("fixed");
+        return string.Join(", ", words);
+    }
+
+    /// <summary>A least or a most, which for a time of day is minutes from midnight.</summary>
+    public static string Limit(SettingKind kind, int n) => Of(kind, kind == SettingKind.TimeOfDay ? TimeOnly.MinValue.AddMinutes(n).ToString("HH:mm", CultureInfo.InvariantCulture) : n.ToString(CultureInfo.InvariantCulture), null);
+
     private static string InUnits(int n, (int Of, string Name) unit) => $"{n / unit.Of} {unit.Name}{(Times.Contains(unit) && n / unit.Of != 1 ? "s" : "")}";
 
     /// <summary>The largest unit that has all of them as whole numbers, so a box can be filled in with one.</summary>

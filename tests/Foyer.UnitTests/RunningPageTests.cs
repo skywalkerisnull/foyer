@@ -1,0 +1,150 @@
+using System.Net;
+using System.Text.RegularExpressions;
+using Foyer.Chores;
+using Foyer.Contracts.Home.V1;
+using Foyer.Host.Components;
+using Foyer.Host.Home;
+using Foyer.Host.Parts;
+using Foyer.StandIns;
+using Google.Protobuf.WellKnownTypes;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Primitives;
+using Level = Foyer.Host.Home.From;
+using Kind = Foyer.Contracts.Home.V1.SettingKind;
+using Setting = Foyer.Setting;
+
+namespace Foyer.UnitTests;
+
+/// <summary>Running Foyer: what each row says, and that its form sends back what it shows.</summary>
+public sealed partial class SettingsPageTests
+{
+    private static Task<string> RunningAsync(RunningSetting s, bool open = true) => DrawAsync<RunningRow>(new() { ["Of"] = s, ["Zone"] = Brisbane, ["Open"] = open });
+
+    private static RunningSetting Running(Setting setting, string value, RunningWord? says = null, bool theirs = false) => new()
+    {
+        Id = setting.Id, Title = setting.Title, Description = setting.Description, Kind = (Kind)((int)setting.Kind + 1), Value = value, BuiltIn = setting.Usual, Least = setting.Least, Most = setting.Most, Says = says, Source = SettingSource.Usual,
+        Choices = { (setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) }, YoursToChoose = theirs, SetBelow = !theirs, Takes = SettingTakes.Live,
+    };
+
+    private static FormCollection Sent(string row)
+    {
+        var sent = new Dictionary<string, StringValues>();
+        void Send(string name, string said) => sent[name] = StringValues.Concat(sent.GetValueOrDefault(name), WebUtility.HtmlDecode(said));
+        string Of(string tag, string what) => Regex.Match(tag, $"\\b{what}=\"([^\"]*)\"").Groups[1].Value;
+        foreach (Match control in Controls().Matches(row[row.IndexOf("action=\"/running/say\"", StringComparison.Ordinal)..]))
+        {
+            var tag = control.Value;
+            if (tag.StartsWith("<select", StringComparison.Ordinal)) Send(Of(tag, "name"), Of(Regex.Match(tag, "<option[^>]* selected[^>]*>").Value, "value"));
+            else if (!tag.Contains("type=\"checkbox\"", StringComparison.Ordinal) || tag.Contains(" checked", StringComparison.Ordinal)) Send(Of(tag, "name"), Of(tag, "value"));
+        }
+
+        return new(sent);
+    }
+
+    [Theory, MemberData(nameof(Every), DisableDiscoveryEnumeration = true)]
+    public async Task What_is_fixed_is_shown_and_sent_back(Setting setting, string value)
+    {
+        var says = new RunningWord { Value = value, Locked = true };
+        var row = await RunningAsync(Running(setting, value, says));
+        var posted = RunningLook.Posted(Sent(row));
+        Assert.Equal((value, true), (setting.Read(posted.Value), posted.Locked));
+        // Its limits are its own, which is to say none.
+        if (posted.HasLeast) Assert.Equal((setting.Least, setting.Most), (posted.Least, posted.Most));
+        Assert.Equal(posted.Choices.Count, setting.Kind is Foyer.SettingKind.Choice or Foyer.SettingKind.Weekday ? setting.Choices!.Count : 0);
+        Assert.Equal(says, RunningLook.Seen(Sent(row)["seen"]));
+    }
+
+    [Fact]
+    public async Task What_the_home_may_choose_is_limited_without_choosing_for_it()
+    {
+        var wait = Setting.Duration("odd.g", null, "Wait", "G.", TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(5), TimeSpan.FromHours(2));
+        var posted = RunningLook.Posted(Sent(await RunningAsync(Running(wait, "900", new() { Least = 600, Most = 3600 }))));
+        Assert.Equal((false, false, 600, 3600), (posted.HasValue, posted.Locked, posted.Least, posted.Most));
+        var at = Setting.TimeOfDay("odd.h", null, "At", "H.", new(17, 0));
+        posted = RunningLook.Posted(Sent(await RunningAsync(Running(at, "17:00", new() { Least = 16 * 60 }))));
+        Assert.Equal((16 * 60, 23 * 60 + 59), (posted.Least, posted.Most));
+        var style = Setting.Choice("odd.b", null, "Style", "B.", "x", [("x", "Ex"), ("y", "Why")]);
+        var sent = Sent(await RunningAsync(Running(style, "x", new() { Choices = { "y" } })));
+        Assert.Equal(["y"], RunningLook.Posted(sent).Choices);
+        // Nobody ticked is refused, and not taken for all of them.
+        var none = sent.Where(f => f.Key != "only").ToDictionary();
+        Assert.NotNull(SettingRules.Unfit(style, Level.Platform, new(Choices: [.. RunningLook.Posted(new FormCollection(none)).Choices])));
+        // Nor is a figure that isn't one.
+        sent = Sent(await RunningAsync(Running(wait, "900")));
+        var odd = new Dictionary<string, StringValues>(sent) { ["most"] = "soon" };
+        Assert.NotNull(SettingRules.Unfit(wait, Level.Platform, new(Most: RunningLook.Posted(new FormCollection(odd)).Most)));
+    }
+
+    [Fact]
+    public async Task Whats_whoever_runs_foyers_is_only_a_value()
+    {
+        var seats = Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12) with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform };
+        var row = await RunningAsync(Running(seats, "7", new() { Value = "7" }, theirs: true));
+        Assert.DoesNotContain("name=\"least\"", row);
+        Assert.DoesNotContain("name=\"locked\"", row);
+        Assert.Equal(new RunningWord { Value = "7" }, RunningLook.Posted(Sent(row)));
+        Assert.Contains("/running/back", row);
+    }
+
+    [Fact]
+    public async Task A_change_being_tried_can_be_kept_and_says_until_when()
+    {
+        var tried = Running(Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12), "7", new() { Value = "7" }, theirs: true);
+        tried.Trial = new() { Id = "one", Before = "4", Until = Timestamp.FromDateTimeOffset(new(2026, 12, 27, 7, 42, 0, TimeSpan.Zero)) };
+        var row = await RunningAsync(tried);
+        Assert.Contains("Being tried until 5:42 PM. Then it goes back to 4, unless you keep it.", Plain(row));
+        Assert.Contains("name=\"trial\" value=\"one\"", row);
+        Assert.Contains("<details class=\"running\" id=\"odd.d\" open", row);
+    }
+
+    [Theory]
+    [InlineData("files")]
+    [InlineData("ignoring")]
+    [InlineData("converts")]
+    public async Task Whats_not_to_be_changed_there_has_nothing_to_change_it_with(string why)
+    {
+        var s = Running(Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12), "4");
+        (s.FixedInFiles, s.Takes) = (why == "files", why == "converts" ? SettingTakes.Converts : SettingTakes.Live);
+        Assert.DoesNotContain("<form", await RunningAsync(s, open: why != "ignoring"));
+    }
+
+    [Fact]
+    public void Each_step_that_says_something_is_told()
+    {
+        var s = Running(Setting.Number("odd.d", null, "Seats", "D.", 4, 1, 12), "8", new() { Most = 8 });
+        (s.InFiles, s.Household, s.AfterRestart, s.Takes, s.TriedFirst) = ("5", "9", "6", SettingTakes.Restart, true);
+        Assert.Equal(["Built in: 4.", "The server's files: 5.", "Here: at most 8.", "The home chose: 9.", "In use: 8. After a restart: 6.", "A change is in use when Foyer next starts.", "It could shut people out, so a change is tried for ten minutes and goes back unless you keep it."], RunningLook.Steps(s));
+    }
+
+    [Fact]
+    public void Off_stays_off_when_whats_stored_is_ignored()
+    {
+        var modules = new ModuleSet([new Alpha(), new ChoresPart()], new ConfigurationBuilder().Build());
+        KeptSetting Home(string id, string value, From at = Level.Household, string subject = "") => new(id, at, null, subject, new(value));
+        var robin = Guid.NewGuid();
+        KeptSettings Kept() => new([Home("alpha.seats", "9"), Home("home.assistants", "false"), Home(ChoresPart.Rota, "false", Level.Subject, "1"), Home(ChoresPart.Stars, "true"), new("alpha.seats", Level.Platform, null, "", new(Most: 2)),
+            new(HouseWeeks.Setting.Id, Level.Person, robin, "", new("Sunday"))], new Dictionary<string, Guid> { ["robin"] = robin });
+        var (usual, ignoring) = (new SettingsReader(modules), new SettingsReader(modules, new Dictionary<string, Said> { ["alpha.seats"] = new("6") }, ignoring: true));
+        foreach (var reader in new[] { usual, ignoring }) reader.TakeUp(Kept());
+        string Of(SettingsReader reader, string id, Whom whom = default) => reader.Work(reader.Find(id)!, whom).Value;
+        Assert.Equal(("2", "true"), (Of(usual, "alpha.seats"), Of(usual, ChoresPart.Stars)));
+        // Neither the home's nine nor the cap counts, only the server's files.
+        Assert.Equal(("6", "false"), (Of(ignoring, "alpha.seats"), Of(ignoring, ChoresPart.Stars)));
+        // Nothing somebody turned off comes on by it, and what's a person's own is still theirs.
+        Assert.Equal(("false", "false", "true"), (Of(ignoring, "home.assistants"), Of(ignoring, ChoresPart.Rota, Whom.For("1")), Of(ignoring, ChoresPart.Rota, Whom.For("2"))));
+        Assert.Equal(DayOfWeek.Sunday, ignoring.Get(HouseWeeks.Setting, robin));
+    }
+
+    [Fact]
+    public void Of_the_servers_files_only_whats_no_secret_is_told()
+    {
+        var files = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:foyer"] = "Host=secret-host;Password=hush", ["Foyer:RunBy"] = "alex", ["Remote:mise"] = "http://secret-host/", ["Camera:Password"] = "hush", ["Coles:Enabled"] = "",
+        }).Build();
+        var told = ServersOwn.InFiles(files).ToDictionary(f => f.Key, f => f.Says);
+        Assert.Equal(("alex", "set", "set", "set", "", ""), (told["Foyer:RunBy"], told["ConnectionStrings"], told["Remote"], told["Camera"], told["Coles"], told["Foyer:Fixed"]));
+        Assert.DoesNotContain(told.Values, v => v.Contains("hush", StringComparison.Ordinal) || v.Contains("secret", StringComparison.Ordinal));
+    }
+}

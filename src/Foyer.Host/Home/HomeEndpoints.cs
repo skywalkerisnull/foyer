@@ -101,9 +101,13 @@ internal static class HomeEndpoints
             SavedAsync(form, form["subject"].ToString() is { Length: > 0 } one ? $"{id}-{one}" : id, () => api.SetFeatureAsync(id, form.TryGetValue("subject", out var subject) ? subject.ToString() : null, form["on"].LastOrDefault() == "true", ct))).RequireAuthorization(Policies.Adult);
 
         // Back to where it was in the list it was changed in, or to the top with why it wasn't.
-        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act)
+        app.MapPost("/running/say", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, RunningLook.Posted(form), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/back", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, new(), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/keep", ([FromForm] string id, [FromForm] string trial, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.KeepRunningAsync(id, trial, ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
+
+        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page = "/settings")
         {
-            var view = SettingsView.Of(form["q"], form["show"]);
+            var view = SettingsView.Of(form["q"], form["show"]) with { Page = page };
             try
             {
                 await act();

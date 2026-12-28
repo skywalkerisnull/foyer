@@ -57,6 +57,9 @@ public record Setting(string Id, string? Key, string Title, string Description, 
     /// <summary>The device's cookie.</summary>
     public string? Cookie { get; init; }
 
+    /// <summary>One that could shut people out, so a change is tried for ten minutes and goes back unless it's kept from a page loaded after it. Whoever runs Foyer's alone.</summary>
+    public bool Risky { get; init; }
+
     /// <summary>What it's listed under on the page.</summary>
     public string Group { get; init; } = "";
     /// <summary>Among the few most people change, shown first. Eight a part at most.</summary>
@@ -160,6 +163,8 @@ public record Setting(string Id, string? Key, string Title, string Description, 
         Highest > Lowest ? "is set no lower than it's set highest"
         : Highest == SettingLevel.Subject && Lowest > SettingLevel.Subject ? "ends at a subject or at a person, not both"
         : Lowest == SettingLevel.Device && string.IsNullOrEmpty(Cookie) ? "is a device's, so it names its cookie"
+        : Risky && Lowest != SettingLevel.Platform ? "is tried before it's kept, so it's whoever runs Foyer's alone"
+        : Risky && Takes is (Takes.Restart or Takes.Converts) ? "is tried before it's kept, so it has to be in use at once"
         : Least > Most ? "has a least that's more than its most"
         : Kind == SettingKind.TimeOfDay && (Least < 0 || Most > LastMinute) ? "is a time outside a day"
         : Narrowing && Kind != SettingKind.Flag ? "narrows, so it's on or off"

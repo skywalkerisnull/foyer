@@ -51,9 +51,16 @@ internal sealed class SettingsReader : ISettings
     private volatile KeptSettings kept = KeptSettings.Nothing;
     private KeptSettings? begun;
 
+    /// <summary>Whether Foyer was started without what's chosen on its pages (<see cref="IgnoreKey"/>).</summary>
+    public bool Ignoring { get; }
+
+    /// <summary>Says to start on what's built in and the server's files alone, when something that was chosen keeps Foyer from working. Nothing is deleted.</summary>
+    public const string IgnoreKey = "Foyer:Settings:Ignore";
+
     /// <param name="files">What this container's own files say of the settings that are its parts', by id. Others' are in the table, as the containers that have them said.</param>
-    public SettingsReader(ModuleSet modules, IReadOnlyDictionary<string, Said>? files = null)
+    public SettingsReader(ModuleSet modules, IReadOnlyDictionary<string, Said>? files = null, bool ignoring = false)
     {
+        Ignoring = ignoring;
         declared = modules.Settings.ToFrozenDictionary(s => s.Setting.Id, s => s.Setting, StringComparer.Ordinal);
         this.files = (files ?? new Dictionary<string, Said>()).ToFrozenDictionary(StringComparer.Ordinal);
     }
@@ -99,6 +106,9 @@ internal sealed class SettingsReader : ISettings
         var said = new Dictionary<From, Said>();
         void Add(From at, Said? says)
         {
+            // What was turned off stays off all the same: starting without the rest may never turn on what somebody didn't want. What people chose for themselves is only theirs, and holds.
+            var ignored = Ignoring && at is (F.Platform or F.Household or F.Subject);
+            if (ignored && !(setting.Kind == SettingKind.Flag && says?.Value == "false")) return;
             if (says is not null) said[at] = says;
         }
 

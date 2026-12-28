@@ -50,6 +50,15 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public async Task<IReadOnlyList<Contracts.Home.V1.PastChange>> SettingChangesAsync(string id, CancellationToken ct = default) =>
         (await SendAsync<ListSettingChangesResponse>(HttpMethod.Get, "v1/setting-changes?id=" + Uri.EscapeDataString(id), null, ct)).Changes;
 
+    /// <summary>What whoever runs Foyer decides, and what there is to decide.</summary>
+    public Task<ListRunningSettingsResponse> RunningAsync(CancellationToken ct = default) => SendAsync<ListRunningSettingsResponse>(HttpMethod.Get, "v1/running/settings", null, ct);
+    public Task SayRunningAsync(string id, RunningWord says, RunningWord seen, CancellationToken ct = default) =>
+        SendAsync<RunningSetting>(HttpMethod.Put, "v1/running/settings/" + Uri.EscapeDataString(id), new UpdateRunningSettingRequest { Says = says, Seen = seen }, ct);
+    public Task KeepRunningAsync(string id, string trial, CancellationToken ct = default) =>
+        SendAsync<RunningSetting>(HttpMethod.Post, $"v1/running/settings/{Uri.EscapeDataString(id)}:keep", new KeepRunningSettingRequest { Trial = trial }, ct);
+    public async Task<IReadOnlyList<Contracts.Home.V1.PastChange>> RunningChangesAsync(string id, CancellationToken ct = default) =>
+        (await SendAsync<ListRunningChangesResponse>(HttpMethod.Get, "v1/running/changes?id=" + Uri.EscapeDataString(id), null, ct)).Changes;
+
     /// <summary>What whoever is asking may choose for themselves.</summary>
     public async Task<IReadOnlyList<YourSetting>> YourSettingsAsync(CancellationToken ct = default) => (await SendAsync<ListYourSettingsResponse>(HttpMethod.Get, "v1/people/me/settings", null, ct)).Settings;
     /// <param name="value">Null to follow the household again.</param>

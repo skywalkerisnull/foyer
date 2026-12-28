@@ -7,7 +7,8 @@ using Kind = Foyer.Contracts.Home.V1.SettingKind;
 namespace Foyer.Host.Home;
 
 /// <summary>What someone is looking for among the settings, kept as each is saved.</summary>
-public sealed record SettingsView(string? Search, bool Changed)
+/// <param name="Page">The page it's on: Settings, or Running Foyer.</param>
+public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings")
 {
     public static readonly SettingsView All = new(null, false);
 
@@ -23,7 +24,7 @@ public sealed record SettingsView(string? Search, bool Changed)
         if (Changed) said.Add("show=changed");
         if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
         if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
-        return (said.Count == 0 ? "/settings" : "/settings?" + string.Join('&', said)) + (saved is null ? "" : "#" + Uri.EscapeDataString(saved));
+        return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + (saved is null ? "" : "#" + Uri.EscapeDataString(saved));
     }
 }
 

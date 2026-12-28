@@ -1,0 +1,79 @@
+@page "/running"
+@attribute [Authorize(Policy = Policies.RunsFoyer)]
+@inject HomeClient Api
+@inject ModuleSet Modules
+@inject IZones Zones
+<PageTitle>Running Foyer</PageTitle>
+@if (all is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Running Foyer</h1><p class="n">What holds for everyone who uses it. What the home decides is in <a href="/settings">Settings</a>.</p></div>
+        @if (Error is { Length: > 0 }) { <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p> }
+        @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
+        <form class="find" method="get" action="/running" role="search">
+            <label for="find">Find a setting</label>
+            <span><input class="box" id="find" name="q" type="search" value="@view.Search" maxlength="80" /><button class="btn">Find</button></span>
+        </form>
+        <nav class="btns" aria-label="Which settings">
+            @if (!view.IsAll) { <a class="btn" href="/running">All settings</a> }
+            <a class="btn" href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Said here (@all.Settings.Count(RunningLook.IsChanged))</a>
+            <a class="btn" href="/running/changes">Past changes</a>
+        </nav>
+        @if (all.Settings.Where(s => s.Trial is not null).ToList() is { Count: > 0 } tried)
+        {
+            <section>
+                <h2>Being tried</h2>
+                @foreach (var s in tried) { <a class="li" href="@("/running#" + Uri.EscapeDataString(s.Id))"><span class="grow"><strong>@s.Title</strong><small>Goes back to @RunningLook.Words(s, s.Trial.Before) unless you keep it.</small></span><Icon Name="right" /></a> }
+            </section>
+        }
+        @if (all.Settings.Where(s => s.HasAfterRestart).ToList() is { Count: > 0 } waiting)
+        {
+            <section>
+                <h2>Waiting for a restart</h2>
+                @foreach (var s in waiting) { <a class="li" href="@("/running#" + Uri.EscapeDataString(s.Id))"><span class="grow"><strong>@s.Title</strong><small>@RunningLook.Words(s, s.Value) now, @RunningLook.Words(s, s.AfterRestart) after.</small></span><Icon Name="right" /></a> }
+            </section>
+        }
+        @if (groups.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing is said here: everything is as built in, or as the server's files or the home have it.")</p> }
+        @foreach (var group in groups)
+        {
+            <section>
+                <h2>@NameOf(group.Part)</h2>
+                @foreach (var s in group.Settings) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Open="!all.Ignoring" /> }
+            </section>
+        }
+        @if (view.IsAll)
+        {
+            <section>
+                <h2>Only in the server's files</h2>
+                <p class="n">No page can change these: Foyer needs them to start and to know who's asking. What's secret, or could be, is only said to be there.</p>
+                <dl class="files">@foreach (var f in all.InFiles) { <dt>@f.Title <code>@f.Key</code></dt><dd>@(f.Says.Length == 0 ? "Not set" : f.Says == "set" ? "Set" : f.Says)</dd> }</dl>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    [SupplyParameterFromQuery] public string? Q { get; set; }
+    [SupplyParameterFromQuery] public string? Show { get; set; }
+    private SettingsView view = SettingsView.All;
+    private ListRunningSettingsResponse? all;
+    private IReadOnlyList<RunningLook.Group> groups = [];
+    private HashSet<string> shown = [];
+    private TimeZoneInfo zone = TimeZoneInfo.Utc;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = Context.RequestAborted;
+        zone = await Zones.OfAsync(Context.User, ct);
+        view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page };
+        var found = await Api.RunningAsync(ct);
+        groups = RunningLook.Groups(found.Settings, view, NameOf);
+        shown = [.. groups.SelectMany(g => g.Settings).Select(s => s.Id)];
+        all = found;
+    }
+
+    private string NameOf(string part) => Modules.Known.FirstOrDefault(m => m.Id == part)?.Name ?? "Foyer";
+}

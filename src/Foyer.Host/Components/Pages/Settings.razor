@@ -23,6 +23,7 @@
                 @if (!view.IsAll) { <a class="btn" href="/settings">All settings</a> }
                 <a class="btn" href="/settings?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed (@changed)</a>
                 <a class="btn" href="/settings/changes">Past changes</a>
+                @if (ServersOwn.Names(Configuration, RunsFoyer.Key, Context.User)) { <a class="btn" href="@RunningLook.Page">Running Foyer</a> }
             </nav>
         }
         else if (!view.IsAll) { <div class="btns"><a class="btn" href="/settings">All settings</a></div> }

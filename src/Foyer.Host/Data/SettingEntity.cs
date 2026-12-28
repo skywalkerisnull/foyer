@@ -63,6 +63,19 @@ public sealed class SettingChangeEntity
     public DateTimeOffset At { get; set; }
 }
 
+/// <summary>A change that's being tried (<see cref="Setting.Risky"/>). When its time is over it goes back to what it was, unless it was kept; then its row is gone. Only the platform's, which has a value and nothing else.</summary>
+public sealed class SettingTrialEntity
+{
+    public required string Setting { get; set; }
+    /// <summary>What keeping it names, so that it's this change that is kept and not one made since.</summary>
+    public Guid Id { get; set; }
+    /// <summary>What was said before the first of the changes being tried.</summary>
+    public string? ValueBefore { get; set; }
+    /// <summary>By the database's clock, as is <see cref="Until"/>: containers' own may differ.</summary>
+    public DateTimeOffset Since { get; set; }
+    public DateTimeOffset Until { get; set; }
+}
+
 /// <summary>Moves with every change, so one number says whether there's anything new. One row.</summary>
 public sealed class SettingsVersionEntity
 {

@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228103503_SettingsCascade";
+    public override string LastMigrationId => "20261228143754_SettingTrials";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1125,7 +1125,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("changed_by");
 
-                b.Property<string[]>("Choices")
+                b.PrimitiveCollection<string[]>("Choices")
                     .HasColumnType("text[]")
                     .HasColumnName("choices");
 
@@ -1214,6 +1214,35 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("settings", "home");
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.SettingTrialEntity", b =>
+            {
+                b.Property<string>("Setting")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("setting");
+
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("Since")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("since");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.Property<string>("ValueBefore")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("value_before");
+
+                b.HasKey("Setting");
+
+                b.ToTable("setting_trials", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.SettingValueEntity", b =>
             {
                 var id = b.Property<long>("Id")
@@ -1231,7 +1260,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("changed_by");
 
-                b.Property<string[]>("Choices")
+                b.PrimitiveCollection<string[]>("Choices")
                     .HasColumnType("text[]")
                     .HasColumnName("choices");
 

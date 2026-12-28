@@ -240,7 +240,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(v => v.Value).HasColumnName("value").HasMaxLength(Setting.Longest);
             e.Property(v => v.Least).HasColumnName("least");
             e.Property(v => v.Most).HasColumnName("most");
-            e.Property(v => v.Choices).HasColumnName("choices");
+            e.PrimitiveCollection(v => v.Choices).HasColumnName("choices");
             e.Property(v => v.Locked).HasColumnName("locked");
             e.Property(v => v.SaidOn).HasColumnName("said_on");
             e.Property(v => v.Version).HasColumnName("version");
@@ -264,13 +264,23 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(c => c.Value).HasColumnName("value").HasMaxLength(Setting.Longest);
             e.Property(c => c.Least).HasColumnName("least");
             e.Property(c => c.Most).HasColumnName("most");
-            e.Property(c => c.Choices).HasColumnName("choices");
+            e.PrimitiveCollection(c => c.Choices).HasColumnName("choices");
             e.Property(c => c.Locked).HasColumnName("locked");
             e.Property(c => c.ChangedBy).HasColumnName("changed_by");
             e.Property(c => c.At).HasColumnName("at");
             e.HasIndex(c => new { c.Setting, c.At });
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.ChangedBy).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<SettingTrialEntity>(e =>
+        {
+            e.ToTable("setting_trials");
+            e.HasKey(t => t.Setting);
+            e.Property(t => t.Setting).HasColumnName("setting").HasMaxLength(100);
+            e.Property(t => t.Id).HasColumnName("id");
+            e.Property(t => t.ValueBefore).HasColumnName("value_before").HasMaxLength(Setting.Longest);
+            e.Property(t => t.Since).HasColumnName("since");
+            e.Property(t => t.Until).HasColumnName("until");
         });
         model.Entity<SettingsVersionEntity>(e =>
         {

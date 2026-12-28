@@ -1,4 +1,5 @@
 @inherits LayoutComponentBase
+@inject SettingsReader Reader
 @inject ShellData Shell
 @inject Assets Files
 @inject IFeatures Features
@@ -105,6 +106,10 @@
             @if (Failed is null && Context.Request.Query.ContainsKey(Auth.ComeBack.Unsaved))
             {
                 <p class="notice" role="alert">You'd been signed out, so your last change wasn't saved. Please make it again.</p>
+            }
+            @if (Reader.Ignoring && Context.User.IsAdult())
+            {
+                <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual.</p>
             }
             <p id="offline-bar" class="notice" role="status" hidden></p>
             <div id="sync-bar" class="notice" hidden></div>

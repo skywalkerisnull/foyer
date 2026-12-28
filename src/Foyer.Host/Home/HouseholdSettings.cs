@@ -53,6 +53,12 @@ internal class SettingRefusedException(string message) : Exception(message);
 /// <summary>A change that isn't theirs to make.</summary>
 internal sealed class SettingNotTheirsException(string title) : SettingRefusedException($"{title} isn't yours to change.");
 
+/// <summary>What whoever runs Foyer said of a setting, who last did, and whether it's only being tried.</summary>
+internal sealed record PlatformRow(Said Says, string? ChangedBy, DateTimeOffset? ChangedAt);
+
+/// <param name="Before">What it goes back to when it isn't kept; null for what's usual.</param>
+internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Until);
+
 /// <summary>
 /// Reads and writes <c>home.setting_values</c> (ADR-0019), and keeps <see cref="SettingsReader"/> in step with it, and this container's configuration for as long as code still reads that. Every change moves
 /// <c>home.settings_version</c> in its own transaction: that one row is what every container looks at, and what makes writers take turns.
@@ -62,6 +68,13 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.said_on";
     private readonly SemaphoreSlim turn = new(1, 1);
     private string people = "", choices = "", olds = "";
+    private bool lapsed;
+
+    /// <summary>How long a <see cref="Setting.Risky"/> change is tried for.</summary>
+    public static readonly TimeSpan TriedFor = TimeSpan.FromMinutes(10);
+
+    /// <summary>Until it's in use in every container, a page that loads shows nothing.</summary>
+    private static readonly TimeSpan InUseAfter = TimeSpan.FromSeconds(5);
 
     /// <summary>
     /// Begins: what the server's files say of the parts here is written down for the other containers, what an older version was told is taken up, and what's chosen is in memory before anything is answered.
@@ -83,6 +96,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 moved = true;
             }
 
+            // One that kept Foyer from answering goes back though nobody could wait for it.
+            moved |= await LapseAsync(connection, transaction, version, ct);
             moved |= (await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0;
             if (moved) await transaction.CommitAsync(ct);
         }
@@ -92,6 +107,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             log.LogWarning("Foyer:Fixed names {Unknown}, and there's no such setting. Nothing is fixed by that", string.Join(", ", unknown));
         }
 
+        if (reader.Ignoring) log.LogWarning("{Key} is set: Foyer started on what's built in and the server's files. What was chosen on its pages is kept and isn't used, but for what was turned off", SettingsReader.IgnoreKey);
         await TakeUpAsync(ct);
         // Last, so that nothing given to the container is over it.
         ((IConfigurationBuilder)configuration).Add(live);
@@ -126,7 +142,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             {
                 var version = await NextAsync(connection, transaction, ct);
                 var now = new KeptSettings(await RowsAsync(connection, transaction, "true", [], ct), new Dictionary<string, Guid>());
-                if ((await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0) await transaction.CommitAsync(ct);
+                var back = lapsed && await LapseAsync(connection, transaction, version, ct);
+                if ((await TakeUpOldAsync(connection, transaction, now, version, ct)).Count > 0 || back) await transaction.CommitAsync(ct);
             }
 
             olds = news;
@@ -138,7 +155,29 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         }
     }
 
-    /// <returns>Null, or when the old places say something else than what's kept, what marks them as they were then.</returns>
+    /// <summary>Puts back what was only being tried and wasn't kept in time.</summary>
+    private async Task<bool> LapseAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, long version, CancellationToken ct)
+    {
+        var over = new List<(string Setting, string? Before)>();
+        await using (var command = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE until <= now() RETURNING setting, value_before", connection, transaction))
+        await using (var read = await command.ExecuteReaderAsync(ct))
+        {
+            while (await read.ReadAsync(ct)) over.Add((read.GetString(0), read.IsDBNull(1) ? null : read.GetString(1)));
+        }
+
+        foreach (var (setting, before) in over)
+        {
+            var tried = (await RowsAsync(connection, transaction, "v.setting = $1 AND v.level = $2", [setting, (short)From.Platform], ct)).FirstOrDefault()?.Says.Value;
+            var row = new KeptSetting(setting, From.Platform, null, "", new(before));
+            await KeepAsync(connection, transaction, row, version, null, clock.GetUtcNow(), ct);
+            await NoteAsync(connection, transaction, row, tried, null, clock.GetUtcNow(), ct);
+            log.LogInformation("{Setting} was tried and not kept, so it's as it was", setting);
+        }
+
+        return over.Count > 0;
+    }
+
+    /// <returns>Null, or when the old places say something else than what's kept or a trial is over, what marks the old places as they were then.</returns>
     private async Task<string?> LookAsync(CancellationToken ct)
     {
         // Of one moment, or a change between two questions would be missed for good.
@@ -148,12 +187,12 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         await using (var command = new NpgsqlCommand($"""
             SELECT version, began, (SELECT coalesce(md5(string_agg(id::text || subject, ',' ORDER BY id)), '') FROM home.people WHERE subject IS NOT NULL),
                 (SELECT coalesce(md5(string_agg(id || '=' || value, ',' ORDER BY id)), '') FROM home.settings WHERE starts_with(id, 'home.model:') OR starts_with(id, 'home.agreed:')),
-                {OldPlaces.Mark}
+                {OldPlaces.Mark}, EXISTS (SELECT 1 FROM home.setting_trials WHERE until <= now())
             FROM home.settings_version
             """, connection, transaction))
         await using (var read = await command.ExecuteReaderAsync(ct))
         {
-            if (await read.ReadAsync(ct)) (version, began, signIns, chosen, old) = (read.GetInt64(0), read.GetGuid(1), read.GetString(2), read.GetString(3), read.GetString(4));
+            if (await read.ReadAsync(ct)) (version, began, signIns, chosen, old, lapsed) = (read.GetInt64(0), read.GetGuid(1), read.GetString(2), read.GetString(3), read.GetString(4), read.GetBoolean(5));
         }
 
         var before = reader.Kept;
@@ -183,6 +222,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             live.Apply(InConfiguration());
         }
 
+        if (lapsed) return old;
         if (old == olds) return null;
         // One moment for both, and a change here is written to both at once, so any difference is an older version's.
         if (OldPlaces.Differences(await OldPlaces.ReadAsync(connection, transaction, ct), reader.Kept, reader).Count > 0) return old;
@@ -227,6 +267,73 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
 
     /// <summary>What it is while the home hasn't chosen.</summary>
     private string UsualOf(Setting setting) => reader.Work(setting, Whom.Platform).Value;
+
+    /// <summary>What's said by whoever runs Foyer, by setting, and what of it is only being tried.</summary>
+    public async Task<(IReadOnlyDictionary<string, PlatformRow> Said, IReadOnlyDictionary<string, SettingTrial> Trials)> PlatformAsync(CancellationToken ct)
+    {
+        await TakeUpAsync(ct);
+        var (said, trials) = (new Dictionary<string, PlatformRow>(StringComparer.Ordinal), new Dictionary<string, SettingTrial>(StringComparer.Ordinal));
+        await using var batch = data.CreateBatch();
+        batch.BatchCommands.Add(new("SELECT v.setting, p.name, v.changed_at FROM home.setting_values v LEFT JOIN home.people p ON p.id = v.changed_by WHERE v.level = $1") { Parameters = { new() { Value = (short)From.Platform } } });
+        batch.BatchCommands.Add(new("SELECT setting, id, value_before, until FROM home.setting_trials"));
+        await using var read = await batch.ExecuteReaderAsync(ct);
+        while (await read.ReadAsync(ct)) said[read.GetString(0)] = new(reader.Kept.Says(read.GetString(0), From.Platform) ?? new(), read.IsDBNull(1) ? null : read.GetString(1), read.IsDBNull(2) ? null : read.GetFieldValue<DateTimeOffset>(2));
+        await read.NextResultAsync(ct);
+        while (await read.ReadAsync(ct)) trials[read.GetString(0)] = new(read.GetGuid(1), read.IsDBNull(2) ? null : read.GetString(2), read.GetFieldValue<DateTimeOffset>(3));
+        return (said, trials);
+    }
+
+    /// <summary>Says something of a setting for all of Foyer, in place of whatever was said.</summary>
+    /// <param name="seen">What the page it came from showed as said; null when that doesn't matter.</param>
+    public Task SayAsync(Setting setting, Said says, Said? seen, Asker who, CancellationToken ct) =>
+        WriteAsync([new(setting.Id, From.Platform, now => seen is null || seen == now ? says : throw new SettingRefusedException($"{setting.Title} was changed since that page was opened, so nothing was changed. This is how it is now."))], who, ct);
+
+    /// <summary>Keeps a change that was being tried.</summary>
+    /// <param name="trial">Which: only a page loaded since that change knows.</param>
+    public async Task KeepTrialAsync(Setting setting, Guid trial, Asker who, CancellationToken ct)
+    {
+        if (!SettingRules.MaySet(setting, From.Platform, who, limits: true)) throw new SettingNotTheirsException(setting.Title);
+        // It isn't in use, so nobody can have seen that it works.
+        if (reader.Ignoring) throw new SettingRefusedException("Foyer was started without what's chosen on its pages, so nothing can be kept here until it's started as usual.");
+        await using var connection = await data.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        // Held as every change holds it, so it can't lapse meanwhile. Nothing in force changes.
+        await NextAsync(connection, transaction, ct);
+        await using (var command = new NpgsqlCommand("SELECT id, since > now() - $2::interval FROM home.setting_trials WHERE setting = $1 AND until > now()", connection, transaction))
+        {
+            command.Parameters.Add(new() { Value = setting.Id });
+            command.Parameters.Add(new() { Value = InUseAfter });
+            await using var read = await command.ExecuteReaderAsync(ct);
+            if (!await read.ReadAsync(ct) || read.GetGuid(0) != trial) throw new SettingRefusedException($"That change to {setting.Title} is over: it went back, or was changed again. Nothing was kept.");
+            if (read.GetBoolean(1)) throw new SettingRefusedException($"{setting.Title} has only just changed. Look round first, then keep it.");
+        }
+
+        await using (var command = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE setting = $1", connection, transaction))
+        {
+            command.Parameters.Add(new() { Value = setting.Id });
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>Begins a trial, or goes on with one: however often it's changed meanwhile, it's what was there before the first that it goes back to.</summary>
+    private static async Task TryAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string setting, string? before, string? after, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand("""
+            INSERT INTO home.setting_trials AS t (setting, id, value_before, since, until) VALUES ($1, gen_random_uuid(), $2, now(), now() + $3::interval)
+            ON CONFLICT (setting) DO UPDATE SET id = excluded.id, since = excluded.since, until = excluded.until
+            """, connection, transaction);
+        command.Parameters.Add(new() { Value = setting });
+        command.Parameters.Add(Or(before, NpgsqlDbType.Text));
+        command.Parameters.Add(new() { Value = TriedFor });
+        await command.ExecuteNonQueryAsync(ct);
+        // Back to what it was, there's nothing to try.
+        await using var same = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE setting = $1 AND value_before IS NOT DISTINCT FROM $2", connection, transaction);
+        same.Parameters.Add(new() { Value = setting });
+        same.Parameters.Add(Or(after, NpgsqlDbType.Text));
+        await same.ExecuteNonQueryAsync(ct);
+    }
 
     public async Task<IReadOnlyDictionary<(string Feature, string Subject), FeatureRow>> FeatureRowsAsync(CancellationToken ct)
     {
@@ -276,6 +383,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     public async Task WriteAsync(IReadOnlyList<SettingChange> changes, Asker? who, CancellationToken ct)
     {
         if (changes.Count == 0) return;
+        if (reader.Ignoring && who is not null && changes.Any(c => c.At < From.Person)) throw new SettingRefusedException("Foyer was started without what's chosen on its pages, so nothing can be changed here until it's started as usual.");
         var changed = new List<KeptSetting>();
         await using (var connection = await data.OpenConnectionAsync(ct))
         await using (var transaction = await connection.BeginTransactionAsync(ct))
@@ -289,16 +397,18 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 var levels = await RowsAsync(connection, transaction, "v.setting = $1 AND (v.person_id IS NULL OR v.person_id = $2) AND v.subject IN ('', $3)", [change.Setting, change.Person ?? Guid.Empty, change.Subject], ct);
                 var row = levels.FirstOrDefault(r => r.At == change.At && r.Person == change.Person && r.Subject == change.Subject) ?? new(change.Setting, change.At, change.Person, change.Subject, new());
                 var after = change.To(row.Says);
-                if (who is not null) await CheckAsync(connection, transaction, change, who, limits: after.Value == row.Says.Value && after != row.Says, ct);
+                if (who is not null) await CheckAsync(connection, transaction, change, who, limits: change.At == From.Platform || after.Value == row.Says.Value && after != row.Says, ct);
                 if (after == row.Says)
                 {
                     said.Add(row);
                     continue;
                 }
 
+                var setting = reader.Find(change.Setting);
+                if (setting is not null && who is not null && SettingRules.Unfit(setting, change.At, after) is { } unfit) throw new SettingRefusedException(unfit);
                 if (after.Value is { } value)
                 {
-                    if (reader.Find(change.Setting) is not { } setting) throw new SettingRefusedException("There's no such setting.");
+                    if (setting is null) throw new SettingRefusedException("There's no such setting.");
                     var above = levels.Where(r => r.At < change.At).ToDictionary(r => r.At, r => r.Says);
                     if (reader.Files(setting.Id) is { } files) above[From.Files] = files;
                     above[change.At] = after;
@@ -310,6 +420,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 row = row with { Says = after };
                 await KeepAsync(connection, transaction, row, version, who?.Id, at, ct);
                 await NoteAsync(connection, transaction, row, before, who?.Id, at, ct);
+                if (setting is { Risky: true } && change.At == From.Platform) await TryAsync(connection, transaction, setting.Id, before, after.Value, ct);
                 said.Add(row);
             }
 
