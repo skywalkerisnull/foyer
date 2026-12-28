@@ -13,7 +13,7 @@
             <input type="hidden" name="version" value="@Account.Version" />
             <p>Prospera has <strong><Money Cents="Account.BalanceCents" Debt="@(Account.BalanceCents < 0)" /></strong> today.</p>
             <BalanceField Name="balance_cents" Label="What does the bank say today?" DebtLabel="How much does the bank say is owed today?" Debt="Account.IsDebt" />
-            <p class="small soft">No transaction changes. Every earlier balance moves by the same amount, so if some transactions are missing, import them first.</p>
+            <p class="small soft">No transaction changes. Every earlier balance moves by the same amount, so if some transactions are missing, import them first. To undo it, correct it back: <a class="tap tap--after" href="/prospera/changes?record_id=@Account.Id">Changes to this account</a> keeps the old opening balance.</p>
         </PostForm>
     }
 </PanelPage>

@@ -36,41 +36,24 @@ internal static class BalanceChain
     }
 
     /// <summary>
-    /// The same for a file whose rows aren't in the order its balances run in, or that has a row missing. Banks date a purchase when
-    /// it was made and run the balance when it was processed, so on a card neither the first row nor the earliest date need be where
-    /// the balances begin. That is the balance no row leads to, and they end with the one no row goes on from. With a row missing
-    /// there are more of those, and the one at the earliest or latest date counts. Null at an end that stays unsettled, and at both
-    /// unless more than half of the rows follow another.
+    /// The same for a file whose rows aren't in the order its balances run in. Banks date a purchase when it was made and run the
+    /// balance when it was processed, so on a card neither the first row nor the earliest date need be where the balances begin. That is
+    /// the one balance no row leads to, and they end with the one no row goes on from. Null when a balance is missing or more than one
+    /// could be either, as when a row is missing: then the person is asked, because a wrong opening puts every balance out.
     /// </summary>
-    public static (long? Opening, long? Closing) EachEnd(IReadOnlyList<ParsedRow> rows, IReadOnlyList<long?> balances)
+    public static (long Opening, long Closing)? InAnyOrder(IReadOnlyList<ParsedRow> rows, IReadOnlyList<long?> balances)
     {
-        var known = new List<(DateOnly Date, long Before, long After)>(rows.Count);
-        var unknown = new List<DateOnly>();
+        List<long> befores = [], afters = [];
         for (var i = 0; i < rows.Count; i++)
         {
-            var before = (Int128)(balances[i] ?? 0) - rows[i].AmountCents;
-            if (balances[i] is { } after && before >= long.MinValue && before <= long.MaxValue) known.Add((rows[i].Date, (long)before, after));
-            else unknown.Add(rows[i].Date);
+            if (balances[i] is not { } after) return null;
+            var before = (Int128)after - rows[i].AmountCents;
+            if (before < long.MinValue || before > long.MaxValue) return null;
+            befores.Add((long)before);
+            afters.Add(after);
         }
 
-        var ends = Left(known.Select(k => k.After), known.Select(k => k.Before));
-        if ((known.Count - ends.Count) * 2 <= rows.Count - 1) return default;
-        var begins = Left(known.Select(k => k.Before), known.Select(k => k.After));
-        // Days counted backwards make the latest the first.
-        var opening = First(begins, [.. known.Select(k => (k.Date.DayNumber, k.Before, k.After))]);
-        var closing = First(ends, [.. known.Select(k => (-k.Date.DayNumber, k.After, k.Before))]);
-        return (opening is { } o && !unknown.Exists(d => d.DayNumber <= o.Day) ? o.Cents : null, closing is { } c && !unknown.Exists(d => -d.DayNumber <= c.Day) ? c.Cents : null);
-    }
-
-    /// <summary>The one of these balances that is on the first day; of two on one day, the one that nothing else that day meets.</summary>
-    private static (int Day, long Cents)? First(List<long> open, List<(int Day, long Cents, long Other)> rows)
-    {
-        if (open.Count == 0) return null;
-        var dated = open.Distinct().Select(cents => (Day: rows.Where(r => r.Cents == cents).Min(r => r.Day), Cents: cents)).ToList();
-        var day = dated.Min(d => d.Day);
-        dated.RemoveAll(d => d.Day != day);
-        if (dated.Count > 1) dated.RemoveAll(d => rows.Exists(r => r.Day == day && r.Other == d.Cents));
-        return dated.Count == 1 ? dated[0] : null;
+        return Left(befores, afters) is [var opening] && Left(afters, befores) is [var closing] ? (opening, closing) : null;
     }
 
     /// <summary>The first amounts less the second, each as often as it is there.</summary>

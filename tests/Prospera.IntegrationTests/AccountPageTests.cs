@@ -108,6 +108,10 @@ public sealed partial class AccountPageTests(ProsperaFixture fixture) : IClassFi
         var now = await home.AccountAsync(account.Id);
         Assert.Equal((-150_50, -130_50, account.OpeningDate), (now.BalanceCents, now.OpeningBalanceCents, now.OpeningDate));
         Assert.Equal(-20_00, Assert.Single(await home.TransactionsAsync(account)).AmountCents);
+
+        using var back = await browser.SendFormAsync($"{page}/balance", $"{page}/balance", ("balance_cents", "120"));
+        Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        Assert.Equal(account.OpeningBalanceCents, (await home.AccountAsync(account.Id)).OpeningBalanceCents);
     }
 
     [Fact]

@@ -56,13 +56,8 @@ public static partial class CsvParser
 
         // Where amounts are flipped the balance usually is too (a card's debt shown as positive), but not always.
         IReadOnlyList<IReadOnlyList<long?>> ways = mapping.FlipSigns ? [[.. balances.Select(b => -b)], balances] : [balances];
-        foreach (var way in ways)
-        {
-            if (BalanceChain.Ends(rows, way) is { } ends) return new ParsedFile(rows, problems, ends.Closing, ends.Opening);
-        }
-
-        var each = ways.Select(way => BalanceChain.EachEnd(rows, way)).FirstOrDefault(e => e != default);
-        return new ParsedFile(rows, problems, each.Closing, each.Opening);
+        var ends = ways.Select(way => BalanceChain.Ends(rows, way)).FirstOrDefault(e => e is not null) ?? ways.Select(way => BalanceChain.InAnyOrder(rows, way)).FirstOrDefault(e => e is not null);
+        return new ParsedFile(rows, problems, ends?.Closing, ends?.Opening);
     }
 
     /// <summary>

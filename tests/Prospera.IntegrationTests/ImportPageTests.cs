@@ -87,6 +87,7 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
 
         var account = (await home.GetAsync<ListAccountsResponse>("/prospera/v1/accounts")).Accounts.Single(a => a.Name == name);
         Assert.Equal((cents, cents + 30_00, Day(2026, 2, 3)), (account.BalanceCents, account.OpeningBalanceCents, account.OpeningDate));
+        Assert.Matches("the first day in <a[^>]*>bank.csv</a>", await browser.ReadPageAsync($"/prospera/accounts/{account.Id}"));
     }
 
     [Fact]
