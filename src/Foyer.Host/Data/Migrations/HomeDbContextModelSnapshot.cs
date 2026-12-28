@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228025936_Weather";
+    public override string LastMigrationId => "20261228032210_Weather";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -967,6 +967,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("numeric(6,2)")
                     .HasColumnName("et0_mm");
 
+                b.Property<bool>("Et0Rough")
+                    .HasColumnType("boolean")
+                    .HasColumnName("et0_rough");
+
                 b.Property<bool>("Forecast")
                     .HasColumnType("boolean")
                     .HasColumnName("forecast");
@@ -1092,9 +1096,33 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("smallint")
                     .HasColumnName("failures");
 
+                b.Property<bool>("FillIn")
+                    .HasColumnType("boolean")
+                    .HasColumnName("fill_in");
+
                 b.Property<DateOnly?>("FirstFrost")
                     .HasColumnType("date")
                     .HasColumnName("first_frost");
+
+                b.Property<string>("GustSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("gust_sensor");
+
+                b.Property<string>("HouseCredit")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("house_credit");
+
+                b.Property<string>("HouseWeather")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("house_weather");
+
+                b.Property<string>("HumiditySensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("humidity_sensor");
 
                 b.Property<DateOnly?>("LastFrost")
                     .HasColumnType("date")
@@ -1120,6 +1148,19 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("next_fetch_at");
 
+                b.Property<DateOnly?>("OwnFirstFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("own_first_frost");
+
+                b.Property<DateOnly?>("OwnLastFrost")
+                    .HasColumnType("date")
+                    .HasColumnName("own_last_frost");
+
+                b.Property<string>("RainSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("rain_sensor");
+
                 b.Property<DateTimeOffset>("SetAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("set_at");
@@ -1128,9 +1169,18 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("set_by");
 
+                b.Property<short>("Source")
+                    .HasColumnType("smallint")
+                    .HasColumnName("source");
+
                 b.Property<short>("SuggestedClimate")
                     .HasColumnType("smallint")
                     .HasColumnName("suggested_climate");
+
+                b.Property<string>("TemperatureSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("temperature_sensor");
 
                 b.Property<string>("Town")
                     .IsRequired()
@@ -1138,9 +1188,20 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(80)")
                     .HasColumnName("town");
 
+                b.Property<string>("Trouble")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("trouble");
+
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("updated_at");
+
+                b.Property<string>("WindSensor")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)")
+                    .HasColumnName("wind_sensor");
 
                 b.HasKey("Id");
 
@@ -1153,6 +1214,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_weather_place_height", "elevation_m BETWEEN 0 AND 5000 AND elevation_m % 50 = 0");
 
                         t.HasCheckConstraint("ck_weather_place_one", "id = 1");
+
+                        t.HasCheckConstraint("ck_weather_place_own_frost", "(own_first_frost IS NULL) = (own_last_frost IS NULL)");
+
+                        t.HasCheckConstraint("ck_weather_place_source", "source BETWEEN 0 AND 2 AND (source = 2) = (house_weather IS NOT NULL) AND (source = 2 OR NOT fill_in)");
 
                         t.HasCheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
                     });

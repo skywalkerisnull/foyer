@@ -131,6 +131,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
                 t.HasCheckConstraint("ck_weather_place_where", "latitude_tenths BETWEEN -900 AND 900 AND longitude_tenths BETWEEN -1800 AND 1800");
                 t.HasCheckConstraint("ck_weather_place_height", "elevation_m BETWEEN 0 AND 5000 AND elevation_m % 50 = 0");
                 t.HasCheckConstraint("ck_weather_place_climate", "climate BETWEEN 0 AND 5 AND suggested_climate BETWEEN 0 AND 5");
+                t.HasCheckConstraint("ck_weather_place_source", "source BETWEEN 0 AND 2 AND (source = 2) = (house_weather IS NOT NULL) AND (source = 2 OR NOT fill_in)");
+                t.HasCheckConstraint("ck_weather_place_own_frost", "(own_first_frost IS NULL) = (own_last_frost IS NULL)");
             });
             e.HasKey(p => p.Id);
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
@@ -142,6 +144,21 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(p => p.SuggestedClimate).HasColumnName("suggested_climate");
             e.Property(p => p.FirstFrost).HasColumnName("first_frost");
             e.Property(p => p.LastFrost).HasColumnName("last_frost");
+            e.Property(p => p.OwnFirstFrost).HasColumnName("own_first_frost");
+            e.Property(p => p.OwnLastFrost).HasColumnName("own_last_frost");
+            e.Property(p => p.Source).HasColumnName("source");
+            e.Property(p => p.HouseWeather).HasColumnName("house_weather").HasMaxLength(255);
+            e.Property(p => p.RainSensor).HasColumnName("rain_sensor").HasMaxLength(255);
+            e.Property(p => p.WindSensor).HasColumnName("wind_sensor").HasMaxLength(255);
+            e.Property(p => p.GustSensor).HasColumnName("gust_sensor").HasMaxLength(255);
+            e.Property(p => p.TemperatureSensor).HasColumnName("temperature_sensor").HasMaxLength(255);
+            e.Property(p => p.HumiditySensor).HasColumnName("humidity_sensor").HasMaxLength(255);
+            e.Property(p => p.FillIn).HasColumnName("fill_in");
+            e.Property(p => p.HouseCredit).HasColumnName("house_credit").HasMaxLength(200);
+            e.Property(p => p.Trouble).HasColumnName("trouble").HasMaxLength(300);
+            e.Ignore(p => p.AsksOpenMeteo);
+            e.Ignore(p => p.UsualFirstFrost);
+            e.Ignore(p => p.UsualLastFrost);
             e.Property(p => p.ClimateFrom).HasColumnName("climate_from");
             e.Property(p => p.ClimateTo).HasColumnName("climate_to");
             e.Property(p => p.SetBy).HasColumnName("set_by");
@@ -180,6 +197,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(d => d.MaxC).HasColumnName("max_c").HasPrecision(4, 1);
             e.Property(d => d.RainMm).HasColumnName("rain_mm").HasPrecision(7, 2);
             e.Property(d => d.Et0Mm).HasColumnName("et0_mm").HasPrecision(6, 2);
+            e.Property(d => d.Et0Rough).HasColumnName("et0_rough");
             e.Property(d => d.GustKmh).HasColumnName("gust_kmh").HasPrecision(5, 1);
             e.Property(d => d.Hours).HasColumnName("hours");
             e.Property(d => d.Forecast).HasColumnName("forecast");
