@@ -108,7 +108,7 @@ public sealed class RecordsSettingsTests(ProsperaFixture fixture) : IClassFixtur
     [Setting("prospera.transactions_shown"), Setting("prospera.transactions_order"), Setting("prospera.changes_shown"), Setting("prospera.changes_page"), Setting("prospera.page_most")]
     public async Task Lists_are_as_long_and_in_the_order_that_was_chosen()
     {
-        await using var host = With(fixture.Factory, ("TransactionsShown", "10"), ("NewestFirst", "oldest"), ("ChangesShown", "10"), ("ChangesPage", "20"), ("PageMost", "300"));
+        await using var host = With(fixture.Factory, ("TransactionsShown", "10"), ("TransactionsOrder", "oldest"), ("ChangesShown", "10"), ("ChangesPage", "20"), ("PageMost", "300"));
         using var home = await CreateAsync(fixture, host);
         var account = await home.AddAsync();
         List<string> added = [];
@@ -165,6 +165,12 @@ public sealed class RecordsSettingsTests(ProsperaFixture fixture) : IClassFixtur
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         Assert.Equal(10, Count(await browser.ReadPageAsync(CategoryForms.Rules), "rule"));
         Assert.Contains("1 to 10 of 25", await browser.ReadPageAsync($"/prospera/import/{draft.Id}"), StringComparison.Ordinal);
+
+        // Once it's imported too.
+        await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        var done = await browser.ReadPageAsync($"/prospera/import/{draft.Id}");
+        Assert.Contains("15 more are", done, StringComparison.Ordinal);
+        Assert.Contains("Shop 3", done, StringComparison.Ordinal);
     }
 
     [Fact, Setting("prospera.worth_range")]

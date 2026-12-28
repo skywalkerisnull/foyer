@@ -299,6 +299,8 @@ else
 
     protected override async Task OnInitializedAsync()
     {
+        // First: a finished import's page has rows too.
+        pageSize = Settings.Get(ProsperaSettings.ImportRowsShown, Context);
         if (Remove == "true")
         {
             sentOn = true;
@@ -344,7 +346,6 @@ else
 
         selection = new ImportSelection(preview, choices);
         var inOrder = selection.Rows.OrderBy(r => Array.IndexOf(Order, r.Row.State)).ToList();
-        pageSize = Settings.Get(ProsperaSettings.ImportRowsShown, Context);
         pages = Math.Max(1, (inOrder.Count + pageSize - 1) / pageSize);
         page = Math.Min(ImportForms.PageOf(Context.Request.Query), pages);
         rows = [.. inOrder.Skip((page - 1) * pageSize).Take(pageSize)];

@@ -33,7 +33,7 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         await scene.WorkedExampleWithBillsAsync();
         Assert.Equal(35, (await scene.Api.GetSafeToSpendAsync(BudgetScene.Joint, Ct)).Days.Count);
         var holding = await scene.Home.AddAsync(scene.Home.NewJointAccount(AccountKind.Transaction, 10_00));
-        await scene.ItemAsync("Water", RecurringKind.Bill, holding, -90_00, Day(2027, 1, 14));
+        await scene.ItemAsync("Water", RecurringKind.Bill, holding, -90_00, Day(2027, 1, 14), categoryId: (await scene.Home.AddCategoryAsync()).Id);
         Assert.Contains(await scene.Api.ListAccountShortfallsAsync(Ct), s => s.AccountId == holding.Id);
 
         await ChooseAsync(scene.Home.Client, "safe_window", "14");
@@ -68,7 +68,7 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         var own = await home.AddAsync(AccountKind.Transaction, 1000_00);
         await home.AddAsync(home.NewJointAccount(AccountKind.Transaction, 1000_00));
         // 48 days away.
-        await api.CreateRecurringItemAsync(new() { Name = "Car insurance", Kind = RecurringKind.Bill, AccountId = own.Id, AmountCents = -900_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 2, 11), MatchText = "INSURANCE" }, Ct);
+        await api.CreateRecurringItemAsync(new() { Name = "Car insurance", Kind = RecurringKind.Bill, AccountId = own.Id, CategoryId = (await home.AddCategoryAsync()).Id, AmountCents = -900_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 2, 11), MatchText = "INSURANCE" }, Ct);
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
 
         const string bills = "/prospera/recurring?show=weeks", list = "class=\"rows due-rows\"";
@@ -135,7 +135,7 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         Assert.False(IsEach(await first.ReadPageAsync(forecast)));
         Assert.True(IsEach(await second.ReadPageAsync(forecast)));
 
-        static bool IsEach(string page) => Regex.IsMatch(page, "aria-pressed=\"true\">[^\"]*Show each person");
+        static bool IsEach(string page) => Regex.IsMatch(page, "aria-pressed=\"true\">(?:(?!</button>).)*Show each person", RegexOptions.Singleline);
     }
 
     /// <summary>It is the value in force that counts, whoever set it: the home, or whoever runs Foyer with a limit or a fixed value.</summary>
