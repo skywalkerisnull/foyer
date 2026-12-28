@@ -1,0 +1,74 @@
+@page "/potager/garden/setup"
+@attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>How big is the garden?</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>How big is the garden?</h1></div>
+        <section>
+            @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
+            <p>As you'd see it from above. About right will do: it can be changed.</p>
+            <form method="post" @onsubmit="SaveAsync" @formname="garden" novalidate>
+                <AntiforgeryToken /><input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <div class="numbers">
+                    <Field Id="wide" Label="Across, m" Error="@Error("width_cm")"><input class="box" id="wide" name="Form.Wide" value="@Form.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
+                    <Field Id="long" Label="Up and down, m" Error="@Error("length_cm")"><input class="box" id="long" name="Form.Long" value="@Form.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /></Field>
+                </div>
+                <fieldset>
+                    <legend>Which way is north on it?</legend>
+                    @foreach (var (value, name) in ((string, string)[])[("0", "Up"), ("90", "To the right"), ("180", "Down"), ("270", "To the left"), ("", "Some other way")])
+                    {
+                        <label class="pick"><input type="radio" name="Form.North" value="@value" checked="@(value == (Form.North ?? ""))" />@name</label>
+                    }
+                </fieldset>
+                <Field Id="degrees" Label="Some other way, in degrees" Hint="Clockwise from up. A phone's compass can tell you." Error="@Error("north_deg")"><input class="box" id="degrees" name="Form.Degrees" value="@Form.Degrees" inputmode="numeric" autocomplete="off" aria-describedby="degrees-hint degrees-error" /></Field>
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/garden">Cancel</a></div>
+            </form>
+        </section>
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Revision { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        /// <summary>Clockwise from the top of the map to north. The API keeps the other way about: which way the top faces.</summary>
+        public string? North { get; set; }
+        public string? Degrees { get; set; }
+    }
+
+    [SupplyParameterFromForm(FormName = "garden")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Form is not null) return;
+        if ((await Api.GardenAsync(Context.RequestAborted)).Garden is not { } garden) { Form = new() { Revision = "", North = "0" }; return; }
+        var north = (360 - garden.NorthDeg) % 360;
+        Form = new() { Revision = garden.Revision, Wide = Numbers.Metres(garden.WidthCm), Long = Numbers.Metres(garden.LengthCm), North = north % 90 == 0 ? Numbers.Box(north) ?? "0" : "", Degrees = north % 90 == 0 ? null : Numbers.Box(north) };
+    }
+
+    private async Task SaveAsync()
+    {
+        var north = string.IsNullOrEmpty(Form!.North) ? string.IsNullOrWhiteSpace(Form.Degrees) ? -1 : Form.Degrees.Trim() is "0" ? 0 : Numbers.Read(Form.Degrees) : Numbers.Read(Form.North) is > 0 and var said ? said : 0;
+        try
+        {
+            await Api.SetGardenAsync(new() { WidthCm = Numbers.Cm(Form.Wide) ?? 0, LengthCm = Numbers.Cm(Form.Long) ?? 0, NorthDeg = north is >= 0 and <= 360 ? (360 - north) % 360 : -1, Revision = Form.Revision ?? "" }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            if (ex.Fields.ContainsKey("revision") && (await Api.GardenAsync(Context.RequestAborted)).Garden is { } now) Form.Revision = now.Revision;
+            return;
+        }
+
+        Nav.NavigateTo("/potager/garden/edit");
+    }
+}

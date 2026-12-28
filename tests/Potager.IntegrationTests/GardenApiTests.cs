@@ -145,14 +145,14 @@ public class GardenApiTests(Services services)
         foreach (var (method, path) in new[]
         {
             (HttpMethod.Post, "beds"), (HttpMethod.Put, "beds/" + bed), (HttpMethod.Delete, "beds/" + bed), (HttpMethod.Post, "plants"), (HttpMethod.Put, "plants/" + plant), (HttpMethod.Delete, "plants/" + plant),
-            (HttpMethod.Post, "plantings"), (HttpMethod.Put, "plantings/" + bed), (HttpMethod.Delete, "plantings/" + bed), (HttpMethod.Post, $"plantings/{bed}:finish"),
+            (HttpMethod.Post, "plantings"), (HttpMethod.Put, "plantings/" + bed), (HttpMethod.Delete, "plantings/" + bed), (HttpMethod.Post, $"plantings/{bed}:finish"), (HttpMethod.Put, "garden"), (HttpMethod.Post, $"beds/{bed}:place"), (HttpMethod.Post, $"garden/moves/{bed}:undo"),
         })
         {
             using var ask = new HttpRequestMessage(method, "/potager/v1/" + path) { Content = method == HttpMethod.Delete ? null : JsonContent.Create(new { name = "x" }) };
             Assert.Equal((path, HttpStatusCode.Forbidden), (path, (await child.SendAsync(ask, Ct)).StatusCode));
         }
 
-        foreach (var path in (string[])["beds", "plants", "planting-guide", "plantings", "jobs", "harvests"]) Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/potager/v1/" + path, Ct)).StatusCode);
+        foreach (var path in (string[])["beds", "garden", "plants", "planting-guide", "plantings", "jobs", "harvests"]) Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/potager/v1/" + path, Ct)).StatusCode);
 
         // Taken from one child, on their page.
         var id = (string)(await api.ReadAsync("/v1/people")).All("people").First(p => ((string)p!["role"]!).EndsWith("CHILD", StringComparison.Ordinal))!["id"]!;
@@ -178,7 +178,7 @@ public class GardenApiTests(Services services)
     [Fact]
     public void Everything_the_api_does_has_a_tool()
     {
-        var rpcs = new[] { BedsReflection.Descriptor, PlantsReflection.Descriptor, PlantingsReflection.Descriptor, JobsReflection.Descriptor, HarvestsReflection.Descriptor, SeedsReflection.Descriptor }.SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToList();
+        var rpcs = new[] { BedsReflection.Descriptor, GardenReflection.Descriptor, PlantsReflection.Descriptor, PlantingsReflection.Descriptor, JobsReflection.Descriptor, HarvestsReflection.Descriptor, SeedsReflection.Descriptor }.SelectMany(f => f.Services).SelectMany(s => s.Methods).Select(m => m.Name).ToList();
         var covered = typeof(PotagerModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
         Assert.Equal(["PutHarvestInPantry"], rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));

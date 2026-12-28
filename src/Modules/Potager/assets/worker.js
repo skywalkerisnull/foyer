@@ -4,7 +4,7 @@
 (() => {
   const PAGES = ['garden', 'jobs', 'plants', 'seeds', 'harvests', 'harvests/new', 'plantings/new'].map(page => '/potager/' + page);
   self.part({
-    files: ['/potager/_assets/waits.js'],
+    files: ['/potager/_assets/waits.js', '/potager/_assets/map.js', '/potager/_assets/potager.css'],
     data: '/potager/offline/data',
     // Not another season's harvests: the kept page is this one's.
     keyOf: url => (!url.searchParams.has('on') && (PAGES.includes(url.pathname) || /^\/potager\/(plantings|seeds)\/[0-9a-f-]{36}$/.test(url.pathname)) ? url.pathname : null),

@@ -1,0 +1,84 @@
+@* One bed's place, in numbers. Dragging it (assets/map.js) fills these in and sends the same form. *@
+<form method="post" action="/potager/garden/edit?bed=@Bed.Id" @formname="place" @onsubmit="OnSave" data-place novalidate>
+    <AntiforgeryToken />
+    <input type="hidden" name="Form.Id" value="@Bed.Id" /><input type="hidden" name="Form.Revision" value="@Form.Revision" /><input type="hidden" name="Form.Turn" value="@Form.Turn" data-was="@(Bed.Placement?.TurnDeg ?? 0)" />
+    @* What Enter presses. *@
+    <button class="unseen" name="Form.Do" value="save" tabindex="-1" aria-hidden="true">Save</button>
+    @if (Bed.Kind != BedKind.Tree)
+    {
+        <fieldset class="round"><legend class="unseen">Shape</legend>
+            @foreach (var (value, name) in GardenText.Shapes) { <label class="pick"><input type="radio" name="Form.Shape" value="@value" checked="@(value == Form.Shape)" />@name</label> }
+        </fieldset>
+    }
+    else { <input type="hidden" name="Form.Shape" value="@Form.Shape" /> }
+    <div class="numbers">
+        <Field Id="wide" Label="Wide, m" Error="@Error("width_cm")"><input class="box" id="wide" name="Form.Wide" value="@Form.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
+        <div class="field long"><label for="long">Long, m</label><input class="box" id="long" name="Form.Long" value="@Form.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /><p class="wrong" id="long-error">@Error("length_cm")</p></div>
+        <Field Id="x" Label="From the left, m" Error="@Error("placement.x_cm")"><input class="box" id="x" name="Form.X" value="@Form.X" inputmode="decimal" autocomplete="off" aria-describedby="x-error" /></Field>
+        <Field Id="y" Label="From the top, m" Error="@Error("placement.y_cm")"><input class="box" id="y" name="Form.Y" value="@Form.Y" inputmode="decimal" autocomplete="off" aria-describedby="y-error" /></Field>
+    </div>
+    @if (Bed.Placement is not null)
+    {
+        <div class="moves">
+            <button class="btn" name="Form.Do" value="left" id="go-left" aria-label="Left 10 cm">←</button><button class="btn" name="Form.Do" value="up" id="go-up" aria-label="Up 10 cm">↑</button>
+            <button class="btn" name="Form.Do" value="down" id="go-down" aria-label="Down 10 cm">↓</button><button class="btn" name="Form.Do" value="right" id="go-right" aria-label="Right 10 cm">→</button>
+            <button class="btn" name="Form.Do" value="back" id="turn-back" aria-label="Turn 15° anticlockwise">↺</button><button class="btn" name="Form.Do" value="on" id="turn-on" aria-label="Turn 15° clockwise">↻</button><button class="btn" name="Form.Do" value="quarter" id="turn-quarter" aria-label="Turn 90°">90°</button>
+        </div>
+        <p class="n">To its middle. <span data-turned>Turned @Form.Turn°.</span></p>
+    }
+    <div class="btns">
+        <button class="btn p" name="Form.Do" value="save" id="save" data-save>@(Bed.Placement is null ? "Put it on the map" : "Save")</button>
+        @if (Bed.Placement is not null) { <button class="btn" name="Form.Do" value="off" id="off">Take off the map</button> }
+        <a class="btn" href="/potager/beds/@Bed.Id/edit">Name and care</a>
+    </div>
+</form>
+
+@code {
+    public sealed class Input
+    {
+        public Guid Id { get; set; }
+        public string? Revision { get; set; }
+        public BedShape Shape { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        public string? X { get; set; }
+        public string? Y { get; set; }
+        public int Turn { get; set; }
+        public string? Do { get; set; }
+
+        /// <summary>A bed as it is. One that isn't on the map starts in the middle, its size read from its own words when it can be.</summary>
+        public static Input Of(Bed bed, Garden garden)
+        {
+            var read = bed.WidthCm > 0 ? (bed.WidthCm, bed.LengthCm) : SizeWords.Read(bed.Size) is { } said ? (said.Width, said.Length ?? (bed.Shape == BedShape.Round ? said.Width : 0)) : (0, 0);
+            return new()
+            {
+                Id = Guid.Parse(bed.Id), Revision = bed.Revision, Shape = bed.Shape, Wide = Box(read.Item1), Long = Box(read.Item2), Turn = bed.Placement?.TurnDeg ?? 0,
+                X = Numbers.Metres(bed.Placement?.XCm ?? MapGeometry.Snap(garden.WidthCm / 2.0)), Y = Numbers.Metres(bed.Placement?.YCm ?? MapGeometry.Snap(garden.LengthCm / 2.0)),
+            };
+        }
+
+        public PlaceBedRequest Ask(Garden garden)
+        {
+            if (Do == "off") return new() { Id = Id.ToString(), Revision = Revision ?? "" };
+            var (x, y, turn) = (Numbers.Cm(X) ?? -1, Numbers.Cm(Y) ?? -1, Turn);
+            if (x >= 0 && y >= 0) (x, y, turn) = Do switch
+            {
+                "left" => (MapGeometry.Nudge(x, -1), y, turn), "right" => (MapGeometry.Nudge(x, 1), y, turn), "up" => (x, MapGeometry.Nudge(y, -1), turn), "down" => (x, MapGeometry.Nudge(y, 1), turn),
+                "back" => (x, y, MapGeometry.SnapTurn(turn - 15)), "on" => (x, y, MapGeometry.SnapTurn(turn + 15)), "quarter" => (x, y, MapGeometry.SnapTurn(turn + 90)), _ => (x, y, turn),
+            };
+            // An arrow stops at the edge. What's typed is told it's outside.
+            if (x >= 0 && y >= 0 && Do is "left" or "right" or "up" or "down") (x, y) = MapGeometry.Keep(x, y, garden.WidthCm, garden.LengthCm);
+            // An empty box says there's no size, not that it's as it was.
+            var (wide, @long) = (Numbers.Cm(Wide) ?? -1, Numbers.Cm(Long) ?? -1);
+            return new() { Id = Id.ToString(), Revision = Revision ?? "", Shape = Shape, WidthCm = wide == 0 ? -1 : wide, LengthCm = Shape == BedShape.Round ? wide : @long == 0 ? -1 : @long, Placement = new() { XCm = x, YCm = y, TurnDeg = turn } };
+        }
+
+        private static string? Box(int cm) => cm == 0 ? null : Numbers.Metres(cm);
+    }
+
+    [Parameter, EditorRequired] public Bed Bed { get; set; } = new();
+    [Parameter, EditorRequired] public Input Form { get; set; } = new();
+    [Parameter] public EventCallback OnSave { get; set; }
+    [Parameter] public IReadOnlyDictionary<string, string> Errors { get; set; } = new Dictionary<string, string>();
+    private string? Error(string field) => Errors.GetValueOrDefault(field);
+}

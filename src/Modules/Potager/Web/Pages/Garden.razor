@@ -1,12 +1,26 @@
 @page "/potager/garden"
+@using System.Globalization
 @inject PotagerClient Api
 @inject GardenClock Clock
 <PageTitle>Garden</PageTitle>
-@if (beds is not null)
+@if (now is not null)
 {
-    <div class="wrap narrow">
-        <div class="head"><h1>Garden</h1></div>
-        @if (beds.Count == 0)
+    <div class="wrap @(now.Garden is null ? "narrow" : "garden")">
+        <div class="head">
+            <h1>Garden</h1>
+            @if (now.Garden is not null && may) { <a class="btn" href="/potager/garden/edit" data-online="Changing the garden needs a connection.">Edit</a> }
+            @if (now.Credit.Length > 0)
+            {
+                <p class="weather">@if (now.WeatherLine.Length > 0) { <strong>@now.WeatherLine</strong> } <a class="@(now.WeatherStale ? "stale" : null)" href="/weather">@HomeWeather.Age(DateTimeOffset.TryParse(now.WeatherAsOf, CultureInfo.InvariantCulture, out var at) ? at : null, Clock.Now, Clock.Zone)</a></p>
+            }
+            else if (Context.User.IsAdult() && now.Beds.Count > 0) { <p class="weather"><a href="/weather/place">Tell Foyer roughly where home is</a> to have the weather here.</p> }
+        </div>
+        @if (now.Garden is { } garden)
+        {
+            <GardenMap Garden="garden" Beds="[.. now.Beds.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" />
+        }
+        <div class="col">
+        @if (now.Beds.Count == 0)
         {
             <section class="empty">
                 <h2>No beds yet</h2>
@@ -18,11 +32,17 @@
         {
             <div class="btns"><a class="btn p" href="/potager/plantings/new"><Icon Name="plus" />Plant something</a><a class="btn" href="/potager/beds/new">Add a bed, pot or tree</a></div>
         }
-        @foreach (var bed in beds)
+        @if (now.Garden is null && may)
         {
-            <section id="bed-@bed.Id">
-                <div class="sh"><h2>@bed.Name</h2>@if (may) { <a href="/potager/beds/@bed.Id" aria-label="Edit @bed.Name">Edit</a> }</div>
+            <section><h2>See it from above</h2><p>Draw the garden to scale: its beds, pots and trees, and what's in each.</p><div class="btns"><a class="btn" href="/potager/garden/setup" data-online="Changing the garden needs a connection.">Draw the garden</a></div></section>
+        }
+        @* Everything the map says, in its order. *@
+        @foreach (var bed in now.Beds.OrderBy(b => now.Garden is not null && b.Placement is null))
+        {
+            <section id="bed-@bed.Id" data-bed="@bed.Id">
+                <div class="sh"><h2>@bed.Name</h2>@if (may) { <a href="/potager/beds/@bed.Id/edit" aria-label="Edit @bed.Name">Edit</a> }</div>
                 <p class="n">@GardenText.Bed(bed)</p>
+                @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
                 @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
                 @foreach (var g in bed.Growing)
                 {
@@ -31,6 +51,10 @@
                 @if (bed.Growing.Count == 0 && bed.Kind != BedKind.Tree)
                 {
                     <div><div class="li"><span class="grow">Nothing growing here</span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant something</a> }</div></div>
+                }
+                @if (now.Garden is not null && bed.Placement is null)
+                {
+                    <div class="li"><span class="grow">Not on the map yet</span>@if (may) { <a href="/potager/garden/edit?bed=@bed.Id" aria-label="Put @bed.Name on the map" data-online="Changing the garden needs a connection.">Put it on</a> }</div>
                 }
             </section>
         }
@@ -44,12 +68,15 @@
                 }
             </section>
         }
+        @if (now.Credit.Length > 0) { <p class="n credit">@if (now.CreditUrl.Length > 0) { <a href="@now.CreditUrl" rel="noreferrer">@now.Credit</a> } else { @now.Credit }</p> }
+        </div>
     </div>
 }
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    private IReadOnlyList<Bed>? beds;
+    [SupplyParameterFromQuery] private int? Zoom { get; set; }
+    private GetGardenResponse? now;
     private IReadOnlyList<Planting> past = [];
     private bool may;
 
@@ -57,8 +84,8 @@
     {
         may = Context.User.May(PotagerPolicies.Plan);
         var all = Api.PlantingsAsync(ct: Context.RequestAborted);
-        var found = await Api.BedsAsync(Context.RequestAborted);
+        var found = await Api.GardenAsync(Context.RequestAborted);
         past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(8)];
-        beds = found;
+        now = found;
     }
 }

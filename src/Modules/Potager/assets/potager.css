@@ -1,0 +1,39 @@
+/* The garden's own: its map (docs/adr/0016). The rest is Foyer's look. A length "in points" inside the map is multiplied by --u, the centimetres to one. */
+.garden>.head,#garden-edit>.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.garden>.head h1,#garden-edit>.head h1{flex:1}.weather{flex-basis:100%}.weather .stale{color:var(--warn)}
+.numbers{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.marked{display:flex;align-items:center;gap:8px;font-weight:640;margin-top:6px}
+.map{position:relative;border:1.5px solid var(--strong);border-radius:18px;overflow:hidden;background:var(--sunken)}
+/* Never the whole screen: there's always page above or below to scroll by. */
+.map .frame{position:relative;width:100%;max-height:60dvh;min-height:220px;overflow:auto;overscroll-behavior:contain}
+.map .frame>svg{position:absolute;inset:0;display:block}
+/* The script pans and zooms, so a drag begun here never moves the page. */
+.map.live .frame{overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.map.live .frame>svg{width:100%!important;height:100%!important}
+.map svg text{font-family:inherit;text-anchor:middle;fill:var(--ink);text-decoration:none}
+.map .ground>rect:first-child{fill:color-mix(in srgb,var(--good) 12%,var(--surface));stroke:var(--strong);stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.map pattern path{fill:none;stroke:color-mix(in srgb,var(--strong) 45%,transparent);stroke-width:1px;vector-effect:non-scaling-stroke}
+.map .near circle{fill:transparent}
+/* Each kind by its line, not its colour: dashed in the ground, solid raised, a tree's canopy dotted. */
+.map .shape{fill:var(--surface);stroke:var(--ink);stroke-width:2.5px;vector-effect:non-scaling-stroke}
+.map .soil .shape{stroke-dasharray:9 5}.map .raised .shape{stroke-width:4px}.map .tree .shape{fill:color-mix(in srgb,var(--good) 26%,var(--surface));stroke-dasharray:1 6;stroke-linecap:round;stroke-width:3.5px}.map .trunk{fill:var(--ink)}
+.map .name{font-size:14px;font-weight:720}.map .within text{font-size:12px;font-weight:560}
+.map .words text{paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}
+.map .words.tight,.map .words.low .within{display:none}.map .words.tight+.marks{transform:translateY(20px)}
+.map .marks circle{fill:var(--warn-wash);stroke:var(--ink);stroke-width:1.5px}.map .marks use{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.map a:focus-visible{outline:0}.map a:focus-visible .shape,.map .lit .shape{stroke-width:6px}.map .chosen .shape{fill:var(--warn-wash);stroke-width:4px;stroke-dasharray:none}
+.map .hold .grip{fill:transparent}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}
+.map .turn .sign{transform:translate(1px,0)}
+.map .north{position:absolute;left:8px;top:8px;width:44px;height:44px;border-radius:50%;background:var(--surface);pointer-events:none}.map .north path{fill:var(--ink);stroke:none}.map .north .tail{stroke:var(--ink);stroke-width:2}.map .north text{font-size:12px;font-weight:720}
+.map .zoom{position:absolute;right:8px;top:8px;display:flex;gap:8px}.map .zoom .ib{background:var(--surface);box-shadow:0 0 0 1.5px var(--strong)}
+section.lit{box-shadow:0 0 0 2.5px var(--ink)}
+.greyed{opacity:.55;pointer-events:none}.greyed+.why{flex-basis:100%;color:var(--soft);font-size:14px}
+
+/* Changing it: the map fills what's above the sheet, and the page itself stays still. */
+#garden-edit{height:100%;min-height:440px;display:grid;grid-template-rows:auto minmax(200px,1fr) auto;gap:10px}main:has(>#garden-edit){padding-bottom:8px}
+#garden-edit>.head{padding:4px 6px 0}#garden-edit h1{font-size:22px}#garden-edit .frame{height:100%;max-height:none;min-height:0;aspect-ratio:auto!important}
+#garden-edit .sheet{max-height:46dvh;overflow:auto;overscroll-behavior:contain;padding:14px 16px}#garden-edit .sheet .field,#garden-edit .sheet fieldset{margin-bottom:10px}#garden-edit h3{font-size:16px;margin-top:14px}
+#garden-edit .round{display:flex;gap:20px}form:has([name$=".Shape"][value=Round]:checked) .long{display:none}
+.moves{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.moves .btn{flex:1 0 44px;min-height:46px;padding:0;font-size:20px}.moves #turn-quarter{font-size:16px}
+html:not(.js) .js{display:none}
+@container app (min-width:800px){
+ .wrap.garden{grid-template-columns:minmax(0,2fr) minmax(320px,1fr);align-items:start}.garden>.map{position:sticky;top:0}.garden .frame{max-height:calc(100dvh - 190px)}.garden>.col{display:grid;gap:16px}
+ #garden-edit{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 360px}#garden-edit>.head{grid-column:1/-1}#garden-edit .sheet{max-height:none}
+}

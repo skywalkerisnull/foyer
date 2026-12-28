@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
@@ -20,18 +20,40 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock) : Bed
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<CreateBedResponse> CreateBed(CreateBedRequest request, ServerCallContext context)
     {
+        var (said, ct) = (request.Bed ?? new(), context.CancellationToken);
+        await using var held = await db.Database.BeginTransactionAsync(ct);
         var bed = new BedEntity { Id = Guid.CreateVersion7(), AddedOn = clock.Today };
-        await SaveAsync(bed, request.Bed, context.CancellationToken, add: true);
+        var problems = new Problems();
+        Say(bed, said, problems);
+        var round = said.Shape == BedShape.Unspecified && said.Kind is BedKind.Pot or BedKind.Tree;
+        bed.Place = MapPlaces.Read(problems, "", bed.Place with { Shape = (short)(round ? BedShape.Round : BedShape.Rectangle) }, said.Shape, said.WidthCm, said.LengthCm, said.Placement, said.Placement is null ? null : await MapPlaces.GardenAsync(db, ct));
+        problems.Throw();
+        bed.UpdatedAt = Revisions.At(clock.Now);
+        db.Beds.Add(bed);
+        await db.SaveNamedAsync("Bed", bed.Name, ct);
+        // Put on the map as it's made, it can be undone like any other change to it.
+        if (bed.XCm is not null) await MapPlaces.RememberAsync(db, bed, bed.UpdatedAt, bed.Place, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct, added: true);
+        await held.CommitAsync(ct);
         return new() { Bed = ToContract(bed, [], clock.Today) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
     public override async Task<UpdateBedResponse> UpdateBed(UpdateBedRequest request, ServerCallContext context)
     {
-        var id = Rpc.Id(request.Bed?.Id ?? "", "Bed");
-        var bed = await db.Beds.FirstOrDefaultAsync(b => b.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Bed");
-        await SaveAsync(bed, request.Bed!, context.CancellationToken);
-        var growing = await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(context.CancellationToken);
+        var (said, ct) = (request.Bed ?? new(), context.CancellationToken);
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var bed = await MapPlaces.HeldAsync(db, Rpc.Id(said.Id, "Bed"), said.Revision, Revisions.Changed, ct);
+        var (was, before) = (bed.Place, bed.UpdatedAt);
+        var problems = new Problems();
+        Say(bed, said, problems);
+        bed.Place = MapPlaces.Read(problems, "", was, said.Shape, said.WidthCm, said.LengthCm, null, null);
+        problems.Throw();
+        bed.UpdatedAt = MapPlaces.After(before, clock.Now);
+        await db.SaveNamedAsync("Bed", bed.Name, ct);
+        // A new name doesn't stop the last move being undone.
+        if (bed.Place == was) await MapPlaces.CarryAsync(db, bed, before, ct);
+        await held.CommitAsync(ct);
+        var growing = await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
         return new() { Bed = ToContract(bed, growing, clock.Today) };
     }
 
@@ -49,12 +71,10 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock) : Bed
         return new();
     }
 
-    private async Task SaveAsync(BedEntity bed, Bed? said, CancellationToken ct, bool add = false)
+    private static void Say(BedEntity bed, Bed said, Problems problems)
     {
-        said ??= new();
-        var problems = new Problems();
         (bed.Name, bed.NameKey) = problems.Name(said.Name, "Give it a name.");
-        problems.Check(Enum.IsDefined(said.Kind), "kind", "Choose a bed, a pot or a tree.");
+        problems.Check(Enum.IsDefined(said.Kind), "kind", "Choose a bed, a raised bed, a pot or a tree.");
         problems.Check(Enum.IsDefined(said.Sun), "sun", "Choose full sun, part shade or shade.");
         bed.Kind = (short)(said.Kind == BedKind.Unspecified ? BedKind.Bed : said.Kind);
         bed.Sun = (short)said.Sun;
@@ -62,15 +82,13 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock) : Bed
         bed.Note = problems.Text(said.Note, "note", 500);
         bed.WaterEveryDays = problems.Number(said.WaterEveryDays, "water_every_days", 60);
         bed.FeedEveryWeeks = problems.Number(said.FeedEveryWeeks, "feed_every_weeks", 52);
-        problems.Throw();
-        bed.UpdatedAt = clock.Now;
-        if (add) db.Beds.Add(bed);
-        await db.SaveNamedAsync("Bed", bed.Name, ct);
     }
 
-    internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today) => new()
+    internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, IEnumerable<Mark>? marks = null) => new()
     {
         Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0,
+        Shape = (BedShape)b.Shape, WidthCm = b.WidthCm ?? 0, LengthCm = b.LengthCm ?? 0, Placement = b is { XCm: { } x, YCm: { } y, TurnDeg: { } turn } ? new() { XCm = x, YCm = y, TurnDeg = turn } : null,
+        Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] },
         Growing = { growing.Select(p => new Growing { PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today) }) },
     };
 }

@@ -42,7 +42,7 @@ public partial class ShellTests(Services services)
             Assert.Equal((path, HttpStatusCode.OK), (path, (await robin.GetAsync("/potager/" + path, Ct)).StatusCode));
         }
 
-        foreach (var path in (string[])["beds/new", "beds/" + bed, "plants/new", "plantings/new"])
+        foreach (var path in (string[])["beds/new", "beds/" + bed + "/edit", "plants/new", "plantings/new"])
         {
             Assert.Equal((path, HttpStatusCode.OK), (path, (await alex.GetAsync("/potager/" + path, Ct)).StatusCode));
             Assert.NotEqual((path, HttpStatusCode.OK), (path, (await robin.GetAsync("/potager/" + path, Ct)).StatusCode));
@@ -79,7 +79,7 @@ public partial class ShellTests(Services services)
         Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"), s => ((string)s!["url"]!).StartsWith("/potager/seeds/", StringComparison.Ordinal));
 
         // What every page needs is there to keep, and the worker has the garden's rules.
-        foreach (var file in (string[])["worker.js", "waits.js"]) Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/potager/_assets/" + file, Ct)).StatusCode);
+        foreach (var file in (string[])["worker.js", "waits.js", "map.js", "potager.css"]) Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/potager/_assets/" + file, Ct)).StatusCode);
         Assert.Contains("/potager/_assets/worker.js", await alex.GetStringAsync("/sw.js", Ct));
         using var nobody = foyer.NewBrowser();
         Assert.NotEqual(HttpStatusCode.OK, (await nobody.GetAsync("/potager/offline/data", Ct)).StatusCode);

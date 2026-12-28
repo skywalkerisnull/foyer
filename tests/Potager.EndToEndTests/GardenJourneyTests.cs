@@ -135,6 +135,10 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         var pot = await AddAsync("beds", new { name = "Herb pot by the kitchen door", kind = "BED_KIND_POT", size = "40 cm", sun = "SUN_PART", waterEveryDays = 1 });
         await AddAsync("beds", new { name = "Lemon tree", kind = "BED_KIND_TREE" });
         await AddAsync("beds", new { name = "Old bathtub", size = "1.5 m" });
+        (await api.PutAsJsonAsync("/potager/v1/garden", new { widthCm = 900, lengthCm = 700, northDeg = 30 }, Ct)).EnsureSuccessStatusCode();
+        await AddAsync($"beds/{fence}:place", new { widthCm = 240, lengthCm = 120, placement = new { xCm = 250, yCm = 200, turnDeg = 15 } });
+        await AddAsync($"beds/{pot}:place", new { widthCm = 40, placement = new { xCm = 600, yCm = 300 } });
+        await AddAsync("beds", new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 200, lengthCm = 100, placement = new { xCm = 600, yCm = 550 } });
         var tomatoes = await AddAsync("plantings", new { plantId = Plant("Tomatoes"), bedId = fence, startedOn = Day(-92), note = "Two cherry, one beefsteak" });
         await AddAsync("plantings", new { plantId = Plant("Beans"), bedId = fence, startedOn = Day(-55) });
         await AddAsync("plantings", new { plantId = Plant("Basil"), bedId = pot, startedOn = Day(-20) });
@@ -149,7 +153,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
 
         using var added = await api.PostAsJsonAsync("/potager/v1/seed-packets:add", new { packets = new object[] { new { plantName = "Beans", variety = "Blue Lake", packedOn = Day(-400), keptIn = "Shed tin" }, new { plantName = "Sweet corn", packedOn = Day(-1200) }, new { plantName = "Basil", left = "SEED_LEFT_NONE" } } }, Ct);
         var packet = (string)JsonNode.Parse(await added.Content.ReadAsStringAsync(Ct))!["packets"]![0]!["id"]!;
-        string[] paths = ["", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", "potager/beds/" + pot, "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings"];
+        string[] paths = ["", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings"];
         var shots = Environment.GetEnvironmentVariable("SHOTS");
         foreach (var (width, height, scheme) in new[] { (390, 844, ColorScheme.Light), (390, 844, ColorScheme.Dark), (1280, 900, ColorScheme.Light), (1280, 900, ColorScheme.Dark) })
         {

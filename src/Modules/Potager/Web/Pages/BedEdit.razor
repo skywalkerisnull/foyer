@@ -1,5 +1,5 @@
 @page "/potager/beds/new"
-@page "/potager/beds/{Id:guid}"
+@page "/potager/beds/{Id:guid}/edit"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
 @inject PotagerClient Api
 @inject NavigationManager Nav
@@ -12,20 +12,26 @@
         <section>
             <form method="post" @onsubmit="SaveAsync" @formname="bed" novalidate>
                 <AntiforgeryToken />
+                @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
                 <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="60" autocomplete="off" aria-invalid="@(Error("name") is null ? null : "true")" aria-describedby="name-error" /></Field>
                 <Choices T="BedKind" Legend="What it is" Name="Form.Kind" Names="GardenText.Kinds" Value="Form.Kind" Error="@Error("kind")" />
-                <Field Id="size" Label="Size" Hint="However you'd say it: 2.4 by 1.2 m, or a 40 cm pot." Error="@Error("size")"><input class="box" id="size" name="Form.Size" value="@Form.Size" maxlength="60" autocomplete="off" aria-describedby="size-hint size-error" /></Field>
+                <div class="numbers">
+                    <Field Id="wide" Label="@(was is { Shape: BedShape.Round } ? "Across, m" : "Wide, m")" Error="@Error("width_cm")"><input class="box" id="wide" name="Form.Wide" value="@Form.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
+                    @if (was is not { Shape: BedShape.Round }) { <Field Id="long" Label="Long, m" Error="@Error("length_cm")"><input class="box" id="long" name="Form.Long" value="@Form.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /></Field> }
+                </div>
+                <Field Id="size" Label="Size in words" Hint="Only if it isn't measured: a 40 cm pot, three bales long." Error="@Error("size")"><input class="box" id="size" name="Form.Size" value="@Form.Size" maxlength="60" autocomplete="off" aria-describedby="size-hint size-error" /></Field>
                 <Choices T="Sun" Legend="Sun" Name="Form.Sun" Names="GardenText.Suns" Value="Form.Sun" Error="@Error("sun")" />
                 <Field Id="water" Label="Water every so many days" Hint="Leave it empty for no reminder." Error="@Error("water_every_days")"><input class="box" type="number" min="1" max="60" inputmode="numeric" id="water" name="Form.Water" value="@Form.Water" aria-describedby="water-hint water-error" /></Field>
                 <Field Id="feed" Label="Feed every so many weeks" Hint="Leave it empty for no reminder." Error="@Error("feed_every_weeks")"><input class="box" type="number" min="1" max="52" inputmode="numeric" id="feed" name="Form.Feed" value="@Form.Feed" aria-describedby="feed-hint feed-error" /></Field>
                 <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                <input type="hidden" name="Form.Revision" value="@Form.Revision" />
                 <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/garden">Cancel</a></div>
             </form>
         </section>
         @if (Id is not null)
         {
             <section>
-                <h2>Remove @was</h2>
+                <h2>Remove @was?.Name</h2>
                 <p class="n">For a bed that's gone. What grew in it is kept.</p>
                 <form method="post" action="/potager/beds/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
             </section>
@@ -39,6 +45,9 @@
         public string? Name { get; set; }
         public BedKind Kind { get; set; } = BedKind.Bed;
         public string? Size { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        public string? Revision { get; set; }
         public Sun Sun { get; set; }
         public string? Water { get; set; }
         public string? Feed { get; set; }
@@ -50,7 +59,8 @@
     [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
-    private string title = "Add a bed, pot or tree", was = "";
+    private string title = "Add a bed, pot or tree";
+    private Bed? was;
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
@@ -60,10 +70,10 @@
         if (Id is { } id)
         {
             bed = (await Api.BedsAsync(Context.RequestAborted)).FirstOrDefault(b => b.Id == id.ToString()) ?? throw new ApiNotFoundException();
-            title = was = bed.Name;
+            (title, was) = (bed.Name, bed);
         }
 
-        Form ??= bed is null ? new() : new() { Name = bed.Name, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, Water = Numbers.Box(bed.WaterEveryDays), Feed = Numbers.Box(bed.FeedEveryWeeks), Note = bed.Note };
+        Form ??= bed is null ? new() : new() { Name = bed.Name, Kind = bed.Kind, Size = bed.Size, Wide = bed.WidthCm == 0 ? null : Numbers.Metres(bed.WidthCm), Long = bed.LengthCm == 0 ? null : Numbers.Metres(bed.LengthCm), Revision = bed.Revision, Sun = bed.Sun, Water = Numbers.Box(bed.WaterEveryDays), Feed = Numbers.Box(bed.FeedEveryWeeks), Note = bed.Note };
     }
 
     private async Task SaveAsync()
@@ -73,12 +83,15 @@
             await Api.SaveBedAsync(new Bed
             {
                 Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Kind = Form.Kind, Size = Form.Size ?? "", Sun = Form.Sun, Note = Form.Note ?? "",
+                WidthCm = Numbers.Cm(Form.Wide) ?? 0, LengthCm = Numbers.Cm(Form.Long) ?? 0, Revision = Form.Revision ?? "",
                 WaterEveryDays = Numbers.Read(Form.Water), FeedEveryWeeks = Numbers.Read(Form.Feed),
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
             errors = ex.Fields;
+            // What's typed is kept, to look over against how it is now.
+            if (ex.Fields.ContainsKey("revision")) Form!.Revision = (await Api.BedsAsync(Context.RequestAborted)).FirstOrDefault(b => b.Id == Id.ToString())?.Revision;
             return;
         }
 

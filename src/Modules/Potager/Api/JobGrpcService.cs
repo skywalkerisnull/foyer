@@ -7,27 +7,14 @@ using Potager.Rules;
 
 namespace Potager.Api;
 
-/// <summary>Reads what <see cref="JobRules"/> works from, and keeps the ticks.</summary>
+/// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
 public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
-        var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
-        var growing = await db.Plantings.AsNoTracking().Where(p => p.FinishedOn == null).OrderBy(p => p.ReadyOn).ThenBy(p => p.Id)
-            .Select(p => new { p.Id, p.Plant.Name, p.BedId, Bed = p.Bed!.Name, p.StartedOn, p.ReadyOn, Picked = db.Harvests.Where(h => h.PlantingId == p.Id).Max(h => (DateOnly?)h.PickedOn) }).ToListAsync(ct);
-        var plants = await db.Plants.AsNoTracking().Where(p => p.Chosen).OrderBy(p => p.NameKey)
-            .Select(p => new { p.Id, p.Name, p.Start, p.SowFrom, p.SowTo, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
-        var ticked = await db.JobTicks.AsNoTracking().GroupBy(t => new { t.Kind, t.About }).Select(g => new { g.Key.Kind, g.Key.About, On = g.Max(t => t.DoneOn) }).ToListAsync(ct);
-        var inBed = growing.ToLookup(p => p.BedId);
-
-        var due = JobRules.Due(
-            beds.Select(b => new BedToTend(b.Id, b.Name, [.. inBed[b.Id].Select(p => p.Name).Distinct()], b.WaterEveryDays, b.FeedEveryWeeks,
-                b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min())),
-            plants.Select(p => new PlantToSow(p.Id, p.Name, Whole(p.Start), SowingWindow.Of(p.SowFrom, p.SowTo), p.Last)),
-            growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed, p.ReadyOn, p.Picked)),
-            ticked.ToDictionary(t => new JobKey((JobSort)t.Kind, t.About), t => t.On), today);
+        var due = await TodaysJobs.DueAsync(db, today, ct);
         var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing)) } };
 
         foreach (var done in await db.JobTicks.AsNoTracking().Include(t => t.Person).Where(t => t.DoneOn == today).OrderBy(t => t.Kind).ThenBy(t => t.About).ToListAsync(ct))
@@ -75,12 +62,11 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     {
         JobSort.Water => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Water " + bed : null,
         JobSort.Feed => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Feed " + bed : null,
-        JobSort.Sow => await db.Plants.Where(p => p.Id == key.About).Select(p => new { p.Name, p.Start }).FirstOrDefaultAsync(ct) is { } plant ? JobRules.SowTitle(plant.Name, Whole(plant.Start)) : null,
+        JobSort.Sow => await db.Plants.Where(p => p.Id == key.About).Select(p => new { p.Name, p.Start }).FirstOrDefaultAsync(ct) is { } plant ? JobRules.SowTitle(plant.Name, TodaysJobs.Whole(plant.Start)) : null,
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };
 
     /// <summary>Planted rather than sown.</summary>
-    private static bool Whole(short start) => start is (short)Start.Cutting or (short)Start.Seedling;
 
     private static Job ToContract(JobKey key, string title, string detail, bool pressing) =>
         new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing };

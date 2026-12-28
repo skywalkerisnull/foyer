@@ -10,7 +10,7 @@ using Potager.Web;
 namespace Potager.Mcp;
 
 [JsonConverter(typeof(JsonStringEnumConverter<GrowsIn>))]
-public enum GrowsIn { Bed = 1, Pot, Tree }
+public enum GrowsIn { Bed = 1, Pot, Tree, RaisedBed }
 
 [JsonConverter(typeof(JsonStringEnumConverter<Light>))]
 public enum Light { FullSun = 1, PartShade, Shade }
@@ -201,7 +201,7 @@ internal sealed class GardenTools(PotagerClient api)
         return $"Remove the harvest of {AsksFirstAttribute.Named(harvest.PlantName)} on {harvest.PickedOn}: {GardenText.Amount(harvest.Amount, harvest.Unit)}{(harvest.PickedBy.Length > 0 ? $", recorded by {AsksFirstAttribute.Named(harvest.PickedBy)}" : "")}.";
     }
 
-    private static T Find<T>(IEnumerable<T> all, Func<T, string> id, string asked, string from) where T : class => all.FirstOrDefault(x => id(x) == asked) ?? throw new McpException($"Not found: check the id with {from}.");
+    internal static T Find<T>(IEnumerable<T> all, Func<T, string> id, string asked, string from) where T : class => all.FirstOrDefault(x => id(x) == asked) ?? throw new McpException($"Not found: check the id with {from}.");
 
     /// <summary>What a held call is about, read as the API reads its id. When it isn't there, nobody is asked.</summary>
     internal static T Held<T>(IReadOnlyDictionary<string, JsonElement> call, string argument, IEnumerable<T> all, Func<T, string> id) where T : class =>

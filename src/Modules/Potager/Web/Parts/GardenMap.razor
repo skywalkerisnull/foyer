@@ -1,0 +1,95 @@
+@using System.Globalization
+@* The garden from above, in centimetres (docs/adr/0016). Everything that's the same size however close it's looked at, a name or a handle, is drawn in points and scaled by --u, the
+   centimetres to a point: assets/map.js sets it as the map is zoomed. Without the script the frame scrolls and "zoom" is a link. *@
+<div class="map" data-map="@(Edit ? "edit" : "view")">
+    <div class="frame" style="aspect-ratio:@garden.WidthCm/@garden.LengthCm">
+        <svg viewBox="@N(-pad) @N(-pad) @N(garden.WidthCm + 2 * pad) @N(garden.LengthCm + 2 * pad)" role="group" aria-label="The garden from above, @GardenText.Sides(garden.WidthCm, garden.LengthCm), @GardenText.North(garden.NorthDeg)" style="--u:@N(unit);width:@(Zoom * 100)%;height:@(Zoom * 100)%">
+            <defs><pattern id="squares" width="@square" height="@square" patternUnits="userSpaceOnUse"><path d="M@(square) 0H0V@(square)" /></pattern></defs>
+            <g class="ground"><rect width="@garden.WidthCm" height="@garden.LengthCm" /><rect class="squares" width="@garden.WidthCm" height="@garden.LengthCm" fill="url(#squares)" /></g>
+            @* A finger is wider than a pot: these go under every bed, so a bed itself is always what's tapped first. *@
+            <g class="near" aria-hidden="true">
+                @foreach (var bed in Beds)
+                {
+                    <a href="@Href(bed)" tabindex="-1" data-bed="@bed.Id"><g style="@At(bed)"><circle r="22" /></g></a>
+                }
+            </g>
+            @foreach (var bed in Beds)
+            {
+                <a href="@Href(bed)" id="map-@bed.Id" class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-bed="@bed.Id" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)" aria-current="@(bed.Id == Chosen ? "true" : null)">
+                    <title>@GardenText.Says(bed)</title>
+                    <g class="body" transform="@Turned(bed)">
+                        <rect class="shape" x="@N(-bed.WidthCm / 2.0)" y="@N(-bed.LengthCm / 2.0)" width="@bed.WidthCm" height="@bed.LengthCm" rx="@N(bed.Shape == BedShape.Round ? bed.WidthCm / 2.0 : 0)" />
+                        @if (bed.Kind == BedKind.Tree) { <circle class="trunk" r="@N(Math.Min(bed.WidthCm / 8.0, 20))" /> }
+                    </g>
+                    <g class="at" style="@At(bed)">
+                        <g class="words" data-letters="@Short(bed.Name, 16).Length">
+                            <text class="name" y="5">@Short(bed.Name, 16)</text>
+                            @if (Within(bed) is { Length: > 0 } within) { <g class="within"><text y="21">@within</text></g> }
+                        </g>
+                        @if (bed.Marks.Count > 0)
+                        {
+                            <g class="marks">
+                                @foreach (var (mark, i) in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value)).Select((m, i) => (m, i)))
+                                {
+                                    <g transform="translate(@N(26 * i - 13 * (bed.Marks.Count - 1)) -20)"><circle r="12" /><use href="#i-@mark.Icon" x="-8" y="-8" width="16" height="16" /></g>
+                                }
+                            </g>
+                        }
+                    </g>
+                </a>
+            }
+            @if (Edit)
+            {
+                <g class="ghost" hidden><rect class="shape" /></g>
+                @if (Beds.FirstOrDefault(b => b.Id == Chosen) is { } chosen)
+                {
+                    @* Only what's chosen has anything to hold. *@
+                    <g class="hold" transform="@Turned(chosen)" aria-hidden="true">
+                        <g class="turn" style="@Scaled(0, -chosen.LengthCm / 2.0)"><path d="M0 0V-22" /><circle class="grip" cy="-36" r="22" data-grip="turn" /><circle class="knob" cy="-36" r="13" /><path class="sign" d="M-5 -34a6 6 0 1 1 2.500 4M-6.500 -37.500l1.500 4 3.500 -2" /></g>
+                        <g class="size" style="@Scaled(chosen.WidthCm / 2.0, chosen.LengthCm / 2.0)"><circle class="grip" cx="14" cy="14" r="22" data-grip="size" /><rect class="knob" x="2" y="2" width="24" height="24" rx="5" /><path class="sign" d="M8 8l12 12M8 13V8h5M20 15v5h-5" /></g>
+                    </g>
+                }
+            }
+        </svg>
+    </div>
+    <span class="north" role="img" aria-label="@GardenText.North(garden.NorthDeg)"><svg viewBox="-20 -20 40 40" aria-hidden="true"><g transform="rotate(@(-garden.NorthDeg))"><path d="M0 -17L6 -3H-6z" /><path class="tail" d="M0 -3V6" /><g transform="translate(0 13) rotate(@garden.NorthDeg)"><text y="4.500">N</text></g></g></svg></span>
+    <div class="zoom">
+        <a class="ib" href="@ZoomTo(Zoom / 2)" data-zoom="out" aria-label="Smaller"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></a>
+        <a class="ib" href="@ZoomTo(Zoom * 2)" data-zoom="in" aria-label="Larger"><Icon Name="plus" /></a>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Garden Garden { get; set; } = new();
+    /// <summary>Those on the map, in the list's order.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Bed> Beds { get; set; } = [];
+    [Parameter] public bool Edit { get; set; }
+    [Parameter] public string? Chosen { get; set; }
+    [Parameter] public int Zoom { get; set; } = 1;
+
+    private Garden garden = new();
+    private double unit, pad;
+    private int square;
+
+    protected override void OnParametersSet()
+    {
+        garden = Garden;
+        Zoom = Math.Clamp(Zoom, 1, 8);
+        // As a phone would have it, until the script measures the frame.
+        unit = Math.Max(garden.WidthCm / 330.0, garden.LengthCm / 420.0) / Zoom;
+        pad = 14 * unit;
+        square = Math.Max(garden.WidthCm, garden.LengthCm) > 4000 ? 500 : 100;
+    }
+
+    private static string N(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string Scaled(double x, double y) => $"transform:translate({N(x)}px,{N(y)}px) scale(var(--u))";
+    private static string At(Bed bed) => Scaled(bed.Placement.XCm, bed.Placement.YCm);
+    private static string Turned(Bed bed) => $"translate({bed.Placement.XCm} {bed.Placement.YCm}) rotate({bed.Placement.TurnDeg})";
+    private static string Kind(Bed bed) => bed.Kind switch { BedKind.Raised => "raised", BedKind.Pot => "pot", BedKind.Tree => "tree", _ => "soil" };
+    private static (double Width, double Length) Extent(Bed bed) => MapGeometry.Extent(bed.WidthCm, bed.LengthCm, bed.Placement.TurnDeg);
+    private static string Short(string words, int most) => words.Length <= most ? words : words[..(most - 1)].TrimEnd() + "…";
+    private static string Within(Bed bed) => Short(string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()), 20);
+
+    private string Href(Bed bed) => Edit ? $"/potager/garden/edit?bed={bed.Id}" : $"#bed-{bed.Id}";
+    private string ZoomTo(int zoom) => $"/potager/garden{(Edit ? "/edit" : "")}?{(Edit && Chosen is not null ? $"bed={Chosen}&" : "")}zoom={Math.Clamp(zoom, 1, 8)}";
+}

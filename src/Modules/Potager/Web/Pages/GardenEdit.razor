@@ -1,0 +1,154 @@
+@page "/potager/garden/edit"
+@attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>Changing the garden</PageTitle>
+@* Looking is another address: nothing moves but here. All of it is swapped after a change, which keeps where the map was (assets/map.js). *@
+@if (now is { Garden: { } garden })
+{
+    <div id="garden-edit" hx-target="#garden-edit" hx-select="#garden-edit" hx-swap="outerHTML transition:false show:none" hx-replace-url="true">
+        <div class="head">
+            <h1>Changing the garden</h1>
+            @if (now.LastMove is { } last)
+            {
+                <form method="post" action="/potager/garden/undo"><AntiforgeryToken /><input type="hidden" name="id" value="@last.Id" /><button class="btn" id="undo" aria-label="Undo the last change, to @last.BedName">Undo</button></form>
+            }
+            <a class="btn p" href="/potager/garden">Done</a>
+        </div>
+        <GardenMap Garden="garden" Beds="placed" Edit="true" Chosen="@Bed" Zoom="Zoom ?? 1" />
+        <section class="sheet">
+            @if (said is not null) { <p class="wrong" role="alert" data-wrong>@said</p> }
+            @if (Add is not null)
+            {
+                <div class="sh"><h2>@(kind switch { BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="/potager/garden/edit">Cancel</a></div>
+                <p class="n js">Draw it on the map with a finger, or say how big it is.</p>
+                <form method="post" action="/potager/garden/edit?add=@Add" @formname="add" @onsubmit="AddAsync" data-add novalidate>
+                    <AntiforgeryToken />
+                    <input type="hidden" name="New.X" value="@New!.X" /><input type="hidden" name="New.Y" value="@New.Y" />
+                    @if (kind is BedKind.Bed)
+                    {
+                        <Choices T="BedKind" Legend="What it is" Name="New.Kind" Names="GardenText.Kinds[..2]" Value="New.Kind" Error="@Error("kind")" />
+                        <Choices T="BedShape" Legend="Shape" Name="New.Shape" Names="GardenText.Shapes" Value="New.Shape" Error="@Error("shape")" />
+                    }
+                    else { <input type="hidden" name="New.Kind" value="@kind" /><input type="hidden" name="New.Shape" value="@BedShape.Round" /> }
+                    <div class="numbers">
+                        <Field Id="wide" Label="@(kind == BedKind.Bed ? "Wide, m" : "Across, m")" Error="@Error("width_cm")"><input class="box" id="wide" name="New.Wide" value="@New.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
+                        @if (kind is BedKind.Bed) { <div class="field long"><label for="long">Long, m</label><input class="box" id="long" name="New.Long" value="@New.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /><p class="wrong" id="long-error">@Error("length_cm")</p></div> }
+                    </div>
+                    <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="New.Name" value="@New.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
+                    <div class="btns"><button class="btn p">Put it on the map</button></div>
+                </form>
+            }
+            else if (chosen is not null)
+            {
+                <div class="sh"><h2>@chosen.Name</h2><a href="/potager/garden/edit">Close</a></div>
+                <BedSheet Bed="chosen" Form="Form!" Errors="errors" OnSave="PlaceAsync" />
+            }
+            else
+            {
+                <p class="n">@(placed.Count == 0 ? "Nothing's on the map yet." : "Tap something on the map to move, turn or measure it.")</p>
+                <div class="btns">
+                    <a class="btn" href="/potager/garden/edit?add=bed"><Icon Name="plus" />Bed</a><a class="btn" href="/potager/garden/edit?add=pot"><Icon Name="plus" />Pot</a><a class="btn" href="/potager/garden/edit?add=tree"><Icon Name="plus" />Tree</a>
+                </div>
+                @if (off.Count > 0)
+                {
+                    <h3>Not on the map yet</h3>
+                    @foreach (var bed in off)
+                    {
+                        <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Bed(bed)</small></span><a href="/potager/garden/edit?bed=@bed.Id" aria-label="Put @bed.Name on the map">Put it on</a></div>
+                    }
+                }
+                <p class="n">Garden: @GardenText.Sides(garden.WidthCm, garden.LengthCm), @GardenText.North(garden.NorthDeg). <a href="/potager/garden/setup">Change</a></p>
+            }
+        </section>
+    </div>
+}
+
+@code {
+    public sealed class NewBed
+    {
+        public BedKind Kind { get; set; }
+        public BedShape Shape { get; set; } = BedShape.Rectangle;
+        public string? Name { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        public string? X { get; set; }
+        public string? Y { get; set; }
+    }
+
+    [SupplyParameterFromQuery] private string? Bed { get; set; }
+    [SupplyParameterFromQuery] private string? Add { get; set; }
+    [SupplyParameterFromQuery] private int? Zoom { get; set; }
+    [SupplyParameterFromForm(FormName = "place")] private BedSheet.Input? Form { get; set; }
+    [SupplyParameterFromForm(FormName = "add")] private NewBed? New { get; set; }
+    [SupplyParameterFromQuery] private string? Kept { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetGardenResponse? now;
+    private IReadOnlyList<Bed> placed = [], off = [];
+    private Bed? chosen;
+    private BedKind kind;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string? said;
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        kind = Add switch { "pot" => BedKind.Pot, "tree" => BedKind.Tree, _ => BedKind.Bed };
+        New ??= new() { Kind = kind };
+        await ReadAsync();
+        if (Form is not null && chosen is null) throw new ApiNotFoundException();
+        if (Kept is not null) said = "That can't be undone: it's been changed or planted since.";
+        if (now!.Garden is null) Nav.NavigateTo("/potager/garden/setup");
+    }
+
+    private async Task ReadAsync()
+    {
+        now = await Api.GardenAsync(Context.RequestAborted);
+        (placed, off) = ([.. now.Beds.Where(b => b.Placement is not null)], [.. now.Beds.Where(b => b.Placement is null)]);
+        chosen = now.Beds.FirstOrDefault(b => b.Id == Bed);
+        if (chosen is not null && now.Garden is { } garden) Form ??= BedSheet.Input.Of(chosen, garden);
+    }
+
+    private async Task PlaceAsync()
+    {
+        try
+        {
+            await Api.PlaceAsync(Form!.Ask(now!.Garden!), Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            said = ex.Fields.GetValueOrDefault("revision") ?? ex.Fields.GetValueOrDefault("placement") ?? ex.Fields.GetValueOrDefault("placement.turn_deg") ?? "That wasn't saved.";
+            // As it is now, wherever someone else has put it.
+            if (ex.Fields.ContainsKey("revision")) Form = null;
+            await ReadAsync();
+            return;
+        }
+
+        Nav.NavigateTo("/potager/garden/edit?bed=" + Form.Id);
+    }
+
+    private async Task AddAsync()
+    {
+        string id;
+        try
+        {
+            var middle = now!.Garden;
+            var (wide, @long) = (Numbers.Cm(New!.Wide) ?? 0, Numbers.Cm(New.Long) ?? 0);
+            id = (await Api.SaveBedAsync(new Bed
+            {
+                Name = New.Name ?? "", Kind = New.Kind, Shape = New.Shape, WidthCm = wide, LengthCm = New.Shape == BedShape.Round ? wide : @long,
+                Placement = new() { XCm = Numbers.Cm(New.X) ?? MapGeometry.Snap(middle.WidthCm / 2.0), YCm = Numbers.Cm(New.Y) ?? MapGeometry.Snap(middle.LengthCm / 2.0) },
+            }, Context.RequestAborted)).Id;
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            said = ex.Fields.FirstOrDefault(f => f.Key.StartsWith("placement", StringComparison.Ordinal)).Value;
+            return;
+        }
+
+        Nav.NavigateTo("/potager/garden/edit?bed=" + id);
+    }
+}

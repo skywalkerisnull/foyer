@@ -10,7 +10,7 @@ internal static class GardenText
     private static readonly CultureInfo Here = CultureInfo.GetCultureInfo("en-AU");
 
     public static IReadOnlyList<string> Months { get; } = [.. Here.DateTimeFormat.MonthNames.Take(12)];
-    public static (BedKind Value, string Name)[] Kinds { get; } = [(BedKind.Bed, "Bed"), (BedKind.Pot, "Pot"), (BedKind.Tree, "Tree")];
+    public static (BedKind Value, string Name)[] Kinds { get; } = [(BedKind.Bed, "Bed, in the ground"), (BedKind.Raised, "Raised bed"), (BedKind.Pot, "Pot"), (BedKind.Tree, "Tree")];
     public static (Sun Value, string Name)[] Suns { get; } = [(Sun.Unspecified, "Not said"), (Sun.Full, "Full sun"), (Sun.Part, "Part shade"), (Sun.Shade, "Shade")];
     public static (Start Value, string Name)[] Starts { get; } = [(Start.Unspecified, "Not said"), (Start.Direct, "Seed, where it grows"), (Start.Tray, "Seed in a tray"), (Start.Seedling, "Seedling"), (Start.Cutting, "Clove, tuber, runner or cutting")];
     public static (Outcome Value, string Name)[] Outcomes { get; } = [(Outcome.Well, "Went well"), (Outcome.SoSo, "So-so"), (Outcome.Failed, "Didn't work")];
@@ -27,7 +27,29 @@ internal static class GardenText
     /// <summary>Standing alone: "Today", "Friday 1 January".</summary>
     public static string Day(string day, DateOnly today) => Day(day) is { } d && JobRules.Day(d, today) is var said ? char.ToUpper(said[0], Here) + said[1..] : "";
 
-    public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Of(Kinds, bed.Kind), bed.Size, bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
+    public static (BedShape Value, string Name)[] Shapes { get; } = [(BedShape.Rectangle, "Rectangle"), (BedShape.Round, "Round")];
+
+    /// <summary>"2.4 m", "40 cm".</summary>
+    public static string Length(int cm) => cm < 100 ? $"{cm} cm" : (cm / 100m).ToString("0.##", CultureInfo.InvariantCulture) + " m";
+
+    /// <summary>"2.4 × 1.2 m", "40 cm across", or in the words it was given.</summary>
+    public static string Size(Bed bed) => bed.WidthCm == 0 ? bed.Size : bed.Shape == BedShape.Round ? Length(bed.WidthCm) + " across" : Sides(bed.WidthCm, bed.LengthCm);
+    public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
+
+    /// <summary>What the map marks, in words.</summary>
+    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.Ready, "Ready to pick", "check")];
+
+    /// <summary>All of a bed the map shows, for someone who can't see it: "Box 1, raised bed, 2 × 1 m. Lettuce. Needs water."</summary>
+    public static string Says(Bed bed) => string.Concat(((string[])
+    [
+        string.Join(", ", ((string[])[bed.Name, JobRules.Name(Of(Kinds, bed.Kind)), Size(bed)]).Where(t => t.Length > 0)), string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()),
+        .. Marks.Where(m => bed.Marks.Contains(m.Value)).Select(m => m.Name),
+    ]).Where(t => t.Length > 0).Select(t => t + ". ")).TrimEnd();
+
+    /// <summary>Which way is north on the map, in words.</summary>
+    public static string North(int bearing) => bearing switch { 0 => "north is up", 90 => "north is to the left", 180 => "north is down", 270 => "north is to the right", _ => $"north is {360 - bearing}° clockwise from up" };
+
+    public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Of(Kinds, bed.Kind), Size(bed), bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
 
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";

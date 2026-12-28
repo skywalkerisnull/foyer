@@ -21,13 +21,13 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
         ],
-        [], Scripts: ["/potager/_assets/waits.js"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind], Permissions: PotagerPolicies.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 
     public Type Card => typeof(Web.Parts.HomeCard);
 
-    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools)];
+    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools), typeof(MapTools)];
     public string ToolsGuide => GardenTools.Guide;
 
     public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<PotagerClient>(configuration);
@@ -48,6 +48,7 @@ public sealed class PotagerModule : IModule, IHasCard
 
     public void Map(IEndpointRouteBuilder routes)
     {
+        routes.MapGrpcService<GardenGrpcService>();
         routes.MapGrpcService<BedGrpcService>();
         routes.MapGrpcService<PlantGrpcService>();
         routes.MapGrpcService<PlantingGrpcService>();
