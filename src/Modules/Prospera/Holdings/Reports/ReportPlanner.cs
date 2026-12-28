@@ -27,7 +27,7 @@ internal sealed record SecurityPlan(
     public IReadOnlyList<PossibleRepeat> Differing { get; init; } = [];
     /// <summary>Rows whose sign is the wrong way round for what they are, so each may take an earlier one back. They don't come in.</summary>
     public IReadOnlyList<int> Reversed { get; init; } = [];
-    /// <summary>Whether ordinary ones may be among <see cref="Reversed"/>, as the report has as many of the one sign as of the other.</summary>
+    /// <summary>Whether ordinary ones may be among <see cref="Reversed"/>, as its other rows don't show which sign it gives those.</summary>
     public bool IsSignUnclear { get; init; }
     /// <summary>Why <see cref="Before"/> may not be units that were there before. Empty when nothing speaks against it.</summary>
     public IReadOnlyList<ShareBeforeDoubt> Doubts { get; init; } = [];
@@ -59,7 +59,7 @@ internal static class ReportPlanner
     /// <param name="firstTrade">The day of the first trade in the whole report, from which it has them all; null without one.</param>
     /// <param name="typed">Which of the entries here a person typed, and could be a row of the report.</param>
     /// <param name="notAllRead">Whether the report has a row of it that isn't among <paramref name="trades"/>.</param>
-    /// <param name="odd">For kinds that take units and that the report writes both with a minus and without, whether those with one are the odd ones; null when nobody can tell.</param>
+    /// <param name="odd">For kinds of which the report's signs say something, whether the rows with a minus are the odd ones, or those without; null when nobody can tell. Of any other kind, a minus is odd where units are added.</param>
     public static SecurityPlan Plan(string code, ReportHolding? held, bool hasHoldings, IReadOnlyList<ReportTrade> trades, IReadOnlyDictionary<string, HoldingEntryKind> answers,
         IReadOnlyList<HoldingEntryEntity> here, IReadOnlyList<SecuritySplitEntity> splits, IReadOnlyList<SecurityPriceEntity> prices, DateOnly asAt, DateOnly? newest = null, DateOnly? firstTrade = null,
         IReadOnlySet<Guid>? typed = null, bool notAllRead = false, IReadOnlyDictionary<HoldingEntryKind, bool?>? odd = null)
@@ -73,12 +73,12 @@ internal static class ReportPlanner
                 if (!unknown.Contains(trade.Movement, StringComparer.OrdinalIgnoreCase)) unknown.Add(trade.Movement);
             }
             else if (kind == HoldingEntryKind.Unspecified) leftOut++;
-            else if (!TakesUnits(kind) && trade.IsMinus) reversed.Add(trade.Row);
             else if (odd is not null && odd.TryGetValue(kind, out var sign) && (sign ?? trade.IsMinus) == trade.IsMinus)
             {
                 reversed.Add(trade.Row);
                 isSignUnclear |= sign is null;
             }
+            else if (odd?.ContainsKey(kind) != true && !TakesUnits(kind) && trade.IsMinus) reversed.Add(trade.Row);
             else if (Entry(trade, kind) is not { } entry) noAmount.Add(trade.Row);
             else rows.Add(entry);
         }
@@ -262,7 +262,7 @@ internal static class ReportPlanner
     private const int NextToNothing = 50;
     private static readonly (int New, int Old)[] Ratios = [(2, 1), (3, 1), (3, 2), (4, 1), (5, 1), (10, 1)];
 
-    private static bool TakesUnits(HoldingEntryKind kind) => kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut;
+    internal static bool TakesUnits(HoldingEntryKind kind) => kind is HoldingEntryKind.Sell or HoldingEntryKind.TransferOut;
 
     private static long Change(HoldingEntryEntity entry) => entry.Kind switch
     {

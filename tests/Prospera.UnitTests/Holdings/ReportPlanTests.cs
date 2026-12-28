@@ -473,6 +473,23 @@ public sealed class ReportPlanTests
         Assert.Equal(["OGB"], (report with { Trades = [.. report.Trades, Trade("OGB", 40, "Buy", 5)] }).UpTo(AsAt).CodesNotAllRead);
     }
 
+    [Theory]
+    [InlineData("--", "", false)] // so the broker writes them with one
+    [InlineData("-", "1", true)] // nothing to compare it with
+    [InlineData("+", "", false)]
+    [InlineData("++-", "3", false)] // the usual one that takes another back
+    [InlineData("+-", "2", false)]
+    [InlineData("--+", "1,2,3", true)]
+    public void A_reports_own_rows_show_what_a_buy_with_a_minus_is(string signs, string reversed, bool isUnclear)
+    {
+        // The second is another kind that adds units, and they are written alike.
+        var report = new ReportFile([Held("KSM", 40, AsAt)], [.. signs.Select((c, i) => Trade("KSM", 3 + i, i == 1 ? "In" : "Buy", 10) with { IsMinus = c == '-', Row = i + 1, SettledCents = 120_00 })], 0, 0, []);
+        var share = Assert.Single(ReportPlan.Of(report, Mine, [], new Dictionary<string, HoldingEntryKind>(StringComparer.OrdinalIgnoreCase) { ["In"] = HoldingEntryKind.TransferIn }, AsAt));
+
+        Assert.Equal((reversed, isUnclear), (string.Join(',', share.Plan.Reversed), share.Plan.IsSignUnclear));
+        Assert.Equal(signs.Length - share.Plan.Reversed.Count, share.Plan.Entries.Count(e => e.Kind != HoldingEntryKind.AlreadyOwn));
+    }
+
     [Fact]
     public void Only_the_sales_with_the_less_common_sign_are_asked_about()
     {

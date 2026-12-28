@@ -288,7 +288,7 @@ message PlannedShare {
   repeated string may_have_been = 24;
   // Whether far_price can be recorded when a person says it is right.
   bool can_take_far_price = 25;
-  // Whether ordinary ones may be among reversed_rows, as the report has as many of the kind with a minus as without.
+  // Whether ordinary ones may be among reversed_rows, as the report's other rows don't show which sign it gives those.
   bool is_sign_unclear = 26;
 }
 
