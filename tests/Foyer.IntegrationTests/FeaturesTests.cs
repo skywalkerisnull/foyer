@@ -244,6 +244,39 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Equal(("Robin", false), (subjects[0].GetProperty("name").GetString(), Is(subjects[0], "on")));
     }
 
+    /// <summary>One that opens only to those let in: whoever isn't can't tell its features from ones there aren't.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task What_a_closed_part_can_do_is_only_for_an_adult_whos_in(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new ChoresPart { Info = new ChoresPart().Info with { StartsClosed = true } }], null, "--Home:FirstIn=alex");
+        using var outside = await foyer.ApiAsync("parent");
+        using var gran = await foyer.SignInAsync("gran");
+        using var alex = await foyer.SignInAsync("alex");
+        var me = (await outside.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().First(p => p.GetProperty("name").GetString() == "alex").GetProperty("id").GetString()!;
+        await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", TokenField().Match(await alex.GetStringAsync("/people/" + me, Ct)).Groups[1].Value), new("id", me), new("shown", "chores"), new("on", "chores")]), Ct);
+        await Arrangement.SettleAsync();
+
+        foreach (var path in new[] { "/v1/features", "/v1/features?part=chores" }) Assert.DoesNotContain("chores", await outside.GetStringAsync(path, Ct));
+        Assert.DoesNotContain("What's used in", WebUtility.HtmlDecode(await gran.GetStringAsync("/settings", Ct)));
+        async Task<string> AnswerAsync(string feature, object change)
+        {
+            using var answer = await outside.PutAsJsonAsync("/v1/features/" + feature, change, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
+            return await answer.Content.ReadAsStringAsync(Ct);
+        }
+
+        var none = await AnswerAsync("chores.nothing", new { on = false });
+        foreach (var change in new object[] { new { on = false }, new { subject = "1", on = false }, new { subject = "9", on = false }, new { } }) Assert.Equal(none, await AnswerAsync(Rota, change));
+        Assert.Equal(await TickAsync(gran, "chores.nothing", false), await TickAsync(gran, Rota, false));
+
+        // Nothing was changed by any of it, and whoever's in has them all.
+        Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings", Ct));
+        await UntilAsync(alex, "/chores/v1/on?feature=" + Rota, "true");
+        Assert.Equal("/settings", await TickAsync(alex, Rota, false));
+        await UntilAsync(alex, "/chores/v1/on?feature=" + Rota, "false");
+    }
+
     [Fact]
     public async Task With_the_part_down_the_households_ticks_are_there_alone()
     {

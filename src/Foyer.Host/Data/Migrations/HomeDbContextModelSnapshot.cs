@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228004900_SentBy";
+    public override string LastMigrationId => "20261228042020_ModelUse";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -583,6 +583,26 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PersonId", "Day");
 
                 b.ToTable("lumen_use", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.ModelUseEntity", b =>
+            {
+                b.Property<string>("Use")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("use");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<int>("Asked")
+                    .HasColumnType("integer")
+                    .HasColumnName("asked");
+
+                b.HasKey("Use", "Day");
+
+                b.ToTable("model_use", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>

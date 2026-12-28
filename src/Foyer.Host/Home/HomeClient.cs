@@ -58,8 +58,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task ShareCalendarAsync(string id, CalendarSharing sharing, CancellationToken ct = default) =>
         SendAsync<Contracts.Home.V1.Calendar>(HttpMethod.Patch, "v1/calendars/" + Uri.EscapeDataString(id), new UpdateCalendarRequest { Sharing = sharing }, ct);
 
-    public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words }, ct);
-    public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention", null, ct);
+    public Task<SearchResponse> SearchAsync(string words, CancellationToken ct = default, IEnumerable<string>? parts = null) => SendAsync<SearchResponse>(HttpMethod.Post, "v1/search", new SearchRequest { Q = words, Parts = { parts ?? [] } }, ct);
+    public Task<ListAttentionResponse> AttentionAsync(CancellationToken ct = default, IEnumerable<string>? parts = null) => SendAsync<ListAttentionResponse>(HttpMethod.Get, "v1/attention" + (parts is null ? "" : "?" + string.Join('&', parts.Select(p => "parts=" + Uri.EscapeDataString(p)))), null, ct);
 
     public async Task<IReadOnlyList<Assistant>> AssistantsAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantsResponse>(HttpMethod.Get, "v1/assistants", null, ct)).Assistants;
     public async Task<IReadOnlyList<AssistantAsk>> AssistantAsksAsync(CancellationToken ct = default) => (await SendAsync<ListAssistantAsksResponse>(HttpMethod.Get, "v1/assistant-asks", null, ct)).Asks;
@@ -70,7 +70,13 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task RemoveAssistantAsync(string assistant, string part, CancellationToken ct = default) =>
         SendAsync<RemoveAssistantAccessResponse>(HttpMethod.Post, $"v1/assistants/{Uri.EscapeDataString(assistant)}:remove", new RemoveAssistantAccessRequest { Part = part }, ct);
 
-    public Task<GetLumenResponse> LumenAsync(CancellationToken ct = default) => SendAsync<GetLumenResponse>(HttpMethod.Get, "v1/lumen", null, ct);
+    public Task<ListModelsResponse> ModelsAsync(CancellationToken ct = default) => SendAsync<ListModelsResponse>(HttpMethod.Get, "v1/models", null, ct);
+    public Task ChooseModelAsync(string of, string model, CancellationToken ct = default) => SendAsync<ChooseModelResponse>(HttpMethod.Put, "v1/models/choices/" + Uri.EscapeDataString(of), new ChooseModelRequest { Model = model }, ct);
+    public Task AgreeToRecipientAsync(string part, string sentTo, bool agreed, IEnumerable<string> uses, CancellationToken ct = default) =>
+        SendAsync<AgreeToRecipientResponse>(HttpMethod.Post, $"v1/model-parts/{Uri.EscapeDataString(part)}:agree", new AgreeToRecipientRequest { SentTo = sentTo, Agreed = agreed, Uses = { uses } }, ct);
+
+    public Task<GetLumenResponse> LumenAsync(string? part = null, string? conversation = null, CancellationToken ct = default) =>
+        SendAsync<GetLumenResponse>(HttpMethod.Get, $"v1/lumen?part={Uri.EscapeDataString(part ?? "")}&conversation_id={Uri.EscapeDataString(conversation ?? "")}", null, ct);
     public Task<ListLumenConversationsResponse> LumenConversationsAsync(string? from, CancellationToken ct = default) =>
         SendAsync<ListLumenConversationsResponse>(HttpMethod.Get, "v1/lumen/conversations?page_token=" + Uri.EscapeDataString(from ?? ""), null, ct);
     public Task<LumenConversation> LumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<LumenConversation>(HttpMethod.Get, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);

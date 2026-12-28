@@ -22,7 +22,7 @@ public sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway) : Ho
 
     public override async Task<ListAttentionResponse> ListAttention(ListAttentionRequest request, ServerCallContext context)
     {
-        var parts = await gateway.AttentionAsync(context.GetHttpContext().User, context.CancellationToken);
+        var parts = await gateway.AttentionAsync(context.GetHttpContext().User, context.CancellationToken, request.Parts);
         return new ListAttentionResponse
         {
             Items = { parts.SelectMany(p => (p.Answer ?? []).Select(i => new Finding { Part = p.Part.Id, Title = i.Title, Detail = i.Detail, Path = i.Path, Action = i.Action })) },
@@ -34,7 +34,7 @@ public sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway) : Ho
     {
         var words = request.Q.Trim();
         if (words.Length is 0 or > 100) throw RpcErrors.Invalid("q", words.Length == 0 ? "Enter something to search for." : "Use 100 characters or fewer.");
-        var parts = await gateway.SearchAsync(words, context.GetHttpContext().User, context.CancellationToken);
+        var parts = await gateway.SearchAsync(words, context.GetHttpContext().User, context.CancellationToken, request.Parts);
         return new SearchResponse
         {
             Hits = { parts.SelectMany(p => (p.Answer ?? []).Select(h => new Finding { Part = p.Part.Id, Title = h.Title, Detail = h.Detail, Path = h.Path })) },

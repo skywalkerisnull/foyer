@@ -157,7 +157,7 @@
         current = here.Info.Tabs.Where(t => t.Path == "/" ? path == "/" : path.StartsWithSegments(t.Path) || t.Covers?.Any(c => path.StartsWithSegments(c)) == true).MaxBy(t => t.Path.Length);
         try
         {
-            lumen = (await Lumen.ForAsync(Context.User, Context.RequestAborted)).Count > 0;
+            lumen = (await Lumen.ForAsync(Context.User, null, Context.RequestAborted)).Count > 0;
         }
         catch (PartsUnknownException) when (Failed is not null)
         {

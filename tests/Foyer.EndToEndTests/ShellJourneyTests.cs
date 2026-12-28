@@ -1,3 +1,4 @@
+using Foyer.StandIns;
 using System.Net.Http.Json;
 using Foyer.Tests;
 using Microsoft.Extensions.DependencyInjection;
@@ -376,20 +377,29 @@ public class ShellJourneyTests(Services services, Browser browser)
     [Fact]
     public async Task Nothing_scrolls_sideways_and_every_control_can_be_pressed()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false, extra: Arrangement.WithLumen);
+        // Three companies' models, one of them gone from the gateway, so that Settings has everything it can have to say.
+        await using var foyer = await Arrangement.StartAsync(services, split: false, ["alpha", "beta", "gamma"], () => [new Alpha(), new Beta(), new Gamma()], null,
+        [
+            .. Arrangement.WithLumen, "--Lumen:Models:0:Alias=far", "--Lumen:Models:0:Title=The far one that thinks for longer", "--Lumen:Models:0:SentTo=Elsewhere Incorporated, in the United States of America",
+            "--Lumen:Models:1:Alias=old", "--Lumen:Models:1:Title=The old one", "--Lumen:Models:1:SentTo=Gone Ltd",
+        ]);
+        foyer.Gateway.Aliases = ["mock", "far"];
         await SignInAsync(foyer, "alex");
         await using (var data = Npgsql.NpgsqlDataSource.Create(foyer.Database))
         await using (var asks = data.CreateCommand("""
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, NULL, NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, 'shout', NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
-            UPDATE home.settings SET value = 'true' WHERE id = 'alpha.lumen_looks';
+            INSERT INTO home.settings (id, value) VALUES ('home.agreed:alpha:514DB9BF96B7', E'Nobody Pty Ltd\nalpha.chat'), ('home.agreed:gamma:670B7558CC6B', E'Gone Ltd\ngamma.chat'),
+                ('home.model:alpha.tidy', 'far'), ('home.model:gamma.chat', 'old');
             INSERT INTO home.lumen_conversations SELECT '00000000-0000-0000-0000-000000000001', id, 'alpha', 'What did everyone say about dinner on Sunday, and has anyone answered?', now() FROM home.people WHERE subject = 'alex';
-            INSERT INTO home.lumen_messages (id, conversation_id, question, text, looked_at, kept, cut_short, at) VALUES (9001, '00000000-0000-0000-0000-000000000001', true, 'What did everyone say about dinner on Sunday?', '{}', '{alpha}', false, now()),
+            INSERT INTO home.lumen_messages (id, conversation_id, question, text, looked_at, kept, cut_short, at) VALUES (9001, '00000000-0000-0000-0000-000000000001', true, 'What did everyone say about dinner on Sunday?', '{}', '{@to:AAAAAAAAAAAA,alpha}', false, now()),
                 (9002, '00000000-0000-0000-0000-000000000001', false, E'## Sunday\n\nSam wants **roast chicken**. See [the plan](/alpha/plan).\n\n- One\n- Two\n\n| Day | Dinner | Who is cooking it | What else goes with it | Notes |\n|---|---|---|---|---|\n| Sunday | Roast chicken with everything | Sam and Alex | Potatoes, peas and gravy | Averyveryverylongwordwithoutanybreaksinitatall |', '{Read the notes}', '{alpha}', true, now());
             INSERT INTO home.lumen_drafts (id, message_id, place, part, tool, arguments, says, state, problem, runs_out_at) SELECT gen_random_uuid(), 9002, s, 'alpha', 'add_note', '{}', E'Text: “Roast at six, please”\nWho: “Everyone”', s, NULL, now() + interval '1 day' FROM generate_series(1, 5) s;
             INSERT INTO home.assistant_grants SELECT id, 'helper', 'beta', false, now() + interval '3 days', now() FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_acts (person_id, assistant, part, tool, looked, outcome, at) SELECT id, 'helper', 'beta', 'add_note', false, 1, now() FROM home.people WHERE subject = 'alex'
             """)) await asks.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        // Every container reads what was chosen again within two seconds.
+        await Task.Delay(3000, TestContext.Current.CancellationToken);
         var wrong = new List<string>();
         var shots = Environment.GetEnvironmentVariable("FOYER_SHOTS");
         await Task.WhenAll(new[] { (360, 740, ColorScheme.Light), (390, 844, ColorScheme.Dark), (799, 900, ColorScheme.Light), (1280, 860, ColorScheme.Light), (1280, 860, ColorScheme.Dark) }.Select(async size =>
@@ -413,7 +423,11 @@ public class ShellJourneyTests(Services services, Browser browser)
                           return out; }
                         """);
                     lock (wrong) wrong.AddRange(found.Select(f => $"{width} {scheme} /{path} {menu}: {f}"));
+                    // Those with more to say than fits are seen whole.
+                    var tall = shots is not null && menu is null && (path == "settings" || path.StartsWith("lumen", StringComparison.Ordinal));
+                    if (tall) await page.SetViewportSizeAsync(width, 3000);
                     if (shots is not null && (menu is null || path == "")) await page.ScreenshotAsync(new() { Path = $"{shots}/{width}{scheme}-{path.Split('?')[0].Replace('/', '_')}{menu?.TrimStart('#')}.png" });
+                    if (tall) await page.SetViewportSizeAsync(width, height);
                 }
             }
         }));

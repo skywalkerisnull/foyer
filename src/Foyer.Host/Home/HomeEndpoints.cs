@@ -88,6 +88,23 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.ChooseModelAsync(of, model ?? "", ct))).RequireAuthorization(Policies.Adult);
+        // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
+        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => ModelsAsync(() => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct))).RequireAuthorization(Policies.Adult);
+
+        static async Task<IResult> ModelsAsync(Func<Task> act)
+        {
+            try
+            {
+                await act();
+                return Results.LocalRedirect("/settings#models");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+        }
+
         app.MapPost("/settings/feature", async ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
         {
             try
