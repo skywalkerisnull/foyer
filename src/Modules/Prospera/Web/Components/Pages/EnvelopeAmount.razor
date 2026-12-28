@@ -7,9 +7,11 @@
 @if (read is null) { return; } @* still loading *@
 <PanelPage Title="Change amount" Subtitle="@read.Envelope.Name" Back="@($"/prospera/week/envelopes/{Id}")">
     <PostForm Action="@($"/prospera/week/envelopes/{Id}/amount")" Submit="Save amount" Cancel="true" Said="Amount changed">
+        <input type="hidden" name="week_number" value="@read.At.Budget.WeekNumber" />
         <Field Name="weekly_cents" Label="Each week" Money="true" Value="@MoneyText.ForInput(read.Envelope.WeeklyCents)" autocomplete="off"
                Hint="@(read.Envelope.BillsWeeklyCents > 0 ? $"Its regular bills come to {MoneyText.Format(read.Envelope.BillsWeeklyCents)} a week." : null)" />
         <Field Name="from_week" Label="From the week of" Type="date" Value="@DayText.ForInput(read.NextStart)" Hint="Any day in it. Earlier weeks keep their amount." />
+        @foreach (var goes in WeekStartText.Replaced(read.Envelope, read.At.Budget)) { <p>@WeekStartText.Replaces(goes)</p> }
     </PostForm>
 </PanelPage>
 

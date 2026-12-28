@@ -51,7 +51,7 @@ internal static partial class ProsperaSettings
     // Lists
 
     public static readonly Setting<int> TransactionsShown = Own(Setting.Number("prospera.transactions_shown", "Prospera:TransactionsShown", "Transactions shown at first",
-        "And how many more each time you ask for more.", 50, 10, 200)) with { Measure = "transactions", Group = Lists, Everyday = true };
+        "And how many more each time you ask for more.", 50, 10, 200)) with { Measure = "transactions", Group = Lists };
 
     public static readonly Setting<int> ChangesShown = Own(Setting.Number("prospera.changes_shown", "Prospera:ChangesShown", "Changes shown at first",
         "On the list of what was changed, and how many more each time.", 25, 10, ChangeFilter.Most)) with { Measure = "changes", Group = Lists };

@@ -88,6 +88,12 @@ internal sealed class Fields(string prefix = "")
 
 internal static class ProtoDates
 {
+    // The contract's week begins with Monday as 1, and .NET's with Sunday as 0.
+    public static Google.Type.DayOfWeek ToProto(this DayOfWeek day) => day == DayOfWeek.Sunday ? Google.Type.DayOfWeek.Sunday : (Google.Type.DayOfWeek)day;
+
+    /// <summary>One that isn't given is Monday, as weeks are until someone chooses.</summary>
+    public static DayOfWeek ToDay(this Google.Type.DayOfWeek day) => day == Google.Type.DayOfWeek.Unspecified ? DayOfWeek.Monday : (DayOfWeek)((int)day % 7);
+
     public static Date ToProto(this DateOnly date) => new() { Year = date.Year, Month = date.Month, Day = date.Day };
 
     public static Date? ToProto(this DateOnly? date) => date is { } d ? d.ToProto() : null;

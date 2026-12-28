@@ -63,8 +63,8 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
     {
         await LinkAsync("Alex Example");
         await LoadAsync();
-        // What the invented household hasn't got, so that every table has something. Not that it was cleared before.
-        foreach (var row in HouseholdMemoryTests.Rows.Where(r => !r.Contains("start_agains", StringComparison.Ordinal)))
+        // What the invented household hasn't got, so that every table has something. Not that it was cleared before, nor another day for weeks to start on, which stays.
+        foreach (var row in HouseholdMemoryTests.Rows.Where(r => !r.Contains("start_agains", StringComparison.Ordinal) && !r.Contains("week_changes", StringComparison.Ordinal)))
         {
             Assert.Equal(1, await fixture.WithDatabaseAsync(d => d.Database.ExecuteSqlRawAsync(row, Ct), host));
         }
@@ -102,6 +102,27 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         var renamed = await api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions",
             new CreateTransactionRequest { AccountId = account.Id, Date = Household.Day(2026, 12, 27), AmountCents = -5_00, Description = "After it came back" });
         Assert.NotEmpty((await GetAsync<ListChangesResponse>($"/prospera/v1/changes?record_id={renamed.Id}")).Changes);
+    }
+
+    [Fact]
+    public async Task The_day_weeks_start_on_stays_and_what_was_there_comes_back_as_it_was()
+    {
+        await LinkAsync("Alex");
+        await AccountAsync("First");
+        async Task<List<Budget>> BudgetsAsync() => [.. (await GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets];
+        var before = Assert.Single(await BudgetsAsync(), b => b.PersonId.Length == 0).StartWeek;
+        await api.CallAsync<WeekStart>(HttpMethod.Put, "/prospera/v1/budget-week", new ChangeWeekStartRequest { Starts = Google.Type.DayOfWeek.Sunday });
+
+        var cleared = (await ClearAsync()).LatestId;
+
+        await LinkAsync("Alex again");
+        Assert.All(await BudgetsAsync(), b => Assert.Equal((Google.Type.DayOfWeek.Sunday, 1u, DayOfWeek.Sunday),
+            (b.WeekStarts, b.WeekNumber, new DateOnly(b.StartWeek.Year, b.StartWeek.Month, b.StartWeek.Day).DayOfWeek)));
+
+        // Its own first day, a Monday's, is no other day for that.
+        await PutBackAsync(cleared);
+        var after = Assert.Single(await BudgetsAsync(), b => b.PersonId.Length == 0);
+        Assert.Equal((before, Google.Type.DayOfWeek.Sunday, 1u), (after.StartWeek, after.WeekStarts, after.WeekNumber));
     }
 
     [Fact]

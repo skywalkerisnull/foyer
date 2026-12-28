@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -9,6 +10,7 @@ internal static class BudgetForms
     private const string WeekPage = BudgetAddress.Page;
     private const string EnvelopePage = "/prospera/week/envelopes/{id:guid}";
     private const string SettingsPage = "/prospera/week/settings";
+    public const string WeekStartsPage = "/prospera/week/starts";
     private const string AccountPage = "/prospera/week/settings/accounts/{id:guid}";
 
     /// <summary>The choice, in a move, of money that isn't in an envelope. An empty choice is one not made yet.</summary>
@@ -29,6 +31,7 @@ internal static class BudgetForms
                 StartWeek = typed.Day("start_week", form["start_week"]),
                 CategoryIds = { Ids(form, "category_ids") },
                 AccountIds = { Ids(form, "account_ids") },
+                WeekNumber = WeekNumber(form),
             };
             typed.ThrowIfWrong();
             await api.CreateEnvelopeAsync(request, ct);
@@ -71,6 +74,7 @@ internal static class BudgetForms
                 Id = id.ToString(),
                 WeeklyCents = typed.PositiveCents("weekly_cents", form["weekly_cents"], orZero: true),
                 FromWeek = typed.Day("from_week", form["from_week"]),
+                WeekNumber = WeekNumber(form),
             };
             typed.ThrowIfWrong();
             await api.SetEnvelopeAmountAsync(request, ct);
@@ -97,7 +101,7 @@ internal static class BudgetForms
         app.MapForm("/prospera/week/envelopes/{id:guid}/stop", EnvelopePage, async (Guid id, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
-            var request = new ArchiveEnvelopeRequest { Id = id.ToString(), Version = version, FromWeek = typed.Day("from_week", form["from_week"]) };
+            var request = new ArchiveEnvelopeRequest { Id = id.ToString(), Version = version, FromWeek = typed.Day("from_week", form["from_week"]), WeekNumber = WeekNumber(form) };
             typed.ThrowIfWrong();
             await api.ArchiveEnvelopeAsync(request, ct);
         });
@@ -108,9 +112,16 @@ internal static class BudgetForms
         app.MapForm("/prospera/week/settings/{budgetId:guid}/start", SettingsPage, async (Guid budgetId, [FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var typed = new TypedFields();
-            var request = new UpdateBudgetRequest { Id = budgetId.ToString(), Version = version, StartWeek = typed.Day("start_week", form["start_week"]) };
+            var request = new UpdateBudgetRequest { Id = budgetId.ToString(), Version = version, StartWeek = typed.Day("start_week", form["start_week"]), WeekNumber = WeekNumber(form) };
             typed.ThrowIfWrong();
             await api.UpdateBudgetAsync(request, ct);
+        });
+
+        app.MapForm("/prospera/week/starts/change", WeekStartsPage, async (IFormCollection form, ProsperaApiClient api, HttpContext context, CancellationToken ct) =>
+        {
+            var starts = Day(form["starts"])?.ToProto() ?? Google.Type.DayOfWeek.Unspecified;
+            await api.ChangeWeekStartAsync(new() { Starts = starts, Number = WeekNumber(form) }, ct);
+            return Results.Redirect(WeekStartsPage + "?changed=true");
         });
 
         foreach (var (act, inBudget) in new[] { ("count", true), ("leave", false) })
@@ -151,6 +162,9 @@ internal static class BudgetForms
         }
     }
 
+    /// <summary>Which weeks the form was drawn up with (<see cref="Budgets.WeekRule"/>). Without one it's those there were before anyone chose, so it's refused once someone has.</summary>
+    internal static uint WeekNumber(IFormCollection form) => uint.TryParse(form["week_number"], out var number) ? number : 0;
+
     private static string Name(TypedFields typed, IFormCollection form)
     {
         var name = form["name"].ToString();
@@ -158,6 +172,9 @@ internal static class BudgetForms
         if (string.IsNullOrWhiteSpace(name)) typed.Wrong("name", "Enter a name.");
         return name;
     }
+
+    /// <summary>A day by its name, as the address and the form have it.</summary>
+    internal static DayOfWeek? Day(string? name) => ProsperaSettings.WeekStarts.Choices!.Any(c => c.Value == name) ? Enum.Parse<DayOfWeek>(name!) : null;
 
     private static EnvelopeKind Kind(string? text) => Enum.TryParse<EnvelopeKind>(text, out var kind) ? kind : EnvelopeKind.Unspecified;
 

@@ -74,6 +74,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<PaymentLinker>();
         services.AddScoped<PaymentSettler>();
         services.AddScoped<BudgetLines>();
+        services.AddScoped<WeekRule>();
         services.AddScoped<BudgetGrpcService>(); // goals read envelopes' figures from it
         services.AddScoped<PlanBuilder>();
         services.AddScoped<ForecastRunner>();
@@ -128,6 +129,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<IAttention, ShellAttention>();
         services.AddScoped<ISearch, ShellSearch>();
         services.AddScoped<IDates, ShellDates>();
+        services.AddScoped<IKeepsSettings, ShellSettings>();
     }
 
     public void AddClient(IServiceCollection services, IConfiguration configuration)
