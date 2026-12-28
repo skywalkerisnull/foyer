@@ -38,7 +38,7 @@ public class GlanceTests(Containers containers)
         await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4 });
         var drops = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Vitamin D", IntervalHours = 20, Active = true });
         await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id });
-        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(1.5) });
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1.5) });
         await api.PostAsync<Measurement>("measurements", new Measurement { WeightKg = 6, Time = Rest.Ago(24 * 40) });
         var egg = await api.FoodAsync("Egg", allergen: true);
         await api.PostAsync<Reaction>("reactions?time_zone=Australia/Brisbane", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
@@ -152,7 +152,7 @@ public class GlanceTests(Containers containers)
         var (app, browser, api) = await OpenAsync();
         await using var _ = app;
         var nap = await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = On(1, 9), EndTime = On(1, 10) });
-        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(1) });
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(1) });
         var page = await browser.PageAsync("/feeding/sleep");
         var words = Browsing.Words(page);
         Assert.Matches("Today 1h( 1m)? Asleep now Sleeps today 1 2 sleeps in 30 days On average 1h a day 1 day with sleep, of the last 7", words);
@@ -185,7 +185,10 @@ public class GlanceTests(Containers containers)
         var entry = await browser.PageAsync(Regex.Match(lengths, "/feeding/timeline/measurement/[^\"]*").Value);
         Assert.Contains("href=\"/feeding/observations?kind=length\"", entry);
         // Nowhere but the pages there are.
-        Assert.DoesNotContain("evil", await browser.PageAsync(Regex.Match(lengths, "/feeding/timeline/measurement/\\d+").Value + "?back=//evil.example"));
+        entry = await browser.PageAsync(Regex.Match(lengths, "/feeding/timeline/measurement/\\d+").Value + "?back=//evil.example");
+        Assert.DoesNotContain("href=\"//evil", entry);
+        using var saved = await browser.SubmitAsync(entry, "delete");
+        Assert.Matches("^(http://localhost(:\\d+)?)?/feeding/timeline\\?", saved.Headers.Location!.ToString());
     }
 
     [Fact]
