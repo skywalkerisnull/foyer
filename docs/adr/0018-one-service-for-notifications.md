@@ -102,7 +102,8 @@ A notice can name a medicine or an amount.
 
 - **Swiping one away doesn't clear it in Foyer.** `notificationclose` isn't supported on iPhone: browser-compat-data has `safari_ios: false`, and WebKit bug 247978 is open. Chrome on Android has it (since 50), but clearing that works on one phone and not another is worse than none. I found nothing that says whether "Clear all" on Android sends it.
 - **Clearing in Foyer closes it on a phone the next time Foyer is opened there**, and not before. The page asks the phone what it's showing (`getNotifications`), and closes those that are finished with. That needs no push. Closing it at once would need a silent one, and Safari revokes a subscription for those.
-- That's a nicety, and nothing relies on it. It's supported on iPhone from 16.4, but WebKit bug 258922 has reports of `close()` doing nothing on 17.1, and of a later fix that isn't confirmed.
+- **A notice whose stale copy could do harm is worded so that it's still true after someone else has acted.** The phone can go on showing it long after, and withdrawing takes it off the list, not off the phone. "Check it hasn't been given", never "not given yet".
+- Closing it there is a nicety, and nothing relies on it. It's supported on iPhone from 16.4, but WebKit bug 258922 has reports of `close()` doing nothing on 17.1, and of a later fix that isn't confirmed.
 - **Tapping one counts as opening it.** The service worker opens the page as it does now, and tells Foyer separately, so a tap with no connection still opens the saved page.
 
 ## Mise's kitchen timer, the first to use it
@@ -116,16 +117,17 @@ A notice can name a medicine or an amount.
 
 ## Does it suit a medicine reminder?
 
-Feeding's isn't built. It would be:
+Yes, with care. Feeding's isn't built. It would be:
 
-1. The dose is waiting (`IAttention`) from when it's due: about `medicine:{id}`, occasion the time it's due.
-2. "Due 2 pm" is sent at 2 pm with the same `About` and `Occasion`. The bell shows one line, the live one.
-3. Opening the notice doesn't lose the dose: it's still waiting until it's logged.
-4. Logged by anyone, the live item goes by itself, and `WithdrawAsync` takes the notice off everyone's list.
-5. Cleared without logging, it's off that person's list only. Feeding records nothing.
-6. The next dose is another occasion, so it comes back.
-
-If the time of a dose is corrected, its occasion changes and it shows again. That's the safe way round.
+1. **Only for a medicine someone has set to be given regularly.** Feeding knows when a dose *may* be given (the least gap, the most in a period), not when one is due. For any other medicine it says at most "may be given from 2 pm", and only if someone asked for that. Nobody is ever pushed to give one that's only needed sometimes.
+2. **About the child and the medicine**: `baby:{id}/medicine:{id}`. Children may share a medicine, and one child's dose must never clear or withdraw another's. `/` and `:` are allowed. `About` is hashed and carried as a piece of its own, and always compared whole, never by how it starts. The notice's `Tag` names both too, or one child's notice would take the place of the other's. The occasion is the time the dose is for.
+3. The dose is waiting (`IAttention`) from that time, and told of then with the same `About` and `Occasion`. The bell shows one line, the live one.
+4. **The words never say it hasn't been given.** A phone goes on showing the notice after someone else has given the dose, until Foyer is next opened there. So: "Vitamin D, from 2 pm. Check it hasn't been given."
+5. **The same words cover a dose logged with no connection.** Foyer doesn't know of it until that phone sends it, so a reminder can go out for one already given.
+6. **Opening it lands on the medicine as it is now**, with what's been given, and never on a form ready to save. The dose is still waiting until it's logged.
+7. Logged by anyone, the live item goes by itself, and `WithdrawAsync` takes the notice off everyone's list.
+8. Cleared without logging, it's off that person's list only. Feeding records nothing. The next dose is another occasion, so it comes back.
+9. Correcting or deleting an earlier dose moves the time. Feeding then calls `WithdrawAsync` without an occasion, so the notice with the old time goes, and the new time is another occasion.
 
 ## Consequences
 

@@ -1,4 +1,5 @@
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.DataProtection;
@@ -86,6 +87,30 @@ public class NoticesTests
         using var stopped = new CancellationTokenSource();
         await stopped.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Telling(db).WithdrawAsync("house", "medicine:1", ct: stopped.Token));
+    }
+
+    /// <summary>Children may share a medicine, and one's dose is never the other's.</summary>
+    [Fact]
+    public void One_childs_dose_neither_clears_nor_withdraws_anothers()
+    {
+        var (a, b, medicine) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        const string at = "2026-12-28T04:00Z";
+        string about = $"baby:{a}/medicine:{medicine}";
+        AttentionKey Key(string about, string? occasion = at) => Notices.KeyOf("house", Due with { About = about, Occasion = occasion }, DateTimeOffset.UnixEpoch);
+        var read = AttentionKey.Parse(Key(about).ToString())!;
+        Assert.Equal((Key(about), about, at), (read, read.About, read.Occasion));
+        // Another child, another medicine, one that only starts the same, and the same letters divided elsewhere.
+        string[] others = [$"baby:{b}/medicine:{medicine}", $"baby:{a}/medicine:{b}", about + "1", about[..^1], $"baby:{a}"];
+        Assert.All(others, o => Assert.NotEqual(Key(about), Key(o)));
+        Assert.NotEqual(Key("baby:1/medicine:2", "3"), Key("baby:1/medicine:", "23"));
+
+        bool Goes(string told, string? occasion, string part = "house") => Notifier.Told("house", about, occasion).Compile()(new NoticeEntity { Part = part, Kind = "due", Tag = "", Item = "", Words = "", About = told, Occasion = at });
+        Assert.True(Goes(about, at));
+        // Without an occasion, whatever time it was for: an earlier dose was corrected.
+        Assert.True(Goes(about, null));
+        Assert.False(Goes(about, "2026-12-28T08:00Z"));
+        Assert.False(Goes(about, null, "money"));
+        Assert.All(others, o => Assert.False(Goes(o, null)));
     }
 
     [Theory]

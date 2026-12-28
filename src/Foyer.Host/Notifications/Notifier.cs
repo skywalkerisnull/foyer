@@ -1,4 +1,5 @@
 using System.Diagnostics.Metrics;
+using System.Linq.Expressions;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Parts;
@@ -74,11 +75,15 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
     }
 
+    /// <summary>What's withdrawn: exactly that, never what only starts the same. One child's dose isn't another's.</summary>
+    internal static Expression<Func<NoticeEntity, bool>> Told(string module, string about, string? occasion) =>
+        n => n.Part == module && n.About == about && (occasion == null || n.Occasion == occasion);
+
     public async Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default)
     {
         try
         {
-            await db.Notices.Where(n => n.Part == module && n.About == about && (occasion == null || n.Occasion == occasion)).ExecuteDeleteAsync(ct);
+            await db.Notices.Where(Told(module, about, occasion)).ExecuteDeleteAsync(ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
