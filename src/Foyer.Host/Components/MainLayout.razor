@@ -109,7 +109,7 @@
             }
             @if (Reader.Ignoring && Context.User.IsAdult())
             {
-                <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual.</p>
+                <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual. The emergency number is still @Reader.Get(HouseSettings.Emergency).</p>
             }
             <p id="offline-bar" class="notice" role="status" hidden></p>
             <div id="sync-bar" class="notice" hidden></div>

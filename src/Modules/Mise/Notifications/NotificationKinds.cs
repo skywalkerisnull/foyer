@@ -7,7 +7,7 @@ namespace Mise.Server.Notifications;
 public static class NotificationKinds
 {
     public static readonly NotificationKind StartBy = new("start_by", "Time to start cooking",
-        "A little before a planned meal with a serve time needs starting, and again when it does. How long before is yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named.", Urgent: true, GoodFor: MiseSettings.StartByWorth.Usually(), ListedFor: TimeSpan.FromMinutes(MiseSettings.StartByAhead.Usually()));
+        "A little before a planned meal with a serve time needs starting, and again when it does. How long before is yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named.", Urgent: true, GoodFor: MiseSettings.StartByWorth.Usually(), ListedFor: TimeSpan.FromMinutes(MiseSettings.StartByAhead.Usually())) { AnyHour = true };
 
     public static readonly NotificationKind CookTimers = new("cook_timers", "Timers and the oven",
         "When a cook-mode or kitchen timer is done, and when the oven or air fryer needs turning on, up, down or off, so you hear it with the phone locked.", Urgent: true, GoodFor: MiseSettings.TimersWorth.Usually(), ListedFor: TimeSpan.FromHours(1)) { AnyHour = true };

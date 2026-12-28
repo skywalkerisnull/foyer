@@ -15,7 +15,10 @@ namespace Foyer;
 /// <param name="Feature">The feature it's part of: off for the household, it's sent to nobody. For one subject the part asks <see cref="IFeatures"/>.</param>
 public sealed record NotificationKind(string Id, string Title, string Description, bool DefaultOn = true, NotificationLead? Lead = null, bool Urgent = false, TimeSpan? GoodFor = null, string? Feature = null, TimeSpan? ListedFor = null)
 {
-    /// <summary>Sent to a phone in quiet hours too: a timer that's running, a medicine, or anything else that can't wait for morning.</summary>
+    /// <summary>
+    /// Sent to a phone in quiet hours too, because somebody set its time (a meal, a medicine, a timer), somebody's waiting for an answer, or by morning it's too late (a frost). Everything else waits,
+    /// and is told once when they're over.
+    /// </summary>
     public bool AnyHour { get; init; }
 
     public static readonly TimeSpan MostListed = TimeSpan.FromDays(7);

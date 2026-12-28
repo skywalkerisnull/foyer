@@ -48,10 +48,10 @@ internal static class LumenSettings
 
     /// <summary>
     /// Days since a conversation was last asked something. What it deletes can't be had back, so it's only ever by what an adult here chose, never shorter than that (<see cref="LumenKeeping"/>), and
-    /// what's there already goes only once they've been told how many.
+    /// what's there already goes only once they've been told how many, and a week later. Whoever's they are is told under the bell.
     /// </summary>
     public static Setting<string> TalksKept { get; } =
-        Setting.Choice("home.lumen_talks_kept", null, "Lumen: conversations kept", "How long after the last question. Then they're deleted, everyone's. Each person can delete their own at any time.", Forever,
+        Setting.Choice("home.lumen_talks_kept", null, "Lumen: conversations kept", "How long after the last question. Then they're deleted, everyone's, but none until a week after this is changed. Each person can delete their own at any time.", Forever,
             [(Forever, "Until they're deleted"), ("730", "2 years"), ("365", "A year"), ("180", "6 months"), ("90", "3 months"), ("30", "30 days")]) with { Takes = Takes.NextRound, Group = "Lumen" };
 
     public static IReadOnlyList<Setting> Ours { get; } =

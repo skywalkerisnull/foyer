@@ -74,7 +74,12 @@ public partial class ShellTests(Services services)
         Assert.Equal(first, await OnlyAsync());
         // Its page offers every bed, so another bed changes it.
         await api.BedAsync("Second");
-        Assert.NotEqual(first.Stamp, (await OnlyAsync()).Stamp);
+        var second = await OnlyAsync();
+        Assert.NotEqual(first.Stamp, second.Stamp);
+        // Nor is it the same page in another look, chosen on another phone.
+        using (var own = await foyer.ApiAsync("alex")) (await own.PutAsJsonAsync("/v1/people/me/settings/home.theme", new { value = "dark" }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        Assert.NotEqual(second.Stamp, (await OnlyAsync()).Stamp);
 
         await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantName = "Basil" } } });
         Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"), s => ((string)s!["url"]!).StartsWith("/potager/seeds/", StringComparison.Ordinal));

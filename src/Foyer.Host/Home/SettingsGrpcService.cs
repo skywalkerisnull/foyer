@@ -42,7 +42,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting }) throw RpcErrors.NotFound("Setting");
         if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
         var goes = await DeletesAsync(setting, value, context.CancellationToken);
-        return new() { Deletes = goes, What = goes == 0 ? "" : LumenKeeping.What(goes) };
+        return new() { Deletes = goes, What = goes == 0 ? "" : LumenKeeping.What(goes), DeletesAt = goes == 0 ? null : Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(clock.GetUtcNow() + LumenKeeping.Grace) };
     }
 
     private Task<int> DeletesAsync(Foyer.Setting setting, string value, CancellationToken ct) =>

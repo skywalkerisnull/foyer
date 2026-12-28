@@ -22,7 +22,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     private static readonly TimeSpan NoLasts = TimeSpan.FromHours(1), BetweenPushes = TimeSpan.FromMinutes(5);
     private const long AskLock = 0x466f7965_41736b73; // "FoyeAsks"
     /// <summary>The one kind that's Foyer's own.</summary>
-    public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. Once in five minutes at most.", Urgent: true);
+    public static NotificationKind Asking { get; } = new("assistant_asks", "An assistant is asking", "When one wants to use a part, or waits for your yes. Once in five minutes at most.", Urgent: true) { AnyHour = true };
     private readonly KeptWords words = new(keys, "foyer.assistant-asks.v1");
     private readonly Dictionary<string, string> names = new(configuration.GetSection(FoyerAuthOptions.Section).Get<FoyerAuthOptions>()?.Assistants ?? [], StringComparer.OrdinalIgnoreCase);
 
@@ -94,8 +94,7 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
         // The words on a locked screen say no more than who's asking.
         var kind = Notifier.Key(AssistantProof.Home, Asking);
         if (tell) await services.GetRequiredService<HouseholdSettings>().TakeUpAsync(ct);
-        if (tell && services.GetRequiredService<SettingsReader>().Get(NotificationSettings.IsOn(kind, Asking), person)
-            && !await services.GetRequiredService<Notifier>().IsQuietAsync(person, ct))
+        if (tell && services.GetRequiredService<SettingsReader>().Get(NotificationSettings.IsOn(kind, Asking), person))
         {
             await services.GetRequiredService<Notifier>().SendAsync(person, AssistantProof.Home, Asking,
                 new Notice($"{NameOf(assistant)} is asking", tool is null ? $"It wants to use {PartName(part)}." : $"It's waiting for your yes in {PartName(part)}.", "/assistants", "assistant-asks"), null, false, ct);

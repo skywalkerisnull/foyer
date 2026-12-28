@@ -122,17 +122,40 @@ public sealed class HomeSettingsTests
     public void Quiet_hours_may_go_over_midnight(string from, string until, string at, bool quiet) => Assert.Equal(quiet, QuietHours.Holds(TimeOnly.Parse(from), TimeOnly.Parse(until), TimeOnly.Parse(at)));
 
     [Fact]
-    public void When_they_were_last_over_is_by_the_persons_own_clock()
+    public void What_was_held_is_counted_and_what_isnt_listed_is_named()
     {
-        (string, string)? Last(string from, string until, string now, TimeZoneInfo zone) =>
-            QuietHours.LastOver(TimeOnly.Parse(from), TimeOnly.Parse(until), DateTimeOffset.Parse(now), zone) is var (began, ended) ? (began.ToString("dd HH:mm"), ended.ToString("dd HH:mm")) : null;
-        Assert.Equal(("22 11:00", "22 21:00"), Last("21:00", "07:00", "2026-12-23T07:00+10:00", Brisbane));
-        Assert.Equal(("21 11:00", "21 21:00"), Last("21:00", "07:00", "2026-12-23T06:59+10:00", Brisbane));
-        Assert.Equal(("23 02:00", "23 04:00"), Last("12:00", "14:00", "2026-12-23T14:01+10:00", Brisbane));
-        // An hour shorter as clocks go forward, and one that ends at a time that isn't there ends at the next there is.
-        Assert.Equal(("03 11:00", "03 20:00"), Last("21:00", "07:00", "2026-10-04T08:00+11:00", Sydney));
-        Assert.Equal(("03 11:00", "03 16:00"), Last("21:00", "02:30", "2026-10-04T08:00+11:00", Sydney));
-        Assert.Null(Last("09:00", "09:00", "2026-12-23T10:00+10:00", Brisbane));
+        AfterQuiet.Held Listed(string item) => new("alpha.dinner", item);
+        var votes = new AfterQuiet.Held("alpha.votes", null);
+        (string, string) Says(params AfterQuiet.Held[] held) => AfterQuiet.Says(held, k => k == "beta.buy" ? ("beta", "Something to buy") : ("alpha", "Plan changes")) is var said ? (said.Body, said.Path) : default;
+        Assert.Equal(("There's 1 thing to see.", "/attention"), Says(Listed("a")));
+        Assert.Equal(("There are 2 things to see. Also: Plan changes (2).", "/attention"), Says(Listed("a"), Listed("b"), votes, votes));
+        // Nothing of it is under the bell, so it goes to where it is.
+        Assert.Equal(("Plan changes.", "/alpha"), Says(votes));
+        Assert.Equal(("Plan changes, Something to buy.", "/"), Says(votes, new("beta.buy", null)));
+    }
+
+    /// <summary>A wrong one could cost a life, so it isn't among what's left out.</summary>
+    [Fact]
+    [Setting("home.emergency_number")]
+    public void The_emergency_number_holds_when_the_rest_is_ignored()
+    {
+        var reader = new SettingsReader(new ModuleSet([new Alpha()], new ConfigurationBuilder().Build()), null, true);
+        reader.TakeUp(new([new(HouseSettings.Emergency.Id, From.Household, null, "", new("111")), new(HouseSettings.Currency.Id, From.Household, null, "", new("€"))], new Dictionary<string, Guid>(), 1));
+        Assert.Equal(("111", "$"), (reader.Get(HouseSettings.Emergency), reader.Get(HouseSettings.Currency)));
+    }
+
+    [Fact]
+    [Setting("home.lumen_talks_kept")]
+    public void Whose_conversations_would_go_is_told_the_day_and_that_it_can_be_put_back()
+    {
+        var from = DateTimeOffset.Parse("2027-01-05T15:00Z");
+        var one = LumenKeeping.Tells(1, from, Brisbane);
+        Assert.Equal("An old conversation with Lumen will be deleted", one.Title);
+        // The day where they are.
+        Assert.Contains("On Wednesday 6 January, unless you ask something more in it.", one.Detail, StringComparison.Ordinal);
+        Assert.Contains("put that back in Settings until then", one.Detail, StringComparison.Ordinal);
+        // Changed again, it's another.
+        Assert.NotEqual(one.Occasion, LumenKeeping.Tells(1, from.AddMinutes(1), Brisbane).Occasion);
     }
 
     /// <summary>By what it says it's for: one of these that waited for morning could do harm.</summary>
@@ -141,9 +164,10 @@ public sealed class HomeSettingsTests
     {
         IModule[] parts = [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Tablinum.TablinumModule()];
         var kinds = parts.SelectMany(p => p.Info.Notifications ?? []).ToList();
-        Assert.True(kinds.Single(k => k.Id == "cook_timers").AnyHour);
-        Assert.All(kinds.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k.Id + " " + k.Title, "timer|medic|dose", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), k => Assert.True(k.AnyHour, k.Id));
-        Assert.Equal(["cook_timers"], kinds.Where(k => k.AnyHour).Select(k => k.Id));
+        Assert.All(kinds.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k.Id + " " + k.Title, "timer|medic|dose|frost|time to start", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), k => Assert.True(k.AnyHour, k.Id));
+        Assert.Equal(["cook_timers", "frost", "start_by"], kinds.Where(k => k.AnyHour).Select(k => k.Id).Order());
+        // Somebody's at the keyboard, and it lapses in an hour.
+        Assert.True(Foyer.Host.Assistants.AssistantStore.Asking.AnyHour);
     }
 
     [Theory]

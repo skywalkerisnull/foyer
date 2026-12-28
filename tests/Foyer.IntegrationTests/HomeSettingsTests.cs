@@ -86,7 +86,7 @@ public sealed class HomeSettingsTests(Services services)
         await alex.GetStringAsync("/", Ct);
         foreach (var days in new[] { 1, 100, 200 })
         {
-            await SqlAsync(foyer, $"INSERT INTO home.lumen_conversations (id, person_id, title, asked_at) SELECT gen_random_uuid(), id, 'Dinner', now() - interval '{days} days' FROM home.people LIMIT 1");
+            await SqlAsync(foyer, $"INSERT INTO home.lumen_conversations (id, person_id, title, asked_at) SELECT gen_random_uuid(), id, 'Dinner', now() - interval '{days} days' FROM home.people WHERE subject = 'alex'");
         }
 
         async Task TidyAsync()
@@ -110,12 +110,29 @@ public sealed class HomeSettingsTests(Services services)
         Assert.Equal("/settings/deletes?id=home.lumen_talks_kept&value=90", asks.Headers.Location?.ToString());
         var page = await alex.GetStringAsync(asks.Headers.Location, Ct);
         Assert.Contains("Delete 2 conversations with Lumen?", page, StringComparison.Ordinal);
+        Assert.Contains("You can put it back until then", page, StringComparison.Ordinal);
         Assert.DoesNotContain("Dinner", page, StringComparison.Ordinal);
         await TidyAsync();
         Assert.Equal(3, await LeftAsync());
 
         var saved = await ConnectionTests.PostAsync(alex, "/settings/value", ("id", "home.lumen_talks_kept"), ("value", "90"), ("deletes", "2"));
         Assert.Contains("saved=home.lumen_talks_kept", saved.Headers.Location!.ToString(), StringComparison.Ordinal);
+        await TidyAsync();
+        Assert.Equal(3, await LeftAsync());
+
+        // Not for a week. Whoever's they are is told, and an assistant isn't.
+        async Task<string> BellAsync() => await alex.GetStringAsync("/attention", Ct);
+        Assert.Contains("2 old conversations with Lumen will be deleted", await BellAsync(), StringComparison.Ordinal);
+        Assert.DoesNotContain("conversations with Lumen", await parent.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
+        // Put back, and there's nothing to tell.
+        await SetAsync(parent, "home.lumen_talks_kept", "forever");
+        Assert.DoesNotContain("conversations with Lumen", await BellAsync(), StringComparison.Ordinal);
+
+        (await parent.PutAsJsonAsync(kept, new { value = "90", deletes = 2 }, Ct)).EnsureSuccessStatusCode();
+        await SqlAsync(foyer, "UPDATE home.setting_values SET changed_at = now() - interval '6 days 23 hours' WHERE setting = 'home.lumen_talks_kept'");
+        await TidyAsync();
+        Assert.Equal(3, await LeftAsync());
+        await SqlAsync(foyer, "UPDATE home.setting_values SET changed_at = now() - interval '7 days 1 minute' WHERE setting = 'home.lumen_talks_kept'");
         await TidyAsync();
         Assert.Equal(1, await LeftAsync());
         // Longer deletes nothing, so it isn't asked.
@@ -145,18 +162,38 @@ public sealed class HomeSettingsTests(Services services)
             foreach (var to in await notifier.ListenersAsync("alpha", kind, Ct)) await notifier.SendOnceAsync("alpha", kind, to.Subject, about, DateTimeOffset.UtcNow, new(about, "", "/alpha/plan", about), Ct);
         }
 
+        async Task OverAsync(double minutes) => await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow.AddMinutes(minutes), Ct);
+        async Task<string> KeyOfAsync(string title) => (await parent.GetFromJsonAsync<JsonElement>("/v1/attention", Ct)).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == title).GetProperty("key").GetString()!;
         await TellAsync(waits, "soup");
         await TellAsync(waits, "pie");
+        await TellAsync(waits, "stew");
+        // Never on the list, and not lost for that.
+        await TellAsync(waits with { ListedFor = TimeSpan.Zero }, "vote");
         Assert.Empty(foyer.Pushes.Sent);
         Assert.Contains("soup", await parent.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
         await TellAsync(waits with { AnyHour = true }, "timer");
         Assert.Equal(["timer"], foyer.Pushes.Sent.Select(s => s.Notice.Title));
+        // Cleared while it was quiet, there's nothing left to see of it.
+        (await parent.PostAsJsonAsync("/v1/attention:clear", new { keys = new[] { await KeyOfAsync("stew") } }, Ct)).EnsureSuccessStatusCode();
 
         // Not before they're over, and then once.
-        await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow, Ct);
+        await OverAsync(0);
         Assert.Single(foyer.Pushes.Sent);
-        for (var i = 0; i < 2; i++) await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow.AddMinutes(61 + i), Ct);
-        Assert.Equal("There are 3 things to see.", Assert.Single(foyer.Pushes.Sent.Skip(1)).Notice.Body);
+        for (var i = 0; i < 2; i++) await OverAsync(61 + i);
+        Assert.Equal($"There are 2 things to see. Also: {Alpha.Dinner.Title}.", Assert.Single(foyer.Pushes.Sent.Skip(1)).Notice.Body);
+
+        // Moved later: what was told isn't told again.
+        await MineAsync(parent, "home.quiet_until", home.AddHours(2).ToString("HH:mm"));
+        await OverAsync(121);
+        Assert.Equal(2, foyer.Pushes.Sent.Count);
+        // Turned off part-way: what was held is told at once.
+        await TellAsync(waits, "curry");
+        await OverAsync(0);
+        Assert.Equal(2, foyer.Pushes.Sent.Count);
+        await MineAsync(parent, "home.quiet", "false");
+        await OverAsync(0);
+        Assert.Equal("There's 1 thing to see.", foyer.Pushes.Sent.Last().Notice.Body);
+        Assert.Equal(3, foyer.Pushes.Sent.Count);
     }
 
     [Fact]

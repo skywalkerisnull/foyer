@@ -201,6 +201,8 @@ message GetSettingEffectResponse {
   int32 deletes = 1;
   // What they are: "conversations with Lumen". Empty when there are none.
   string what = 2;
+  // From when, were it changed now. Until then it can be changed back and nothing is deleted. Absent when nothing would be.
+  google.protobuf.Timestamp deletes_at = 3;
 }
 
 message UpdateSettingResponse {

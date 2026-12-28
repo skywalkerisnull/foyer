@@ -42,6 +42,10 @@ public sealed class NotificationSentEntity
     public required string About { get; set; }
     public DateTimeOffset DueAt { get; set; }
     public DateTimeOffset SentAt { get; set; }
+    /// <summary>Kept from their phone by quiet hours, and they haven't been told so yet.</summary>
+    public bool Held { get; set; }
+    /// <summary>Which it is on their list, as <c>NoticeEntity.Item</c>; null when it isn't listed.</summary>
+    public string? Item { get; set; }
 }
 
 /// <summary>The key pair Foyer signs with, made on first use when none is configured. One row.</summary>

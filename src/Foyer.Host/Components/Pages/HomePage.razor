@@ -50,7 +50,7 @@
         attention = await Api.AttentionAsync(Context.RequestAborted);
         if (kept)
         {
-            var left = attention.Items.Where(i => !Modules.Known.First(p => p.Id == i.Part).KeepsNothing).ToList();
+            var left = attention.Items.Where(i => Modules.Known.FirstOrDefault(p => p.Id == i.Part) is { KeepsNothing: false }).ToList();
             attention = new() { Items = { left } };
         }
 
