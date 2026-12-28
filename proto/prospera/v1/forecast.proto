@@ -1017,6 +1017,8 @@ enum ForecastGapKind {
   // Money came from outside into a savings or offset account that no budget has, and isn't in the forecast. The amount is what it
   // came to a week.
   FORECAST_GAP_KIND_OUTSIDE_MONEY_LEFT_OUT = 31;
+  // A budget has several everyday accounts, an offset that it spends from included, and all of its money is counted on this one.
+  FORECAST_GAP_KIND_ONE_EVERYDAY_ACCOUNT = 32;
 }
 
 // Something a forecast lacks, took for granted or left out.

@@ -75,10 +75,6 @@
 
     private static long Size(ForecastGap gap, HouseholdNames names) => Math.Max(Math.Abs(names.Account(gap.AccountId)?.BalanceCents ?? 0), Math.Abs(gap.WeeklyCents));
 
-    /// <summary>Whether the same people have two everyday accounts, which one budget then has.</summary>
-    private bool HasTwoEveryday => Names.TransactionAccounts.Where(a => a.Kind == AccountKind.Transaction)
-        .GroupBy(a => a.Owners.Count > 1 ? "" : a.Owners.FirstOrDefault()?.PersonId).Any(g => g.Count() > 1);
-
     private string Based
     {
         get
@@ -94,7 +90,7 @@
                 Gaps.Any(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut) ? "Large one-off payments aren't repeated." : "",
                 transfers ? "Some transfers go on at their recent average too." : "",
                 "Transfers stay at the same amount, recurring ones too, while spending and pay grow, so over many years an account can run short or fill up more than it would.",
-                !HasTwoEveryday ? "" : "Each budget's money is counted on one everyday account, so the line of a second one isn't a forecast of its own.",
+                Gaps.All(g => g.Kind != ForecastGapKind.OneEverydayAccount) ? "" : "Each budget's money is counted on one everyday account, so the line of a second one isn't a forecast of its own.",
                 replaced > 0 ? $"{(replaced == 1 ? "One recurring repayment isn't" : $"{replaced} recurring repayments aren't")} paid as well as what the loan's or card's own details repay." : "",
             }.Where(s => s.Length > 0));
         }
@@ -111,6 +107,7 @@
         ForecastGapKind.PaidBesidesTerms => $"Extra repayment, {gap.Name}",
         ForecastGapKind.RepaymentLeftOut => $"Extra repayments, {gap.Name}",
         ForecastGapKind.OutsideMoneyLeftOut => $"Money from outside, {gap.Name}",
+        ForecastGapKind.OneEverydayAccount => $"Everyday accounts, {gap.Name}",
         ForecastGapKind.NoHistory => $"Spending, {gap.Name}",
         ForecastGapKind.SpendingOutsideEnvelopes => $"Spending outside the envelopes, {gap.Name}",
         ForecastGapKind.UnsortedSpending => $"Not sorted yet, {gap.Name}",

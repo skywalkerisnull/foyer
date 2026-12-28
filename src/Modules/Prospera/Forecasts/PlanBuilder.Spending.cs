@@ -39,11 +39,14 @@ internal sealed record Weeks(DateOnly From, DateOnly To)
 /// <summary>What the forecast takes week-to-week spending from: envelopes, or recent transactions where there are none.</summary>
 public sealed partial class PlanBuilder
 {
-    /// <param name="Main">The everyday account it spends from: the one with the most transactions lately. Null when it has no cash account.</param>
+    /// <param name="Main">The everyday account it spends from: the one with the most transactions lately, which can be an offset that is in the budget. Null when it has no cash account.</param>
     /// <param name="HasEnvelopes">Whether any envelope is running or still to start.</param>
     /// <param name="History">The weeks its averages are of; null when there isn't a full one.</param>
     /// <param name="Since">Its first transaction, before which nobody can say what was there.</param>
     private sealed record SpendingBudget(string Name, BudgetScheme Scheme, IReadOnlyList<Guid> Accounts, Guid? Main, bool HasEnvelopes, Weeks? History, DateOnly? Since);
+
+    /// <summary>Whether an account that a budget has is spent from. An offset is only in one when it is.</summary>
+    private static bool IsEveryday(AccountKind kind) => kind is AccountKind.Transaction or AccountKind.Offset;
 
     /// <summary>Every budget that has an open account, whether or not anyone has set it up.</summary>
     private async Task<IReadOnlyList<SpendingBudget>> BudgetsAsync(Dictionary<Guid, AccountEntity> open, DateOnly start, CancellationToken ct)
@@ -59,7 +62,7 @@ public sealed partial class PlanBuilder
         {
             var budget = stored.GetValueOrDefault(own.Key) ?? new() { Id = own.Key, StartWeek = BudgetCalendar.WeekStart(start) };
             var scheme = await budgetLines.SchemeAsync(budget, ct);
-            var main = own.Where(id => open[id].Kind.HoldsCash()).OrderBy(id => open[id].Kind == AccountKind.Transaction ? 0 : 1)
+            var main = own.Where(id => open[id].Kind.HoldsCash()).OrderBy(id => IsEveryday(open[id].Kind) ? 0 : 1)
                 .ThenByDescending(id => used.GetValueOrDefault(id)?.Lately ?? 0).ThenBy(id => id).Select(id => (Guid?)id).FirstOrDefault();
             var active = own.Where(used.ContainsKey).ToList();
             var history = active.Count == 0 ? null : Weeks.Of(active.Min(id => open[id].OpeningDate), active.Max(id => used[id].Latest), start);
@@ -326,6 +329,14 @@ public sealed partial class PlanBuilder
                 "There are no envelopes and no full week of transactions, so its spending isn't in the forecast. Import transactions or set up envelopes.", budget.Main));
         }
 
+        foreach (var budget in budgets.Where(b => b.Main is not null))
+        {
+            var others = budget.Accounts.Where(id => id != budget.Main && IsEveryday(open[id].Kind)).Select(id => open[id].Name).Order(StringComparer.Ordinal).ToList();
+            if (others.Count == 0) continue;
+            gaps.Add(new(ForecastGapKind.OneEverydayAccount, budget.Name,
+                $"This budget's money is all counted on {open[budget.Main!.Value].Name}, the one used most lately, so the {(others.Count == 1 ? "line" : "lines")} of {string.Join(" and ", others)} {(others.Count == 1 ? "isn't a forecast" : "aren't forecasts")} by {(others.Count == 1 ? "itself" : "themselves")}.", budget.Main));
+        }
+
         var covered = new Dictionary<(Guid, Guid), long>();
         // Without records nothing says that an envelope's categories have no spending.
         var spends = budgets.Where(b => b is { HasEnvelopes: true, History: null }).SelectMany(b => b.Scheme.Envelopes).Where(e => e.Categories.Count > 0).Select(e => e.Id).ToHashSet();
@@ -453,13 +464,13 @@ public sealed partial class PlanBuilder
             var recurring = items.Where(i => i.Kind == RecurringKind.Income && budget.Accounts.Contains(i.AccountId) && i.Schedule.NextAfter(start.AddDays(-1)) is not null).ToList();
             if (recurring.Count > 0)
             {
-                // The items pay theirs. A date that nothing was recognised for may be in here under other words, so what it should have paid comes off.
-                var missing = recurring.Sum(i => MissingFrom(i, weeks, [.. came.Where(l => l.AccountId == i.AccountId).Select(l => l.Date)]));
-                if (weeks.Average(income - missing, moneyOut: false) is not (> 0 and var other)) continue;
+                // The items pay theirs. One that wasn't recognised may be in here under other words, so it comes off.
+                var theirs = recurring.Sum(i => TheirsIn(i, weeks, [.. came.Where(l => l.AccountId == i.AccountId && l.AmountCents > 0).GroupBy(l => l.TransactionId).Select(g => (g.First().Date, g.Sum(l => l.AmountCents), comes.Counted.GetValueOrDefault(g.Key)))]));
+                if (weeks.Average(income - theirs, moneyOut: false) is not (> 0 and var other)) continue;
                 flows.Add(new(budget.Scheme.Budget.Id, "Other money in", FlowKind.Income, main, null, other, weekly, Indexation.Inflation));
                 gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name,
                     "This comes in besides the recurring income, such as what someone pays in from an account that isn't here. It is the average of these weeks, rising with inflation. "
-                    + (missing > 0 ? $"{Web.MoneyText.Format(missing)} is taken off, for dates on which no payment of the recurring income was recognised. " : "") + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
+                    + (theirs > 0 ? $"{Web.MoneyText.Format(theirs)} is taken off, for payments that look like the recurring income under other words. " : "") + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
                     main, WeeklyCents: other, Over: weeks));
                 continue;
             }
@@ -479,11 +490,11 @@ public sealed partial class PlanBuilder
         static bool IsTaxRefund(string? category, string text) => Says(category, text, "Tax refund", "Taxation office") || (category is null && text.Split(' ')[0] == "ATO");
 
         // It may have been entered since, so its dates go back past the first.
-        long MissingFrom(RecurringItemEntity item, Weeks weeks, IReadOnlyCollection<DateOnly> others)
+        long TheirsIn(RecurringItemEntity item, Weeks weeks, IReadOnlyCollection<(DateOnly On, long Cents, long Counted)> others)
         {
             var from = open[item.AccountId].OpeningDate is var opened && opened > weeks.From ? opened : weeks.From;
             var due = item.Schedule.BackTo(from).Concat(item.Schedule.Between(from, weeks.To)).Where(d => d <= weeks.To);
-            return RecentPayments.Missing(due, times.Where(t => t.Item == item.Id).Select(t => t.On).OfType<DateOnly>(), others, start).Count * Math.Abs(item.AmountNext(start).AmountCents);
+            return RecentPayments.Unrecognised(due, times.Where(t => t.Item == item.Id).Select(t => t.On).OfType<DateOnly>(), Math.Abs(item.AmountNext(start).AmountCents), others);
         }
 
         // An account to save in has no spending, and what comes in from outside isn't a transfer either, so nothing else would say it.
@@ -550,9 +561,9 @@ public sealed partial class PlanBuilder
                 if (budget is null) continue;
                 var weeks = budget.History!;
                 var within = pair.Where(m => m.Date >= weeks.From && m.Date <= weeks.To).ToList();
-                var net = RecentPayments.NetMoved(Moved(one), Moved(two), MissingFor(one), MissingFor(two));
+                var net = RecentPayments.NetMoved(Moved(one), Moved(two), TheirsFor(one), TheirsFor(two));
                 long Moved(Guid from) => within.Where(m => m.From == from).Sum(m => m.Cents);
-                long MissingFor(Guid from) => planned[pair.Key].Where(p => p.From == from).Sum(p => MissingFrom(p.Item, weeks, [.. within.Where(m => m.From == from && m.Cents > 0).Select(m => m.Date)]));
+                long TheirsFor(Guid from) => planned[pair.Key].Where(p => p.From == from).Sum(p => TheirsIn(p.Item, weeks, [.. within.Where(m => m.From == from && m.Cents > 0).Select(m => (m.Date, m.Cents, m.Cents))]));
                 var (from, to) = net >= 0 ? (one, two) : (two, one);
                 var average = weeks.Average(Math.Abs(net), moneyOut: true);
                 // An envelope that covers it has it in its own amount.
@@ -581,8 +592,8 @@ public sealed partial class PlanBuilder
                 var inside = dates.Count(d => d >= weeks.From && d <= weeks.To);
                 var times = inside + (dates.Count > inside ? 1 : 0);
                 var own = repaid.Repayments.PerYear == 0 ? 0 : Math.Max(0, repaid.TermsCents - repaid.RecurringCents) / repaid.Repayments.PerYear * times;
-                var missing = planned[Pair(loan, other)].Where(p => p.To == loan).Sum(p => MissingFrom(p.Item, weeks, [.. within.Select(m => m.Date)]));
-                if (weeks.Average(within.Sum(m => m.Cents) - own - missing, moneyOut: false) is not (>= 1_00 and var besides)) return;
+                var theirs = planned[Pair(loan, other)].Where(p => p.To == loan).Sum(p => TheirsIn(p.Item, weeks, [.. within.Select(m => (m.Date, m.Cents, m.Cents))]));
+                if (weeks.Average(within.Sum(m => m.Cents) - own - theirs, moneyOut: false) is not (>= 1_00 and var besides)) return;
                 gaps.Add(new(ForecastGapKind.RepaymentLeftOut, open[loan].Name,
                     $"This was paid from {open[other].Name} besides what its own terms and your recurring transfers repay, and isn't in the forecast. If it goes on, add it as a recurring transfer.", loan, WeeklyCents: besides, Over: weeks));
             }

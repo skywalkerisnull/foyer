@@ -8,8 +8,9 @@ internal sealed record Payment(Guid Id, Guid Account, DateOnly On, long Cents, s
 /// <summary>What some weeks' payments come to when they are taken to go on.</summary>
 /// <param name="Cents">For all the weeks together, with the sign of the payments.</param>
 /// <param name="Once">The sizes of those that aren't likely to come again, which aren't in it.</param>
+/// <param name="Counted">What each payment is in it for, with its sign; without the one-offs.</param>
 /// <param name="Unsure">The sizes of those that would be one-offs if the records went back far enough to tell. They are in it.</param>
-internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure);
+internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted);
 
 /// <summary>
 /// Works out what recent weeks say of the weeks to come. An average would repeat a car bought once for ever, and count last month's yearly
@@ -43,12 +44,13 @@ internal static class RecentPayments
         var total = way.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
         var isLong = since <= weeks.From.AddDays(-DaysBefore);
         var (cents, once, unsure) = (0L, new List<long>(), new List<long>());
+        var counted = new Dictionary<Guid, long>();
         foreach (var one in payments)
         {
             var size = Math.Abs(one.Cents);
             if (one.Cents < 0 != moneyOut || size < LeastToSpreadCents)
             {
-                cents += one.Cents;
+                cents += counted[one.Id] = one.Cents;
                 continue;
             }
 
@@ -60,10 +62,10 @@ internal static class RecentPayments
                 if (isLong) continue;
             }
 
-            cents += Spread(one.Cents, Apart(same), weeks);
+            cents += counted[one.Id] = Spread(one.Cents, Apart(same), weeks);
         }
 
-        return new(cents, once, unsure);
+        return new(cents, once, unsure, counted);
     }
 
     /// <summary>
@@ -76,11 +78,12 @@ internal static class RecentPayments
         var within = dates.Where(d => d >= weeks.From && d <= weeks.To).ToList();
         if (within.Count == 0 || dates.Count == 1) return cents;
         var span = dates[^1].DayNumber - dates[0].DayNumber;
-        // Seldom: over the time between all of them.
-        if (span > days * (dates.Count - 1)) return Rates.Portion(cents, (long)days * (dates.Count - 1), (long)span * within.Count);
-        if (within.Count < 4) return cents;
         var (own, times) = (within[^1].DayNumber - within[0].DayNumber, within.Count - 1);
-        var isRegular = within.Zip(within.Skip(1)).All(p => Math.Abs((p.Second.DayNumber - p.First.DayNumber) * times - own) <= 3 * times);
+        // Those that are regular by themselves say how often it comes now, whatever came long before.
+        var isRegular = within.Count > 2 && within.Zip(within.Skip(1)).All(p => Math.Abs((p.Second.DayNumber - p.First.DayNumber) * times - own) <= 3 * times);
+        // Seldom: over the time between all of them.
+        if (!isRegular && span > days * (dates.Count - 1)) return Rates.Portion(cents, (long)days * (dates.Count - 1), (long)span * within.Count);
+        if (within.Count < 4) return cents;
         // One that began or ended in these weeks is left as it is.
         return isRegular && Math.Abs(days * times - own * within.Count) <= own ? Rates.Portion(cents, (long)days * times, (long)own * within.Count) : cents;
     }
@@ -99,8 +102,7 @@ internal static class RecentPayments
 
     /// <summary>The same words the same way, for from two thirds to one and a half times as much: a bonus isn't like the pay it is worded as.</summary>
     internal static bool HasSameWords(Payment one, Payment other) =>
-        Math.Sign(one.Cents) == Math.Sign(other.Cents) && 3 * (Int128)Math.Abs(other.Cents) >= 2 * (Int128)Math.Abs(one.Cents)
-        && 2 * (Int128)Math.Abs(other.Cents) <= 3 * (Int128)Math.Abs(one.Cents) && Words(one.Text) == Words(other.Text);
+        Math.Sign(one.Cents) == Math.Sign(other.Cents) && IsAbout(Math.Abs(one.Cents), Math.Abs(other.Cents)) && Words(one.Text) == Words(other.Text);
 
     /// <summary>About as much the same way on the same account, whatever the words. It only keeps one from being called a one-off.</summary>
     internal static bool IsClose(Payment one, Payment other) =>
@@ -111,30 +113,42 @@ internal static class RecentPayments
         .Where(w => !w.Any(char.IsDigit) && !Months.Contains(w.Trim('.', ',', '-', '/', '(', ')'))));
 
     /// <summary>
-    /// The dates that a recurring item was due on and nothing recognised paid. What paid one may be in the average under other words, so it comes off that.
-    /// One that may still be on its way is only missing when something else came around then.
+    /// What is in an average already for the dates that a recurring item was due on and nothing recognised paid. Its payment may be there under other
+    /// words, so it comes off: only when one of about its size came around that date, and never more than that one. An item that is new, or was
+    /// stopped for a while, has dates that nothing paid, and what someone else pays in meanwhile isn't it.
     /// </summary>
     /// <param name="due">Its dates in the weeks.</param>
     /// <param name="paid">When it was paid, a little either side of the weeks too.</param>
-    /// <param name="others">When something that nothing recurring stands for moved the same way on its account.</param>
-    public static IReadOnlyList<DateOnly> Missing(IEnumerable<DateOnly> due, IEnumerable<DateOnly> paid, IReadOnlyCollection<DateOnly> others, DateOnly start)
+    /// <param name="cents">What it pays, without a sign.</param>
+    /// <param name="others">What moved the same way on its account that nothing recurring stands for: when, how much, and what of that the average has. Without signs.</param>
+    public static long Unrecognised(IEnumerable<DateOnly> due, IEnumerable<DateOnly> paid, long cents, IEnumerable<(DateOnly On, long Cents, long Counted)> others)
     {
-        var left = paid.Order().ToList();
-        var missing = new List<DateOnly>();
+        var (left, may) = (paid.Order().ToList(), others.Where(o => IsAbout(cents, o.Cents)).OrderBy(o => o.On).ToList());
+        var off = 0L;
         foreach (var date in due.Order())
         {
-            if (left.FindIndex(p => IsFor(p, date)) is >= 0 and var at) left.RemoveAt(at);
-            else if (date.AddDays(Recurring.OccurrenceMatcher.DaysAfter) < start || others.Any(o => IsFor(o, date))) missing.Add(date);
+            if (left.FindIndex(p => IsFor(p, date)) is >= 0 and var at)
+            {
+                left.RemoveAt(at);
+            }
+            else if (may.Where(o => IsFor(o.On, date)).OrderBy(o => Math.Abs(o.Cents - cents)).Select(o => ((DateOnly, long, long)?)o).FirstOrDefault() is { } its)
+            {
+                may.Remove(its);
+                off += Math.Min(cents, its.Item3);
+            }
         }
 
-        return missing;
+        return off;
 
         static bool IsFor(DateOnly on, DateOnly date) => on.DayNumber - date.DayNumber is >= -Recurring.OccurrenceMatcher.DaysBefore and <= Recurring.OccurrenceMatcher.DaysAfter;
     }
 
+    /// <summary>From two thirds to one and a half times as much.</summary>
+    private static bool IsAbout(long cents, long other) => 3 * (Int128)other >= 2 * (Int128)cents && 2 * (Int128)other <= 3 * (Int128)cents;
+
     /// <summary>
-    /// What moved between two accounts besides what recurring transfers stand for: what went each way, less what those should have
-    /// moved that way and nothing recognised did. Positive when more went forward.
+    /// What moved between two accounts besides what recurring transfers stand for: what went each way, less what in
+    /// that is likely to be theirs under other words. Positive when more went forward.
     /// </summary>
-    public static long NetMoved(long forward, long back, long missingForward, long missingBack) => Math.Max(0, forward - missingForward) - Math.Max(0, back - missingBack);
+    public static long NetMoved(long forward, long back, long theirsForward, long theirsBack) => Math.Max(0, forward - theirsForward) - Math.Max(0, back - theirsBack);
 }

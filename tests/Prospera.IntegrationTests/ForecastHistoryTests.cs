@@ -69,6 +69,39 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Assert.Equal(130_00, run.Points[2].MoneyInCents);
     }
 
+    /// <summary>$900 a week comes from Sam, and a pay of $3,000 a fortnight begins in January. Nothing in the records is that pay.</summary>
+    [Fact]
+    public async Task A_pay_that_has_not_begun_takes_nothing_from_what_someone_else_pays_in()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var joint = await home.AddAsync(home.NewJointAccount(opening: 100_000_00));
+        for (var day = new DateOnly(2026, 9, 30); day < Today; day = day.AddDays(7)) await home.SpendAsync(joint, Day(day.Year, day.Month, day.Day), 900_00, "From Sam");
+        await home.SpendAsync(joint, Day(2026, 12, 27), -1);
+        await AddAsync(home, joint, RecurringKind.Income, 3_000_00, "Some employer", Day(2027, 1, 8), Frequency.Fortnightly);
+
+        Assert.Equal(900_00, Weekly(await RunAsync(home), ForecastGapKind.OtherIncomeFromHistory));
+    }
+
+    /// <summary>The account in daily use is linked to the loan. The spending stays on it, not on the one hardly used, and the page can say so.</summary>
+    [Fact]
+    public async Task An_everyday_account_that_becomes_an_offset_is_still_the_one_spent_from()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var used = await home.AddAsync(home.NewJointAccount(opening: 100_000_00));
+        var seldom = await home.AddAsync(home.NewJointAccount(opening: 1_000_00));
+        await MonthsAsync(home, used, "From Sam");
+        await home.SpendAsync(seldom, Day(2026, 11, 5), -5_00, "Corner store");
+        Assert.Equal(used.Id, Assert.Single((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.OneEverydayAccount).AccountId);
+
+        await LoanAsync(home, used, 700_00, used);
+
+        var run = await RunAsync(home);
+        Assert.Equal(used.Id, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OneEverydayAccount).AccountId);
+        Assert.Equal(used.Id, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).AccountId);
+    }
+
     [Fact]
     public async Task A_one_off_is_said_and_not_repeated()
     {

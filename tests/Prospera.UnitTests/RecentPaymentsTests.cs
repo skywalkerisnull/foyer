@@ -86,23 +86,59 @@ public class RecentPaymentsTests
         Assert.Equal(5 * 500_00, Of(false, Long, [.. Every(7, new(2026, 9, 30)).Take(5).Select(d => Paid(d, 500_00, "Any Employer"))]).Cents);
     }
 
-    [Fact]
-    public void Every_date_that_nothing_paid_is_missing_not_only_most_of_them()
+    /// <summary>What someone calls it now, or a pay that rose, is still that pay: the recurring income has it already.</summary>
+    [Theory]
+    [InlineData(2_600_00, 2_600_00)]
+    [InlineData(2_800_00, 2_600_00)]
+    [InlineData(2_000_00, 2_000_00)]
+    [InlineData(900_00, 0)]
+    [InlineData(25_000_00, 0)]
+    public void A_pay_under_other_words_comes_off_and_never_for_more_than_it_was(long cents, long off)
     {
         DateOnly[] due = [.. Every(14, new(2026, 10, 2))];
 
-        Assert.Equal([due[2]], RecentPayments.Missing(due, due.Where(d => d != due[2]).Select(d => d.AddDays(1)), [], Start));
-        // The last may still come, unless something came around then.
-        Assert.Empty(RecentPayments.Missing(due, due[..^1], [], Start));
-        Assert.Equal([due[^1]], RecentPayments.Missing(due, due[..^1], [due[^1]], Start));
+        Assert.Equal(off, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]).Select(d => d.AddDays(1)), 2_600_00, [(due[2].AddDays(1), cents, cents)]));
+        // Nothing came then, and one that isn't repeated isn't in the average to come off.
+        Assert.Equal(0, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]), 2_600_00, []));
+        Assert.Equal(0, RecentPayments.Unrecognised(due, due.Where(d => d != due[2]), 2_600_00, [(due[2], cents, 0)]));
+    }
+
+    /// <summary>$900 a week from someone else, while a pay of $3,000 a fortnight hasn't begun, or began again four weeks ago.</summary>
+    [Fact]
+    public void A_pay_that_is_new_takes_nothing_from_what_someone_else_pays_in()
+    {
+        DateOnly[] due = [.. Every(14, new(2026, 10, 2))];
+        var others = Every(7, new(2026, 9, 30)).Select(d => (d, 900_00L, 900_00L)).ToList();
+
+        Assert.Equal(0, RecentPayments.Unrecognised(due, [], 3_000_00, others));
+        Assert.Equal(0, RecentPayments.Unrecognised(due, due[^2..], 3_000_00, others));
+    }
+
+    /// <summary>One payment stands for one date.</summary>
+    [Fact]
+    public void One_payment_comes_off_once()
+    {
+        DateOnly[] due = [new(2026, 10, 2), new(2026, 10, 9)];
+
+        Assert.Equal(500_00, RecentPayments.Unrecognised(due, [], 500_00, [(new(2026, 10, 6), 500_00, 500_00)]));
+    }
+
+    /// <summary>$4,000 on the first of each month, and one a year before them that says nothing of how often it comes now.</summary>
+    [Fact]
+    public void Regular_payments_go_by_themselves_whatever_came_long_ago()
+    {
+        var months = new[] { Paid(new(2026, 10, 1), 4_000_00, "Any Client"), Paid(new(2026, 11, 1), 4_000_00, "Any Client"), Paid(new(2026, 12, 1), 4_000_00, "Any Client") };
+
+        Assert.Equal(12_000_00, Of(false, Long, [Paid(new(2025, 11, 1), 4_000_00, "Any Client"), .. months]).Cents);
+        Assert.Equal(12_000_00, Of(false, Long, months).Cents);
     }
 
     [Theory]
     [InlineData(900_00, 0, 0, 0, 900_00)]
     [InlineData(1_000_00, 200_00, 100_00, 0, 700_00)]
     [InlineData(50_00, 200_00, 100_00, 0, -200_00)]
-    public void What_moved_by_hand_is_besides_the_recurring_transfers(long forward, long back, long missingForward, long missingBack, long net) =>
-        Assert.Equal(net, RecentPayments.NetMoved(forward, back, missingForward, missingBack));
+    public void What_moved_by_hand_is_besides_the_recurring_transfers(long forward, long back, long theirsForward, long theirsBack, long net) =>
+        Assert.Equal(net, RecentPayments.NetMoved(forward, back, theirsForward, theirsBack));
 
     [Theory]
     [InlineData(AccountKind.Transaction, false, true)]
@@ -137,8 +173,9 @@ public class RecentPaymentsTests
 
         // Alex: one of seven pays came under other words. The item pays it, so it isn't other money.
         var adjusted = Paid(pays[3], 2_600_00, "Salary adjusted", alexs);
-        var missing = RecentPayments.Missing(pays, pays.Where(p => p != pays[3]), [adjusted.On], Start).Count * 2_600_00L;
-        Assert.Equal(0, Recent.Average(Of(false, Long, adjusted).Cents - missing, moneyOut: false));
+        var other = Of(false, Long, adjusted);
+        var theirs = RecentPayments.Unrecognised(pays, pays.Where(p => p != pays[3]), 2_600_00, [(adjusted.On, adjusted.Cents, other.Counted.GetValueOrDefault(adjusted.Id))]);
+        Assert.Equal(0, Recent.Average(other.Cents - theirs, moneyOut: false));
 
         // Joint: Sam's money, the groceries, the insurance and a car.
         var came = Of(false, Long, [.. weekly.Select(d => Paid(d, 650_00, "From Sam", joint))]);
@@ -148,7 +185,7 @@ public class RecentPaymentsTests
 
         var alexPay = 2_600_00L * 26 / 52;
         var loan = TermRepayments.Of([new(Guid.NewGuid(), joint, 750_00, 52), new(Guid.NewGuid(), joint, 300_00, 52)], joint, 1_050_00 * 52, 52);
-        var byHand = RecentPayments.NetMoved(weekly.Count * 900_00L, 0, RecentPayments.Missing(weekly, weekly, weekly, Start).Count * 100_00L, 0);
+        var byHand = RecentPayments.NetMoved(weekly.Count * 900_00L, 0, RecentPayments.Unrecognised(weekly, weekly, 100_00, weekly.Select(d => (d, 900_00L, 900_00L))), 0);
 
         Assert.Equal(1_950_00, alexPay + Recent.Average(came.Cents, moneyOut: false));
         Assert.Equal(450_00, Recent.Average(-went.Cents, moneyOut: true));
