@@ -15,7 +15,7 @@ internal sealed class GardenSearch(PotagerClient api) : ISearch
         var (plants, beds, seeds) = (api.PlantsAsync(ct), api.BedsAsync(ct), api.SeedsAsync(ct: ct));
         bool Has(string text) => text.Contains(words, StringComparison.OrdinalIgnoreCase);
         var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
-            .Select(b => new SearchHit(b.Name, b.Growing.Count == 0 ? "In the garden" : $"In the garden: {string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/garden#bed-" + b.Id));
+            .Select(b => new SearchHit(b.Name, $"{(b.AreaName.Length > 0 ? b.AreaName : "In the garden")}{(b.Growing.Count == 0 ? "" : ": ")}{string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", AreaPages.Line(b)));
         return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id)))
             .Concat((await seeds).Where(p => Has(p.PlantName) || Has(p.Variety)).Select(p => new SearchHit(p.Variety.Length > 0 ? p.Variety : p.PlantName, $"Seed: {p.PlantName}, {GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()}{(p.Left == SeedLeft.Some ? " left" : "")}", "/potager/seeds/" + p.Id))).Take(8)];
     }
@@ -34,7 +34,7 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     [
         // Two rows of the same thing in one bed are one thing to look at.
         .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
-            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", p.BedName, "/potager/plantings/" + p.Id)),
+            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", GardenText.In(p), "/potager/plantings/" + p.Id)),
     ];
 
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

@@ -18,7 +18,7 @@
                         <option value="">Choose what was picked</option>
                         @if (growing.Count > 0)
                         {
-                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {p.BedName}" : p.PlantName) }</optgroup>
+                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {GardenText.In(p)}" : p.PlantName) }</optgroup>
                         }
                         <optgroup label="Anything else">@foreach (var p in plants) { @Option("plant:" + p.Id, p.Name) }</optgroup>
                     </select>

@@ -1,11 +1,11 @@
 @using System.Globalization
-@* The garden from above, in centimetres (docs/adr/0016). Everything that's the same size however close it's looked at, a name or a handle, is drawn in points and scaled by --u, the
+@* An area of the garden from above, in centimetres (docs/adr/0016). Everything that's the same size however close it's looked at, a name or a handle, is drawn in points and scaled by --u, the
    centimetres to a point: assets/map.js sets it as the map is zoomed. Without the script the frame scrolls and "zoom" is a link. *@
-<div class="map" data-map="@(Edit ? "edit" : "view")">
-    <div class="frame" style="aspect-ratio:@garden.WidthCm/@garden.LengthCm">
-        <svg viewBox="@N(-pad) @N(-pad) @N(garden.WidthCm + 2 * pad) @N(garden.LengthCm + 2 * pad)" role="group" aria-label="The garden from above, @GardenText.Sides(garden.WidthCm, garden.LengthCm), @GardenText.North(garden.NorthDeg)" style="--u:@N(unit);width:@(Zoom * 100)%;height:@(Zoom * 100)%">
+<div class="map" data-map="@(Edit ? "edit" : "view")" data-area="@Area.Id">
+    <div class="frame" style="aspect-ratio:@Area.WidthCm/@Area.LengthCm">
+        <svg viewBox="@N(-pad) @N(-pad) @N(Area.WidthCm + 2 * pad) @N(Area.LengthCm + 2 * pad)" role="group" aria-label="@(Several ? Area.Name : "The garden") from above, @GardenText.Sides(Area.WidthCm, Area.LengthCm), @GardenText.North(Area.NorthDeg)" style="--u:@N(unit);width:@(Zoom * 100)%;height:@(Zoom * 100)%">
             <defs><pattern id="squares" width="@square" height="@square" patternUnits="userSpaceOnUse"><path d="M@(square) 0H0V@(square)" /></pattern></defs>
-            <g class="ground"><rect width="@garden.WidthCm" height="@garden.LengthCm" /><rect class="squares" width="@garden.WidthCm" height="@garden.LengthCm" fill="url(#squares)" /></g>
+            <g class="ground"><rect width="@Area.WidthCm" height="@Area.LengthCm" /><rect class="squares" width="@Area.WidthCm" height="@Area.LengthCm" fill="url(#squares)" /></g>
             @* A finger is wider than a pot: these go under every bed, so a bed itself is always what's tapped first. *@
             <g class="near" aria-hidden="true">
                 @foreach (var bed in Beds)
@@ -52,7 +52,7 @@
             }
         </svg>
     </div>
-    <span class="north" role="img" aria-label="@GardenText.North(garden.NorthDeg)"><svg viewBox="-20 -20 40 40" aria-hidden="true"><g transform="rotate(@(-garden.NorthDeg))"><path d="M0 -17L6 -3H-6z" /><path class="tail" d="M0 -3V6" /><g transform="translate(0 13) rotate(@garden.NorthDeg)"><text y="4.500">N</text></g></g></svg></span>
+    <span class="north" role="img" aria-label="@GardenText.North(Area.NorthDeg)"><svg viewBox="-20 -20 40 40" aria-hidden="true"><g transform="rotate(@(-Area.NorthDeg))"><path d="M0 -17L6 -3H-6z" /><path class="tail" d="M0 -3V6" /><g transform="translate(0 13) rotate(@Area.NorthDeg)"><text y="4.500">N</text></g></g></svg></span>
     <div class="zoom">
         <a class="ib" href="@ZoomTo(Zoom / 2)" data-zoom="out" aria-label="Smaller"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></a>
         <a class="ib" href="@ZoomTo(Zoom * 2)" data-zoom="in" aria-label="Larger"><Icon Name="plus" /></a>
@@ -60,25 +60,25 @@
 </div>
 
 @code {
-    [Parameter, EditorRequired] public Garden Garden { get; set; } = new();
+    [Parameter, EditorRequired] public Area Area { get; set; } = new();
+    /// <summary>It's one of several.</summary>
+    [Parameter] public bool Several { get; set; }
     /// <summary>Those on the map, in the list's order.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<Bed> Beds { get; set; } = [];
     [Parameter] public bool Edit { get; set; }
     [Parameter] public string? Chosen { get; set; }
     [Parameter] public int Zoom { get; set; } = 1;
 
-    private Garden garden = new();
     private double unit, pad;
     private int square;
 
     protected override void OnParametersSet()
     {
-        garden = Garden;
         Zoom = Math.Clamp(Zoom, 1, 8);
         // As a phone would have it, until the script measures the frame.
-        unit = Math.Max(garden.WidthCm / 330.0, garden.LengthCm / 420.0) / Zoom;
+        unit = Math.Max(Area.WidthCm / 330.0, Area.LengthCm / 420.0) / Zoom;
         pad = 14 * unit;
-        square = Math.Max(garden.WidthCm, garden.LengthCm) > 4000 ? 500 : 100;
+        square = Math.Max(Area.WidthCm, Area.LengthCm) > 4000 ? 500 : 100;
     }
 
     private static string N(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);
@@ -90,6 +90,6 @@
     private static string Short(string words, int most) => words.Length <= most ? words : words[..(most - 1)].TrimEnd() + "…";
     private static string Within(Bed bed) => Short(string.Join(", ", bed.Growing.Select(g => g.PlantName).Distinct()), 20);
 
-    private string Href(Bed bed) => Edit ? $"/potager/garden/edit?bed={bed.Id}" : $"#bed-{bed.Id}";
-    private string ZoomTo(int zoom) => $"/potager/garden{(Edit ? "/edit" : "")}?{(Edit && Chosen is not null ? $"bed={Chosen}&" : "")}zoom={Math.Clamp(zoom, 1, 8)}";
+    private string Href(Bed bed) => Edit ? AreaPages.Edit(Several ? Area.Id : null, "bed=" + bed.Id) : $"#bed-{bed.Id}";
+    private string ZoomTo(int zoom) => Edit ? AreaPages.Edit(Several ? Area.Id : null, $"{(Chosen is not null ? $"bed={Chosen}&" : "")}zoom={Math.Clamp(zoom, 1, 8)}") : $"{AreaPages.View(Area, Several)}?zoom={Math.Clamp(zoom, 1, 8)}";
 }

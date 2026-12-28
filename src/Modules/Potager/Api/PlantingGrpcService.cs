@@ -22,7 +22,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         if (from is not null) asked = asked.Where(p => p.ReadyOn >= from);
         if (to is not null) asked = asked.Where(p => p.ReadyOn <= to);
         var found = await asked.OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);
-        return new() { Plantings = { found.Select(ToContract) } };
+        var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
+        return new() { Plantings = { found.Select(p => ToContract(p, areas)) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -33,7 +34,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         if (said.Id.Length > 0)
         {
             if (!Guid.TryParse(said.Id, out id) || id == Guid.Empty) Problems.Throw("id", "That isn't an id.");
-            if (await BeforeAsync(id, said, ct) is { } before) return new() { Planting = ToContract(before) };
+            if (await BeforeAsync(id, said, ct) is { } before) return new() { Planting = await SayAsync(before, ct) };
         }
 
         var planting = new PlantingEntity { Id = id };
@@ -47,7 +48,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             planting = await BeforeAsync(id, said, ct) ?? throw Rpc.NotFound("Planting");
         }
 
-        return new() { Planting = ToContract(planting) };
+        return new() { Planting = await SayAsync(planting, ct) };
     }
 
     /// <summary>The same planting, sent before: its answer was lost, or a button was pressed twice. Anything else under its id is refused rather than lost.</summary>
@@ -67,7 +68,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var planting = await FindAsync(request.Planting?.Id ?? "", context.CancellationToken);
         if (request.Planting!.Revision is { Length: > 0 } read && read != Revisions.Of(planting.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
         await SaveAsync(planting, request.Planting, add: false, context.CancellationToken);
-        return new() { Planting = ToContract(planting) };
+        return new() { Planting = await SayAsync(planting, context.CancellationToken) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -75,7 +76,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         var planting = await FindAsync(request.Id, context.CancellationToken);
         // Pressed twice, or by two people: the first said it.
-        if (planting.FinishedOn is not null && !request.SaveSeed) return new() { Planting = ToContract(planting) };
+        if (planting.FinishedOn is not null && !request.SaveSeed) return new() { Planting = await SayAsync(planting, context.CancellationToken) };
         var problems = new Problems();
         var on = problems.Day(request.FinishedOn, "finished_on") ?? clock.Today;
         if (planting.FinishedOn is not null)
@@ -83,7 +84,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             problems.Check(on <= clock.Today, "finished_on", "That day hasn't come yet.");
             problems.Throw();
             await KeepSeedAsync(planting, on, context);
-            return new() { Planting = ToContract(planting) };
+            return new() { Planting = await SayAsync(planting, context.CancellationToken) };
         }
 
         problems.Check(request.Outcome != Outcome.Unspecified && Enum.IsDefined(request.Outcome), "outcome", "Say how it went.");
@@ -103,7 +104,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             return await FinishPlanting(request, context);
         }
 
-        return new() { Planting = ToContract(planting) };
+        return new() { Planting = await SayAsync(planting, context.CancellationToken) };
     }
 
     /// <summary>The first to finish it said how it went, but seed someone else kept from it is still theirs to record. Sent twice, it's one packet.</summary>
@@ -207,9 +208,11 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         packet.UpdatedAt = Revisions.At(clock.Now);
     }
 
-    private Planting ToContract(PlantingEntity p) => new()
+    private async Task<Planting> SayAsync(PlantingEntity p, CancellationToken ct) => ToContract(p, await AreaNames.ReadAsync(db, ct));
+
+    private Planting ToContract(PlantingEntity p, AreaNames areas) => new()
     {
-        Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
+        Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
         ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, clock.Today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
         PacketId = p.PacketId?.ToString() ?? "", Variety = p.Variety, CameUp = (CameUp)p.CameUp, SeedsUsed = p.SeedsUsed ?? 0,
     };

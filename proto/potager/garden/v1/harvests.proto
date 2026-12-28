@@ -71,6 +71,8 @@ message Harvest {
   string planting_id = 4;
   // Output only.
   string bed_name = 5;
+  // The bed's area, when there's more than one. Output only.
+  string area_name = 17;
   // Empty on create means today.
   string picked_on = 6;
   // More than zero, to three decimal places.

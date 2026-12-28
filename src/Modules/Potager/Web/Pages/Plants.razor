@@ -25,7 +25,7 @@
                 <h2>Free now</h2>
                 @foreach (var bed in guide.FreeBeds)
                 {
-                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Bed(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
+                    <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Among(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
                 }
                 @if (guide.FreeBeds.Count == 0) { <p>Every bed and pot has something in it.</p> }
             </section>

@@ -24,7 +24,7 @@
                 <h2>Sown from it</h2>
                 @foreach (var s in sowings)
                 {
-                    <a class="li" href="/potager/plantings/@s.PlantingId"><span class="grow"><strong>@GardenText.Day(s.StartedOn, Clock.Today)</strong><small>@string.Join(" · ", new[] { s.BedName, GardenText.Of(GardenText.CameUps, s.CameUp), GardenText.Of(GardenText.Outcomes, s.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
+                    <a class="li" href="/potager/plantings/@s.PlantingId"><span class="grow"><strong>@GardenText.Day(s.StartedOn, Clock.Today)</strong><small>@string.Join(" · ", new[] { JobRules.In(s.BedName, s.AreaName), GardenText.Of(GardenText.CameUps, s.CameUp), GardenText.Of(GardenText.Outcomes, s.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
                 }
             </section>
         }

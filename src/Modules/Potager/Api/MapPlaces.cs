@@ -6,14 +6,14 @@ using Potager.Rules;
 
 namespace Potager.Api;
 
-/// <summary>Where beds are on the map, and the changes to it that can be undone. Every change holds the garden's row, when it needs it, and then the bed's.</summary>
+/// <summary>Where beds are on the map, and the changes to it that can be undone. Every change holds the areas, when it needs them, and then the bed.</summary>
 internal static class MapPlaces
 {
     private const int Remembered = 20;
     public static readonly TimeSpan Undoable = TimeSpan.FromDays(1);
 
-    /// <summary>The garden as it is until this is saved: it can't be made smaller meanwhile. Null when nobody has said how big it is.</summary>
-    public static Task<GardenEntity?> GardenAsync(PotagerDbContext db, CancellationToken ct) => db.Garden.FromSql($"SELECT * FROM potager.garden FOR SHARE").AsNoTracking().FirstOrDefaultAsync(ct);
+    /// <summary>The areas as they are until this is saved: none is made smaller or removed meanwhile.</summary>
+    public static async Task<IReadOnlyList<AreaEntity>> AreasAsync(PotagerDbContext db, CancellationToken ct) => await db.Areas.FromSql($"SELECT * FROM potager.areas ORDER BY id FOR SHARE").AsNoTracking().ToListAsync(ct);
 
     /// <summary>A bed to change, held until it's saved, and still as it was when it was read.</summary>
     public static async Task<BedEntity> HeldAsync(PotagerDbContext db, Guid id, string revision, string changed, CancellationToken ct)
@@ -27,7 +27,7 @@ internal static class MapPlaces
     public static DateTimeOffset After(DateTimeOffset before, DateTimeOffset now) => Revisions.At(now) is var at && at > before ? at : before.AddMicroseconds(1);
 
     /// <summary>What's said of a bed's shape, size and place over what it was. Zero and unspecified are as they were; a placement is as said.</summary>
-    public static BedPlace Read(Problems problems, string its, BedPlace was, BedShape shape, int width, int length, Placement? at, GardenEntity? garden)
+    public static BedPlace Read(Problems problems, string its, BedPlace was, BedShape shape, int width, int length, Placement? at, IReadOnlyList<AreaEntity> areas)
     {
         problems.Check(Enum.IsDefined(shape), its + "shape", "Choose a rectangle or round.");
         var kept = shape == BedShape.Unspecified ? was.Shape : (short)shape;
@@ -39,17 +39,19 @@ internal static class MapPlaces
             else if (at is not null || wide is not null || @long is not null) problems.Add(its + field, "Measure it, in metres.");
         }
 
-        if (at is null) return new(kept, wide, @long, was.XCm, was.YCm, was.TurnDeg);
-        if (garden is null)
+        if (at is null) return new(kept, wide, @long, was.AreaId, was.XCm, was.YCm, was.TurnDeg);
+        var area = at.AreaId.Length > 0 ? areas.FirstOrDefault(a => a.Id.ToString() == at.AreaId) : areas.Count == 1 ? areas[0] : areas.FirstOrDefault(a => a.Id == was.AreaId);
+        if (area is null)
         {
-            problems.Add("placement", "Say how big the garden is first.");
+            if (areas.Count == 0) problems.Add("placement", "Say how big the garden is first.");
+            else problems.Add("placement.area_id", at.AreaId.Length > 0 ? "That area isn't there any more." : "Say which area.");
             return was;
         }
 
-        problems.Check(at.XCm >= 0 && at.XCm <= garden.WidthCm, "placement.x_cm", $"Its middle has to be in the garden: 0 to {Metres(garden.WidthCm)} m across.");
-        problems.Check(at.YCm >= 0 && at.YCm <= garden.LengthCm, "placement.y_cm", $"Its middle has to be in the garden: 0 to {Metres(garden.LengthCm)} m down.");
+        problems.Check(at.XCm >= 0 && at.XCm <= area.WidthCm, "placement.x_cm", $"Its middle has to be on the map: 0 to {Metres(area.WidthCm)} m across.");
+        problems.Check(at.YCm >= 0 && at.YCm <= area.LengthCm, "placement.y_cm", $"Its middle has to be on the map: 0 to {Metres(area.LengthCm)} m down.");
         problems.Check(at.TurnDeg is >= 0 and < 360 && at.TurnDeg % MapGeometry.TurnStep == 0, "placement.turn_deg", "Turn it in steps of 15 degrees.");
-        return new(kept, wide, @long, at.XCm, at.YCm, (short)Math.Clamp(at.TurnDeg, 0, 359));
+        return new(kept, wide, @long, area.Id, at.XCm, at.YCm, (short)Math.Clamp(at.TurnDeg, 0, 359));
     }
 
     private static string Metres(int cm) => (cm / 100m).ToString("0.##", CultureInfo.InvariantCulture);
@@ -71,4 +73,12 @@ internal static class MapPlaces
     /// <summary>What was changed before this can still be undone: the bed is where that left it.</summary>
     public static Task CarryAsync(PotagerDbContext db, BedEntity bed, DateTimeOffset before, CancellationToken ct) =>
         db.MapMoves.Where(m => m.BedId == bed.Id && m.MadeRevision == before).ExecuteUpdateAsync(s => s.SetProperty(m => m.MadeRevision, bed.UpdatedAt), ct);
+}
+
+/// <summary>What the areas are called, for lists that go across them. Empty with only one: there's nothing to tell apart.</summary>
+internal sealed record AreaNames(IReadOnlyDictionary<Guid, string> Names)
+{
+    public string Of(BedEntity? bed) => bed?.AreaId is { } its ? Names.GetValueOrDefault(its, "") : "";
+
+    public static async Task<AreaNames> ReadAsync(PotagerDbContext db, CancellationToken ct) => new(await db.Areas.AsNoTracking().ToDictionaryAsync(a => a.Id, a => a.Name, ct) is { Count: > 1 } several ? several : []);
 }

@@ -8,7 +8,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public const string Schema = PotagerModule.Id;
 
     public DbSet<BedEntity> Beds => Set<BedEntity>();
-    public DbSet<GardenEntity> Garden => Set<GardenEntity>();
+    public DbSet<AreaEntity> Areas => Set<AreaEntity>();
     public DbSet<MapMoveEntity> MapMoves => Set<MapMoveEntity>();
     public DbSet<PlantEntity> Plants => Set<PlantEntity>();
     public DbSet<PlantingEntity> Plantings => Set<PlantingEntity>();
@@ -34,7 +34,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 4");
                 t.HasCheckConstraint("ck_beds_shape", "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
                 t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
-                t.HasCheckConstraint("ck_beds_placed", "num_nulls(x_cm, y_cm, turn_deg) IN (0, 3) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+                t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
                 t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
                 t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");
@@ -52,6 +52,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.Shape).HasColumnName("shape").HasDefaultValue((short)1);
             e.Property(b => b.WidthCm).HasColumnName("width_cm");
             e.Property(b => b.LengthCm).HasColumnName("length_cm");
+            e.Property(b => b.AreaId).HasColumnName("area_id");
+            e.HasOne<AreaEntity>().WithMany().HasForeignKey(b => b.AreaId).OnDelete(DeleteBehavior.Restrict);
             e.Property(b => b.XCm).HasColumnName("x_cm");
             e.Property(b => b.YCm).HasColumnName("y_cm");
             e.Property(b => b.TurnDeg).HasColumnName("turn_deg");
@@ -59,19 +61,22 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(b => b.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(b => b.NameKey).IsUnique();
         });
-        model.Entity<GardenEntity>(e =>
+        model.Entity<AreaEntity>(e =>
         {
-            e.ToTable("garden", t =>
+            e.ToTable("areas", t =>
             {
-                t.HasCheckConstraint("ck_garden_one", "id = 1");
-                t.HasCheckConstraint("ck_garden_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
-                t.HasCheckConstraint("ck_garden_north", "north_deg BETWEEN 0 AND 359");
+                t.HasCheckConstraint("ck_areas_size", "width_cm BETWEEN 100 AND 20000 AND length_cm BETWEEN 100 AND 20000");
+                t.HasCheckConstraint("ck_areas_north", "north_deg BETWEEN 0 AND 359");
             });
             e.Property(g => g.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(g => g.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(g => g.NameKey).HasColumnName("name_key").HasMaxLength(60);
             e.Property(g => g.WidthCm).HasColumnName("width_cm");
             e.Property(g => g.LengthCm).HasColumnName("length_cm");
             e.Property(g => g.NorthDeg).HasColumnName("north_deg");
+            e.Property(g => g.AddedAt).HasColumnName("added_at");
             e.Property(g => g.UpdatedAt).HasColumnName("updated_at");
+            e.HasIndex(g => g.NameKey).IsUnique();
         });
         model.Entity<MapMoveEntity>(e =>
         {
@@ -84,6 +89,9 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(m => m.Shape).HasColumnName("shape");
             e.Property(m => m.WidthCm).HasColumnName("width_cm");
             e.Property(m => m.LengthCm).HasColumnName("length_cm");
+            e.Property(m => m.AreaId).HasColumnName("area_id");
+            // There's no putting a bed back in an area that's gone.
+            e.HasOne<AreaEntity>().WithMany().HasForeignKey(m => m.AreaId).OnDelete(DeleteBehavior.Cascade);
             e.Property(m => m.XCm).HasColumnName("x_cm");
             e.Property(m => m.YCm).HasColumnName("y_cm");
             e.Property(m => m.TurnDeg).HasColumnName("turn_deg");

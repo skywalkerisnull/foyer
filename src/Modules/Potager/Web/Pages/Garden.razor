@@ -1,43 +1,53 @@
 @page "/potager/garden"
+@page "/potager/garden/{AreaId:guid}"
 @using System.Globalization
 @inject PotagerClient Api
 @inject GardenClock Clock
 <PageTitle>Garden</PageTitle>
 @if (now is not null)
 {
-    <div class="wrap @(now.Garden is null ? "narrow" : "garden")">
+    <div class="wrap @(area is null ? "narrow" : "garden")">
         <div class="head">
             <h1>Garden</h1>
-            @if (now.Garden is not null && may) { <a class="btn" href="/potager/garden/edit" data-online="Changing the garden needs a connection.">Edit</a> }
+            @if (area is not null && may) { <a class="btn" href="@AreaPages.Edit(its)" data-online="Changing the garden needs a connection.">Edit</a> }
             @if (now.Credit.Length > 0)
             {
                 <p class="weather">@if (now.WeatherLine.Length > 0) { <strong>@now.WeatherLine</strong> } <a class="@(now.WeatherStale ? "stale" : null)" href="/weather">@HomeWeather.Age(DateTimeOffset.TryParse(now.WeatherAsOf, CultureInfo.InvariantCulture, out var at) ? at : null, Clock.Now, Clock.Zone)</a></p>
             }
             else if (Context.User.IsAdult() && now.Beds.Count > 0) { <p class="weather"><a href="/weather/place">Tell Foyer roughly where home is</a> to have the weather here.</p> }
         </div>
-        @if (now.Garden is { } garden)
+        @if (area is not null)
         {
-            <GardenMap Garden="garden" Beds="[.. now.Beds.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" />
+            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" /><GardenMap Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" /></div>
         }
         <div class="col">
         @if (now.Beds.Count == 0)
         {
             <section class="empty">
                 <h2>No beds yet</h2>
-                <p>@(may ? "Add the places things grow: a bed, a pot, or a tree. Then say what's in each." : "Whoever looks after the garden can add some.")</p>
-                @if (may) { <div class="btns"><a class="btn p" href="/potager/beds/new"><Icon Name="plus" />Add a bed, pot or tree</a></div> }
+                @if (!may) { <p>Whoever looks after the garden can add some.</p> }
+                else if (area is null)
+                {
+                    <p>Draw the garden from above, to scale: its beds, pots and trees. Then say what's in each.</p>
+                    <div class="btns"><a class="btn p" href="/potager/garden/setup" data-online="Changing the garden needs a connection.">Draw the garden</a><a class="btn" href="/potager/beds/new">Only list the beds</a></div>
+                }
+                else
+                {
+                    <p>Add the places things grow: a bed, a pot, or a tree. Then say what's in each.</p>
+                    <div class="btns"><a class="btn p" href="@AreaPages.Edit(its)" data-online="Changing the garden needs a connection.">Draw them on the map</a></div>
+                }
             </section>
         }
         else if (may)
         {
             <div class="btns"><a class="btn p" href="/potager/plantings/new"><Icon Name="plus" />Plant something</a><a class="btn" href="/potager/beds/new">Add a bed, pot or tree</a></div>
         }
-        @if (now.Garden is null && may)
+        @if (area is null && may && now.Beds.Count > 0)
         {
             <section><h2>See it from above</h2><p>Draw the garden to scale: its beds, pots and trees, and what's in each.</p><div class="btns"><a class="btn" href="/potager/garden/setup" data-online="Changing the garden needs a connection.">Draw the garden</a></div></section>
         }
         @* Everything the map says, in its order. *@
-        @foreach (var bed in now.Beds.OrderBy(b => now.Garden is not null && b.Placement is null))
+        @foreach (var bed in here.OrderBy(b => area is not null && b.Placement is null))
         {
             <section id="bed-@bed.Id" data-bed="@bed.Id">
                 <div class="sh"><h2>@bed.Name</h2>@if (may) { <a href="/potager/beds/@bed.Id/edit" aria-label="Edit @bed.Name">Edit</a> }</div>
@@ -52,9 +62,9 @@
                 {
                     <div><div class="li"><span class="grow">Nothing growing here</span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant something</a> }</div></div>
                 }
-                @if (now.Garden is not null && bed.Placement is null)
+                @if (area is not null && bed.Placement is null)
                 {
-                    <div class="li"><span class="grow">Not on the map yet</span>@if (may) { <a href="/potager/garden/edit?bed=@bed.Id" aria-label="Put @bed.Name on the map" data-online="Changing the garden needs a connection.">Put it on</a> }</div>
+                    <div class="li"><span class="grow">Not on the map yet</span>@if (may) { <a href="@AreaPages.Edit(its, "bed=" + bed.Id)" aria-label="Put @bed.Name on the map" data-online="Changing the garden needs a connection.">Put it on</a> }</div>
                 }
             </section>
         }
@@ -64,7 +74,7 @@
                 <h2>Finished lately</h2>
                 @foreach (var p in past)
                 {
-                    <a class="li" href="/potager/plantings/@p.Id"><span class="grow"><strong>@p.PlantName</strong><small>@string.Join(" · ", new[] { p.BedName, GardenText.Day(p.FinishedOn, Clock.Today), GardenText.Of(GardenText.Outcomes, p.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
+                    <a class="li" href="/potager/plantings/@p.Id"><span class="grow"><strong>@p.PlantName</strong><small>@string.Join(" · ", new[] { GardenText.In(p), GardenText.Day(p.FinishedOn, Clock.Today), GardenText.Of(GardenText.Outcomes, p.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
                 }
             </section>
         }
@@ -76,7 +86,13 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private int? Zoom { get; set; }
+    [Parameter] public Guid? AreaId { get; set; }
     private GetGardenResponse? now;
+    private Area? area;
+    /// <summary>The area's id, for addresses. Null with only one.</summary>
+    private string? its;
+    /// <summary>What's on this map, and what isn't on any.</summary>
+    private IReadOnlyList<Bed> here = [];
     private IReadOnlyList<Planting> past = [];
     private bool may;
 
@@ -86,6 +102,10 @@
         var all = Api.PlantingsAsync(ct: Context.RequestAborted);
         var found = await Api.GardenAsync(Context.RequestAborted);
         past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(8)];
+        area = AreaPages.Shown(Context, found.Areas, AreaId?.ToString());
+        its = found.Areas.Count > 1 ? area!.Id : null;
+        if (AreaId is not null) AreaPages.Remember(Context, its, Clock.Now);
+        here = [.. found.Beds.Where(b => b.Placement is null || b.Placement.AreaId == area?.Id)];
         now = found;
     }
 }

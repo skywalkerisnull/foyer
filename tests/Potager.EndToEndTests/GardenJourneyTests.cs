@@ -135,7 +135,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         var pot = await AddAsync("beds", new { name = "Herb pot by the kitchen door", kind = "BED_KIND_POT", size = "40 cm", sun = "SUN_PART", waterEveryDays = 1 });
         await AddAsync("beds", new { name = "Lemon tree", kind = "BED_KIND_TREE" });
         await AddAsync("beds", new { name = "Old bathtub", size = "1.5 m" });
-        (await api.PutAsJsonAsync("/potager/v1/garden", new { widthCm = 900, lengthCm = 700, northDeg = 30 }, Ct)).EnsureSuccessStatusCode();
+        (await api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 900, lengthCm = 700, northDeg = 30 }, Ct)).EnsureSuccessStatusCode();
         await AddAsync($"beds/{fence}:place", new { widthCm = 240, lengthCm = 120, placement = new { xCm = 250, yCm = 200, turnDeg = 15 } });
         await AddAsync($"beds/{pot}:place", new { widthCm = 40, placement = new { xCm = 600, yCm = 300 } });
         await AddAsync("beds", new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 200, lengthCm = 100, placement = new { xCm = 600, yCm = 550 } });

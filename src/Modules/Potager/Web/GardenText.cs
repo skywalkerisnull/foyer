@@ -51,6 +51,12 @@ internal static class GardenText
 
     public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Of(Kinds, bed.Kind), Size(bed), bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
 
+    /// <summary>The same, among beds of every area.</summary>
+    public static string Among(Bed bed) => string.Join(" · ", new[] { bed.AreaName, Bed(bed) }.Where(t => t.Length > 0));
+
+    /// <summary>"Small box 2, Patio": where a planting is. Empty when its bed has gone.</summary>
+    public static string In(Planting p) => JobRules.In(p.BedName, p.AreaName);
+
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
 

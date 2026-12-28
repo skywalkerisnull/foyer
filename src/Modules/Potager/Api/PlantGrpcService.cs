@@ -20,7 +20,8 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock) : P
         var plants = await db.Plants.AsNoTracking().OrderByDescending(p => p.Chosen).ThenBy(p => p.NameKey)
             .Select(p => new { Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
         var free = await db.Beds.AsNoTracking().Where(b => b.Kind != (short)BedKind.Tree && !db.Plantings.Any(p => p.BedId == b.Id && p.FinishedOn == null)).OrderBy(b => b.NameKey).ToListAsync(ct);
-        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today)) } };
+        var areas = await AreaNames.ReadAsync(db, ct);
+        var response = new GetPlantingGuideResponse { Month = new DateOnly(today.Year, today.Month, 1).Day(), FreeBeds = { free.Select(b => BedGrpcService.ToContract(b, [], today, areas)) } };
         var seed = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
         foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, today) != Freshness.Old)))
         {

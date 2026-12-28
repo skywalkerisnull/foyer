@@ -24,12 +24,14 @@ internal static class Later
     public static async Task<IResult> KeepAsync(HttpContext http, PotagerClient api, GardenClock clock, BuildId build, CancellationToken ct)
     {
         var beds = await api.BedsAsync(ct);
-        var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name)]);
-        var (all, seeds) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct));
+        var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name + b.AreaName)]);
+        var (all, seeds, garden) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct), await api.GardenAsync(ct));
         // A packet's page has what was sown from it, and every plant to choose from.
         var (sown, plants) = (all.ToLookup(p => p.PacketId), string.Concat(seeds.Count == 0 ? [] : (await api.PlantsAsync(ct)).Select(p => p.Id + p.Name)));
         var saves = all.Where(p => p.FinishedOn.Length == 0).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p.ToString()) })
-            .Concat(seeds.Select(p => new { url = "/potager/seeds/" + p.Id, stamp = Stamp(p + plants + string.Concat(sown[p.Id])) }));
+            .Concat(seeds.Select(p => new { url = "/potager/seeds/" + p.Id, stamp = Stamp(p + plants + string.Concat(sown[p.Id])) }))
+            // Each area's map, when there's more than one. The one last looked at is always kept.
+            .Concat(garden.Areas.Where(_ => garden.Areas.Count > 1).Select(a => new { url = "/potager/garden/" + a.Id, stamp = Stamp(garden + string.Concat(all.Where(p => p.FinishedOn.Length > 0))) }));
         http.Response.Headers.CacheControl = "no-store";
         return Results.Json(new { saves });
 

@@ -76,6 +76,8 @@ message Planting {
   string bed_id = 4;
   // Output only.
   string bed_name = 5;
+  // The bed's area, when there's more than one. Output only.
+  string area_name = 26;
   // When it was sown or planted. Empty on create means today.
   string started_on = 6;
   // How. Unspecified on create means the plant's own way.

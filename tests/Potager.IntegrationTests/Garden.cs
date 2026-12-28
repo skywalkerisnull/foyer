@@ -41,6 +41,9 @@ internal static class Garden
 
     public static async Task<string> BedAsync(this HttpClient api, string name = "Back fence", object? also = null) => (string)(await api.AddAsync("/potager/v1/beds", also ?? new { name }))["id"]!;
 
+    public static async Task<string> AreaAsync(this HttpClient api, string name = "Garden", int width = 900, int length = 600, int north = 0) =>
+        (string)(await api.AddAsync("/potager/v1/areas", new { name, widthCm = width, lengthCm = length, northDeg = north }))["id"]!;
+
     public static async Task<string> PlantAsync(this HttpClient api, string name) =>
         (string)(await api.ReadAsync("/potager/v1/plants"))["plants"]!.AsArray().First(p => (string)p!["name"]! == name)!["id"]!;
 

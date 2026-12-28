@@ -22,7 +22,7 @@ public static partial class Copies
     }
 
     /// <summary>Clear places for more of it, in line with it: along its own row to the right, then the left, then the rows below and above. Fewer than asked when there's no more room.</summary>
-    public static IReadOnlyList<(int X, int Y)> Places(Rect bed, IEnumerable<Rect> there, int gardenWidth, int gardenLength, int count)
+    public static IReadOnlyList<(int X, int Y)> Places(Rect bed, IEnumerable<Rect> there, int areaWidth, int areaLength, int count)
     {
         var (taken, found) = (there.ToList(), new List<(int, int)>());
         var (sin, cos) = Math.SinCos(bed.Turn * Math.PI / 180);
@@ -31,12 +31,29 @@ public static partial class Copies
             if (found.Count == count) break;
             var (across, down) = (along * (bed.Width + Gap), row * (bed.Length + Gap));
             var next = bed with { X = (int)Math.Round(bed.X + across * cos - down * sin), Y = (int)Math.Round(bed.Y + across * sin + down * cos) };
-            if (!MapGeometry.Within(next, gardenWidth, gardenLength) || taken.Exists(t => MapGeometry.Overlap(t, next))) continue;
+            if (!MapGeometry.Within(next, areaWidth, areaLength) || taken.Exists(t => MapGeometry.Overlap(t, next))) continue;
             taken.Add(next);
             found.Add((next.X, next.Y));
         }
 
         return found;
+    }
+
+    /// <summary>The first number that's free: "Pot 1", "Pot 2".</summary>
+    public static string Next(string what, IReadOnlySet<string> taken) => Enumerable.Range(1, taken.Count + 1).Select(n => $"{what} {n}").First(n => !taken.Contains(n.ToLowerInvariant()));
+
+    /// <summary>Somewhere clear for something this size, as near the middle as there is. The middle itself when there's nowhere.</summary>
+    public static (int X, int Y) Clear(int width, int length, IEnumerable<Rect> there, int areaWidth, int areaLength)
+    {
+        var (taken, x, y) = (there.ToList(), MapGeometry.Snap(areaWidth / 2.0), MapGeometry.Snap(areaLength / 2.0));
+        var step = Math.Max(20, MapGeometry.Snap(Math.Max(areaWidth, areaLength) / 40.0));
+        foreach (var (across, down) in (from a in Out() from d in Out() select (a * step, d * step)).OrderBy(o => o.Item1 * o.Item1 + o.Item2 * o.Item2))
+        {
+            var next = new Rect(x + across, y + down, width, length, 0);
+            if (MapGeometry.Within(next, areaWidth, areaLength) && !taken.Exists(t => MapGeometry.Overlap(t, next))) return (next.X, next.Y);
+        }
+
+        return (x, y);
     }
 
     /// <summary>0, 1, 2 and on, then -1, -2.</summary>

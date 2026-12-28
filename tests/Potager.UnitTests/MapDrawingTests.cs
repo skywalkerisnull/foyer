@@ -17,7 +17,7 @@ public sealed class MapDrawingTests
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(GardenMap.Garden)] = new Contracts.Garden.V1.Garden { WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen,
+            [nameof(GardenMap.Area)] = new Area { Id = "a", Name = "Patio", WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen,
         }))).ToHtmlString());
         return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal));
     }

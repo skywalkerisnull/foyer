@@ -16,14 +16,15 @@ public readonly record struct JobKey(JobSort Sort, Guid About)
 }
 
 /// <param name="Growing">The names of what's in it.</param>
+/// <param name="Area">Which area it's in, when there's more than one.</param>
 /// <param name="Since">When there was first something to look after: its oldest planting, or the day a tree was added. Null when there's nothing.</param>
-public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growing, int? WaterEveryDays, int? FeedEveryWeeks, DateOnly? Since);
+public sealed record BedToTend(Guid Id, string Name, IReadOnlyList<string> Growing, int? WaterEveryDays, int? FeedEveryWeeks, DateOnly? Since, string Area = "");
 
 /// <param name="Whole">It goes in as a seedling, a clove or a cutting rather than as seed.</param>
 /// <param name="LastStarted">The latest any of it went in.</param>
 public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? Window, DateOnly? LastStarted);
 
-public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked);
+public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked, string Area = "");
 
 public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing);
 
@@ -55,7 +56,7 @@ public static class JobRules
         if (p.ReadyOn is not { } ready || today < ready.AddDays(-PlantingRules.Soon)) return null;
         var key = new JobKey(JobSort.Harvest, p.PlantingId);
         var last = p.LastPicked is { } picked && (ticked is null || picked > ticked) ? picked : ticked;
-        var where = p.Bed is null ? "" : $"{p.Bed}. ";
+        var where = p.Bed is null ? "" : $"{In(p.Bed, p.Area)}. ";
         if (today < ready)
         {
             // Looked at already, or picked early.
@@ -84,8 +85,11 @@ public static class JobRules
         var last = ticked >= since ? ticked : null;
         if (last is { } done ? today < done.AddDays(days.Value) : today < since) return null;
         var how = every == 1 ? $"Every {unit}" : $"Every {every} {unit}s";
-        return new(new(sort, bed.Id), $"{verb} {bed.Name}", $"{(bed.Growing.Count == 0 ? "" : string.Join(", ", bed.Growing) + ". ")}{how}{(last is null ? "" : $", last done {Day(last.Value, today)}")}", false);
+        return new(new(sort, bed.Id), $"{verb} {bed.Name}", $"{(bed.Area.Length == 0 ? "" : bed.Area + ". ")}{(bed.Growing.Count == 0 ? "" : string.Join(", ", bed.Growing) + ". ")}{how}{(last is null ? "" : $", last done {Day(last.Value, today)}")}", false);
     }
+
+    /// <summary>"Small box 2, Patio": a bed, and its area when there's more than one.</summary>
+    public static string In(string bed, string area) => area.Length == 0 ? bed : $"{bed}, {area}";
 
     /// <summary>"yesterday", "Thursday 3 December", with the year when it's another.</summary>
     public static string Day(DateOnly day, DateOnly today) => (day.DayNumber - today.DayNumber) switch

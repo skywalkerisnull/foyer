@@ -15,7 +15,9 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public Task RemoveBedAsync(string id, CancellationToken ct = default) => SendAsync<DeleteBedResponse>(HttpMethod.Delete, V1 + "beds/" + Id(id), null, ct);
 
     public Task<GetGardenResponse> GardenAsync(CancellationToken ct = default) => SendAsync<GetGardenResponse>(HttpMethod.Get, V1 + "garden", null, ct);
-    public Task<Contracts.Garden.V1.Garden> SetGardenAsync(Contracts.Garden.V1.Garden garden, CancellationToken ct = default) => SendAsync<Contracts.Garden.V1.Garden>(HttpMethod.Put, V1 + "garden", garden, ct);
+    public Task<Area> SaveAreaAsync(Area area, CancellationToken ct = default) => area.Id.Length == 0
+        ? SendAsync<Area>(HttpMethod.Post, V1 + "areas", area, ct) : SendAsync<Area>(HttpMethod.Put, V1 + "areas/" + Id(area.Id), area, ct);
+    public Task RemoveAreaAsync(string id, CancellationToken ct = default) => SendAsync<DeleteAreaResponse>(HttpMethod.Delete, V1 + "areas/" + Id(id), null, ct);
     public Task<PlaceBedResponse> PlaceAsync(PlaceBedRequest place, CancellationToken ct = default) => SendAsync<PlaceBedResponse>(HttpMethod.Post, $"{V1}beds/{Id(place.Id)}:place", place, ct);
     public Task<UndoMoveResponse> UndoMoveAsync(string id, CancellationToken ct = default) => SendAsync<UndoMoveResponse>(HttpMethod.Post, $"{V1}garden/moves/{Id(id)}:undo", new UndoMoveRequest { Id = id }, ct);
 

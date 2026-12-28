@@ -44,4 +44,23 @@ public sealed class CopiesTests
 
     [Fact]
     public void Only_as_many_as_there_is_room_for() => Assert.Equal(3, Copies.Places(new(50, 50, 90, 90, 0), [new(50, 50, 90, 90, 0)], 200, 200, 20).Count);
+
+    [Fact]
+    public void A_new_one_has_a_name_and_a_clear_place_of_its_own()
+    {
+        Assert.Equal("Pot 1", Copies.Next("Pot", new HashSet<string>()));
+        Assert.Equal("Pot 2", Copies.Next("Pot", new HashSet<string>(["pot 1", "pot 3"])));
+        Assert.Equal((450, 350), Copies.Clear(180, 90, [], 900, 700));
+        // Whatever's in the middle, it isn't put on top of it.
+        List<Rect> there = [new(450, 350, 180, 90, 30)];
+        for (var i = 0; i < 9; i++)
+        {
+            var (x, y) = Copies.Clear(45, 45, there, 900, 700);
+            var box = new Rect(x, y, 45, 45, 0);
+            Assert.DoesNotContain(there, t => MapGeometry.Overlap(t, box));
+            there.Add(box);
+        }
+
+        Assert.Equal((100, 100), Copies.Clear(300, 300, [], 200, 200));
+    }
 }

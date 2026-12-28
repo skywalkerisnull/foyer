@@ -78,7 +78,7 @@ public class MapJourneyTests(Services services, Browser browser)
         var api = await foyer.ApiAsync("parent");
         if (drawn)
         {
-            (await api.PutAsJsonAsync("/potager/v1/garden", new { widthCm = 900, lengthCm = 700 }, Ct)).EnsureSuccessStatusCode();
+            (await api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 900, lengthCm = 700 }, Ct)).EnsureSuccessStatusCode();
             await AddAsync(api, "beds", new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 300, lengthCm = 200, placement = new { xCm = 300, yCm = 300 } });
         }
 
@@ -104,6 +104,7 @@ public class MapJourneyTests(Services services, Browser browser)
         var page = phone.Page;
         await phone.GoAsync("garden/edit");
         await Expect(page.Locator("h1")).ToHaveTextAsync("How big is the garden?");
+        await Expect(page.GetByLabel("What it's called")).ToHaveValueAsync("Garden");
         await page.GetByLabel("Across, m").FillAsync("9");
         await page.GetByLabel("Up and down, m").FillAsync("7");
         await Button(page, "Save").ClickAsync();

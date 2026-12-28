@@ -72,12 +72,14 @@ enum Mark {
   MARK_READY = 3;
 }
 
-// Where something is on the garden's map: its centre, in whole centimetres across and down from the map's top left corner.
+// Where something is on an area's map: its centre, in whole centimetres across and down from the map's top left corner.
 message Placement {
   int32 x_cm = 1;
   int32 y_cm = 2;
   // Clockwise, 0 to 345 in steps of 15.
   int32 turn_deg = 3;
+  // Which area. Empty: the one it's in, or the only one there is.
+  string area_id = 4;
 }
 
 enum Sun {
@@ -119,6 +121,8 @@ message Bed {
   string revision = 15;
   // For today. Output only, and only from GardenService.GetGarden.
   repeated Mark marks = 16;
+  // Its area's name, when there's more than one area and it's on a map. Output only.
+  string area_name = 18;
 }
 
 // One planting, as its bed shows it.
