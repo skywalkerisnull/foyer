@@ -20,35 +20,32 @@ public sealed class FrostNotices(PotagerDbContext db, INotifier notifier, Garden
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
         var (now, today) = (clock.Now, clock.Today);
-        var told = await db.FrostNights.AsNoTracking().ToDictionaryAsync(n => n.Night, ct);
-        var due = (await notifier.ListenersAsync(PotagerModule.Id, Kind, ct)).Select(to => (To: to, Lead: to.Lead ?? Kind.Lead!))
-            .Where(l => GardenClock.At(today, l.Lead.Time, clock.Zone) is var at && at <= now && now - at <= Kind.GoodFor).Select(l => (l.To, Night: today.AddDays(l.Lead.DaysBefore))).ToList();
-        DateOnly[] nights = [.. told.Keys.Concat(due.Select(d => d.Night)).Distinct()];
+        var told = await db.FrostNights.AsNoTracking().ToListAsync(ct);
+        var listening = await notifier.ListenersAsync(PotagerModule.Id, Kind, ct);
+        var due = listening.Select(to => (To: to, Lead: to.Lead ?? Kind.Lead!)).Where(l => GardenClock.At(today, l.Lead.Time, clock.Zone) is var at && at <= now && now - at <= Kind.GoodFor).Select(l => (l.To.Subject, Night: today.AddDays(l.Lead.DaysBefore))).ToList();
+        DateOnly[] nights = [.. told.Select(t => t.Night).Concat(due.Select(d => d.Night)).Distinct()];
         if (nights.Length == 0) return 0;
         var known = (await frosts.OnAsync(nights, ct)).Nights;
         var over = FrostWatch.NightOf(now, clock.Zone);
-        foreach (var (night, was) in told)
+        foreach (var its in told.GroupBy(t => t.Night).Where(g => g.Key < over || (known.GetValueOrDefault(g.Key) is { Off: true } && g.Any(t => !t.CalledOff))))
         {
-            if (night >= over && (was.CalledOff || known.GetValueOrDefault(night) is not { Off: true })) continue;
-            if (!was.CalledOff) await notifier.WithdrawAsync(PotagerModule.Id, About, Occasion(night), ct);
-            was.CalledOff = true;
-            if (night < over) await db.FrostNights.Where(n => n.Night == night).ExecuteDeleteAsync(ct);
-            else await db.FrostNights.Where(n => n.Night == night).ExecuteUpdateAsync(s => s.SetProperty(n => n.CalledOff, true), ct);
+            await notifier.WithdrawAsync(PotagerModule.Id, About, Occasion(its.Key), ct);
+            if (its.Key < over) await db.FrostNights.Where(n => n.Night == its.Key).ExecuteDeleteAsync(ct);
+            else await db.FrostNights.Where(n => n.Night == its.Key).ExecuteUpdateAsync(s => s.SetProperty(n => n.CalledOff, true), ct);
         }
 
+        // Whoever was told and then told it was off hears that it's back, whatever the time. Not a third time: a forecast that wavers that much isn't worth it.
+        var back = told.Where(t => t is { CalledOff: true, Again: false } && t.Night >= over && listening.Any(l => l.Subject == t.Subject)).Select(t => (t.Subject, t.Night, Again: true));
+        var first = due.Where(d => !told.Any(t => t.Night == d.Night && t.Subject == d.Subject)).Select(d => (d.Subject, d.Night, Again: false));
         var sent = 0;
-        foreach (var (to, night) in due)
+        foreach (var (subject, night, again) in back.Concat(first).ToList())
         {
             if (known.GetValueOrDefault(night)?.Frost is not { } frost) continue;
-            var was = told.GetValueOrDefault(night);
-            // Twice called off: a forecast that wavers that much isn't worth a third.
-            if (was is { CalledOff: true, Again: true }) continue;
-            var again = was is not null && (was.CalledOff || was.Again);
             var notice = new Notice(FrostWatch.Title(frost, today), FrostWatch.Detail(frost), "/potager/garden", About, About, Occasion(night));
             // Before it's said, so that it can always be taken back.
-            await db.Database.ExecuteSqlAsync($"INSERT INTO potager.frost_nights (night, called_off, again) VALUES ({night}, false, {again}) ON CONFLICT (night) DO UPDATE SET called_off = false, again = EXCLUDED.again", ct);
+            await db.Database.ExecuteSqlAsync($"INSERT INTO potager.frost_nights (night, subject, called_off, again) VALUES ({night}, {subject}, false, {again}) ON CONFLICT (night, subject) DO UPDATE SET called_off = false, again = EXCLUDED.again", ct);
             // What's been sent stays sent though it's taken back, so the second time is due at another.
-            if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, About, new DateTimeOffset(night, again ? new TimeOnly(0, 1) : TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) sent++;
+            if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, subject, About, new DateTimeOffset(night, again ? new TimeOnly(0, 1) : TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) sent++;
         }
 
         return sent;

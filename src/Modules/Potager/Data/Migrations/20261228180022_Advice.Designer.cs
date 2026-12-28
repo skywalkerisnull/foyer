@@ -12,8 +12,8 @@ using Potager.Data;
 namespace Potager.Data.Migrations;
 
 [DbContext(typeof(PotagerDbContext))]
-[Migration("20261228175510_Advice")]
-partial class _20261228175510_Advice
+[Migration("20261228180022_Advice")]
+partial class _20261228180022_Advice
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -295,6 +295,10 @@ partial class _20261228175510_Advice
                     .HasColumnType("date")
                     .HasColumnName("night");
 
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
                 b.Property<bool>("Again")
                     .HasColumnType("boolean")
                     .HasColumnName("again");
@@ -303,7 +307,7 @@ partial class _20261228175510_Advice
                     .HasColumnType("boolean")
                     .HasColumnName("called_off");
 
-                b.HasKey("Night");
+                b.HasKey("Night", "Subject");
 
                 b.ToTable("frost_nights", "potager");
             });

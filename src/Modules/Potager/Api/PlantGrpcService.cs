@@ -51,7 +51,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
             var again = advised.Advice is Advice.Now or Advice.NowUnderCover ? Succession.Due(window, p.Plant.SowEveryDays, p.Last, p.Ticked, today) : null;
             var now = new PlantNow
             {
-                Plant = ToContract(p.Plant, months), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, season)) }, Fits = Fits(p.Plant, beds[0], space),
+                Plant = ToContract(p.Plant, months), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, season)) }, Fits = space is null ? 0 : Fits(p.Plant, beds[0], space),
                 Advice = advised.Advice, Why = again is { } due ? Succession.Says(due.Ago) : advised.Why, OpensOn = advised.OpensOn.Day(), SowAgain = again is not null,
             };
             response.Advice.Add(now);
@@ -68,7 +68,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
             var room = response.Free.FirstOrDefault(f => f.BedId == bed.Id.ToString())?.Patch;
             Plot? plot = room is null ? null : new Plot(room.XCm, room.YCm, room.WidthCm, room.LengthCm);
             Grown[] before = Rotation.In((BedKind)bed.Kind) ? [.. BedPlots.Grown(everything[bed.Id])] : [];
-            var suits = ready.Where(p => (room is null || Fits(p, bed, room) > 0) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).Select(p => p.Name).ToList();
+            var suits = ready.Where(p => (room is null || p.SpacingFromCm is not { } apart || apart <= Math.Min(room.WidthCm, room.LengthCm)) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).Select(p => p.Name).ToList();
             if (suits.Count > 0) response.Suits.Add(new BedSuits { BedId = bed.Id.ToString(), PlantNames = { suits } });
         }
 
@@ -76,7 +76,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         return response;
     }
 
-    private static int Fits(PlantEntity plant, BedEntity bed, Patch? space) => space is null ? 0 : Fit.Count(space.WidthCm, space.LengthCm, bed.Round(), rows: false, plant.SpacingFromCm, null) ?? 0;
+    private static int Fits(PlantEntity plant, BedEntity bed, Patch space) => Fit.Count(space.WidthCm, space.LengthCm, bed.Round(), rows: false, plant.SpacingFromCm, null) ?? 0;
 
     public override async Task<ListClimateMonthsResponse> ListClimateMonths(ListClimateMonthsRequest request, ServerCallContext context)
     {

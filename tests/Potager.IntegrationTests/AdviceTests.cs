@@ -220,6 +220,37 @@ public sealed partial class AdviceTests(Services services)
     }
 
     [Fact]
+    public async Task One_persons_call_offs_dont_silence_another_and_its_back_whatever_the_time()
+    {
+        var (foyer, api) = await StartAsync(degrees: 1);
+        await using var _ = foyer;
+        using var __ = api;
+        using var other = await foyer.ApiAsync("child");
+        await api.PlantingAsync("Tomatoes", await api.BedAsync(), 90, 10);
+        await ListenAsync(api, "potager.frost", daysBefore: 1);
+        await ListenAsync(other, "potager.frost");
+        async Task<int> AtAsync(double degrees)
+        {
+            await SqlAsync(foyer, FormattableString.Invariant($"UPDATE home.weather_hours SET temperature_c = {degrees}"));
+            return await RunAsync<FrostNotices>(foyer);
+        }
+
+        // One of tomorrow night, and the other of tonight.
+        Assert.Equal(2, await AtAsync(1));
+        Assert.Equal(0, await AtAsync(9));
+        // Neither is due any more by the hour they chose.
+        await PreferAsync(api, "potager.frost", 1, now: false);
+        await PreferAsync(other, "potager.frost", 0, now: false);
+        Assert.Equal(2, await AtAsync(0));
+        Assert.Equal(0, await AtAsync(9));
+        // A day on, tomorrow night is tonight, twice called off for the first, and the other hasn't heard of it.
+        await SqlAsync(foyer, "DELETE FROM potager.frost_nights WHERE night = (now() AT TIME ZONE 'Australia/Brisbane')::date; UPDATE potager.frost_nights SET night = night - 1; DELETE FROM home.notifications_sent");
+        await PreferAsync(api, "potager.frost", 0);
+        await PreferAsync(other, "potager.frost", 0);
+        Assert.Equal(1, await AtAsync(1));
+    }
+
+    [Fact]
     public async Task Where_no_months_have_been_read_it_says_whose_these_are()
     {
         var (foyer, api) = await StartAsync();
@@ -268,11 +299,19 @@ public sealed partial class AdviceTests(Services services)
     }
 
     /// <summary>One phone that's told of it at a time just gone by the clock at home.</summary>
-    private static async Task ListenAsync(HttpClient api, string kind)
+    private static async Task ListenAsync(HttpClient api, string kind, int daysBefore = 0)
     {
         (await api.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/" + Guid.NewGuid().ToString("N"), p256dh = Base64Url.EncodeToString([0x04, .. RandomNumberGenerator.GetBytes(64)]), auth = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(16)) }, Ct)).EnsureSuccessStatusCode();
-        var time = DateTime.UtcNow.AddHours(10).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind, enabled = true, lead = new { daysBefore = 0, time } } } }, Ct)).EnsureSuccessStatusCode();
+        await PreferAsync(api, kind, daysBefore);
+    }
+
+    private static async Task PreferAsync(HttpClient api, string kind, int daysBefore, bool now = true)
+    {
+        // Twelve hours off is hours away, or hours ago.
+        var time = DateTime.UtcNow.AddHours(now ? 10 : 22).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind, enabled = true, lead = new { daysBefore, time } } } }, Ct)).EnsureSuccessStatusCode();
+        // A choice is taken up within the second.
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
     }
 
     private static async Task<int> RunAsync<T>(Arrangement foyer) where T : notnull

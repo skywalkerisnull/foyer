@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Potager.Data.Migrations;
 
 /// <inheritdoc />
-public partial class _20261228175510_Advice : Migration
+public partial class _20261228180022_Advice : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -54,12 +54,13 @@ public partial class _20261228175510_Advice : Migration
             columns: table => new
             {
                 night = table.Column<DateOnly>(type: "date", nullable: false),
+                subject = table.Column<string>(type: "text", nullable: false),
                 called_off = table.Column<bool>(type: "boolean", nullable: false),
                 again = table.Column<bool>(type: "boolean", nullable: false)
             },
             constraints: table =>
             {
-                table.PrimaryKey("PK_frost_nights", x => x.night);
+                table.PrimaryKey("PK_frost_nights", x => new { x.night, x.subject });
             });
 
         migrationBuilder.CreateTable(

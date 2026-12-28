@@ -77,13 +77,14 @@ public sealed class SowNoticeEntity
     public bool LastWeeks { get; set; }
 }
 
-/// <summary>A night whose frost has been told of and may have to be taken back.</summary>
+/// <summary>A night whose frost someone has been told of, and which may have to be taken back.</summary>
 public sealed class FrostNightEntity
 {
     public DateOnly Night { get; set; }
+    public string Subject { get; set; } = "";
     /// <summary>It's been taken back.</summary>
     public bool CalledOff { get; set; }
-    /// <summary>It came back into the forecast, and has been told of a second time. There's no third.</summary>
+    /// <summary>It came back into the forecast, and they've been told of it a second time. There's no third.</summary>
     public bool Again { get; set; }
 }
 

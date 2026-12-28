@@ -116,8 +116,9 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
         model.Entity<FrostNightEntity>(e =>
         {
             e.ToTable("frost_nights");
-            e.HasKey(n => n.Night);
+            e.HasKey(n => new { n.Night, n.Subject });
             e.Property(n => n.Night).HasColumnName("night");
+            e.Property(n => n.Subject).HasColumnName("subject");
             e.Property(n => n.CalledOff).HasColumnName("called_off");
             e.Property(n => n.Again).HasColumnName("again");
         });
