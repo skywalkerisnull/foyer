@@ -171,7 +171,7 @@ message GetShareReportResponse {
 
 // What a draft holds, and what confirming it would do.
 message ShareReportPlan {
-  // Rows that aren't on the ASX in Australian dollars, which don't come in.
+  // Rows that aren't on an Australian market in Australian dollars, which don't come in.
   int32 elsewhere_count = 1;
   // Rows of interest and dividends, which aren't read.
   int32 income_count = 2;

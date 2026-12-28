@@ -55,7 +55,7 @@ public sealed partial class ShareReportGrpcService(
         };
         db.ShareReports.Add(report);
         await db.SaveChangesAsync(ct);
-        LogRead(file.Holdings.Count, file.Trades.Count, file.Elsewhere + file.Income, file.Unreadable.Count);
+        LogRead(file.Holdings.Count, file.Trades.Count, file.Elsewhere + file.IncomeRows, file.Unreadable.Count);
         return new() { Report = ToMessage(report) };
     }
 
@@ -370,7 +370,7 @@ public sealed partial class ShareReportGrpcService(
 
         var message = new ShareReportPlan
         {
-            ElsewhereCount = file.Elsewhere, IncomeCount = file.Income, Unreadable = { file.Unreadable }, BrokerAccountCount = file.Accounts,
+            ElsewhereCount = file.Elsewhere, IncomeCount = file.IncomeRows, Unreadable = { file.Unreadable }, BrokerAccountCount = file.Accounts,
             Words =
             {
                 file.Trades.Where(t => !Movement.IsPlain(t.Movement)).GroupBy(t => t.Movement, StringComparer.OrdinalIgnoreCase).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g => new MovementWord

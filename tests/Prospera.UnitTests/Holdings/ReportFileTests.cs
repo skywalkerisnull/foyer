@@ -38,7 +38,7 @@ public sealed class ReportFileTests
     public void What_does_not_come_in_is_counted()
     {
         var report = ReportFile.Read(Sample);
-        Assert.Equal((2, 1), (report.Elsewhere, report.Income));
+        Assert.Equal((2, 1), (report.Elsewhere, report.IncomeRows));
     }
 
     /// <summary>The sample with some text put in place of other text of the same length, so that nothing else in the file moves.</summary>
@@ -61,6 +61,24 @@ public sealed class ReportFileTests
         Assert.False(report.HasAllHoldings);
         Assert.True(ReportFile.Read(Sample).HasAllHoldings);
     }
+
+    /// <summary>nabtrade gives some funds another ending than ".ASX" on the same sheet. They are securities like the rest.</summary>
+    [Theory]
+    [InlineData("AXW")]
+    [InlineData("CXA")]
+    public void Any_market_of_the_domestic_sheets_comes_in(string market)
+    {
+        var report = ReportFile.Read(Changed("WBI.ASX", "WBI." + market));
+        Assert.Equal(["KSM", "WBI", "OGB"], report.Holdings.Select(h => h.Code));
+        Assert.Equal((2, 0), (report.Elsewhere, report.Unreadable.Count));
+    }
+
+    [Theory]
+    [InlineData("WATTLE ETF X WATTLE ETF", "WATTLE ETF X WATTLE ETF")]
+    [InlineData("WATTLE ETF WATTLE ETF", "WATTLE ETF")]
+    [InlineData("OLD GUM", "OLD GUM")]
+    [InlineData("", "")]
+    public void A_name_written_twice_over_is_read_once(string written, string name) => Assert.Equal(name, ReportFile.Name(written));
 
     [Fact]
     public void Control_characters_are_taken_out() => Assert.Equal("KESTREL MINING LTD", ReportFile.OneLine(" KESTREL\u0001 MIN\u200bING\r\nLTD\u0007"));

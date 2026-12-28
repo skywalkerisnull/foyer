@@ -20,19 +20,21 @@ internal sealed record ReportTrade(
     long BrokerageCents, long? SettledCents);
 
 /// <summary>What came out of a report, and how much of it doesn't come in.</summary>
-/// <param name="Elsewhere">Rows that aren't on the ASX in Australian dollars.</param>
-/// <param name="Income">Rows of interest and dividends, which aren't read.</param>
+/// <param name="Elsewhere">Rows that aren't on an Australian market in Australian dollars.</param>
+/// <param name="IncomeRows">Rows of interest and dividends, which aren't read.</param>
 /// <param name="Unreadable">The rows of the two sheets that couldn't be read, as people count rows.</param>
-internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOnlyList<ReportTrade> Trades, int Elsewhere, int Income, IReadOnlyList<string> Unreadable)
+internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOnlyList<ReportTrade> Trades, int Elsewhere, int IncomeRows, IReadOnlyList<string> Unreadable)
 {
     /// <summary>The largest file that is read, in bytes.</summary>
     public const int MostBytes = 8 * 1024 * 1024;
     /// <summary>The longest word for a movement. Real ones have a few words.</summary>
     public const int WordMax = 100;
     private const int MostRows = 20_000, MostColumns = 60, MostBlankRows = 500, HeadingsWithin = 15, MostSheets = 50;
-    private const string HoldingsSheet = "Domestic Holdings", TradesSheet = "Domestic Portfolio Transactions", IncomeSheet = "Interest and dividends", Asx = ".ASX";
+    private const string HoldingsSheet = "Domestic Holdings", TradesSheet = "Domestic Portfolio Transactions";
+    /// <summary>As the file has them, and as nabtrade's own list of what is in it does.</summary>
+    private static readonly string[] Income = ["Interest", "Domestic Dividends", "Domestic Interest Distributions", "International Dividends", "Interest and dividends"];
     private static readonly string[] Abroad = ["International Holdings", "Int. Portfolio Transactions"];
-    private static readonly HashSet<string> Used = new([HoldingsSheet, TradesSheet, IncomeSheet, .. Abroad], StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> Used = new([HoldingsSheet, TradesSheet, .. Income, .. Abroad], StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Whether all of what is held was read, so that what isn't among <see cref="Holdings"/> is held no more.</summary>
     public bool HasAllHoldings { get; init; }
@@ -63,7 +65,7 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
             else if (!CanBeKept(code) || Number(row["Quantity"], 8) is not { } units || !IsCount(units)) unreadable.Add($"{HoldingsSheet}, row {row.Number}");
             else
             {
-                holdings.Add(new(row.Number, Text(row["Account"]), code, Text(row["Description"]), units, Price(row["Market Price"]), Day(row["Market Price As At"]), Price(row["Average Price"])));
+                holdings.Add(new(row.Number, Text(row["Account"]), code, Name(row["Description"]), units, Price(row["Market Price"]), Day(row["Market Price As At"]), Price(row["Average Price"])));
             }
         }
 
@@ -79,13 +81,13 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
             else
             {
                 var fees = Math.Abs(Cents(row["Brokerage"]) ?? 0) + Math.Abs(Cents(row["Other Fees"]) ?? 0);
-                trades.Add(new(row.Number, Text(row["Account"]), code, Text(row["Description"]), date, movement, Text(row["Confirmation Number"]) is { Length: > 0 } reference ? reference : null,
+                trades.Add(new(row.Number, Text(row["Account"]), code, Name(row["Description"]), date, movement, Text(row["Confirmation Number"]) is { Length: > 0 } reference ? reference : null,
                     Math.Abs(units), units < 0, Price(row["Transaction Price"]), Abs(Cents(row["Value"])), fees, Abs(Cents(row["Settlement Amount (AUD)"]))));
             }
         }
 
         elsewhere += Abroad.Sum(name => Count(sheets.GetValueOrDefault(name), "Code"));
-        return new(holdings, OwnReferences(trades), elsewhere, Count(sheets.GetValueOrDefault(IncomeSheet), "Date"), unreadable)
+        return new(holdings, OwnReferences(trades), elsewhere, Income.Sum(name => Count(sheets.GetValueOrDefault(name), "Date")), unreadable)
         {
             HasAllHoldings = held is not null && !unreadable.Any(row => row.StartsWith(HoldingsSheet, StringComparison.Ordinal)),
         };
@@ -201,11 +203,19 @@ internal sealed record ReportFile(IReadOnlyList<ReportHolding> Holdings, IReadOn
         return text is [.. var before, '(', >= '0' and <= '9', ')'] ? before.TrimEnd() : text;
     }
 
-    /// <summary>The code without its market; null when it isn't on the ASX.</summary>
+    /// <summary>The code without its market; null when it has none. The domestic sheets have Australian markets only, and not every security there ends in ".ASX".</summary>
     private static string? Code(object? cell)
     {
         var text = Text(cell).ToUpperInvariant();
-        return text.EndsWith(Asx, StringComparison.Ordinal) && text.Length > Asx.Length ? text[..^Asx.Length] : null;
+        return text.LastIndexOf('.') is > 0 and var dot && text.Length - dot is >= 3 and <= 5 && text.AsSpan(dot + 1).IndexOfAnyExceptInRange('A', 'Z') < 0 ? text[..dot] : null;
+    }
+
+    /// <summary>A name that the report writes twice over is read once.</summary>
+    internal static string Name(object? cell)
+    {
+        var text = Text(cell);
+        var half = text.Length / 2;
+        return text.Length % 2 == 1 && text[half] == ' ' && text.AsSpan(0, half).SequenceEqual(text.AsSpan(half + 1)) ? text[..half] : text;
     }
 
     private static string Text(object? cell) => cell switch

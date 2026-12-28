@@ -216,7 +216,7 @@ else
     {
         var lines = new List<string>();
         if (plan.BrokerAccountCount > 1) lines.Add($"The report is of {plan.BrokerAccountCount} nabtrade accounts. All of them go into this one shares account. To keep them apart, export a report for each.");
-        if (plan.ElsewhereCount > 0) lines.Add($"{ImportWords.Count(plan.ElsewhereCount, "row isn’t", "rows aren’t")} on the ASX in Australian dollars, and {(plan.ElsewhereCount == 1 ? "doesn’t" : "don’t")} come in.");
+        if (plan.ElsewhereCount > 0) lines.Add($"{ImportWords.Count(plan.ElsewhereCount, "row isn’t", "rows aren’t")} on an Australian market in Australian dollars, and {(plan.ElsewhereCount == 1 ? "doesn’t" : "don’t")} come in.");
         if (plan.IncomeCount > 0) lines.Add($"{ImportWords.Count(plan.IncomeCount, "row")} of interest and dividends {(plan.IncomeCount == 1 ? "isn’t" : "aren’t")} read.");
         if (plan.Unreadable.Count > 0) lines.Add($"{ImportWords.Count(plan.Unreadable.Count, "row")} can’t be read, and {(plan.Unreadable.Count == 1 ? "doesn’t" : "don’t")} come in.");
         return lines;
