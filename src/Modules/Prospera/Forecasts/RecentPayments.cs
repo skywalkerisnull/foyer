@@ -46,6 +46,7 @@ internal static class RecentPayments
         var isLong = since <= weeks.From.AddDays(-DaysBefore);
         var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
+        var bySaying = new Sayings(records);
         foreach (var one in payments)
         {
             var size = Math.Abs(one.Cents);
@@ -56,19 +57,49 @@ internal static class RecentPayments
             }
 
             var isBig = size >= LeastOnceCents && (Int128)size * weeks.Count > (total - size) * RestWeeks;
-            var same = records.Where(r => r.Id != one.Id && HasSameWords(one, r)).Select(r => r.On).Append(one.On).ToList();
-            if (isBig && Apart(same).Count == 1 && !records.Any(r => r.Id != one.Id && IsClose(one, r) && Math.Abs(r.On.DayNumber - one.On.DayNumber) >= DaysApart))
+            var dates = Apart([.. bySaying.DatesLike(one), one.On]);
+            if (isBig && dates.Count == 1 && !records.Any(r => r.Id != one.Id && IsClose(one, r) && Math.Abs(r.On.DayNumber - one.On.DayNumber) >= DaysApart))
             {
                 (isLong ? once : unsure).Add(size);
                 if (isLong) continue;
             }
 
-            var dates = Apart(same);
             cents += counted[one.Id] = Spread(one.Cents, dates, weeks);
             if (IsSeldom(dates, weeks)) seldom.Add(size);
         }
 
         return new(cents, once, unsure, counted, seldom);
+    }
+
+    /// <summary>
+    /// The records by their words, and then by day with the sizes in order. A household has tens of thousands, so the days that ones like a payment came on
+    /// are looked up and not found by going through all of them for each.
+    /// </summary>
+    private sealed class Sayings(IEnumerable<Payment> records)
+    {
+        private readonly Dictionary<(int Way, string Words), List<(DateOnly On, long[] Sizes)>> days = records.GroupBy(r => (Math.Sign(r.Cents), Words(r.Text)))
+            .ToDictionary(g => g.Key, g => g.GroupBy(r => r.On).Select(d => (d.Key, d.Select(r => Math.Abs(r.Cents)).Order().ToArray())).ToList());
+
+        /// <summary>By the rule of <see cref="HasSameWords"/>.</summary>
+        public IEnumerable<DateOnly> DatesLike(Payment one)
+        {
+            var size = Math.Abs(one.Cents);
+            return days.GetValueOrDefault((Math.Sign(one.Cents), Words(one.Text)), []).Where(d => HasAbout(d.Sizes)).Select(d => d.On);
+
+            // The smallest that isn't too small is about as much, or none is.
+            bool HasAbout(long[] sizes)
+            {
+                var (low, high) = (0, sizes.Length);
+                while (low < high)
+                {
+                    var middle = (low + high) / 2;
+                    if (3 * (Int128)sizes[middle] >= 2 * (Int128)size) high = middle;
+                    else low = middle + 1;
+                }
+
+                return low < sizes.Length && IsAbout(size, sizes[low]);
+            }
+        }
     }
 
     /// <summary>

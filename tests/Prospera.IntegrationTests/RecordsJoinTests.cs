@@ -271,8 +271,8 @@ public class RecordsJoinTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     {
         var (what, amount) = (one.What, AmountOf(one.What));
         var everyday = Account("Everyday", AccountKind.Transaction, Everyday, new(2026, 11, 1));
-        // Every other day a dollar out and in again, so that a fortnight without any is unusual.
-        for (var day = new DateOnly(2026, 11, 2); day < one.Start && (one.Own == File.Current || day <= one.At(12)); day = day.AddDays(day == one.Start.AddDays(-2) ? 1 : 2)) Both(everyday, day, 100);
+        // Every other day $7 out and in again, so that a fortnight without any is unusual. No other amount is that, or it would look like a transfer.
+        for (var day = new DateOnly(2026, 11, 2); day < one.Start && (one.Own == File.Current || day <= one.At(12)); day = day.AddDays(day == one.Start.AddDays(-2) ? 1 : 2)) Both(everyday, day, 700);
 
         AccountEntity? other = null;
         if (HasOther(what))
