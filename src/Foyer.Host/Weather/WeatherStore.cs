@@ -86,11 +86,11 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         await db.WeatherPlace.Where(p => p.SetAt == place.SetAt).ExecuteUpdateAsync(p => p.SetProperty(x => x.NextFetchAt, again).SetProperty(x => x.Failures, x => (short)Math.Min(x.Failures + 1, 1000)), ct);
     }
 
-    /// <summary>Everything from its first hour on is what this answer says, and the days are added up again from it.</summary>
-    public async Task KeepAsync(WeatherPlaceEntity place, IReadOnlyList<WeatherHourEntity> hours, CancellationToken ct)
+    /// <summary>Everything from its first hour on is what this answer says, and the days are added up again from it. False when home has moved, or been taken away, since it was asked for: nothing is kept.</summary>
+    public async Task<bool> KeepAsync(WeatherPlaceEntity place, IReadOnlyList<WeatherHourEntity> hours, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        if (!await StillAsync(place, ct)) return;
+        if (!await StillAsync(place, ct)) return false;
         var (now, zone, begins) = (clock.GetUtcNow(), zones.Home, hours[0].At);
         var longAgo = now.AddDays(-KeepHoursFor);
         await db.WeatherHours.Where(h => h.At >= begins || h.At < longAgo).ExecuteDeleteAsync(ct);
@@ -104,6 +104,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         db.ChangeTracker.Clear();
         await db.WeatherPlace.ExecuteUpdateAsync(p => p.SetProperty(x => x.LastOkAt, now).SetProperty(x => x.Failures, (short)0), ct);
         await transaction.CommitAsync(ct);
+        return true;
     }
 
     /// <summary>The ten whole years to work out the usual weather from; null when it's been done. A year is added in July, when there's no doubt it's all there.</summary>

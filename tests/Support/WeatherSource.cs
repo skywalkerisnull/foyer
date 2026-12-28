@@ -18,17 +18,21 @@ public sealed class WeatherSource : HttpMessageHandler
     /// <summary>Every hour's temperature.</summary>
     public double Temperature { get; set; } = 21.5;
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    /// <summary>Something that happens while it's thinking.</summary>
+    public Func<Task>? Meanwhile { get; set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
         Asked.Enqueue(request);
+        if (Meanwhile is { } meanwhile) await meanwhile();
         var (status, text) = Instead ?? (HttpStatusCode.OK, request.RequestUri!.AbsolutePath == "/v1/archive" ? Past(HttpUtility.ParseQueryString(request.RequestUri.Query)) : Forecast(DateTimeOffset.UtcNow));
-        return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") });
+        return new HttpResponseMessage(status) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
     }
 
-    /// <summary>A week back and a week on, from midnight in UTC.</summary>
+    /// <summary>A week back, today and a week on, from midnight in UTC.</summary>
     public string Forecast(DateTimeOffset now)
     {
-        const int Hours = 14 * 24;
+        const int Hours = 15 * 24;
         var first = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddDays(-7);
         object Each(double figure) => Enumerable.Repeat(figure, Hours);
         return JsonSerializer.Serialize(new

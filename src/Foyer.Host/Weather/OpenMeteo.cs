@@ -20,6 +20,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
 {
     public const string Client = "weather", Agent = "home-weather/1";
     public const int MostBytes = 1 << 20;
+    private const int DaysBack = 7, DaysOn = 8;
     private const string OwnKey = "Weather:BaseUrl";
 
     private static readonly string[] Hourly =
@@ -35,21 +36,23 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
         return handler;
     }
 
-    /// <summary>The last week and the next, by the hour.</summary>
+    /// <summary>The last week and the next, by the hour. Its days are UTC's, so there's one more: before ten in the morning in Brisbane, the seventh day from today would be cut short.</summary>
     public async Task<IReadOnlyList<WeatherHourEntity>> ForecastAsync(WeatherPlaceEntity place, DateTimeOffset now, CancellationToken ct)
     {
-        using var answer = await AskAsync($"{Address("https://api.open-meteo.com")}/v1/forecast?{Where(place)}&hourly={string.Join(',', Hourly)}&past_days=7&forecast_days=7&wind_speed_unit=kmh&timeformat=unixtime", ct);
+        using var answer = await AskAsync($"{Address("https://api.open-meteo.com")}/v1/forecast?{Where(place)}&hourly={string.Join(',', Hourly)}&past_days={DaysBack}&forecast_days={DaysOn}&wind_speed_unit=kmh&timeformat=unixtime", ct);
         return Read(() =>
         {
             var hourly = answer.RootElement.GetProperty("hourly");
             var times = hourly.GetProperty("time").EnumerateArray().Select(t => DateTimeOffset.FromUnixTimeSeconds(t.GetInt64())).ToList();
-            if (times.Count is < 24 or > 1000 || times.Zip(times.Skip(1)).Any(t => t.First >= t.Second)) throw new FormatException();
+            // Every hour asked for and no others; a midnight between asking and answering moves them by a day.
+            var begins = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddDays(-DaysBack);
+            if (times.Count != (DaysBack + DaysOn) * 24 || times.Zip(times.Skip(1)).Any(t => t.Second - t.First != TimeSpan.FromHours(1)) || (times[0] - begins).Duration() > TimeSpan.FromDays(1)) throw new FormatException();
             decimal?[] Of(string name, decimal least, decimal most, int places) => Figures(hourly, name, times.Count, least, most, places);
             var (temperature, humidity, dew) = (Of("temperature_2m", -60, 60, 1), Of("relative_humidity_2m", 0, 100, 0), Of("dew_point_2m", -80, 60, 1));
             var (rain, chance, wind, gust) = (Of("precipitation", 0, 500, 2), Of("precipitation_probability", 0, 100, 0), Of("wind_speed_10m", 0, 500, 1), Of("wind_gusts_10m", 0, 500, 1));
             var (from, cloud, drying, soil) = (Of("wind_direction_10m", 0, 360, 0), Of("cloud_cover", 0, 100, 0), Of("et0_fao_evapotranspiration", 0, 10, 2), Of("soil_temperature_6cm", -60, 80, 1));
-            // Asked for by a model that has stopped, every figure comes back empty.
-            if (temperature.All(t => t is null)) throw new FormatException();
+            // From a model that has stopped, or is behind, there's nothing for now.
+            if (temperature[(int)(now - times[0]).TotalHours] is null) throw new FormatException();
             return times.Select((at, i) => new WeatherHourEntity
             {
                 At = at, TemperatureC = temperature[i], HumidityPct = (short?)humidity[i], DewPointC = dew[i], RainMm = rain[i], RainChancePct = (short?)chance[i], WindKmh = wind[i], GustKmh = gust[i],
@@ -69,7 +72,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
             var (min, max) = (Figures(daily, Daily[0], days.Count, -60, 60, 1), Figures(daily, Daily[1], days.Count, -60, 60, 1));
             var (rain, drying) = (Figures(daily, Daily[2], days.Count, 0, 2000, 2), Figures(daily, Daily[3], days.Count, 0, 50, 2));
             // Usual means nothing with much of it missing.
-            if (days.Count != to.DayNumber - from.DayNumber + 1 || days[0] != from || days[^1] != to || new[] { min, max, rain, drying }.Any(f => f.Count(d => d is null) > days.Count / 20)) throw new FormatException();
+            if (days.Count != to.DayNumber - from.DayNumber + 1 || days.Index().Any(d => d.Item != from.AddDays(d.Index)) || new[] { min, max, rain, drying }.Any(f => f.Count(d => d is null) > days.Count / 20)) throw new FormatException();
             return days.Select((day, i) => new PastDay(day, min[i], max[i], rain[i], drying[i])).ToList();
         });
     }

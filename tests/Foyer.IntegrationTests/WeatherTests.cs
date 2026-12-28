@@ -239,6 +239,43 @@ public sealed class WeatherTests(Services services)
         Assert.False((await alex.GetFromJsonAsync<JsonElement>("/v1/weather/place", Ct)).TryGetProperty("place", out var place) && place.ValueKind != JsonValueKind.Null);
     }
 
+    /// <summary>The answer comes back to nobody: it isn't kept, and the past of a place that isn't home isn't asked for.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Nothing_more_is_asked_about_a_place_that_isnt_home_any_more(bool moved)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.ApiAsync("parent");
+        foyer.Weather.Meanwhile = async () =>
+        {
+            foyer.Weather.Meanwhile = null;
+            if (moved) await SayAsync(alex, new { latitude = -31.0, longitude = 150.0, town = "Away" });
+            else (await alex.DeleteAsync("/v1/weather/place", Ct)).EnsureSuccessStatusCode();
+        };
+        await SayAsync(alex, Hollow);
+        await Worker(foyer).RoundAsync(Ct);
+        for (var i = 0; i < 100 && foyer.Weather.Asked.IsEmpty; i++) await Task.Delay(100, Ct);
+        if (moved) await FetchAsync(foyer, Fetched);
+        else await Task.Delay(500, Ct);
+        Assert.Single(foyer.Weather.Asked, r => r.RequestUri!.Query.Contains("latitude=-30.1", StringComparison.Ordinal));
+        Assert.Equal(moved ? 1 : 0, await CountAsync(foyer, "SELECT count(*) FROM home.weather_place"));
+        if (!moved) Assert.Equal(0, await CountAsync(foyer, "SELECT count(*) FROM home.weather_hours"));
+    }
+
+    [Fact]
+    public async Task The_same_town_chosen_again_keeps_what_was_put_right()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.ApiAsync("parent");
+        using var answer = await alex.PostAsJsonAsync("/v1/weather/towns:find", new { starts = "bris" }, Ct);
+        var town = (await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("towns")[0];
+        var townId = town.GetProperty("id").GetString();
+        await SayAsync(alex, new { townId, elevationM = 650, climate = "CLIMATE_COOL_TEMPERATE" });
+        var again = await SayAsync(alex, new { townId });
+        Assert.Equal((650, "CLIMATE_COOL_TEMPERATE"), (again.GetProperty("elevationM").GetInt32(), again.GetProperty("climate").GetString()));
+    }
+
     [Fact]
     public async Task A_child_reads_the_weather_and_cant_say_where_home_is()
     {

@@ -68,11 +68,14 @@ internal sealed class WeatherGrpcService(WeatherStore store, HomeDbContext db, P
         if (!Enum.IsDefined(request.Climate)) errors["climate"] = "Choose one of the climates.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
 
+        // The same town chosen again keeps the height and climate someone put right.
+        var same = known is not null && await store.PlaceAsync(ct) is { } now && (now.LatitudeTenths, now.LongitudeTenths) == (known.LatitudeTenths, known.LongitudeTenths) ? now : null;
         var me = await people.EnsureAsync(PeopleRules.Read(context.GetHttpContext().User) ?? throw RpcErrors.PermissionDenied("Sign in as someone in the household."), ct);
         await store.SetAsync(new WeatherPlaceEntity
         {
             Town = known is null ? town : $"{known.Name}, {known.State}", LatitudeTenths = known?.LatitudeTenths ?? WeatherRules.Tenths(request.Latitude), LongitudeTenths = known?.LongitudeTenths ?? WeatherRules.Tenths(request.Longitude),
-            ElevationM = request.HasElevationM ? WeatherRules.Height(request.ElevationM) : known?.ElevationM, Climate = (short)request.Climate, SetBy = me.Id,
+            ElevationM = request.HasElevationM ? WeatherRules.Height(request.ElevationM) : same is not null ? same.ElevationM : known?.ElevationM,
+            Climate = request.Climate == Said.Climate.Unspecified && same is not null ? same.Climate : (short)request.Climate, SetBy = me.Id,
         }, ct);
         return new() { Place = await PlaceAsync(ct) };
     }

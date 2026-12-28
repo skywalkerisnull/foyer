@@ -63,7 +63,7 @@
                         @if (place.Suggested != 0)
                         {
                             <p class="n">It looks like @ClimateRules.Name((Foyer.Climate)place.Suggested).ToLowerInvariant(). @place.SuggestedWhy</p>
-                            <p class="n">@(place.FirstFrost.Length > 0 ? $"Usual frost: {Day(place.FirstFrost)} to {Day(place.LastFrost)}." : "No usual frost.") Worked out from ten years of modelled weather for the area.</p>
+                            <p class="n">@(place.FirstFrost.Length > 0 ? $"Usual frost: {Day(place.FirstFrost)} to {Day(place.LastFrost)}, counting nights below 2°." : "") Worked out from ten years of modelled weather for the area.</p>
                         }
                         <p class="wrong">@Error("climate")</p>
                     </fieldset>

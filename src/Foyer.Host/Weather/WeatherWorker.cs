@@ -39,7 +39,8 @@ internal sealed class WeatherWorker(IServiceScopeFactory scopes, TimeProvider cl
         {
             try
             {
-                await store.KeepAsync(place, await source.ForecastAsync(place, clock.GetUtcNow(), ct), ct);
+                // Nobody is asked about a place that isn't home any more.
+                if (!await store.KeepAsync(place, await source.ForecastAsync(place, clock.GetUtcNow(), ct), ct)) return;
             }
             catch (NoWeatherException ex)
             {

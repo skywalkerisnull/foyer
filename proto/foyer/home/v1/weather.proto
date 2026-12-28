@@ -100,7 +100,7 @@ message ClimateMonth {
   double mean_rain_mm = 4;
   // A day.
   double mean_et0_mm = 5;
-  // Nights of 2 degrees or less.
+  // Nights below 2 degrees, which is what the Bureau of Meteorology's frost maps count.
   double frost_nights = 6;
 }
 
@@ -194,9 +194,9 @@ message SetWeatherPlaceRequest {
   double longitude = 3;
   // Up to 80 characters.
   string town = 4;
-  // 0 to 5000. Left out: the town's own, or the service's for that point.
+  // 0 to 5000. Left out: the town's own, or the service's for that point. The same town_id as now keeps the height there is.
   optional int32 elevation_m = 5;
-  // Unspecified: follow the suggestion.
+  // Unspecified: follow the suggestion. The same town_id as now keeps what was chosen.
   Climate climate = 6;
 }
 
