@@ -51,6 +51,14 @@ public class PersonClaimsTests
     }
 
     [Fact]
+    public void A_new_person_has_the_whole_name_foyer_gave()
+    {
+        Assert.Equal("Alex 2", PersonClaims.NewName(" Alex  2 ", new HashSet<string> { "alex" }));
+        Assert.Equal("Alex 2 2", PersonClaims.NewName("Alex 2", new HashSet<string> { "alex", "alex 2" }));
+        Assert.Equal("Someone", PersonClaims.NewName(" ", new HashSet<string>()));
+    }
+
+    [Fact]
     public void A_long_new_name_is_cut_to_fit() =>
         Assert.Equal(PeopleRules.NameMax, PersonClaims.NewName(new string('a', 60), new HashSet<string> { new string('a', 40) }).Length);
 

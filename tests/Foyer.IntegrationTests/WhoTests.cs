@@ -49,7 +49,7 @@ public sealed partial class WhoTests(Services services)
         using var piece = new HttpRequestMessage(HttpMethod.Get, "/alpha/plan") { Headers = { { "HX-Request", "true" } } };
         Assert.StartsWith("/who", (await browser.SendAsync(piece, Ct)).Headers.GetValues("HX-Redirect").Single());
 
-        var page = await browser.GetStringAsync("/who", Ct);
+        var page = WebUtility.HtmlDecode(await browser.GetStringAsync("/who", Ct));
         Assert.Contains("I'm Sam", page);
         Assert.DoesNotContain("I'm Robin", page);
         Assert.DoesNotContain("Baby", page);
