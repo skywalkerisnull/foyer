@@ -138,7 +138,7 @@ service TransactionService {
     };
   }
 
-  // Lists what Prospera linked together lately, the newest first, without what has been undone or changed since. Changes nothing.
+  // Lists what Prospera linked together, the newest first, without what has been undone or changed since. Changes nothing.
   rpc ListLinkedLots(ListLinkedLotsRequest) returns (ListLinkedLotsResponse) {
     option (google.api.http) = {get: "/v1/transfers:lots"};
   }
@@ -666,13 +666,18 @@ enum LinkedLotOrigin {
   LINKED_LOT_ORIGIN_ALIKE = 4;
 }
 
-// Asks for what was linked together lately.
-message ListLinkedLotsRequest {}
+// Asks for what was linked together.
+message ListLinkedLotsRequest {
+  // Where to go on from: the next_page_token of the page before. Empty for the newest.
+  string page_token = 1;
+}
 
 // What was linked together.
 message ListLinkedLotsResponse {
-  // The latest ten that can still be undone, the newest first.
+  // Up to ten that can still be undone, the newest first. There can be fewer, and still be older ones.
   repeated LinkedLot lots = 1;
+  // Asks for the older ones; empty when there are none.
+  string next_page_token = 2;
 }
 
 // Asks for the transfers that are certain from what people confirmed.

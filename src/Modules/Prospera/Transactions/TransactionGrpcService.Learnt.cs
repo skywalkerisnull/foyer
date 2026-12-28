@@ -96,9 +96,17 @@ public sealed partial class TransactionGrpcService
     public override async Task<ListLinkedLotsResponse> ListLinkedLots(ListLinkedLotsRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var lots = await db.LinkLots.AsNoTracking().Where(l => db.Transactions.Any(t => t.LinkLotId == l.Id)).OrderByDescending(l => l.At).ThenByDescending(l => l.Id).Take(LotsListed).ToListAsync(ct);
-        var response = new ListLinkedLotsResponse();
-        foreach (var lot in lots)
+        var older = db.LinkLots.AsNoTracking();
+        if (request.PageToken.Length > 0)
+        {
+            var id = RpcErrors.ParseId("page_token", request.PageToken);
+            var last = await db.LinkLots.AsNoTracking().SingleOrDefaultAsync(l => l.Id == id, ct) ?? throw RpcErrors.NotFound("What was linked");
+            older = older.Where(l => l.At < last.At || (l.At == last.At && l.Id.CompareTo(last.Id) < 0));
+        }
+
+        var lots = await older.Where(l => db.Transactions.Any(t => t.LinkLotId == l.Id && t.LinkedBy == LinkSource.Prospera)).OrderByDescending(l => l.At).ThenByDescending(l => l.Id).Take(LotsListed + 1).ToListAsync(ct);
+        var response = new ListLinkedLotsResponse { NextPageToken = lots.Count > LotsListed ? lots[LotsListed - 1].Id.ToString() : "" };
+        foreach (var lot in lots.Take(LotsListed))
         {
             var left = await LeftOfAsync(lot, tracked: false, ct);
             if (left.Count == 0) continue;
@@ -161,13 +169,14 @@ public sealed partial class TransactionGrpcService
     {
         var transactions = tracked ? db.Transactions : db.Transactions.AsNoTracking();
         var open = transactions.Where(t => db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
-        var made = await open.Where(t => t.LinkLotId == lot.Id && (t.TransferId != null || t.TransferAccountId != null)).ToListAsync(ct);
+        // What a person has said since is theirs, even where an older version of Prospera left the lot's id on it.
+        var made = await open.Where(t => t.LinkLotId == lot.Id && t.LinkedBy == LinkSource.Prospera && (t.TransferId != null || t.TransferAccountId != null)).ToListAsync(ct);
         var ids = made.Where(t => t.TransferId is not null).Select(t => t.TransferId).Distinct().ToArray();
         var sides = await open.Where(t => ids.Contains(t.TransferId)).ToListAsync(ct);
-        var others = sides.Select(s => s.LinkLotId).OfType<Guid>().Distinct().ToArray();
+        var others = sides.Where(s => s.LinkedBy == LinkSource.Prospera).Select(s => s.LinkLotId).OfType<Guid>().Distinct().ToArray();
         var later = await db.LinkLots.Where(l => others.Contains(l.Id) && l.Id != lot.Id && l.At > lot.At).Select(l => l.Id).ToListAsync(ct);
         // One it only marked, and that a later lot found the other side of, is that lot's to undo.
-        var pairs = sides.GroupBy(s => s.TransferId).Where(p => p.Count() == 2 && !p.Any(s => s.LinkLotId is { } its && later.Contains(its))).ToList();
-        return new([.. pairs.SelectMany(p => p)], [.. pairs.SelectMany(p => p).Where(s => s.LinkLotId != lot.Id).Select(s => s.Id)], [.. made.Where(t => t.TransferId is null)]);
+        var pairs = sides.GroupBy(s => s.TransferId).Where(p => p.Count() == 2 && !p.Any(s => s.LinkedBy == LinkSource.Prospera && s.LinkLotId is { } its && later.Contains(its))).ToList();
+        return new([.. pairs.SelectMany(p => p)], [.. pairs.SelectMany(p => p).Where(s => s.LinkLotId != lot.Id || s.LinkedBy != LinkSource.Prospera).Select(s => s.Id)], [.. made.Where(t => t.TransferId is null)]);
     }
 }

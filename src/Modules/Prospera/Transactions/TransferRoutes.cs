@@ -33,7 +33,10 @@ internal sealed class TransferRoutes
     }
 
     private readonly Dictionary<Key, Seen> seen = [];
-    private readonly HashSet<(Guid AccountId, bool MoneyIn, Guid Other)> ways = [];
+    private readonly HashSet<(Guid AccountId, bool MoneyIn, Guid Other)> ways = [], linkedWays = [];
+    private readonly HashSet<(Key Key, Guid Other)> came = [];
+    /// <summary>Where each way of saying it went, from whichever account. One that names a place goes to the same one from everywhere.</summary>
+    private readonly Dictionary<(bool MoneyIn, string Words), HashSet<Guid>> places = [];
 
     /// <summary>Whether nothing was ever confirmed, so there is nothing to go by.</summary>
     public bool IsEmpty => !seen.Values.Any(s => s.Accounts.Count > 0);
@@ -45,6 +48,18 @@ internal sealed class TransferRoutes
         var before = accounts.GetValueOrDefault(other);
         accounts[other] = (before.Times + times, last > before.Last ? last : before.Last);
         ways.Add((accountId, moneyIn, other));
+        if (!places.TryGetValue((moneyIn, words), out var to)) places[(moneyIn, words)] = to = [];
+        to.Add(other);
+    }
+
+    /// <summary>
+    /// A side that Prospera linked. It is no reason to link another, but the next one from there should say the same: until a person says how that account writes it,
+    /// other words are strange.
+    /// </summary>
+    public void Linked(Guid accountId, bool moneyIn, string words, Guid other)
+    {
+        linkedWays.Add((accountId, moneyIn, other));
+        came.Add((new(accountId, moneyIn, words), other));
     }
 
     /// <summary>
@@ -58,6 +73,7 @@ internal sealed class TransferRoutes
         known.Accounts[other] = (OneSideTimes, side.Date);
         seen[new(side.AccountId, side.AmountCents > 0, side.Words)] = known;
         ways.Add((side.AccountId, side.AmountCents > 0, other));
+        places[(side.AmountCents > 0, side.Words)] = [other];
     }
 
     /// <summary>Transactions with these words that weren't a transfer: a person undid the link, or they are sorted as something else.</summary>
@@ -77,18 +93,37 @@ internal sealed class TransferRoutes
     /// <summary>Whether as much speaks against these words as for them.</summary>
     public bool InDoubt(TransferSide side) => Find(side) is { InDoubt: true };
 
-    /// <summary>Whether such words went to that account before.</summary>
-    public bool Goes(TransferSide side, Guid other) => Find(side) is { InDoubt: false } known && known.Accounts.ContainsKey(other);
+    /// <summary>Whether such words went to that account before, and to no other. A bank that writes only "Internet transfer" says nothing with it once they went to two.</summary>
+    public bool Goes(TransferSide side, Guid other) => Find(side) is { InDoubt: false, Accounts.Count: 1 } known && known.Accounts.ContainsKey(other);
 
-    /// <summary>Whether any words on an account are known to go to another. A person who confirms a pair teaches both its sides, so then others are strange there.</summary>
-    public bool KnowsWay(Guid accountId, bool moneyIn, Guid other) => ways.Contains((accountId, moneyIn, other));
+    /// <summary>
+    /// Whether two sides are certainly one transfer, if nothing else could be: both sides' words went to the other's account, or one's did and nothing is known of
+    /// how the other account writes it. One of them has to name the place, so its words went to that same account from wherever they were on;
+    /// and two that say the same with a new reference on each name none.
+    /// </summary>
+    public bool Certain(TransferSide paid, TransferSide got)
+    {
+        if (paid.Words == got.Words && paid.Words.Contains(TransferWords.Reference)) return false;
+        var (goes, comes) = (Goes(paid, got.AccountId), Goes(got, paid.AccountId));
+        return ((goes && Names(paid)) || (comes && Names(got))) && (goes || IsNoStranger(paid, got.AccountId)) && (comes || IsNoStranger(got, paid.AccountId));
+    }
+
+    private bool Names(TransferSide side) => places.GetValueOrDefault((side.AmountCents > 0, side.Words)) is { Count: 1 };
+
+    /// <summary>Whether nothing says how an account writes what goes to that other, or this is how: its words went there, if elsewhere too, or Prospera linked one that said the same.</summary>
+    private bool IsNoStranger(TransferSide side, Guid other)
+    {
+        if (Find(side) is { InDoubt: false } known && known.Accounts.ContainsKey(other)) return true;
+        var way = (side.AccountId, side.AmountCents > 0, other);
+        return !ways.Contains(way) && (!linkedWays.Contains(way) || came.Contains((new(side.AccountId, side.AmountCents > 0, side.Words), other)));
+    }
 
     /// <summary>Whether such words are known, and never went to that account.</summary>
     public bool Never(TransferSide side, Guid other) => Find(side) is { Accounts.Count: > 0 } known && !known.Accounts.ContainsKey(other);
 
     /// <summary>The account that such words always went to, often enough that the other side needn't be here, and with nothing against it; null when there is none.</summary>
     public (Guid AccountId, DateOnly Last)? Always(TransferSide side) =>
-        Find(side) is { Against: 0, Accounts.Count: 1 } known && known.Accounts.Single() is var (account, (times, last)) && times >= OneSideTimes ? (account, last) : null;
+        Find(side) is { Against: 0, Accounts.Count: 1 } known && Names(side) && known.Accounts.Single() is var (account, (times, last)) && times >= OneSideTimes ? (account, last) : null;
 
     /// <summary>For each account, those that some words on it always go to.</summary>
     public ILookup<Guid, Guid> AlwaysTo => seen.Where(s => s.Value is { Against: 0, Accounts.Count: 1 } && s.Value.Times >= OneSideTimes)
@@ -97,15 +132,8 @@ internal sealed class TransferRoutes
     /// <summary>"goes there every time, last on 3 Feb".</summary>
     public string Why(TransferSide side, Guid other)
     {
-        var known = Find(side)!;
-        var way = (side.AmountCents < 0, known.Accounts.Count == 1) switch
-        {
-            (true, true) => "goes there every time",
-            (true, false) => "has gone there before",
-            (false, true) => "comes from there every time",
-            _ => "has come from there before",
-        };
-        return $"{way}, last on {PaymentLinker.Day(known.Accounts[other].Last)}";
+        var way = side.AmountCents < 0 ? "goes there every time" : "comes from there every time";
+        return $"{way}, last on {PaymentLinker.Day(Find(side)!.Accounts[other].Last)}";
     }
 }
 
@@ -135,8 +163,7 @@ internal static class RouteMatcher
 
     /// <summary>
     /// Pairs opposite amounts in different accounts, at most three days apart. One whose words are known and never went to the other's account
-    /// isn't a pair. Of what is left, two are linked when both sides' words went to the other's account before, or one's did and nothing is known of how the other
-    /// account writes it. Everything else either could belong to must be as good: in that same account, and with the same words, or words known to go there where
+    /// isn't a pair. Of what is left, two are linked when <see cref="TransferRoutes.Certain"/> says so. Everything else either could belong to must be as good: in that same account, and with the same words, or words known to go there where
     /// this one's are too. Which of those it is then changes nothing that counts.
     /// The nearest dates come first, and each pair that is made may settle another.
     /// </summary>
@@ -190,8 +217,7 @@ internal static class RouteMatcher
                 if (outgoing.IsWaiting && received[i].IsWaiting) continue; // Two marks that may be one payment are a person's to join.
                 if (routes.Never(paid, got.AccountId) || routes.Never(got, paid.AccountId)) continue;
                 var (goes, comes) = (routes.Goes(paid, got.AccountId), routes.Goes(got, paid.AccountId));
-                var isKnown = goes ? comes || !routes.KnowsWay(got.AccountId, true, paid.AccountId) : comes && !routes.KnowsWay(paid.AccountId, false, got.AccountId);
-                var edge = new Edge(outgoing, received[i], goes, comes, isKnown);
+                var edge = new Edge(outgoing, received[i], goes, comes, routes.Certain(paid, got));
                 edges.Add(edge);
                 outgoing.Edges.Add(edge);
                 received[i].Edges.Add(edge);

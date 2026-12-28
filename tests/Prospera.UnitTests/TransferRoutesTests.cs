@@ -76,16 +76,50 @@ public class TransferRoutesTests
     }
 
     [Fact]
-    public void Words_that_go_to_two_accounts_are_only_evidence_where_one_is_left()
+    public void Words_that_go_to_two_accounts_say_nothing()
     {
         var routes = Learnt((Pay, "TRANSFER", Savings, 4), (Pay, "TRANSFER", Loan, 2));
-        var (paid, savings, loan) = (Row(Pay, 2, -500, "TRANSFER"), Row(Savings, 2, 500, "DEPOSIT"), Row(Loan, 2, 500, "DEPOSIT"));
+        var (paid, loan) = (Row(Pay, 2, -500, "TRANSFER"), Row(Loan, 2, 500, "DEPOSIT"));
 
-        Assert.Empty(Pairs(routes, paid, savings, loan));
-        Assert.Equal([(paid.Id, loan.Id)], Pairs(routes, paid, loan));
-        Assert.Empty(Pairs(routes, paid, Row(Joint, 2, 500, "DEPOSIT")));
+        Assert.Empty(Pairs(routes, paid, loan));
         Assert.Null(routes.Always(paid));
-        Assert.Equal("has gone there before, last on 3 Feb", RouteMatcher.Pair([paid, loan], routes).Pairs[0].Reason);
+        // Where the other side names the place, that is enough.
+        routes.Confirmed(Loan, true, "DEPOSIT", Pay, 1, Last);
+        Assert.Single(Pairs(routes, paid, loan));
+        Assert.Empty(Pairs(routes, paid with { Words = "UNKNOWN" }, loan));
+    }
+
+    [Fact]
+    public void Words_that_go_elsewhere_from_another_account_name_no_place()
+    {
+        var routes = Learnt((Pay, "TRANSFER", Savings, 4), (Joint, "TRANSFER", Loan, 4));
+        var paid = Row(Pay, 2, -500, "TRANSFER");
+        Assert.Empty(Pairs(routes, paid, Row(Savings, 2, 500, "DEPOSIT")));
+        Assert.Null(routes.Always(paid));
+    }
+
+    [Fact]
+    public void Two_that_say_the_same_with_a_new_reference_on_each_name_no_place()
+    {
+        var routes = Learnt((Pay, "TRANSFER #", Savings, 1), (Pay, "HOUSE MONEY", Savings, 1));
+        Assert.Empty(Pairs(routes, Row(Pay, 2, -500, "TRANSFER #"), Row(Savings, 2, 500, "TRANSFER #")));
+        Assert.Single(Pairs(routes, Row(Pay, 2, -500, "HOUSE MONEY"), Row(Savings, 2, 500, "HOUSE MONEY")));
+    }
+
+    /// <summary>A person marked what was paid, and Prospera found its other side.</summary>
+    [Fact]
+    public void What_came_for_a_mark_makes_other_words_strange_and_is_no_reason_itself()
+    {
+        var routes = Learnt((Pay, "TO SAVINGS", Savings, 1));
+        routes.Linked(Savings, true, "FROM PAY", Pay);
+        var paid = Row(Pay, 2, -500, "TO SAVINGS");
+
+        Assert.Single(Pairs(routes, paid, Row(Savings, 2, 500, "FROM PAY")));
+        Assert.Empty(Pairs(routes, paid, Row(Savings, 2, 500, "FROM ZOE")));
+        Assert.Empty(Pairs(routes, paid with { Words = "MIA" }, Row(Savings, 2, 500, "FROM PAY")));
+        // Once a person has said how that account writes it, only those words will do.
+        routes.Confirmed(Savings, true, "PAY SPLIT", Pay, 1, Last);
+        Assert.Empty(Pairs(routes, paid, Row(Savings, 2, 500, "FROM PAY")));
     }
 
     [Fact]
