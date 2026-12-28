@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228031130_Map";
+    public override string LastMigrationId => "20261228034812_Places";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -446,6 +446,22 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<int?>("AreaLengthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("area_length_cm");
+
+                b.Property<int?>("AreaWidthCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("area_width_cm");
+
+                b.Property<int?>("AreaXCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("area_x_cm");
+
+                b.Property<int?>("AreaYCm")
+                    .HasColumnType("integer")
+                    .HasColumnName("area_y_cm");
+
                 b.Property<Guid?>("BedId")
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
@@ -456,9 +472,19 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue((short)0)
                     .HasColumnName("came_up");
 
+                b.Property<int?>("Count")
+                    .HasColumnType("integer")
+                    .HasColumnName("count");
+
                 b.Property<DateOnly?>("FinishedOn")
                     .HasColumnType("date")
                     .HasColumnName("finished_on");
+
+                b.Property<short>("Layout")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("layout");
 
                 b.Property<string>("Note")
                     .IsRequired()
@@ -482,9 +508,17 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("ready_on");
 
+                b.Property<short?>("RowSpacingCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("row_spacing_cm");
+
                 b.Property<int?>("SeedsUsed")
                     .HasColumnType("integer")
                     .HasColumnName("seeds_used");
+
+                b.Property<short?>("SpacingCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("spacing_cm");
 
                 b.Property<short>("Start")
                     .HasColumnType("smallint")
@@ -519,7 +553,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("plantings", "potager", t =>
                     {
+                        t.HasCheckConstraint("ck_plantings_area", "num_nulls(area_x_cm, area_y_cm, area_width_cm, area_length_cm) IN (0, 4) AND area_x_cm >= 0 AND area_y_cm >= 0 AND area_width_cm > 0 AND area_length_cm > 0");
+
                         t.HasCheckConstraint("ck_plantings_came_up", "came_up BETWEEN 0 AND 3");
+
+                        t.HasCheckConstraint("ck_plantings_layout", "layout BETWEEN 0 AND 2 AND spacing_cm > 0 AND row_spacing_cm > 0 AND count > 0");
 
                         t.HasCheckConstraint("ck_plantings_outcome", "outcome BETWEEN 0 AND 3");
 

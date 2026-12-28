@@ -152,7 +152,7 @@ public class GardenApiTests(Services services)
             Assert.Equal((path, HttpStatusCode.Forbidden), (path, (await child.SendAsync(ask, Ct)).StatusCode));
         }
 
-        foreach (var path in (string[])["beds", "garden", "plants", "planting-guide", "plantings", "jobs", "harvests"]) Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/potager/v1/" + path, Ct)).StatusCode);
+        foreach (var path in (string[])["beds", "beds/" + bed, "garden", "plants", "planting-guide", "plantings", "jobs", "harvests"]) Assert.Equal(HttpStatusCode.OK, (await child.GetAsync("/potager/v1/" + path, Ct)).StatusCode);
 
         // Taken from one child, on their page.
         var id = (string)(await api.ReadAsync("/v1/people")).All("people").First(p => ((string)p!["role"]!).EndsWith("CHILD", StringComparison.Ordinal))!["id"]!;

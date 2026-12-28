@@ -11,13 +11,15 @@ namespace Potager.UnitTests;
 /// <summary>What the server draws, before any script. The garden is invented.</summary>
 public sealed class MapDrawingTests
 {
-    private static async Task<XElement> DrawAsync(bool edit, string? chosen, params Bed[] beds)
+    private static Task<XElement> DrawAsync(bool edit, string? chosen, params Bed[] beds) => DrawAsync(edit, chosen, false, beds);
+
+    private static async Task<XElement> DrawAsync(bool edit, string? chosen, bool mayPlant, Bed[] beds)
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>
         {
-            [nameof(GardenMap.Garden)] = new Contracts.Garden.V1.Garden { WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen,
+            [nameof(GardenMap.Garden)] = new Contracts.Garden.V1.Garden { WidthCm = 900, LengthCm = 700, NorthDeg = 90 }, [nameof(GardenMap.Beds)] = beds, [nameof(GardenMap.Edit)] = edit, [nameof(GardenMap.Chosen)] = chosen, [nameof(GardenMap.MayPlant)] = mayPlant,
         }))).ToHtmlString());
         return XElement.Parse(html.Replace(" hidden", " hidden=\"\"", StringComparison.Ordinal));
     }
@@ -32,13 +34,45 @@ public sealed class MapDrawingTests
     public async Task Every_bed_is_drawn_to_scale_with_its_name_and_marks()
     {
         var map = await DrawAsync(false, null, Bed("1", BedKind.Raised, Mark.NeedsWater, Mark.Ready), Bed("2", BedKind.Tree));
-        XElement[] beds = [.. map.Descendants("a").Where(a => ((string?)a.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true)];
+        XElement[] beds = [.. map.Descendants("g").Where(a => ((string?)a.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true)];
         Assert.Equal(["b raised", "b tree"], beds.Select(b => ((string)b.Attribute("class")!).Trim()));
         Assert.Equal("translate(300 200) rotate(45)", (string)beds[0].Descendants("g").First(g => (string?)g.Attribute("class") == "body").Attribute("transform")!);
         Assert.Equal(["Bed 1", "Basil"], beds[0].Descendants("text").Select(t => t.Value));
         Assert.Equal(["#i-drop", "#i-check"], beds[0].Descendants("use").Select(u => (string)u.Attribute("href")!));
         Assert.Equal(("0", "100"), ((string)beds[0].Descendants("rect").Single().Attribute("rx")!, (string)beds[1].Descendants("rect").Single().Attribute("rx")!));
         Assert.DoesNotContain(map.Descendants(), e => e.Attribute("data-grip") is not null);
+    }
+
+    [Fact]
+    public async Task What_is_planted_is_drawn_in_its_place_and_goes_to_itself()
+    {
+        var bed = Bed("1", BedKind.Bed);
+        bed.Growing[0].PlantingId = "basil";
+        bed.Growing[0].Area = new() { XCm = 100, YCm = 0, WidthCm = 100, LengthCm = 100 };
+        bed.Placement.TurnDeg = 90;
+        string[] Links(XElement map) => [.. map.Descendants("g").Single(g => ((string?)g.Attribute("class"))?.StartsWith("b ", StringComparison.Ordinal) == true).Descendants("a").Select(a => (string)a.Attribute("href")!)];
+
+        var map = await DrawAsync(false, null, mayPlant: true, [bed]);
+        Assert.Equal(["/potager/plantings/new?bed=1", "/potager/plantings/basil", "/potager/beds/1"], Links(map));
+        var plots = map.Descendants("g").Single(g => (string?)g.Attribute("class") == "plots");
+        Assert.Equal(("translate(-100 -50)", "100", "0"), ((string)plots.Attribute("transform")!, (string)plots.Descendants("rect").Single().Attribute("x")!, (string)plots.Descendants("rect").Single().Attribute("y")!));
+        // A quarter turn clockwise: its right half is the lower half on the map.
+        Assert.Contains("translate(300px,250px)", (string)map.Descendants("g").Single(g => (string?)g.Attribute("class") == "at of").Attribute("style")!, StringComparison.Ordinal);
+
+        // Someone who may not plant is offered nothing of the kind, and nothing's a link of its own while the garden's being changed.
+        Assert.Equal(["/potager/beds/1", "/potager/plantings/basil", "/potager/beds/1"], Links(await DrawAsync(false, null, bed)));
+        Assert.DoesNotContain((await DrawAsync(true, "1", bed)).Descendants("a"), a => ((string)a.Attribute("href")!).Contains("/plantings/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_pot_with_one_thing_in_it_is_that_thing()
+    {
+        var pot = Bed("1", BedKind.Pot);
+        (pot.Shape, pot.LengthCm, pot.Growing[0].PlantingId) = (BedShape.Round, 200, "basil");
+        async Task<string> GroundAsync() => (string)(await DrawAsync(false, null, mayPlant: true, [pot])).Descendants("g").First(g => (string?)g.Attribute("class") == "body").Element("a")!.Attribute("href")!;
+        Assert.Equal("/potager/plantings/basil", await GroundAsync());
+        pot.Growing.Clear();
+        Assert.Equal("/potager/plantings/new?bed=1", await GroundAsync());
     }
 
     [Fact]

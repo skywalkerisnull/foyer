@@ -1,0 +1,25 @@
+@foreach (var (bed, places) in Beds.Select(b => (b, Places.In(b, Free, Its))))
+{
+    @if (places.Count == 1) { @One(places[0]) }
+    else
+    {
+        <optgroup label="@Of(bed)">@foreach (var place in places) { @One(place) }</optgroup>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Bed> Beds { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<FreeSpace> Free { get; set; } = [];
+    /// <summary>The one being changed, whose own place is a choice too.</summary>
+    [Parameter] public Planting? Its { get; set; }
+    [Parameter] public string? Chosen { get; set; }
+
+    private string? chosen;
+
+    private static string Of(Bed bed) => bed.Name + (bed.Growing.Count == 0 ? " (free)" : bed.Growing.Any(g => g.Area is null) ? " (something's in here somewhere)" : "");
+
+    // A space that has gone since the page was drawn leaves the bed.
+    protected override void OnParametersSet() => chosen = Beds.SelectMany(b => Places.In(b, Free, Its)).Any(p => p.Value == Chosen) ? Chosen : Places.BedOf(Chosen);
+
+    private RenderFragment One((string Value, string Name) place) => @<option value="@place.Value" selected="@(place.Value == chosen)">@place.Name</option>;
+}

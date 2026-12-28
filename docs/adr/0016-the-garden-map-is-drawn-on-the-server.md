@@ -15,6 +15,7 @@ everything must work as a plain form.
 - **Dragging and arrows snap** to 10 cm and 15 degrees. A number that's typed is kept to the centimetre: it was measured.
 - **Undo is kept by the server**, for a day and up to 20 changes, for whoever made them (`map_moves`). A page that's closed, reloaded or signed in elsewhere loses none of it, and it works without the script. A change is undone only while the bed is still where it left it: anyone else's
   change since wins, and it's no longer offered. Renaming the bed doesn't count.
+- **While looking, a tap goes to what's under it**: a planting to itself, a bed's name to its page, bare ground to planting something just there. Those are three links in the SVG; the script adds only the spot. A small bed has a wider target behind it, which goes to its page.
 - **The list under the map says everything the map does**, in its order. It is what a screen reader reads, and where a bed without a position lives.
 - **A bed needn't be on the map.** Beds from before it carry on unplaced until someone puts them on.
 - **Two shapes**, rectangle and round. **Supports are lines** with a height, alone or attached to a bed (to come).

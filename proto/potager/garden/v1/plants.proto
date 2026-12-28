@@ -118,7 +118,13 @@ message DeletePlantRequest {
 
 message DeletePlantResponse {}
 
-message GetPlantingGuideRequest {}
+message GetPlantingGuideRequest {
+  // For this bed: only its clear spaces come back as free, and each plant says how many fit.
+  string bed_id = 1;
+  // A spot in it, as in Area: the clear space there comes first.
+  optional int32 x_cm = 2;
+  optional int32 y_cm = 3;
+}
 
 message GetPlantingGuideResponse {
   // The first day of the month this is for, which is always now.
@@ -127,6 +133,8 @@ message GetPlantingGuideResponse {
   repeated PlantNow plants = 2;
   // Beds and pots with nothing growing in them.
   repeated Bed free_beds = 3;
+  // Clear spaces in the beds that have been measured, whether or not something else grows in them.
+  repeated FreeSpace free = 5;
 }
 
 // A plant that can go in this month.
@@ -140,4 +148,6 @@ message PlantNow {
   bool started = 4;
   // The seed there is for it, whatever its age.
   repeated SeedPacket packets = 5;
+  // With a bed asked about, how many fit in the first clear space there at the plant's closest spacing. Zero when that can't be said.
+  int32 fits = 10;
 }

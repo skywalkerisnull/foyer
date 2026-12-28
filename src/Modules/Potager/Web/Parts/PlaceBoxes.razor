@@ -1,0 +1,34 @@
+@* A place in a bed that isn't among the choices, in numbers, and how things are set out in it. For a page that has the rest of the form. *@
+<details class="exact" open="@Open">
+    <summary>Another place in it, and how it's set out</summary>
+    <p class="n">Measured from the bed's top left corner, as the map would have it before it's turned.</p>
+    <div class="numbers">
+        @foreach (var (name, label, value) in ((string, string, string?)[])[("X", "From its left, m", X), ("Y", "From its top, m", Y), ("Wide", "Wide, m", Wide), ("Long", "Long, m", Long)])
+        {
+            <div class="field"><label for="area-@name">@label</label><input class="box" id="area-@name" name="Form.@name" value="@value" inputmode="decimal" autocomplete="off" aria-describedby="area-error" /></div>
+        }
+    </div>
+    <p class="wrong" id="area-error">@Error?.Invoke("area")</p>
+    <Choices T="Layout" Legend="Set out" Name="Form.Layout" Names="GardenText.Layouts" Value="Layout" Error="@Error?.Invoke("layout")" />
+    <div class="numbers">
+        <Field Id="apart" Label="Apart, cm" Error="@Error?.Invoke("spacing_cm")"><input class="box" id="apart" name="Form.Apart" value="@Apart" inputmode="numeric" autocomplete="off" aria-describedby="apart-error" /></Field>
+        <Field Id="rows" Label="Between rows, cm" Error="@Error?.Invoke("row_spacing_cm")"><input class="box" id="rows" name="Form.Rows" value="@Rows" inputmode="numeric" autocomplete="off" aria-describedby="rows-error" /></Field>
+    </div>
+</details>
+
+@code {
+    [Parameter] public string? X { get; set; }
+    [Parameter] public string? Y { get; set; }
+    [Parameter] public string? Wide { get; set; }
+    [Parameter] public string? Long { get; set; }
+    [Parameter] public Layout Layout { get; set; }
+    [Parameter] public string? Apart { get; set; }
+    [Parameter] public string? Rows { get; set; }
+    [Parameter] public Func<string, string?>? Error { get; set; }
+
+    private bool Open => new[] { "area", "layout", "spacing_cm", "row_spacing_cm" }.Any(f => Error?.Invoke(f) is not null) || new[] { X, Y, Wide, Long }.Any(b => !string.IsNullOrWhiteSpace(b));
+
+    /// <summary>Null when none of the four is filled in. One that's missing or isn't a number is sent as what no bed has.</summary>
+    public static Area? Read(string? x, string? y, string? wide, string? @long) =>
+        new[] { x, y, wide, @long }.All(string.IsNullOrWhiteSpace) ? null : new() { XCm = Numbers.Cm(x) ?? 0, YCm = Numbers.Cm(y) ?? 0, WidthCm = Numbers.Cm(wide) ?? -1, LengthCm = Numbers.Cm(@long) ?? -1 };
+}

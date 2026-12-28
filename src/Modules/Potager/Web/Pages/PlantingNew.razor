@@ -24,13 +24,13 @@
                             <option value="">Choose a plant</option>
                             @if (seeds.Count > 0)
                             {
-                                <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(Now)) { @Option(From(p), Seed(p), Form.Plant) }</optgroup>
+                                <optgroup label="You have seed, and now's the time">@foreach (var p in seeds.Where(Now)) { @Option(From(p), Seed(p), Form.Plant, Fits(p.SpacingCm > 0 ? p.SpacingCm : Apart(p.PlantId))) }</optgroup>
                             }
-                            <optgroup label="Good to start this month">@foreach (var p in guide.Plants) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant) }</optgroup>
-                            <optgroup label="At other times">@foreach (var p in others) { @Option(p.Id, p.Name, Form.Plant) }</optgroup>
+                            <optgroup label="Good to start this month">@foreach (var p in guide.Plants) { @Option(p.Plant.Id, p.Plant.Name, Form.Plant, Fits(p.Plant.SpacingFromCm)) }</optgroup>
+                            <optgroup label="At other times">@foreach (var p in others) { @Option(p.Id, p.Name, Form.Plant, Fits(p.SpacingFromCm)) }</optgroup>
                             @if (seeds.Count > 0)
                             {
-                                <optgroup label="The rest of the seed box">@foreach (var p in seeds.Where(p => !Now(p))) { @Option(From(p), Seed(p), Form.Plant) }</optgroup>
+                                <optgroup label="The rest of the seed box">@foreach (var p in seeds.Where(p => !Now(p))) { @Option(From(p), Seed(p), Form.Plant, Fits(p.SpacingCm > 0 ? p.SpacingCm : Apart(p.PlantId))) }</optgroup>
                             }
                         </select>
                     </Field>
@@ -45,9 +45,11 @@
                     <Field Id="bed" Label="Where" Error="@Error("bed_id")">
                         <select class="box" id="bed" name="Form.Bed" required aria-describedby="bed-error">
                             <option value="">Choose a bed</option>
-                            @foreach (var b in beds) { @Option(b.Id, b.Growing.Count == 0 ? $"{b.Name} (free)" : b.Name, Form.Bed) }
+                            <WhereOptions Beds="beds" Free="guide.Free" Chosen="@Form.Bed" />
                         </select>
                     </Field>
+                    <Field Id="count" Label="How many plants" Hint="Leave it empty for as many as fit, when it has a place and how far apart they go is known." Error="@Error("count")"><input class="box" type="number" min="1" inputmode="numeric" id="count" name="Form.Count" value="@Form.Count" aria-describedby="count-hint count-error" /></Field>
+                    <PlaceBoxes X="@Form.X" Y="@Form.Y" Wide="@Form.Wide" Long="@Form.Long" Layout="Form.Layout" Apart="@Form.Apart" Rows="@Form.Rows" Error="Error" />
                     <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
                     <Field Id="start" Label="As" Hint="Not said: the way that plant is usually started." Error="@Error("start")">
                         <select class="box" id="start" name="Form.Start" aria-describedby="start-hint start-error">
@@ -55,7 +57,7 @@
                         </select>
                     </Field>
                     <Field Id="ready" Label="Expected ready" Hint="Leave it empty to work it out from the plant." Error="@Error("ready_on")"><input class="box" type="date" id="ready" name="Form.Ready" value="@Form.Ready" aria-describedby="ready-hint ready-error" /></Field>
-                    <Field Id="note" Label="Note" Hint="The variety, or how many." Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-hint note-error" /></Field>
+                    <Field Id="note" Label="Note" Hint="The variety, or anything worth remembering." Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-hint note-error" /></Field>
                     <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/garden">Cancel</a></div>
                 </form>
             </section>
@@ -71,6 +73,14 @@
         public SeedLeft Left { get; set; }
         public string? Used { get; set; }
         public string? Bed { get; set; }
+        public string? Count { get; set; }
+        public string? X { get; set; }
+        public string? Y { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        public Layout Layout { get; set; }
+        public string? Apart { get; set; }
+        public string? Rows { get; set; }
         public string? Started { get; set; }
         public Start Start { get; set; }
         public string? Ready { get; set; }
@@ -81,9 +91,13 @@
     [SupplyParameterFromQuery(Name = "plant")] private string? Plant { get; set; }
     [SupplyParameterFromQuery(Name = "packet")] private string? Packet { get; set; }
     [SupplyParameterFromQuery(Name = "bed")] private string? Bed { get; set; }
+    [SupplyParameterFromQuery(Name = "x")] private int? X { get; set; }
+    [SupplyParameterFromQuery(Name = "y")] private int? Y { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetPlantingGuideResponse guide = new();
-    private IReadOnlyList<Plant> others = [];
+    private IReadOnlyList<Plant> all = [], others = [];
+    private Bed? inBed;
+    private Area? space;
     private IReadOnlyList<Bed> beds = [];
     private IReadOnlyList<SeedPacket> seeds = [];
     private static readonly (SeedLeft Value, string Name)[] Left = [(SeedLeft.Unspecified, "As it was"), .. GardenText.Lefts];
@@ -95,16 +109,24 @@
     /// <summary>What it's of goes with it: the packet may be gone by the time a phone sends this.</summary>
     private static string From(SeedPacket p) => $"packet:{p.Id}:{p.PlantId}:{p.Variety}";
     private static string Seed(SeedPacket p) => GardenText.Named(p.PlantName, p.Variety) + p.Age switch { SeedAge.Old => ", probably too old", SeedAge.UseThisSeason => ", use this season", _ => "" };
-    private static RenderFragment Option(string id, string name, string? chosen) => @<option value="@id" selected="@(id == chosen)">@name</option>;
+    private static RenderFragment Option(string id, string name, string? chosen, string fits) => @<option value="@id" selected="@(id == chosen)" data-name="@name">@name@fits</option>;
+
+    private int Apart(string plant) => all.FirstOrDefault(p => p.Id == plant)?.SpacingFromCm ?? 0;
+    /// <summary>With the bed's name, for a phone keeps this page for every bed.</summary>
+    private string Fits(int apart) => space is not null && Fit.Count(space.WidthCm, space.LengthCm, inBed!.Shape == BedShape.Round, rows: false, apart, null) is { } n ? $", {n:#,0} fit in {inBed.Name}" : "";
 
     protected override async Task OnInitializedAsync()
     {
-        var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
         seeds = await s;
         guide = await g;
-        others = [.. (await p).Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
+        all = await p;
+        others = [.. all.Where(x => guide.Plants.All(now => now.Plant.Id != x.Id))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
-        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = seeds.FirstOrDefault(x => x.Id == Packet) is { } from ? From(from) : Plant, Bed = Bed, Started = Today };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = seeds.FirstOrDefault(x => x.Id == Packet) is { } from ? From(from) : Plant, Bed = Places.First(beds.FirstOrDefault(x => x.Id == Bed), guide.Free, X, Y), Started = Today };
+        // Where it's going is known, so each can say how many go there.
+        inBed = beds.FirstOrDefault(x => x.Id == Places.BedOf(Form.Bed));
+        space = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds) ?? (inBed is { Shape: BedShape.Round, WidthCm: > 0, Growing.Count: 0 } ? new() { WidthCm = inBed.WidthCm, LengthCm = inBed.WidthCm } : null);
     }
 
     private async Task SaveAsync()
@@ -112,7 +134,7 @@
         var (packet, plant, variety) = (Form!.Plant ?? "").Split(':', 4) is ["packet", var id, var of, var kind] ? (id, seeds.FirstOrDefault(x => x.Id == id)?.PlantId ?? of, kind) : ("", Form.Plant ?? "", "");
         try
         {
-            await Api.PlantAsync(new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Form.Bed ?? "", StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
+            await Api.PlantAsync(new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Area = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {

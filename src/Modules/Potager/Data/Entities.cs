@@ -112,8 +112,23 @@ public sealed class PlantingEntity
     public string Variety { get; set; } = "";
     public short CameUp { get; set; }
     public int? SeedsUsed { get; set; }
+    /// <summary>Its place in the bed, before that's turned: all four or none.</summary>
+    public int? AreaXCm { get; set; }
+    public int? AreaYCm { get; set; }
+    public int? AreaWidthCm { get; set; }
+    public int? AreaLengthCm { get; set; }
+    public short Layout { get; set; }
+    public short? SpacingCm { get; set; }
+    public short? RowSpacingCm { get; set; }
+    public int? Count { get; set; }
     public string Note { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }
+
+    public Rules.Plot? Area
+    {
+        get => (AreaXCm, AreaYCm, AreaWidthCm, AreaLengthCm) is ({ } x, { } y, { } width, { } length) ? new(x, y, width, length) : null;
+        set => (AreaXCm, AreaYCm, AreaWidthCm, AreaLengthCm) = (value?.X, value?.Y, value?.Width, value?.Length);
+    }
 }
 
 public sealed class SeedPacketEntity

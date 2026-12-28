@@ -4,7 +4,7 @@
   'use strict';
   const JOB = /^\/potager\/jobs\/(done|undo)$/, NEW = /^\/potager\/(harvests|plantings)\/new$/, FINISH = /^\/potager\/plantings\/([0-9a-f-]{36})\?finish=1$/;
   const WAITS = 'waiting to send';
-  const chosen = select => select.selectedOptions[0].textContent.trim();
+  const chosen = select => (select.selectedOptions[0].dataset.name ?? select.selectedOptions[0].textContent).trim();
   const amount = form => {
     const unit = form.querySelector('[name="Form.Unit"]:checked');
     return form.elements['Form.Amount'].value.trim() + (unit.value === 'Each' ? '' : ' ' + unit.closest('label').textContent.trim().toLowerCase());
@@ -43,7 +43,7 @@
       same: () => false,
       show: goTo('/potager/garden'),
       added: change => {
-        if (location.pathname === '/potager/garden') document.getElementById('bed-' + foyer.field(change, 'Form.Bed'))?.append(line(change.label, WAITS));
+        if (location.pathname === '/potager/garden') document.getElementById('bed-' + foyer.field(change, 'Form.Bed').split(':')[0])?.append(line(change.label, WAITS));
       } },
     { url: FINISH,
       label: form => `Finished: ${form.closest('.wrap').querySelector('h1').textContent}`,
@@ -90,7 +90,13 @@
     const asked = new URLSearchParams(location.search);
     for (const [name, id, before] of [['planting', 'what', 'planting:'], ['packet', 'plant', 'packet:'], ['plant', 'plant', ''], ['bed', 'bed', '']]) {
       const box = document.getElementById(id), value = before + asked.get(name);
-      const its = box && asked.has(name) && [...box.options].find(option => option.value === value || option.value.startsWith(value + ':'));
+      const all = box && asked.has(name) ? [...box.options].filter(option => option.value === value || option.value.startsWith(value + ':')) : [];
+      let its = all[0];
+      // A spot that was tapped: the clear space it's in, or somewhere in the bed (Web/Places.cs).
+      if (its && id === 'bed' && asked.has('x') && !its.value.endsWith(':all')) {
+        const [x, y] = [+asked.get('x'), +asked.get('y')];
+        its = all.find(option => { const [, left, top, wide, long] = option.value.split(':').map(Number); return x >= left && x <= left + wide && y >= top && y <= top + long; }) ?? all.find(option => option.value === value);
+      }
       if (its) box.value = its.value;
     }
   });

@@ -17,7 +17,7 @@
         </div>
         @if (now.Garden is { } garden)
         {
-            <GardenMap Garden="garden" Beds="[.. now.Beds.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" />
+            <GardenMap Garden="garden" Beds="[.. now.Beds.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" MayPlant="may" />
         }
         <div class="col">
         @if (now.Beds.Count == 0)
@@ -40,13 +40,13 @@
         @foreach (var bed in now.Beds.OrderBy(b => now.Garden is not null && b.Placement is null))
         {
             <section id="bed-@bed.Id" data-bed="@bed.Id">
-                <div class="sh"><h2>@bed.Name</h2>@if (may) { <a href="/potager/beds/@bed.Id/edit" aria-label="Edit @bed.Name">Edit</a> }</div>
+                <div class="sh"><h2><a href="/potager/beds/@bed.Id">@bed.Name</a></h2></div>
                 <p class="n">@GardenText.Bed(bed)</p>
                 @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
                 @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
                 @foreach (var g in bed.Growing)
                 {
-                    <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@g.PlantName</strong><small>@GardenText.Ready(g.ReadyOn, g.Ready, Clock.Today)</small></span><Icon Name="right" /></a>
+                    <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@GardenText.Growing(g, Clock.Today)</small></span><Icon Name="right" /></a>
                 }
                 @if (bed.Growing.Count == 0 && bed.Kind != BedKind.Tree)
                 {

@@ -127,6 +127,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_plantings_outcome", "outcome BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_plantings_came_up", "came_up BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_plantings_seeds", "seeds_used > 0");
+                t.HasCheckConstraint("ck_plantings_area", "num_nulls(area_x_cm, area_y_cm, area_width_cm, area_length_cm) IN (0, 4) AND area_x_cm >= 0 AND area_y_cm >= 0 AND area_width_cm > 0 AND area_length_cm > 0");
+                t.HasCheckConstraint("ck_plantings_layout", "layout BETWEEN 0 AND 2 AND spacing_cm > 0 AND row_spacing_cm > 0 AND count > 0");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(p => p.PlantId).HasColumnName("plant_id");
@@ -141,6 +143,15 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Variety).HasColumnName("variety").HasMaxLength(60).HasDefaultValue("");
             e.Property(p => p.CameUp).HasColumnName("came_up").HasDefaultValue((short)0);
             e.Property(p => p.SeedsUsed).HasColumnName("seeds_used");
+            e.Ignore(p => p.Area);
+            e.Property(p => p.AreaXCm).HasColumnName("area_x_cm");
+            e.Property(p => p.AreaYCm).HasColumnName("area_y_cm");
+            e.Property(p => p.AreaWidthCm).HasColumnName("area_width_cm");
+            e.Property(p => p.AreaLengthCm).HasColumnName("area_length_cm");
+            e.Property(p => p.Layout).HasColumnName("layout").HasDefaultValue((short)0);
+            e.Property(p => p.SpacingCm).HasColumnName("spacing_cm");
+            e.Property(p => p.RowSpacingCm).HasColumnName("row_spacing_cm");
+            e.Property(p => p.Count).HasColumnName("count");
             // What a change was drawn from: two at once can't both win.
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
             e.HasIndex(p => p.ReadyOn);

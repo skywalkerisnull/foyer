@@ -9,6 +9,7 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     private static string Id(string id) => Uri.EscapeDataString(id);
 
     public async Task<IReadOnlyList<Bed>> BedsAsync(CancellationToken ct = default) => (await SendAsync<ListBedsResponse>(HttpMethod.Get, V1 + "beds", null, ct)).Beds;
+    public Task<GetBedResponse> BedAsync(string id, CancellationToken ct = default) => SendAsync<GetBedResponse>(HttpMethod.Get, V1 + "beds/" + Id(id), null, ct);
     public Task<Bed> SaveBedAsync(Bed bed, CancellationToken ct = default) => bed.Id.Length == 0
         ? SendAsync<Bed>(HttpMethod.Post, V1 + "beds", bed, ct) : SendAsync<Bed>(HttpMethod.Put, V1 + "beds/" + Id(bed.Id), bed, ct);
     public Task RemoveBedAsync(string id, CancellationToken ct = default) => SendAsync<DeleteBedResponse>(HttpMethod.Delete, V1 + "beds/" + Id(id), null, ct);
@@ -22,10 +23,12 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public Task<Plant> SavePlantAsync(Plant plant, CancellationToken ct = default) => plant.Id.Length == 0
         ? SendAsync<Plant>(HttpMethod.Post, V1 + "plants", plant, ct) : SendAsync<Plant>(HttpMethod.Put, V1 + "plants/" + Id(plant.Id), plant, ct);
     public Task RemovePlantAsync(string id, CancellationToken ct = default) => SendAsync<DeletePlantResponse>(HttpMethod.Delete, V1 + "plants/" + Id(id), null, ct);
-    public Task<GetPlantingGuideResponse> GuideAsync(CancellationToken ct = default) => SendAsync<GetPlantingGuideResponse>(HttpMethod.Get, V1 + "planting-guide", null, ct);
+    /// <param name="bed">For this one, and the spot in it that matters.</param>
+    public Task<GetPlantingGuideResponse> GuideAsync(string bed = "", int? x = null, int? y = null, CancellationToken ct = default) =>
+        SendAsync<GetPlantingGuideResponse>(HttpMethod.Get, $"{V1}planting-guide?bed_id={Id(bed)}{(x is { } across && y is { } down ? $"&x_cm={across}&y_cm={down}" : "")}", null, ct);
 
-    public async Task<IReadOnlyList<Planting>> PlantingsAsync(bool growing = false, string readyFrom = "", string readyTo = "", CancellationToken ct = default) =>
-        (await SendAsync<ListPlantingsResponse>(HttpMethod.Get, $"{V1}plantings?growing={(growing ? "true" : "false")}&ready_from={Id(readyFrom)}&ready_to={Id(readyTo)}", null, ct)).Plantings;
+    public async Task<IReadOnlyList<Planting>> PlantingsAsync(bool growing = false, string readyFrom = "", string readyTo = "", string bed = "", CancellationToken ct = default) =>
+        (await SendAsync<ListPlantingsResponse>(HttpMethod.Get, $"{V1}plantings?growing={(growing ? "true" : "false")}&ready_from={Id(readyFrom)}&ready_to={Id(readyTo)}&bed_id={Id(bed)}", null, ct)).Plantings;
     public Task<Planting> SavePlantingAsync(Planting planting, CancellationToken ct = default) => planting.Id.Length == 0
         ? SendAsync<Planting>(HttpMethod.Post, V1 + "plantings", planting, ct) : SendAsync<Planting>(HttpMethod.Put, V1 + "plantings/" + Id(planting.Id), planting, ct);
     /// <summary>Records one under an id of the caller's own, so sent twice it's there once.</summary>

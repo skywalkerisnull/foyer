@@ -51,6 +51,18 @@ internal static class GardenText
 
     public static string Bed(Bed bed) => string.Join(" · ", ((string[])[Of(Kinds, bed.Kind), Size(bed), bed.Sun == Sun.Unspecified ? "" : Of(Suns, bed.Sun)]).Where(t => t.Length > 0));
 
+    public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
+
+    /// <summary>"12 plants · Ready from Sat 3 January".</summary>
+    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today)]).Where(t => t.Length > 0));
+    public static string Count(int n) => n switch { 0 => "", 1 => "1 plant", _ => $"{n:#,0} plants" };
+
+    /// <summary>Not the whole of its bed.</summary>
+    public static bool IsPart(FreeSpace space) => space.Where != Rules.ClearSpace.All;
+
+    /// <summary>The form to plant something in a clear space.</summary>
+    public static string PlantAt(FreeSpace space) => $"/potager/plantings/new?bed={space.BedId}&x={space.Area.XCm + space.Area.WidthCm / 2}&y={space.Area.YCm + space.Area.LengthCm / 2}";
+
     /// <summary>"August to January", "All year", or nothing.</summary>
     public static string Window(Plant p) => SowingWindow.Of(p.SowFrom, p.SowTo) is not { } w ? "" : w.AllYear ? "All year" : w.From == w.To ? Months[w.From - 1] : $"{Months[w.From - 1]} to {Months[w.To - 1]}";
 

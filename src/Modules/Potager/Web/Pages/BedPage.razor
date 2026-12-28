@@ -1,0 +1,57 @@
+@page "/potager/beds/{Id:guid}"
+@inject PotagerClient Api
+@inject GardenClock Clock
+<PageTitle>@(bed?.Name ?? "Bed")</PageTitle>
+@if (bed is not null && found is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@bed.Name</h1><p class="n">@GardenText.Bed(bed)</p></div>
+        <section>
+            @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
+            @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
+            <h2>Growing</h2>
+            @foreach (var g in bed.Growing)
+            {
+                <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@GardenText.Growing(g, Clock.Today)</small></span><Icon Name="right" /></a>
+            }
+            @if (bed.Growing.Count == 0) { <p>Nothing now.</p> }
+            @if (found.Free.Count > 0 && bed.Shape != BedShape.Round && bed.Growing.Any(g => g.Area is null)) { <p class="n">Something's in here somewhere: say where on its page, and it's on the map.</p> }
+            @if (may)
+            {
+                @foreach (var space in found.Free.Where(GardenText.IsPart))
+                {
+                    <div class="li"><span class="grow"><strong>Room at the @space.Where</strong><small>@GardenText.Sides(space.Area.WidthCm, space.Area.LengthCm)</small></span><a href="@GardenText.PlantAt(space)" aria-label="Plant something at the @space.Where">Plant</a></div>
+                }
+                <div class="btns">
+                    <a class="btn p" href="/potager/plantings/new?bed=@bed.Id"><Icon Name="plus" />Plant something here</a><a class="btn" href="/potager/beds/@bed.Id/edit">Edit</a>
+                </div>
+            }
+        </section>
+        @if (found.Before.Count > 0)
+        {
+            <section>
+                <h2>Before</h2>
+                @foreach (var p in found.Before)
+                {
+                    <a class="li" href="/potager/plantings/@p.Id"><span class="grow"><strong>@GardenText.Named(p.PlantName, p.Variety)</strong><small>@string.Join(" · ", new[] { GardenSeason.Of(GardenText.Day(p.StartedOn)!.Value).Name, GardenText.Of(GardenText.Outcomes, p.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
+                }
+            </section>
+        }
+        <p><a href="/potager/garden">The garden</a></p>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetBedResponse? found;
+    private Bed? bed;
+    private bool may;
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        found = await Api.BedAsync(Id.ToString(), Context.RequestAborted);
+        bed = found.Bed;
+    }
+}

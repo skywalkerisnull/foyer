@@ -64,7 +64,8 @@ public partial class ShellTests(Services services)
         using var alex = await foyer.SignInAsync("alex");
         async Task<(string Url, string Stamp)> OnlyAsync()
         {
-            var one = Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"))!;
+            var one = Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"), s => ((string)s!["url"]!).StartsWith("/potager/plantings/", StringComparison.Ordinal))!;
+            Assert.Contains((await alex.ReadAsync("/potager/offline/data")).All("saves"), s => (string)s!["url"]! == "/potager/beds/" + bed);
             return ((string)one["url"]!, (string)one["stamp"]!);
         }
 

@@ -63,6 +63,23 @@ enum Mark {
   MARK_READY = 3;
 }
 
+// Part of a bed, in whole centimetres across and down from the bed's own top left corner, before it's turned.
+message Area {
+  int32 x_cm = 1;
+  int32 y_cm = 2;
+  int32 width_cm = 3;
+  int32 length_cm = 4;
+}
+
+// Somewhere in a bed with nothing in it.
+message FreeSpace {
+  string bed_id = 1;
+  string bed_name = 2;
+  Area area = 3;
+  // "north end", "south-west corner", "middle", "all of it".
+  string where = 4;
+}
+
 // Where something is on the garden's map: its centre, in whole centimetres across and down from the map's top left corner.
 message Placement {
   int32 x_cm = 1;
@@ -120,6 +137,11 @@ message Growing {
   string ready_on = 3;
   // Whether that day has come.
   bool ready = 4;
+  string variety = 5;
+  // Absent when nobody has said whereabouts in the bed it is.
+  Area area = 6;
+  // How many plants. Zero when it isn't said.
+  int32 count = 7;
 }
 
 message ListBedsRequest {}

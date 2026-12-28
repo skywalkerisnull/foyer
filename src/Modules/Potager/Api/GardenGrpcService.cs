@@ -19,15 +19,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var (today, now, ct) = (clock.Today, clock.Now, context.CancellationToken);
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.BedId!.Value);
-        // What the map marks is what Jobs says: something picked yesterday isn't marked again today.
-        var due = (await TodaysJobs.DueAsync(db, today, ct)).Where(j => j.Pressing || j.Key.Sort == JobSort.Water).Select(j => j.Key).ToHashSet();
-        IEnumerable<Mark> Marks(Guid bed)
-        {
-            if (due.Contains(new(JobSort.Water, bed))) yield return Mark.NeedsWater;
-            if (growing[bed].Any(p => due.Contains(new(JobSort.Harvest, p.Id)))) yield return Mark.Ready;
-        }
-
-        var response = new GetGardenResponse { Garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct) is { } garden ? ToContract(garden) : null, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, Marks(b.Id))) } };
+        var due = await DueAsync(ct);
+        var response = new GetGardenResponse { Garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct) is { } garden ? ToContract(garden) : null, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, Marks(due, b.Id, growing[b.Id]))) } };
         if (await weather.GetAsync(today, today, ct) is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.FetchedAt is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
@@ -42,6 +35,30 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         }
 
         return response;
+    }
+
+    /// <summary>What the map marks is what Jobs says: something picked yesterday isn't marked again today.</summary>
+    private async Task<HashSet<JobKey>> DueAsync(CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, clock.Today, ct)).Where(j => j.Pressing || j.Key.Sort == JobSort.Water).Select(j => j.Key)];
+
+    private static IEnumerable<Mark> Marks(HashSet<JobKey> due, Guid bed, IEnumerable<PlantingEntity> growing)
+    {
+        if (due.Contains(new(JobSort.Water, bed))) yield return Mark.NeedsWater;
+        if (growing.Any(p => due.Contains(new(JobSort.Harvest, p.Id)))) yield return Mark.Ready;
+    }
+
+    public override async Task<GetBedResponse> GetBed(GetBedRequest request, ServerCallContext context)
+    {
+        var (id, today, ct) = (Rpc.Id(request.Id, "Bed"), clock.Today, context.CancellationToken);
+        var bed = await db.Beds.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct) ?? throw Rpc.NotFound("Bed");
+        var all = await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Where(p => p.BedId == id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
+        PlantingEntity[] growing = [.. all.Where(p => p.FinishedOn is null)];
+        var garden = await db.Garden.AsNoTracking().FirstOrDefaultAsync(ct);
+        return new()
+        {
+            Bed = BedGrpcService.ToContract(bed, growing, today, Marks(await DueAsync(ct), id, growing)),
+            Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, garden) },
+            Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, garden)) },
+        };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]

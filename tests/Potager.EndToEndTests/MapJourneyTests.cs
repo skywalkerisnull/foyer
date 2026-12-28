@@ -223,10 +223,54 @@ public class MapJourneyTests(Services services, Browser browser)
         Assert.True(await page.EvaluateAsync<int>("document.querySelector('main').scrollTop") > 0);
         await phone.HasAsync("Box 1", "300 300 0 300 200");
 
-        // And a tap on a bed goes to its line in the list.
+        // And a tap on a bed's name goes to its page.
         await page.EvaluateAsync("document.querySelector('main').scrollTo(0, 0)");
-        await page.Locator("a.b").ClickAsync();
-        Assert.Contains("#bed-", page.Url, StringComparison.Ordinal);
+        await page.Locator(".map .its .name").TapAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Box 1");
+    }
+
+    private static async Task<(string Bed, string Basil)> PlantedAsync(Phone phone)
+    {
+        var bed = (string)(await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/beds", Ct))!["beds"]![0]!["id"]!;
+        var basil = (string)(await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == "Basil")!["id"]!;
+        // The left half.
+        return (bed, (string)(await AddAsync(phone.Api, "plantings", new { plantId = basil, bedId = bed, area = new { xCm = 0, yCm = 0, widthCm = 150, lengthCm = 200 } }))["id"]!);
+    }
+
+    private static async Task TapAsync(Phone phone, double x, double y)
+    {
+        var (across, down) = await phone.AtAsync(x, y);
+        await phone.Page.Touchscreen.TapAsync((float)across, (float)down);
+    }
+
+    [Fact]
+    public async Task Tapping_bare_ground_offers_what_to_plant_there()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        var (bed, _) = await PlantedAsync(phone);
+        await phone.GoAsync("garden");
+        // The bed goes from 150 to 450 across; the right half is bare.
+        await TapAsync(phone, 400, 350);
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Plant something");
+        await Expect(page.GetByLabel("Where")).ToHaveValueAsync(bed + ":150:0:150:200");
+        Assert.Equal($"?bed={bed}&x=250&y=150", new Uri(page.Url).Query);
+        await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = await page.Locator("#plant option[data-name=Beans]").First.TextContentAsync() });
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator(".map .plot")).ToHaveCountAsync(2);
+        Assert.Empty(phone.Problems);
+    }
+
+    [Fact]
+    public async Task Tapping_a_planting_opens_it()
+    {
+        await using var phone = await StartAsync();
+        var (_, basil) = await PlantedAsync(phone);
+        await phone.GoAsync("garden");
+        await TapAsync(phone, 190, 370);
+        await Expect(phone.Page.Locator("h1")).ToHaveTextAsync("Basil");
+        Assert.EndsWith("/potager/plantings/" + basil, phone.Page.Url, StringComparison.Ordinal);
+        Assert.Empty(phone.Problems);
     }
 
     [Fact]

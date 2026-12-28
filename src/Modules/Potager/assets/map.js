@@ -49,11 +49,12 @@
     map.svg.setAttribute('viewBox', [map.x - w * u / 2, map.y - h * u / 2, w * u, h * u].map(round).join(' '));
     map.svg.style.setProperty('--u', u);
     // A name that would lie over its neighbours waits until it's looked at closer.
-    for (const bed of map.svg.querySelectorAll('a.b')) {
+    for (const bed of map.svg.querySelectorAll('.b')) {
       const words = $('.words', bed);
       words.classList.toggle('tight', words.dataset.letters * 7.5 * u > bed.dataset.wide * 1.5);
       words.classList.toggle('low', 56 * u > +bed.dataset.high);
     }
+    for (const { classList, dataset } of map.svg.querySelectorAll('.of')) classList.toggle('tight', dataset.letters * 6.8 * u > +dataset.wide || 15 * u > +dataset.high);
     views[map.key] = { x: map.x, y: map.y, u, near: map.near };
   }
 
@@ -133,6 +134,13 @@
     if (!map) return;
     const larger = map.el.contains(target) && target.closest('[data-zoom]');
     if (larger) { stop(); zoom(larger.dataset.zoom === 'in' ? 1.6 : 1 / 1.6); return; }
+    // Bare ground: the form is told which spot. A key has none, and the form offers what's clear.
+    const bare = !map.edit && event.detail > 0 && target.closest('a.bare');
+    if (bare) {
+      const spot = new DOMPoint(event.clientX, event.clientY).matrixTransform(bare.closest('.body').getScreenCTM().inverse()), { across, down } = bare.dataset;
+      bare.setAttribute('href', `${bare.getAttribute('href').split('&')[0]}&x=${clamp(Math.round(spot.x + across / 2), 0, +across)}&y=${clamp(Math.round(spot.y + down / 2), 0, +down)}`);
+      return;
+    }
     if (!map.edit || event.button > 0) return;
     const press = target.closest('form[data-place] button');
     if (press && STEPS[press.value]) { stop(); step(...STEPS[press.value]); return; }
@@ -150,7 +158,7 @@
   // The bed and its line in the list, each lit by the other.
   for (const [on, lit] of [['pointerover', true], ['pointerout', false]]) addEventListener(on, event => {
     const id = !map?.edit && event.pointerType === 'mouse' && event.target.closest?.('[data-bed]')?.dataset.bed;
-    if (id) for (const el of document.querySelectorAll(`section[data-bed="${id}"], a.b[data-bed="${id}"]`)) el.classList.toggle('lit', lit);
+    if (id) for (const el of document.querySelectorAll(`section[data-bed="${id}"], .b[data-bed="${id}"]`)) el.classList.toggle('lit', lit);
   });
 
   // ---- Changing ----
@@ -189,6 +197,7 @@
     $('.body', its).setAttribute('transform', transform);
     hold.setAttribute('transform', transform);
     outline($('.shape', its), bed);
+    $('.plots', its).setAttribute('transform', `translate(${-bed.w / 2} ${-bed.l / 2})`);
     $('.at', its).style.transform = scaled(bed.x, bed.y);
     $('.turn', hold).style.transform = scaled(0, -bed.l / 2);
     $('.size', hold).style.transform = scaled(bed.w / 2, bed.l / 2);

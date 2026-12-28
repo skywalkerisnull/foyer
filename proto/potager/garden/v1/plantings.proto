@@ -3,6 +3,7 @@ syntax = "proto3";
 package potager.garden.v1;
 
 import "google/api/annotations.proto";
+import "potager/garden/v1/beds.proto";
 import "potager/garden/v1/packets.proto";
 import "potager/garden/v1/plants.proto";
 
@@ -57,6 +58,15 @@ enum Outcome {
   OUTCOME_FAILED = 3;
 }
 
+// How they're set out.
+enum Layout {
+  LAYOUT_UNSPECIFIED = 0;
+  // As far apart both ways.
+  LAYOUT_BLOCK = 1;
+  // Along the longer side of their place.
+  LAYOUT_ROWS = 2;
+}
+
 // How the seed came up.
 enum CameUp {
   CAME_UP_UNSPECIFIED = 0;
@@ -104,6 +114,21 @@ message Planting {
   int32 seeds_used = 17;
   // What's left in its packet afterwards. Only read on create; unspecified leaves the packet as it was.
   SeedLeft packet_left = 18;
+  // Whereabouts in its bed, which has to be measured. Absent when it isn't said. A round bed is one place, so there it's always absent.
+  // Moved to another bed without a new place, it has none.
+  // It may lie over another planting's: see warnings.
+  Area area = 19;
+  Layout layout = 20;
+  // Between plants, 1 to 500. Zero on create means its packet's or its plant's.
+  int32 spacing_cm = 21;
+  // Between rows, 1 to 500.
+  int32 row_spacing_cm = 22;
+  // How many plants, up to 10000. Zero on create means as many as fit in its place, when that and the spacing are known.
+  int32 count = 23;
+  // Worth knowing, and never in the way: "This overlaps the basil." Output only, while it's growing.
+  repeated string warnings = 24;
+  // Its place in words: "north end", "south-west corner", "middle", "all of it". Empty when it isn't said. Output only.
+  string where = 25;
 }
 
 message ListPlantingsRequest {
@@ -113,6 +138,8 @@ message ListPlantingsRequest {
   string ready_from = 2;
   // Only what's expected on or before this day.
   string ready_to = 3;
+  // Only what's in, or was in, this bed.
+  string bed_id = 5;
 }
 
 message ListPlantingsResponse {

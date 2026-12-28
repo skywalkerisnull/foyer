@@ -20,16 +20,20 @@ internal static class Later
     public static string Day(HttpContext http, string? at, GardenClock clock) =>
         Is(http) && DateTimeOffset.TryParse(at, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var pressed) && pressed < clock.Now ? Api.Rpc.Day(clock.DayOf(pressed)) : "";
 
-    /// <summary>What's growing and the seed there is, each with a stamp that changes when its page would.</summary>
+    /// <summary>The beds, what's growing and the seed there is, each with a stamp that changes when its page would.</summary>
     public static async Task<IResult> KeepAsync(HttpContext http, PotagerClient api, GardenClock clock, BuildId build, CancellationToken ct)
     {
-        var beds = await api.BedsAsync(ct);
+        var garden = await api.GardenAsync(ct);
+        var beds = garden.Beds;
         var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name)]);
         var (all, seeds) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct));
+        // A planting's page has every bed's clear spaces.
+        var spaces = string.Concat(beds);
         // A packet's page has what was sown from it, and every plant to choose from.
         var (sown, plants) = (all.ToLookup(p => p.PacketId), string.Concat(seeds.Count == 0 ? [] : (await api.PlantsAsync(ct)).Select(p => p.Id + p.Name)));
-        var saves = all.Where(p => p.FinishedOn.Length == 0).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p.ToString()) })
-            .Concat(seeds.Select(p => new { url = "/potager/seeds/" + p.Id, stamp = Stamp(p + plants + string.Concat(sown[p.Id])) }));
+        var saves = all.Where(p => p.FinishedOn.Length == 0).Select(p => new { url = "/potager/plantings/" + p.Id, stamp = Stamp(p + spaces) })
+            .Concat(seeds.Select(p => new { url = "/potager/seeds/" + p.Id, stamp = Stamp(p + plants + string.Concat(sown[p.Id])) }))
+            .Concat(beds.Select(b => new { url = "/potager/beds/" + b.Id, stamp = Stamp($"{b}{garden.Garden?.NorthDeg}{string.Concat(all.Where(p => p.BedId == b.Id && p.FinishedOn.Length > 0))}") }));
         http.Response.Headers.CacheControl = "no-store";
         return Results.Json(new { saves });
 

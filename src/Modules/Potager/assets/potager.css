@@ -19,6 +19,9 @@
 .map .words.tight,.map .words.low .within{display:none}.map .words.tight+.marks{transform:translateY(20px)}
 .map .marks circle{fill:var(--warn-wash);stroke:var(--ink);stroke-width:1.5px}.map .marks use{fill:none;stroke:var(--ink);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 .map a:focus-visible{outline:0}.map a:focus-visible .shape,.map .lit .shape{stroke-width:6px}.map .chosen .shape{fill:var(--warn-wash);stroke-width:4px;stroke-dasharray:none}
+.map .plots rect{fill:color-mix(in srgb,var(--good) 30%,var(--surface));stroke:var(--ink);stroke-width:1.5px;vector-effect:non-scaling-stroke}.map a.plot:focus-visible rect{stroke-width:5px}.map .its:focus-visible .name{text-decoration:underline;text-decoration-thickness:3px}
+/* What's planted answers a tap through its name, and its name waits until there's room. */
+.map .of{pointer-events:none}.map .of text{font-size:12px;font-weight:640;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}.map .of.tight{display:none}
 .map .hold .grip{fill:transparent}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}
 .map .turn .sign{transform:translate(1px,0)}
 .map .north{position:absolute;left:8px;top:8px;width:44px;height:44px;border-radius:50%;background:var(--surface);pointer-events:none}.map .north path{fill:var(--ink);stroke:none}.map .north .tail{stroke:var(--ink);stroke-width:2}.map .north text{font-size:12px;font-weight:720}

@@ -4,6 +4,7 @@ package potager.garden.v1;
 
 import "google/api/annotations.proto";
 import "potager/garden/v1/beds.proto";
+import "potager/garden/v1/plantings.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
@@ -12,6 +13,11 @@ service GardenService {
   // The map: the garden's size, every bed whether or not it's on the map, and the weather in a line.
   rpc GetGarden(GetGardenRequest) returns (GetGardenResponse) {
     option (google.api.http) = {get: "/v1/garden"};
+  }
+
+  // One bed: what's in it, where there's room, and everything that has grown there.
+  rpc GetBed(GetBedRequest) returns (GetBedResponse) {
+    option (google.api.http) = {get: "/v1/beds/{id}"};
   }
 
   // Says how big the garden is and which way it faces. It can't be made too small for what's on the map.
@@ -77,6 +83,19 @@ message Move {
   string id = 1;
   string bed_id = 2;
   string bed_name = 3;
+}
+
+message GetBedRequest {
+  string id = 1;
+}
+
+message GetBedResponse {
+  // With today's marks.
+  Bed bed = 1;
+  // The clear spaces in it, the largest first, up to three. None for one that hasn't been measured.
+  repeated FreeSpace free = 2;
+  // What was in it and is finished, the latest first.
+  repeated Planting before = 3;
 }
 
 message SetGardenRequest {

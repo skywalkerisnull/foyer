@@ -27,7 +27,11 @@
                 {
                     <div class="li"><span class="grow"><strong>@bed.Name</strong><small>@GardenText.Bed(bed)</small></span>@if (may) { <a href="/potager/plantings/new?bed=@bed.Id" aria-label="Plant something in @bed.Name">Plant</a> }</div>
                 }
-                @if (guide.FreeBeds.Count == 0) { <p>Every bed and pot has something in it.</p> }
+                @foreach (var space in room)
+                {
+                    <div class="li"><span class="grow"><strong>@space.BedName, @space.Where</strong><small>@GardenText.Sides(space.Area.WidthCm, space.Area.LengthCm)</small></span>@if (may) { <a href="@GardenText.PlantAt(space)" aria-label="Plant something in @space.BedName, @space.Where">Plant</a> }</div>
+                }
+                @if (guide.FreeBeds.Count == 0 && room.Count == 0) { <p>Every bed and pot has something in it.</p> }
             </section>
             @if (toBuy.Count > 0)
             {
@@ -48,6 +52,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetPlantingGuideResponse? guide;
     private IReadOnlyList<Plant> plants = [];
+    private IReadOnlyList<FreeSpace> room = [];
     private IReadOnlyList<SeedToBuy> toBuy = [];
     private bool may;
 
@@ -65,9 +70,10 @@
     {
         may = Context.User.May(PotagerPolicies.Plan);
         var (all, buy) = (Api.PlantsAsync(Context.RequestAborted), Api.SeedsToBuyAsync(Context.RequestAborted));
-        var now = await Api.GuideAsync(Context.RequestAborted);
+        var now = await Api.GuideAsync(ct: Context.RequestAborted);
         plants = await all;
         toBuy = await buy;
+        room = [.. now.Free.Where(GardenText.IsPart)];
         guide = now;
     }
 }
