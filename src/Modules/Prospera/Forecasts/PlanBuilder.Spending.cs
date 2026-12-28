@@ -408,8 +408,11 @@ public sealed partial class PlanBuilder
                     + $"If {(one ? "it" : "one")} will come again, add it as {recurring}.", main));
             }
 
-            string Unsure(GoingOn of) => of.Unsure.Count == 0 ? "" : (of.Unsure.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Unsure[0])} in it is" : $"{of.Unsure.Count} payments in it, {Web.MoneyText.Format(of.Unsure.Sum())} in all, are")
-                + $" far bigger than the rest. The records don't go back far enough to tell whether {(of.Unsure.Count == 1 ? "it was a one-off, so it is" : "they were one-offs, so they are")} taken to go on: import older files to be sure. ";
+            // What the average doesn't show by itself.
+            string Unsure(GoingOn of) => (of.Seldom.Count == 0 ? "" : (of.Seldom.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Seldom[0])} counts for less than it was, as nothing like it came" : $"{of.Seldom.Count} payments, {Web.MoneyText.Format(of.Seldom.Sum())} in all, count for less than they were, as nothing like them came")
+                + " for a long time before: they go by how often they came. If one comes regularly now, add it as a recurring item. ")
+                + (of.Unsure.Count == 0 ? "" : (of.Unsure.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Unsure[0])} in it is" : $"{of.Unsure.Count} payments in it, {Web.MoneyText.Format(of.Unsure.Sum())} in all, are")
+                + $" far bigger than the rest. The records don't go back far enough to tell whether {(of.Unsure.Count == 1 ? "it was a one-off, so it is" : "they were one-offs, so they are")} taken to go on: import older files to be sure. ");
 
             if (!budget.HasEnvelopes)
             {
@@ -466,11 +469,19 @@ public sealed partial class PlanBuilder
             {
                 // The items pay theirs. One that wasn't recognised may be in here under other words, so it comes off.
                 var theirs = recurring.Sum(i => TheirsIn(i, weeks, [.. came.Where(l => l.AccountId == i.AccountId && l.AmountCents > 0).GroupBy(l => l.TransactionId).Select(g => (g.First().Date, g.Sum(l => l.AmountCents), comes.Counted.GetValueOrDefault(g.Key)))]));
-                if (weeks.Average(income - theirs, moneyOut: false) is not (> 0 and var other)) continue;
-                flows.Add(new(budget.Scheme.Budget.Id, "Other money in", FlowKind.Income, main, null, other, weekly, Indexation.Inflation));
+                var other = Math.Max(0, weeks.Average(income - theirs, moneyOut: false));
+                if (other == 0 && theirs == 0) continue;
+                if (other > 0) flows.Add(new(budget.Scheme.Budget.Id, "Other money in", FlowKind.Income, main, null, other, weekly, Indexation.Inflation));
+                var guessed = theirs == 0 ? "" : $"{Web.MoneyText.Format(theirs)} that came in these weeks looks like your recurring income under other words, so it isn't counted besides it. If it was someone else's money, add that as recurring income too. ";
+                if (other == 0)
+                {
+                    gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name, (guessed + Unsure(comes)).TrimEnd(), main));
+                    continue;
+                }
+
                 gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name,
                     "This comes in besides the recurring income, such as what someone pays in from an account that isn't here. It is the average of these weeks, rising with inflation. "
-                    + (theirs > 0 ? $"{Web.MoneyText.Format(theirs)} is taken off, for payments that look like the recurring income under other words. " : "") + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
+                    + guessed + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
                     main, WeeklyCents: other, Over: weeks));
                 continue;
             }

@@ -8,9 +8,10 @@ internal sealed record Payment(Guid Id, Guid Account, DateOnly On, long Cents, s
 /// <summary>What some weeks' payments come to when they are taken to go on.</summary>
 /// <param name="Cents">For all the weeks together, with the sign of the payments.</param>
 /// <param name="Once">The sizes of those that aren't likely to come again, which aren't in it.</param>
+/// <param name="Seldom">The sizes of those that are in it for less than they were, since ones like them came further apart than these weeks show.</param>
 /// <param name="Counted">What each payment is in it for, with its sign; without the one-offs.</param>
 /// <param name="Unsure">The sizes of those that would be one-offs if the records went back far enough to tell. They are in it.</param>
-internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted);
+internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted, IReadOnlyList<long> Seldom);
 
 /// <summary>
 /// Works out what recent weeks say of the weeks to come. An average would repeat a car bought once for ever, and count last month's yearly
@@ -43,7 +44,7 @@ internal static class RecentPayments
         var way = payments.Where(p => p.Cents < 0 == moneyOut).ToList();
         var total = way.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
         var isLong = since <= weeks.From.AddDays(-DaysBefore);
-        var (cents, once, unsure) = (0L, new List<long>(), new List<long>());
+        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
         foreach (var one in payments)
         {
@@ -62,10 +63,12 @@ internal static class RecentPayments
                 if (isLong) continue;
             }
 
-            cents += counted[one.Id] = Spread(one.Cents, Apart(same), weeks);
+            var dates = Apart(same);
+            cents += counted[one.Id] = Spread(one.Cents, dates, weeks);
+            if (IsSeldom(dates, weeks)) seldom.Add(size);
         }
 
-        return new(cents, once, unsure, counted);
+        return new(cents, once, unsure, counted, seldom);
     }
 
     /// <summary>
@@ -75,17 +78,28 @@ internal static class RecentPayments
     private static long Spread(long cents, List<DateOnly> dates, Weeks weeks)
     {
         var days = weeks.Count * 7;
-        var within = dates.Where(d => d >= weeks.From && d <= weeks.To).ToList();
+        var within = Within(dates, weeks);
         if (within.Count == 0 || dates.Count == 1) return cents;
         var span = dates[^1].DayNumber - dates[0].DayNumber;
         var (own, times) = (within[^1].DayNumber - within[0].DayNumber, within.Count - 1);
-        // Those that are regular by themselves say how often it comes now, whatever came long before.
-        var isRegular = within.Count > 2 && within.Zip(within.Skip(1)).All(p => Math.Abs((p.Second.DayNumber - p.First.DayNumber) * times - own) <= 3 * times);
-        // Seldom: over the time between all of them.
-        if (!isRegular && span > days * (dates.Count - 1)) return Rates.Portion(cents, (long)days * (dates.Count - 1), (long)span * within.Count);
+        // Over the time between all of them.
+        if (IsSeldom(dates, weeks)) return Rates.Portion(cents, (long)days * (dates.Count - 1), (long)span * within.Count);
         if (within.Count < 4) return cents;
         // One that began or ended in these weeks is left as it is.
-        return isRegular && Math.Abs(days * times - own * within.Count) <= own ? Rates.Portion(cents, (long)days * times, (long)own * within.Count) : cents;
+        return IsRegular(within) && Math.Abs(days * times - own * within.Count) <= own ? Rates.Portion(cents, (long)days * times, (long)own * within.Count) : cents;
+    }
+
+    private static List<DateOnly> Within(List<DateOnly> dates, Weeks weeks) => [.. dates.Where(d => d >= weeks.From && d <= weeks.To)];
+
+    /// <summary>Whether they come further apart than the weeks are long. Those that are regular in the weeks say by themselves how often it comes now, whatever came long before.</summary>
+    private static bool IsSeldom(List<DateOnly> dates, Weeks weeks) => dates.Count > 1 && Within(dates, weeks) is { Count: > 0 } within && !IsRegular(within)
+        && dates[^1].DayNumber - dates[0].DayNumber > weeks.Count * 7 * (dates.Count - 1);
+
+    private static bool IsRegular(List<DateOnly> within)
+    {
+        if (within.Count < 3) return false;
+        var (own, times) = (within[^1].DayNumber - within[0].DayNumber, within.Count - 1);
+        return within.Zip(within.Skip(1)).All(p => Math.Abs((p.Second.DayNumber - p.First.DayNumber) * times - own) <= 3 * times);
     }
 
     /// <summary>The days that payments came on, in order, with those paid in parts as one.</summary>
