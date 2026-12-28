@@ -46,7 +46,7 @@ public sealed class HouseWeatherTests(Services services)
     private static void Furnish(Arrangement foyer)
     {
         var (says, now) = (foyer.Outside.HouseSays, HouseRules.Hour(DateTimeOffset.UtcNow));
-        var weather = new { entity_id = "weather.home", state = "sunny", last_changed = now, attributes = new { friendly_name = "Our forecast", temperature_unit = "°C", wind_speed_unit = "m/s", precipitation_unit = "mm", attribution = "Weather by Someone" } };
+        var weather = new { entity_id = "weather.home", state = "sunny", last_changed = now, attributes = new { friendly_name = "Our forecast", temperature_unit = "°C", wind_speed_unit = "m/s", precipitation_unit = "mm", supported_features = 3, attribution = "Weather by Someone" } };
         var gauge = new { entity_id = "sensor.gauge", state = "7", last_changed = now, attributes = new { friendly_name = "Rain gauge", device_class = "precipitation", state_class = "total_increasing", unit_of_measurement = "mm" } };
         var odd = new { entity_id = "sensor.old_vane", state = "3", last_changed = now, attributes = new { friendly_name = "Old vane", device_class = "wind_speed", unit_of_measurement = "Beaufort" } };
         says["/api/config"] = """{"location_name":"Our place","version":"2026.12.1","latitude":-30.05123,"longitude":150.04444,"elevation":412}""";
@@ -164,6 +164,60 @@ public sealed class HouseWeatherTests(Services services)
         var weather = await ReadAsync(alex);
         Assert.Contains("sensor.gauge", weather.GetProperty("trouble").GetString(), StringComparison.Ordinal);
         Assert.NotEmpty(weather.GetProperty("hours").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task A_gauge_that_died_silently_is_named_and_its_last_word_isnt_no_rain()
+    {
+        var (foyer, alex) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = alex;
+        // It still says 7, as Home Assistant keeps the last thing it heard.
+        foyer.Outside.HouseSays["/api/states/sensor.gauge"] = JsonSerializer.Serialize(new { entity_id = "sensor.gauge", state = "7", last_reported = DateTimeOffset.UtcNow.AddDays(-9), attributes = new { unit_of_measurement = "mm" } });
+        await FetchAsync(foyer);
+        var weather = await ReadAsync(alex);
+        Assert.Contains("sensor.gauge hasn't reported since", weather.GetProperty("trouble").GetString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(weather.GetProperty("hours").EnumerateArray(), h => h.GetProperty("at").GetDateTimeOffset() < DateTimeOffset.UtcNow.AddHours(-1) && h.TryGetProperty("rainMm", out var mm) && mm.ValueKind == JsonValueKind.Number);
+
+        // A day without a word is only a dry one: nothing is said, and nought isn't assumed.
+        foyer.Outside.HouseSays["/api/states/sensor.gauge"] = JsonSerializer.Serialize(new { entity_id = "sensor.gauge", state = "7", last_updated = DateTimeOffset.UtcNow.AddDays(-1), attributes = new { unit_of_measurement = "mm" } });
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "trouble = ''");
+    }
+
+    [Theory]
+    [InlineData("hourly")]
+    [InlineData("daily")]
+    public async Task A_forecast_it_failed_to_give_once_isnt_forgotten(string kind)
+    {
+        var (foyer, alex) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = alex;
+        await FetchAsync(foyer);
+        var (hours, days) = ((await ReadAsync(alex)).GetProperty("hours").GetArrayLength(), (await ReadAsync(alex)).GetProperty("days").GetArrayLength());
+        Assert.True(foyer.Outside.HouseSays.TryRemove($"{Forecasts} {kind}", out var gone));
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "trouble LIKE '%didn''t give%'");
+        var weather = await ReadAsync(alex);
+        Assert.InRange(weather.GetProperty("hours").GetArrayLength(), hours - 1, hours + 1);
+        Assert.InRange(weather.GetProperty("days").GetArrayLength(), days - 1, days + 1);
+        Assert.Equal(31, weather.GetProperty("days").EnumerateArray().Last().GetProperty("maxC").GetDouble());
+    }
+
+    [Fact]
+    public async Task A_forecast_that_has_stopped_is_refused()
+    {
+        var (foyer, alex) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = alex;
+        await FetchAsync(foyer);
+        var old = HouseRules.Hour(DateTimeOffset.UtcNow).AddDays(-3);
+        foyer.Outside.HouseSays[Forecasts + " hourly"] = JsonSerializer.Serialize(new { service_response = new Dictionary<string, object> { ["weather.home"] = new { forecast = Enumerable.Range(0, 48).Select(h => new { datetime = old.AddHours(h), temperature = 40 }) } } });
+        await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
+        await FetchAsync(foyer, "failures = 1");
+        var weather = await ReadAsync(alex);
+        Assert.Equal("weather.home's forecast isn't for now: it may have stopped.", weather.GetProperty("trouble").GetString());
+        Assert.DoesNotContain(weather.GetProperty("hours").EnumerateArray(), h => h.GetProperty("temperatureC") is { ValueKind: JsonValueKind.Number } t && t.GetDouble() == 40);
     }
 
     [Fact]

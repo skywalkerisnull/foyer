@@ -88,10 +88,53 @@ public sealed class HouseWeatherTests
     {
         var gauge = Said((-3, 10), (0.5, 12), (1.5, 0), (1.7, 3), (3.2, 2.9m), (4.5, null), (6.5, 4));
         Assert.Equal([2m, 3m, 0m, 0m], [HouseRules.Rise(gauge, Noon.AddHours(1)), HouseRules.Rise(gauge, Noon.AddHours(2)), HouseRules.Rise(gauge, Noon.AddHours(3)), HouseRules.Rise(gauge, Noon.AddHours(4))]);
-        // Away for all of an hour, what fell then isn't known; it's counted when it's back.
-        Assert.Null(HouseRules.Rise(gauge, Noon.AddHours(6)));
+        // Away for all of an hour: what fell then is counted when it's back, so the hour itself is nought and not the forecast's to fill as well.
+        Assert.Equal(0m, HouseRules.Rise(gauge, Noon.AddHours(6)));
         Assert.Equal(1.1m, HouseRules.Rise(gauge, Noon.AddHours(7)));
         Assert.Null(HouseRules.Rise([], Noon));
+        // Not back yet, or never there before: nobody knows.
+        Assert.Null(HouseRules.Rise(Said((-3, 10), (0, null)), Noon.AddHours(2)));
+        Assert.Null(HouseRules.Rise(Said((-3, null), (0.5, 4)), Noon));
+        Assert.Null(HouseRules.Rise(Said((-3, null), (0.5, 4)), Noon.AddHours(1)));
+    }
+
+    [Fact]
+    public void A_sensor_gone_quiet_isnt_taken_at_its_last_word()
+    {
+        var gauge = Said((-20, 10), (-5, 12));
+        // Lately heard from, though it says the same.
+        Assert.Equal(0m, HouseRules.Rise(HouseRules.Heard(gauge, Noon.AddHours(-1), Noon), Noon));
+        // Nothing for five hours: what it measured until then stands, and no rain since isn't assumed.
+        var quiet = HouseRules.Heard(gauge, Noon.AddHours(-5), Noon);
+        Assert.Equal((0m, 2m), (HouseRules.Rise(quiet, Noon.AddHours(-6)), HouseRules.Rise(quiet, Noon.AddHours(-5))));
+        Assert.Null(HouseRules.Rise(quiet, Noon.AddHours(-4)));
+        Assert.Null(HouseRules.AsOf(quiet, Noon));
+        // Quiet since before its history begins, which starts with what it was then.
+        Assert.All(HouseRules.Heard(Said((-24, 10)), Noon.AddDays(-3), Noon), r => Assert.Null(r.Value));
+    }
+
+    [Fact]
+    public void When_a_sensor_last_reported_is_read_on_older_versions_too()
+    {
+        Assert.Equal(Noon, HouseRules.Reported(Json(new { last_changed = Noon.AddDays(-2), last_updated = Noon.AddDays(-1), last_reported = Noon })));
+        Assert.Equal(Noon, HouseRules.Reported(Json(new { last_changed = Noon.AddDays(-2), last_updated = Noon })));
+        Assert.Null(HouseRules.Reported(Json(new { state = "3" })));
+    }
+
+    [Fact]
+    public void A_forecast_that_isnt_for_now_is_refused()
+    {
+        List<WeatherHourEntity> From(int first, int last) => [.. Enumerable.Range(first, last - first + 1).Select(h => new WeatherHourEntity { At = Noon.AddHours(h), TemperatureC = 20 })];
+        List<WeatherDayEntity> Days(int first) => [.. Enumerable.Range(first, 3).Select(d => new WeatherDayEntity { Day = new DateOnly(2026, 12, 28).AddDays(d), MaxC = 30 })];
+        var today = new DateOnly(2026, 12, 28);
+        Assert.True(HouseRules.ForNow(From(0, 48), Days(0), Noon.AddMinutes(20), today));
+        // Many start with the next hour, or in the evening with tomorrow.
+        Assert.True(HouseRules.ForNow(From(1, 48), Days(1), Noon, today));
+        Assert.True(HouseRules.ForNow([], Days(0), Noon, today));
+        Assert.False(HouseRules.ForNow(From(-48, 0), Days(0), Noon.AddMinutes(20), today));
+        Assert.False(HouseRules.ForNow(From(30, 48), Days(0), Noon, today));
+        Assert.False(HouseRules.ForNow([], Days(-3), Noon, today));
+        Assert.False(HouseRules.ForNow([], Days(2), Noon, today));
     }
 
     [Fact]

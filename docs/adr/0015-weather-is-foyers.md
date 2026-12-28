@@ -16,7 +16,12 @@ The garden needs the forecast for spraying, frost and its wicking boxes. The cal
   Assistant connected and nothing picked, nothing is asked of anyone: Open-Meteo is never assumed.
 - **Open-Meteo beside Home Assistant only when an adult ticks** "Fill in what Home Assistant doesn't have from Open-Meteo". It's off to start and says what is sent. Home Assistant's figure comes first, figure by figure.
 - **Sensors at home come before any forecast, for what has already happened.** An adult may pick one each for rain fallen, wind, gusts, temperature and humidity. Foyer reads their last day by the hour from Home Assistant's history. Rain is from a
-  gauge that counts up (`total_increasing` or `total`): a drop of a tenth or more is a new start, as Home Assistant takes it, and less is noise.
+  gauge that counts up (`total_increasing` or `total`): a drop of a tenth or more is a new start, as Home Assistant takes it, and less is noise. What falls while it's
+  unavailable is counted when it's back, and the hours between are nought, so the forecast doesn't add it again.
+- **A sensor is believed up to when it last reported** (`last_reported`; `last_updated` on versions without it), since Home Assistant goes on giving the last state of one that died. Three quiet hours put everything since in doubt and the forecast is used
+  there, for rain too: some integrations report only a change, so a dry gauge and a dead one look the same. One quiet for 12 hours, or a gauge for a week, is named, "hasn't reported since". In a long dry spell that names a good gauge, and
+  a forecast's rain that never fell can stand for the days it was quiet.
+- **A forecast without now in it is refused**, and the last good one stays. One the entity can give (`supported_features`) but didn't this time isn't one it hasn't: the hours or days kept before stay.
 - **What a source doesn't give is null, never nought**, and a rule that needs it says it can't tell. A day has a figure only when no more than one of its hours lacks it: part of a day's rain isn't its rain. A unit Foyer doesn't know is refused, the Beaufort scale
   among them, since a step of it is a range.
 - **Evapotranspiration isn't in Home Assistant's forecasts.** Without Open-Meteo it's worked out from the day's lowest and highest temperature (FAO-56, equation 52) and marked as rougher (`Et0Rough`).
@@ -39,7 +44,7 @@ The garden needs the forecast for spraying, frost and its wicking boxes. The cal
 - [Terms](https://open-meteo.com/en/terms): non-commercial use, "Personal home automation purposes" given as an example; under 10,000 calls a day; logs that may hold coordinates deleted after 90 days. They don't name the archive; the
   [pricing page](https://open-meteo.com/en/pricing) ticks it under Free. [Licence](https://open-meteo.com/en/licence): CC BY 4.0, with a link next to anything shown.
 - Home Assistant's [REST API](https://contributors.home-assistant.io/core/internals/rest-api/): `POST /api/services/<domain>/<service>?return_response` puts the answer under `service_response` by entity; an action that fails answers 500. History
-  needs `filter_entity_id` and starts with the state it was in then. Its [weather entity](https://contributors.home-assistant.io/core/entities/weather/): **only `datetime` is required of a forecast's entry**. Temperature, rain, chance of rain, wind, gusts,
+  needs `filter_entity_id`, a state carries `last_reported` and `last_updated` ([what they mean](https://www.home-assistant.io/docs/configuration/state_object/)), and it starts with the state it was in then. Its [weather entity](https://contributors.home-assistant.io/core/entities/weather/): **only `datetime` is required of a forecast's entry**. Temperature, rain, chance of rain, wind, gusts,
   humidity, dew point and cloud are each optional, and an integration gives daily, hourly or twice-daily forecasts as it can. Units are the entity's own attributes. [The action](https://www.home-assistant.io/actions/weather.get_forecasts/) leaves out what isn't
   there. Its [sensors](https://contributors.home-assistant.io/core/entities/sensor/) give the units and how a counter's drop is taken.
 - **Not said there:** whether an hourly entry's rain is of the hour before its time or after. Foyer takes it as after, as a day's entry plainly is, so rain could be an hour out for an integration that means otherwise.
