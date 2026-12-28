@@ -1,0 +1,91 @@
+@page "/calendar/calendars"
+@inject HomeClient Api
+<PageTitle>Your calendars</PageTitle>
+@if (mine is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Your calendars</h1><p class="n"><a href="/calendar">Back to the calendar</a></p></div>
+        @if (Error is { Length: > 0 })
+        {
+            <p class="note wrong" role="alert">@(Error.Length > 300 ? Error[..300] : Error)</p>
+        }
+        <section aria-labelledby="yours">
+            <h2 id="yours">What the family sees</h2>
+            @if (!mine.Connected)
+            {
+                <p class="n">Connect Microsoft 365 to see your appointments here. The family sees only when you're busy, until you share more.</p>
+                <div class="btns"><a class="btn" href="/connections">Connections</a></div>
+            }
+            else if (mine.Calendars.All(c => c.FromWeb))
+            {
+                <p class="n">Your Microsoft 365 calendars haven't been read yet. Look again in a minute. <a href="/connections">Connections</a> says whether it's working.</p>
+            }
+            @if (mine.Calendars.Count > 0)
+            {
+                <p class="n">Choose what everyone in the family sees of each, you included. What you don't share, Foyer doesn't keep. Anything marked private or personal shows only as busy.@(mine.Connected ? " Calendars other people share with you aren't here: they connect their own." : "")</p>
+                @foreach (var c in mine.Calendars)
+                {
+                    <div class="cal">
+                        <form class="li part" method="post" action="/calendar/sharing">
+                            <AntiforgeryToken />
+                            <input type="hidden" name="id" value="@c.Id" />
+                            <span class="grow"><strong id="c-@c.Id">@c.Name</strong><small id="m-@c.Id" role="status">@Says(c)</small></span>
+                            <select id="v-@c.Id" name="sharing" aria-labelledby="c-@c.Id" data-land="@(Added == c.Id)">
+                                @foreach (var (value, name) in Choices) { <option value="@((int)value)" selected="@(value == c.Sharing)">@name</option> }
+                            </select>
+                            <button class="btn save" id="s-@c.Id" aria-label="Save @c.Name" aria-describedby="m-@c.Id">Save</button>
+                        </form>
+                        @if (c.FromWeb)
+                        {
+                            <form method="post" action="/calendar/remove"><AntiforgeryToken /><input type="hidden" name="id" value="@c.Id" /><button class="btn danger" aria-label="Remove @c.Name">Remove</button></form>
+                        }
+                    </div>
+                }
+            }
+        </section>
+        <section aria-labelledby="add">
+            <h2 id="add">Add a calendar from the web</h2>
+            <p class="n">A school, a club or Google Calendar can give you an address for a calendar, often under "subscribe". Paste it here.</p>
+            <form method="post" action="/calendar/add">
+                <AntiforgeryToken />
+                <div class="field">
+                    <label for="web-address">Its address</label>
+                    <input class="box" id="web-address" name="address" type="url" autocomplete="off" spellcheck="false" maxlength="2000" required data-land="@(Refused is { Length: > 0 })" aria-describedby="web-wrong web-about" aria-invalid="@(Refused is { Length: > 0 } ? "true" : null)" />
+                    <p class="wrong" id="web-wrong" role="alert">@(Refused is { Length: > 300 } ? Refused[..300] : Refused)</p>
+                    <p class="n" id="web-about">It starts with https:// or webcal://. Foyer keeps it secret: anyone who has it may be able to read the calendar.</p>
+                </div>
+                <div class="field"><label for="web-name">What to call it</label><input class="box" id="web-name" name="name" maxlength="60" autocomplete="off" placeholder="Its own name" /></div>
+                <div class="field">
+                    <label for="web-sharing">What the family sees</label>
+                    <select class="box" id="web-sharing" name="sharing">
+                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)">@name</option> }
+                    </select>
+                </div>
+                <div class="btns"><button class="btn p">Add</button></div>
+            </form>
+        </section>
+        @if (Context.User.IsAdult())
+        {
+            <section aria-labelledby="weeks">
+                <h2 id="weeks">Weeks</h2>
+                <p class="n">Weeks start on @Weeks.Home for everyone here. <a href="/settings#home.week_starts">Change it in Settings</a></p>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    private static readonly (CalendarSharing, string)[] Choices = [(CalendarSharing.Full, "Everything"), (CalendarSharing.Busy, "Only when I'm busy"), (CalendarSharing.None, "Nothing")];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Inject] private IWeeks Weeks { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Saved { get; set; }
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromQuery] public string? Added { get; set; }
+    [SupplyParameterFromQuery] public string? Refused { get; set; }
+    private ListCalendarsResponse? mine;
+
+    protected override async Task OnInitializedAsync() => mine = await Api.CalendarsAsync(Context.RequestAborted);
+
+    private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : "";
+}
