@@ -145,7 +145,8 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await Expect(begun).ToContainTextAsync($"The list for {PlanView.WeekRange(Saturday)} ");
         await Expect(begun).ToContainTextAsync(new Regex(@", with \d+ ticks?\."));
         await Expect(begun).ToContainTextAsync($"It becomes {PlanView.WeekRange(monday)}.");
-        await Expect(what.Filter(new() { HasText = "1 planned meal goes to the list for the week of its date." })).ToHaveCountAsync(1);
+        // This home's weeks may have started on Monday in the test before this one, and then it's going back.
+        await Expect(what.Filter(new() { HasTextRegex = new(@"1 planned meal goes (to the list for the week|back to the list it was on, or to the week) of its date\.") })).ToHaveCountAsync(1);
         await Expect(what.Last).ToHaveTextAsync("You can put it back.");
         await LooksRightAsync(page, "preview" + shot);
         await page.GotoAsync(fixture.BaseUrl + "/mise/plan");

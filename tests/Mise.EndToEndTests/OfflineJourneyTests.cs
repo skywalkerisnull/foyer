@@ -333,8 +333,8 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var page = await SignInAsync();
         await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
         await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
-        // Kept as this page asked for it: it isn't one of those the worker fetches by its plain name.
-        var script = (await page.Locator("script[src*='/signalr.min.js?v=']").GetAttributeAsync("src"))!;
+        // Mise's own: Feeding has one on every page. Kept as this page asked for it: it isn't one of those the worker fetches by its plain name.
+        var script = (await page.Locator("script[src*='/mise/_assets/js/signalr.min.js?v=']").GetAttributeAsync("src"))!;
         await page.WaitForFunctionAsync("async (file) => !!(await caches.match(file))", script);
         await StorageGoesAsync(page, storage);
 
