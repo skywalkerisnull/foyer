@@ -32,10 +32,10 @@ public sealed class GardenConditions(GardenClock clock, IWeather weather, ISetti
     internal Conditions Of(HomeWeather? home)
     {
         var (today, ahead) = (clock.Today, settings.Get(GardenSettings.FrostAhead));
-        var fresh = home?.FetchedAt is { } at && clock.Now - at < HomeWeather.TooOld;
+        var fresh = home?.Within(HomeWeather.TooOld, clock.Now);
         // Today's coldest is behind it by the time anyone's planting.
-        List<(DateOnly, double)> nights = fresh ? [.. home!.Days.Where(d => d.Day > today && d.Day <= today.AddDays(ahead) && d.MinC is not null).Select(d => (d.Day, d.MinC!.Value))] : [];
-        List<double> soil = fresh ? [.. home!.Hours.Where(h => h.At >= clock.Now && h.At < clock.Now.AddDays(SoilDays)).Select(h => h.SoilC).OfType<double>()] : [];
+        List<(DateOnly, double)> nights = fresh is not null ? [.. fresh.Days.Where(d => d.Day > today && d.Day <= today.AddDays(ahead) && d.MinC is not null).Select(d => (d.Day, d.MinC!.Value))] : [];
+        List<double> soil = fresh is not null ? [.. fresh.Hours.Where(h => h.At >= clock.Now && h.At < clock.Now.AddDays(SoilDays)).Select(h => h.SoilC).OfType<double>()] : [];
         var usual = home is { FirstFrost: not null, LastFrost: not null };
         return new(today, new(home?.FirstFrost, home?.LastFrost, nights, soil.Count > 0 ? soil.Average() : null, settings.Get(GardenSettings.FrostBelow)), settings.Get(GardenSettings.SowSoon), Rest, home,
             nights.Count > 0 ? "" : home is null ? "Nobody has said where home is, so this goes by the months alone." : usual ? "No forecast: going by the usual dates." : "No forecast: going by the months alone.");

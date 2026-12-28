@@ -38,8 +38,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id), supports.Needs)) } };
         if (wicking.Weather is { } home)
         {
-            (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.FetchedAt is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
-            response.WeatherAsOf = home.FetchedAt?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+            (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.Oldest is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
+            response.WeatherAsOf = home.Oldest?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) ?? "";
         }
 
         AddSupports(response, await supports.NowAsync(ct, home: wicking.Weather), supports.Which(request.Shade), today);

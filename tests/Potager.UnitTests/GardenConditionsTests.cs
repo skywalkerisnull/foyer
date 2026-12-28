@@ -38,6 +38,17 @@ public class GardenConditionsTests
         Assert.Equal(Advice.Now, Said(At(null)).Item1);
     }
 
+    /// <summary>A source can give its days and not its hours: what was kept is judged by its own age.</summary>
+    [Fact]
+    public void Old_hours_arent_gone_by_when_only_the_days_are_new()
+    {
+        var weather = Weather(coldest: 1, soil: 12);
+        Assert.Equal("Frost's likely on Sunday (about 1°).", Said(At(weather with { HoursAt = Now.AddHours(-24) })).Item2);
+        Assert.Equal((Advice.Now, 0), (Said(At(Weather(soil: 12) with { HoursAt = Now.AddHours(-24) })).Item1, weather.Within(HomeWeather.Stale, Now.AddHours(6)).Hours.Count));
+        Assert.Equal("The soil's about 12°, and it wants 16°.", Said(At(weather with { FetchedAt = Now.AddHours(-24) })).Item2);
+        Assert.Equal(Now.AddHours(-24), (weather with { HoursAt = Now.AddHours(-24) }).Oldest);
+    }
+
     [Fact, Setting("potager.frost_below")]
     public void A_garden_in_a_hollow_is_held_back_sooner()
     {

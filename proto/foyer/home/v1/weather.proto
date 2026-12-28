@@ -155,7 +155,7 @@ message GetWeatherResponse {
   string town = 2;
   // Chosen by an adult, else what it looks like.
   Climate climate = 3;
-  // When it was last fetched, RFC 3339 in UTC. Empty: not yet.
+  // When it was last fetched, RFC 3339 in UTC, or the older of its hours and its days. Empty: not yet.
   string fetched_at = 4;
   int32 age_minutes = 5;
   // Over 6 hours old. Over a day, don't act on it.
@@ -175,6 +175,9 @@ message GetWeatherResponse {
   WeatherSourceKind source = 15;
   // Why there's nothing newer, or what's missing: "Home Assistant isn't answering." Empty when all is well.
   string trouble = 16;
+  // When the hours were fetched, and the days: a source can give one and not the other, and what it gave before is kept. Empty: there are none.
+  string hours_fetched_at = 17;
+  string days_fetched_at = 18;
 }
 
 message Town {

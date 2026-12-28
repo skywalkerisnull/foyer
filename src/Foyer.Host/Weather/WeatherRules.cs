@@ -61,13 +61,14 @@ internal static class WeatherRules
     /// The days to keep from this one on: added up from their hours, and where those don't reach, as the forecast gives the day. One that was whole when it was last fetched stays when there's less of it now.
     /// Evapotranspiration nobody gave is worked out from the day's temperatures, and marked.
     /// </summary>
-    public static IReadOnlyList<WeatherDayEntity> Complete(IReadOnlyList<WeatherDayEntity> added, IReadOnlyList<WeatherDayEntity> given, IReadOnlyList<WeatherDayEntity> had, double latitude)
+    /// <param name="after">The hours after this day are an older forecast's than the days given, so those go first.</param>
+    public static IReadOnlyList<WeatherDayEntity> Complete(IReadOnlyList<WeatherDayEntity> added, IReadOnlyList<WeatherDayEntity> given, IReadOnlyList<WeatherDayEntity> had, double latitude, DateOnly? after = null)
     {
         var (sums, whole, before) = (added.ToDictionary(d => d.Day), given.ToDictionary(d => d.Day), had.Where(d => d.Hours >= WholeDay).ToDictionary(d => d.Day));
         return [.. sums.Keys.Union(whole.Keys).Order().Select(day =>
         {
             var (sum, its, old) = (sums.GetValueOrDefault(day), whole.GetValueOrDefault(day), before.GetValueOrDefault(day));
-            var enough = sum?.Hours >= WholeDay;
+            var enough = sum?.Hours >= WholeDay && !(its is not null && day > after);
             if (!enough && its is null) return old is not null ? Same(old) : sum!;
             var kept = new WeatherDayEntity
             {
