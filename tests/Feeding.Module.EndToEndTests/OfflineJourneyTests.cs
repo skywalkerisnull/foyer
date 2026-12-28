@@ -423,6 +423,34 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task What_was_said_of_a_temperature_waits_with_it()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/measurement");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Temperature", Exact = true }).ClickAsync();
+        await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("37.1");
+        await page.GetByText("How warm the room was").ClickAsync();
+        var room = page.GetByLabel("Room, °C", new() { Exact = true });
+        await room.FillAsync("72");
+        await Button(page, "Save").ClickAsync();
+        Assert.Equal("Use 0 to 50 °C.", await room.EvaluateAsync<string>("box => box.validationMessage"));
+        await room.FillAsync("21,5");
+        await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("");
+        await Button(page, "Save").ClickAsync();
+        Assert.Equal("Enter the baby's temperature too, or clear the room's.", await page.GetByLabel("Temperature, °C", new() { Exact = true }).EvaluateAsync<string>("box => box.validationMessage"));
+        await page.GetByLabel("Temperature, °C", new() { Exact = true }).FillAsync("37.1");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToContainTextAsync("37.1 °C");
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        Assert.Equal((37.1, 21.5), Assert.Single((await api.GetAsync<ListMeasurementsResponse>("measurements")).Measurements) is var made ? (made.TemperatureC, made.RoomTemperatureC) : default);
+    }
+
+    [Fact]
     public async Task Solids_and_a_reaction_wait_too()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

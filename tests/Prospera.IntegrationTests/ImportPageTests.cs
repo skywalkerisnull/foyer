@@ -292,6 +292,36 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
     }
 
     [Fact]
+    public async Task An_account_nobody_gave_an_opening_takes_the_files_and_shows_both_balances()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await BrowserAsync();
+        var account = await home.AddAsync();
+        var page = await DraftAsync(browser, account, February);
+
+        var html = await browser.ReadPageAsync(page);
+
+        Assert.Contains("name=\"set_opening\" value=\"true\" checked", html);
+        Assert.Contains("The balance matches the file", html);
+        AddressOf(await SendRowsAsync(browser, html, fields: [("set_opening", "true"), ("new_opening", "2026-02-03"), ("new_opening.balance_cents", "100.00")]));
+        account = await home.AccountAsync(account.Id);
+        Assert.Equal((100_00, 70_00), (account.OpeningBalanceCents, account.BalanceCents));
+    }
+
+    [Fact]
+    public async Task Rows_that_cannot_be_read_are_said_beside_a_balance_that_agrees()
+    {
+        using var home = await CreateAsync(fixture);
+        using var browser = await BrowserAsync();
+        var page = await DraftAsync(browser, await home.AddAsync(opening: 100_00), February + "nonsense,-7.00,Bus,63.00\n");
+
+        var html = Pages.Words(await browser.ReadPageAsync(page));
+
+        Assert.Contains("The balance matches the file", html);
+        Assert.Contains("1 row couldn’t be read, so the file’s own last balance may differ.", html);
+    }
+
+    [Fact]
     public async Task Rows_before_the_opening_ask_for_an_earlier_one()
     {
         using var home = await CreateAsync(fixture);
@@ -302,7 +332,8 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         var page = await DraftAsync(browser, account, February);
         var html = await browser.ReadPageAsync(page);
         Assert.Contains("1 ticked row is before the account's opening date, 4 Feb 2026.", html);
-        Assert.DoesNotContain("balance-check", html);
+        // Checked with the opening the file leads up to, which is filled in.
+        Assert.Contains("The balance matches the file", html);
 
         using var unread = await SendRowsAsync(browser, html, fields: [("new_opening", ""), ("new_opening.balance_cents", "lots")]);
         html = await unread.ReadHtmlAsync();
@@ -411,8 +442,8 @@ public partial class ImportPageTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.Contains("Choose a file.", await none.ReadHtmlAsync());
 
         // Past the request's own limit it isn't read as a form at all.
-        var address = AddressOf(await UploadAsync(browser, account, new byte[7 * 1024 * 1024]));
-        Assert.Contains(TooLarge, await browser.ReadPageAsync(address));
+        var address = AddressOf(await UploadAsync(browser, account, new byte[42 * 1024 * 1024]));
+        Assert.Contains("That is more than 40 MB.", await browser.ReadPageAsync(address));
 
         async Task RefusedAsync(byte[] file, string message)
         {

@@ -6,10 +6,10 @@ namespace Prospera.Server.Imports.Parsing;
 public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<ProblemRow> Problems, long? ClosingBalanceCents, long? ImpliedOpeningCents)
 {
     /// <summary>
-    /// Whether every row was read. When not, the rest may still join up, and wrongly: its balances are then good enough to check an
-    /// account against, which only says something, but never to set one by.
+    /// Whether its balances can set an account's. They can't when a row wasn't read, as the rest may still join up, and wrongly, nor when a
+    /// single row has nothing to be checked against. They are then good enough to check an account by, which only says something.
     /// </summary>
-    public bool IsWhole { get; init; } = true;
+    public bool Settles { get; init; } = true;
 
     /// <summary>What the file says about the account these rows are from.</summary>
     public FileAccount Account { get; init; } = FileAccount.Unknown;
@@ -21,8 +21,9 @@ public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<Pro
 /// share a line, its place among the transactions.
 /// </param>
 /// <param name="Description">Without account numbers: see <see cref="AccountNumberReducer"/>.</param>
+/// <param name="BankCategory">The bank's own word for its category, without account numbers; null when it gives none.</param>
 /// <param name="BankId">The bank's own id, or its SHA-256 when the id could give away an account number.</param>
-public sealed record ParsedRow(int Line, DateOnly Date, long AmountCents, string Description, string? BankId);
+public sealed record ParsedRow(int Line, DateOnly Date, long AmountCents, string Description, string? BankId, string? BankCategory = null);
 
 /// <summary>A row that can't be imported, numbered as <see cref="ParsedRow"/> is. The reason never quotes the row.</summary>
 public sealed record ProblemRow(int Line, string Reason);

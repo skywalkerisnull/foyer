@@ -15,7 +15,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     /// <summary>The field a yes comes in, whose refusal gives the ids to say it with.</summary>
     private const string Yes = "even_if_reacted";
 
-    public sealed record Given(DateOnly First, DateOnly Last, int Times, int Lately);
+    public sealed record Given(DateOnly First, DateOnly Last, int Times, int Lately, DateTime Began = default, string? Meal = null);
 
     public sealed class Page(IReadOnlyList<SolidFood> all, IReadOnlyDictionary<int, Given> given, IReadOnlySet<int> suspected, ILookup<int, int> meals, DateOnly today)
     {
@@ -98,8 +98,12 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             if (food.NamedReacted || food.WithinReacted) usual = null;
             if (usual is { } days) food.UsualEveryDays = days;
             if (given.TryGetValue(f.Id, out var itself)) (food.FirstGiven, food.LastGiven, food.TimesGiven) = (Text(itself.First), Text(itself.Last), itself.Times);
-            var last = Last(FoodRules.AndMadeFrom(all, [f.Id]));
+            var ways = FoodRules.AndMadeFrom(all, [f.Id]);
+            var last = Last(ways);
             food.LastHad = Text(last);
+            // Itself first, when it was given beside what it's in.
+            if (ways.Where(given.ContainsKey).OrderBy(id => given[id].First).ThenBy(id => given[id].Began).ThenBy(id => id != f.Id).ThenBy(id => id).Cast<int?>().FirstOrDefault() is { } first)
+                (food.FirstHad, food.FirstHadVia) = (Text(given[first].First), given[first].Meal ?? (first == f.Id ? "" : Find(first)?.Name ?? ""));
             food.State = ToContract(FoodRules.State(last, usual, today, Reacted.Contains(f.Id)));
             return food;
         }
@@ -153,6 +157,11 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         var given = await db.SolidFoodLogs.GroupBy(l => l.FoodId)
             .Select(g => new { g.Key, First = g.Min(l => l.LogDate), Last = g.Max(l => l.LogDate), Times = g.Count(), Lately = g.Count(l => l.LogDate >= week && l.LogDate <= today) })
             .ToDictionaryAsync(g => g.Key, g => new Given(g.First, g.Last, g.Times, g.Lately), ct);
+        // What each was in, the first time. A meal that has been deleted since was still what it was.
+        var began = await db.SolidFoodLogs.GroupBy(l => l.FoodId).Select(g => g.OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id).Select(l => new { l.FoodId, l.LoggedAt, l.MealLogId }).First()).ToListAsync(ct);
+        var sittings = began.Where(l => l.MealLogId != null).Select(l => l.MealLogId!.Value).Distinct().ToList();
+        var named = await db.MealLogs.IgnoreQueryFilters().Where(m => sittings.Contains(m.Id)).Join(db.Meals.IgnoreQueryFilters(), m => m.MealId, m => m.Id, (sitting, meal) => new { sitting.Id, meal.Name }).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
+        foreach (var l in began) if (given.TryGetValue(l.FoodId, out var known)) given[l.FoodId] = known with { Began = l.LoggedAt, Meal = l.MealLogId is { } sitting ? named.GetValueOrDefault(sitting) : null };
         var suspected = await FoodReactionService.SuspectedAsync(db, foods, ct);
         var meals = (await db.Meals.SelectMany(m => m.Components.Select(c => new { c.FoodId, c.MealId })).ToListAsync(ct)).ToLookup(c => c.FoodId, c => c.MealId);
         return new(foods, given, suspected, meals, today);

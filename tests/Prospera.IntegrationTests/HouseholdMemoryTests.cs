@@ -30,6 +30,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO account_number_keys (id, protected_key) VALUES (999, '\\x00')",
         "INSERT INTO account_numbers (account_id, number_print, key_id) SELECT id, 'example', 999 FROM accounts LIMIT 1",
         "INSERT INTO assistant_agreements (person_id, agreed_at, ends_at) SELECT id, now(), now() + interval '90 days' FROM people LIMIT 1",
+        "INSERT INTO bank_categories (name) VALUES ('example')",
         "INSERT INTO budget_accounts (account_id, in_budget) SELECT id, true FROM accounts WHERE kind = 'Savings' LIMIT 1",
         "INSERT INTO import_answers (id, import_id, transaction_id, date, amount_cents, match_text) SELECT gen_random_uuid(), i.id, t.id, t.date, t.amount_cents, t.match_text FROM imports i, transactions t LIMIT 1",
         "INSERT INTO import_files (id, content) VALUES (gen_random_uuid(), '\\x00')",

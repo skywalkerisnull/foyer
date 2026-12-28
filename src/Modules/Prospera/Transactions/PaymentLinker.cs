@@ -47,8 +47,11 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
 
         var paid = await PaidTransfersAsync(first, last, ct);
         await LinkCertainAsync(suggestions, fresh, fits, paid, accounts, ct);
+        // The bank's word gives way to the transfer. Undoing the link puts it back.
+        await ClearedCategories.ClearAsync(db, changes, linked, ct);
         await db.SaveChangesAsync(ct);
         await MarkRecurringAsync([.. fresh.Except(suggested).Except(fits)], paid, accounts, ct);
+        await ClearedCategories.ClearAsync(db, changes, linked, ct);
         // A credit that was taken for a refund is a payment after all.
         await PaymentSettler.DissolveAsync(db, changes, linked, ct, waited);
         await db.SaveChangesAsync(ct);
@@ -58,6 +61,9 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
+
+    /// <summary>Whether a rule or a person said what it was for. What the bank's word sorted may be a transfer all the same.</summary>
+    internal static bool IsSorted(TransactionEntity row) => row.CategoryId is not null && row.CategorisedBy != CategorySource.Bank;
 
     /// <summary>
     /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other within three days, or
@@ -95,7 +101,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
             foreach (var (side, arrived) in near)
             {
                 if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
-                if (arrived.CategoryId is not null || refunds.Contains(arrived.Id) || HasAnother(side, arrived)) continue;
+                if (IsSorted(arrived) || refunds.Contains(arrived.Id) || HasAnother(side, arrived)) continue;
                 Complete(side, arrived);
             }
         }
@@ -129,7 +135,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         var ids = clear.SelectMany(s => new[] { s.OutId, s.InId }).ToArray();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         var pairs = clear.Select(s => (Out: rows[s.OutId], In: rows[s.InId]))
-            .Where(p => new[] { p.Out, p.In }.All(t => t.CategoryId is null && t.LinkedBy != LinkSource.Undone && !t.IsSplit)).ToList();
+            .Where(p => new[] { p.Out, p.In }.All(t => !IsSorted(t) && t.LinkedBy != LinkSource.Undone && !t.IsSplit)).ToList();
         if (pairs.Count == 0) return;
         var before = await LinkedByPeopleAsync([.. pairs.Select(p => p.Out.AccountId).Distinct()], ct);
         var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.In), ct);
@@ -157,7 +163,7 @@ public sealed partial class PaymentLinker(ProsperaDbContext db, ChangeRecorder c
         var ids = free.Where(paid.ContainsKey).ToArray();
         if (ids.Length == 0) return;
         var rows = await db.Transactions
-            .Where(t => ids.Contains(t.Id) && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.CategoryId == null && t.LinkedBy != LinkSource.Undone)
+            .Where(t => ids.Contains(t.Id) && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && (t.CategoryId == null || t.CategorisedBy == CategorySource.Bank) && t.LinkedBy != LinkSource.Undone)
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
         if (rows.Count == 0) return;
         var transfers = (await occurrences.ItemsAsync(ct)).Where(i => i is { Kind: RecurringKind.Transfer, OtherAccountId: not null }).ToList();

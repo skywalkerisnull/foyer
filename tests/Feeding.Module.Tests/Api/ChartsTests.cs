@@ -235,12 +235,19 @@ public class ChartsTests(Containers containers)
         Assert.Equal([new SolidsWeek { Date = "2026-06-29", Foods = 1 }, new SolidsWeek { Date = "2026-07-06", Foods = 2, Allergens = 1, Reactions = 1 }], weeks);
 
         var room = await api.GetAsync<ListRoomTemperaturesResponse>($"charts/room?first=2026-07-10&last=2026-07-10{Sydney}");
-        Assert.Equal(("Nursery", 15), (room.Sensor, room.MinutesEach));
-        Assert.Equal([(Rest.At("2026-07-10T00:00Z"), 20.5), (Rest.At("2026-07-10T00:15Z"), 22)], room.Temperatures.Select(t => (t.Time, t.TemperatureC)));
-        Assert.Equal([2, 1], room.Temperatures.Select(t => t.Readings));
-        // What was read, which the average hides.
-        Assert.Equal([(20, 21), (22, 22)], room.Temperatures.Select(t => (t.LowestC, t.HighestC)));
-        Assert.Equal((60, 1), await api.GetAsync<ListRoomTemperaturesResponse>($"charts/room?first=2026-07-04&last=2026-07-10{Sydney}") is var hourly ? (hourly.MinutesEach, hourly.Temperatures.Count) : default);
+        Assert.Equal(("Nursery", 5), (room.Sensor, room.MinutesEach));
+        Assert.Equal([(Rest.At("2026-07-10T00:00Z"), 20), (Rest.At("2026-07-10T00:10Z"), 21), (Rest.At("2026-07-10T00:15Z"), 22)], room.Temperatures.Select(t => (t.Time, t.TemperatureC)));
+        // As finely as today's app draws it: the first day, how long each part is, and how many there are.
+        foreach (var (first, each, parts) in new[] { ("2026-07-09", 5, 3), ("2026-07-08", 15, 2), ("2026-07-04", 15, 2), ("2026-07-03", 60, 1), ("2026-06-11", 60, 1), ("2026-06-10", 180, 1) })
+        {
+            room = await api.GetAsync<ListRoomTemperaturesResponse>($"charts/room?first={first}&last=2026-07-10{Sydney}");
+            Assert.Equal((first, each, parts), (first, room.MinutesEach, room.Temperatures.Count));
+            if (each != 15) continue;
+            Assert.Equal([(Rest.At("2026-07-10T00:00Z"), 20.5), (Rest.At("2026-07-10T00:15Z"), 22)], room.Temperatures.Select(t => (t.Time, t.TemperatureC)));
+            Assert.Equal([2, 1], room.Temperatures.Select(t => t.Readings));
+            // What was read, which the average hides.
+            Assert.Equal([(20, 21), (22, 22)], room.Temperatures.Select(t => (t.LowestC, t.HighestC)));
+        }
     }
 
     [Theory]
