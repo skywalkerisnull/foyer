@@ -1,7 +1,7 @@
 @page "/mise/recipes/{Id}/prep"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 @inject NavigationManager Nav
 @inject ISettings Settings
 
@@ -85,7 +85,7 @@
             DishesPosted = DishesPosted, Dishes = Dishes, With = With, Saved = Saved, Add = Add, Drop = Drop, WithPick = WithPick, WithPicksPosted = WithPicksPosted,
             WithKgFor = WithKgFor, WithKg = WithKg, WithDoneness = WithDoneness,
         };
-        model = await StartCookingModel.LoadAsync(Api, Id, query, Clock.GetUtcNow(), Weeks.Zone(Configuration), CookWays.For(Settings, Http), CancellationToken.None);
+        model = await StartCookingModel.LoadAsync(Api, Id, query, Clock.GetUtcNow(), Zones.Home, CookWays.For(Settings, Http), CancellationToken.None);
 
         // "Start now": pin the moment in the address, so a reload keeps the same timeline.
         if (model is { Choices.PinStarted: not null } && Start == 1 && model.Errors.Count == 0)
