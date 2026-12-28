@@ -19,6 +19,7 @@ internal static class HomeSettings
         HouseWeeks.Setting,
         Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true),
         .. Lumen.LumenSettings.Ours,
+        .. Infrastructure.RequestLimits.All,
     ];
 }
 

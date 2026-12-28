@@ -63,13 +63,14 @@ public interface IModule
 /// <param name="NoChildren">It turns children away itself, so letting one in isn't offered.</param>
 /// <param name="KeepsNothing">True when nothing of it may be kept on a device: the Home saved for being without a connection leaves out its card and what needs a look.</param>
 /// <param name="HearsBack">True when it registers an <see cref="IHearsBack"/>.</param>
+/// <param name="Ongoing">Addresses a page keeps asking for as long as it's open, so that whoever watches isn't cut off: they aren't counted in how fast someone's requests may come.</param>
 /// <param name="Models">What it asks a language model for (<see cref="IModels"/>), besides Lumen.</param>
 public sealed record ModuleInfo(string Id, string Name, string About, string Icon, string Colour, IReadOnlyList<Tab> Tabs,
     IReadOnlyList<string> Features, bool AdultsOnly = false, IReadOnlyList<string>? Stylesheets = null, IReadOnlyList<string>? Scripts = null, bool OwnStyles = false,
     IReadOnlyList<string>? PicturesFrom = null, string? SharedTo = null, string? Worker = null, IReadOnlyList<NotificationKind>? Notifications = null,
     IReadOnlyList<Permission>? Permissions = null, IReadOnlyList<Setting>? Settings = null, bool KeepsNothing = false, bool StartsClosed = false, bool NoChildren = false,
     IReadOnlyList<Feature>? Switches = null, IReadOnlyList<ModelUse>? Models = null, bool HearsBack = false,
-    IReadOnlyList<Shortcut>? Shortcuts = null);
+    IReadOnlyList<Shortcut>? Shortcuts = null, IReadOnlyList<string>? Ongoing = null);
 
 /// <param name="Name">"Shopping".</param>
 public sealed record Shortcut(string Name, string Path);
