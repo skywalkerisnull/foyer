@@ -1,0 +1,11 @@
+@* Under the question a form came back with, about what's been reacted to. Its yes is to the foods the question named, and it's never ticked for them. *@
+@if (Of.Error("even_if_reacted") is { } named)
+{
+    <label class="pick"><input type="checkbox" name="@Forms.Sure" value="@named" aria-describedby="@About-error" data-land autofocus />Save it anyway</label>
+}
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    /// <summary>The box the question is under.</summary>
+    [Parameter, EditorRequired] public string About { get; set; } = "";
+}
