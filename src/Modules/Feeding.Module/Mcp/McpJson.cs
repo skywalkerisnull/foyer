@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Feeding.Contracts.V1;
 using Feeding.Module.Web;
+using Foyer;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using ModelContextProtocol;
@@ -51,6 +52,76 @@ internal sealed class Telling(FeedingClient api, Household home, TimeProvider cl
     /// while it's empty the API refuses.
     /// </summary>
     public IReadOnlyList<int> Yes { get; set; } = [];
+
+    /// <summary>The same for the other children it's also for: each child with a food, as also_if_reacted has it.</summary>
+    public IReadOnlyList<string> AlsoYes { get; set; } = [];
+
+    public const string Child = "Whose, by name or by id from list_children. Needed when there's more than one.";
+    public const string AlsoFor = "Other children it's for as well, by name or id: each gets a record of their own, all of them or none. Leave out unless the person says so.";
+
+    /// <summary>The child a tool was told of, for its calls to be about (<see cref="FeedingClient.Only"/>). Null when none was said: then the API says so, or it's the only one.</summary>
+    public async Task<Baby?> ChildAsync(string? said) => string.IsNullOrWhiteSpace(said) ? null : (await ChildrenAsync([said]))[0];
+
+    public async Task<IReadOnlyList<Baby>> ChildrenAsync(string[]? said)
+    {
+        if (said is not { Length: > 0 }) return [];
+        var all = await api.BabiesAsync();
+        return [.. said.Select(one => all.Where(b => string.Equals(Words.Name(all, b), one.Trim(), StringComparison.CurrentCultureIgnoreCase) || one.Trim() == $"{b.Id}").ToList() is [var found]
+            ? found : throw new McpException($"“{one}” isn't one child's name or id. list_children says who there are.")).DistinctBy(b => b.Id)];
+    }
+
+    /// <summary>" for “Wren” and “Jay”", for a question about something for one of several.</summary>
+    public async Task<string> ForAsync(IEnumerable<Baby> children) => await api.BabiesAsync() is var all && all.Count > 1 && children.Select(c => AsksFirstAttribute.Named(Words.Name(all, c))).ToList() is { Count: > 0 } names
+        ? $" for {(names.Count > 1 ? $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}" : names[0])}" : "";
+
+    /// <summary>
+    /// The question about what children have reacted to, put child by child: <paramref name="these"/> is asked in work about each, and gives the foods that are new to them. The first is the
+    /// child it's about, whose yes is <see cref="Yes"/>, and the others' go in <see cref="AlsoYes"/>. Null when there's nothing to ask.
+    /// </summary>
+    public async Task<string?> AskEachAsync(Baby? first, IReadOnlyList<Baby> others, bool askFirst, Func<Task<IEnumerable<Food>>> these)
+    {
+        var (says, yes) = (new List<string>(), new List<string>());
+        if (askFirst)
+        {
+            using var whose = first is null ? null : api.Only(first);
+            var (text, asked) = Reacted(await these());
+            Yes = asked;
+            if (text is not null) says.Add(others.Count > 0 && first is not null ? $"{AsksFirstAttribute.Named(Words.Name(await api.BabiesAsync(), first))}: {text}" : text);
+        }
+
+        foreach (var child in others)
+        {
+            using var whose = api.Only(child);
+            var (text, asked) = Reacted(await these());
+            if (text is null) continue;
+            says.Add($"{AsksFirstAttribute.Named(Words.Name(await api.BabiesAsync(), child))}: {text}");
+            yes.AddRange(asked.Select(f => $"{child.Id}-{f}"));
+        }
+
+        AlsoYes = yes;
+        return says.Count == 0 ? null : string.Join(' ', says);
+    }
+
+    /// <summary>The question about those of these that one child has reacted to, and which they are.</summary>
+    public static (string? Text, IReadOnlyList<int> Asked) Reacted(IEnumerable<Food> these)
+    {
+        var asked = these.Where(f => f.State == FoodState.Reacted).DistinctBy(f => f.Id).ToList();
+        return (asked.Count == 0 ? null : $"A reaction to {Named(asked.Select(f => f.Name))}, or to something that counts with {(asked.Count > 1 ? "them" : "it")}, is recorded. Ask your doctor before giving {(asked.Count > 1 ? "them" : "it")} again.", [.. asked.Select(f => f.Id)]);
+    }
+
+    /// <summary>All of them, as a yes is to each.</summary>
+    public static string Named(IEnumerable<string> names) => names.Distinct().Select(AsksFirstAttribute.Named).ToList() is var all && all.Count > 1 ? $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}" : string.Concat(all);
+
+    /// <summary>What was made, and for each of the others by name.</summary>
+    public async Task<string> OfAsync(CreateServingsResponse made)
+    {
+        JsonNode Servings(IEnumerable<Serving> all) => new JsonArray([.. all.Select(s => Node(s))]);
+        var said = new JsonObject { ["servings"] = Servings(made.Servings) };
+        if (made.Also.Count == 0) return said.ToJsonString();
+        var babies = await api.BabiesAsync();
+        said["also"] = new JsonArray([.. made.Also.Select(a => (JsonNode)new JsonObject { ["child"] = Words.Name(babies, babies.First(b => b.Id == a.BabyId)), ["childId"] = a.BabyId, ["servings"] = Servings(a.Servings) })]);
+        return said.ToJsonString();
+    }
 
     public string Zone => home.Zone.Id;
     public DateOnly Today => home.Today;

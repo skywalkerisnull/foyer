@@ -313,6 +313,37 @@ public class ToolTests(Containers containers)
         }
     }
 
+    /// <summary>For several children, the question names each and what they reacted to, and the yes is to that.</summary>
+    [Fact]
+    public async Task Solids_for_several_children_name_them_in_what_is_asked()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        using var api = await app.ApiAsync();
+        var home = await AlsoForTests.HomeAsync(api);
+        await AlsoForTests.ReactedAsync(api, home.Jay, home.Egg);
+        async Task<int> EatenAsync(int baby) => (await api.GetAsync<ListServingsResponse>($"servings?first={DateTime.UtcNow.AddDays(-2):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(2):yyyy-MM-dd}&baby_id={baby}")).Servings.Count;
+        async Task<int> PlannedAsync(int baby) => (await api.GetAsync<ListPlannedMealsResponse>($"plans?first=2031-05-04&last=2031-05-04&baby_id={baby}")).PlannedMeals.Sum(m => m.Items.Count);
+
+        var made = await helper.ReadAsync("log_solids", new { foodIds = new[] { home.Pear }, child = "wren", alsoFor = new[] { "Jay", $"{home.Robin}" } });
+        Assert.Equal(["Jay", "Robin"], made["also"]!.AsArray().Select(a => (string)a!["child"]!));
+        Assert.Equal((1, 1, 1), (await EatenAsync(1), await EatenAsync(home.Jay), await EatenAsync(home.Robin)));
+
+        var (asked, _) = await helper.AskAsync("log_solids", new { foodIds = new[] { home.Egg }, newFoods = new[] { new { name = "Egg sandwich", allergen = false } }, child = "Wren", alsoFor = new[] { "Jay", "Robin" } });
+        Assert.StartsWith("Log “Egg” and “Egg sandwich” for “Wren”, “Jay” and “Robin”. “Jay”: A reaction to “Egg”", asked, StringComparison.Ordinal);
+        Assert.Equal((3, 3, 3), (await EatenAsync(1), await EatenAsync(home.Jay), await EatenAsync(home.Robin)));
+
+        (asked, _) = await helper.AskAsync("plan_solids", new { date = "2031-05-04", meal = "Lunch", foodIds = new[] { home.Egg }, mealIds = Array.Empty<int>(), child = "Wren", alsoFor = new[] { "Jay" } });
+        Assert.StartsWith("Plan “Egg” for lunch on 04/05/2031 for “Wren” and “Jay”. “Jay”: A reaction to “Egg”", asked, StringComparison.Ordinal);
+        Assert.Equal((1, 1, 0), (await PlannedAsync(1), await PlannedAsync(home.Jay), await PlannedAsync(home.Robin)));
+
+        // It can't say yes itself, nor say it of somebody there isn't, or of nobody.
+        Assert.Contains("doesn't take alsoIfReacted", (await helper.TryAsync("log_solids", new { foodIds = new[] { home.Egg }, child = "Wren", alsoFor = new[] { "Jay" }, alsoIfReacted = new[] { $"{home.Jay}-{home.Egg}" } })).Text);
+        Assert.Contains("list_children", (await helper.TryAsync("log_solids", new { foodIds = new[] { home.Pear }, child = "Wren", alsoFor = new[] { "Sam" } })).Text);
+        Assert.Contains("which child", (await helper.TryAsync("log_solids", new { foodIds = new[] { home.Pear }, alsoFor = new[] { "Jay" } })).Text);
+        Assert.Equal((3, 3, 3), (await EatenAsync(1), await EatenAsync(home.Jay), await EatenAsync(home.Robin)));
+    }
+
     [Fact]
     public async Task The_same_thing_sent_again_is_logged_once()
     {

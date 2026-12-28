@@ -548,6 +548,33 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     }
 
     [Fact]
+    public async Task Kept_for_two_children_it_says_both_and_is_recorded_for_both()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int jay;
+        using (var before = await app.ApiAsync())
+        {
+            await before.FoodAsync("Pear");
+            await before.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+            jay = (await before.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        }
+
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/solids");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Pear" }).CheckAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Jay" }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToContainTextAsync("Wren and Jay: Pear");
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        foreach (var baby in (int[])[1, jay])
+            Assert.Equal("Pear", Assert.Single((await api.GetAsync<ListServingsResponse>($"servings?first={DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(1):yyyy-MM-dd}&baby_id={baby}")).Servings).Name);
+    }
+
+    [Fact]
     public async Task A_night_of_sleeps_with_no_signal_is_a_night_of_sleeps()
     {
         await using var app = await FeedingApp.StartAsync(Containers);

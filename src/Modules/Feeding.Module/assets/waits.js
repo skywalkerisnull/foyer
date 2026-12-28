@@ -13,7 +13,10 @@
 
   const news = form => [...form.querySelectorAll('[name^=new_food]')].map(box => box.value.trim()).filter(Boolean);
   // With several children, whose comes first: the bar that lists these is over every child's pages.
-  const label = form => { const name = form.elements.baby?.dataset.name; return (name ? name + ': ' : '') + what(form); };
+  const label = form => {
+    const names = [form.elements.baby?.dataset.name, ...[...form.querySelectorAll('[name=also_for_ids]:checked')].map(one => one.dataset.name)].filter(Boolean);
+    return (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}: ` : names.length ? names[0] + ': ' : '') + what(form);
+  };
   const what = form => {
     const kind = LOG.exec(form.getAttribute('action'))[1], when = value(form, 'time');
     switch (value(form, '_handler')) {
@@ -133,7 +136,7 @@
   };
 
   // Whether something kept is for the child this part of the page is about. One kept before forms said so is for the only one there was.
-  const same = (change, part) => { const its = foyer.field(change, 'baby'), here = part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby; return !its || !here || its === here; };
+  const same = (change, part) => { const its = foyer.field(change, 'baby'), here = part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby; return !its || !here || its === here || change.fields.some(([name, value]) => name === 'also_for_ids' && value === here); };
 
   let unanswered = false;
   document.addEventListener('feeding:states', event => { unanswered = !event.detail.asked; waiting(); });

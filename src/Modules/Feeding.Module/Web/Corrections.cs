@@ -188,7 +188,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         var wanted = Planned(p);
         try
         {
-            await api.SetPlanAsync(wanted, ct);
+            await api.SetPlanAsync(wanted, ct, p.Ids(Partials.AlsoFor.Field), Partials.AlsoFor.Yes(p));
             return new(true, p, Logbook.NoErrors);
         }
         catch (ApiValidationException e)
@@ -198,7 +198,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         catch (ApiChangedException)
         {
             var now = await PlannedAsync(day, meal, ct);
-            p = p.Onto(Forms.Of(now)).With(Forms.Sure, "");
+            p = p.Onto(Forms.Of(now)).With(Forms.Sure, "").With(Partials.AlsoFor.Sure, "");
             names = await NamesAsync(ct);
             return new(false, p, Logbook.NoErrors, new([("Planned", Line(now), Line(Planned(p)))]));
         }

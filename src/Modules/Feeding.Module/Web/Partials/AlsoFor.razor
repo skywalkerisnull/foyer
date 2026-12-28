@@ -1,0 +1,52 @@
+@inject FeedingClient Api
+@* The other children who had the same, or are to: each gets a record of their own. None is ticked to begin with, and with one child there's nothing here. *@
+@if (others.Count > 0 || Of.Error("also_for") is not null)
+{
+    <fieldset id="also-for" aria-describedby="also_for-error">
+        <legend>Also for</legend>
+        @if (Says.Length > 0)
+        {
+            <p class="n">@Says</p>
+        }
+        <div class="picks">
+        @foreach (var (id, name) in others)
+        {
+            <label class="pick"><input type="checkbox" name="@Field" value="@id" checked="@Of.Posted.Ids(Field).Contains(id)" data-name="@name" /><span class="name">@name</span></label>
+        }
+        </div>
+        <p class="wrong" id="also_for-error">@Of.Error("also_for")</p>
+        @* Its yes is to the children and the foods the question named, and it's never ticked for them. *@
+        @if (Of.Error(Sure) is { } named)
+        {
+            <p class="n">Nothing is saved yet, for anyone.</p>
+            <label class="pick"><input type="checkbox" name="@Sure" value="@named" aria-describedby="also_for-error" data-land="@(Of.Error("even_if_reacted") is null)" autofocus="@(Of.Error("even_if_reacted") is null)" />Save it for @Words.And([.. others.Where(o => named.Split(',').Any(n => n.StartsWith($"{o.Id}-", StringComparison.Ordinal))).Select(o => o.Name)]) anyway</label>
+        }
+    </fieldset>
+}
+
+@code {
+    /// <summary>Who's ticked, and the yes to what they've reacted to: a child and a food for each, "2-7,3-7".</summary>
+    public const string Field = "also_for_ids", Sure = "also_if_reacted";
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter] public string Says { get; set; } = "";
+    private IReadOnlyList<(int Id, string Name)> others = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var (all, whose) = (await Api.BabiesAsync(), await Api.WhoseAsync());
+        // A form that doesn't say whose it is can't say who else's.
+        if (whose is not null) others = [.. all.Where(b => !b.PutAway && b.Id != whose).Select(b => (b.Id, Words.Name(all, b)))];
+    }
+
+    public static string[] Yes(Posted p) => p[Sure].Split(',', StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>"Wren and Jay", for what was just done for several. Nothing when it was for one.</summary>
+    public static async Task<string> NamesAsync(FeedingClient api, IReadOnlyCollection<int> also)
+    {
+        if (also.Count == 0) return "";
+        var (all, whose) = (await api.BabiesAsync(), await api.WhoseAsync());
+        var names = all.Where(b => b.Id != whose && also.Contains(b.Id)).Prepend(all.FirstOrDefault(b => b.Id == whose)).OfType<Baby>().Select(b => Words.Name(all, b)).ToList();
+        // All of them: one left out would seem not to have been recorded.
+        return names.Count > 1 ? $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}" : "";
+    }
+}

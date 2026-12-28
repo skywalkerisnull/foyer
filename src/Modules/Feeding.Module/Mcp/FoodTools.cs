@@ -57,20 +57,21 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     /// <summary>The question about those of these that have been reacted to, which is then what a yes is to. Null when there are none.</summary>
     private string? Ask(IEnumerable<Food> these)
     {
-        var asked = these.Where(f => f.State == FoodState.Reacted).DistinctBy(f => f.Id).ToList();
-        tell.Yes = [.. asked.Select(f => f.Id)];
-        return asked.Count == 0 ? null : $"A reaction to {Named(asked.Select(f => f.Name))}, or to something that counts with {(asked.Count > 1 ? "them" : "it")}, is recorded. Ask your doctor before giving {(asked.Count > 1 ? "them" : "it")} again.";
+        (var question, tell.Yes) = Telling.Reacted(these);
+        return question;
     }
 
-    /// <summary>All of them, as a yes is to each.</summary>
-    private static string Named(IEnumerable<string> names) => names.Distinct().Select(AsksFirstAttribute.Named).ToList() is var all && all.Count > 1 ? $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}" : string.Concat(all);
+    private static string Named(IEnumerable<string> names) => Telling.Named(names);
 
     /// <summary>The same about a new name, as the API asks it.</summary>
-    private string? AskName(string name, IReadOnlyCollection<int> madeFrom, int self, IReadOnlyList<Food> foods)
+    private string? AskName(string name, IReadOnlyCollection<int> madeFrom, int self, IReadOnlyList<Food> foods) => Ask(InName(name, madeFrom, self, foods));
+
+    /// <summary>What a name has in it that's been reacted to, and nobody said it's made from.</summary>
+    internal static IEnumerable<Food> InName(string name, IReadOnlyCollection<int> madeFrom, int self, IReadOnlyList<Food> foods)
     {
         var known = foods.Where(f => f.Id != self).Select(f => new SolidFood { Id = f.Id, Name = f.Name, HierarchyAsParent = [.. f.UsedIn.Select(id => new SolidFoodHierarchy { ParentId = f.Id, ChildId = id })] }).ToList();
         var named = FoodRules.OnlyNamedIn(name, madeFrom, known, foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Id).ToHashSet()).Select(f => f.Id).ToHashSet();
-        return Ask(foods.Where(f => named.Contains(f.Id)));
+        return foods.Where(f => named.Contains(f.Id));
     }
 
     private async Task<IReadOnlyList<Food>> EveryFoodAsync(CancellationToken ct) => await api.FoodsAsync(tell.Zone, ct, deleted: true);
@@ -240,12 +241,14 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
     public async Task<string> Plan([Description("The first day, YYYY-MM-DD.")] string from, [Description("The last day, YYYY-MM-DD.")] string to, CancellationToken ct) =>
         tell.List("plannedMeals", await api.PlanAsync(Telling.Date(from), Telling.Date(to), ct));
 
-    [Rpc("ListPlannedMeals", "SetPlannedMeal")]
+    [Rpc("ListPlannedMeals", "SetPlannedMeal", "ListBabies")]
     [AsksFirst(Says = nameof(SaysPlan))]
     [McpServerTool(Name = "plan_solids", Title = "Plan solids", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Says what's planned for one meal of one day, in place of anything planned for it before: read get_solids_plan first. Nothing in either list means nothing is planned. Never suggest what's been reacted to, which asks first, or what list_foods or list_baby_meals gives with named_reacted or within_reacted, which doesn't.")]
-    public async Task<string> SetPlan([Description("YYYY-MM-DD.")] string date, DayMeal meal, [Description(FoodId)] int[] foodIds, [Description(MealId)] int[] mealIds, CancellationToken ct = default)
+    [Description("Says what's planned for one meal of one day, in place of anything planned for it before: read get_solids_plan first. Nothing in either list means nothing is planned. Never suggest what's been reacted to, which asks first, or what list_foods or list_baby_meals gives with named_reacted or within_reacted, which doesn't. For the others in alsoFor it's added to what they have planned, and nothing of theirs is taken off.")]
+    public async Task<string> SetPlan([Description("YYYY-MM-DD.")] string date, DayMeal meal, [Description(FoodId)] int[] foodIds, [Description(MealId)] int[] mealIds, [Description(Telling.Child)] string? child = null, [Description(Telling.AlsoFor)] string[]? alsoFor = null, CancellationToken ct = default)
     {
+        var others = await tell.ChildrenAsync(alsoFor);
+        using var whose = await tell.ChildAsync(child) is { } baby ? api.Only(baby) : null;
         var day = Telling.Date(date);
         try
         {
@@ -253,7 +256,7 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
             {
                 Date = date, MealOfDay = (MealOfDay)(int)meal, Version = (await PlannedAsync(day, meal, ct))?.Version ?? "", EvenIfReacted = { tell.Yes },
                 Items = { foodIds.Select(f => new PlannedItem { FoodId = f }), mealIds.Select(m => new PlannedItem { MealId = m }) },
-            }, ct);
+            }, ct, others.Select(b => b.Id), tell.AlsoYes);
         }
         catch (ApiChangedException)
         {
@@ -265,17 +268,26 @@ internal sealed class FoodTools(FeedingClient api, Telling tell)
 
     private async Task<PlannedMeal?> PlannedAsync(DateOnly day, DayMeal meal, CancellationToken ct) => (await api.PlanAsync(day, day, ct)).FirstOrDefault(p => p.MealOfDay == (MealOfDay)(int)meal);
 
-    [Rpc("ListPlannedMeals", "ListFoods", "ListMeals")]
+    [Rpc("ListPlannedMeals", "ListFoods", "ListMeals", "ListBabies")]
     private async Task<string?> SaysPlan(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         var (day, meal) = (Telling.Date(Telling.Held<string>(call, "date")), Telling.Held<DayMeal>(call, "meal"));
-        var was = (await PlannedAsync(day, meal, ct))?.Items.ToList() ?? [];
-        var foodIds = Telling.Held<int[]>(call, "foodIds").Except(was.Where(i => i.HasFoodId).Select(i => i.FoodId)).ToHashSet();
-        var mealIds = Telling.Held<int[]>(call, "mealIds").Except(was.Where(i => i.HasMealId).Select(i => i.MealId)).ToHashSet();
-        var meals = mealIds.Count == 0 ? [] : (await api.MealsAsync(ct)).Where(m => mealIds.Contains(m.Id)).ToList();
-        var foods = (await EveryFoodAsync(ct)).ToDictionary(f => f.Id);
-        var single = foods.Values.Where(f => foodIds.Contains(f.Id)).ToList();
-        return Ask([.. single, .. meals.SelectMany(m => m.Foods).Select(f => foods[f.FoodId])]) is { } question
-            ? $"Plan {Named([.. single.Select(f => f.Name), .. meals.Select(m => m.Name)])} for {meal.ToString().ToLowerInvariant()} on {day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}. {question}" : null;
+        var (first, others) = (await tell.ChildAsync(Telling.HeldOr<string>(call, "child")), await tell.ChildrenAsync(Telling.HeldOr<string[]>(call, "alsoFor")));
+        var added = new HashSet<string>();
+        if (await tell.AskEachAsync(first, others, true, NewAsync) is not { } question) return null;
+        return $"Plan {Named(added)} for {meal.ToString().ToLowerInvariant()} on {day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}{await tell.ForAsync(first is null ? others : [first, .. others])}. {question}";
+
+        // What isn't planned for that child already.
+        async Task<IEnumerable<Food>> NewAsync()
+        {
+            var was = (await PlannedAsync(day, meal, ct))?.Items.ToList() ?? [];
+            var foodIds = Telling.Held<int[]>(call, "foodIds").Except(was.Where(i => i.HasFoodId).Select(i => i.FoodId)).ToHashSet();
+            var mealIds = Telling.Held<int[]>(call, "mealIds").Except(was.Where(i => i.HasMealId).Select(i => i.MealId)).ToHashSet();
+            var meals = mealIds.Count == 0 ? [] : (await api.MealsAsync(ct)).Where(m => mealIds.Contains(m.Id)).ToList();
+            var foods = (await EveryFoodAsync(ct)).ToDictionary(f => f.Id);
+            var single = foods.Values.Where(f => foodIds.Contains(f.Id)).ToList();
+            added.UnionWith([.. single.Select(f => f.Name), .. meals.Select(m => m.Name)]);
+            return [.. single, .. meals.SelectMany(m => m.Foods).Select(f => foods[f.FoodId])];
+        }
     }
 }

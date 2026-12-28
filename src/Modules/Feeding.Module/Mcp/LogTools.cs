@@ -222,16 +222,43 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
             if (category is { } c) e.Category = (EventCategory)(int)c;
         }, ct));
 
-    [Rpc("CreateServings")]
+    [Rpc("CreateServings", "ListBabies")]
+    [AsksFirst(Says = nameof(SaysSolids))]
     [McpServerTool(Name = "log_solids", Title = "Log solids", Destructive = false, OpenWorld = false)]
-    [Description("Logs everything eaten at one sitting: foods from list_foods, meals from list_baby_meals, and new foods by name. All of it is recorded, or none.")]
+    [Description("Logs everything eaten at one sitting: foods from list_foods, meals from list_baby_meals, and new foods by name. All of it is recorded, or none. Something another child in alsoFor has reacted to asks first.")]
     public async Task<string> Solids(int[]? foodIds = null, int[]? mealIds = null, [Description("Only what isn't in list_foods. Say if it's a common allergen.")] NewFoodToLog[]? newFoods = null,
-        [Description("Leave out to go by the time of day.")] DayMeal? meal = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
-        tell.List("servings", await api.AddAsync(new CreateServingsRequest
+        [Description("Leave out to go by the time of day.")] DayMeal? meal = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null,
+        [Description(Telling.Child)] string? child = null, [Description(Telling.AlsoFor)] string[]? alsoFor = null, CancellationToken ct = default)
+    {
+        var others = await tell.ChildrenAsync(alsoFor);
+        using var whose = await tell.ChildAsync(child) is { } baby ? api.Only(baby) : null;
+        return await tell.OfAsync(await api.AddForAllAsync(new CreateServingsRequest
         {
             ClientId = Telling.IdOr(clientId), TimeZone = tell.Zone, Time = tell.At(time), MealOfDay = (MealOfDay)(int)(meal ?? 0), Notes = notes ?? "",
             FoodIds = { foodIds ?? [] }, MealIds = { mealIds ?? [] }, NewFoods = { (newFoods ?? []).Select(f => new NewFood { Name = f.Name, Allergen = f.Allergen }) },
+            AlsoFor = { others.Select(b => b.Id) }, AlsoIfReacted = { tell.AlsoYes },
         }, ct));
+    }
+
+    /// <summary>Only about the others: what the child it's for has eaten is never a question.</summary>
+    [Rpc("ListBabies", "ListFoods", "ListMeals")]
+    private async Task<string?> SaysSolids(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        var others = await tell.ChildrenAsync(Telling.HeldOr<string[]>(call, "alsoFor"));
+        // Whose it is comes first, and the API says so.
+        if (others.Count == 0 || await tell.ChildAsync(Telling.HeldOr<string>(call, "child")) is not { } first) return null;
+        var (foodIds, mealIds, added) = (Telling.HeldOr<int[]>(call, "foodIds") ?? [], Telling.HeldOr<int[]>(call, "mealIds") ?? [], (Telling.HeldOr<NewFoodToLog[]>(call, "newFoods") ?? []).Select(f => f.Name.Trim()).ToList());
+        var names = new HashSet<string>();
+        if (await tell.AskEachAsync(first, others, false, async () =>
+        {
+            var foods = await api.FoodsAsync(tell.Zone, ct, deleted: true);
+            var meals = mealIds.Length == 0 ? [] : (await api.MealsAsync(ct)).Where(m => mealIds.Contains(m.Id)).ToList();
+            names.UnionWith([.. foods.Where(f => foodIds.Contains(f.Id)).Select(f => f.Name), .. meals.Select(m => m.Name), .. added]);
+            var inMeals = meals.SelectMany(m => m.Foods).Select(f => f.FoodId).ToHashSet();
+            return [.. foods.Where(f => foodIds.Contains(f.Id) || inMeals.Contains(f.Id) || (!f.Deleted && added.Contains(f.Name, StringComparer.OrdinalIgnoreCase))), .. added.SelectMany(name => FoodTools.InName(name, [], 0, foods))];
+        }) is not { } question) return null;
+        return $"Log {Telling.Named(names)}{await tell.ForAsync([first, .. others])}. {question}";
+    }
 
     [Rpc("GetServing", "UpdateServing")]
     [McpServerTool(Name = "change_solids", Title = "Change solids", Destructive = true, Idempotent = true, OpenWorld = false)]
