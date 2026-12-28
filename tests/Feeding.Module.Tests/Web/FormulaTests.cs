@@ -42,6 +42,7 @@ public class FormulaTests(Containers containers)
         var page = await browser.PageAsync("/feeding/formula?weight_kg=7&age_months=4");
         Assert.Matches("5 days to 3 months 150 1050 mL 3 to 6 months \\(now\\) 120 840 mL 6 to 12 months 100 700 mL", Browsing.Words(page));
         Assert.Contains("Children's Health Queensland", Browsing.Words(page));
+        Assert.Contains("90 to 120 mL from 6 to 12 months", Browsing.Words(page));
         Assert.DoesNotContain("(now)", Browsing.Words(await browser.PageAsync("/feeding/formula?weight_kg=9&age_months=12")));
     }
 
