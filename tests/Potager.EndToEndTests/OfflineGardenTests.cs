@@ -81,7 +81,7 @@ public class OfflineGardenTests(Services services, Browser browser)
         await using var _ = foyer;
         using var __ = api;
         await page.Context.SetOfflineAsync(true);
-        foreach (var (path, has) in new[] { ("garden", "Tomatoes"), ("jobs", "Water Back fence"), ("plants", "What can go in now"), ("harvests", "Record a harvest"), ("harvests/new?planting=" + planting, "Tomatoes, Back fence"), ("plantings/new", "Plant something"), ("plantings/" + planting, "Finished with it?") })
+        foreach (var (path, has) in new[] { ("garden", "Tomatoes"), ("jobs", "Water Back fence"), ("plants", "Start now"), ("harvests", "Record a harvest"), ("harvests/new?planting=" + planting, "Tomatoes, Back fence"), ("plantings/new", "Plant something"), ("plantings/" + planting, "Finished with it?") })
         {
             await GoAsync(foyer, page, path);
             await Expect(page.Locator("main")).ToContainTextAsync(has);

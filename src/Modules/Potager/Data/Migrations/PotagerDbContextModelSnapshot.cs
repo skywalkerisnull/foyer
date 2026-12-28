@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228070603_Families";
+    public override string LastMigrationId => "20261228185012_Figures";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -291,6 +291,29 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("fill_notices", "potager");
             });
 
+        modelBuilder.Entity("Potager.Data.FrostNightEntity", b =>
+            {
+                b.Property<DateOnly>("Night")
+                    .HasColumnType("date")
+                    .HasColumnName("night");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<bool>("Again")
+                    .HasColumnType("boolean")
+                    .HasColumnName("again");
+
+                b.Property<bool>("CalledOff")
+                    .HasColumnType("boolean")
+                    .HasColumnName("called_off");
+
+                b.HasKey("Night", "Subject");
+
+                b.ToTable("frost_nights", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.HarvestEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -503,6 +526,25 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue((short)0)
                     .HasColumnName("family");
 
+                b.Property<short>("Frost")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("frost");
+
+                b.Property<string>("Key")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("key");
+
+                b.Property<short?>("MinSoilC")
+                    .HasColumnType("smallint")
+                    .HasColumnName("min_soil_c");
+
+                b.Property<short?>("MonthsFor")
+                    .HasColumnType("smallint")
+                    .HasColumnName("months_for");
+
                 b.Property<string>("Name")
                     .IsRequired()
                     .HasMaxLength(60)
@@ -521,6 +563,18 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("note");
 
+                b.Property<bool>("OldDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("old_days");
+
+                b.Property<bool>("OldSpacing")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("old_spacing");
+
                 b.Property<string>("PantryNote")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
@@ -535,9 +589,13 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<string>("Source")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
                     .HasColumnName("source");
+
+                b.Property<short?>("SowEveryDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sow_every_days");
 
                 b.Property<short?>("SowFrom")
                     .HasColumnType("smallint")
@@ -565,6 +623,9 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("Key")
+                    .IsUnique();
+
                 b.HasIndex("NameKey")
                     .IsUnique();
 
@@ -572,11 +633,95 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_plants_family", "family BETWEEN 0 AND 13");
 
+                        t.HasCheckConstraint("ck_plants_frost", "frost BETWEEN 0 AND 3");
+
+                        t.HasCheckConstraint("ck_plants_months_for", "months_for BETWEEN 1 AND 5");
+
                         t.HasCheckConstraint("ck_plants_seed", "seed_keeps_years BETWEEN 1 AND 50");
+
+                        t.HasCheckConstraint("ck_plants_sowing", "sow_every_days BETWEEN 1 AND 365 AND min_soil_c BETWEEN 1 AND 40");
 
                         t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");
 
                         t.HasCheckConstraint("ck_plants_window", "(sow_from IS NULL) = (sow_to IS NULL) AND sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.PlantFiguresEntity", b =>
+            {
+                b.Property<string>("PlantKey")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("plant_key");
+
+                b.Property<short?>("DaysFrom")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_from");
+
+                b.Property<short?>("DaysTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_to");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("source");
+
+                b.Property<short?>("SpacingFromCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("spacing_from_cm");
+
+                b.Property<short?>("SpacingToCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("spacing_to_cm");
+
+                b.HasKey("PlantKey");
+
+                b.ToTable("plant_figures", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_plant_figures", "days_from > 0 AND days_to >= days_from AND spacing_from_cm > 0 AND spacing_to_cm >= spacing_from_cm");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.PlantMonthsEntity", b =>
+            {
+                b.Property<string>("PlantKey")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("plant_key");
+
+                b.Property<short>("Climate")
+                    .HasColumnType("smallint")
+                    .HasColumnName("climate");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("note");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("source");
+
+                b.Property<short>("SowFrom")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sow_from");
+
+                b.Property<short>("SowTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("sow_to");
+
+                b.HasKey("PlantKey", "Climate");
+
+                b.ToTable("plant_months", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_plant_months_climate", "climate BETWEEN 1 AND 5");
+
+                        t.HasCheckConstraint("ck_plant_months_window", "sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
                     });
             });
 
@@ -808,6 +953,29 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
+            {
+                b.Property<Guid>("PlantId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("plant_id");
+
+                b.Property<string>("Subject")
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<DateOnly>("FromOn")
+                    .HasColumnType("date")
+                    .HasColumnName("from_on");
+
+                b.Property<bool>("LastWeeks")
+                    .HasColumnType("boolean")
+                    .HasColumnName("last_weeks");
+
+                b.HasKey("PlantId", "Subject", "FromOn", "LastWeeks");
+
+                b.ToTable("sow_notices", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.BedEntity", b =>
             {
                 b.HasOne("Potager.Data.AreaEntity", null)
@@ -950,6 +1118,15 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Plant");
 
                 b.Navigation("Source");
+            });
+
+        modelBuilder.Entity("Potager.Data.SowNoticeEntity", b =>
+            {
+                b.HasOne("Potager.Data.PlantEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PlantId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 #pragma warning restore 612, 618
     }
