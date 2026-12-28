@@ -16,6 +16,12 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         SendAsync<PersonAccess>(HttpMethod.Patch, $"v1/people/{Uri.EscapeDataString(id)}/access", new UpdatePersonAccessRequest { Changes = { changes } }, ct);
     public Task<GetTimeZoneResponse> TimeZoneAsync(CancellationToken ct = default) => SendAsync<GetTimeZoneResponse>(HttpMethod.Get, "v1/time-zone", null, ct);
     public Task<UpdateTimeZoneResponse> SetTimeZoneAsync(UpdateTimeZoneRequest change, CancellationToken ct = default) => SendAsync<UpdateTimeZoneResponse>(HttpMethod.Patch, "v1/time-zone", change, ct);
+    public Task<GetWeatherResponse> WeatherAsync(string from = "", string to = "", CancellationToken ct = default) =>
+        SendAsync<GetWeatherResponse>(HttpMethod.Get, $"v1/weather?from={Uri.EscapeDataString(from)}&to={Uri.EscapeDataString(to)}", null, ct);
+    public async Task<IReadOnlyList<Town>> TownsAsync(string starts, CancellationToken ct = default) => (await SendAsync<FindTownsResponse>(HttpMethod.Post, "v1/weather/towns:find", new FindTownsRequest { Starts = starts }, ct)).Towns;
+    public async Task<WeatherPlace?> WeatherPlaceAsync(CancellationToken ct = default) => (await SendAsync<GetWeatherPlaceResponse>(HttpMethod.Get, "v1/weather/place", null, ct)).Place;
+    public Task SetWeatherPlaceAsync(SetWeatherPlaceRequest place, CancellationToken ct = default) => SendAsync<SetWeatherPlaceResponse>(HttpMethod.Put, "v1/weather/place", place, ct);
+    public Task ClearWeatherPlaceAsync(CancellationToken ct = default) => SendAsync<ClearWeatherPlaceResponse>(HttpMethod.Delete, "v1/weather/place", null, ct);
     public async Task<IReadOnlyList<Part>> PartsAsync(CancellationToken ct = default) => (await SendAsync<ListPartsResponse>(HttpMethod.Get, "v1/parts", null, ct)).Parts;
     public Task<Part> SetPartAsync(string id, bool on, bool? adultsOnly, bool? letInOnly, CancellationToken ct = default)
     {

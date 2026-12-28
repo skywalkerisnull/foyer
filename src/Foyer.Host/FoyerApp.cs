@@ -8,6 +8,7 @@ using Foyer.Host.Infrastructure;
 using Foyer.Host.Lumen;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
+using Foyer.Host.Weather;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Npgsql;
@@ -68,6 +69,13 @@ public static class FoyerApp
         services.AddHttpClient(Calendar.WebCalendars.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), Calendar.WebCalendars.MostBytes))
             .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler).RemoveAllLoggers();
         if (modules.IsFront) services.AddHostedService<Calendar.WebCalendarWatch>();
+        // The weather where home is: kept in home for every part, and fetched by whichever container gets to it first.
+        services.AddScoped<WeatherStore>();
+        services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
+        services.AddSingleton<OpenMeteo>();
+        services.AddHttpClient(OpenMeteo.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(10), OpenMeteo.MostBytes))
+            .ConfigurePrimaryHttpMessageHandler(() => OpenMeteo.CreateHandler(builder.Configuration)).RemoveAllLoggers();
+        services.AddHostedService<WeatherWorker>();
         services.AddScoped<Microsoft365Link>();
         services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
@@ -146,6 +154,7 @@ public static class FoyerApp
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();
             app.MapGrpcService<Calendar.CalendarGrpcService>();
+            app.MapGrpcService<WeatherGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
             app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);

@@ -1,0 +1,90 @@
+@page "/weather"
+@using System.Globalization
+@inject HomeClient Api
+@inject IZones Zones
+@inject TimeProvider Clock
+<PageTitle>Weather</PageTitle>
+@if (weather is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Weather</h1></div>
+        <section>
+            @if (!weather.HasPlace)
+            {
+                <p>Foyer doesn't know where home is yet. @if (Context.User.IsAdult()) { <a href="/weather/place">Say where</a> } else { <text>An adult can say in Settings.</text> }</p>
+            }
+            else
+            {
+                <p><strong>@weather.Town</strong></p>
+                <p class="@(weather.Stale ? "wrong" : "n")">@HomeWeather.Age(fetched, Clock.GetUtcNow(), Zones.Home)</p>
+                @if (Context.User.IsAdult()) { <p class="n"><a href="/weather/place">Where home is</a></p> }
+            }
+        </section>
+        @if (fetched is not null && !TooOld)
+        {
+            <section>
+                <h2>The week</h2>
+                @foreach (var d in weather.Days)
+                {
+                    <div class="li"><span class="grow"><strong>@Name(d.Day)</strong><small>@string.Join(" · ", Said(d))</small></span></div>
+                }
+            </section>
+            <section>
+                <h2>The next two days</h2>
+                <div class="md">
+                    <table>
+                        <thead><tr><th scope="col">Time</th><th scope="col">Temperature</th><th scope="col">Rain</th><th scope="col">Wind</th></tr></thead>
+                        <tbody>
+                            @foreach (var h in weather.Hours.Where(h => At(h.At) > Clock.GetUtcNow().AddHours(-1)).Take(48))
+                            {
+                                <tr>
+                                    <th scope="row">@TimeZoneInfo.ConvertTime(At(h.At), Zones.Home).ToString("ddd h tt", Words)</th>
+                                    <td>@(h.HasTemperatureC ? Degrees(h.TemperatureC) : "?")</td>
+                                    <td>@(h.HasRainMm ? Rain(h.RainMm) : "?")@(h.HasRainChancePct ? $", {h.RainChancePct}% chance" : "")</td>
+                                    <td>@(h.HasWindKmh ? $"{h.WindKmh:0} km/h" : "?")@(h.HasGustKmh ? $", gusts to {h.GustKmh:0}" : "")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        }
+        @if (fetched is not null)
+        {
+            <WeatherCredit />
+        }
+    </div>
+}
+
+@code {
+    private static readonly CultureInfo Words = CultureInfo.GetCultureInfo("en-AU");
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetWeatherResponse? weather;
+    private DateTimeOffset? fetched;
+
+    private bool TooOld => Clock.GetUtcNow() - fetched >= HomeWeather.TooOld;
+    private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zones.Home).DateTime);
+    private static DateTimeOffset At(string at) => DateTimeOffset.Parse(at, CultureInfo.InvariantCulture);
+    private static string Degrees(double c) => c.ToString("0", CultureInfo.InvariantCulture) + "°";
+    private static string Rain(double mm) => mm < 0.1 ? "None" : mm.ToString("0.#", CultureInfo.InvariantCulture) + " mm";
+
+    private string Name(string day)
+    {
+        var on = DateOnly.ParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        return on == Today ? "Today" : on == Today.AddDays(1) ? "Tomorrow" : on.ToString("dddd d MMMM", Words);
+    }
+
+    private static IEnumerable<string> Said(Contracts.Home.V1.WeatherDay d)
+    {
+        if (d.HasMinC && d.HasMaxC) yield return $"{Degrees(d.MinC)} to {Degrees(d.MaxC)}";
+        if (d.HasRainMm) yield return d.RainMm < 0.1 ? "No rain" : "Rain " + Rain(d.RainMm);
+        if (d.HasGustKmh) yield return $"Gusts to {d.GustKmh:0} km/h";
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var said = await Api.WeatherAsync(Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Today.AddDays(6).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Context.RequestAborted);
+        fetched = said.FetchedAt.Length > 0 ? At(said.FetchedAt) : null;
+        weather = said;
+    }
+}

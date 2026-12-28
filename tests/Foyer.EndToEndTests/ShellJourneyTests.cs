@@ -54,6 +54,30 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Area(page, name).ClickAsync();
     }
 
+    [Fact]
+    public async Task Choosing_a_town_on_a_phone()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        await page.GotoAsync(foyer.Address + "settings");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Where home is" }).ClickAsync();
+        await page.GetByLabel("Town", new() { Exact = true }).FillAsync("bris");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
+        await page.GetByLabel("Brisbane, Queensland").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Use this town" }).ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("What's sent to the weather service: −27.5, 153.0 and 50 m. Nothing else.");
+        await page.GetByLabel("Subtropical", new() { Exact = true }).CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Saved.");
+        await Expect(page.GetByLabel("Subtropical", new() { Exact = true })).ToBeCheckedAsync();
+        // Its worker looks every ten seconds.
+        for (var i = 0; i < 40 && !foyer.Weather.Asked.Any(r => r.RequestUri!.AbsolutePath == "/v1/archive"); i++) await Task.Delay(500, TestContext.Current.CancellationToken);
+        await page.GotoAsync(foyer.Address + "weather");
+        await Expect(page.Locator("main")).ToContainTextAsync("Weather from just now");
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Weather data by Open-Meteo.com" })).ToBeVisibleAsync();
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+    }
+
     /// <summary>A phone somewhere new says so by itself, once; choosing a zone holds wherever the phone is.</summary>
     [Fact]
     public async Task Foyer_goes_by_where_the_device_is_until_told_otherwise()
@@ -353,7 +377,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "time-zone", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");

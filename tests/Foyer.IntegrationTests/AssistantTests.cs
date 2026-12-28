@@ -312,4 +312,12 @@ public class AssistantTests(Services services)
         var covered = typeof(Foyer.Host.FoyerApp).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
         Assert.Empty(Foyer.Contracts.Home.V1.NotificationsReflection.Descriptor.Services[0].Methods.Select(m => m.Name).Except(covered));
     }
+
+    /// <summary>Where home is, is an adult's to see and say in Foyer.</summary>
+    [Fact]
+    public void Everything_the_weather_api_does_has_a_tool_but_where_home_is()
+    {
+        var covered = typeof(Foyer.Host.FoyerApp).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttribute<RpcAttribute>()?.Names ?? []).ToHashSet();
+        Assert.Equal(["ClearWeatherPlace", "FindTowns", "GetWeatherPlace", "SetWeatherPlace"], Foyer.Contracts.Home.V1.WeatherReflection.Descriptor.Services[0].Methods.Select(m => m.Name).Except(covered).Order(StringComparer.Ordinal));
+    }
 }

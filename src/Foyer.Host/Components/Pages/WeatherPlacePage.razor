@@ -1,0 +1,158 @@
+@page "/weather/place"
+@attribute [Authorize(Policy = Policies.Adult)]
+@using System.Globalization
+@using Foyer.Host.Weather
+@inject HomeClient Api
+@inject NavigationManager Nav
+<PageTitle>Where home is</PageTitle>
+@if (ready)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Where home is, for the weather</h1></div>
+        @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
+        @if (Saved is not null) { <p class="note" role="status">Saved. The weather is here within a minute.</p> }
+        <section>
+            <h2>@(place is null ? "Choose a town" : "Somewhere else")</h2>
+            @* A post: what's typed stays out of addresses, which are written to logs. *@
+            <form method="post" action="/weather/place" @formname="find" role="search" class="find">
+                <AntiforgeryToken />
+                <input class="box" type="search" name="q" value="@Words" aria-label="Town" placeholder="Town" autocomplete="off" />
+                <button class="btn p">Find</button>
+            </form>
+            @if (towns.Count > 0)
+            {
+                <form method="post" action="/weather/place/town">
+                    <AntiforgeryToken />
+                    <fieldset>
+                        <legend>Which one?</legend>
+                        @foreach (var t in towns) { <label class="pick"><input type="radio" name="town" value="@t.Id" required />@t.Name, @t.State</label> }
+                    </fieldset>
+                    <div class="btns"><button class="btn p">Use this town</button></div>
+                </form>
+            }
+            else if (Words.Length > 0 && errors.Count == 0)
+            {
+                <p class="n">No town in Foyer's list starts with "@Words". It has Australian towns only.</p>
+            }
+            <p class="wrong">@Error("starts")</p>
+            <details open="@(Point is not null)">
+                <summary class="words">Not in the list</summary>
+                <form method="post" action="/weather/place" @onsubmit="UsePointAsync" @formname="point" novalidate>
+                    <AntiforgeryToken />
+                    <div class="field"><label for="name">What to call it</label><input class="box" id="name" name="Point.Town" value="@Point?.Town" maxlength="80" autocomplete="off" /><p class="wrong">@Error("town")</p></div>
+                    <div class="field"><label for="latitude">Latitude</label><input class="box" id="latitude" name="Point.Latitude" value="@Point?.Latitude" autocomplete="off" aria-describedby="rough" /><p class="wrong">@Error("latitude")</p></div>
+                    <div class="field"><label for="longitude">Longitude</label><input class="box" id="longitude" name="Point.Longitude" value="@Point?.Longitude" autocomplete="off" aria-describedby="rough" /><p class="wrong">@Error("longitude")</p></div>
+                    <p class="n" id="rough">One decimal place is enough, and all that's kept. South of the equator is a minus.</p>
+                    <div class="btns"><button class="btn">Use this place</button></div>
+                </form>
+            </details>
+        </section>
+        @if (place is not null)
+        {
+            <section>
+                <h2>@place.Town</h2>
+                <p>What's sent to the weather service: @place.Sent. Nothing else.</p>
+                <p class="n">That's the place to about 10 km, which is as fine as the forecast is.@(place.SetBy.Length > 0 ? $" {place.SetBy} chose it." : "") <a href="/weather">The weather</a></p>
+                <form method="post" action="/weather/place" @onsubmit="CorrectAsync" @formname="correct" novalidate>
+                    <AntiforgeryToken />
+                    <div class="field"><label for="height">Height above the sea, in metres</label><input class="box" id="height" name="Correct.Height" value="@Correct!.Height" inputmode="numeric" autocomplete="off" /><p class="wrong">@Error("elevation_m")</p></div>
+                    <fieldset>
+                        <legend>Climate</legend>
+                        <label class="pick"><input type="radio" name="Correct.Climate" value="0" checked="@(Correct.Climate == 0)" />@(place.Suggested == 0 ? "Go by what it looks like, once that's worked out" : "Go by what it looks like")</label>
+                        @foreach (var c in Enum.GetValues<Foyer.Climate>().Where(c => c != Foyer.Climate.Unknown)) { <label class="pick"><input type="radio" name="Correct.Climate" value="@((int)c)" checked="@(Correct.Climate == (int)c)" />@ClimateRules.Name(c)</label> }
+                        @if (place.Suggested != 0)
+                        {
+                            <p class="n">It looks like @ClimateRules.Name((Foyer.Climate)place.Suggested).ToLowerInvariant(). @place.SuggestedWhy</p>
+                            <p class="n">@(place.FirstFrost.Length > 0 ? $"Usual frost: {Day(place.FirstFrost)} to {Day(place.LastFrost)}." : "No usual frost.") Worked out from ten years of modelled weather for the area.</p>
+                        }
+                        <p class="wrong">@Error("climate")</p>
+                    </fieldset>
+                    <div class="btns"><button class="btn p">Save</button></div>
+                </form>
+            </section>
+            <section>
+                <h2>Stop using weather</h2>
+                <p class="n">Foyer stops asking for it, and removes the place and the weather it has.</p>
+                <form method="post" action="/weather/place/stop"><AntiforgeryToken /><div class="btns"><button class="btn danger">Stop</button></div></form>
+            </section>
+        }
+        <p class="n">Town list: <a href="https://www.geonames.org/" rel="noreferrer">GeoNames</a></p>
+        <WeatherCredit />
+    </div>
+}
+
+@code {
+    public sealed class PointInput
+    {
+        public string? Town { get; set; }
+        public string? Latitude { get; set; }
+        public string? Longitude { get; set; }
+    }
+
+    public sealed class CorrectInput
+    {
+        public string? Height { get; set; }
+        public int Climate { get; set; }
+    }
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [SupplyParameterFromForm(Name = "q", FormName = "find")] private string? Q { get; set; }
+    [SupplyParameterFromForm(FormName = "point")] private PointInput? Point { get; set; }
+    [SupplyParameterFromForm(FormName = "correct")] private CorrectInput? Correct { get; set; }
+    [SupplyParameterFromQuery(Name = "saved")] public string? Saved { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Problem { get; set; }
+    private WeatherPlace? place;
+    private IReadOnlyList<Town> towns = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private bool ready;
+
+    private string Words => Q?.Trim() is { } q ? q[..Math.Min(q.Length, 80)] : "";
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+    private static string Day(string monthDay) => DateOnly.ParseExact("2000-" + monthDay, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMMM", CultureInfo.InvariantCulture);
+
+    /// <summary>What isn't a number is out of range, so the API says what's wrong with it.</summary>
+    private static double Number(string? said) => double.TryParse(said?.Trim().Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : 999;
+
+    protected override async Task OnInitializedAsync()
+    {
+        place = await Api.WeatherPlaceAsync(Context.RequestAborted);
+        if (place is not null) Correct ??= new() { Height = place.HasElevationM ? place.ElevationM.ToString(CultureInfo.InvariantCulture) : "", Climate = (int)place.Climate };
+        if (Words.Length > 0)
+        {
+            try
+            {
+                towns = await Api.TownsAsync(Words, Context.RequestAborted);
+            }
+            catch (ApiValidationException ex)
+            {
+                errors = ex.Fields;
+            }
+        }
+
+        ready = true;
+    }
+
+    private Task UsePointAsync() => SaveAsync(new() { Town = Point!.Town ?? "", Latitude = Number(Point.Latitude), Longitude = Number(Point.Longitude) });
+
+    private Task CorrectAsync()
+    {
+        var change = new SetWeatherPlaceRequest { Town = place!.Town, Latitude = place.Latitude, Longitude = place.Longitude, Climate = (Contracts.Home.V1.Climate)Correct!.Climate };
+        if (!string.IsNullOrWhiteSpace(Correct.Height)) change.ElevationM = int.TryParse(Correct.Height.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var metres) ? metres : -1;
+        return SaveAsync(change);
+    }
+
+    private async Task SaveAsync(SetWeatherPlaceRequest said)
+    {
+        try
+        {
+            await Api.SetWeatherPlaceAsync(said, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            return;
+        }
+
+        Nav.NavigateTo("/weather/place?saved=1");
+    }
+}

@@ -37,6 +37,7 @@
   <ItemGroup Condition="'$(StandIns)' == 'true'"><ProjectReference Include="../../tests/Foyer.StandIns/Foyer.StandIns.csproj" /></ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="assets/**" />
+    <EmbeddedResource Include="Weather/towns.tsv" LogicalName="towns.tsv" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Foyer.UnitTests" />

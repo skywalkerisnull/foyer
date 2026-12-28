@@ -18,3 +18,5 @@ application, made of parts, that runs as a single container or as a container fo
 - [The design](docs/design/README.md) and a [clickable mock-up](docs/design/mockup/index.html): what is being built, and in what order
 - [ADR-0001](docs/adr/0001-modules-run-whole-or-split.md): how one build runs whole or split
 - [Research](docs/research/README.md): what was found, with sources
+
+Town list: [GeoNames](https://www.geonames.org/) (CC BY 4.0). Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).

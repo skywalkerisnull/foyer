@@ -68,6 +68,8 @@ public class PartsMatrixTests(Services services)
         // Everything of Foyer's own.
         Is(true, (await Get("/people")).Status == 200, "People");
         Is(adult, (await Get("/settings")).Status == 200, "Settings");
+        Is(true, (await Get("/weather")).Status == 200, "the weather");
+        Is(adult, (await Get("/weather/place")).Status == 200, "where home is");
         Is(true, (await Get("/nothing-like-this")).Status == 404, "an address that isn't one");
     }
 

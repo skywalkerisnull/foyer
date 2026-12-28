@@ -46,6 +46,11 @@
             }
             <p class="n">A part that's turned off leaves the switcher, Home and search, and anything other parts showed from it goes too. The rest carries on. Its records stay, so turning it back on returns everything.</p>
         </section>
+        <section>
+            <h2>Weather</h2>
+            <p>Say roughly where home is, and Foyer keeps the forecast for the parts that use it.</p>
+            <div class="btns"><a class="btn" href="/weather/place">Where home is</a><a class="btn" href="/weather">The weather</a></div>
+        </section>
         @foreach (var group in settings.GroupBy(s => s.Part))
         {
             <section>

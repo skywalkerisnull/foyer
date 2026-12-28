@@ -46,6 +46,25 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/time-zone?saved=1");
         }).RequireAuthorization(Policies.Member);
 
+        app.MapPost("/weather/place/town", async ([FromForm] string? town, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.SetWeatherPlaceAsync(new() { TownId = town ?? "" }, ct);
+                return Results.LocalRedirect("/weather/place?saved=1");
+            }
+            catch (ApiValidationException)
+            {
+                return Results.LocalRedirect("/weather/place?error=" + Uri.EscapeDataString("Choose one of the towns."));
+            }
+        }).RequireAuthorization(Policies.Adult);
+
+        app.MapPost("/weather/place/stop", async (HomeClient api, CancellationToken ct) =>
+        {
+            await api.ClearWeatherPlaceAsync(ct);
+            return Results.LocalRedirect("/weather/place");
+        }).RequireAuthorization(Policies.Adult);
+
         // js/foyer.js says when the device is somewhere new. Answers with what to tell them, if what they see changes.
         app.MapPost("/time-zone/device", async ([FromForm] string zone, HomeClient api, CancellationToken ct) =>
         {

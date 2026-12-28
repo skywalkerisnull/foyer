@@ -20,7 +20,7 @@ internal sealed class AssistantTools(AssistantStore store, ToolSet tools, Module
     {
         var grants = await store.GrantsAsync(Http.User, ct);
         var lines = new List<string>();
-        foreach (var (id, name, about) in modules.Known.Select(m => (m.Id, m.Name, m.About)).Append((AssistantProof.Home, store.PartName(AssistantProof.Home), "Their notifications")))
+        foreach (var (id, name, about) in modules.Known.Select(m => (m.Id, m.Name, m.About)).Append((AssistantProof.Home, store.PartName(AssistantProof.Home), "Their notifications, and the weather at home")))
         {
             if (id != AssistantProof.Home && await parts.StateAsync(id, Http.User, ct: ct) == PartState.Hidden) continue;
             lines.Add($"{id}: {name} ({about}). {(grants.TryGetValue(id, out var change) ? change ? "You may look and change." : "You may look." : "Not allowed yet.")}");
