@@ -68,6 +68,13 @@ public static class FoodRules
         static string[] Words(string text) => [.. System.Text.RegularExpressions.Regex.Split(text.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0).Select(w => w.Length > 2 ? w.TrimEnd('s') : w)];
     }
 
+    /// <summary>Those of <paramref name="reacted"/> that a food has in its name, and that what it's made from doesn't already count it with.</summary>
+    public static IReadOnlyList<SolidFood> OnlyNamedIn(string name, IReadOnlyCollection<int> madeFrom, IReadOnlyCollection<SolidFood> foods, IReadOnlySet<int> reacted)
+    {
+        var below = Below(foods);
+        return [.. foods.Where(f => reacted.Contains(f.Id) && NamedIn(name, [f]) is not null && !From([f.Id], below).Overlaps(madeFrom) && !From(madeFrom.Where(reacted.Contains), below).Contains(f.Id))];
+    }
+
     public static FoodState State(DateOnly? last, int? everyDays, DateOnly today, bool reacted)
     {
         // Before anything else: nothing here may suggest giving it again.

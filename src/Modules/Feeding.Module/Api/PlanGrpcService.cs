@@ -50,6 +50,7 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
             {
                 // Sent again after an answer was lost, it's as it was wanted already, and that's no clash.
                 if (sent.Version != Version(rows)) throw Problems.Changed();
+                if (added.Count > 0) await AskAsync(db, date, foods, meals, sent.EvenIfReacted, ct);
                 foreach (var row in gone) (row.IsDeleted, row.DeletedAt, row.UpdatedAt) = (true, records.Now, records.Now);
                 foreach (var (food, of) in added)
                 {
@@ -66,6 +67,15 @@ internal sealed class PlanGrpcService(Records records, FoodBook book, IDbContext
 
         if (changed) await changes.NotifyDataChanged();
         return new() { PlannedMeal = (await ReadAsync(date, date, ct)).SingleOrDefault(m => m.MealOfDay == sent.MealOfDay) ?? new() { Date = sent.Date, MealOfDay = sent.MealOfDay } };
+    }
+
+    /// <summary>About what's new to it only: what was planned already has been asked about, or was there before the reaction, and is marked.</summary>
+    private static async Task AskAsync(FeedingContext db, DateOnly date, List<int> foods, List<int> meals, IEnumerable<int> yes, CancellationToken ct)
+    {
+        var page = await FoodBook.OpenAsync(db, date, ct);
+        var with = (await db.Meals.AsNoTracking().Include(m => m.Components).Where(m => meals.Contains(m.Id)).OrderBy(m => m.Name).ToListAsync(ct))
+            .Select(m => (m.Name, Foods: m.Components.Select(c => c.FoodId).Where(page.Reacted.Contains).ToList())).Where(m => m.Foods.Count > 0).ToList();
+        page.Ask("items", [.. foods, .. with.SelectMany(m => m.Foods)], yes, string.Concat(with.Select(m => $"{m.Name} has {page.Named(m.Foods)} in it. ")));
     }
 
     private static string Version(IEnumerable<FoodPlan> rows) => string.Join('-', rows.Select(r => r.Id));

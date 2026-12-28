@@ -45,6 +45,9 @@ message PlannedMeal {
   repeated PlannedItem items = 3;
   // As it was read, or empty if nothing was planned. If it has changed since, setting it is refused.
   string version = 4;
+  // Only sent, never read. To add what's been reacted to, or a meal with it in, is refused with a question for the person, which names each food. For a yes, send again with the ids the
+  // refusal gives for this field, such as "3,7". A yes is only to those: with another added, it's asked again about them all.
+  repeated int32 even_if_reacted = 5;
 }
 
 message ListPlannedMealsRequest {

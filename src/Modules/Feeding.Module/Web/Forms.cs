@@ -77,6 +77,7 @@ public sealed class Forms(Household home)
         if (p.Number("every_days", errors) is { } days) f.EveryDays = days;
         Set(f.KindIds, p.Ids("kind_ids"));
         Set(f.MadeFrom, p.Ids("food_ids"));
+        Set(f.EvenIfReacted, p.Ids(Sure));
     }
 
     public static void Fill(Meal m, Posted p, Dictionary<string, string> errors)
@@ -86,7 +87,11 @@ public sealed class Forms(Household home)
         foreach (var gone in m.Foods.Where(f => !ids.Contains(f.FoodId)).ToList()) m.Foods.Remove(gone);
         foreach (var id in ids.Where(id => m.Foods.All(f => f.FoodId != id))) m.Foods.Add(new MealFood { FoodId = id });
         foreach (var food in m.Foods.Where(f => p.Has(Amount(f.FoodId)))) food.Amount = p[Amount(food.FoodId)].Trim();
+        Set(m.EvenIfReacted, p.Ids(Sure));
     }
+
+    /// <summary>The box that says yes to foods that have been reacted to: those the question named (AskReacted).</summary>
+    public const string Sure = "even_if_reacted_ids";
 
     /// <summary>The box for how much of a food is in a meal.</summary>
     public static string Amount(int food) => $"amount_{Text(food)}";

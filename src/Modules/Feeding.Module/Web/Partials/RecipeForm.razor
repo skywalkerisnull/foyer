@@ -3,6 +3,7 @@
 <LogShell Name="recipe">
     <Field Name="name" Label="Name" Max="200" />
     <FoodPicker Label="What's in it" Foods="foods" Kinds="kinds" First="first" />
+    <AskReacted About="food_ids" />
     @* foods.js adds a box here for each as it's chosen. Without it, those chosen have theirs once the meal is saved. *@
     <fieldset data-amounts hidden="@(chosen.Count == 0)"><legend>How much of each</legend>
         @foreach (var f in chosen)

@@ -5,7 +5,8 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 - `Feeding.Core` is data, models, migrations and services. `Feeding.Module` is pages, API and tools. Pages use only the API client (`FeedingClient`), never a service or a context: a test reads for it.
 - **It was an application of its own**, so its tables keep their plain names in the schema `feeding`, by a connection that looks there first. `dotnet ef migrations add <Name> --project src/Modules/Feeding.Core`; the module applies them as it starts.
 - Every route is a method in `proto/feeding/v1` first. Every changing method names a permission in `Auth/FeedingPolicies.cs`, and every method has a tool in `Mcp/`. What could hurt the baby if it were wrong has `[AsksFirst]`.
-- **Nothing here may suggest a food after a reaction to it**, or anything it's part of: `FoodRules` in Core decides, and Lumen's drafts ask it again as they're saved.
+- **Nothing here may suggest a food after a reaction to it**, or anything it's part of: `FoodRules` in Core decides, and Lumen's drafts ask it again as they're saved. A person may still choose to
+  give it: the API asks first (`FoodBook.Page.Ask`), and `even_if_reacted` carries the ids they were asked about. A tool sends those only from its own `[AsksFirst]` (`Telling.Yes`).
 - Foods to look through or choose from are `FoodItem`s, on the foods page and in `FoodPicker` alike; what the foods page shows is in its address (`FoodsAt`). `LogFood` is the only way from a food to logging it.
 - What was eaten together (a sitting) is the foods and meals with the same time, day and meal, and nothing is stored for it (`Api/Sittings.cs`). Whatever is taken off or deleted at once is brought back at once, and a reaction is to a food, so it stays.
 - Every page works without JavaScript. A part of a page with `data-fresh` and an id keeps itself up to date; never put a form in one.
