@@ -242,6 +242,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(v => v.Most).HasColumnName("most");
             e.PrimitiveCollection(v => v.Choices).HasColumnName("choices");
             e.Property(v => v.Locked).HasColumnName("locked");
+            e.Property(v => v.FixedAt).HasColumnName("fixed_at").HasMaxLength(Setting.Longest);
             e.Property(v => v.SaidOn).HasColumnName("said_on");
             e.Property(v => v.Version).HasColumnName("version");
             e.Property(v => v.ChangedBy).HasColumnName("changed_by");

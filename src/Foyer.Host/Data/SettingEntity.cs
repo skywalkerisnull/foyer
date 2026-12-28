@@ -36,6 +36,8 @@ public sealed class SettingValueEntity
     public int? Most { get; set; }
     public string[]? Choices { get; set; }
     public bool Locked { get; set; }
+    /// <summary>What whoever runs Foyer fixed one at that's the home's to choose, in place of a value and a lock: a version from before there was this would read only the lock.</summary>
+    public string? FixedAt { get; set; }
     /// <summary>For a notification someone chose only a time for: whether the old table, which has to say, was given on or off. That isn't a choice, unless it's since been changed there. Goes with the old tables.</summary>
     public bool? SaidOn { get; set; }
     /// <summary>Which change it was last in (<see cref="SettingsVersionEntity"/>).</summary>

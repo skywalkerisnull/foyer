@@ -65,7 +65,7 @@ internal sealed record SettingTrial(Guid Id, string? Before, DateTimeOffset Unti
 /// </summary>
 internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules, IConfiguration configuration, LiveSettings live, SettingsReader reader, Models.ModelChoices models, TimeProvider clock, ILogger<HouseholdSettings> log)
 {
-    private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.said_on";
+    private const string Columns = "v.setting, v.level, v.person_id, v.subject, v.value, v.least, v.most, v.choices, v.locked, v.said_on, v.fixed_at";
     private readonly SemaphoreSlim turn = new(1, 1);
     private string people = "", choices = "", olds = "";
     private bool lapsed;
@@ -108,6 +108,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         }
 
         if (reader.Ignoring) log.LogWarning("{Key} is set: Foyer started on what's built in and the server's files. What was chosen on its pages is kept and isn't used, but for what was turned off", SettingsReader.IgnoreKey);
+        if (SettingsReader.Ignores(configuration[SettingsReader.IgnoreKey]) is null) log.LogWarning("{Key} is neither true nor false, so it's passed over: Foyer started with what was chosen on its pages", SettingsReader.IgnoreKey);
         await TakeUpAsync(ct);
         // Last, so that nothing given to the container is over it.
         ((IConfigurationBuilder)configuration).Add(live);
@@ -351,7 +352,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
 
     /// <summary>Keeps the home's choice. One that's what is usual isn't kept, nor is none (null), so the setting follows its part again.</summary>
     public Task ChooseAsync(Setting setting, string? value, Asker who, CancellationToken ct) =>
-        WriteAsync([SettingChange.Value(setting.Id, From.Household, value == UsualOf(setting) ? null : value)], who, ct);
+        // Off is said out loud while what's stored is ignored, or what's stored would have it on again afterwards.
+        WriteAsync([SettingChange.Value(setting.Id, From.Household, value == UsualOf(setting) && !reader.Ignoring ? null : value)], who, ct);
 
     /// <summary>Takes back the home's choice, if it's still the one that was seen. Looked at with the version held, so nothing newer slips in between.</summary>
     /// <param name="seen">Null when it doesn't matter what it was.</param>
@@ -383,7 +385,6 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     public async Task WriteAsync(IReadOnlyList<SettingChange> changes, Asker? who, CancellationToken ct)
     {
         if (changes.Count == 0) return;
-        if (reader.Ignoring && who is not null && changes.Any(c => c.At < From.Person)) throw new SettingRefusedException("Foyer was started without what's chosen on its pages, so nothing can be changed here until it's started as usual.");
         var changed = new List<KeptSetting>();
         await using (var connection = await data.OpenConnectionAsync(ct))
         await using (var transaction = await connection.BeginTransactionAsync(ct))
@@ -405,6 +406,12 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
                 }
 
                 var setting = reader.Find(change.Setting);
+                // Turning something off is all that can be seen to work meanwhile.
+                if (reader.Ignoring && who is not null && change.At < From.Person && !(setting is not null && SettingRules.IsOff(setting, after.Value) && after with { Value = null, Locked = false } == row.Says with { Value = null, Locked = false }))
+                {
+                    throw new SettingRefusedException("Foyer was started without what's chosen on its pages, so until it's started as usual things can only be turned off here.");
+                }
+
                 if (setting is not null && who is not null && SettingRules.Unfit(setting, change.At, after) is { } unfit) throw new SettingRefusedException(unfit);
                 if (after.Value is { } value)
                 {
@@ -524,8 +531,9 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         await using var read = await command.ExecuteReaderAsync(ct);
         while (await read.ReadAsync(ct))
         {
+            var fixedAt = read.IsDBNull(10) ? null : read.GetString(10);
             rows.Add(new(read.GetString(0), (From)read.GetInt16(1), read.IsDBNull(2) ? null : read.GetGuid(2), read.GetString(3),
-                new(read.IsDBNull(4) ? null : read.GetString(4), read.IsDBNull(5) ? null : read.GetInt32(5), read.IsDBNull(6) ? null : read.GetInt32(6), read.IsDBNull(7) ? null : read.GetFieldValue<string[]>(7), read.GetBoolean(8)), read.IsDBNull(9) ? null : read.GetBoolean(9)));
+                new(fixedAt ?? (read.IsDBNull(4) ? null : read.GetString(4)), read.IsDBNull(5) ? null : read.GetInt32(5), read.IsDBNull(6) ? null : read.GetInt32(6), read.IsDBNull(7) ? null : read.GetFieldValue<string[]>(7), fixedAt is not null || read.GetBoolean(8)), read.IsDBNull(9) ? null : read.GetBoolean(9)));
         }
 
         return rows;
@@ -540,17 +548,23 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         return rows;
     }
 
-    private static async Task KeepAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSetting row, long version, Guid? by, DateTimeOffset? at, CancellationToken ct)
+    /// <summary>
+    /// Keeps what a level says. What the home would choose and is fixed at is kept where the version before this doesn't look: that one would hold to the lock and pass over what it's fixed at, and so turn on what was
+    /// fixed off. There it's the home's choice that holds.
+    /// </summary>
+    private async Task KeepAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, KeptSetting row, long version, Guid? by, DateTimeOffset? at, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand("""
-            INSERT INTO home.setting_values (setting, level, person_id, subject, value, least, most, choices, locked, version, changed_by, changed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            INSERT INTO home.setting_values (setting, level, person_id, subject, value, least, most, choices, locked, version, changed_by, changed_at, fixed_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             ON CONFLICT (setting, level, person_id, subject) DO UPDATE SET value = excluded.value, least = excluded.least, most = excluded.most, choices = excluded.choices, locked = excluded.locked,
-                version = excluded.version, changed_by = excluded.changed_by, changed_at = excluded.changed_at
+                version = excluded.version, changed_by = excluded.changed_by, changed_at = excluded.changed_at, fixed_at = excluded.fixed_at
             """, connection, transaction);
-        Says(command, row);
+        var fixedAt = row is { At: From.Platform, Says: { Locked: true, Value: { } value } } && reader.Find(row.Setting) is { } setting && !SettingRules.Holds(setting, From.Platform) ? value : null;
+        Says(command, fixedAt is null ? row : row with { Says = row.Says with { Value = null, Locked = false } });
         command.Parameters.Add(new() { Value = version });
         command.Parameters.Add(Or(by, NpgsqlDbType.Uuid));
         command.Parameters.Add(Or(at, NpgsqlDbType.TimestampTz));
+        command.Parameters.Add(Or(fixedAt, NpgsqlDbType.Text));
         await command.ExecuteNonQueryAsync(ct);
     }
 

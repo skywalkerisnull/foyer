@@ -85,6 +85,12 @@ internal static class SettingRules
     /// <summary>What isn't whoever runs Foyer's to choose may still be fixed by them, and then they say at what.</summary>
     private static bool FixedAt(From from, Said level) => from == From.Platform && level.Locked;
 
+    public static bool IsOff(Setting setting, string? value) => setting.Kind == SettingKind.Flag ? value == "false" : setting.NoneIsOff && value is not null && setting.Read(value) == "0";
+
+    /// <summary>What's left of a level's word when Foyer starts without what's stored: only what turns something off, or nothing.</summary>
+    public static Said? OnlyOff(Setting setting, Said? said) =>
+        IsOff(setting, said?.Value) ? new(said!.Value, Locked: said.Locked) : setting.NoneIsOff && said?.Most == 0 ? new(Most: 0) : null;
+
     /// <param name="said">What each level says for whoever it's asked for; a level that says nothing may be left out.</param>
     /// <param name="followed">What's in force for them of the setting it follows.</param>
     public static Worked Work(Setting setting, IReadOnlyDictionary<From, Said> said, string? followed = null)

@@ -33,8 +33,16 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
         {
             if (SettingRules.Twice(setting, value) is { } twice) throw RpcErrors.Invalid("value", twice);
             if (setting.Read(value) is not { } kept) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
-            // What it is anyway needs no saying, unless it's to be fixed at that whatever the files come to say.
-            says = says with { Value = !says.Locked && SettingRules.Holds(setting, From.Platform) && kept == WithoutUs(setting) ? null : kept };
+            // What it is anyway needs no saying, unless it's to be fixed at that whatever the files come to say, or on again once what's stored counts.
+            var anyway = !says.Locked && !reader.Ignoring && (kept == WithoutUs(setting) || kept == WithoutUs(setting, says));
+            if (!anyway && !says.Locked && !SettingRules.Holds(setting, From.Platform))
+            {
+                // A form sends what its box shows, so what was fixed there and isn't to be any longer comes back with it.
+                anyway = kept == reader.Kept.Says(setting.Id, From.Platform)?.Value;
+                if (!anyway) throw RpcErrors.Invalid("value", $"{setting.Title} is the home's to choose. Tick \u201cNobody below may change it\u201d to fix it at that. Nothing was changed.");
+            }
+
+            says = says with { Value = anyway ? null : kept };
         }
 
         // Nor does a limit no tighter than its own.
@@ -106,8 +114,8 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
         return contract;
     }
 
-    /// <summary>What it is when nothing is said here.</summary>
-    private string WithoutUs(Foyer.Setting setting) => SettingRules.Work(setting, reader.Files(setting.Id) is { } files ? new Dictionary<From, Said> { [From.Files] = files } : [], setting.Follows is { } other ? reader.Work(reader.Find(other)!, Whom.Platform).Value : null).Value;
+    /// <summary>What it is when nothing is said here, or only the limits that are.</summary>
+    private string WithoutUs(Foyer.Setting setting, Said? limits = null) => SettingRules.Work(setting, new Dictionary<From, Said> { [From.Files] = reader.Files(setting.Id) ?? new(), [From.Platform] = (limits ?? new()) with { Value = null, Locked = false } }, setting.Follows is { } other ? reader.Work(reader.Find(other)!, Whom.Platform).Value : null).Value;
 
     private static Said Said(RunningWord? word) => word is null ? new() : new(word.HasValue ? word.Value : null, word.HasLeast ? word.Least : null, word.HasMost ? word.Most : null, word.Choices.Count > 0 ? [.. word.Choices] : null, word.Locked);
 
@@ -128,7 +136,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
             Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Group = setting.Group, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1), Least = setting.Least, Most = setting.Most,
             Choices = { (setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) }, Value = worked.Value, Source = (SettingSource)((int)worked.Of + 1), BuiltIn = setting.Usual,
             FixedInFiles = files?.Locked == true, Takes = (SettingTakes)((int)setting.Takes + 1), YoursToChoose = SettingRules.Holds(setting, From.Platform), SetBelow = setting.Lowest > SettingLevel.Platform, TriedFirst = setting.Risky,
-            ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
+            WithoutHousehold = reader.WorkNext(setting, withoutHome: true).Value, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
         };
         if (files?.Value is { } inFiles) contract.InFiles = setting.Read(inFiles) ?? inFiles;
         if (row is { Says.IsNothing: false }) contract.Says = Word(row.Says);

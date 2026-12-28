@@ -45,7 +45,7 @@ public static class FoyerApp
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddSingleton<LiveSettings>();
-        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), bool.TryParse(builder.Configuration[SettingsReader.IgnoreKey], out var ignoring) && ignoring));
+        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration), SettingsReader.Ignores(builder.Configuration[SettingsReader.IgnoreKey]) == true));
         services.AddSingleton<ISettings>(sp => sp.GetRequiredService<SettingsReader>());
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();

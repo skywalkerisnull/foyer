@@ -23,7 +23,6 @@
             <ViewFields Of="View" />
             <input type="hidden" name="id" value="@Of.Id" />
             <input type="hidden" name="seen" value="@RunningLook.Mark(Of)" />
-            <input type="hidden" name="theirs" value="@(Of.YoursToChoose ? "true" : "false")" />
             <span class="grow"><strong id="@Title">@(Of.YoursToChoose ? Of.Title : "Fix it at")</strong></span>
             <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Input="@(Of.Id + "-value")" Title="@Title" About="@About" />
             @if (Of.SetBelow)
@@ -52,6 +51,18 @@
             @if (Of.Says is not null) { <button class="btn" id="@(Of.Id + "-back")" formaction="/running/back" formnovalidate aria-label="Say nothing of @Of.Title.ToLowerInvariant() here">Put back</button> }
         </form>
     }
+    else if (!Open && !Of.FixedInFiles && Of is { Kind: Kind.Flag, Value: "true" })
+    {
+        <form class="setting" method="post" action="/running/say">
+            <AntiforgeryToken />
+            <ViewFields Of="View" />
+            <input type="hidden" name="id" value="@Of.Id" />
+            <input type="hidden" name="seen" value="@RunningLook.Mark(Of)" />
+            <input type="hidden" name="value" value="false" />
+            @if (!Of.YoursToChoose) { <input type="hidden" name="locked" value="true" /> }
+            <button class="btn" id="@(Of.Id + "-off")" aria-label="Turn off @Of.Title.ToLowerInvariant()">Turn off</button>
+        </form>
+    }
     @if (Of.ChangedAt is not null) { <p class="n">@SettingsLook.Changed(Of.ChangedBy, Of.ChangedAt, Zone) <a href="/running/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a></p> }
 </details>
 
@@ -60,11 +71,12 @@
     [Parameter, EditorRequired] public TimeZoneInfo Zone { get; set; } = null!;
     [Parameter] public SettingsView View { get; set; } = SettingsView.All;
     [Parameter] public string? Saved { get; set; }
-    /// <summary>False while Foyer runs without what's chosen on its pages.</summary>
+    /// <summary>False while Foyer runs without what's chosen on its pages. Then things can only be turned off.</summary>
     [Parameter] public bool Open { get; set; } = true;
 
     private bool CanSay => Open && !Of.FixedInFiles && Of.Takes != Contracts.Home.V1.SettingTakes.Converts && (Of.YoursToChoose || Of.SetBelow);
-    private string Shown => Of.Says is { HasValue: true } says ? says.Value : Of.HasAfterRestart ? Of.AfterRestart : Of.Value;
+    // Never the home's own choice: saved, that would be everyone's.
+    private string Shown => Of.Says is { HasValue: true } says ? says.Value : Of.WithoutHousehold;
     private string Title => Of.Id + "-title";
     private string About => Of.Id + "-about";
     private string Box => Of.Kind == Kind.TimeOfDay ? "time" : "number";

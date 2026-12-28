@@ -1264,6 +1264,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text[]")
                     .HasColumnName("choices");
 
+                b.Property<string>("FixedAt")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("fixed_at");
+
                 b.Property<int?>("Least")
                     .HasColumnType("integer")
                     .HasColumnName("least");

@@ -57,6 +57,9 @@ internal sealed class SettingsReader : ISettings
     /// <summary>Says to start on what's built in and the server's files alone, when something that was chosen keeps Foyer from working. Nothing is deleted.</summary>
     public const string IgnoreKey = "Foyer:Settings:Ignore";
 
+    /// <summary>Whether the files say so, by any of the usual words for yes; null when it's neither that nor no.</summary>
+    public static bool? Ignores(string? said) => said?.Trim().ToLowerInvariant() switch { null or "" or "false" or "0" or "no" or "off" => false, "true" or "1" or "yes" or "on" => true, _ => null };
+
     /// <param name="files">What this container's own files say of the settings that are its parts', by id. Others' are in the table, as the containers that have them said.</param>
     public SettingsReader(ModuleSet modules, IReadOnlyDictionary<string, Said>? files = null, bool ignoring = false)
     {
@@ -84,8 +87,8 @@ internal sealed class SettingsReader : ISettings
             : Work(from, declared[setting.Id], person, whom.Subject ?? "", null, whom.IsPlatform);
     }
 
-    /// <summary>The home's as it would be if Foyer started now.</summary>
-    public Worked WorkNext(Setting setting) => Work(kept, Declared(setting.Id), null, "", null, false);
+    /// <summary>The home's as it would be if Foyer started now, or what it would be without the home's choice.</summary>
+    public Worked WorkNext(Setting setting, bool withoutHome = false) => Work(kept, Declared(setting.Id), null, "", null, withoutHome);
 
     /// <summary>For someone who isn't here, by who they are.</summary>
     public Worked Work(Setting setting, Guid person) => Work(InUse(Declared(setting.Id)), declared[setting.Id], person, "", null, false);
@@ -107,8 +110,7 @@ internal sealed class SettingsReader : ISettings
         void Add(From at, Said? says)
         {
             // What was turned off stays off all the same: starting without the rest may never turn on what somebody didn't want. What people chose for themselves is only theirs, and holds.
-            var ignored = Ignoring && at is (F.Platform or F.Household or F.Subject);
-            if (ignored && !(setting.Kind == SettingKind.Flag && says?.Value == "false")) return;
+            if (Ignoring && at is (F.Platform or F.Household or F.Subject)) says = SettingRules.OnlyOff(setting, says);
             if (says is not null) said[at] = says;
         }
 
