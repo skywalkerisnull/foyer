@@ -93,14 +93,14 @@ public class TransferRoutesTests
     {
         var routes = Learnt((Pay, "TO SAVINGS", Savings, 1));
         var (paid, received) = (Row(Pay, 2, -500, "TO SAVINGS"), Row(Savings, 2, 500, "DEPOSIT"));
-        routes.Undone(Pay, false, "TO SAVINGS", 1);
+        routes.Against(Pay, false, "TO SAVINGS", 1);
         Assert.Empty(Pairs(routes, paid, received));
 
         routes.Confirmed(Pay, false, "TO SAVINGS", Savings, 1, Last);
         Assert.Single(Pairs(routes, paid, received));
 
         // From the other side too, whatever the first says.
-        routes.Undone(Savings, true, "DEPOSIT", 1);
+        routes.Against(Savings, true, "DEPOSIT", 1);
         Assert.Empty(Pairs(routes, paid, received));
     }
 
@@ -138,7 +138,7 @@ public class TransferRoutesTests
         Assert.Equal([rows[3].Id], RouteMatcher.OneSided(rows, routes, new HashSet<Guid> { rows[0].Id }, recorded).Select(s => s.Id));
         Assert.Empty(RouteMatcher.OneSided([rows[0] with { Refused = true }], routes, new HashSet<Guid>(), recorded));
         Assert.Equal("goes there every time, last on 3 Feb", RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded)[0].Reason);
-        routes.Undone(Pay, false, "TO LOAN", 3);
+        routes.Against(Pay, false, "TO LOAN", 3);
         Assert.Empty(RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded));
     }
 
@@ -146,7 +146,7 @@ public class TransferRoutesTests
     public void What_a_person_says_now_is_enough_once_and_takes_the_place_of_what_was_known()
     {
         var routes = Learnt((Pay, "TRANSFER", Savings, 1));
-        routes.Undone(Pay, false, "TRANSFER", 4);
+        routes.Against(Pay, false, "TRANSFER", 4);
         var said = Row(Pay, 2, -500, "TRANSFER");
         routes.Said(said, Loan);
 

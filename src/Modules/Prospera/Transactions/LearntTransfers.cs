@@ -33,7 +33,7 @@ internal static class LearntTransfers
         if (routes.IsEmpty) return routes;
         var undone = await db.Transactions.Where(t => t.LinkedBy == LinkSource.Undone).GroupBy(t => new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText })
             .Select(g => new { g.Key, Times = g.Count() }).ToListAsync(ct);
-        foreach (var way in undone) routes.Undone(way.Key.AccountId, way.Key.MoneyIn, PaymentLinker.Words(way.Key.MatchText), way.Times);
+        foreach (var way in undone) routes.Against(way.Key.AccountId, way.Key.MoneyIn, PaymentLinker.Words(way.Key.MatchText), way.Times);
         return routes;
     }
 
