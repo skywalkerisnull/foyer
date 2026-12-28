@@ -64,7 +64,7 @@ public sealed class PaymentLinker(
         var fits = await CompleteAsync(fresh, first, last, suggested, learnt.Words, accounts, ct);
 
         var paid = await PaidTransfersAsync(first, last, ct);
-        // Off is off: only the other side of what someone marked is still found.
+        // Off is off: only the other side of what is already marked is still found.
         var byItself = chosen.Value.LinkBothSides;
         if (byItself) await LinkCertainAsync(suggestions, fresh, fits, paid, learnt, accounts, ct);
         // The bank's word gives way to the transfer. Undoing the link puts it back.
