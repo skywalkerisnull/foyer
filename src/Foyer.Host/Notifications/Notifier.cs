@@ -21,9 +21,10 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     /// <summary>How a kind is kept: "mise.start_by".</summary>
     public static string Key(string module, NotificationKind kind) => $"{module}.{kind.Id}";
 
-    /// <summary>Whether a part is open to someone, by what's known without their being here: their latest sign-in, and what an adult has said of them.</summary>
+    /// <summary>Whether a part is open to someone, by what's known without their being here: their latest sign-in, and what an adult has said of them. Never to someone with none: they
+    /// haven't signed in, or came the last time with no role here.</summary>
     internal static bool MayOpen(PartStatus part, bool? adult, bool? letIn) =>
-        PartRules.MayOpen(part, member: true, adult ?? false, letIn is { } said ? new Dictionary<string, bool> { [part.Id] = said } : null);
+        PartRules.MayOpen(part, member: adult is not null, adult ?? false, letIn is { } said ? new Dictionary<string, bool> { [part.Id] = said } : null);
 
     public async Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct)
     {

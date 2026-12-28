@@ -77,7 +77,9 @@ public class NotificationTests(Services services)
         Assert.Equal(["beta.bill", "home.assistant_asks"], await KindsAsync(adult));
         (await adult.PutAsJsonAsync("/v1/parts/alpha", new { on = true }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
-        Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "pie", due));
+        // The child's is on their list again, and still not on their phone.
+        Assert.Equal(2, await TellAsync(foyer, "alpha", Alpha.Dinner, "pie", due));
+        Assert.Equal([adults], foyer.Pushes.Sent.Where(s => s.Notice.Body == "pie").Select(s => s.Endpoint));
     }
 
     /// <summary>A part only those let in may open says nothing to anyone else, an adult nobody has said a word about among them.</summary>
@@ -157,14 +159,22 @@ public class NotificationTests(Services services)
         await using (var scope = foyer.Of("alpha").Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Foyer.Host.Data.HomeDbContext>();
-            var person = new Foyer.Host.Data.PersonEntity { Id = Guid.NewGuid(), Name = "Robin", NameKey = "robin", Role = 1, Colour = 1, Subject = "norole-robin" };
+            var person = new Foyer.Host.Data.PersonEntity { Id = Guid.NewGuid(), Name = "Robin", NameKey = "robin", Role = 1, Colour = 1, Subject = "norole-robin", SignedInAsAdult = true };
+            db.PersonAccess.Add(new() { PersonId = person.Id, What = "beta", Allowed = true });
             db.People.Add(person);
             db.PushDevices.Add(new() { Id = Guid.NewGuid(), PersonId = person.Id, IsAdult = true, Endpoint = "https://web.push.apple.com/robin", P256dh = "x", Auth = "x" });
             await db.SaveChangesAsync(Ct);
         }
 
         Assert.Equal(1, await TellAsync(foyer, "alpha", Alpha.Dinner, "before", DateTimeOffset.UtcNow));
+        Assert.Equal(1, await TellAsync(foyer, "beta", Beta.Bill, "before", DateTimeOffset.UtcNow.AddMinutes(-1)));
         await foyer.SignInAsync("norole-robin");
         Assert.Equal(0, await TellAsync(foyer, "alpha", Alpha.Dinner, "after", DateTimeOffset.UtcNow));
+        Assert.Equal(0, await TellAsync(foyer, "beta", Beta.Bill, "after", DateTimeOffset.UtcNow));
+        Assert.Equal(["before", "before"], foyer.Pushes.Sent.Select(p => p.Notice.Body));
+        // Nor is anything kept of what they were told, or of their being let in: back one day, someone says so again.
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using var left = data.CreateCommand("SELECT (SELECT count(*) FROM home.notices) + (SELECT count(*) FROM home.person_access) + (SELECT count(*) FROM home.people WHERE signed_in_as_adult IS NOT NULL)");
+        Assert.Equal(0L, await left.ExecuteScalarAsync(Ct));
     }
 }
