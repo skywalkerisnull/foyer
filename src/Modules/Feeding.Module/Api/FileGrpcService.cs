@@ -74,6 +74,8 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
     public override async Task<ClearDeletedResponse> ClearDeleted(ClearDeletedRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
+        // What someone was given stays given when they're no longer an adult.
+        if (!context.GetHttpContext().User.IsAdult()) throw new RpcException(new(StatusCode.PermissionDenied, "Only an adult can clear records out."));
         var problems = new Problems();
         problems.Unless(request.Confirm == "DELETE", "confirm", "Type DELETE.");
         problems.Unless(request.DeletedBefore is { } sent && sent.ToDateTime() <= records.Now - Clearing.Kept, "deleted_before", $"Only what was deleted over {Clearing.Days} days ago can be cleared out.");
@@ -85,6 +87,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var answer = new ClearDeletedResponse();
         foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime()).FindAsync(hold: true, ct))
             if (await kind.ClearAsync(ct) is > 0 and var cleared) answer.Kinds.Add(new ClearedKind { Name = Kept.Names[kind.Of], Cleared = cleared });
+        if (answer.Kinds.Count > 0) await Kept.NoteAsync(db, new() { Time = records.Now.ToTimestamp(), By = LumenGrpcService.Name(context), Kinds = { answer.Kinds } }, ct);
         await held.CommitAsync(ct);
         if (answer.Kinds.Count > 0) await changes.NotifyDataChanged();
         return answer;

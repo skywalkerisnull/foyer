@@ -154,7 +154,13 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
     /// <summary>How it was measured, where that's another answer than the old one. A file that's brought in says it too.</summary>
     public static void Say(BaseMeasurement row, Measurement sent, Measurement old)
     {
-        if (row is TemperatureMeasurement t && Sites.FirstOrDefault(s => s.Site == sent.TemperatureSite) is { Site: not TemperatureSite.Unspecified } at) t.Method = at.Method;
+        if (row is TemperatureMeasurement t && Sites.FirstOrDefault(s => s.Site == sent.TemperatureSite) is { Site: not TemperatureSite.Unspecified } at)
+        {
+            t.Method = at.Method;
+            t.Say(HowMeasured.NoSite, false);
+        }
+
+
         // What isn't sent, or isn't changed, is left as today's app wrote it. When nobody says, its usual answer goes back, as it has nothing for none.
         if (sent.HasScale && sent.Scale != old.Scale)
         {
@@ -238,7 +244,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
                 break;
             case HeadCircumferenceMeasurement h: m.HeadCm = (double)h.HeadCircumferenceCm; break;
             case TemperatureMeasurement t:
-                (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, Sites.FirstOrDefault(s => s.Method == t.Method).Site);
+                (m.TemperatureC, m.TemperatureSite) = ((double)t.TemperatureCelsius, t.Says(HowMeasured.NoSite) ? default : Sites.FirstOrDefault(s => s.Method == t.Method).Site);
                 if (t.RoomTemperature is { } room && (t.Says(HowMeasured.Room) || room != HowMeasured.UsualRoom)) m.RoomTemperatureC = (double)room;
                 break;
             case GrowthMeasurement g:
