@@ -31,7 +31,7 @@ service ShareReportService {
   }
 
   // Gets a report: a draft with what confirming it would do as things stand now, any other with what it brought in and
-  // what taking it out would do. FAILED_PRECONDITION when it was discarded or is more than a day old.
+  // what taking it out would do. FAILED_PRECONDITION when it was discarded or is older than an uploaded file is kept, a day unless whoever runs Prospera chose another time.
   rpc GetShareReport(GetShareReportRequest) returns (GetShareReportResponse) {
     option (google.api.http) = {get: "/v1/share-reports/{id}"};
   }
