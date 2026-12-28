@@ -35,6 +35,17 @@ public class PlantMonthsTests
     }
 
     [Fact]
+    public void Months_nobody_has_a_source_for_say_so()
+    {
+        Assert.Equal("We couldn't check these months, so go by what does well near you.", PlantMonths.Unchecked(new(8, 3), Climate.Subtropical, [South]));
+        Assert.Equal("We've found no months for it in the subtropics, so go by what does well near you.", PlantMonths.Unchecked(null, Climate.Subtropical, [South]));
+        // The old ones aren't the ones that were read.
+        Assert.NotEqual("", PlantMonths.Unchecked(new(8, 3), Climate.WarmTemperate, [South]));
+        Assert.Equal("", PlantMonths.Unchecked(South.Window, Climate.WarmTemperate, [South]));
+        Assert.Equal("", PlantMonths.Unchecked(new(8, 3), null, [South]));
+    }
+
+    [Fact]
     public void The_source_says_which_figures_are_whose()
     {
         var once = PlantMonths.Source("A northern guide", South, 200);

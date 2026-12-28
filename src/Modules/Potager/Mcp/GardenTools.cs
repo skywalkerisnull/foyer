@@ -138,6 +138,14 @@ internal sealed class GardenTools(PotagerClient api)
     [McpServerTool(Name = "use_climate_months", Title = "Use the months for where they live", Destructive = true, Idempotent = true, OpenWorld = false), Description("Gives the plants named the sowing months for where they live, from list_climate_months. Only when they've said so.")]
     public async Task<string> UseClimateMonths([Description("From list_climate_months.")] string[] plantIds, CancellationToken ct) => Of(new UseClimateMonthsResponse { Plants = { await api.UseMonthsAsync(plantIds, ct) } });
 
+    [Rpc("ListFigures")]
+    [McpServerTool(Name = "list_figures", Title = "Figures looked up again", ReadOnly = true, OpenWorld = false), Description("Plants that still have their first days to harvest or spacings, with the ones looked up again and their source. Zeros where days or spacing is true: there's no source, so it would be left empty.")]
+    public async Task<string> ListFigures(CancellationToken ct) => Of(new ListFiguresResponse { Plants = { await api.FiguresAsync(ct) } });
+
+    [Rpc("UseFigures")]
+    [McpServerTool(Name = "use_figures", Title = "Use the figures looked up again", Destructive = true, Idempotent = true, OpenWorld = false), Description("Gives the plants named the figures from list_figures. What the family changed stays. Only when they've said so.")]
+    public async Task<string> UseFigures([Description("From list_figures.")] string[] plantIds, CancellationToken ct) => Of(new UseFiguresResponse { Plants = { await api.UseFiguresAsync(plantIds, ct) } });
+
     [Rpc("DeletePlant"), AsksFirst(Says = nameof(SaysDeletePlant))]
     [McpServerTool(Name = "delete_plant", Title = "Remove a plant", Destructive = true, OpenWorld = false), Description("Removes a plant that has never been planted or picked, with no seed of it. Otherwise use update_plant with chosen false.")]
     public async Task<string> DeletePlant([Description(FromPlants)] string plantId, CancellationToken ct)

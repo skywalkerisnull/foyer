@@ -351,6 +351,6 @@ public sealed partial class AdviceTests(Services services)
         // Those nobody has changed are known for the subtropics', or their pages couldn't say whose months they are.
         Assert.Equal(["beans", "passionfruit"], plants.Values.Where(p => p.MonthsFor is null).Select(p => p.NameKey).Order());
         Assert.All(plants.Values, p => Assert.True(p.MonthsFor is null or 2));
-        Assert.Equal((22, 22), (await db.PlantMonths.CountAsync(Ct), await db.PlantMonths.CountAsync(m => m.Climate == 3, Ct)));
+        Assert.Equal((34, 22), (await db.PlantMonths.CountAsync(Ct), await db.PlantMonths.CountAsync(m => m.Climate == 3, Ct)));
     }
 }

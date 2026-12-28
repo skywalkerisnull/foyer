@@ -161,7 +161,22 @@ public sealed class PlantEntity
     public string? Key { get; set; }
     /// <summary>The climate its months are for; null once the family has changed them.</summary>
     public short? MonthsFor { get; set; }
+    /// <summary>Its days to harvest are the ones it first came with, from before they were looked up again. Never once the family has changed them.</summary>
+    public bool OldDays { get; set; }
+    /// <summary>The same of its spacing.</summary>
+    public bool OldSpacing { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A starting plant's days to harvest and spacing. Read from sources and never changed by the family: theirs are on the plant. Empty where there's no source.</summary>
+public sealed class PlantFiguresEntity
+{
+    public string PlantKey { get; set; } = "";
+    public short? DaysFrom { get; set; }
+    public short? DaysTo { get; set; }
+    public short? SpacingFromCm { get; set; }
+    public short? SpacingToCm { get; set; }
+    public string Source { get; set; } = "";
 }
 
 /// <summary>When a starting plant can be started in one climate. Read from sources and never changed by the family: theirs are on the plant.</summary>

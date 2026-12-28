@@ -12,6 +12,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<MapMoveEntity> MapMoves => Set<MapMoveEntity>();
     public DbSet<PlantEntity> Plants => Set<PlantEntity>();
     public DbSet<PlantMonthsEntity> PlantMonths => Set<PlantMonthsEntity>();
+    public DbSet<PlantFiguresEntity> PlantFigures => Set<PlantFiguresEntity>();
     public DbSet<PlantingEntity> Plantings => Set<PlantingEntity>();
     public DbSet<SeedPacketEntity> SeedPackets => Set<SeedPacketEntity>();
     public DbSet<JobTickEntity> JobTicks => Set<JobTickEntity>();
@@ -197,6 +198,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Key).HasColumnName("key").HasMaxLength(40);
             e.HasIndex(p => p.Key).IsUnique();
             e.Property(p => p.MonthsFor).HasColumnName("months_for");
+            e.Property(p => p.OldDays).HasColumnName("old_days").HasDefaultValue(false);
+            e.Property(p => p.OldSpacing).HasColumnName("old_spacing").HasDefaultValue(false);
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(p => p.NameKey).IsUnique();
         });
@@ -214,6 +217,17 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(m => m.SowTo).HasColumnName("sow_to");
             e.Property(m => m.Source).HasColumnName("source").HasMaxLength(200);
             e.Property(m => m.Note).HasColumnName("note").HasMaxLength(200);
+        });
+        model.Entity<PlantFiguresEntity>(e =>
+        {
+            e.ToTable("plant_figures", t => t.HasCheckConstraint("ck_plant_figures", "days_from > 0 AND days_to >= days_from AND spacing_from_cm > 0 AND spacing_to_cm >= spacing_from_cm"));
+            e.HasKey(f => f.PlantKey);
+            e.Property(f => f.PlantKey).HasColumnName("plant_key").HasMaxLength(40);
+            e.Property(f => f.DaysFrom).HasColumnName("days_from");
+            e.Property(f => f.DaysTo).HasColumnName("days_to");
+            e.Property(f => f.SpacingFromCm).HasColumnName("spacing_from_cm");
+            e.Property(f => f.SpacingToCm).HasColumnName("spacing_to_cm");
+            e.Property(f => f.Source).HasColumnName("source").HasMaxLength(200);
         });
         model.Entity<PlantingEntity>(e =>
         {

@@ -8,7 +8,7 @@ public sealed record MonthsFor(Climate Climate, SowingWindow Window, string Sour
 /// <summary>Whose months a plant has, and what giving it another climate's does to the words that came with them.</summary>
 public static partial class PlantMonths
 {
-    private const string Rest = "Other figures: ";
+    internal const string Rest = "Other figures: ";
 
     /// <summary>The climate a plant's months are for: the home's when they're the same there. Null when they're the family's.</summary>
     /// <param name="its">Whose it was given.</param>
@@ -38,6 +38,11 @@ public static partial class PlantMonths
         List<string> whose = [.. theirs.Where(c => c != home).Distinct().Order().Select(c => Name(c))];
         return home == Climate.Unknown || whose.Count == 0 || known.Any(m => m.Climate == home) ? "" : $"We have no months for {Name(home)} yet: these are for {JobRules.List(whose)}, so go by what does well near you.";
     }
+
+    /// <summary>What to say of one plant whose months nobody has a source for. Empty when there is one, or they're the family's.</summary>
+    /// <param name="its">As <see cref="Of"/> has it.</param>
+    public static string Unchecked(SowingWindow? window, Climate? its, IEnumerable<MonthsFor> known) =>
+        its is not { } climate || known.Any(m => m.Climate == climate && (window is null || m.Window == window)) ? "" : window is null ? $"We've found no months for it in {Name(climate)}, so go by what does well near you." : "We couldn't check these months, so go by what does well near you.";
 
     /// <summary>The family's own words stay; what was said of another climate's months goes.</summary>
     public static string Note(string before, IEnumerable<MonthsFor> known, MonthsFor now, int most)

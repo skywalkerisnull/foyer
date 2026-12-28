@@ -10,6 +10,10 @@
             {
                 <section><h2>Use the months for @guide.Climate?</h2><p>@(guide.MonthsToChange == 1 ? "One plant has" : $"{guide.MonthsToChange} plants have") the months for another climate.</p><div class="btns"><a class="btn p" href="/potager/plants/months">See what would change</a></div></section>
             }
+            @if (may && guide.FiguresToChange > 0)
+            {
+                <section><h2>Use the figures we looked up again?</h2><p>How long to harvest, or how far apart, for @(guide.FiguresToChange == 1 ? "one plant" : $"{guide.FiguresToChange} plants").</p><div class="btns"><a class="btn p" href="/potager/plants/figures">See the new figures</a></div></section>
+            }
             <section>
                 <h2>Start now</h2>
                 <p class="n">What you have seed for comes first, then your own list.@(guide.Says.Length > 0 ? " " + guide.Says : "")</p>

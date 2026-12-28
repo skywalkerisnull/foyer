@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228180022_Advice";
+    public override string LastMigrationId => "20261228185012_Figures";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -563,6 +563,18 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("note");
 
+                b.Property<bool>("OldDays")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("old_days");
+
+                b.Property<bool>("OldSpacing")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("old_spacing");
+
                 b.Property<string>("PantryNote")
                     .IsRequired()
                     .ValueGeneratedOnAdd()
@@ -632,6 +644,43 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("ck_plants_start", "start BETWEEN 0 AND 4");
 
                         t.HasCheckConstraint("ck_plants_window", "(sow_from IS NULL) = (sow_to IS NULL) AND sow_from BETWEEN 1 AND 12 AND sow_to BETWEEN 1 AND 12");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.PlantFiguresEntity", b =>
+            {
+                b.Property<string>("PlantKey")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("plant_key");
+
+                b.Property<short?>("DaysFrom")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_from");
+
+                b.Property<short?>("DaysTo")
+                    .HasColumnType("smallint")
+                    .HasColumnName("days_to");
+
+                b.Property<string>("Source")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("source");
+
+                b.Property<short?>("SpacingFromCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("spacing_from_cm");
+
+                b.Property<short?>("SpacingToCm")
+                    .HasColumnType("smallint")
+                    .HasColumnName("spacing_to_cm");
+
+                b.HasKey("PlantKey");
+
+                b.ToTable("plant_figures", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_plant_figures", "days_from > 0 AND days_to >= days_from AND spacing_from_cm > 0 AND spacing_to_cm >= spacing_from_cm");
                     });
             });
 

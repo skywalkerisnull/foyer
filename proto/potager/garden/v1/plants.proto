@@ -56,6 +56,19 @@ service PlantService {
       body: "*"
     };
   }
+
+  // The starting plants that still have days to harvest or spacings from before they were looked up again, with the new ones. Nothing changes until UseFigures is asked. Needs "potager.plan".
+  rpc ListFigures(ListFiguresRequest) returns (ListFiguresResponse) {
+    option (google.api.http) = {get: "/v1/plants:figures"};
+  }
+
+  // Gives the plants named the figures looked up again, and says where they came from. What the family changed stays.
+  rpc UseFigures(UseFiguresRequest) returns (UseFiguresResponse) {
+    option (google.api.http) = {
+      post: "/v1/plants:useFigures"
+      body: "*"
+    };
+  }
 }
 
 // What it's related to, for not growing the same family in the same place too soon.
@@ -148,6 +161,8 @@ message Plant {
   int32 min_soil_c = 17;
   // Output only. The climate its months are for: "warm temperate", "the subtropics". Empty when they're the family's own.
   string months_for = 18;
+  // Output only. Set when we've no source for this plant's months in the climate they're for: "We couldn't check these months…".
+  string months_says = 19;
 }
 
 message ListPlantsRequest {}
@@ -211,6 +226,8 @@ message GetPlantingGuideResponse {
   repeated BedSuits suits = 10;
   // How many plants have months for another climate than the home's.
   int32 months_to_change = 11;
+  // How many plants have figures that have been looked up again.
+  int32 figures_to_change = 12;
 }
 
 // What to start now in a bed: its family has been out of there long enough, and there's room for one.
@@ -247,6 +264,35 @@ message UseClimateMonthsRequest {
 }
 
 message UseClimateMonthsResponse {
+  // Those that changed.
+  repeated Plant plants = 1;
+}
+
+message ListFiguresRequest {}
+
+message ListFiguresResponse {
+  repeated Figures plants = 1;
+}
+
+// One plant's figures, as they'd be. Its own say what they are now.
+message Figures {
+  Plant plant = 1;
+  // Whether its days to harvest would change. Zero in both means there's no source for them, and they'd be left empty.
+  bool days = 2;
+  int32 new_days_from = 3;
+  int32 new_days_to = 4;
+  // Whether how far apart they go would change. Zero in both as above.
+  bool spacing = 5;
+  int32 new_spacing_from_cm = 6;
+  int32 new_spacing_to_cm = 7;
+  string source = 8;
+}
+
+message UseFiguresRequest {
+  repeated string plant_ids = 1;
+}
+
+message UseFiguresResponse {
   // Those that changed.
   repeated Plant plants = 1;
 }
