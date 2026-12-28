@@ -158,6 +158,45 @@ public class OfflineGardenTests(Services services, Browser browser)
         Assert.Equal("Basil", (string)Assert.Single((await ReadAsync(api, "plantings?growing=true"))["plantings"]!.AsArray())!["plantName"]!);
     }
 
+    /// <summary>A date emptied by mistake is asked for on the spot: sent later, it would be the day it was sent.</summary>
+    [Fact]
+    public async Task A_day_is_asked_for_before_it_waits()
+    {
+        var (foyer, api, page, planting) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await page.Context.SetOfflineAsync(true);
+        await GoAsync(foyer, page, "plantings/new");
+        await page.GetByLabel("What").SelectOptionAsync("Basil");
+        await page.GetByLabel("Where").SelectOptionAsync("Back fence");
+        await page.GetByLabel("When it went in").FillAsync("");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#started:invalid")).ToBeVisibleAsync();
+        await GoAsync(foyer, page, "plantings/" + planting);
+        await page.GetByLabel("Went well").CheckAsync();
+        await page.Locator("#finished").FillAsync("");
+        await Button(page, "Finish").ClickAsync();
+        await Expect(page.Locator("#finished:invalid")).ToBeVisibleAsync();
+        Assert.Equal("[]", await page.EvaluateAsync<string>("localStorage.getItem('foyer.outbox') ?? '[]'"));
+    }
+
+    /// <summary>The shell sends a page someone may no longer open to /denied, and what the phone kept of it goes; the rest stays.</summary>
+    [Fact]
+    public async Task A_page_someone_may_no_longer_open_leaves_their_phone()
+    {
+        var (foyer, api, page, _) = await StartAsync();
+        await using var __ = foyer;
+        using var ___ = api;
+        const string Kept = "async path => !!(await (await caches.open('foyer-pages-v1')).match(path))";
+        await HoldsAsync(page, Kept, "/potager/plantings/new");
+        var alex = (await api.GetFromJsonAsync<JsonNode>("/v1/people", Ct))!["people"]!.AsArray().Single(p => (string)p!["name"]! == "alex")!["id"];
+        (await api.PatchAsJsonAsync($"/v1/people/{(string)alex!}/access", new { changes = new Dictionary<string, bool> { ["potager.plan"] = false } }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await page.EvaluateAsync("async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }");
+        await HoldsAsync(page, "async path => !(await (await caches.open('foyer-pages-v1')).match(path))", "/potager/plantings/new");
+        Assert.True(await page.EvaluateAsync<bool>(Kept, "/potager/garden"));
+    }
+
     [Fact]
     public async Task Signing_out_takes_the_saved_garden_with_it()
     {

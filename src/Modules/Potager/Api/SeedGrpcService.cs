@@ -39,24 +39,34 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         var who = await gardeners.WhoAsync(context.User(), ct);
         var plants = await db.Plants.ToListAsync(ct);
         var problems = new Problems();
-        var packets = new List<SeedPacketEntity>();
+        var (packets, added) = (new List<SeedPacketEntity>(), new List<SeedPacketEntity>());
         foreach (var said in request.Packets)
         {
             problems.In = $"packets[{packets.Count}].";
-            var packet = new SeedPacketEntity { Id = Guid.CreateVersion7(), AddedBy = who };
+            var id = Guid.CreateVersion7();
+            problems.Check(said.Id.Length == 0 || (Guid.TryParse(said.Id, out id) && id != Guid.Empty && packets.All(p => p.Id != id)), "id", "That isn't an id of its own.");
+            var packet = new SeedPacketEntity { Id = id, AddedBy = who };
             Fill(packet, said, Plant(said), problems);
+            // Sent before: its answer was lost, or a button was pressed twice.
+            if (said.Id.Length > 0 && await db.SeedPackets.AsNoTracking().Include(p => p.Plant).FirstOrDefaultAsync(p => p.Id == id, ct) is { } before)
+            {
+                problems.Check(packet.Plant?.NameKey == before.Plant.NameKey && packet.Variety == before.Variety && packet.PackedOn == before.PackedOn, "id", "That one's already saved. Save again to add this as well.");
+                packet = before;
+            }
+            else added.Add(packet);
+
             packets.Add(packet);
         }
 
         problems.Throw();
-        db.SeedPackets.AddRange(packets);
+        db.SeedPackets.AddRange(added);
         try
         {
             await db.SaveLinkedAsync("packets", "One of those plants has just been removed. Try again.", ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            // Someone else has just added a plant of the same name. It's there to be found now.
+            // Someone else has just added a plant of the same name, or this was sent twice at once. It's there to be found now.
             db.ChangeTracker.Clear();
             return await AddSeedPackets(request, context);
         }
