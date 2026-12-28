@@ -1,6 +1,7 @@
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Data;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
@@ -11,7 +12,7 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, TimeProvider clock, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
@@ -31,8 +32,21 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
         var who = await WhoAsync(context);
+        // Whether it's theirs to change is said first, and by what changes it.
+        if (SettingRules.MaySet(setting, From.Household, who) && await DeletesAsync(setting, value, ct) is var goes && goes > request.Deletes) throw RpcErrors.FailedPrecondition(LumenKeeping.Warns(goes));
         return new() { Setting = await ChangeAsync(found.Part, setting, ct => request.HasSubject ? settings.ChooseAsync(setting, request.Subject, value, who, ct) : settings.ChooseAsync(setting, value, who, ct), who, context) };
     }
+
+    public override async Task<GetSettingEffectResponse> GetSettingEffect(GetSettingEffectRequest request, ServerCallContext context)
+    {
+        if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting }) throw RpcErrors.NotFound("Setting");
+        if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        var goes = await DeletesAsync(setting, value, context.CancellationToken);
+        return new() { Deletes = goes, What = goes == 0 ? "" : LumenKeeping.What(goes) };
+    }
+
+    private Task<int> DeletesAsync(Foyer.Setting setting, string value, CancellationToken ct) =>
+        setting.Id == LumenSettings.TalksKept.Id ? LumenKeeping.WouldGoAsync(db, reader, value, clock.GetUtcNow(), ct) : Task.FromResult(0);
 
     public override async Task<ResetSettingResponse> ResetSetting(ResetSettingRequest request, ServerCallContext context)
     {

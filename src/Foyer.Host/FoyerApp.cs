@@ -98,7 +98,7 @@ public static class FoyerApp
         services.AddScoped<Microsoft365Link>();
         services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
         services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
-        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>();
+        if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>();
 
         services.AddHttpContextAccessor();
         services.AddTransient<AccessTokenHandler>();
@@ -160,6 +160,12 @@ public static class FoyerApp
         if (modules.IsFront) app.UseSignInLimit();
         app.UseAuthentication();
         if (modules.IsFront) app.UseRequestLimits();
+        // Times as whoever is asking has them, in every container.
+        app.Use(async (context, next) =>
+        {
+            using var _ = Wording.For(context.RequestServices.GetRequiredService<ISettings>(), Whom.Person(context.User));
+            await next(context);
+        });
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
         // After both of those, so that a feature that's off is known only to someone who could have used it.

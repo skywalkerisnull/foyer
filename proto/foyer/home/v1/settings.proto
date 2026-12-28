@@ -25,6 +25,11 @@ service SettingsService {
     };
   }
 
+  // What changing a setting would delete, for a caller to say before asking for it. Nothing, for nearly all of them.
+  rpc GetSettingEffect(GetSettingEffectRequest) returns (GetSettingEffectResponse) {
+    option (google.api.http) = {get: "/v1/settings/{id}/effect"};
+  }
+
   // Takes back what the household chose, so that it's what is usual again, or what was chosen for a subject, so that it's the household's. Nothing happens when nothing was chosen.
   rpc ResetSetting(ResetSettingRequest) returns (ResetSettingResponse) {
     option (google.api.http) = {
@@ -182,6 +187,20 @@ message UpdateSettingRequest {
   optional string value = 2;
   // Left out, it's for the household.
   optional string subject = 3;
+  // How many things the caller was told this would delete (GetSettingEffect). FAILED_PRECONDITION when it would delete more than that, which is any at all when it's left out.
+  int32 deletes = 4;
+}
+
+message GetSettingEffectRequest {
+  string id = 1;
+  // What it would be changed to.
+  string value = 2;
+}
+
+message GetSettingEffectResponse {
+  int32 deletes = 1;
+  // What they are: "conversations with Lumen". Empty when there are none.
+  string what = 2;
 }
 
 message UpdateSettingResponse {

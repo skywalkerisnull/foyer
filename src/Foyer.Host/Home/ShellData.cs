@@ -14,7 +14,7 @@ public sealed record Me(string Name, int Colour, string? DeviceZone = null);
 /// What the frame around every page needs. It reads <c>home</c> itself rather than through the API: a part running alone draws
 /// the same frame, and the API for people is in the front's container.
 /// </summary>
-public sealed class ShellData(PartsStore parts, ModuleSet modules, NpgsqlDataSource data, IHttpContextAccessor accessor)
+public sealed class ShellData(PartsStore parts, ModuleSet modules, ISettings settings, NpgsqlDataSource data, IHttpContextAccessor accessor)
 {
     public static readonly ModuleInfo HomeArea = new("home", "Home", "Everything today", "home", "var(--ink)", [new("/", "Today", "home"), new("/calendar", "Calendar", "week")], []);
 
@@ -54,7 +54,7 @@ public sealed class ShellData(PartsStore parts, ModuleSet modules, NpgsqlDataSou
         try
         {
             var all = await parts.AllAsync();
-            foreach (var part in modules.Known)
+            foreach (var part in modules.InOrder(modules.Known, m => m.Id, settings, Whom.Person(User)))
             {
                 var state = await parts.StateAsync(part.Id, User);
                 if (state != PartState.Hidden) open.Add(new Area(part, state == PartState.Ready || modules.Here.Any(m => m.Info.Id == part.Id), all[part.Id].Files));

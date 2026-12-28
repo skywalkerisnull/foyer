@@ -74,13 +74,12 @@ public sealed partial record AttentionKey(string Part, string Item)
 /// What each person has taken off their own "Needs a look". It's applied to what the parts answered, here and nowhere else, so no part knows of it, and the bell,
 /// Home and the page, which all ask the API, agree.
 /// </summary>
-internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people, AssistantStore assistants, HeardBackQueue queue, TimeProvider clock)
+internal sealed class ClearedAttention(HomeDbContext db, PersonDirectory people, AssistantStore assistants, HeardBackQueue queue, ISettings settings, TimeProvider clock)
 {
     public const int MostAtOnce = 500;
-    private static readonly TimeSpan Keep = TimeSpan.FromDays(60);
 
     /// <summary>What was cleared before this is forgotten, and shows again if it's still there.</summary>
-    public DateTimeOffset Oldest => clock.GetUtcNow() - Keep;
+    public DateTimeOffset Oldest => clock.GetUtcNow().AddDays(-settings.Get(HomeSettings.ClearedFor));
 
     /// <summary>
     /// What to show, what they've cleared of it, and what they cleared that can be forgotten: it's old, or its part answered without it and no notice of it is kept. A part that didn't answer says

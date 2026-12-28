@@ -11,13 +11,40 @@ internal static class HomeSettings
 
     /// <summary>The home's, and anyone's own. Ask <see cref="IZones"/>: someone who hasn't chosen goes by where their browser is.</summary>
     public static Setting<string> TimeZone { get; } =
-        Setting.Zone("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", "Australia/Brisbane") with { Lowest = SettingLevel.Person, Children = true, Guests = true };
+        Setting.Zone("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", "Australia/Brisbane") with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Where home is", Everyday = true };
+
+    /// <summary>How far the calendar's list goes.</summary>
+    public static Setting<int> CalendarDays { get; } =
+        Setting.Number("home.calendar_days", "Home:CalendarDays", "Calendar: days in the list", "How many the list shows at once. A week and a month are always whole.", 7, 1, 31)
+            with { Lowest = SettingLevel.Person, Children = true, Guests = true, Measure = "days", Group = "Calendar and weather" };
+
+    public static Setting<int> WeatherHours { get; } =
+        Setting.Number("home.weather_hours_shown", "Home:WeatherHoursShown", "Weather: hours shown", "How far ahead the hour by hour table goes.", 48, 12, 72) with { Measure = "hours", Group = "Calendar and weather" };
+
+    /// <summary>As many as are fetched, at most.</summary>
+    public static Setting<int> WeatherDays { get; } =
+        Setting.Number("home.weather_days_shown", "Home:WeatherDaysShown", "Weather: days shown", "Today is one of them.", 7, 3, 8) with { Measure = "days", Group = "Calendar and weather" };
+
+    public static Setting<int> ClearedFor { get; } =
+        Setting.Number("home.cleared_for", "Home:ClearedFor", "Cleared from Needs a look", "What someone clears comes back after this long, if it still needs a look.", 60, 7, 365) with { Measure = "days", Group = "Needs a look" };
+
+    /// <summary>What's offered first when an assistant asks, in hours; "0" is until it's taken back.</summary>
+    public static Setting<string> AssistantGrant { get; } =
+        Setting.Choice("home.assistant_grant", "Home:AssistantGrant", "Assistants: how long to offer first", "What's chosen to begin with when one asks to use a part. You can always choose another.", "720", [("1", "an hour"), ("24", "a day"), ("720", "30 days"), ("0", "until I take it back")])
+            with { Lowest = SettingLevel.Person, Group = "Assistants" };
 
     public static IReadOnlyList<Setting> All { get; } =
     [
         TimeZone,
+        CalendarDays,
+        WeatherHours,
+        WeatherDays,
+        ClearedFor,
+        AssistantGrant,
+        .. Notifications.QuietHours.All,
         HouseWeeks.Setting,
-        Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true),
+        .. HouseSettings.All,
+        Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true) with { Group = "Assistants", Everyday = true },
         .. Lumen.LumenSettings.Ours,
         .. Infrastructure.RequestLimits.All,
     ];
@@ -261,11 +288,14 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
         while (await read.ReadAsync(ct)) said[read.GetString(0)] = new(read.IsDBNull(1) ? null : read.GetString(1), null, read.IsDBNull(2) ? null : read.GetString(2), read.IsDBNull(3) ? null : read.GetFieldValue<DateTimeOffset>(3));
         foreach (var setting in modules.Settings.Select(s => s.Setting))
         {
-            if (reader.Files(setting.Id) is not null) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
+            if (HasStarted(reader, setting)) said[setting.Id] = (said.GetValueOrDefault(setting.Id) ?? new(null, null, null, null)) with { Usual = UsualOf(setting) };
         }
 
         return said;
     }
+
+    /// <summary>Whether its part has started with this version, by what that wrote down of its files. One without a key is in no file, so nothing is written down for it and it's taken as started.</summary>
+    internal static bool HasStarted(SettingsReader reader, Setting setting) => setting.Key is null || reader.Files(setting.Id) is not null;
 
     /// <summary>What it is while the home hasn't chosen.</summary>
     private string UsualOf(Setting setting) => reader.Work(setting, Whom.Platform).Value;

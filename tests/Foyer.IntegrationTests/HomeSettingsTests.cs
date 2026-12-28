@@ -1,0 +1,184 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Foyer.Host.Data;
+using Foyer.Host.Home;
+using Foyer.Host.Lumen;
+using Foyer.Host.Notifications;
+using Foyer.StandIns;
+using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+
+namespace Foyer.IntegrationTests;
+
+/// <summary>What the home's own settings do on the pages and in the tables (ADR-0019).</summary>
+public sealed class HomeSettingsTests(Services services)
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    private static async Task SetAsync(HttpClient api, string id, string value) => (await api.PutAsJsonAsync("/v1/settings/" + id, new { value }, Ct)).EnsureSuccessStatusCode();
+    private static async Task MineAsync(HttpClient api, string id, string value) => (await api.PutAsJsonAsync("/v1/people/me/settings/" + id, new { value }, Ct)).EnsureSuccessStatusCode();
+
+    private static async Task<object?> SqlAsync(Arrangement foyer, string sql)
+    {
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var command = data.CreateCommand(sql);
+        return await command.ExecuteScalarAsync(Ct);
+    }
+
+    [Fact]
+    [Setting("home.theme")]
+    public async Task A_phone_keeps_its_own_theme_and_otherwise_has_its_persons()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var alex = await foyer.SignInAsync("alex");
+        using var other = await foyer.SignInAsync("alex");
+        async Task<string> OnAsync(HttpClient who) => (await who.GetStringAsync("/", Ct)) is var page && page.Contains("data-theme=\"dark\"", StringComparison.Ordinal) ? "dark" : page.Contains("data-theme=\"light\"", StringComparison.Ordinal) ? "light" : "auto";
+        Assert.Equal("auto", await OnAsync(alex));
+        await ConnectionTests.PostAsync(alex, "/settings/yours", ("id", "home.theme"), ("value", "dark"));
+        Assert.Equal(("dark", "dark"), (await OnAsync(alex), await OnAsync(other)));
+
+        // From its menu: this one's alone, as the phone is among them.
+        await ConnectionTests.PostAsync(alex, "/theme", ("theme", "light"));
+        Assert.Equal(("light", "dark"), (await OnAsync(alex), await OnAsync(other)));
+        await ConnectionTests.PostAsync(alex, "/theme", ("theme", "auto"));
+        Assert.Equal(("auto", "dark"), (await OnAsync(alex), await OnAsync(other)));
+        // The same as everywhere is no choice of its own.
+        await ConnectionTests.PostAsync(alex, "/theme", ("theme", "dark"));
+        await ConnectionTests.PostAsync(other, "/settings/yours", ("id", "home.theme"), ("value", "light"));
+        Assert.Equal(("light", "light"), (await OnAsync(alex), await OnAsync(other)));
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    [Setting("home.clock")]
+    [Setting("home.parts_order")]
+    public async Task The_clock_and_the_order_of_parts_are_each_persons(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        await SetAsync(parent, "home.clock", "24");
+        await SetAsync(parent, "home.parts_order", "beta,alpha");
+        await Arrangement.SettleAsync();
+        // In the switcher of a page drawn where the part runs, too.
+        foreach (var path in new[] { "/", "/alpha/plan" })
+        {
+            var page = await alex.GetStringAsync(path, Ct);
+            Assert.Contains("data-clock=\"24\"", page, StringComparison.Ordinal);
+            Assert.InRange(page.IndexOf("data-to=\"beta\"", StringComparison.Ordinal), 1, page.IndexOf("data-to=\"alpha\"", StringComparison.Ordinal));
+        }
+
+        await ConnectionTests.PostAsync(alex, "/settings/yours", ("id", "home.clock"), ("value", "12"));
+        Assert.DoesNotContain("data-clock", await alex.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        // A child isn't asked for an order: it would name what's closed to them.
+        using var child = await foyer.ApiAsync("child");
+        Assert.DoesNotContain("home.parts_order", await child.GetStringAsync("/v1/people/me/settings", Ct), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Setting("home.lumen_talks_kept")]
+    public async Task Keeping_conversations_for_less_says_how_many_go_and_asks()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Arrangement.WithLumen);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        await alex.GetStringAsync("/", Ct);
+        foreach (var days in new[] { 1, 100, 200 })
+        {
+            await SqlAsync(foyer, $"INSERT INTO home.lumen_conversations (id, person_id, title, asked_at) SELECT gen_random_uuid(), id, 'Dinner', now() - interval '{days} days' FROM home.people LIMIT 1");
+        }
+
+        async Task TidyAsync()
+        {
+            await using var scope = foyer.Front.Services.CreateAsyncScope();
+            await LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), DateTimeOffset.UtcNow, Ct);
+        }
+
+        async Task<long> LeftAsync() => (long)(await SqlAsync(foyer, "SELECT count(*) FROM home.lumen_conversations"))!;
+        await TidyAsync();
+        Assert.Equal(3, await LeftAsync());
+
+        // Not told, or told of fewer, it isn't changed.
+        const string kept = "/v1/settings/home.lumen_talks_kept";
+        Assert.Equal(2, (await parent.GetFromJsonAsync<JsonElement>(kept + "/effect?value=90", Ct)).GetProperty("deletes").GetInt32());
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync(kept, new { value = "90" }, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync(kept, new { value = "90", deletes = 1 }, Ct)).StatusCode);
+
+        // The page asks, with how many, and nothing is changed until it's pressed.
+        var asks = await ConnectionTests.PostAsync(alex, "/settings/value", ("id", "home.lumen_talks_kept"), ("value", "90"));
+        Assert.Equal("/settings/deletes?id=home.lumen_talks_kept&value=90", asks.Headers.Location?.ToString());
+        var page = await alex.GetStringAsync(asks.Headers.Location, Ct);
+        Assert.Contains("Delete 2 conversations with Lumen?", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("Dinner", page, StringComparison.Ordinal);
+        await TidyAsync();
+        Assert.Equal(3, await LeftAsync());
+
+        var saved = await ConnectionTests.PostAsync(alex, "/settings/value", ("id", "home.lumen_talks_kept"), ("value", "90"), ("deletes", "2"));
+        Assert.Contains("saved=home.lumen_talks_kept", saved.Headers.Location!.ToString(), StringComparison.Ordinal);
+        await TidyAsync();
+        Assert.Equal(1, await LeftAsync());
+        // Longer deletes nothing, so it isn't asked.
+        await SetAsync(parent, "home.lumen_talks_kept", "365");
+    }
+
+    [Fact]
+    [Setting("home.quiet")]
+    [Setting("home.quiet_from")]
+    [Setting("home.quiet_until")]
+    public async Task In_quiet_hours_only_what_cant_wait_is_sent_and_the_rest_is_said_once_after()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PostAsJsonAsync("/v1/push-devices", new { endpoint = "https://web.push.apple.com/quiet", p256dh = System.Buffers.Text.Base64Url.EncodeToString([0x04, .. new byte[64]]), auth = System.Buffers.Text.Base64Url.EncodeToString(new byte[16]) }, Ct)).EnsureSuccessStatusCode();
+        // From an hour ago to an hour on, by the home's clock.
+        var home = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"));
+        await MineAsync(parent, "home.quiet_from", home.AddHours(-1).ToString("HH:mm"));
+        await MineAsync(parent, "home.quiet_until", home.AddHours(1).ToString("HH:mm"));
+        await MineAsync(parent, "home.quiet", "true");
+
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        var notifier = scope.ServiceProvider.GetRequiredService<INotifier>();
+        var waits = Alpha.Dinner with { ListedFor = TimeSpan.FromHours(6) };
+        async Task TellAsync(NotificationKind kind, string about)
+        {
+            foreach (var to in await notifier.ListenersAsync("alpha", kind, Ct)) await notifier.SendOnceAsync("alpha", kind, to.Subject, about, DateTimeOffset.UtcNow, new(about, "", "/alpha/plan", about), Ct);
+        }
+
+        await TellAsync(waits, "soup");
+        await TellAsync(waits, "pie");
+        Assert.Empty(foyer.Pushes.Sent);
+        Assert.Contains("soup", await parent.GetStringAsync("/v1/attention", Ct), StringComparison.Ordinal);
+        await TellAsync(waits with { AnyHour = true }, "timer");
+        Assert.Equal(["timer"], foyer.Pushes.Sent.Select(s => s.Notice.Title));
+
+        // Not before they're over, and then once.
+        await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow, Ct);
+        Assert.Single(foyer.Pushes.Sent);
+        for (var i = 0; i < 2; i++) await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow.AddMinutes(61 + i), Ct);
+        Assert.Equal("There are 3 things to see.", Assert.Single(foyer.Pushes.Sent.Skip(1)).Notice.Body);
+    }
+
+    [Fact]
+    [Setting("home.cleared_for")]
+    [Setting("home.assistant_grant")]
+    [Setting("home.lumen_draft_life")]
+    [Setting("home.weather_hours_shown")]
+    [Setting("home.weather_days_shown")]
+    [Setting("home.calendar_days")]
+    public async Task What_the_pages_ask_for_is_what_was_chosen()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        await SetAsync(parent, "home.calendar_days", "3");
+        Assert.Equal(3, System.Text.RegularExpressions.Regex.Count(await alex.GetStringAsync("/calendar?view=list", Ct), "<section aria-labelledby=\"d-"));
+
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        await SetAsync(parent, "home.cleared_for", "7");
+        Assert.Equal(7, (DateTimeOffset.UtcNow - scope.ServiceProvider.GetRequiredService<ClearedAttention>().Oldest).TotalDays, 0.01);
+
+        // A web calendar is only ever offered as "busy" to begin with: whoever wants more says so.
+        Assert.Matches("<option value=\"2\" selected[^>]*>Only when I", await alex.GetStringAsync("/calendar/calendars", Ct));
+    }
+}

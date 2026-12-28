@@ -29,6 +29,13 @@ public sealed class ModuleSet
     /// <summary>Every part this image has, wherever it runs, in the switcher's order.</summary>
     public IReadOnlyList<ModuleInfo> Known { get; }
 
+    /// <summary>What order to show them in; null when there's only one. A child has the home's: its choices name parts that may be closed to them.</summary>
+    public Setting<IReadOnlyList<string>>? Order { get; }
+
+    /// <summary>In someone's own order.</summary>
+    public IEnumerable<T> InOrder<T>(IEnumerable<T> all, Func<T, string> idOf, ISettings settings, Whom whom) =>
+        Order is null || settings.Get(Order, whom) is not { } order ? all : all.OrderBy(one => order.TakeWhile(id => id != idOf(one)).Count());
+
     /// <summary>Those Lumen can be turned on for (<see cref="ILumen"/>).</summary>
     public IReadOnlySet<string> WithLumen { get; }
 
@@ -67,7 +74,12 @@ public sealed class ModuleSet
         if (ModelUses.CountBy(u => u.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } again }) throw new InvalidOperationException($"Two uses of a model are called '{again}'.");
         // Only what's allowed, rather than all but what's refused: a key nobody thought of is refused too.
         if (Foyer.Host.Home.HomeSettings.All.Select(s => (Part: Home, s.Key)).Concat(Known.SelectMany(m => (m.Settings ?? []).Select(s => (Part: m.Id, s.Key)))).FirstOrDefault(s => s.Key is not null && !ServersOwn.Allows(s.Part, s.Key)) is { Key: { } theirs }) throw new InvalidOperationException($"'{theirs}' isn't the household's to set.");
-        Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat((m.Models ?? []).Select(Lumen.LumenSettings.ADayOf)).Select(s => (m.Id, s)))];
+        if (Known.Count > 1)
+        {
+            Order = Setting.Order("home.parts_order", null, "Order of the parts", "In the switcher and on Home.", [.. Known.Select(m => (m.Id, m.Name))]) with { Lowest = SettingLevel.Person, Group = "How it looks" };
+        }
+
+        Settings = [.. Foyer.Host.Home.HomeSettings.All.Concat(Order is null ? [] : [Order]).Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat((m.Models ?? []).Select(Lumen.LumenSettings.ADayOf)).Select(s => (m.Id, s)))];
         foreach (var (part, s) in Settings)
         {
             if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");

@@ -18,7 +18,7 @@ internal sealed record HouseOffer(string Name, short? LatitudeTenths, short? Lon
 /// The weather from the household's own Home Assistant: a forecast from the weather entity an adult chose, and what sensors at home have measured. Only reads, and asks for forecasts; the one thing that goes
 /// out of the house is what Open-Meteo is asked, when an adult has said to fill in with it.
 /// </summary>
-internal sealed class HouseWeather(HomeAssistantLink house, OpenMeteo openMeteo, IZones zones, ILogger<HouseWeather> log)
+internal sealed class HouseWeather(HomeAssistantLink house, OpenMeteo openMeteo, IZones zones, ISettings settings, ILogger<HouseWeather> log)
 {
     /// <summary>How much of its sensors' past is read each time, so a fetch that was missed is made up for.</summary>
     private const int HoursBack = 24;
@@ -47,6 +47,8 @@ internal sealed class HouseWeather(HomeAssistantLink house, OpenMeteo openMeteo,
 
     public async Task<Fetched> FetchAsync(WeatherPlaceEntity place, DateTimeOffset now, CancellationToken ct)
     {
+        // What's wrong is kept for everyone, so it's said as the home says times.
+        using var words = Wording.For(settings, Whom.Home);
         var entity = place.HouseWeather!;
         using var state = await AskAsync(() => house.AboutAsync(entity, ct)) ?? throw new NoWeatherException($"Home Assistant doesn't have {entity} any more. Choose another.");
         var about = state.RootElement.TryGetProperty("attributes", out var a) ? a : default;
@@ -102,7 +104,7 @@ internal sealed class HouseWeather(HomeAssistantLink house, OpenMeteo openMeteo,
             IReadOnlyList<Reading> readings = past is null ? [] : HouseRules.Readings(past.RootElement, convert!);
             if (readings.All(r => r.Value is null)) gone.Add(sensor);
             if (state is null || HouseRules.Reported(state.RootElement) is not { } reported) return readings;
-            if (now - reported > patience && !gone.Contains(sensor)) silent.Add($"{sensor} hasn't reported since {TimeZoneInfo.ConvertTime(reported, zones.Home).ToString("d MMMM 'at' h:mm tt", CultureInfo.GetCultureInfo("en-AU"))}");
+            if (now - reported > patience && !gone.Contains(sensor)) silent.Add($"{sensor} hasn't reported since {TimeZoneInfo.ConvertTime(reported, zones.Home).ToString("d MMMM 'at' " + Wording.Time, CultureInfo.GetCultureInfo("en-AU"))}");
             return HouseRules.Heard(readings, reported, now);
         }
 

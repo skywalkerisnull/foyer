@@ -3,6 +3,7 @@
 @inject HomeClient Api
 @inject IZones Zones
 @inject TimeProvider Clock
+@inject ISettings Settings
 <PageTitle>Weather</PageTitle>
 @if (weather is not null)
 {
@@ -25,7 +26,7 @@
         @if (fetched is not null && !TooOld)
         {
             <section>
-                <h2>The week</h2>
+                <h2>@(days == 7 ? "The week" : $"The next {days} days")</h2>
                 @foreach (var d in weather.Days)
                 {
                     <div class="li"><span class="grow"><strong>@Name(d.Day)</strong><small>@string.Join(" · ", Said(d))</small></span></div>
@@ -34,18 +35,18 @@
             @if (weather.Hours.Any(h => At(h.At) > Clock.GetUtcNow()))
             {
             <section>
-                <h2>The next two days</h2>
+                <h2>@(hours % 24 != 0 ? $"The next {hours} hours" : hours == 24 ? "The next day" : hours == 48 ? "The next two days" : "The next three days")</h2>
                 <div class="md">
                     <table>
                         <thead><tr><th scope="col">Time</th><th scope="col"><abbr title="Temperature">Temp</abbr></th><th scope="col">Rain, chance</th><th scope="col">Wind, gusts, km/h</th></tr></thead>
-                        @foreach (var day in weather.Hours.Where(h => At(h.At) > Clock.GetUtcNow().AddHours(-1)).Take(48).GroupBy(h => DateOnly.FromDateTime(There(h).DateTime)))
+                        @foreach (var day in weather.Hours.Where(h => At(h.At) > Clock.GetUtcNow().AddHours(-1)).Take(hours).GroupBy(h => DateOnly.FromDateTime(There(h).DateTime)))
                         {
                         <tbody>
                             <tr><th scope="rowgroup" colspan="4">@Name(day.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))</th></tr>
                             @foreach (var h in day)
                             {
                                 <tr>
-                                    <th scope="row">@There(h).ToString("h tt", Words)</th>
+                                    <th scope="row">@There(h).ToString(Wording.Hour, Words)</th>
                                     <td>@(h.HasTemperatureC ? Degrees(h.TemperatureC) : "?")</td>
                                     <td>@(h.HasRainMm ? Rain(h.RainMm) : "?")@(h.HasRainChancePct ? $", {h.RainChancePct}%" : "")</td>
                                     <td>@(h.HasWindKmh ? $"{h.WindKmh:0}" : "?")@(h.HasGustKmh ? $", {h.GustKmh:0}" : "")</td>
@@ -70,6 +71,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private GetWeatherResponse? weather;
     private DateTimeOffset? fetched;
+    private int days, hours;
 
     private bool TooOld => Clock.GetUtcNow() - fetched >= HomeWeather.TooOld;
     private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zones.Home).DateTime);
@@ -93,7 +95,8 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var said = await Api.WeatherAsync(Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Today.AddDays(6).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Context.RequestAborted);
+        (days, hours) = (Settings.Get(HomeSettings.WeatherDays), Settings.Get(HomeSettings.WeatherHours));
+        var said = await Api.WeatherAsync(Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Today.AddDays(days - 1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Context.RequestAborted);
         fetched = said.FetchedAt.Length > 0 ? At(said.FetchedAt) : null;
         weather = said;
     }

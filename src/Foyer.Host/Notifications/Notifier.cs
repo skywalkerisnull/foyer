@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -69,12 +69,17 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
                 ON CONFLICT (person_id, part, tag) DO UPDATE SET id = EXCLUDED.id, kind = EXCLUDED.kind, item = EXCLUDED.item, about = EXCLUDED.about, occasion = EXCLUDED.occasion, words = EXCLUDED.words, at = EXCLUDED.at, until = EXCLUDED.until
                 """, ct);
         if (claimed == 0) return false;
-        // "Off" is off the phone.
-        if (settings.Get(NotificationSettings.IsOn(choice, kind), person.Id)) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
+        // "Off" is off the phone. In quiet hours it's on the list alone, and AfterQuiet says that there was something.
+        if (settings.Get(NotificationSettings.IsOn(choice, kind), person.Id) && (kind.AnyHour || !await IsQuietAsync(person.Id, ct))) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
         return true;
 
         static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
     }
+
+    /// <summary>Whether it's quiet hours for them, by their own clock.</summary>
+    public async Task<bool> IsQuietAsync(Guid person, CancellationToken ct) => settings.Get(QuietHours.On, person)
+        && await db.People.AsNoTracking().Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct) is { } subject
+        && QuietHours.IsNow(settings, person, clock.GetUtcNow(), await zones.OfAsync(subject, ct));
 
     /// <summary>What's withdrawn: exactly that, never what only starts the same. One child's dose isn't another's.</summary>
     internal static Expression<Func<NoticeEntity, bool>> Told(string module, string about, string? occasion) =>
@@ -144,7 +149,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         kind.Lead is null ? null : new(settings.Get(NotificationSettings.DaysAhead(key, kind), person), settings.Get(NotificationSettings.At(key, kind), person));
 }
 
-/// <summary>Forgets, once an hour, what was sent long ago. The front's work.</summary>
+/// <summary>Forgets, once an hour, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
 internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimeProvider clock, ILogger<SentNotificationsTidy> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -161,6 +166,7 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimePro
                         await using var scope = scopes.CreateAsyncScope();
                         var before = clock.GetUtcNow() - Notifier.Kept;
                         await scope.ServiceProvider.GetRequiredService<HomeDbContext>().NotificationsSent.Where(n => n.SentAt < before).ExecuteDeleteAsync(stoppingToken);
+                        await Lumen.LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), clock.GetUtcNow(), stoppingToken);
                         await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(stoppingToken);
                     });
                 }

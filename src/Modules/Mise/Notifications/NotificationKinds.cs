@@ -10,7 +10,7 @@ public static class NotificationKinds
         "A little before a planned meal with a serve time needs starting, and again when it does. How long before is yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named.", Urgent: true, GoodFor: MiseSettings.StartByWorth.Usually(), ListedFor: TimeSpan.FromMinutes(MiseSettings.StartByAhead.Usually()));
 
     public static readonly NotificationKind CookTimers = new("cook_timers", "Timers and the oven",
-        "When a cook-mode or kitchen timer is done, and when the oven or air fryer needs turning on, up, down or off, so you hear it with the phone locked.", Urgent: true, GoodFor: MiseSettings.TimersWorth.Usually(), ListedFor: TimeSpan.FromHours(1));
+        "When a cook-mode or kitchen timer is done, and when the oven or air fryer needs turning on, up, down or off, so you hear it with the phone locked.", Urgent: true, GoodFor: MiseSettings.TimersWorth.Usually(), ListedFor: TimeSpan.FromHours(1)) { AnyHour = true };
 
     public static readonly NotificationKind PlanActivity = new("plan_activity", "Plan changes",
         "When someone suggests a meal, votes, or someone picks one. Never for what you did yourself. Only on your phone: the plan shows it.", ListedFor: TimeSpan.Zero);

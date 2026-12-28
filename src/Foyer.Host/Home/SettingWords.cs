@@ -17,7 +17,7 @@ internal static class SettingWords
             SettingKind.Order => string.Join(", ", value.Split(',').Select(NameOf)),
             SettingKind.Numbers => value.Replace(",", ", ", StringComparison.Ordinal) + (measure.Length > 0 ? " " + measure : ""),
             SettingKind.TimeZone => value.Replace('_', ' '),
-            SettingKind.TimeOfDay => TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToString("h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant() : value,
+            SettingKind.TimeOfDay => TimeOnly.TryParseExact(value, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at.ToString(Wording.Time, CultureInfo.InvariantCulture).ToLowerInvariant() : value,
             SettingKind.Duration or SettingKind.Size when Figure(value) is { } n => InUnits(n, Unit(kind, n)),
             SettingKind.Text when value.Length == 0 => "nothing",
             SettingKind.Number when measure.Length > 0 => $"{value} {(value == "1" && measure.EndsWith('s') ? measure[..^1] : measure)}",

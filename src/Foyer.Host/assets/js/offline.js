@@ -81,7 +81,7 @@
     if (!offline) return;
     let text = busy ? 'Foyer has been asked for too much at once.' : "You're offline.";
     if (saved) {
-      const at = new Date(saved), time = at.toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' });
+      const at = new Date(saved), time = at.toLocaleTimeString('en-AU', document.documentElement.dataset.clock ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : { hour: 'numeric', minute: '2-digit' });
       const day = at.toDateString() === new Date().toDateString() ? 'today' : at.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
       text += ` Saved ${day} at ${time}.`;
     }

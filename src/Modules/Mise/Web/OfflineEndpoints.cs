@@ -42,7 +42,7 @@ internal static class OfflineEndpoints
 
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
-                + Weeks.ToText(today) + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + http.Request.Cookies["foyer.theme"]
+                + Weeks.ToText(today) + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + HouseSettings.LookOf(settings, http)
                 + PlanRanges.Name(PlanRanges.For(http)) + PlanWays.For(http) + ways.ToJsonString();
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));

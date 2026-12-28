@@ -63,7 +63,7 @@
                     {
                         <details><summary>Who's been let into @p.Name</summary>
                             <ul>
-                                @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", SettingsLook.Au)</li> }
+                                @foreach (var c in p.Changes) { <li>@(c.Allowed ? $"{c.Who} was let in by {c.By}" : $"{c.Who} was put out by {c.By}"), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, " + Wording.Time, SettingsLook.Au)</li> }
                             </ul>
                         </details>
                     }

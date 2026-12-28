@@ -80,7 +80,7 @@ else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count 
     private string When(DateTimeOffset at)
     {
         var (told, now) = (TimeZoneInfo.ConvertTime(at, Zone), TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone));
-        var time = told.ToString("h:mm tt", Au).ToLowerInvariant();
+        var time = told.ToString(Wording.Time, Au).ToLowerInvariant();
         return told.Date == now.Date ? time : $"{told.ToString("ddd", Au)} {time}";
     }
 

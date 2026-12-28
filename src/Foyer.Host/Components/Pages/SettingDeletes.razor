@@ -1,0 +1,45 @@
+@page "/settings/deletes"
+@attribute [Authorize(Policy = Policies.Adult)]
+@inject HomeClient Api
+<PageTitle>Delete these?</PageTitle>
+@if (setting is not null && effect is not null)
+{
+    var words = SettingsLook.Words(setting, Value!);
+    <div class="wrap narrow settings-page">
+        <div class="head"><h1>@(effect.Deletes == 0 ? setting.Title : $"Delete {effect.Deletes} {effect.What}?")</h1></div>
+        <section>
+            @if (effect.Deletes == 0) { <p>Changing it to “@words” deletes nothing now.</p> }
+            else { <p>Changing “@setting.Title” to “@words” deletes @(effect.Deletes == 1 ? "it" : "them") within the hour, whoever's @(effect.Deletes == 1 ? "it is" : "they are"). @(effect.Deletes == 1 ? "It" : "They") can't be had back.</p> }
+            <form method="post" action="/settings/value">
+                <AntiforgeryToken />
+                <input type="hidden" name="id" value="@setting.Id" /><input type="hidden" name="value" value="@Value" /><input type="hidden" name="deletes" value="@effect.Deletes" />
+                <div class="btns"><button class="btn @(effect.Deletes == 0 ? "p" : "danger")">@(effect.Deletes == 0 ? "Change it" : "Change it and delete them")</button><a class="btn" href="/settings#@setting.Id">Leave it as it is</a></div>
+            </form>
+        </section>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Inject] private NavigationManager Nav { get; set; } = null!;
+    [SupplyParameterFromQuery] public string? Id { get; set; }
+    [SupplyParameterFromQuery] public string? Value { get; set; }
+    private Contracts.Home.V1.Setting? setting;
+    private GetSettingEffectResponse? effect;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var (id, value) = (Id ?? "", Value ?? "");
+            effect = await Api.SettingEffectAsync(id, value, Context.RequestAborted);
+            setting = (await Api.SettingsAsync(Context.RequestAborted)).FirstOrDefault(s => s.Id == id);
+        }
+        catch (Exception e) when (e is ApiValidationException or ApiNotFoundException)
+        {
+        }
+
+        // A link somebody changed, or one from before.
+        if (setting is null) Nav.NavigateTo("/settings");
+    }
+}
