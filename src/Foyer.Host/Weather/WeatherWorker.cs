@@ -1,7 +1,9 @@
+using Foyer.Host.Data;
+
 namespace Foyer.Host.Weather;
 
 /// <summary>
-/// Fetches the weather every four hours, once an adult has said where home is. Every container runs this and one of them fetches each time (<see cref="WeatherStore.ClaimAsync"/>). When it can't, the last
+/// Fetches the weather every four hours, or every hour from Home Assistant, once an adult has said where home is and where it comes from. Every container runs this and one of them fetches each time (<see cref="WeatherStore.ClaimAsync"/>). When it can't, the last
 /// good weather stays, with its age.
 /// </summary>
 internal sealed class WeatherWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<WeatherWorker> log) : BackgroundService
@@ -33,27 +35,29 @@ internal sealed class WeatherWorker(IServiceScopeFactory scopes, TimeProvider cl
     internal async Task RoundAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
-        var (store, source) = (scope.ServiceProvider.GetRequiredService<WeatherStore>(), scope.ServiceProvider.GetRequiredService<OpenMeteo>());
+        var (store, openMeteo, house) = (scope.ServiceProvider.GetRequiredService<WeatherStore>(), scope.ServiceProvider.GetRequiredService<OpenMeteo>(), scope.ServiceProvider.GetRequiredService<HouseWeather>());
         if (await store.ClaimAsync(ct) is not { } place) return;
+        var fromHouse = place.Source == WeatherPlaceEntity.HomeAssistant;
         await Telemetry.RoundAsync("home", "fetch weather", async () =>
         {
             try
             {
                 // Nobody is asked about a place that isn't home any more.
-                if (!await store.KeepAsync(place, await source.ForecastAsync(place, clock.GetUtcNow(), ct), ct)) return;
+                var fetched = fromHouse ? await house.FetchAsync(place, clock.GetUtcNow(), ct) : new Fetched(await openMeteo.ForecastAsync(place, clock.GetUtcNow(), ct), []);
+                if (!await store.KeepAsync(place, fetched, ct)) return;
             }
             catch (NoWeatherException ex)
             {
                 log.LogWarning(ex, "No weather: {Why}", ex.Message);
                 // Told to ask less often, it waits for the next ordinary time.
-                if (!ex.TooMany) await store.FailedAsync(place, ct);
+                await store.FailedAsync(place, fromHouse ? ex.Message : "Open-Meteo isn't answering.", soon: !ex.TooMany, ct);
                 return;
             }
 
-            if (store.YearsWanted(place) is not { } years) return;
+            if (!place.AsksOpenMeteo || store.YearsWanted(place) is not { } years) return;
             try
             {
-                var past = await source.PastAsync(place, years.From, years.To, ct);
+                var past = await openMeteo.PastAsync(place, years.From, years.To, ct);
                 await store.KeepUsualAsync(place, ClimateRules.Usual(past, south: place.LatitudeTenths < 0), years, ct);
             }
             catch (NoWeatherException ex)

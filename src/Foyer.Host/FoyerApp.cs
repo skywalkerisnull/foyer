@@ -71,6 +71,7 @@ public static class FoyerApp
         if (modules.IsFront) services.AddHostedService<Calendar.WebCalendarWatch>();
         // The weather where home is: kept in home for every part, and fetched by whichever container gets to it first.
         services.AddScoped<WeatherStore>();
+        services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
         services.AddSingleton<OpenMeteo>();
         services.AddHttpClient(OpenMeteo.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(10), OpenMeteo.MostBytes))

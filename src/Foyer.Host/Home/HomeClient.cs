@@ -21,6 +21,8 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public async Task<IReadOnlyList<Town>> TownsAsync(string starts, CancellationToken ct = default) => (await SendAsync<FindTownsResponse>(HttpMethod.Post, "v1/weather/towns:find", new FindTownsRequest { Starts = starts }, ct)).Towns;
     public async Task<WeatherPlace?> WeatherPlaceAsync(CancellationToken ct = default) => (await SendAsync<GetWeatherPlaceResponse>(HttpMethod.Get, "v1/weather/place", null, ct)).Place;
     public Task SetWeatherPlaceAsync(SetWeatherPlaceRequest place, CancellationToken ct = default) => SendAsync<SetWeatherPlaceResponse>(HttpMethod.Put, "v1/weather/place", place, ct);
+    public Task<GetHouseWeatherResponse> HouseWeatherAsync(CancellationToken ct = default) => SendAsync<GetHouseWeatherResponse>(HttpMethod.Get, "v1/weather/house", null, ct);
+    public Task SetWeatherSourceAsync(WeatherSource source, CancellationToken ct = default) => SendAsync<SetWeatherSourceResponse>(HttpMethod.Put, "v1/weather/source", source, ct);
     public Task ClearWeatherPlaceAsync(CancellationToken ct = default) => SendAsync<ClearWeatherPlaceResponse>(HttpMethod.Delete, "v1/weather/place", null, ct);
     public async Task<IReadOnlyList<Part>> PartsAsync(CancellationToken ct = default) => (await SendAsync<ListPartsResponse>(HttpMethod.Get, "v1/parts", null, ct)).Parts;
     public Task<Part> SetPartAsync(string id, bool on, bool? adultsOnly, bool? letInOnly, CancellationToken ct = default)

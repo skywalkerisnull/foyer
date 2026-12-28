@@ -6,7 +6,8 @@ import "google/api/annotations.proto";
 
 option csharp_namespace = "Foyer.Contracts.Home.V1";
 
-// The weather where home is, fetched and kept by Foyer. What's sent to the weather service is a rough place and its height, and nothing else (ADR-0015).
+// The weather where home is, fetched and kept by Foyer: from the household's own Home Assistant, or from Open-Meteo, which is sent a rough place and its height,
+// and nothing else (ADR-0015).
 service WeatherService {
   // The weather for some days, for anyone in the household. A part that needs it asks IWeather, not this.
   rpc GetWeather(GetWeatherRequest) returns (GetWeatherResponse) {
@@ -34,6 +35,19 @@ service WeatherService {
     };
   }
 
+  // What Home Assistant has that the weather can come from. Adults only.
+  rpc GetHouseWeather(GetHouseWeatherRequest) returns (GetHouseWeatherResponse) {
+    option (google.api.http) = {get: "/v1/weather/house"};
+  }
+
+  // Says where the weather comes from. Another source removes the weather there was. Adults only, and not by an assistant.
+  rpc SetWeatherSource(SetWeatherSourceRequest) returns (SetWeatherSourceResponse) {
+    option (google.api.http) = {
+      put: "/v1/weather/source"
+      body: "source"
+    };
+  }
+
   // Stops the weather, and removes it and the place. Adults only, and not by an assistant.
   rpc ClearWeatherPlace(ClearWeatherPlaceRequest) returns (ClearWeatherPlaceResponse) {
     option (google.api.http) = {delete: "/v1/weather/place"};
@@ -47,6 +61,28 @@ enum Climate {
   CLIMATE_WARM_TEMPERATE = 3;
   CLIMATE_COOL_TEMPERATE = 4;
   CLIMATE_ARID = 5;
+}
+
+enum WeatherSourceKind {
+  // Not chosen: nothing is asked for yet.
+  WEATHER_SOURCE_KIND_UNSPECIFIED = 0;
+  WEATHER_SOURCE_KIND_OPEN_METEO = 1;
+  WEATHER_SOURCE_KIND_HOME_ASSISTANT = 2;
+}
+
+// Where the weather comes from. Names are Home Assistant's own ids, "weather.home" and "sensor.garden_rain".
+message WeatherSource {
+  WeatherSourceKind kind = 1;
+  // The rest is for Home Assistant only. Required for it.
+  string weather = 2;
+  // Sensors at home, each used for what has already happened in place of what was forecast. Rain is one that counts up.
+  string rain_sensor = 3;
+  string wind_sensor = 4;
+  string gust_sensor = 5;
+  string temperature_sensor = 6;
+  string humidity_sensor = 7;
+  // What Home Assistant doesn't have is asked of Open-Meteo, which is then sent the rough place. Without it nothing leaves the house.
+  bool fill_in = 8;
 }
 
 // One hour. A figure the service didn't give is left out.
@@ -89,6 +125,8 @@ message WeatherDay {
   // RFC 3339, in UTC. Empty where the sun doesn't that day.
   string sunrise = 8;
   string sunset = 9;
+  // Its evapotranspiration was worked out from the day's temperatures alone, which is rougher.
+  bool et0_rough = 10;
 }
 
 // A usual month there, from ten years of modelled weather.
@@ -134,6 +172,9 @@ message GetWeatherResponse {
   string credit_url = 13;
   // To a tenth of a degree, for the sun.
   double latitude = 14;
+  WeatherSourceKind source = 15;
+  // Why there's nothing newer, or what's missing: "Home Assistant isn't answering." Empty when all is well.
+  string trouble = 16;
 }
 
 message Town {
@@ -175,8 +216,52 @@ message WeatherPlace {
   string first_frost = 8;
   string last_frost = 9;
   string set_by = 10;
-  // Exactly what goes out, in words.
+  // Exactly what goes out, in words. Empty when nothing does.
   string sent = 11;
+  WeatherSource source = 12;
+  string trouble = 13;
+  // What the forecast in use doesn't give: "gusts", "humidity". Empty before the first.
+  repeated string missing = 14;
+  // The frosts are what an adult typed.
+  bool own_frosts = 15;
+}
+
+message GetHouseWeatherRequest {}
+
+message GetHouseWeatherResponse {
+  // Whether Home Assistant is connected to Foyer.
+  bool connected = 1;
+  // Why the rest is empty. Empty when it isn't.
+  string trouble = 2;
+  // Where it has home, already rounded to what Foyer would keep. The exact place isn't kept or shown.
+  HousePlace place = 3;
+  repeated HouseThing weathers = 4;
+  repeated HouseThing rain = 5;
+  // For wind and gusts alike.
+  repeated HouseThing wind = 6;
+  repeated HouseThing temperature = 7;
+  repeated HouseThing humidity = 8;
+}
+
+message HousePlace {
+  string name = 1;
+  double latitude = 2;
+  double longitude = 3;
+  int32 elevation_m = 4;
+}
+
+message HouseThing {
+  // "sensor.garden_rain".
+  string id = 1;
+  string name = 2;
+}
+
+message SetWeatherSourceRequest {
+  WeatherSource source = 1;
+}
+
+message SetWeatherSourceResponse {
+  WeatherPlace place = 1;
 }
 
 message GetWeatherPlaceRequest {}
@@ -198,6 +283,10 @@ message SetWeatherPlaceRequest {
   optional int32 elevation_m = 5;
   // Unspecified: follow the suggestion. The same town_id as now keeps what was chosen.
   Climate climate = 6;
+  // The usual first and last frost, MM-DD, for a household that knows better or has none worked out. Both or neither; both empty goes back to what's worked out.
+  // Left out: as they were, if this is the same place.
+  optional string first_frost = 7;
+  optional string last_frost = 8;
 }
 
 message SetWeatherPlaceResponse {

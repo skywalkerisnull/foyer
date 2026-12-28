@@ -10,7 +10,15 @@
     <div class="wrap narrow">
         <div class="head"><h1>Where home is, for the weather</h1></div>
         @if (Problem is { Length: > 0 }) { <p class="note wrong" role="alert">@(Problem.Length > 300 ? Problem[..300] : Problem)</p> }
-        @if (Saved is not null) { <p class="note" role="status">Saved. The weather is here within a minute.</p> }
+        @if (Saved is not null) { <p class="note" role="status">@(place?.Source.Kind == WeatherSourceKind.Unspecified ? "Saved. Now choose where the weather comes from." : "Saved. The weather is here within a minute.")</p> }
+        @if (place is null && house.Place is { } home)
+        {
+            <section>
+                <h2>Home Assistant knows</h2>
+                <p>It has home near @WeatherRules.Degrees(WeatherRules.Tenths(home.Latitude)), @WeatherRules.Degrees(WeatherRules.Tenths(home.Longitude)), at about @home.ElevationM m. That's already rounded to about 10 km, and the exact place isn't kept.</p>
+                <form method="post" action="/weather/place/house"><AntiforgeryToken /><div class="btns"><button class="btn p">Use that</button></div></form>
+            </section>
+        }
         <section>
             <h2>@(place is null ? "Choose a town" : "Somewhere else")</h2>
             @* A post: what's typed stays out of addresses, which are written to logs. *@
@@ -51,23 +59,61 @@
         {
             <section>
                 <h2>@place.Town</h2>
-                <p>What's sent to the weather service: @place.Sent. Nothing else.</p>
-                <p class="n">That's the place to about 10 km, which is as fine as the forecast is.@(place.SetBy.Length > 0 ? $" {place.SetBy} chose it." : "") <a href="/weather">The weather</a></p>
+                <p>@(place.Sent.Length > 0 ? $"What's sent to Open-Meteo: {place.Sent}. Nothing else." : "Nothing about where home is leaves the house.")</p>
+                <p class="n">Foyer keeps the place to about 10 km, which is as fine as the forecast is.@(place.SetBy.Length > 0 ? $" {place.SetBy} chose it." : "") <a href="/weather">The weather</a></p>
                 <form method="post" action="/weather/place" @onsubmit="CorrectAsync" @formname="correct" novalidate>
                     <AntiforgeryToken />
                     <div class="field"><label for="height">Height above the sea, in metres</label><input class="box" id="height" name="Correct.Height" value="@Correct!.Height" inputmode="numeric" autocomplete="off" /><p class="wrong">@Error("elevation_m")</p></div>
                     <fieldset>
                         <legend>Climate</legend>
-                        <label class="pick"><input type="radio" name="Correct.Climate" value="0" checked="@(Correct.Climate == 0)" />@(place.Suggested == 0 ? "Go by what it looks like, once that's worked out" : "Go by what it looks like")</label>
+                        <label class="pick"><input type="radio" name="Correct.Climate" value="0" checked="@(Correct.Climate == 0)" />@(place.Suggested != 0 ? "Go by what it looks like" : place.Sent.Length > 0 ? "Go by what it looks like, once that's worked out" : "Not said")</label>
                         @foreach (var c in Enum.GetValues<Foyer.Climate>().Where(c => c != Foyer.Climate.Unknown)) { <label class="pick"><input type="radio" name="Correct.Climate" value="@((int)c)" checked="@(Correct.Climate == (int)c)" />@ClimateRules.Name(c)</label> }
                         @if (place.Suggested != 0)
                         {
                             <p class="n">It looks like @ClimateRules.Name((Foyer.Climate)place.Suggested).ToLowerInvariant(). @place.SuggestedWhy</p>
-                            <p class="n">@(place.FirstFrost.Length > 0 ? $"Usual frost: {Day(place.FirstFrost)} to {Day(place.LastFrost)}, counting nights below 2°." : "") Worked out from ten years of modelled weather for the area.</p>
+                            <p class="n">@(place.FirstFrost.Length > 0 ? $"{(place.OwnFrosts ? "Usual frost, as you gave it" : "Usual frost")}: {Day(place.FirstFrost)} to {Day(place.LastFrost)}{(place.OwnFrosts ? "" : ", counting nights below 2°")}." : "") Worked out from ten years of modelled weather for the area.</p>
                         }
                         <p class="wrong">@Error("climate")</p>
                     </fieldset>
+                    <fieldset>
+                        <legend>Usual frosts</legend>
+                        <p class="n">Only if you know better, or Foyer hasn't worked them out. Like 15 June. Empty is fine.</p>
+                        <div class="field"><label for="first">First of the year</label><input class="box" id="first" name="Correct.First" value="@Correct.First" maxlength="20" autocomplete="off" /><p class="wrong">@Error("first_frost")</p></div>
+                        <div class="field"><label for="last">Last of the year</label><input class="box" id="last" name="Correct.Last" value="@Correct.Last" maxlength="20" autocomplete="off" /><p class="wrong">@Error("last_frost")</p></div>
+                    </fieldset>
                     <div class="btns"><button class="btn p">Save</button></div>
+                </form>
+            </section>
+            <section>
+                <h2>Where the weather comes from</h2>
+                @if (place.Trouble.Length > 0) { <p class="wrong" role="alert">@place.Trouble</p> }
+                @if (house.Trouble.Length > 0 && house.Trouble != place.Trouble) { <p class="wrong">@house.Trouble</p> }
+                @if (place.Missing.Count > 0) { <p class="n">The forecast in use doesn't give @string.Join(", ", place.Missing). Whatever needs that says it can't tell.</p> }
+                @if (!house.Connected) { <p class="n">It can come from your own Home Assistant, and then nothing need leave the house. <a href="/connections">Connect it</a></p> }
+                <form method="post" action="/weather/place" @onsubmit="SourceAsync" @formname="source" novalidate>
+                    <AntiforgeryToken />
+                    <fieldset>
+                        <legend>Forecast</legend>
+                        @foreach (var w in Kept(house.Weathers, From!.Weather)) { <label class="pick"><input type="radio" name="From.Weather" value="@w.Id" checked="@(w.Id == From.Weather)" />Home Assistant: @w.Name</label> }
+                        <label class="pick"><input type="radio" name="From.Weather" value="@OpenMeteoChoice" checked="@(From.Weather == OpenMeteoChoice)" />Open-Meteo, on the internet</label>
+                        <p class="n">Open-Meteo is sent the rough place and its height, and nothing else.</p>
+                        <p class="wrong">@(Error("weather") ?? Error("kind"))</p>
+                    </fieldset>
+                    @if (house.Connected)
+                    {
+                        <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="From.FillIn" value="true" checked="@From.FillIn" />Fill in what Home Assistant doesn't have from Open-Meteo</label>
+                            <p class="n">That sends it @WeatherRules.Sent(new() { Town = "", LatitudeTenths = WeatherRules.Tenths(place.Latitude), LongitudeTenths = WeatherRules.Tenths(place.Longitude), ElevationM = place.HasElevationM ? (short)place.ElevationM : null }), and nothing else. Only when Home Assistant is chosen.</p></div>
+                        <fieldset>
+                            <legend>Your own sensors</legend>
+                            <p class="n">With Home Assistant chosen, what a weather station at home measured is used for what has already happened.</p>
+                            @Sensor("rain", "Rain fallen", "From.Rain", "rain_sensor", house.Rain, From.Rain)
+                            @Sensor("wind", "Wind", "From.Wind", "wind_sensor", house.Wind, From.Wind)
+                            @Sensor("gust", "Gusts", "From.Gust", "gust_sensor", house.Wind, From.Gust)
+                            @Sensor("temperature", "Temperature outside", "From.Temperature", "temperature_sensor", house.Temperature, From.Temperature)
+                            @Sensor("humidity", "Humidity outside", "From.Humidity", "humidity_sensor", house.Humidity, From.Humidity)
+                        </fieldset>
+                    }
+                    <div class="btns"><button class="btn p">Use these</button></div>
                 </form>
             </section>
             <section>
@@ -77,7 +123,7 @@
             </section>
         }
         <p class="n">Town list: <a href="https://www.geonames.org/" rel="noreferrer">GeoNames</a></p>
-        <WeatherCredit />
+        @if (place is null || place.Sent.Length > 0 || place.Suggested != 0) { <WeatherCredit Credit="@OpenMeteo.Credit" Url="@OpenMeteo.Address" /> }
     </div>
 }
 
@@ -93,6 +139,21 @@
     {
         public string? Height { get; set; }
         public int Climate { get; set; }
+        public string? First { get; set; }
+        public string? Last { get; set; }
+    }
+
+    private const string OpenMeteoChoice = "open-meteo";
+
+    public sealed class SourceInput
+    {
+        public string? Weather { get; set; }
+        public bool FillIn { get; set; }
+        public string? Rain { get; set; }
+        public string? Wind { get; set; }
+        public string? Gust { get; set; }
+        public string? Temperature { get; set; }
+        public string? Humidity { get; set; }
     }
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
@@ -101,7 +162,9 @@
     [SupplyParameterFromForm(FormName = "correct")] private CorrectInput? Correct { get; set; }
     [SupplyParameterFromQuery(Name = "saved")] public string? Saved { get; set; }
     [SupplyParameterFromQuery(Name = "error")] public string? Problem { get; set; }
+    [SupplyParameterFromForm(FormName = "source")] private SourceInput? From { get; set; }
     private WeatherPlace? place;
+    private GetHouseWeatherResponse house = new();
     private IReadOnlyList<Town> towns = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private bool ready;
@@ -110,13 +173,36 @@
     private string? Error(string field) => errors.GetValueOrDefault(field);
     private static string Day(string monthDay) => DateOnly.ParseExact("2000-" + monthDay, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("d MMMM", CultureInfo.InvariantCulture);
 
+    private static string OwnDay(string monthDay, bool own) => own ? Day(monthDay) : "";
+
+    /// <summary>One that's in use and isn't there now stays to be seen, and stays chosen.</summary>
+    private static IEnumerable<HouseThing> Kept(IEnumerable<HouseThing> there, string? used) =>
+        string.IsNullOrEmpty(used) || used == OpenMeteoChoice || there.Any(t => t.Id == used) ? there : there.Append(new HouseThing { Id = used, Name = used + ", which isn't there now" });
+
+    private RenderFragment Sensor(string id, string label, string name, string field, IEnumerable<HouseThing> there, string? used) =>
+        @<div class="field"><label for="@id">@label</label><select class="box" id="@id" name="@name"><option value="">None</option>@foreach (var t in Kept(there, used)) { <option value="@t.Id" selected="@(t.Id == used)">@t.Name (@t.Id)</option> }</select><p class="wrong">@Error(field)</p></div>;
+
+    /// <summary>"15 June", as MM-DD. What can't be read is sent as it is, so the API says so.</summary>
+    private static string MonthDay(string? said) => string.IsNullOrWhiteSpace(said) ? "" : DateTime.TryParseExact(said.Trim() + " 2000", ["d MMMM yyyy", "d MMM yyyy"], CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var day)
+        ? day.ToString("MM-dd", CultureInfo.InvariantCulture) : "?";
+
     /// <summary>What isn't a number is out of range, so the API says what's wrong with it.</summary>
     private static double Number(string? said) => double.TryParse(said?.Trim().Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : 999;
 
     protected override async Task OnInitializedAsync()
     {
         place = await Api.WeatherPlaceAsync(Context.RequestAborted);
-        if (place is not null) Correct ??= new() { Height = place.HasElevationM ? place.ElevationM.ToString(CultureInfo.InvariantCulture) : "", Climate = (int)place.Climate };
+        house = await Api.HouseWeatherAsync(Context.RequestAborted);
+        if (place is not null)
+        {
+            Correct ??= new() { Height = place.HasElevationM ? place.ElevationM.ToString(CultureInfo.InvariantCulture) : "", Climate = (int)place.Climate, First = OwnDay(place.FirstFrost, place.OwnFrosts), Last = OwnDay(place.LastFrost, place.OwnFrosts) };
+            From ??= new()
+            {
+                Weather = place.Source.Kind switch { WeatherSourceKind.HomeAssistant => place.Source.Weather, WeatherSourceKind.OpenMeteo => OpenMeteoChoice, _ => "" }, FillIn = place.Source.FillIn, Rain = place.Source.RainSensor,
+                Wind = place.Source.WindSensor, Gust = place.Source.GustSensor, Temperature = place.Source.TemperatureSensor, Humidity = place.Source.HumiditySensor,
+            };
+        }
+
         if (Words.Length > 0)
         {
             try
@@ -136,16 +222,23 @@
 
     private Task CorrectAsync()
     {
-        var change = new SetWeatherPlaceRequest { Town = place!.Town, Latitude = place.Latitude, Longitude = place.Longitude, Climate = (Contracts.Home.V1.Climate)Correct!.Climate };
+        var change = new SetWeatherPlaceRequest { Town = place!.Town, Latitude = place.Latitude, Longitude = place.Longitude, Climate = (Contracts.Home.V1.Climate)Correct!.Climate, FirstFrost = MonthDay(Correct.First), LastFrost = MonthDay(Correct.Last) };
         if (!string.IsNullOrWhiteSpace(Correct.Height)) change.ElevationM = int.TryParse(Correct.Height.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var metres) ? metres : -1;
         return SaveAsync(change);
     }
 
-    private async Task SaveAsync(SetWeatherPlaceRequest said)
+    private Task SaveAsync(SetWeatherPlaceRequest said) => TryAsync(() => Api.SetWeatherPlaceAsync(said, Context.RequestAborted));
+
+    private Task SourceAsync() => TryAsync(() => Api.SetWeatherSourceAsync(From!.Weather is null or "" ? new() : From.Weather == OpenMeteoChoice ? new() { Kind = WeatherSourceKind.OpenMeteo } : new()
+    {
+        Kind = WeatherSourceKind.HomeAssistant, Weather = From.Weather, FillIn = From.FillIn, RainSensor = From.Rain ?? "", WindSensor = From.Wind ?? "", GustSensor = From.Gust ?? "", TemperatureSensor = From.Temperature ?? "", HumiditySensor = From.Humidity ?? "",
+    }, Context.RequestAborted));
+
+    private async Task TryAsync(Func<Task> save)
     {
         try
         {
-            await Api.SetWeatherPlaceAsync(said, Context.RequestAborted);
+            await save();
         }
         catch (ApiValidationException ex)
         {

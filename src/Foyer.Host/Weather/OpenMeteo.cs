@@ -18,7 +18,7 @@ internal sealed class NoWeatherException(string why, bool tooMany = false, Excep
 /// </summary>
 internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configuration)
 {
-    public const string Client = "weather", Agent = "home-weather/1";
+    public const string Client = "weather", Agent = "home-weather/1", Credit = "Weather data by Open-Meteo.com", Address = "https://open-meteo.com/";
     public const int MostBytes = 1 << 20;
     private const int DaysBack = 7, DaysOn = 8;
     private const string OwnKey = "Weather:BaseUrl";
@@ -39,7 +39,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
     /// <summary>The last week and the next, by the hour. Its days are UTC's, so there's one more: before ten in the morning in Brisbane, the seventh day from today would be cut short.</summary>
     public async Task<IReadOnlyList<WeatherHourEntity>> ForecastAsync(WeatherPlaceEntity place, DateTimeOffset now, CancellationToken ct)
     {
-        using var answer = await AskAsync($"{Address("https://api.open-meteo.com")}/v1/forecast?{Where(place)}&hourly={string.Join(',', Hourly)}&past_days={DaysBack}&forecast_days={DaysOn}&wind_speed_unit=kmh&timeformat=unixtime", ct);
+        using var answer = await AskAsync($"{At("https://api.open-meteo.com")}/v1/forecast?{Where(place)}&hourly={string.Join(',', Hourly)}&past_days={DaysBack}&forecast_days={DaysOn}&wind_speed_unit=kmh&timeformat=unixtime", ct);
         return Read(() =>
         {
             var hourly = answer.RootElement.GetProperty("hourly");
@@ -64,7 +64,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
     /// <summary>Days long past, by the clock there: the service works out which from the point it's given.</summary>
     public async Task<IReadOnlyList<PastDay>> PastAsync(WeatherPlaceEntity place, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        using var answer = await AskAsync($"{Address("https://archive-api.open-meteo.com")}/v1/archive?{Where(place)}&start_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}&daily={string.Join(',', Daily)}&timezone=auto", ct);
+        using var answer = await AskAsync($"{At("https://archive-api.open-meteo.com")}/v1/archive?{Where(place)}&start_date={from:yyyy-MM-dd}&end_date={to:yyyy-MM-dd}&daily={string.Join(',', Daily)}&timezone=auto", ct);
         return Read(() =>
         {
             var daily = answer.RootElement.GetProperty("daily");
@@ -77,7 +77,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
         });
     }
 
-    private string Address(string usual) => (configuration[OwnKey] is { Length: > 0 } own ? own : usual).TrimEnd('/');
+    private string At(string usual) => (configuration[OwnKey] is { Length: > 0 } own ? own : usual).TrimEnd('/');
 
     private static string Where(WeatherPlaceEntity place) =>
         $"latitude={WeatherRules.Degrees(place.LatitudeTenths)}&longitude={WeatherRules.Degrees(place.LongitudeTenths)}{(place.ElevationM is { } metres ? string.Create(CultureInfo.InvariantCulture, $"&elevation={metres}") : "")}";
