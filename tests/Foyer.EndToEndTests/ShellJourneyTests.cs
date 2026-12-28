@@ -54,6 +54,36 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Area(page, name).ClickAsync();
     }
 
+    /// <summary>
+    /// The icon's shortcuts are everyone's, so one can be pressed signed out, or by someone its part is closed to. The first signs in and
+    /// goes on to that page. The second gets what any page that isn't there gives, with a way Home.
+    /// </summary>
+    [Fact]
+    public async Task A_shortcut_leads_somewhere_whoever_presses_it()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var context = await browser.Chromium.NewContextAsync();
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        await page.Locator("input[name=username]").FillAsync("child-sam");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await page.WaitForURLAsync(foyer.Address + "alpha/plan");
+
+        using var parent = await foyer.ApiAsync("parent");
+        (await parent.PutAsJsonAsync("/v1/parts/alpha", new { adultsOnly = true }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        await Expect(page.Locator("h1")).ToHaveTextAsync("There's nothing here");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Go to Home" }).ClickAsync();
+        await page.WaitForURLAsync(foyer.Address.ToString());
+
+        var nobody = await (await browser.Chromium.NewContextAsync()).NewPageAsync();
+        await nobody.GotoAsync(foyer.Address + "alpha/plan");
+        await nobody.Locator("input[name=username]").FillAsync("norole-kim");
+        await nobody.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(nobody.Locator("h1")).ToHaveTextAsync("That isn't open to you");
+    }
+
     /// <summary>An iPhone never offers to install anything, so the menu says how. Nowhere else does.</summary>
     [Fact]
     public async Task On_an_iPhone_the_menu_says_how_to_put_it_on_the_home_screen()

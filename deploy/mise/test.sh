@@ -5,6 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."; T="$(mktemp -d)"; N="mise-move-test-$$"
 trap 'docker rm -fv "$N-pg" "$N-mise" "$N-foyer" >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
 ok() { echo "ok   $1"; }; bad() { echo "FAIL $1"; [ ! -e "$T/out" ] || cat "$T/out"; exit 1; }
+PERSON=0197c9d4-0000-7000-8000-000000000001
 LAST=20261225054423_IngredientPickOne   # today's Mise's newest migration
 
 dotnet tool restore >/dev/null; dotnet build src/Modules/Mise --nologo -v q >/dev/null || bad "the build"
@@ -35,7 +36,7 @@ sql -c "CREATE ROLE mise LOGIN" -c "CREATE ROLE foyer LOGIN" -c "CREATE DATABASE
 # Foyer: older rows, further on, beside another part with an extension.
 sql -d foyer -c "ALTER SCHEMA public OWNER TO foyer" -c "CREATE EXTENSION btree_gist"
 { echo 'CREATE SCHEMA mise; SET search_path = mise;'; cat "$T/then.sql" "$T/since.sql"; rows Bunya 3
-  echo "CREATE SCHEMA home; CREATE TABLE home.people (id int PRIMARY KEY, name text); INSERT INTO home.people VALUES (1, 'Bunya');"; } | AS=foyer sql -d foyer >/dev/null
+  echo "CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY, name text); INSERT INTO home.people VALUES ('$PERSON', 'Bunya');"; } | AS=foyer sql -d foyer >/dev/null
 
 export MISE_MOVE_POSTGRES="$N-pg" MISE_MOVE_MISE="$N-mise" MISE_MOVE_FOYER="$N-foyer" MISE_MOVE_KEPT="$T/kept" MISE_MOVE_MEMORY="$T"
 run() { local code=0; bash deploy/mise/bring-to-foyer.sh "$@" >"$T/out" 2>&1 </dev/null || code=$?; ! grep -qiE 'quandong|bunya' "$T/out" || bad "it printed a record: $*"; return $code; }
@@ -69,7 +70,10 @@ sql -d mise -c "DELETE FROM \"__EFMigrationsHistory\" WHERE \"MigrationId\" LIKE
 AS=foyer sql -d foyer -c "CREATE VIEW home.dinners AS SELECT id FROM mise.recipes"
 refused "Nothing real was\|as it was\|Nothing was changed\|errors.txt" move --yes
 [ "$(sql -d foyer -c 'SELECT count(*) FROM home.dinners')" = 3 ] || bad "it took another part's view away"
-AS=foyer sql -d foyer -c "DROP VIEW home.dinners"
+AS=foyer sql -d foyer -c "DROP VIEW home.dinners" -c "CREATE TABLE home.cooks (id uuid REFERENCES mise.people)"
+refused "errors.txt" move --yes
+grep -qh "outside \"mise\" refers to it: home.cooks" "$T"/kept/*/errors.txt || bad "it refused a link into it for some other reason"
+AS=foyer sql -d foyer -c "DROP TABLE home.cooks"
 same foyer && same mise || bad "a refusal changed something"; ok "refuses a newer Mise, and anything outside that depends on Foyer's"
 
 run move --yes || bad "a move"
@@ -91,6 +95,19 @@ same foyer || bad "undoing it didn't bring back what was there"; same mise || ba
 ls "$T"/kept/*-undo/foyer.dump >/dev/null || bad "no backup before undoing"
 sleep 1; run move --yes && [ "$(sql -d foyer -c 'SELECT count(*) FROM mise.recipes')" = 7 ] || bad "a second move"
 sleep 1; run undo --yes "$kept" && same foyer || bad "undoing the one asked for"; ok "goes back to exactly what was there, and can be done again"
+
+# With Mise's people linked to Foyer's own (docs/adr/0014), whichever of the two came first. The link is Mise's, so it's no reason to refuse.
+link="ALTER TABLE mise.people ADD person_id uuid UNIQUE REFERENCES home.people ON DELETE RESTRICT"
+linked() { sql -d foyer -c "SELECT count(*) FROM pg_constraint WHERE conrelid = 'mise.people'::regclass AND confrelid = 'home.people'::regclass"; }
+AS=foyer sql -d foyer -c "$link" -c "UPDATE mise.people SET person_id = '$PERSON'"; all foyer >"$T/foyer.linked"
+run check || bad "a check with people linked"
+sleep 1; run move --yes || bad "a move with people linked"
+[ "$(linked)" = 0 ] && [ "$(sql -d foyer -c 'SELECT count(*) FROM mise.recipes')" = 7 ] || bad "what a move leaves with people linked"
+{ echo 'SET search_path = mise;'; cat "$T/since.sql"; echo "$link;"; } | AS=foyer sql -d foyer >/dev/null || bad "the link doesn't go on after a move"
+[ "$(linked)" = 1 ] || bad "the link after a move"
+sleep 1; run undo --yes && all foyer | cmp -s - "$T/foyer.linked" || bad "undoing it didn't bring the links back"
+AS=foyer sql -d foyer -c "ALTER TABLE mise.people DROP COLUMN person_id"; ok "links from Mise to Foyer's people are no obstacle, before or after"
+all foyer >"$T/foyer.before"
 
 # Cut short on the way in: nothing is kept of it.
 head -c 3000 <(gunzip -c "$kept/mise-in.sql.gz") | gzip >"$T/half.gz"; cp "$T/half.gz" "$kept/mise-back.sql.gz"

@@ -92,6 +92,8 @@ restore() { # restore <file> <database>
     docker exec -i "$work" pg_restore -U postgres -d "$2" --no-owner --no-acl --exit-on-error <"$1" 2>>"$dir/errors.txt" || failed "The backup $(basename "$1") couldn't be read back."
 }
 
+# Only what points into "mise" from outside is refused: replacing it would take that away. A link out of it, to home.people say, is Mise's own.
+# It comes and goes with its table: in what's put back, and not in what today's Mise has, until Foyer's own migrations add it as it starts.
 # A file that puts a schema "mise" in place of the one there, or stops without having changed anything: written <database beside> <file> <its counts>
 write_file() {
     {
@@ -102,6 +104,7 @@ SET LOCAL lock_timeout = '10s';
 DO $$
 DECLARE what text;
 BEGIN
+    -- c.conrelid has the link, c.confrelid is what it points to.
     SELECT string_agg(DISTINCT n.nspname || '.' || r.relname, ', ') INTO what
     FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid JOIN pg_namespace n ON n.oid = r.relnamespace
     WHERE c.confrelid IN (SELECT oid FROM pg_class WHERE relnamespace = to_regnamespace('mise')) AND n.nspname <> 'mise';
