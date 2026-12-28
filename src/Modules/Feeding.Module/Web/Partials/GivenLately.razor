@@ -1,0 +1,30 @@
+@inject Household Home
+@inject Rights Rights
+@* Each time it was had in the last three months, the newest first. *@
+@if (Servings.Count > 0)
+{
+    <h3>In the last 3 months</h3>
+    @foreach (var s in Servings.Take(Few))
+    {
+        @Row(s)
+    }
+    @if (Servings.Count > Few)
+    {
+        <details class="past" id="given-before"><summary>Before that&nbsp;<small>@(Servings.Count - Few)</small></summary>@foreach (var s in Servings.Skip(Few))
+        {
+            @Row(s)
+        }</details>
+    }
+}
+
+@code {
+    private const int Few = 5;
+    /// <summary>What the page is about, a food or a meal: another thing it was in is named, though it be called the same.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    [Parameter] public bool Meal { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<Serving> Servings { get; set; } = [];
+
+    private RenderFragment Row(Serving s) => @<div class="li"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/{(s.HasMealId ? "meal" : "solids")}/{s.Id[5..]}" : null)">@Said(Home.Day(s.Date))</RowLink>
+        <small>@Words.List(s.MealOfDay == MealOfDay.Unspecified ? "" : s.MealOfDay.ToString(), s.Name == Name && s.HasMealId == Meal ? "" : $"in {s.Name}", s.Notes)</small></span></div>;
+    private static string Said(string day) => char.ToUpperInvariant(day[0]) + day[1..];
+}

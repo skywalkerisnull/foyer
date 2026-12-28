@@ -6,6 +6,7 @@ The baby's part of Foyer: feeds, nappies, sleep, medicines, measurements, solids
 - **It was an application of its own**, so its tables keep their plain names in the schema `feeding`, by a connection that looks there first. `dotnet ef migrations add <Name> --project src/Modules/Feeding.Core`; the module applies them as it starts.
 - Every route is a method in `proto/feeding/v1` first. Every changing method names a permission in `Auth/FeedingPolicies.cs`, and every method has a tool in `Mcp/`. What could hurt the baby if it were wrong has `[AsksFirst]`.
 - **Nothing here may suggest a food after a reaction to it**, or anything it's part of: `FoodRules` in Core decides, and Lumen's drafts ask it again as they're saved.
+- Foods to look through or choose from are `FoodItem`s, on the foods page and in `FoodPicker` alike; what the foods page shows is in its address (`FoodsAt`). `LogFood` is the only way from a food to logging it.
 - Every page works without JavaScript. A part of a page with `data-fresh` and an id keeps itself up to date; never put a form in one.
 - Charts: `ChartAt` is the address, `ChartMaker` the figures (`ChartsOfEach.cs` for a mark per feed or hour), `PlotView` the drawing. What can be turned off is a `ChartPart`: it's drawn as nothing and stays in what's said and in the table. Colours are the `--k-` ones, checked for colour-blind readers, and a mark has its kind's own shape too.
 - `assets/worker.js` says which pages are kept for being offline, and `assets/waits.js` which forms wait.

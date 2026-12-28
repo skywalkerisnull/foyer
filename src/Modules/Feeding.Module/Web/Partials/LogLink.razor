@@ -10,8 +10,11 @@
     [Parameter] public int? Medicine { get; set; }
     /// <summary>What was eaten and on which day, yyyy-MM-dd.</summary>
     [Parameter] public (int Food, string Date)? Ate { get; set; }
+    /// <summary>Chosen already, whenever it was: a food, or a meal.</summary>
+    [Parameter] public int? Food { get; set; }
+    [Parameter] public int? Meal { get; set; }
     [Parameter] public string? Class { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private string Asked => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}" : "";
+    private string Asked => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}" : Food is { } food ? $"?food={food}" : Meal is { } meal ? $"?meal={meal}" : "";
 }
