@@ -43,7 +43,7 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
         await page.Locator("#live-week").GetByRole(AriaRole.Link, new() { Name = "Log a reaction to Yoghurt" }).ClickAsync();
         await Expect(Food(page, "Yoghurt")).ToBeCheckedAsync();
         await Expect(Food(page, "Pear")).Not.ToBeCheckedAsync();
-        await page.GetByLabel("What you saw").FillAsync("Hives");
+        await page.GetByLabel("What did you see?").FillAsync("Hives");
         await page.GetByRole(AriaRole.Radio, new() { Name = "Mild" }).CheckAsync();
         await visit.LooksRightAsync(Named("reaction-from-food", script, width));
         await Button(page, "Save").ClickAsync();
@@ -56,6 +56,10 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
 
         await page.GotoAsync(app.Address + "feeding/solids");
         await page.Locator("#live-week").GetByRole(AriaRole.Link, new() { Name = "Yoghurt", Exact = true }).ClickAsync();
+        // Any one of them opens them all, and its own time and notes are a press further.
+        await Expect(Food(page, "Pear")).ToBeCheckedAsync();
+        await visit.LooksRightAsync(Named("sitting-from-food", script, width));
+        await page.Locator("a[href*='alone=true']", new() { HasText = "Yoghurt" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("This page changes only Yoghurt");
         await visit.LooksRightAsync(Named("eaten-with", script, width));
         await page.GetByRole(AriaRole.Link, new() { Name = "Add or take off foods" }).ClickAsync();

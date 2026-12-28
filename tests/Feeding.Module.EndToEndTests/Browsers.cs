@@ -47,6 +47,17 @@ public sealed class Visit : IAsyncDisposable
             JavaScriptEnabled = script, ViewportSize = new() { Width = width, Height = 844 }, ColorScheme = dark ? ColorScheme.Dark : ColorScheme.Light,
         });
         context.SetDefaultTimeout(6_000);
+        // Until a view transition ends, the mouse reaches its picture of the page and not the page; and as it begins nothing is animated yet.
+        await context.AddInitScriptAsync("""
+            window.changing = 0;
+            const start = Document.prototype.startViewTransition;
+            if (start) Document.prototype.startViewTransition = function (...a) {
+              const t = start.apply(this, a), done = () => { window.changing--; };
+              window.changing++;
+              t.finished.then(done, done);
+              return t;
+            };
+            """);
         if (clock is { } at) await context.Clock.InstallAsync(new() { TimeDate = at });
         var visit = new Visit { Page = await context.NewPageAsync() };
         visit.Page.PageError += (_, e) => visit.problems.Add(e);
@@ -65,7 +76,7 @@ public sealed class Visit : IAsyncDisposable
     public async Task LooksRightAsync(string name)
     {
         // Not a page half way through changing into the next.
-        await Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.playState === 'running')");
+        await Page.WaitForFunctionAsync("() => !window.changing && !document.getAnimations().some(a => a.playState === 'running')");
         if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await Page.ScreenshotAsync(new() { Path = Path.Combine(folder, name + ".png") });
         // As a string, evaluated by the browser's tools: works with the page's own scripts off.
         var wrong = await Page.EvaluateAsync<string[]>("""
@@ -75,6 +86,14 @@ public sealed class Visit : IAsyncDisposable
               for (const e of main.querySelectorAll('a.btn, button, summary, .seg label, .pick, .quick a')) {
                 const r = e.getBoundingClientRect();
                 if (r.width && (r.height < 44 || r.right > innerWidth + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${r.width}x${r.height}`);
+              }
+              // A figure cut short is another figure: 24 hours read as 2.
+              for (const e of document.querySelectorAll('input:is([inputmode=numeric], [inputmode=decimal])')) {
+                const s = getComputedStyle(e), room = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), pen = document.createElement('canvas').getContext('2d');
+                pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+                // At least three figures, whatever is in it now.
+                const need = Math.max(pen.measureText(e.value).width, pen.measureText('000').width);
+                if (e.clientWidth && room < need) out.push(`${e.name}: room for ${room} of ${need}`);
               }
               // An iPhone draws these at a size of its own, over what's beside them, unless told not to. No browser here does, so it's the telling that's looked for.
               for (const e of document.querySelectorAll('input:is([type=date], [type=time], [type=month])')) {

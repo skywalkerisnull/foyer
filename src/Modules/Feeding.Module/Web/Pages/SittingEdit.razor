@@ -4,67 +4,34 @@
 @inject NavigationManager Nav
 @inject Rights Rights
 @inject Sittings Sittings
-<PageTitle>Change what was eaten</PageTitle>
+<PageTitle>@SittingForm.Title</PageTitle>
 @if (fields is not null)
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
-        <div class="head"><h1>Change what was eaten</h1></div>
-        <Clashed With="clash" />
-        @if (sitting is not null)
-        {
-            <section>
-                <div class="sh"><h2>@Web.Sittings.Meal(sitting.MealOfDay), @Home.When(sitting.Date, sitting.Time)</h2></div>
-                @foreach (var s in sitting.Servings.Where(s => s.HasMealId))
-                {
-                    <p class="n">@s.Name had @Words.And([.. s.Foods.Select(f => f.Name + (allergens.Contains(f.FoodId) ? " (allergen)" : ""))]).</p>
-                }
-                @if (reacted.Count > 0)
-                {
-                    <p class="n">A reaction is recorded that may have been to @Words.And(reacted). It stays, whatever is changed here.</p>
-                }
-                <div class="btns"><LogLink Kind="reaction" Had="(sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId), sitting.Date, sitting.Time)" Class="btn"><Icon Name="bell" />Log a reaction</LogLink></div>
-            </section>
-        }
-        <section>
-            @if (sitting is { HasNotes: false })
-            {
-                <p class="n">Each has notes of its own, kept unless you write some here for all of them: @string.Join("; ", sitting.Servings.Where(s => s.Notes.Length > 0).Select(s => $"{s.Name}, {s.Notes}")).</p>
-            }
-            <LogForm Kind="@Web.Sittings.Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Web.Sittings.Address(Id)" Back="@List" />
-        </section>
-        @if (sitting is not null || fields.Form == "delete")
-        {
-            <section>
-                <h2>Delete it</h2>
-                <p class="n">All of it goes: @Words.And([.. sitting?.Servings.Select(s => s.Name) ?? []]). It can be undone.</p>
-                <form method="post" action="@Web.Sittings.Address(Id)" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
-            </section>
-        }
+        <div class="head"><h1>@SittingForm.Title</h1></div>
+        <SittingForm Id="@Id" At="at" Sitting="sitting" Fields="fields" Errors="errors" Clash="clash" OnSave="SaveAsync" OnDelete="DeleteAsync" />
     </div>
 }
 
 @code {
-    private const string List = "/feeding/solids";
     /// <summary>Anything eaten in it, as food-12 or meal-7.</summary>
     [Parameter] public string Id { get; set; } = "";
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>Where it was opened from.</summary>
+    private TimelineAt at = null!;
     private Sitting? sitting;
     private Posted? fields;
-    private IReadOnlyList<string> reacted = [];
-    private HashSet<int> allergens = [];
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
     private Clash? clash;
 
     protected override async Task OnInitializedAsync()
     {
         Rights.Need(Web.Sittings.Kind);
+        at = Web.Sittings.From(Context.Request.Query);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try
         {
             sitting = await Api.SittingAsync(Id, Context.RequestAborted);
-            var ids = sitting.Servings.SelectMany(s => s.Foods).Select(f => f.FoodId).ToHashSet();
-            var foods = (await Api.FoodsAsync(Home.Zone.Id, Context.RequestAborted, deleted: true)).Where(f => ids.Contains(f.Id)).ToList();
-            (reacted, allergens) = ([.. foods.Where(f => f.State == FoodState.Reacted).Select(f => f.Name)], [.. foods.Where(f => f.Allergen).Select(f => f.Id)]);
         }
         catch (ApiNotFoundException) when (sent is not null)
         {
@@ -78,7 +45,7 @@
     {
         var outcome = await Sittings.SaveAsync(Id, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(List + (outcome.TakenOff is { } gone ? $"?done=less-{gone}" : "?done=saved"));
+        if (outcome.Saved) Nav.NavigateTo(at.Url(done: Web.Sittings.Done(outcome)));
     }
 
     private async Task DeleteAsync()
@@ -94,6 +61,6 @@
             // Already deleted, which is what was asked for.
         }
 
-        Nav.NavigateTo($"{List}?done=deleted-{one}");
+        Nav.NavigateTo(at.Url(done: $"gone-{one}"));
     }
 }

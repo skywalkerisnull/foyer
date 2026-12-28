@@ -72,6 +72,8 @@ message ChartDay {
   // Of the timed breastfeeds. Nought without one.
   int32 shortest_breast_minutes = 20;
   int32 longest_breast_minutes = 21;
+  // Of more than a day since the feed before: more likely days nobody wrote down, so usual_gap_minutes leaves them out.
+  int32 long_gaps = 22;
 }
 
 message ListDaysResponse {

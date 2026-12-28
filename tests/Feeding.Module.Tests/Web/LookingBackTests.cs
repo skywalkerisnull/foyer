@@ -70,6 +70,29 @@ public class LookingBackTests(Containers containers)
     }
 
     [Fact]
+    public async Task A_sleeps_length_is_from_its_times_and_one_over_a_day_isnt_counted()
+    {
+        var (app, browser, _) = await OpenAsync();
+        await using var __ = app;
+        await using (var db = await Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.EntityFrameworkCore.IDbContextFactory<Feeding.Data.FeedingContext>>(app.Services).CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            // The lengths kept beside them are wrong, as some of the old ones are.
+            foreach (var day in new[] { 0, 1 }) db.Add(new Feeding.Models.SleepSession { StartTime = On(day + 1, 22).ToDateTime(), EndTime = On(day, 0).ToDateTime(), DurationMinutes = 600 });
+            db.Add(new Feeding.Models.SleepSession { StartTime = On(3, 20).ToDateTime(), EndTime = On(1, 2).ToDateTime(), DurationMinutes = 1800 });
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        var words = Browsing.Words(await browser.PageAsync("/feeding/sleep"));
+        Assert.Contains("Today 2h In all", words);
+        Assert.Contains("2h a day", words);
+        Assert.Contains("1 sleep, 2h", words);
+        Assert.Contains("Not counted", words);
+        Assert.Contains("1 sleep is down as longer than a day", words);
+        Assert.DoesNotContain("10h", words);
+        Assert.Contains("1 sleep today, 2h", Browsing.Words(await browser.PageAsync("/feeding/more")));
+    }
+
+    [Fact]
     public async Task Observations_by_kind()
     {
         var (app, browser, api) = await OpenAsync();

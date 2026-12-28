@@ -7,6 +7,7 @@
 
   const swap = (old, fresh) => {
     const opened = [...old.querySelectorAll('details[open][id]')].map(d => d.id);
+    const shut = [...old.querySelectorAll('details:not([open])[id]')].map(d => d.id);
     const at = old.contains(document.activeElement) && (document.activeElement.getAttribute('href') ?? document.activeElement.getAttribute('formaction'));
     const focused = document.activeElement;
     // A row left with less to say stays as tall: what's below it doesn't move up under a finger, where Give would be another medicine's.
@@ -14,6 +15,7 @@
     old.replaceWith(fresh);
     document.dispatchEvent(new CustomEvent('feeding:swapped', { detail: { old, fresh, focused } }));
     if (at) [...fresh.querySelectorAll('a, button[formaction]')].find(a => (a.getAttribute('href') ?? a.getAttribute('formaction')) === at)?.focus({ preventScroll: true });
+    for (const id of shut) { const d = fresh.querySelector('#' + id); if (d) d.open = false; }
     for (const id of opened) { const d = fresh.querySelector('#' + id); if (d) d.open = true; }
     window.htmx?.process(fresh);
   };
@@ -104,7 +106,9 @@
   };
 
   // Something was saved from the sheet over this page: shown without waiting to be told.
-  document.addEventListener('feeding:logged', () => { owed = true; refresh(); });
+  for (const saved of ['feeding:logged', 'feeding:changed']) document.addEventListener(saved, () => { owed = true; refresh(); });
+  // Its address was changed where it is, and it's to show that (foods.js).
+  document.addEventListener('feeding:look', () => { owed = true; refresh(); });
 
   listen();
   refresh();

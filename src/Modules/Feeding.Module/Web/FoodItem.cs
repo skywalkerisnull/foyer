@@ -3,7 +3,7 @@ using Feeding.Contracts.V1;
 namespace Feeding.Module.Web;
 
 /// <summary>A food, or a meal, as something to look through and choose from.</summary>
-/// <param name="Allergens">Those it's made from, by name. Not itself.</param>
+/// <param name="Allergens">Those it's made from, by name, deleted ones too. Not itself.</param>
 /// <param name="Allergen">It is one, or has one in it.</param>
 /// <param name="Kinds">Its own, and then those of what it's made from.</param>
 /// <param name="Last">When it was last given, YYYY-MM-DD. <paramref name="Had"/> counts what's made from it too.</param>
@@ -15,6 +15,11 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
     {
         public IEnumerable<string> Names => Under.SelectMany(b => b.Names).Prepend(Item.Finds);
     }
+
+    /// <summary>It's called after something that's been reacted to, though nobody said it's made from that.</summary>
+    public bool Named { get; init; }
+    /// <summary>Nothing here may suggest giving it.</summary>
+    public bool Reacted => State == FoodState.Reacted || Named;
 
     public string Key => Meal is null ? $"food-{Id}" : $"meal-{Id}";
     public bool Due => State is FoodState.Overdue or FoodState.Due or FoodState.DueSoon;
@@ -41,16 +46,15 @@ public sealed record FoodItem(int Id, string Name, FoodState State, bool Allerge
             .. foods.Select(f =>
             {
                 var above = Above([f.Id], byId).Skip(1).ToList();
-                var from = above.Where(a => a.Allergen).Select(a => a.Name).ToList();
-                return new FoodItem(f.Id, f.Name, f.State, f.Allergen || from.Count > 0, f.Allergen, from, [.. above.Prepend(f).SelectMany(a => a.KindIds).Distinct()], f.TimesGiven, f.LastGiven,
-                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null);
+                return new FoodItem(f.Id, f.Name, f.State, f.Allergen || f.MadeFromAllergens.Count > 0, f.Allergen, f.MadeFromAllergens, [.. above.Prepend(f).SelectMany(a => a.KindIds).Distinct()], f.TimesGiven, f.LastGiven,
+                    f.LastHad, f.HasUsualEveryDays && f.State != FoodState.Reacted ? f.UsualEveryDays : null, f.Tier, null) { Named = f.NamedReacted };
             }),
             .. meals.Select(m =>
             {
                 var inside = Above(m.Foods.Select(f => f.FoodId), byId).ToList();
-                var from = m.Foods.Where(f => f.Allergen).Select(f => f.Name).Concat(inside.Where(f => f.Allergen).Select(f => f.Name)).Distinct().ToList();
+                var from = m.Foods.SelectMany(f => f.Allergens).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 var state = m.Reacted ? FoodState.Reacted : m.TimesGiven == 0 ? FoodState.NotYet : FoodState.Fine;
-                return new FoodItem(m.Id, m.Name, state, from.Count > 0, false, from, [.. inside.SelectMany(f => f.KindIds).Distinct()], m.TimesGiven, m.LastGiven, m.LastGiven, null, FoodTier.Food, m);
+                return new FoodItem(m.Id, m.Name, state, from.Count > 0, false, from, [.. inside.SelectMany(f => f.KindIds).Distinct()], m.TimesGiven, m.LastGiven, m.LastGiven, null, FoodTier.Food, m) { Named = m.NamedReacted };
             }),
         ];
     }

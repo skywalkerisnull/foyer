@@ -47,6 +47,10 @@ public class RecordsJourneyTests(Containers containers, Browsers browsers) : Jou
             await visit.LooksRightAsync(Named("page-" + name.Replace(' ', '-').ToLowerInvariant(), script, width));
         }
 
+        await page.GotoAsync(app.Address + $"feeding/medicines/{medicine.Id}");
+        await visit.LooksRightAsync(Named("medicine-change", script, width));
+        await page.GotoAsync(app.Address + "feeding/formula");
+        await visit.LooksRightAsync(Named("formula-boxes", script, width));
         await page.GotoAsync(app.Address + "feeding/medicines/new");
         await page.GetByLabel("Name").FillAsync("Nurofen");
         await page.GetByLabel("Hours between doses, at least", new() { Exact = true }).FillAsync("6");

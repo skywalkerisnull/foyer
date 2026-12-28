@@ -1,6 +1,6 @@
 @inject Household Home
 @inject Rights Rights
-@* Each food by day, newest first, a tap from logging it. A food counts whenever something made from it was had; what's made from others has no row. *@
+@* Each food by day, newest first, a tap from logging it. A food counts whenever something made from it was had. *@
 <section id="live-grid" data-fresh>
     <div class="sh"><h2>Food by day</h2></div>
     @if (had.Count + others.Count == 0)
@@ -9,14 +9,17 @@
     }
     else
     {
-        <p class="n">@(Rights.Log ? "Tap a day to log a food on it." : "What was had on each day.")</p>
+        <p class="n">@(Rights.Log ? "Tap a day to log a food on it." : "What was had on each day.")@if (Foods.Any(f => f.Allergen))
+        {
+            <span> <b class="alg" aria-hidden="true"></b>is an allergen.</span>
+        }</p>
         @if (had.Count > 0)
         {
             @Table(had, "Allergens, and foods had before")
         }
         @if (others.Count > 0)
         {
-            <details class="past" id="other-foods" open="@(had.Count == 0)"><summary>Other foods&nbsp;<small>@others.Count</small></summary>@Table(others, "Other foods, not had yet")</details>
+            <details class="past" id="other-foods" open><summary>Other foods&nbsp;<small>@others.Count</small></summary>@Table(others, "Other foods, not had yet")</details>
         }
     }
 </section>
@@ -33,14 +36,24 @@
     {
         var days = Servings.SelectMany(s => s.Foods.Select(f => (f.FoodId, s.Date))).ToLookup(x => x.FoodId, x => x.Date);
         var made = Foods.SelectMany(f => f.MadeFrom.Select(from => (from, f))).ToLookup(x => x.from, x => x.f);
-        var rows = Foods.Where(f => !f.Deleted && f.MadeFrom.Count == 0).Select(f =>
+        var byId = Foods.ToDictionary(f => f.Id);
+        var rows = Foods.Where(f => !f.Deleted).Select(f =>
         {
             var all = new HashSet<int> { f.Id };
-            var (left, reacted) = (new Queue<Food>([f]), false);
+            var (left, reacted) = (new Queue<Food>([f]), f.NamedReacted);
             while (left.TryDequeue(out var one))
             {
-                reacted |= one.State == FoodState.Reacted;
+                reacted |= one.State == FoodState.Reacted || one.NamedReacted;
                 foreach (var next in made[one.Id].Where(n => all.Add(n.Id))) left.Enqueue(next);
+            }
+
+            // Nor what's made from something that was.
+            var (seen, from) = (new HashSet<int>(), new Queue<int>(f.MadeFrom));
+            while (from.TryDequeue(out var id))
+            {
+                if (!seen.Add(id) || !byId.TryGetValue(id, out var one)) continue;
+                reacted |= one.State == FoodState.Reacted || one.NamedReacted;
+                foreach (var next in one.MadeFrom) from.Enqueue(next);
             }
 
             return new Row(f, [.. all.SelectMany(id => days[id])], reacted);
@@ -49,6 +62,9 @@
         others = [.. rows.Where(r => !IsFirst(r))];
     }
 
+    private static readonly System.Globalization.CultureInfo English = System.Globalization.CultureInfo.GetCultureInfo("en-AU");
+    /// <summary>How many times it was given, and how often it's meant to be. That isn't said of what's been reacted to.</summary>
+    private static string Often(Row r) => (r.Food.TimesGiven > 0 ? $"×{r.Food.TimesGiven}" : r.Food.LastHad.Length > 0 ? "in other foods" : "—") + (!r.Reacted && r.Food is { HasUsualEveryDays: true, UsualEveryDays: > 0 and var days } ? $" · every {days} d" : "");
     private static bool IsFirst(Row r) => r.Food.Allergen || r.Days.Count > 0 || r.Food.LastHad.Length > 0;
     private string Said(DateOnly day) => Home.Day(day) is { Length: > 0 } said ? said : "today";
 
@@ -56,13 +72,17 @@
         <caption class="unseen">@caption</caption>
         <thead><tr><th scope="col">Food</th>@foreach (var day in Week)
         {
-            <th scope="col"><span aria-hidden="true">@day.Day<small>@day.ToString("ddd", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))</small></span><span class="unseen">@Said(day)</span></th>
+            <th scope="col" data-today="@(day == Home.Today)"><span aria-hidden="true"><small>@day.ToString("ddd", English)</small>@day.Day<small>@day.ToString("MMM", English)</small></span><span class="unseen">@Said(day)</span></th>
         }</tr></thead>
         <tbody>
         @foreach (var r in rows)
         {
             <tr data-food="@r.Food.Id">
-                <th scope="row"><a href="/feeding/foods/@r.Food.Id">@r.Food.Name</a>
+                <th scope="row"><a href="/feeding/foods/@r.Food.Id">@r.Food.Name</a>@if (r.Food.Allergen)
+                    {
+                        <b class="alg"><span class="unseen"> Allergen</span></b>
+                    }
+                    <small class="often">@Often(r)</small>
                     @if (r.Reacted || r.Food.State is FoodState.Overdue or FoodState.Due or FoodState.DueSoon)
                     {
                         <FoodStateLine Is="r.Reacted ? FoodState.Reacted : r.Food.State" />
@@ -71,7 +91,7 @@
                 @foreach (var day in Week)
                 {
                     var (date, given) = ($"{day:yyyy-MM-dd}", r.Days.Contains($"{day:yyyy-MM-dd}"));
-                    <td data-day="@date" data-given="@given">
+                    <td data-day="@date" data-given="@given" data-today="@(day == Home.Today)">
                         @if (Rights.Log && !r.Reacted)
                         {
                             <LogLink Kind="solids" Ate="(r.Food.Id, date)">@Mark(given)<span class="unseen">@r.Food.Name, @Said(day): @(given ? "had. Log it again" : "log it")</span></LogLink>

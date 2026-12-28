@@ -3,13 +3,15 @@
 (() => {
   'use strict';
   const LOG = /^\/feeding\/log\/(feed|nappy|sleep|dose|measurement|event|solids|reaction)$/;
-  const value = (form, name) => form.elements[name]?.value ?? '';
+  // What isn't shown isn't sent.
+  const value = (form, name) => (form.elements[name]?.disabled ? '' : form.elements[name]?.value ?? '');
   const zone = () => document.querySelector('.fd[data-zone]')?.dataset.zone;
   const MEASURES = [['weight_kg', 'kg'], ['length_cm', 'cm'], ['head_cm', 'cm'], ['temperature_c', '°C']];
   // "2026-12-27 03:10" where home is.
   const at = when => new Intl.DateTimeFormat('sv-SE', { timeZone: zone(), dateStyle: 'short', timeStyle: 'short' }).format(when);
   const time = when => at(when).slice(11);
 
+  const news = form => [...form.querySelectorAll('[name^=new_food]')].map(box => box.value.trim()).filter(Boolean);
   const label = form => {
     const kind = LOG.exec(form.getAttribute('action'))[1], when = value(form, 'time');
     switch (value(form, '_handler')) {
@@ -18,7 +20,7 @@
       case 'log-past': return `Sleep ${value(form, 'start_time')} to ${value(form, 'end_time')}`;
     }
     if (kind === 'dose') return `${form.querySelector('[name=medicine_id]:checked')?.closest('label').querySelector('strong').textContent ?? 'Medicine'} ${when}`;
-    if (kind === 'solids') return `${[...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].map(one => one.closest('label').querySelector('.name').textContent).concat(value(form, 'new_food').trim() || []).join(', ')} ${when}`;
+    if (kind === 'solids') return `${[...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].map(one => one.closest('label').querySelector('.name').textContent).concat(news(form)).join(', ')} ${when}`;
     if (kind === 'reaction') return `Reaction: ${value(form, 'description').trim()} ${when}`;
     if (kind === 'event') return `${value(form, 'title').trim()} ${when}`;
     if (kind === 'measurement') return `${MEASURES.map(([name, unit]) => [value(form, name).replace(unit, '').trim(), unit]).filter(([figure]) => figure).map(measure => measure.join(' ')).join(', ')} ${when}`;
@@ -36,16 +38,14 @@
     if (value(form, '_handler') === 'log-feed' && !ticked(['breast', 'ebm', 'formula'])) return [form.elements.breast, 'Choose what it was.'];
     if (value(form, '_handler') === 'log-nappy' && !Number(value(form, 'wet')) && !Number(value(form, 'dirty'))) return [form.elements.wet[0], 'Say whether it was wet or dirty.'];
     if (value(form, '_handler') === 'log-dose' && !value(form, 'medicine_id')) return [form.querySelector('[name=medicine_id]'), 'Choose a medicine.'];
-    if (value(form, '_handler') === 'log-solids' && !form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') && !value(form, 'new_food').trim()) return [form.elements.new_food, 'Choose what was eaten.'];
+    if (value(form, '_handler') === 'log-solids' && !form.querySelector('[name=food_ids]:checked, [name=meal_ids]:checked') && news(form).length === 0) return [form.elements.new_food, 'Choose what was eaten.'];
     if (value(form, '_handler') === 'log-reaction' && !value(form, 'description').trim()) return [form.elements.description, 'Say what you saw.'];
     if (value(form, '_handler') === 'log-reaction' && !value(form, 'severity')) return [form.querySelector('[name=severity]'), 'Say how bad it was.'];
     if (value(form, '_handler') === 'log-event' && !value(form, 'title').trim()) return [form.elements.title, 'Say what happened.'];
     if (value(form, '_handler') === 'log-measurement') {
       const filled = MEASURES.map(([name]) => name).filter(name => value(form, name).trim());
-      if (filled.length === 0) return [form.elements.weight_kg, 'Enter what was measured.'];
+      if (filled.length === 0) return [form.elements[MEASURES.map(([name]) => name).find(name => !form.elements[name].disabled)], 'Enter what was measured.'];
       if (filled.length > 1 && filled.includes('temperature_c')) return [form.elements.temperature_c, 'Record a temperature on its own.'];
-      if (filled.join() === 'weight_kg,head_cm') return [form.elements.head_cm, 'Add the length too, or record this on its own.'];
-      if (filled.join() === 'length_cm,head_cm') return [form.elements.head_cm, 'Add the weight too, or record this on its own.'];
       for (const [name, unit] of MEASURES) {
         const box = form.elements[name], figure = Number(box.value.trim().replace(/(kg|cm|°c)$/i, '').trim().replace(',', '.'));
         if (filled.includes(name) && !(figure >= Number(box.dataset.least) && figure <= Number(box.dataset.most))) return [box, `Use ${box.dataset.least} to ${box.dataset.most} ${unit}.`];
@@ -58,11 +58,19 @@
   };
 
   // Before the shell's own listener, which takes what the form holds.
-  let sent = null;
+  let sent = null, then = null;
+  // On to the reaction, with what's just been kept. Not by "date": a page asked for with one isn't shown from what was kept (worker.js).
+  const reaction = form => {
+    const to = new URLSearchParams({ after: 'kept', eaten: `${value(form, 'date')}T${value(form, 'time')}` });
+    for (const food of new Set([...form.querySelectorAll('[name=food_ids]:checked, [name=meal_ids]:checked')].flatMap(one => one.name === 'food_ids' ? one.value : one.closest('label').dataset.holds.split(',')))) if (food) to.append('food', food);
+    for (const name of news(form)) to.append('new', name);
+    return `/feeding/log/reaction?${to}`;
+  };
   window.addEventListener('submit', event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !LOG.test(form.getAttribute('action') ?? '')) return;
     sent = form;
+    then = event.submitter?.name === 'then' ? reaction(form) : null;
     if (form.elements.ended) form.elements.ended.value = new Date().toISOString();
     const wrong = foyer.offline() && mistake(form);
     if (!wrong) return;
@@ -79,6 +87,7 @@
       // Also called for a form on a page just opened, about something kept earlier.
       if (form !== sent) return;
       sent = null;
+      if (then) { location.assign(then); return; }
       const panel = form.closest('#log');
       if (!panel) { location.assign('/feeding/today'); return; }
       document.dispatchEvent(new CustomEvent('feeding:kept'));
@@ -132,6 +141,8 @@
     if (!start || !form) return;
     form.elements.sleep_id.value = '';
     form.elements.start_client.value = foyer.field(last, 'client_id');
+    form.querySelector('.count')?.remove();
+    form.querySelector('.btn.p').textContent = 'Awake now';
     form.querySelector('.lead').textContent = `Asleep since ${foyer.field(last, 'time')}, kept on this phone`;
   };
 
@@ -171,12 +182,31 @@
     }
   };
 
+  // A reaction to a meal that's still on this phone: when that was, and what was in it that the list doesn't have yet.
+  const after = () => {
+    const asked = new URLSearchParams(location.search), form = formOf('log-reaction'), [date, clock] = (asked.get('eaten') ?? '').split('T');
+    if (asked.get('after') !== 'kept' || !form || form.closest('#log') || !clock) return;
+    [form.elements.date.value, form.elements.time.value] = [date, clock];
+    if (document.querySelector('.fd .kept-meal')) return;
+    const added = asked.getAll('new'), says = Object.assign(document.createElement('p'), { className: 'done kept-meal', textContent: `The meal is kept on this phone. Now the reaction to it.${added.length ? ` ${added.join(', ')} can't be chosen until it's sent, so say so in the notes.` : ''}` });
+    says.setAttribute('role', 'status');
+    form.before(says);
+  };
+
   foyer.onPage(() => {
     waiting();
     late();
+    after();
     // A form still open when the signal came back holds what was typed, and its answers are the server's own.
     if (!foyer.saved || !foyer.offline()) return;
     slept();
+    const vitaminD = document.getElementById('vitamin-d-now');
+    if (vitaminD) {
+      const given = foyer.waiting().some(change => LOG.test(change.url) && foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === at(new Date()).slice(0, 10)), kept = at(new Date(foyer.saved));
+      vitaminD.textContent = given ? 'Already given today, on this phone' : kept.slice(0, 10) !== at(new Date()).slice(0, 10) ? "With no connection, it can't be said if it's been given today" : vitaminD.dataset.given === undefined ? `Not given by ${kept.slice(11)}. It may have been since` : vitaminD.textContent;
+      // What was marked as given may have been yesterday's.
+      if (given) vitaminD.dataset.given = ''; else if (kept.slice(0, 10) !== at(new Date()).slice(0, 10)) delete vitaminD.dataset.given;
+    }
     // Saved some time ago, and shown each time: a new record and the time now, or two feeds would count as one.
     const [date, now] = at(new Date()).split(' ');
     if (at(new Date(foyer.saved)).slice(0, 10) !== date) for (const title of document.querySelectorAll('.fd .sub')) if (title.textContent === 'Planned for today') title.textContent = 'Planned for the day this page was kept';
@@ -186,12 +216,14 @@
       const asked = new URLSearchParams(location.search).get('medicine');
       for (const one of form.querySelectorAll('[name=medicine_id]')) if (one.value === asked) one.checked = true;
     }
+    after();
+    document.dispatchEvent(new CustomEvent('feeding:timed'));
   });
   for (const changed of ['feeding:fresh', 'htmx:afterSettle']) document.addEventListener(changed, waiting);
   document.addEventListener('foyer:back', () => { waiting(); late(); });
 
   // A panel has to be fetched; its page is kept.
-  const panel = link => link?.matches?.('a[data-panel][href^="/feeding/log"]') && link;
+  const panel = link => link?.matches?.('a[data-panel][hx-get^="/feeding/"]') && link;
   window.addEventListener('click', event => {
     const link = foyer.offline() && panel(event.target.closest?.('a'));
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

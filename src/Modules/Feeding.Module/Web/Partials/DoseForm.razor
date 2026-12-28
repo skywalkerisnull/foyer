@@ -23,6 +23,10 @@ else if (medicines is not null)
                     }
                 </span></label>
             }
+            @if (!Of.Editing && Rights.Medicines)
+            {
+                <a class="add" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a>
+            }
             <p class="wrong" id="medicine_id-error">@Of.Error("medicine_id")</p>
         </fieldset>
         @if (Of.Editing)
@@ -31,7 +35,7 @@ else if (medicines is not null)
             <input type="hidden" name="was_medicine" value="@Of.Posted["was_medicine"]" />
         }
         <When />
-        <Field Name="notes" Label="Notes" Long="true" Max="500" />
+        <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as after a bath, or half spat out" Max="500" />
         <AskSure />
     </LogShell>
 }

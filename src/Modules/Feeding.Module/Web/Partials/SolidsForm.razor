@@ -1,7 +1,13 @@
 @inject FeedingClient Api
 @inject Household Home
 @* What was eaten: any foods and meals at once. One already recorded has only when it was, and its notes, unless it's the whole sitting that's being changed. *@
-<LogShell Name="@(Whole ? Sittings.Kind : "log-solids")">
+<LogShell Name="@(Whole ? Sittings.Kind : "log-solids")" More="@(Of.Editing ? null : ThenReaction)"><ChildContent>
+    <Choice Name="meal_of_day" Label="Meal" Options="MealNames" />
+    @if (!Of.Editing)
+    {
+        @* Whether it's the one for the time, or was chosen: feeding.js shows which that is, and keeps to the time until someone chooses. *@
+        <input type="hidden" name="meal_by_time" value="@Of.Posted["meal_by_time"]" />
+    }
     @if (Of.Editing && !Whole)
     {
         <p class="lead">@Of.Posted["what"]</p>
@@ -10,16 +16,20 @@
     else
     {
         <FoodPicker Label="What was eaten" Foods="foods" Meals="meals" Kinds="kinds" First="first" />
-        <Field Name="new_food" Label="Something new" Max="200" />
-        <label class="pick"><input type="checkbox" name="new_allergen" value="true" checked="@Of.Posted.Ticked("new_allergen")" />The new one is an allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label>
+        @* The next one shows once there's a name in the last (feeding.css), so it needs no script. *@
+        @foreach (var (food, allergen) in Posted.NewOnes)
+        {
+            <div class="new"><Field Name="@food" Label="@(food == Posted.NewOnes[0].Food ? "Something new" : "Another new one")" Max="200" Placeholder=" " />
+                <label class="pick"><input type="checkbox" name="@allergen" value="true" checked="@Of.Posted.Ticked(allergen)" />It's an allergen: egg, nuts, milk, wheat, soy, sesame, fish or shellfish</label></div>
+        }
     }
-    <Choice Name="meal_of_day" Label="Meal" Options="MealNames" />
     <When />
-    <Field Name="notes" Label="Notes" Long="true" Max="500" />
-</LogShell>
+    <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as texture, or how much was eaten" Max="500" />
+</ChildContent></LogShell>
 
 @code {
     private const int Lately = 12;
+    private static readonly RenderFragment ThenReaction = @<button class="btn" name="then" value="reaction"><Icon Name="bell" />Save, then log a reaction</button>;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private bool Whole => Of.Kind == Sittings.Kind;
     private IReadOnlyList<Food> foods = [];

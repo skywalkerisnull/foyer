@@ -41,7 +41,7 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
     public static readonly IReadOnlyList<int> None = [0];
     public bool ShowsNone => Kinds is [0];
 
-    [GeneratedRegex(@"^(today|sleep|medicines|events(\.[1-9])?|observations(\.[a-z]{1,20})?)\z")]
+    [GeneratedRegex(@"^(today|sleep|solids|medicines|events(\.[1-9])?|observations(\.[a-z]{1,20})?)\z")]
     private static partial Regex Backs();
 
     private static DateOnly? Date(string? sent) => DateOnly.TryParseExact(sent, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d.Year is >= 2001 and < 9998 ? d : null;

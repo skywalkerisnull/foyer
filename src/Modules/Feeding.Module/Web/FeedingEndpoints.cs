@@ -16,6 +16,7 @@ internal static class FeedingEndpoints
     public static void MapPieces(this IEndpointRouteBuilder routes)
     {
         MapUndo(routes);
+        routes.MapFoods();
         // Asked again by a page that's open, for a form too: nothing else in one is ever changed (live.js).
         routes.MapGet("/medicines/states", () => new RazorComponentResult<MedicineStates>());
         // What was given with no connection and has now been sent (waits.js).
@@ -37,7 +38,15 @@ internal static class FeedingEndpoints
         {
             var posted = Posted.From(form);
             // Taken away with the form open: said in it, as the shell would blame the connection.
-            var outcome = rights.Change(kind) ? await book.SaveAsync(posted.With("ended", "").With("later", ""), ct) : new(null, new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." });
+            var outcome = rights.Change(kind) ? await book.SaveAsync(posted.With("ended", "").With("later", ""), ct) : new(null, NotYours);
+            if (outcome.Next is { } next)
+            {
+                // What was eaten is saved. The sheet stays, and is about the reaction to it.
+                Again(http);
+                http.Response.Headers["HX-Trigger"] = "feeding:changed";
+                return new RazorComponentResult<LogForm>(new { Kind = "reaction", Posted = book.Fresh(next.Foods, next.Date, next.Time), Panel = true, After = true });
+            }
+
             if (outcome.Said is { } said)
             {
                 http.Response.Headers["HX-Reswap"] = "none";
@@ -46,11 +55,84 @@ internal static class FeedingEndpoints
                 return Results.Text("");
             }
 
-            http.Response.Headers["HX-Retarget"] = "#log";
-            http.Response.Headers["HX-Reswap"] = "innerHTML";
-            return Panel(kind, posted, outcome.Errors, null);
+            Again(http);
+            return Panel(kind, outcome.Left ?? posted, outcome.Errors, null);
+        });
+        MapChanging(routes);
+    }
+
+    /// <summary>What's already recorded, changed in the sheet over the list it's in. Deleting is by its page, which has the way to undo it.</summary>
+    private static void MapChanging(IEndpointRouteBuilder routes)
+    {
+        routes.MapGet("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, bool? alone, HttpRequest request, Corrections corrections, Sittings sittings, Rights rights, CancellationToken ct) =>
+        {
+            if (!Corrections.Kinds.Contains(kind)) throw new ApiNotFoundException();
+            rights.Need(kind);
+            var at = TimelineAt.Of(request.Query);
+            if (alone != true && await sittings.TogetherAsync(kind, id, ct) is { } all) return Whole(all.Id, at, all, sittings.Of(all));
+            var open = await corrections.OpenAsync(kind, id, ct);
+            return One(kind, id, at, open, new(false, open.Fields, Logbook.NoErrors));
+        });
+        routes.MapPost("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, [FromForm] IFormCollection form, HttpContext http, Corrections corrections, Rights rights, CancellationToken ct) =>
+        {
+            if (!Corrections.Kinds.Contains(kind)) throw new ApiNotFoundException();
+            var posted = Posted.From(form);
+            var outcome = rights.Change(kind) ? await corrections.SaveAsync(kind, id, posted, ct) : new(false, posted, NotYours);
+            if (outcome.Saved) return Saved(http);
+            Again(http);
+            return One(kind, id, TimelineAt.Of(http.Request.Query), await OrGoneAsync(corrections.OpenAsync(kind, id, ct)), outcome);
+        });
+        routes.MapGet("/solids/sitting/{id}/panel", async (string id, HttpRequest request, FeedingClient api, Sittings sittings, Rights rights, CancellationToken ct) =>
+        {
+            rights.Need(Sittings.Kind);
+            var all = await api.SittingAsync(id, ct);
+            return Whole(id, Sittings.From(request.Query), all, sittings.Of(all));
+        });
+        routes.MapPost("/solids/sitting/{id}/panel", async Task<IResult> (string id, [FromForm] IFormCollection form, HttpContext http, FeedingClient api, Sittings sittings, Rights rights, CancellationToken ct) =>
+        {
+            var (posted, at) = (Posted.From(form), Sittings.From(http.Request.Query));
+            var outcome = rights.Change(Sittings.Kind) ? await sittings.SaveAsync(id, posted, ct) : new(false, posted, NotYours);
+            if (!outcome.Saved)
+            {
+                Again(http);
+                return Whole(id, at, await OrGoneAsync(api.SittingAsync(id, ct)), outcome.Fields, outcome);
+            }
+
+            if (outcome.TakenOff is null) return Saved(http);
+            // To the list, where it can be put back.
+            http.Response.Headers["HX-Redirect"] = at.Url(done: Sittings.Done(outcome));
+            return Results.Text("");
         });
     }
+
+    private static readonly IReadOnlyDictionary<string, string> NotYours = new Dictionary<string, string> { [""] = "This isn't yours to change any more. Ask an adult to do it, or to let you." };
+
+    private static async Task<T?> OrGoneAsync<T>(Task<T> asked) where T : class
+    {
+        try
+        {
+            return await asked;
+        }
+        catch (ApiNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The form again, where it was.</summary>
+    private static void Again(HttpContext http) => (http.Response.Headers["HX-Retarget"], http.Response.Headers["HX-Reswap"]) = ("#log", "innerHTML");
+
+    private static IResult Saved(HttpContext http)
+    {
+        http.Response.Headers["HX-Reswap"] = "none";
+        http.Response.Headers["HX-Trigger"] = """{"feeding:logged":{"said":"Saved"}}""";
+        return Results.Text("");
+    }
+
+    private static RazorComponentResult<EntryForm> One(string kind, int id, TimelineAt at, Open? open, Corrected now) =>
+        new(new { Kind = kind, Id = id, At = at.Day is null && open is not null ? at with { Day = open.Day } : at, Fields = now.Fields, now.Errors, now.Clash, Open = open, Panel = true });
+    private static RazorComponentResult<SittingForm> Whole(string id, TimelineAt at, Sitting? all, Posted fields, SittingSaved? now = null) =>
+        new(new { Id = id, At = at, Sitting = all, Fields = fields, Errors = now?.Errors ?? Logbook.NoErrors, now?.Clash, Panel = true });
 
     private static void MapUndo(IEndpointRouteBuilder routes)
     {
@@ -115,16 +197,12 @@ internal static class FeedingEndpoints
 
             return Results.LocalRedirect("/feeding/foods?done=restored");
         });
-        routes.MapPost("/solids/sitting/{id}/restore", async (string id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
-        {
-            _ = form; // Taking a form is what has its token checked.
-            await api.RestoreSittingAsync(id, ct);
-            return Results.LocalRedirect("/feeding/solids?done=restored");
-        });
         routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
-            await api.RestoreAsync(kind, id, ct);
+            // Or all that went at once with a food or a meal.
+            if (kind is $"{Sittings.Kind}-food" or $"{Sittings.Kind}-meal") await api.RestoreSittingAsync($"{kind[(Sittings.Kind.Length + 1)..]}-{id}", ct);
+            else await api.RestoreAsync(kind, id, ct);
             return Results.LocalRedirect(TimelineAt.Of(request.Query).Url(done: "restored"));
         });
     }

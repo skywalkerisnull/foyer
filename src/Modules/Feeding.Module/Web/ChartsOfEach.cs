@@ -72,8 +72,9 @@ public sealed partial class ChartMaker
         // The first feed's gap is from one the day before.
         var feeds = await FeedsAsync(from.AddDays(-1), to, ct);
         var gaps = feeds.Zip(feeds.Skip(1), (before, f) => (f.Time, Minutes: (f.Time.ToDateTime() - before.Time.ToDateTime()).TotalMinutes)).Where(g => g.Time.ToDateTime() >= from).ToList();
-        if (gaps.Count == 0) return Chart.Nothing("Two feeds are needed to say how far apart they are.");
-        return new($"{Span(gaps.Average(g => g.Minutes))} apart on average", "A mark for each feed: how long it began after the one before.",
+        var left = LeftOut(gaps.RemoveAll(g => g.Minutes > 24 * 60));
+        if (gaps.Count == 0) return Chart.Nothing("Two feeds are needed to say how far apart they are." + left);
+        return new($"{Span(gaps.Average(g => g.Minutes))} apart on average", "A mark for each feed: how long it began after the one before." + left,
             [
                 new Plot("Since the feed before", "hours", ["Hours apart"])
                 {
@@ -145,7 +146,7 @@ public sealed partial class ChartMaker
                     Cells = [.. from row in slept from hour in Enumerable.Range(0, 24) where Of(row, hour) >= 0.5 select new PlotCell(hour, row, Of(row, hour) / 60, $"{at.First.AddDays(row).ToString("ddd d MMM", CultureInfo.InvariantCulture)}, {hour:00}:00 to {(hour + 1) % 24:00}:00: asleep {Of(row, hour):0}m")],
                 },
             ], ["Day", "Asleep", .. Enumerable.Range(0, 24).Select(hour => $"{hour:00}:00")],
-            [.. Enumerable.Reverse(slept).Select(row => (IReadOnlyList<string>)[Date(at.First.AddDays(row)), Span(Enumerable.Range(0, 24).Sum(hour => minutes[row, hour])), .. Enumerable.Range(0, 24).Select(hour => $"{Of(row, hour):0}")])]);
+            [.. Enumerable.Reverse(slept).Select(row => (IReadOnlyList<string>)[Dated(at.First.AddDays(row)), Span(Enumerable.Range(0, 24).Sum(hour => minutes[row, hour])), .. Enumerable.Range(0, 24).Select(hour => $"{Of(row, hour):0}")])]);
     }
 
     private static int Row(ChartAt at, DateOnly day) => day.DayNumber - at.First.DayNumber;

@@ -13,36 +13,40 @@
             <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>
         }
         <div class="col" id="live-plan" data-fresh>
+        <p class="n">@(planned.Count(m => m.Items.Count > 0) is > 0 and var filled ? $"{filled} of {Days * Words.MealsOfDay.Count} meals planned" : "Nothing planned yet")</p>
         @foreach (var day in Enumerable.Range(0, Days).Select(n => Home.Today.AddDays(n)))
         {
-            <section>
-                <div class="sh"><h2>@Named(day)</h2></div>
-                @foreach (var (meal, name) in Words.MealsOfDay)
+            <section class="plan-day">
+                <div class="sh"><h2>@Named(day)</h2>@if (day <= Home.Today.AddDays(1))
+                {
+                    <small>@day.ToString("ddd d MMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))</small>
+                }</div>
+                <div class="served">
+                @foreach (var (meal, name) in Words.MealsInOrder)
                 {
                     var items = planned.FirstOrDefault(m => m.MealOfDay == meal && m.Date == $"{day:yyyy-MM-dd}")?.Items;
-                    <div class="li"><span class="grow"><RowLink To="@(Rights.Food ? $"/feeding/solids/plan/{day:yyyy-MM-dd}/{name.ToLowerInvariant()}" : null)" Label="@($"{name}, {Named(day)}")">@name</RowLink>
-                        @if (items is null)
+                    <div class="serve" data-filled="@(items is { Count: > 0 })"><RowLink To="@(Rights.Food ? $"/feeding/solids/plan/{day:yyyy-MM-dd}/{name.ToLowerInvariant()}" : null)" Label="@($"{name}, {Named(day)}")">@name</RowLink>
+                        @if (items is null or { Count: 0 })
                         {
-                            <small>Nothing planned</small>
+                            <small>@(Rights.Food ? "+ Add" : "Nothing")</small>
                         }
                         else
                         {
                             @foreach (var i in items)
                             {
-                                <span class="state">@if (i.Given)
+                                <span class="item">@if (i.Given)
                                 {
                                     <Icon Name="check" />
-                                }<span>@i.Name@(i.Given ? ", given" : "")@(i.Deleted ? ", deleted since" : "")</span>@if (i.Reacted)
+                                }<span>@i.Name@(i.Given ? ", given" : "")@(i.Deleted ? ", deleted since" : "")</span></span>
+                                @if (i.Reacted)
                                 {
                                     <FoodStateLine Is="FoodState.Reacted" />
-                                }</span>
+                                }
                             }
                         }
-                    </span>@if (Rights.Food)
-                    {
-                        <Icon Name="right" />
-                    }</div>
+                    </div>
                 }
+                </div>
             </section>
         }
         </div>

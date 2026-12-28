@@ -32,6 +32,8 @@ internal static class Words
         0 => "", 1 => all[0], <= 4 => $"{string.Join(", ", all.SkipLast(1))} and {all[^1]}", _ => $"{string.Join(", ", all.Take(2))} and {all.Count - 2} others",
     };
 
+    /// <summary>As the day goes, for the plan.</summary>
+    public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsInOrder = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Snack, "Snack"), (MealOfDay.Dinner, "Dinner")];
     public static readonly IReadOnlyList<(MealOfDay Meal, string Name)> MealsOfDay = [(MealOfDay.Breakfast, "Breakfast"), (MealOfDay.Lunch, "Lunch"), (MealOfDay.Dinner, "Dinner"), (MealOfDay.Snack, "Snack")];
 
     /// <summary>With a comma after, when there's anything to say.</summary>
