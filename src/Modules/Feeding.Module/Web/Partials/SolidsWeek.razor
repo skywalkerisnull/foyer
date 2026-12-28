@@ -72,7 +72,7 @@
                 {
                     var (date, given) = ($"{day:yyyy-MM-dd}", r.Days.Contains($"{day:yyyy-MM-dd}"));
                     <td data-day="@date" data-given="@given">
-                        @if (Rights.Log && !r.Reacted)
+                        @if (Rights.Log && !r.Reacted && !r.Food.NamedReacted)
                         {
                             <LogLink Kind="solids" Ate="(r.Food.Id, date)">@Mark(given)<span class="unseen">@r.Food.Name, @Said(day): @(given ? "had. Log it again" : "log it")</span></LogLink>
                         }

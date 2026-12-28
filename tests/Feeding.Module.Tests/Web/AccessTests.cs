@@ -64,10 +64,10 @@ public class AccessTests(Containers containers)
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Notes = "Sleepy" });
         await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id });
         await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.At(DateTime.UtcNow.AddHours(-3).ToString("yyyy-MM-ddTHH:mmZ")), EndTime = Rest.At(DateTime.UtcNow.AddHours(-2).ToString("yyyy-MM-ddTHH:mmZ")) });
-        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { egg.Id } });
+        var eaten = await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", FoodIds = { egg.Id } });
         var reaction = await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
         await LeaveAsync(app, browser);
-        string[] change = ["/feeding/log/", "/feeding/timeline/feed", "/feeding/timeline/solids", "/feeding/timeline/reaction", "/feeding/timeline/dose", "/feeding/timeline/sleep", "/feeding/medicines/", "/feeding/meals/", "/feeding/foods/new", "/feeding/solids/plan/", "/restore\""];
+        string[] change = ["/feeding/log/", "/feeding/timeline/feed", "/feeding/timeline/solids", "/feeding/timeline/reaction", "/feeding/timeline/dose", "/feeding/timeline/sleep", "/feeding/medicines/", "/feeding/meals/", "/feeding/foods/new", "/feeding/solids/plan/", "/feeding/solids/sitting/", "/restore\""];
         foreach (var path in (string[])["today", "timeline", "timeline?view=list&deleted=true", "more", "medicines", "medicines?deleted=true", "foods", "foods?deleted=true", $"foods/{egg.Id}", "solids", "solids/plan", "reactions", "vitamin-d", "formula", "observations", "sleep"])
         {
             var page = await browser.PageAsync("/feeding/" + path);
@@ -87,7 +87,7 @@ public class AccessTests(Containers containers)
         Assert.Contains("Egg", await browser.PageAsync("/feeding/today"));
         Assert.Contains("Reaction recorded", await browser.PageAsync($"/feeding/foods/{egg.Id}"));
         Assert.DoesNotContain("/feeding/log/feed", await browser.PageAsync("/"));
-        foreach (var path in (string[])["log/feed", "log/feed/panel", $"timeline/feed/{feed.Id}", $"timeline/reaction/{reaction.Id}", "medicines/new", $"medicines/{medicine.Id}", "foods/new", $"meals/{meal.Id}", $"solids/plan/{DateTime.UtcNow:yyyy-MM-dd}/lunch"])
+        foreach (var path in (string[])["log/feed", "log/feed/panel", $"timeline/feed/{feed.Id}", $"timeline/reaction/{reaction.Id}", $"solids/sitting/{eaten.Servings[0].Id}", "medicines/new", $"medicines/{medicine.Id}", "foods/new", $"meals/{meal.Id}", $"solids/plan/{DateTime.UtcNow:yyyy-MM-dd}/lunch"])
         {
             using var refused = await browser.GetAsync("/feeding/" + path, Ct);
             Assert.True(refused.StatusCode == HttpStatusCode.Forbidden, $"{path}: {(int)refused.StatusCode}");

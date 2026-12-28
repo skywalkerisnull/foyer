@@ -1,25 +1,113 @@
 @page "/feeding/more"
+@using System.Globalization
+@inject FeedingClient Api
+@inject Household Home
+@inject Live Live
 @inject Rights Rights
 <PageTitle>More</PageTitle>
-<div class="wrap narrow fd">
+<div class="wrap fd" id="more" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
     <div class="head"><h1>More</h1></div>
-    <section>
-        @foreach (var (path, name, about, icon) in Pages.Where(p => p.Item1 != "camera" || Rights.Camera))
+    <div class="menu" id="live-more" data-fresh data-ages="@asleep">
+        <section class="whose">
+            <div class="li"><span class="tile" style="@Marks.Colour("feed")"><Icon Name="people" /></span><span class="grow"><a class="over-row" href="/feeding/baby">@baby.Name</a><small>@baby.About</small></span><Icon Name="right" /></div>
+        </section>
+        @foreach (var (heading, pages) in Groups)
         {
-            <div class="li"><Icon Name="@icon" /><span class="grow"><a class="over-row" href="@($"/feeding/{path}")">@name</a><small>@about</small></span><Icon Name="right" /></div>
+            <section>
+                <h2>@heading</h2>
+                @foreach (var (path, name, about, icon, kind) in pages.Where(p => p.Path != "camera" || Rights.Camera))
+                {
+                    <div class="li"><span class="tile s" style="@Marks.Colour(kind)"><Icon Name="@icon" /></span><span class="grow"><a class="over-row" href="@($"/feeding/{path}")">@name</a><small>@(said.GetValueOrDefault(path) is { Length: > 0 } now ? now : about)</small></span><Icon Name="right" /></div>
+                }
+            </section>
         }
-    </section>
+    </div>
 </div>
 
 @code {
-    private static readonly IReadOnlyList<(string, string, string, string)> Pages =
+    /// <summary>What each says until there's a figure for it, or when it can't be found out.</summary>
+    private static readonly IReadOnlyList<(string Heading, IReadOnlyList<(string Path, string Name, string About, string Icon, string Kind)> Pages)> Groups =
     [
-        ("charts", "Charts", "Milk, feeds, sleep, nappies, growth and more", "up"),
-        ("baby", "The baby", "Age, details and notes", "people"), ("lumen", "Lumen", "What was asked about the records before", "search"), ("camera", "Camera", "The baby's room, live", "home"),
-        ("solids", "Solids", "Allergens, and what was eaten this week", "mise"), ("solids/plan", "Plan", "Solids for the next two weeks", "week"), ("foods", "Foods and meals", "What there is to give", "pantry"),
-        ("reactions", "Reactions", "What was seen, and to what", "bell"),
-        ("events", "Events", "Firsts, falls, illnesses and appointments", "star"),
-        ("medicines", "Medicines", "What's given, and how often", "pill"), ("vitamin-d", "Vitamin D", "The last 30 days", "check"), ("sleep", "Sleep", "The last 30 days", "moon"),
-        ("observations", "Observations", "Measurements, doses and notes, for a clinic visit", "list"), ("formula", "Formula guide", "How much, by weight and age", "drop"), ("files", "Files", "Take records out, or bring them in", "down"),
+        ("Records", [("camera", "Camera", "The baby's room, live", "camera", "sleep"), ("charts", "Charts", "Milk, sleep, growth and more", "up", "nappy"), ("lumen", "Lumen", "What was asked about the records before", "search", "feed"),
+            ("files", "Files", "Take records out, or bring them in", "down", "nappy")]),
+        ("Food", [("solids", "Solids", "Allergens, and what was eaten this week", "mise", "solids"), ("solids/plan", "Plan", "Solids for the next two weeks", "week", "solids"), ("foods", "Foods and meals", "What there is to give", "pantry", "solids"),
+            ("reactions", "Reactions", "What was seen, and to what", "bell", "reaction"), ("formula", "Formula guide", "How much, by weight and age", "drop", "feed")]),
+        ("Health", [("medicines", "Medicines", "What's given, and how often", "pill", "dose"), ("vitamin-d", "Vitamin D", "The last 30 days", "check", "dose"), ("sleep", "Sleep", "The last 30 days", "moon", "sleep"),
+            ("observations", "Observations", "Measurements, doses and notes, for a clinic visit", "list", "measurement"), ("events", "Events", "Firsts, falls, illnesses and appointments", "star", "event")]),
     ];
+
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private (string Name, string About) baby = ("The baby", "Age, details and notes");
+    private readonly Dictionary<string, string> said = [];
+    private bool asleep;
+    private string version = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        version = Live.Version;
+        var (today, now) = (Home.Today, DateTime.UtcNow);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Context.RequestAborted);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        await Task.WhenAll(
+            Say("baby", async () =>
+            {
+                var b = await Api.GetAsync<Baby>("baby", 0, limit.Token);
+                baby = (b.Name.Length > 0 ? b.Name : baby.Name, DateOnly.TryParseExact(b.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born) ? Words.Age(born, today) : baby.About);
+                return "";
+            }),
+            Say("solids", async () => Allergens(await Api.AllergensAsync(Home.Zone.Id, limit.Token))),
+            Say("solids/plan", async () => (await Api.PlanAsync(today, today.AddDays(13), limit.Token)).Count(m => m.Items.Count > 0) is > 0 and var n ? $"{Words.Count(n, "meal", "meals")} planned in the next two weeks" : "Nothing planned in the next two weeks"),
+            Say("foods", async () =>
+            {
+                var (foods, meals) = (Api.FoodsAsync(Home.Zone.Id, limit.Token), Api.MealsAsync(limit.Token));
+                return $"{Words.Count((await foods).Count, "food", "foods")}, {Words.Count((await meals).Count, "meal", "meals")}";
+            }),
+            Say("reactions", async () => (await Api.ReactionsAsync(limit.Token)).Count(r => r.Time.ToDateTime() >= now.AddDays(-30)) is > 0 and var n ? $"{n} in the last 30 days" : "None in the last 30 days"),
+            Say("formula", async () => Guide(await Api.FormulaAsync(null, null, Home.Zone.Id, limit.Token))),
+            Say("medicines", async () => await Api.MedicinesAsync(limit.Token) is { Count: > 0 } all ? $"{all.Count(m => m.Active)} being given, of {all.Count}" : "None yet"),
+            Say("vitamin-d", async () =>
+            {
+                var d = await Api.VitaminDAsync(Home.Zone.Id, limit.Token);
+                return $"{(d.Days[^1].Given ? "Given today" : "Not given yet today")}{(d.DaysInARow > 1 ? $", {d.DaysInARow} days in a row" : "")}";
+            }),
+            Say("sleep", async () =>
+            {
+                var slept = (await Api.SinceAsync<ListSleepsResponse>("sleeps", LocalTimes.StartOf(today.AddDays(-1), Home.Zone), limit.Token)).Sleeps.Where(s => Home.DayOf(s) == today).ToList();
+                asleep = slept.Any(Home.UnderWay);
+                return slept.Count == 0 ? "None yet today" : $"{Words.Count(slept.Count, "sleep", "sleeps")} today, {Household.Span(slept.Sum(Home.Minutes))}{(asleep ? ", asleep now" : "")}";
+            }),
+            Say("observations", async () =>
+            {
+                var from = LocalTimes.StartOf(today.AddDays(-90), Home.Zone);
+                var (measured, doses) = (Api.SinceAsync<ListMeasurementsResponse>("measurements", from, limit.Token), Api.SinceAsync<ListDosesResponse>("doses", from, limit.Token));
+                return $"{Words.Count((await measured).Measurements.Count, "measurement", "measurements")} and {Words.Count((await doses).Doses.Count, "dose", "doses")} in 90 days";
+            }),
+            Say("events", async () => await Api.EventsAsync(limit.Token) is { Count: > 0 } all ? $"{all.Count} recorded, the last {Home.When(all.MaxBy(e => e.Time.ToDateTime())!.Time)}" : "None yet"));
+
+        // The way to a page is never lost for want of its figure, nor long waited for.
+        async Task Say(string path, Func<Task<string>> figure)
+        {
+            try
+            {
+                said[path] = await figure();
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+            {
+            }
+        }
+    }
+
+    private static string Allergens(IReadOnlyList<Allergen> all)
+    {
+        if (all.Count == 0) return "";
+        var due = all.Count(a => a.State is FoodState.Due or FoodState.Overdue);
+        return $"{all.Count(a => a.LastGiven.Length > 0)} of {Words.Count(all.Count, "allergen", "allergens")} given{(due > 0 ? $", {due} due" : "")}";
+    }
+
+    /// <summary>An amount from an old weight says how old: a baby grows out of it.</summary>
+    private string Guide(FormulaGuide guide) => guide.State switch
+    {
+        FormulaGuideState.Ready => $"About {guide.MlPerFeed} mL a feed{(guide.WeighedTime is { } at && Home.MinutesSince(at) / 1440 is > 28 and var days ? $", from a weight {days} days ago" : "")}",
+        FormulaGuideState.NoWeight => "Needs a weight", FormulaGuideState.CheckWeight => "Check the last weight", _ => "",
+    };
 }
