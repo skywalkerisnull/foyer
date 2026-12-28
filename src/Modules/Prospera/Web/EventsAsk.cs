@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -20,11 +21,11 @@ internal sealed record EventsAsk(ForecastAsk Ask, string Account, ForecastFigure
     public bool ByMonth => HasDates && From is null && To is null && Kind == default && TaxOf.Length == 0 && (Account.Length == 0 || Figure == default);
 
     /// <summary>From an address, where anything unknown is left out.</summary>
-    public static EventsAsk Of(HttpRequest request, HouseholdNames names)
+    public static EventsAsk Of(HttpRequest request, HouseholdNames names, HomeChoices home)
     {
         var query = request.Query;
         var good = Day(query["from"], out var from) & Day(query["to"], out var to);
-        return new(ForecastAsk.Of(query["years"], query["who"], names) with { ScenarioId = Guid.TryParse(query["whatif"], out var id) ? id.ToString() : "" },
+        return new(ForecastAsk.Of(query["years"], query["who"], names, home) with { ScenarioId = Guid.TryParse(query["whatif"], out var id) ? id.ToString() : "" },
             names.Account(query["account"].ToString())?.Id ?? "", Named<ForecastFigure>(query["figure"]), Named<ForecastEventKind>(query["kind"]), from, to,
             names.People.Any(p => p.Id == query["tax"]) ? query["tax"].ToString() : "") { HasDates = good };
     }

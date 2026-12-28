@@ -16,7 +16,7 @@ public sealed partial class TransactionGrpcService
     public override async Task<ListLearntTransfersResponse> ListLearntTransfers(ListLearntTransfersRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
-        var plan = await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), null, ct);
+        var plan = await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), TransferRules.Of(home), null, ct);
         var response = new ListLearntTransfersResponse();
         if (plan.IsEmpty) return response;
         var ids = plan.Pairs.SelectMany(p => new[] { p.OutId, p.InId }).Concat(plan.OneSided.Select(s => s.Id)).ToArray();
@@ -50,7 +50,7 @@ public sealed partial class TransactionGrpcService
         var alike = await LearntTransfers.AlikeAsync(db, one, words, ct);
         if (accountId is { } other && alike.Count > 0)
         {
-            var plan = await LearntTransfers.AlikePlanAsync(db, one, other, ct);
+            var plan = await LearntTransfers.AlikePlanAsync(db, one, other, TransferRules.Of(home), ct);
             var goes = plan.Pairs.SelectMany(p => new[] { p.OutId, p.InId }).Concat(plan.OneSided.Select(s => s.Id)).ToHashSet();
             alike = [.. alike.Where(goes.Contains)];
         }

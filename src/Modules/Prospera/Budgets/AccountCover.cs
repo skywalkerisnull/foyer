@@ -29,12 +29,12 @@ public sealed record AccountShortage(long ShortCents, DateOnly ShortFrom, DateOn
 public static class AccountCover
 {
     /// <summary>
-    /// The lowest the account comes to by the day of its next top-up, or in <see cref="SafeToSpend.WindowDays"/> days when none is
+    /// The lowest the account comes to by the day of its next top-up, or in <paramref name="ahead"/> days, today included, when none is
     /// planned. Null when that isn't below zero, or nothing is due out of it by then.
     /// </summary>
-    public static AccountShortage? Of(long balanceCents, DateOnly today, IReadOnlyList<AccountDue> dues)
+    public static AccountShortage? Of(long balanceCents, DateOnly today, int ahead, IReadOnlyList<AccountDue> dues)
     {
-        var last = today.AddDays(SafeToSpend.WindowDays - 1);
+        var last = today.AddDays(ahead - 1);
         var counted = dues.Where(d => !d.IsAwaited && d.CountedOn(today) <= last).OrderBy(d => d.CountedOn(today)).ThenBy(d => d.Due).ThenBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.ItemId).ToList();
         var topUp = counted.Find(d => d.Cents > 0);
         var until = topUp?.CountedOn(today) ?? last;

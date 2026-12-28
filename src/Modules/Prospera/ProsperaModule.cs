@@ -59,7 +59,7 @@ public sealed class ProsperaModule : IModule, IHasCard
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDatabaseOfItsOwn<ProsperaDbContext>(QuietDatabase.Of(configuration), Id);
-        services.Configure<ForecastSettings>(configuration.GetSection(ForecastSettings.Section));
+        services.AddSingleton<HomeChoices>();
         services.AddSingleton<HouseholdClock>();
         services.AddScoped<CurrentPerson>();
         services.AddScoped<PersonClock>();

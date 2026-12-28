@@ -7,29 +7,31 @@ namespace Prospera.Server.Web;
 
 /// <summary>
 /// Which budget and which week or month the budget pages show, as their query says it: <c>?budget=</c> a person's id,
-/// <c>view=month</c> and <c>date=</c> any day in it. What is left out is the joint budget, a week and today.
+/// <c>view=month</c> and <c>date=</c> any day in it. What is left out is
+/// today, and the budget and period that Budget opens on for whoever looks.
 /// </summary>
 /// <param name="Budget">The budget shown.</param>
 /// <param name="View">A week or a month.</param>
 /// <param name="Date">A day in it.</param>
 /// <param name="Today">Today, for the household.</param>
-public sealed record BudgetAddress(Budget Budget, BudgetView View, DateOnly Date, DateOnly Today)
+/// <param name="Opens">What an address without a budget or a view shows them.</param>
+public sealed record BudgetAddress(Budget Budget, BudgetView View, DateOnly Date, DateOnly Today, BudgetOpens Opens)
 {
     public const string Page = "/prospera/week";
 
     /// <summary>Reads a page's query. A budget that isn't there is <see cref="ApiNotFoundException"/>; a date that can't be read is today.</summary>
-    public static BudgetAddress Of(IQueryCollection query, IReadOnlyList<Budget> budgets, DateOnly today)
+    public static BudgetAddress Of(IQueryCollection query, IReadOnlyList<Budget> budgets, DateOnly today, BudgetOpens opens)
     {
-        var wanted = query["budget"].FirstOrDefault() ?? "";
-        var budget = budgets.FirstOrDefault(b => wanted is "" or "joint" ? b.PersonId.Length == 0 : b.PersonId == wanted) ?? throw new ApiNotFoundException();
-        return Of(query, budget, today);
+        var wanted = query["budget"].FirstOrDefault() is { Length: > 0 } said ? said : opens.Budget;
+        var budget = budgets.FirstOrDefault(b => BudgetOpens.Slug(b) == wanted) ?? throw new ApiNotFoundException();
+        return Of(query, budget, today, opens);
     }
 
-    public static BudgetAddress Of(IQueryCollection query, Budget budget, DateOnly today)
+    public static BudgetAddress Of(IQueryCollection query, Budget budget, DateOnly today, BudgetOpens opens)
     {
         // The API plans at most ten years ahead, and a year either way must stay a date.
         var known = DayText.TryParse(query["date"].FirstOrDefault(), out var date) && date.Year > 1900 && date <= today.AddYears(10);
-        return new(budget, query["view"].FirstOrDefault() == "month" ? BudgetView.Month : BudgetView.Week, known ? date : today, today);
+        return new(budget, query["view"].FirstOrDefault() switch { ProsperaSettings.Month => BudgetView.Month, ProsperaSettings.Week => BudgetView.Week, _ => opens.View }, known ? date : today, today, opens);
     }
 
     public bool IsMonth => View == BudgetView.Month;
@@ -54,9 +56,29 @@ public sealed record BudgetAddress(Budget Budget, BudgetView View, DateOnly Date
     /// <summary>The query, and anything else to say in it.</summary>
     public string Query(params IEnumerable<(string Name, string Value)> more)
     {
-        IEnumerable<(string Name, string Value)> own = [("budget", Budget.PersonId), ("view", IsMonth ? "month" : ""), ("date", IsNow ? "" : DayText.ForInput(Date))];
+        IEnumerable<(string Name, string Value)> own = 
+        [
+            ("budget", BudgetOpens.Slug(Budget) == Opens.Budget ? "" : BudgetOpens.Slug(Budget)), ("view", View == Opens.View ? "" : IsMonth ? ProsperaSettings.Month : ProsperaSettings.Week),
+            ("date", IsNow ? "" : DayText.ForInput(Date)),
+        ];
         return new QueryBuilder(own.Concat(more).Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value))).ToQueryString().ToString();
     }
+}
+
+/// <summary>The budget and the period that Budget opens on for someone, as they chose (<see cref="ProsperaSettings.BudgetOpens"/>).</summary>
+/// <param name="Budget">As an address says it: <see cref="Slug"/>.</param>
+public sealed record BudgetOpens(string Budget, BudgetView View)
+{
+    /// <summary>For whoever asks. Someone whose own budget has no accounts has nothing to see there yet, so it is the joint one.</summary>
+    public static BudgetOpens Of(HttpContext context, IReadOnlyList<Budget> budgets)
+    {
+        var (settings, me) = (context.RequestServices.GetRequiredService<ISettings>(), context.RequestServices.GetRequiredService<PageState>().Me?.Person?.Id);
+        var own = settings.Get(ProsperaSettings.BudgetOpens, context) == ProsperaSettings.Mine ? budgets.FirstOrDefault(b => b.PersonId.Length > 0 && b.PersonId == me && b.AccountIds.Count > 0) : null;
+        return new(own is null ? ProsperaSettings.Joint : Slug(own), settings.Get(ProsperaSettings.BudgetPeriod, context) == ProsperaSettings.Month ? BudgetView.Month : BudgetView.Week);
+    }
+
+    /// <summary>"joint", or whose it is.</summary>
+    public static string Slug(Budget budget) => budget.PersonId.Length == 0 ? ProsperaSettings.Joint : budget.PersonId;
 }
 
 /// <summary>What the budget pages call things.</summary>

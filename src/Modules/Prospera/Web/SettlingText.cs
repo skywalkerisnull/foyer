@@ -15,12 +15,13 @@ internal static class SettlingText
         $"{names.AccountName(payment.FromAccountId)} to {names.AccountName(payment.AccountId)} on {DayText.Short(payment.Date.ToDay())}";
 
     /// <summary>Why Prospera chose these, or that a person did.</summary>
-    public static string Why(CardPayment payment) => payment.How == SettledHow.None ? "Not for particular purchases." : payment.How != SettledHow.Prospera ? "Chosen by hand."
-        : payment.Purchases.Count == 1 ? $"Settled by Prospera: the only purchase in {Days} days of that amount."
-        : $"Settled by Prospera: the only {payment.Purchases.Count} purchases in {Days} days that come to it.";
+    /// <param name="days">How many days before a payment its purchases are looked for now. Once a home has chosen another number nothing here says which one an old payment
+    /// went by, so it isn't said; the change record has it.</param>
+    public static string Why(CardPayment payment, int days) => payment.How == SettledHow.None ? "Not for particular purchases." : payment.How != SettledHow.Prospera ? "Chosen by hand."
+        : payment.Purchases.Count == 1 ? $"Settled by Prospera: the only purchase {Within(days)} of that amount."
+        : $"Settled by Prospera: the only {payment.Purchases.Count} purchases {Within(days)} that come to it.";
 
-    /// <summary>How many days before a payment its purchases are looked for.</summary>
-    public const int Days = Transactions.PaymentSettler.Days;
+    private static string Within(int days) => days == ProsperaSettings.SettleBefore.Usually() ? $"in {SpanText.Days(days)}" : "shortly before it";
 
     /// <summary>Why Prospera asks about the one set that fits.</summary>
     public static string WhyAsk(CardPayment payment) => payment.Doubt switch
@@ -45,9 +46,9 @@ internal static class SettlingText
         : ticked < payment ? $"{MoneyText.Format(payment - ticked)} to go" : $"{MoneyText.Format(ticked - payment)} too much");
 
     /// <summary>How many sets of purchases fit, in a sentence.</summary>
-    public static string Found(CardPayment payment) => (payment.SetCount, payment.AllSearched) switch
+    public static string Found(CardPayment payment, int days) => (payment.SetCount, payment.AllSearched) switch
     {
-        (0, true) => $"No purchases in the {Days} days before it come to exactly this. Tick what it paid for.",
+        (0, true) => $"No purchases in the {SpanText.Days(days)} before it come to exactly this. Tick what it paid for.",
         (0, false) => "There are too many purchases to try them all. Tick what it paid for.",
         (1, true) => $"Only one set of purchases comes to exactly this. {WhyAsk(payment)}",
         (1, false) => "One set of purchases was found that comes to exactly this. There may be more: there were too many to try them all.",

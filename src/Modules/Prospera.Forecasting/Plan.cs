@@ -2,7 +2,7 @@ namespace Prospera.Forecasting;
 
 /// <summary>
 /// Everything a forecast is worked out from. Balances are as at the start of the first day; both ends are included.
-/// An amount that is indexed steps on each 1 July after the date it is as at (<c>AmountAsAt</c>), which is the start unless it
+/// An amount that is indexed steps on the household's day for it (<see cref="Assumptions"/>) each year after the date it is as at (<c>AmountAsAt</c>), which is the start unless it
 /// says otherwise. That is the date someone stated the amount for, not the date it is first due.
 /// </summary>
 /// <param name="Records">
@@ -49,17 +49,18 @@ public sealed record PlanAccount(Guid Id, string Name, AccountType Type, long Op
 /// <param name="Through">The last day the opening balance has in it.</param>
 /// <param name="Has">What moved before the start and is in the balance, back to the last interest that it has. With <paramref name="Lacks"/> it tells what the balance was each night.</param>
 /// <param name="Lacks">What moved before the start and isn't in the balance: each is a flow on the first day.</param>
+/// <param name="ShortPercent">How much less than is due still pays it, as for any other payment.</param>
 /// <param name="Early">The next due date from the start on, and what was repaid before the start that can only be for it.</param>
-public sealed record Known(DateOnly Through, IReadOnlyList<Moved> Has, IReadOnlyList<Moved> Lacks, IReadOnlyList<Moved>? Early = null)
+public sealed record Known(DateOnly Through, IReadOnlyList<Moved> Has, IReadOnlyList<Moved> Lacks, int ShortPercent, IReadOnlyList<Moved>? Early = null)
 {
     /// <summary>How much more the balance really was at the close of a day than the opening one says. Interest it lacks isn't in this.</summary>
     internal long Since(DateOnly day) => Lacks.Where(m => m.On <= day).Sum(m => m.Cents) - Has.Where(m => m.On > day).Sum(m => m.Cents);
 
-    /// <summary>Whether what is due on a day was paid before the start, at once or in parts: all but 5% of it, as for any other payment. Twice as much is something else.</summary>
+    /// <summary>Whether what is due on a day was paid before the start, at once or in parts: all but <see cref="ShortPercent"/> of it. Twice as much is something else.</summary>
     internal bool Settles(DateOnly due, long cents)
     {
         var early = Early?.Where(e => e.On == due).Select(e => e.Cents).ToList() ?? [];
-        return early.Append(early.Sum()).Any(e => e >= cents - Rates.Portion(cents, 5, 100) && e < 2 * cents) && early.Count > 0;
+        return early.Append(early.Sum()).Any(e => e >= cents - Rates.Portion(cents, ShortPercent, 100) && e < 2 * cents) && early.Count > 0;
     }
 }
 
@@ -136,7 +137,16 @@ public sealed record Rental(Guid Id, Guid PropertyAccount, Guid? LoanAccount, lo
 /// <summary>A movement in rates from a date on. Several add up.</summary>
 public sealed record RateShift(DateOnly From, RateScope Scope, int DeltaBp, Guid? ChangeId = null);
 
+/// <summary>A day of every year, that every year has.</summary>
+public readonly record struct YearDay(int Month, int Day)
+{
+    public DateOnly In(int year) => new(year, Month, Day);
+
+    public bool Is(DateOnly date) => date.Month == Month && date.Day == Day;
+}
+
 public enum RateScope { VariableLoans, Savings, Both }
 
-public sealed record Assumptions(int InflationBp = 250, int WageGrowthBp = 300, IReadOnlyList<RateShift>? RateShifts = null,
+/// <param name="Rises">The day each year when what is indexed steps. It has nothing to do with the tax year.</param>
+public sealed record Assumptions(YearDay Rises, int InflationBp = 250, int WageGrowthBp = 300, IReadOnlyList<RateShift>? RateShifts = null,
     int SettlementMonth = 10, int SettlementDay = 31);

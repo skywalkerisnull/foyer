@@ -18,8 +18,9 @@ public sealed partial class BudgetGrpcService
         var ct = context.CancellationToken;
         var today = clock.Today();
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var dues = (await occurrences.BetweenAsync(today.AddDays(-OccurrenceMatcher.LateDays), today.AddDays(SafeToSpend.WindowDays - 1), ct))
-            .SelectMany(o => new[] { DueOf(o, own: true), DueOf(o, own: false) }).OfType<(Guid AccountId, AccountDue Due)>().ToLookup(d => d.AccountId, d => d.Due);
+        var (match, ahead) = (occurrences.Match, home.Get(ProsperaSettings.SafeWindow));
+        var dues = (await occurrences.BetweenAsync(today.AddDays(-match.LateDays), today.AddDays(ahead - 1), ct))
+            .SelectMany(o => new[] { DueOf(o, own: true, match), DueOf(o, own: false, match) }).OfType<(Guid AccountId, AccountDue Due)>().ToLookup(d => d.AccountId, d => d.Due);
         var paying = dues.Where(d => d.Any(due => due.Cents < 0)).Select(d => d.Key).ToList();
         // Nobody knows what is in one that is only a name.
         var names = await db.OnlyNamesAsync(ct);
@@ -32,7 +33,7 @@ public sealed partial class BudgetGrpcService
         foreach (var account in accounts.Where(a => held.ContainsKey(a.Id)))
         {
             var balance = held[account.Id].Cents;
-            if (AccountCover.Of(balance, today, [.. dues[account.Id]]) is not { } shortage) continue;
+            if (AccountCover.Of(balance, today, ahead, [.. dues[account.Id]]) is not { } shortage) continue;
             response.Shortfalls.Add(new AccountShortfall
             {
                 AccountId = account.Id.ToString(), BudgetId = BudgetLines.BudgetOf(account, true)!.Value.ToString(), BalanceCents = balance, ShortCents = shortage.ShortCents,
@@ -58,13 +59,13 @@ public sealed partial class BudgetGrpcService
     }
 
     /// <summary>What an occurrence still has to do to one of its accounts. Null when that account has shown it, or nobody waits for it any more.</summary>
-    private (Guid AccountId, AccountDue Due)? DueOf(ItemOccurrence each, bool own)
+    private (Guid AccountId, AccountDue Due)? DueOf(ItemOccurrence each, bool own, PaymentMatch match)
     {
         var (item, occurrence) = each;
         if ((own ? item.AccountId : item.OtherAccountId) is not { } accountId) return null;
         // Each account goes by what it has shown itself, as each budget does.
         var elsewhere = occurrence.State == OccurrenceState.Paid && !(own ? occurrence.InAccount : occurrence.Other is not null);
-        var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today()) : occurrence.State;
+        var state = elsewhere ? OccurrenceMatcher.Unpaid(occurrence.Due, clock.Today(), match) : occurrence.State;
         if (state is not (OccurrenceState.Due or OccurrenceState.Late)) return null;
         var cents = item.AmountOn(occurrence.Due).AmountCents;
         return (accountId, new(item.Id, item.Name, occurrence.Due, own ? cents : -cents, state == OccurrenceState.Late, elsewhere) { EnteredOn = own ? occurrence.Ahead?.InAccountOn : occurrence.Ahead?.InOtherOn });

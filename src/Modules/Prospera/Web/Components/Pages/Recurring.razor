@@ -4,6 +4,7 @@
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
 @inject PersonClock Mine
+@inject HomeChoices Home
 @inject PageState State
 @inject NavigationManager Navigation
 @if (names is null) { return; } @* still loading *@
@@ -43,7 +44,7 @@
 <div class="due-switches">
     <nav class="switch" aria-label="What to show">
         <a href="@Address(Who, null)" aria-current="@(view == Showing.Days ? "true" : null)">7 days</a>
-        <a href="@Address(Who, "weeks")" aria-current="@(view == Showing.Weeks ? "true" : null)">5 weeks</a>
+        <a href="@Address(Who, "weeks")" aria-current="@(view == Showing.Weeks ? "true" : null)">@SpanText.Short(ahead)</a>
         <a href="@Address(Who, "all")" aria-current="@(view == Showing.All ? "true" : null)">Everything</a>
     </nav>
     @if (names.People.Count > 1)
@@ -59,14 +60,14 @@
 {
     <section class="sheet" aria-labelledby="due">
         <div class="part">
-            <h2 id="due" class="visually-hidden">@(view == Showing.Days ? "Due in the next 7 days" : "Due in the next five weeks")</h2>
-            @if (due.Count == 0) { <p class="soft">Nothing is due @(view == Showing.Days ? "in the next 7 days" : "in the next five weeks"). @if (view == Showing.Days) { <a class="tap tap--after" href="@Address(Who, "weeks")">Look at 5 weeks</a> }</p> }
+            <h2 id="due" class="visually-hidden">@(view == Showing.Days ? "Due in the next 7 days" : $"Due in the next {SpanText.Next(ahead)}")</h2>
+            @if (due.Count == 0) { <p class="soft">Nothing is due @(view == Showing.Days ? "in the next 7 days" : $"in the next {SpanText.Next(ahead)}"). @if (view == Showing.Days) { <a class="tap tap--after" href="@Address(Who, "weeks")">Look at @SpanText.Short(ahead)</a> }</p> }
             <ul class="rows due-rows">@foreach (var each in due) { <DueItem Due="each" Names="names" /> }</ul>
             @if (missed.Count > 0)
             {
                 <details class="fold">
                     <summary>@(missed.Count == 1 ? "1 missed" : $"{missed.Count} missed")</summary>
-                    <p class="small soft">More than 14 days late, so no longer counted. Each stays here until it is skipped or matched.</p>
+                    <p class="small soft">More than @SpanText.Days(Home.Get(ProsperaSettings.LateFor)) late, so no longer counted. Each stays here until it is skipped or matched.</p>
                     <ul class="rows due-rows">@foreach (var each in missed.Take(MostMissed)) { <DueItem Due="each" Names="names" /> }</ul>
                     @if (missed.Count > MostMissed) { <p class="small soft">And @(missed.Count - MostMissed) before those. If its first date is wrong, change the item instead.</p> }
                 </details>
@@ -111,14 +112,14 @@ else
     private enum Showing { Days, Weeks, All }
 
     private const string Joint = "joint";
-    /// <summary>How long something paid or skipped stays in the list of five weeks.</summary>
+    /// <summary>How long something paid or skipped stays in the longer list.</summary>
     private const int DaysSettled = 7;
     private const int MostMissed = 20;
     private static readonly RecurringKind[] Kinds = [RecurringKind.Bill, RecurringKind.Income, RecurringKind.Transfer];
 
     /// <summary>A person's id, or <c>joint</c>; empty for everyone.</summary>
     [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
-    /// <summary><c>weeks</c> for what is due in five weeks, <c>all</c> for everything set up; otherwise the next 7 days.</summary>
+    /// <summary><c>weeks</c> for what is due in <see cref="ProsperaSettings.RecurringAhead"/>, <c>all</c> for everything set up; otherwise the next 7 days.</summary>
     [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
     /// <summary>What was just done.</summary>
     [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
@@ -128,6 +129,7 @@ else
 
     private HouseholdNames? names;
     private DateOnly today;
+    private int ahead;
     private Showing view;
     private IReadOnlyList<RecurringItem> items = [];
     private List<RecurringItem> current = [], ended = [];
@@ -162,7 +164,8 @@ else
         var ct = Context.RequestAborted;
         today = Clock.Today();
         view = Show switch { "weeks" => Showing.Weeks, "all" => Showing.All, _ => Showing.Days };
-        var (loading, all, dates, found) = (HouseholdNames.LoadAsync(Api, ct), Api.ListRecurringItemsAsync(includeEnded: true, ct), RecurringRead.DatesAsync(Api, today, ct), Api.ListRecurringSuggestionsAsync(ct));
+        ahead = Home.Get(ProsperaSettings.RecurringAhead);
+        var (loading, all, dates, found) = (HouseholdNames.LoadAsync(Api, ct), Api.ListRecurringItemsAsync(includeEnded: true, ct), RecurringRead.DatesAsync(Api, today, ahead, ct), Api.ListRecurringSuggestionsAsync(ct));
         await Task.WhenAll(loading, all, dates, found);
         var known = await loading;
         items = await all;
@@ -178,7 +181,7 @@ else
                 : (o.Due.ToDay() >= Mine.TodayFor(o.TimeZone) || o.EnteredOn is not null) && o.Due.ToDay() < Mine.TodayFor(o.TimeZone).AddDays(7))))
             .OrderBy(o => o.State != OccurrenceState.Late)];
         added = State.Refused is null && Done == "added" ? items.FirstOrDefault(i => i.Id == New) : null;
-        if (added is not null) by = await RecurringRead.RecogniseAsync(Api, added, today, ct);
+        if (added is not null) by = await RecurringRead.RecogniseAsync(Api, added, today, ahead, ct);
         names = known;
     }
 

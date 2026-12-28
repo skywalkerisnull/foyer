@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Forecasting;
@@ -42,7 +43,7 @@ internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDi
 /// Builds the plan a forecast runs from: accounts as they stood when the first day began, recurring items, and the terms and
 /// details entered for forecasting. Where nothing was entered it goes by recent transactions, and says so. It only reads.
 /// </summary>
-public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, HouseholdReading reading)
+public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, HouseholdReading reading, HomeChoices home)
 {
     /// <summary>What is only about pay before tax, tax or super, so it says nothing about a plan without them.</summary>
     private static readonly HashSet<ForecastGapKind> AboutTax =
@@ -88,7 +89,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         }
 
         var records = await RecordsAsync(open, opening, start, ct);
-        var due = await occurrences.BetweenAsync(records.DueFrom(items), start.AddDays(OccurrenceMatcher.Margin), ct);
+        var due = await occurrences.BetweenAsync(records.DueFrom(items), start.AddDays(occurrences.Match.Margin), ct);
         var skipped = await SkippedAsync(items, due, start, ct);
         // Without its details, a pay is income: what the item says arrives, rising with wages.
         var pays = withoutTax ? [] : await db.PayDetails.AsNoTracking().ToDictionaryAsync(p => p.RecurringItemId, ct);
@@ -235,7 +236,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, [.. items.Select(Enveloped).OfType<RecurringItemEntity>(), .. every.Where(i => i.OtherAccountId is { } to && open.ContainsKey(i.AccountId) && outside.ContainsKey(to))], accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.GetValueOrDefault(loan)?.Kind.Terms() == TermsKind.Loan ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
-            new PlanAssumptions(assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
+            new PlanAssumptions(RisesOn(home), assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind))]);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
@@ -255,6 +256,9 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         moved.ExceptWith(await db.AccountTerms.Select(t => t.PaidFromAccountId).Concat(db.AccountTerms.Select(t => t.IncomePaidToAccountId)).Where(id => id != null).Select(id => id!.Value).ToListAsync(ct));
         return stored.Where(a => names.Contains(a.Id) && moved.Contains(a.Id)).ToDictionary(a => a.Id, a => a.Name);
     }
+
+    /// <summary>The day each year when prices and pay rise, as the home chose.</summary>
+    internal static Forecasting.YearDay RisesOn(HomeChoices home) => new(int.Parse(home.Get(ProsperaSettings.IndexMonth), CultureInfo.InvariantCulture), home.Get(ProsperaSettings.IndexDay));
 
     /// <summary>The plan with nothing in it that is for tax.</summary>
     private static Plan WithoutTax(Plan plan) => plan with

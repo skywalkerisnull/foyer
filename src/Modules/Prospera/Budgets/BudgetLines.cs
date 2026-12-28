@@ -21,7 +21,7 @@ public sealed record BudgetTotal(DateOnly From, LineKind Kind, Guid? EnvelopeId,
 public sealed record BudgetSpending(Guid? CategoryId, Guid? AccountId, long Cents, int Count, int Weeks);
 
 /// <summary>Reads what a budget's transactions count as. <see cref="BudgetScheme"/> has the rules.</summary>
-public sealed class BudgetLines(ProsperaDbContext db)
+public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
 {
     /// <summary>
     /// The budget that spends an account's money; null when none does. Transaction accounts and cards are in one unless
@@ -93,7 +93,7 @@ public sealed class BudgetLines(ProsperaDbContext db)
         if (sharing.From is not { } start) return Owing.Nothing;
         var accounts = sharing.BudgetByAccount.Keys.ToArray();
         // One that was on its way when it started is in what was owed that day, and so is what it settled, which can be a few days later than it.
-        var all = await CrossingsAsync(sharing, ct, start.AddDays(-PaymentSettler.LaterDays));
+        var all = await CrossingsAsync(sharing, ct, start.AddDays(-TransferRules.Of(home).LaterDays));
         var crossings = all.Where(c => c.Date >= start).ToList();
 
         // A day's purchases come before its transfers, so what is added up for each stretch ends with a day that has one.
@@ -160,13 +160,13 @@ public sealed class BudgetLines(ProsperaDbContext db)
         if (!sharing.IsOn) return [];
         // All there ever were: leaving out the oldest first could leave an arrival without what it belongs to, and that would take the next one's.
         var accounts = sharing.BudgetByAccount.Keys.ToArray();
-        return await MarkedMovesAsync(db.Transactions.Where(t => accounts.Contains(t.AccountId) && accounts.Contains(t.TransferAccountId!.Value)), ct);
+        return await MarkedMovesAsync(db.Transactions.Where(t => accounts.Contains(t.AccountId) && accounts.Contains(t.TransferAccountId!.Value)), TransferRules.Of(home), ct);
     }
 
     /// <summary>The same for the marked ones among some transactions.</summary>
-    public static async Task<IReadOnlyList<MarkedMove>> MarkedMovesAsync(IQueryable<TransactionEntity> among, CancellationToken ct) =>
+    public static async Task<IReadOnlyList<MarkedMove>> MarkedMovesAsync(IQueryable<TransactionEntity> among, TransferRules rules, CancellationToken ct) =>
         BothSides.Join((await among.Where(t => t.TransferAccountId != null).Select(t => new { t.Id, t.Date, t.AccountId, Other = t.TransferAccountId!.Value, t.AmountCents }).ToListAsync(ct))
-            .Select(t => t.AmountCents < 0 ? new MarkedSide(t.Id, t.Date, -t.AmountCents, t.AccountId, t.Other, false) : new MarkedSide(t.Id, t.Date, t.AmountCents, t.Other, t.AccountId, true)));
+            .Select(t => t.AmountCents < 0 ? new MarkedSide(t.Id, t.Date, -t.AmountCents, t.AccountId, t.Other, false) : new MarkedSide(t.Id, t.Date, t.AmountCents, t.Other, t.AccountId, true)), rules);
 
     /// <summary>What moved between the budgets' accounts and each account in no budget: positive for what came into the budget's.</summary>
     public async Task<IReadOnlyList<(Guid Outside, Guid Budget, long Cents)>> OutsideAsync(Sharing sharing, DateOnly from, DateOnly to, CancellationToken ct)

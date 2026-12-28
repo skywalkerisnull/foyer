@@ -27,7 +27,7 @@ public sealed partial class PlanBuilder
     /// <param name="Of">For the accounts whose balance comes from transactions.</param>
     /// <param name="ValuedOn">For those that go by recorded values, the day of the one used. An account that goes by what it holds is in neither: every entry up to the day before
     /// the start is in its balance, however old the prices are.</param>
-    private sealed record Records(DateOnly Start, IReadOnlyDictionary<Guid, AccountRecords> Of, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, Dictionary<Guid, AccountEntity> Open)
+    private sealed record Records(DateOnly Start, IReadOnlyDictionary<Guid, AccountRecords> Of, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, Dictionary<Guid, AccountEntity> Open, PaymentMatch Match)
     {
         /// <summary>The last day an account's opening balance has in it.</summary>
         public DateOnly Through(Guid account)
@@ -45,7 +45,7 @@ public sealed partial class PlanBuilder
         {
             if (!Of.ContainsKey(account)) return Through(account) < moved;
             if (Open[account].OpeningDate > moved) return false;
-            return Through(account) < moved || Start.DayNumber - moved.DayNumber <= OccurrenceMatcher.LateDays ? true : null;
+            return Through(account) < moved || Start.DayNumber - moved.DayNumber <= Match.LateDays ? true : null;
         }
 
         /// <summary>Far enough back for every payment that an account may lack.</summary>
@@ -53,13 +53,13 @@ public sealed partial class PlanBuilder
         {
             var (far, near) = (Start.AddDays(-ShownDays), Start.AddDays(-CatchUpDays));
             var oldest = items.Where(i => i.Kind == RecurringKind.Transfer).SelectMany(i => new[] { i.AccountId, i.OtherAccountId!.Value }).Where(Open.ContainsKey)
-                .Select(a => Through(a).AddDays(-OccurrenceMatcher.DaysAfter)).Append(near).Min();
+                .Select(a => Through(a).AddDays(-Match.DaysAfter)).Append(near).Min();
             return oldest < far ? far : oldest;
         }
     }
 
     private async Task<Records> RecordsAsync(Dictionary<Guid, AccountEntity> open, IReadOnlyDictionary<Guid, AccountBalance> opening, DateOnly start, CancellationToken ct) =>
-        new(start, await db.AccountRecordsAsync([.. open.Keys], start, ct), opening.Where(b => b.Value is { ValueDate: not null, FromHoldings: false }).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open);
+        new(start, await db.AccountRecordsAsync([.. open.Keys], start, ct), opening.Where(b => b.Value is { ValueDate: not null, FromHoldings: false }).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value), open, occurrences.Match);
 
     /// <param name="Flows">What the opening balances lack, all on the first day.</param>
     /// <param name="Known">For each account with terms for interest or repayments, how far its balance goes.</param>
@@ -251,9 +251,9 @@ public sealed partial class PlanBuilder
             if (typed && came.Count == 0) through = before;
             var repayments = account.Terms is LoanTerms { Repayments: var own } ? own : new Schedule(Forecasting.Frequency.Monthly, start);
             var early = next is not { } due ? [] : Early([.. paid[account.Id].Concat(came.Where(a => a.Cents > 0 && !a.Besides).Select(a => new Moved(a.On, a.Cents)))],
-                (repayments with { First = due, Last = null, Starting = null }).BackTo(start.AddDays(-ShownDays)).Select(d => (DateOnly?)d).FirstOrDefault(), due);
+                (repayments with { First = due, Last = null, Starting = null }).BackTo(start.AddDays(-ShownDays)).Select(d => (DateOnly?)d).FirstOrDefault(), due, records.Match.LoanDaysBefore);
             // One that is late was still owed until the start.
-            known.Add(account.Id, new(through, [.. has[account.Id]], [.. came.Where(a => !a.Late).Select(a => new Moved(a.On, a.Cents))], early));
+            known.Add(account.Id, new(through, [.. has[account.Id]], [.. came.Where(a => !a.Late).Select(a => new Moved(a.On, a.Cents))], records.Match.AmountPercent, early));
 
             void NotShown(string then) => gaps.Add(new(ForecastGapKind.DueLeftOut, account.Name,
                 $"What is owed is from {Date(through)}, and nothing shows what has been repaid since, {then}. Import a newer file, or add its repayment as a recurring transfer.", account.Id));
@@ -268,12 +268,12 @@ public sealed partial class PlanBuilder
     }
 
     /// <summary>
-    /// What of these repayments was for the next due date: up to a week early, and nearer to it than to the one before, unless that
+    /// What of these repayments was for the next due date: as early as a loan repayment may be, and nearer to it than to the one before, unless that
     /// one has another as near and not much smaller.
     /// </summary>
-    private static List<Moved> Early(IReadOnlyList<Moved> repaid, DateOnly? last, DateOnly next)
+    private static List<Moved> Early(IReadOnlyList<Moved> repaid, DateOnly? last, DateOnly next, int earliest)
     {
-        return [.. repaid.Index().Where(r => next.DayNumber - r.Item.On.DayNumber is > 0 and <= OccurrenceMatcher.LoanDaysBefore && IsForNext(r.Index, r.Item)).Select(r => r.Item with { On = next })];
+        return [.. repaid.Index().Where(r => next > r.Item.On && next.DayNumber - r.Item.On.DayNumber <= earliest && IsForNext(r.Index, r.Item)).Select(r => r.Item with { On = next })];
 
         bool IsForNext(int index, Moved one)
         {

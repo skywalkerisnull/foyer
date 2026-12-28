@@ -19,7 +19,7 @@ public class TransferRoutesTests
         return routes;
     }
 
-    private static HashSet<(Guid, Guid)> Pairs(TransferRoutes routes, params TransferSide[] rows) => [.. RouteMatcher.Pair(rows, routes).Pairs.Select(p => (p.OutId, p.InId))];
+    private static HashSet<(Guid, Guid)> Pairs(TransferRoutes routes, params TransferSide[] rows) => [.. RouteMatcher.Pair(rows, routes, 3).Pairs.Select(p => (p.OutId, p.InId))];
 
     [Fact]
     public void The_same_amount_through_three_accounts_is_followed()
@@ -40,7 +40,7 @@ public class TransferRoutesTests
         var routes = Learnt((Pay, "TO JOINT", Joint, 1), (Loan, "REDRAW", Joint, 1));
 
         Assert.Equal([(a.Id, b.Id), (c.Id, later.Id)], Pairs(routes, a, b, later, c));
-        Assert.Empty(RouteMatcher.Pair([a, later, c], routes).Pairs);
+        Assert.Empty(RouteMatcher.Pair([a, later, c], routes, 3).Pairs);
     }
 
     [Fact]
@@ -181,12 +181,12 @@ public class TransferRoutesTests
         var recorded = new Dictionary<Guid, (DateOnly, DateOnly)?> { [Loan] = (new(2026, 3, 5), new(2026, 3, 20)), [Savings] = null };
         TransferSide[] rows = [Row(Pay, 4, -500, "TO LOAN"), Row(Pay, 5, -500, "TO LOAN"), Row(Pay, 16, -500, "TO LOAN"), Row(Pay, 17, -500, "TO LOAN"), Row(Pay, 4, -500, "TO SAVINGS")];
 
-        Assert.Equal([(rows[0].Id, Loan), (rows[3].Id, Loan)], RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded).Select(s => (s.Id, s.OtherAccountId)));
-        Assert.Equal([rows[3].Id], RouteMatcher.OneSided(rows, routes, new HashSet<Guid> { rows[0].Id }, recorded).Select(s => s.Id));
-        Assert.Empty(RouteMatcher.OneSided([rows[0] with { Refused = true }], routes, new HashSet<Guid>(), recorded));
-        Assert.Equal("goes there every time, last on 3 Feb", RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded)[0].Reason);
+        Assert.Equal([(rows[0].Id, Loan), (rows[3].Id, Loan)], RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded, 3).Select(s => (s.Id, s.OtherAccountId)));
+        Assert.Equal([rows[3].Id], RouteMatcher.OneSided(rows, routes, new HashSet<Guid> { rows[0].Id }, recorded, 3).Select(s => s.Id));
+        Assert.Empty(RouteMatcher.OneSided([rows[0] with { Refused = true }], routes, new HashSet<Guid>(), recorded, 3));
+        Assert.Equal("goes there every time, last on 3 Feb", RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded, 3)[0].Reason);
         routes.Against(Pay, false, "TO LOAN", 3);
-        Assert.Empty(RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded));
+        Assert.Empty(RouteMatcher.OneSided(rows, routes, new HashSet<Guid>(), recorded, 3));
     }
 
     [Fact]
@@ -219,7 +219,7 @@ public class TransferRoutesTests
         }).ToList();
 
         var watch = Stopwatch.StartNew();
-        var (pairs, _) = RouteMatcher.Pair(rows, routes);
+        var (pairs, _) = RouteMatcher.Pair(rows, routes, 3);
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{pairs.Count} pairs in {watch.ElapsedMilliseconds} ms");
         Assert.True(pairs.Count > 99_000, $"{pairs.Count} pairs");

@@ -36,12 +36,10 @@ internal sealed class AttentionMemory
 
 /// <summary>
 /// "Needs a look": the one list of what waits for a person, from what the pages say already. It is worked out when somebody asks and kept
-/// until any record or the date changes. It never waits for a forecast: what that warns of is <c>AttentionForecast</c>, and isn't counted.
+/// until any record, the date or a setting changes. It never waits for a forecast: what that warns of is <c>AttentionForecast</c>, and isn't counted.
 /// </summary>
-internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, PersonClock theirs, HouseholdClock household, IHttpContextAccessor accessor)
+internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, PersonClock theirs, HouseholdClock household, IHttpContextAccessor accessor, HomeChoices home)
 {
-    /// <summary>How far back a payment that didn't come is still worth a look. /recurring has the older ones.</summary>
-    private const int DaysBack = 35;
     /// <summary>How many days ahead of the household's a person's date, or a bill's, can be: a day in one zone begins up to 26 hours before it does in another.</summary>
     private const int DaysAhead = 2;
 
@@ -81,7 +79,8 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
     {
         var names = await HouseholdNames.LoadAsync(api, ct);
         var periods = Task.WhenAll(names.Budgets.Select(b => api.GetBudgetPeriodAsync(new() { BudgetId = b.Id, View = BudgetView.Week }, ct)));
-        var occurrences = api.ListOccurrencesAsync(new() { From = today.AddDays(-DaysBack).ToProto(), To = today.AddDays(DaysAhead).ToProto() }, ct);
+        // /recurring has the older ones.
+        var occurrences = api.ListOccurrencesAsync(new() { From = today.AddDays(-home.Get(ProsperaSettings.MissedFor)).ToProto(), To = today.AddDays(DaysAhead).ToProto() }, ct);
         var shortfalls = api.ListAccountShortfallsAsync(ct);
         var unlinked = api.ListTransferSuggestionsAsync(ct);
         var missing = api.ListMissingSidesAsync(ct);
@@ -98,7 +97,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
         {
-            found.Add(new(AttentionAbout.Budget, true, "alert", CoverText.Short(each, names.AccountName(each.AccountId)).TrimEnd('.'), CoverText.TopUp(each), "/prospera/recurring#due", "See what is due"));
+            found.Add(new(AttentionAbout.Budget, true, "alert", CoverText.Short(each, names.AccountName(each.AccountId)).TrimEnd('.'), CoverText.TopUp(each, home.Get(ProsperaSettings.SafeWindow)), "/prospera/recurring#due", "See what is due"));
         }
 
         foreach (var period in await periods)

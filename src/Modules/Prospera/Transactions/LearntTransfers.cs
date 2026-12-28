@@ -62,24 +62,24 @@ internal static class LearntTransfers
     /// <param name="only">The transactions that just came: only pairs with one of them, and only their sides alone; null for everything.</param>
     /// <param name="said">Words on an account that a person says now aren't a refund's.</param>
     public static async Task<LearntPlan> PlanAsync(
-        ProsperaDbContext db, Learnt learnt, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
+        ProsperaDbContext db, Learnt learnt, TransferRules rules, IReadOnlyCollection<Guid>? only, CancellationToken ct, (Guid AccountId, string Words)? said = null)
     {
         var routes = learnt.Routes;
         if (routes.IsEmpty) return LearntPlan.Nothing;
-        var free = await TransferCandidates.FreeAsync(db, ct);
-        var waiting = await TransferCandidates.WaitingAsync(db, ct);
+        var free = await TransferCandidates.FreeAsync(db, rules.DaysApart, ct);
+        var waiting = await TransferCandidates.WaitingAsync(db, rules, ct);
         var ids = free.Select(c => c.Id).Concat(waiting.SelectMany(w => new[] { w.OutId, w.InId })).Distinct().ToArray();
         var rows = ids.Length == 0 ? [] : await SidesAsync(db.Transactions.Where(t => ids.Contains(t.Id)), learnt.Words, ct);
-        LeaveToWaiting(rows, waiting);
-        var (pairs, open) = RouteMatcher.Pair(rows, routes);
+        LeaveToWaiting(rows, waiting, rules.DaysApart);
+        var (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart);
         if (pairs.Count > 0)
         {
             // Only now, because it reads every purchase. Refusing some can only leave fewer pairs.
             await RefuseRefundsAsync(db, rows, learnt.Words, said, ct);
-            (pairs, open) = RouteMatcher.Pair(rows, routes);
+            (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart);
         }
 
-        var alone = await OneSidedAsync(db, learnt, only, [.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct);
+        var alone = await OneSidedAsync(db, learnt, rules, only, [.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct);
         return new(only is null ? pairs : [.. pairs.Where(p => only.Contains(p.OutId) || only.Contains(p.InId))], alone);
     }
 
@@ -100,23 +100,23 @@ internal static class LearntTransfers
     }
 
     /// <summary>What can be done with those once a person says where one of them went: nothing with one that has two answers, or whose other side should be there.</summary>
-    public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, CancellationToken ct)
+    public static async Task<LearntPlan> AlikePlanAsync(ProsperaDbContext db, TransactionEntity one, Guid other, TransferRules rules, CancellationToken ct)
     {
         var learnt = await ReadAsync(db, ct);
         var alike = (await AlikeAsync(db, one, learnt.Words, ct)).ToHashSet();
         if (alike.Count == 0) return LearntPlan.Nothing;
         var words = learnt.Words.Of(one.AccountId, one.AmountCents > 0, one.MatchText);
         learnt.Routes.Said(new(one.Id, one.AccountId, one.Date, one.AmountCents, words), other);
-        var plan = await PlanAsync(db, learnt, alike, ct, (one.AccountId, words));
+        var plan = await PlanAsync(db, learnt, rules, alike, ct, (one.AccountId, words));
         var reason = $"someone said so of one like it, on {PaymentLinker.Day(one.Date)}";
         return new([.. plan.Pairs.Select(p => p with { Reason = reason })], [.. plan.OneSided.Select(s => s with { Reason = reason })]);
     }
 
     /// <summary>
-    /// What came for a side that waits, and wasn't taken for it when it came, is that one's or a person's to choose where it came four to ten days away, or is one of several
-    /// in all of the ten days. One that is close to another waiting side is that one's, and stands in nobody's way.
+    /// What came for a side that waits, and wasn't taken for it when it came, is that one's or a person's to choose where it came further away than two sides usually are, or is one of several
+    /// in all of the days that it waits. One that is close to another waiting side is that one's, and stands in nobody's way.
     /// </summary>
-    private static void LeaveToWaiting(List<TransferSide> rows, IReadOnlyList<Suggestion> waiting)
+    private static void LeaveToWaiting(List<TransferSide> rows, IReadOnlyList<Suggestion> waiting, int daysApart)
     {
         if (waiting.Count == 0) return;
         var byId = rows.ToDictionary(r => r.Id);
@@ -130,7 +130,7 @@ internal static class LearntTransfers
             if (could.Count > 1 || !could.Exists(IsClose)) held.UnionWith(could.Select(p => p.Came.Id));
         }
 
-        static bool IsClose((TransferSide Waits, TransferSide Came) p) => Math.Abs(p.Came.Date.DayNumber - p.Waits.Date.DayNumber) <= TransferMatcher.MaxDaysApart;
+        bool IsClose((TransferSide Waits, TransferSide Came) p) => Math.Abs(p.Came.Date.DayNumber - p.Waits.Date.DayNumber) <= daysApart;
 
         for (var i = 0; i < rows.Count; i++) if (held.Contains(rows[i].Id)) rows[i] = rows[i] with { Refused = true };
     }
@@ -143,7 +143,7 @@ internal static class LearntTransfers
     }
 
     private static async Task<IReadOnlyList<LearntSide>> OneSidedAsync(
-        ProsperaDbContext db, Learnt learnt, IReadOnlyCollection<Guid>? only, HashSet<Guid> open, (Guid AccountId, string Words)? said, CancellationToken ct)
+        ProsperaDbContext db, Learnt learnt, TransferRules rules, IReadOnlyCollection<Guid>? only, HashSet<Guid> open, (Guid AccountId, string Words)? said, CancellationToken ct)
     {
         var routes = learnt.Routes;
         var ways = routes.AlwaysTo;
@@ -165,11 +165,11 @@ internal static class LearntTransfers
             if (records.TrueForAll(r => r is not null))
             {
                 // Only the days that some account's records don't reach, which are few.
-                var (before, from) = (records.Max(r => r!.Value.First), records.Min(r => r!.Value.Last).AddDays(-TransferMatcher.MaxDaysApart));
+                var (before, from) = (records.Max(r => r!.Value.First), records.Min(r => r!.Value.Last).AddDays(-rules.DaysApart));
                 rows = rows.Where(t => t.Date < before || t.Date >= from);
             }
 
-            found.AddRange(RouteMatcher.OneSided(await SidesAsync(rows, learnt.Words, ct), routes, open, recorded));
+            found.AddRange(RouteMatcher.OneSided(await SidesAsync(rows, learnt.Words, ct), routes, open, recorded, rules.DaysApart));
         }
 
         if (found.Count == 0) return found;

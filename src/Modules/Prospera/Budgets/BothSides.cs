@@ -1,3 +1,5 @@
+using Prospera.Server.Transactions;
+
 namespace Prospera.Server.Budgets;
 
 /// <summary>A transaction that was marked as a transfer to or from an account, without the transaction there.</summary>
@@ -30,29 +32,24 @@ public sealed record MarkedMove(MarkedSide? Left, IReadOnlyList<(MarkedSide Side
 /// </remarks>
 public static class BothSides
 {
-    /// <summary>How many days after it left money may arrive.</summary>
-    public const int Days = 10;
-
     /// <summary>Two banks can date one payment a day apart the wrong way round.</summary>
     private const int EarlyDays = 1;
 
-    /// <summary>What didn't arrive is a fee when it is at most this part of what left. More than that is still to arrive.</summary>
-    private const int FeePart = 33;
-
     /// <summary>What moved, by what was marked.</summary>
-    public static IReadOnlyList<MarkedMove> Join(IEnumerable<MarkedSide> sides) =>
-        [.. sides.GroupBy(s => s.From).OrderBy(g => g.Key).SelectMany(g => new Matching([.. InOrder(g.Where(s => !s.Arrived))], [.. InOrder(g.Where(s => s.Arrived))]).Moves())];
+    /// <param name="rules">How many days after it left money may arrive, and how little that didn't is a fee. More than that is still to arrive.</param>
+    public static IReadOnlyList<MarkedMove> Join(IEnumerable<MarkedSide> sides, TransferRules rules) =>
+        [.. sides.GroupBy(s => s.From).OrderBy(g => g.Key).SelectMany(g => new Matching([.. InOrder(g.Where(s => !s.Arrived))], [.. InOrder(g.Where(s => s.Arrived))], rules).Moves())];
 
     private static IEnumerable<MarkedSide> InOrder(IEnumerable<MarkedSide> sides) => sides.OrderBy(s => s.On).ThenBy(s => s.Cents).ThenBy(s => s.Id);
 
     /// <summary>The payments that left one account, and what arrived from it.</summary>
-    private sealed class Matching(MarkedSide[] left, MarkedSide[] arrived)
+    private sealed class Matching(MarkedSide[] left, MarkedSide[] arrived, TransferRules rules)
     {
         private readonly long[] leftOver = [.. left.Select(o => o.Cents)], arrivedOver = [.. arrived.Select(i => i.Cents)];
         /// <summary>The arrivals that belong to nothing that left.</summary>
         private readonly bool[] apart = new bool[arrived.Length];
         /// <summary>The arrivals in the days each payment may take: few of them, however many there are.</summary>
-        private readonly int[][] days = [.. left.Select(o => Between(arrived, o.On.AddDays(-EarlyDays), o.On.AddDays(Days)))];
+        private readonly int[][] days = [.. left.Select(o => Between(arrived, o.On.AddDays(-EarlyDays), o.On.AddDays(rules.WaitingDays)))];
         /// <summary>How much of each payment each arrival is.</summary>
         private readonly SortedDictionary<int, long>[] parts = [.. left.Select(_ => new SortedDictionary<int, long>())];
 
@@ -132,9 +129,9 @@ public static class BothSides
         }
 
         private int DaysTaken(int o, int i) => arrived[i].On.DayNumber - left[o].On.DayNumber;
-        private bool Near(int o, int i) => !apart[i] && DaysTaken(o, i) is >= -EarlyDays and <= Days;
+        private bool Near(int o, int i) => !apart[i] && DaysTaken(o, i) >= -EarlyDays && DaysTaken(o, i) <= rules.WaitingDays;
         private bool Marked(int o, int i) => left[o].To == arrived[i].To && Near(o, i);
-        private bool IsFee(int o, long cents) => cents * FeePart <= left[o].Cents;
+        private bool IsFee(int o, long cents) => cents * rules.FeePart <= left[o].Cents;
         /// <summary>Whether more than a fee of it is still to arrive. Nothing of it having arrived, all of it is.</summary>
         private bool IsWaiting(int o) => leftOver[o] > 0 && !IsFee(o, leftOver[o]);
 

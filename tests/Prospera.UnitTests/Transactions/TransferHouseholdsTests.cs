@@ -48,7 +48,7 @@ public sealed class TransferHouseholdsTests
 
             foreach (var row in rows.Where(r => r.IsSorted)) routes.Against(accounts[row.Account], row.Cents > 0, Words(row), 1);
             var sides = rows.Where(r => !said.Contains(r.Id)).Select(r => new TransferSide(r.Id, accounts[r.Account], r.Date, r.Cents, Words(r), r.IsSorted)).ToList();
-            var (pairs, open) = RouteMatcher.Pair(sides, routes);
+            var (pairs, open) = RouteMatcher.Pair(sides, routes, 3);
             made += pairs.Count;
             truth += rows.Count(r => r.Cents < 0 && r.IsTransfer && byId.ContainsKey(r.Mate) && !said.Contains(r.Id));
             foreach (var (outId, inId, reason) in pairs)
@@ -59,7 +59,7 @@ public sealed class TransferHouseholdsTests
 
             var recorded = Enumerable.Range(0, Names.Length).ToDictionary(i => accounts[i], i => rows.Where(r => r.Account == i).Select(r => r.Date).ToList() is { Count: > 0 } days
                 ? ((DateOnly First, DateOnly Last)?)(days.Min(), days.Max()) : null);
-            foreach (var side in RouteMatcher.OneSided(sides, routes, new HashSet<Guid>([.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })]), recorded))
+            foreach (var side in RouteMatcher.OneSided(sides, routes, new HashSet<Guid>([.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })]), recorded, 3))
             {
                 var row = byId[side.Id];
                 if (!row.IsTransfer || accounts[row.Other] != side.OtherAccountId) wrong.Add($"{seed}: {row.Text} {row.Cents} marked, {side.Reason}");

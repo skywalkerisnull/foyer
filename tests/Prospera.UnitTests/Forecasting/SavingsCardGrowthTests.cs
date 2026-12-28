@@ -13,7 +13,7 @@ public class SavingsCardGrowthTests
         IReadOnlyList<Flow>? flows = null, IReadOnlyList<RateShift>? shifts = null)
     {
         var plan = Of(start, end, Everyday, Account(Other, type, opening, terms));
-        var result = Forecaster.Run(plan with { Flows = flows ?? [], Assumptions = new(RateShifts: shifts) });
+        var result = Forecaster.Run(plan with { Flows = flows ?? [], Assumptions = new(July, RateShifts: shifts) });
         AssertAddsUp(result);
         return result;
     }
@@ -160,7 +160,7 @@ public class SavingsCardGrowthTests
         var start = D(2026, 12, 31);
         var savings = Account(Other, AccountType.Savings, 1_000_000, new SavingsTerms([new(D(2026, 1, 1), 400)], 100, rule)) with
         {
-            Known = new(D(2026, 11, 16), came == 0 ? [] : [new(D(2026, 11, 10), came)], [new(D(2026, 12, 15), 50_000)]),
+            Known = new(D(2026, 11, 16), came == 0 ? [] : [new(D(2026, 11, 10), came)], [new(D(2026, 12, 15), 50_000)], 5),
         };
 
         var result = Forecaster.Run(Of(start, start, savings) with { Flows = [Flow(FlowKind.Income, 50_000, Once(start), Other) with { CaughtUp = true }] });

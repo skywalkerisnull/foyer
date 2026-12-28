@@ -10,8 +10,6 @@ namespace Prospera.Server.Budgets;
 /// <summary>What may make safe to spend wrong: old balances, bills never seen paid, and items on closed accounts.</summary>
 public sealed partial class BudgetGrpcService
 {
-    private const int MissedDays = 35;
-
     /// <summary>Adds these to a figure already worked out, which they don't change.</summary>
     private async Task WarnAsync(Contracts.V1.SafeToSpend safe, BudgetScheme scheme, CancellationToken ct)
     {
@@ -24,7 +22,7 @@ public sealed partial class BudgetGrpcService
             account.RecordsOld = known.IsOld;
         }
 
-        foreach (var due in await DuesAsync(scheme, today.AddDays(-MissedDays), today.AddDays(-1), ct))
+        foreach (var due in await DuesAsync(scheme, today.AddDays(-home.Get(ProsperaSettings.MissedFor)), today.AddDays(-1), ct))
         {
             if (due.State != OccurrenceState.Missed || due.Cents >= 0) continue;
             var missed = ToMessage(due);

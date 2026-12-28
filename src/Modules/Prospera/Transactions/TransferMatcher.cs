@@ -27,15 +27,13 @@ public sealed record SuggestionGroup(IReadOnlySet<Guid> Outs, IReadOnlySet<Guid>
 /// <summary>Finds pairs that look like transfers between accounts.</summary>
 public static class TransferMatcher
 {
-    public const int MaxDaysApart = 3;
-
-    /// <summary>Every pair with opposite amounts in different accounts, at most three days apart; the newest money out first.</summary>
-    public static IReadOnlyList<Suggestion> Suggest(IReadOnlyList<Candidate> candidates)
+    /// <summary>Every pair with opposite amounts in different accounts, at most so many days apart; the newest money out first.</summary>
+    public static IReadOnlyList<Suggestion> Suggest(IReadOnlyList<Candidate> candidates, int daysApart)
     {
         var received = candidates.Where(c => c.AmountCents > 0).ToLookup(c => c.AmountCents);
         var pairs = candidates.Where(c => c.AmountCents < 0).OrderByDescending(c => c.Date).ThenBy(c => c.Id)
             .SelectMany(o => received[-o.AmountCents]
-                .Where(i => i.AccountId != o.AccountId && Math.Abs(i.Date.DayNumber - o.Date.DayNumber) <= MaxDaysApart)
+                .Where(i => i.AccountId != o.AccountId && Math.Abs(i.Date.DayNumber - o.Date.DayNumber) <= daysApart)
                 .OrderBy(i => Math.Abs(i.Date.DayNumber - o.Date.DayNumber)).ThenBy(i => i.Id)
                 .Select(i => (Out: o, In: i)))
             .ToList();

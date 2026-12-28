@@ -31,13 +31,8 @@ public enum SettleDoubt { None, BetweenPeople, Undone, NotAllSearched, UnsureRef
 /// Finds which purchases a payment to a card was for, and says so on them. It is only a label: they then count for the budget that paid. It moves no money
 /// and changes no amount. The card's account must be locked for anything that changes one, so a purchase is never settled twice.
 /// </summary>
-public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes, BudgetLines lines, HouseholdClock clock)
+public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes, BudgetLines lines, HouseholdClock clock, HomeChoices home)
 {
-    /// <summary>How many days before a payment its purchases are looked for.</summary>
-    public const int Days = 14;
-    /// <summary>The same when a person asks for older ones, and how many days after it.</summary>
-    public const int OlderDays = 60, LaterDays = 3;
-
     /// <summary>A payment of a whole number of these is more often something off the card than a sum.</summary>
     private const long RoundCents = 10_00;
 
@@ -121,7 +116,8 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     public async Task<Func<CardPaymentRow, SettleSearch>> SearchAsync(Sharing sharing, IReadOnlyCollection<CardPaymentRow> payments, bool older, CancellationToken ct)
     {
         if (payments.Count == 0) return _ => new([], false);
-        var (before, after) = older ? (OlderDays, LaterDays) : (Days, 0);
+        var rules = TransferRules.Of(home);
+        var (before, after) = older ? (rules.OlderDays, rules.LaterDays) : (rules.SettleDays, 0);
         var cards = payments.Select(p => p.Row.AccountId).Distinct().ToArray();
         var (from, to) = (payments.Min(p => p.Row.Date).AddDays(-before), payments.Max(p => p.Row.Date).AddDays(after));
         var rows = await db.Transactions.Where(t => cards.Contains(t.AccountId) && t.Date >= from && t.Date <= to && t.SettledBy == null && t.TransferId == null && t.TransferAccountId == null)
@@ -176,7 +172,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     {
         foreach (var row in purchases) (row.SettledBy, row.SettledFor) = (payment.Row.Id, payment.Payer);
         payment.Row.Settling = how;
-        Record(changes, payment.Row, how == Settling.Left ? "settled_none" : "settled", purchases.Count, how == Settling.Prospera);
+        Record(changes, payment.Row, how == Settling.Left ? "settled_none" : "settled", purchases.Count, how == Settling.Prospera ? TransferRules.Of(home).SettleDays : null);
     }
 
     /// <summary>Takes back what a payment was for.</summary>
@@ -185,7 +181,7 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
     {
         var purchases = await db.Transactions.Where(t => t.SettledBy == payment.Id).ToListAsync(ct);
         foreach (var row in purchases) (row.SettledBy, row.SettledFor) = (null, null);
-        if (purchases.Count > 0 || (undone && payment.Settling == Settling.Left)) Record(changes, payment, "settling_undone", purchases.Count, false);
+        if (purchases.Count > 0 || (undone && payment.Settling == Settling.Left)) Record(changes, payment, "settling_undone", purchases.Count, null);
         payment.Settling = undone ? Settling.Undone : Settling.None;
     }
 
@@ -226,11 +222,12 @@ public sealed class PaymentSettler(ProsperaDbContext db, ChangeRecorder changes,
         return froms;
     }
 
-    private static void Record(ChangeRecorder changes, TransactionEntity payment, string action, int count, bool byProspera)
+    /// <param name="within">In how many days Prospera looked for them; null when a person said so.</param>
+    private static void Record(ChangeRecorder changes, TransactionEntity payment, string action, int count, int? within)
     {
         var number = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
         FieldChange[] about = [new("amount_cents", null, RecordedField.Cents("", payment.AmountCents).Value), new("count", null, number)];
-        changes.Record(RecordTypes.Transaction, payment.Id, action, byProspera
-            ? [.. about, new("by", null, PaymentLinker.Name), new("reason", null, count == 1 ? $"the only purchase in {Days} days of that amount" : $"the only {number} purchases in {Days} days that come to it")] : about);
+        changes.Record(RecordTypes.Transaction, payment.Id, action, within is { } days
+            ? [.. about, new("by", null, PaymentLinker.Name), new("reason", null, count == 1 ? $"the only purchase in {days} days of that amount" : $"the only {number} purchases in {days} days that come to it")] : about);
     }
 }

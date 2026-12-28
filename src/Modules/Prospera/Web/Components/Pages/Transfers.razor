@@ -1,6 +1,7 @@
 @page "/prospera/transfers"
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject Prospera.Server.Infrastructure.HomeChoices Home
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @using System.Globalization
 @if (names is null) { return; } @* still loading *@
@@ -130,7 +131,7 @@ else
         {
             <section class="part" id="clear">
                 <div class="part-head">
-                    <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")<Explain Label="What a clear match is">Opposite amounts in two accounts, within 3 days of each other. Confirming takes their categories off. Unlinking gives them back.</Explain></h2>
+                    <h2>@(clear.Count == 1 ? "1 clear match" : $"{clear.Count} clear matches")<Explain Label="What a clear match is">Opposite amounts in two accounts, within @SpanText.Days(Home.Get(ProsperaSettings.TransferApart)) of each other. Confirming takes their categories off. Unlinking gives them back.</Explain></h2>
                     @if (clear.Count > 1)
                     {
                         @if (State.MayChange)
@@ -158,7 +159,7 @@ else
         {
             <section class="part">
                 <h2>Nothing to confirm</h2>
-                <p class="soft">Prospera looks for opposite amounts in two accounts, within 3 days of each other. New ones show here after an import.</p>
+                <p class="soft">Prospera looks for opposite amounts in two accounts, within @SpanText.Days(Home.Get(ProsperaSettings.TransferApart)) of each other. New ones show here after an import.</p>
             </section>
         }
         @if (Shows(TransfersAsked.Missing, missing.Count))

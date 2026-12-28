@@ -1,6 +1,7 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Forecasts;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
@@ -9,30 +10,38 @@ namespace Prospera.Server.Web;
 /// <param name="PersonId">Whose share; empty for the household.</param>
 public sealed record ForecastAsk(int Years, string PersonId)
 {
-    public static readonly IReadOnlyList<int> Periods = [1, 5, 10, 30];
-
     /// <summary>The what-if it is with; empty for today's plan.</summary>
     public string ScenarioId { get; init; } = "";
 
-    /// <summary>Whether the household's graphs show each person, as the address or this browser's cookie says; null when neither does.</summary>
+    /// <summary>Whether the household's graphs show each person, as the address or whoever looks says; null when neither does.</summary>
     public bool? EachPerson { get; init; }
 
-    /// <summary>Which graph the page shows, a slug of <see cref="Views"/>; empty for the first.</summary>
+    /// <summary>Which graph the page shows, a slug of <see cref="Views"/>; empty for the one it opens on.</summary>
     public string Show { get; init; } = "";
 
+    /// <summary>The graph it opens on for whoever looks, which an address needn't say.</summary>
+    public string OpensOn { get; init; } = "";
+
     /// <summary>The page's graphs, one at a time.</summary>
-    public static readonly IReadOnlyList<(string Slug, string Name)> Views = [("", "Cash"), ("balances", "Balances"), ("worth", "Net worth"), ("debts", "Debts")];
+    public static readonly IReadOnlyList<(string Slug, string Name)> Views = [(ProsperaSettings.Cash, "Cash"), ("balances", "Balances"), ("worth", "Net worth"), ("debts", "Debts")];
 
     /// <summary>From an address, where anything unknown is left out.</summary>
-    public static ForecastAsk Of(string? years, string? who, HouseholdNames names) =>
-        new(int.TryParse(years, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && Periods.Contains(number) ? number : 0, names.People.Any(p => p.Id == who) ? who! : "");
+    public static ForecastAsk Of(string? years, string? who, HouseholdNames names, HomeChoices home) =>
+        new(YearsOf(years, home), names.People.Any(p => p.Id == who) ? who! : "");
 
-    /// <summary>The forecast page's, or its file's: the address decides, then what this browser last chose.</summary>
-    public static ForecastAsk Of(HttpRequest request, HouseholdNames names) =>
-        Of(request.Query["years"], request.Query["who"], names) with { EachPerson = request.Query["people"].ToString() switch { "1" => true, "0" => false, _ => PeopleInGraphs.IsOn(request) ? true : null }, Show = ShowOf(request) };
+    /// <summary>The years in an address, when they are offered; 0 for as many as the assumptions say.</summary>
+    public static int YearsOf(string? years, HomeChoices home) => int.TryParse(years, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && Horizons.Offered(home).Contains(number) ? number : 0;
 
-    /// <summary>The graph a request's address asks for.</summary>
-    public static string ShowOf(HttpRequest request) => Views.FirstOrDefault(v => v.Slug == request.Query["show"], Views[0]).Slug;
+    /// <summary>The forecast page's, or its file's: the address decides, then what whoever looks chose, for themselves or on this screen.</summary>
+    public static ForecastAsk Of(HttpRequest request, HouseholdNames names, ISettings settings, HomeChoices home) =>
+        Of(request.Query["years"], request.Query["who"], names, home) with
+        {
+            EachPerson = request.Query["people"].ToString() switch { "1" => true, "0" => false, _ => settings.Get(ProsperaSettings.EachPerson, request.HttpContext) == ProsperaSettings.On ? true : null },
+            Show = ShowOf(request, settings), OpensOn = settings.Get(ProsperaSettings.FirstGraph, request.HttpContext),
+        };
+
+    /// <summary>The graph a request's address asks for, otherwise the one the page opens on for whoever asks.</summary>
+    public static string ShowOf(HttpRequest request, ISettings settings) => Views.Select(v => v.Slug).FirstOrDefault(slug => slug == request.Query["show"]) ?? settings.Get(ProsperaSettings.FirstGraph, request.HttpContext);
 
     /// <summary>Whether the graphs can show each person: for a household of two or three. More can't be told apart.</summary>
     public bool CanShowEach(HouseholdNames names) => PersonId.Length == 0 && names.People.Count is 2 or 3;
@@ -41,7 +50,7 @@ public sealed record ForecastAsk(int Years, string PersonId)
 
     public RunForecastRequest ToRequest(HouseholdNames names) => new() { Years = Years, PersonId = PersonId, ByPerson = ShowsEach(names) };
 
-    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/prospera/forecast" + Query(("show", Show), ("people", EachPerson switch { true => "1", false => "0", _ => "" }));
+    public string Page => ScenarioId.Length > 0 ? ScenarioForms.Url(ScenarioId, Years) : "/prospera/forecast" + Query(("show", Show == OpensOn ? "" : Show), ("people", EachPerson switch { true => "1", false => "0", _ => "" }));
 
     /// <summary>The events a figure adds up. Without any narrowing, all of them.</summary>
     /// <param name="tax">Whose refunds and tax bills; empty for every event.</param>
@@ -121,17 +130,12 @@ public sealed record PersonAhead(Person Person, int Order, IReadOnlyList<Forecas
         [.. run.People.Join(names.People, p => p.PersonId, p => p.Id, (part, person) => new PersonAhead(person, names.OrderOf(person.Id), part.Points)).OrderBy(p => p.Order)];
 }
 
-/// <summary>"Show each person", kept in a cookie for this browser, as <see cref="Theme"/> is. No cookie is off.</summary>
+/// <summary>"Show each person", kept in a cookie for this browser, as <see cref="Theme"/> is. It is <see cref="ProsperaSettings.EachPerson"/>'s, so no cookie is what the person or the home chose.</summary>
 internal static class PeopleInGraphs
 {
-    public const string CookieName = "prospera.each-person";
-
-    public static bool IsOn(HttpRequest request) => request.Cookies[CookieName] == "1";
-
     public static void Save(HttpContext context, bool on)
     {
         var options = new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, IsEssential = true };
-        if (on) context.Response.Cookies.Append(CookieName, "1", options);
-        else context.Response.Cookies.Delete(CookieName, options);
+        context.Response.Cookies.Append(ProsperaSettings.EachPerson.Cookie!, on ? ProsperaSettings.On : ProsperaSettings.Off, options);
     }
 }

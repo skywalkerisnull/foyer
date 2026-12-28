@@ -1,6 +1,8 @@
 using System.ComponentModel;
 using ModelContextProtocol.Server;
 using Prospera.Contracts.V1;
+using Prospera.Server.Forecasts;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Web;
 
 namespace Prospera.Server.Mcp;
@@ -29,17 +31,18 @@ internal sealed record GoalThen(string Name, string? WantedBy, string? ReachedOn
 
 /// <summary>Where everything leads. All of it is an estimate.</summary>
 [McpServerToolType]
-internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
+internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note, HomeChoices home)
 {
     private const int ComparedMost = 3;
-    private const string YearsMeans = "How many years ahead: 1, 5, 10 or 30.";
+    // The home chooses which there are, and this is written before anybody has: get_overview says which.
+    private const string YearsMeans = "How many years ahead: one of the numbers in get_overview. Leave out for 10, or the nearest to it.";
 
     [McpServerTool(Name = "get_forecast", Title = "Forecast", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("An estimate of where the household is heading if things go on as entered: net worth, cash and debts a year at a time, when debts are cleared, what to watch out for, and what was assumed. It leaves out what goes into super from pay, and all tax.")]
-    public async Task<ForecastFigures> ForecastAsync([Description(YearsMeans)] int years = 10, CancellationToken ct = default)
+    public async Task<ForecastFigures> ForecastAsync([Description(YearsMeans)] int? years = null, CancellationToken ct = default)
     {
         // The baseline of a comparison with nothing has the summary too.
-        var baseline = (await api.CompareScenariosAsync(new() { Years = Said.ReadYears(years) }, ct)).Baseline;
+        var baseline = (await api.CompareScenariosAsync(new() { Years = Said.ReadYears(years, Horizons.Offered(home)) }, ct)).Baseline;
         var (forecast, summary) = (baseline.Forecast, baseline.Summary);
         var byYear = ByYear(forecast);
         (note.From, note.To, note.Rows) = (forecast.Start.ToDay(), forecast.End.ToDay(), byYear.Count);
@@ -73,11 +76,11 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
     [McpServerTool(Name = "compare_what_ifs", Title = "Compare what-ifs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Estimates up to three saved what-ifs beside the forecast without them: net worth, cash, debts, money left over from week to week, and goals. What each does to tax is left out. One that changes someone's pay can't be compared here, only in Prospera.")]
     public async Task<WhatIfComparison> CompareAsync(
-        [Description("One to three ids from list_what_ifs. Each is compared on its own.")] string[] ids, [Description(YearsMeans)] int years = 10, CancellationToken ct = default)
+        [Description("One to three ids from list_what_ifs. Each is compared on its own.")] string[] ids, [Description(YearsMeans)] int? years = null, CancellationToken ct = default)
     {
         if (ids.Length is < 1 or > ComparedMost) throw new AssistantRefusal($"ids: give 1 to {ComparedMost}.");
         var asked = ids.Select(id => Said.ReadId("ids", id)).ToList();
-        var answer = await api.CompareScenariosAsync(new() { Years = Said.ReadYears(years), Combinations = { asked.Select(id => new Combination { ScenarioIds = { id } }) } }, ct);
+        var answer = await api.CompareScenariosAsync(new() { Years = Said.ReadYears(years, Horizons.Offered(home)), Combinations = { asked.Select(id => new Combination { ScenarioIds = { id } }) } }, ct);
         var names = (await api.ListScenariosAsync(ct)).ToDictionary(s => s.Id, s => Said.Name(s.Name));
         return Compared(true, answer.Baseline, [.. answer.Combinations.Select((c, i) => Figures(names.GetValueOrDefault(asked[i], ""), c))]);
     }
@@ -86,9 +89,9 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note)
     [Description("Estimates what some changes would do, beside the forecast without them, such as buying a car, paying more off a loan or spending less. "
         + "What it does to tax is left out, which matters most for an investment property. Nothing is saved: to keep one, the person enters it in Prospera under What if. Changes to pay, wages or tax can't be tried here.")]
     public async Task<WhatIfComparison> TryAsync(
-        [Description("1 to 20 changes, made in this order.")] WhatIfChange[] changes, [Description(YearsMeans)] int years = 10, CancellationToken ct = default)
+        [Description("1 to 20 changes, made in this order.")] WhatIfChange[] changes, [Description(YearsMeans)] int? years = null, CancellationToken ct = default)
     {
-        var request = new TryChangesRequest { Years = Said.ReadYears(years) };
+        var request = new TryChangesRequest { Years = Said.ReadYears(years, Horizons.Offered(home)) };
         foreach (var (i, change) in changes.Index()) request.Changes.Add((change ?? throw new AssistantRefusal($"changes[{i}]: this is empty.")).ToChange($"changes[{i}]"));
         var answer = await api.TryChangesAsync(request, ct);
         return Compared(false, answer.Baseline, [Figures("These changes", answer.Changed)]);

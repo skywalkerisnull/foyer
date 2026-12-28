@@ -15,7 +15,7 @@ namespace Prospera.Server.Flows;
 
 /// <summary>How money moved through the accounts. Everything is worked out from one moment's records when asked for.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, RecurringOccurrences occurrences) : FlowService.FlowServiceBase
+public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, RecurringOccurrences occurrences, HomeChoices home) : FlowService.FlowServiceBase
 {
     /// <summary>How far either side of a day to look for pays: a yearly one is still found.</summary>
     private const int PayDays = 400;
@@ -88,8 +88,9 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
     private async Task<PlannedFlow> PlannedAsync(RecurringItemEntity? pay, FlowDates dates, DateOnly today, CancellationToken ct)
     {
         // A cycle that isn't over goes on to the day before its next pay. That one may be late already, and the last may have come early.
-        var to = pay is not null && dates.Ongoing && pay.Schedule.NextAfter(dates.From.AddDays(OccurrenceMatcher.DaysBefore)) is { } next && next > today ? next.AddDays(-1) : dates.To;
-        var dues = await occurrences.BetweenAsync(dates.From.AddDays(-OccurrenceMatcher.DaysAfter), to.AddDays(OccurrenceMatcher.DaysBefore), ct);
+        var match = occurrences.Match;
+        var to = pay is not null && dates.Ongoing && pay.Schedule.NextAfter(dates.From.AddDays(match.DaysBefore)) is { } next && next > today ? next.AddDays(-1) : dates.To;
+        var dues = await occurrences.BetweenAsync(dates.From.AddDays(-match.DaysAfter), to.AddDays(match.DaysBefore), ct);
         var planned = PlannedRoute.Of(dues.Where(d => DayOf(d) >= dates.From && DayOf(d) <= to), await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct));
         return new()
         {
@@ -147,7 +148,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
     private async Task<IReadOnlyCollection<DateOnly>> ArrivedAsync(RecurringItemEntity pay, DateOnly date, CancellationToken ct)
     {
         var (from, to) = (date.AddDays(-PayDays), date.AddDays(PayDays));
-        var dues = RecurringOccurrences.ToDues(pay);
+        var (dues, match) = (RecurringOccurrences.ToDues(pay), occurrences.Match);
         var said = await db.RecurringExceptions.AsNoTracking().Where(x => x.Kind == ExceptionKind.PaidBy && x.TransactionId != null).Select(x => new { x.ItemId, Id = x.TransactionId!.Value }).ToListAsync(ct);
         var own = said.Where(x => x.ItemId == pay.Id).Select(x => x.Id).ToList();
         var others = said.Where(x => x.ItemId != pay.Id).Select(x => x.Id).ToHashSet();
@@ -155,13 +156,13 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             .Where(t => t.Date >= from && t.Date <= to && t.TransferId == null && t.TransferAccountId == null
                 && (own.Contains(t.Id) || (t.AccountId == pay.AccountId && t.AmountCents > 0 && t.MatchText.Contains(pay.MatchText))))
             .Select(t => new Recurring.Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, null, null, false)).ToListAsync(ct);
-        return [.. rows.Where(r => own.Contains(r.Id) || (!others.Contains(r.Id) && dues.Any(d => OccurrenceMatcher.Recognises(d, r)))).Select(r => r.Date)];
+        return [.. rows.Where(r => own.Contains(r.Id) || (!others.Contains(r.Id) && dues.Any(d => OccurrenceMatcher.Recognises(d, r, match)))).Select(r => r.Date)];
     }
 
     /// <summary>How many transfers there may be with a side in the period. One side can be in several suggestions and still be one transfer.</summary>
     private async Task<(int Count, long Cents)> UnlinkedAsync(DateOnly from, DateOnly to, CancellationToken ct)
     {
-        var open = (await TransferCandidates.SuggestAsync(db, ct)).Where(s => s.IsOpen).ToList();
+        var open = (await TransferCandidates.SuggestAsync(db, TransferRules.Of(home), ct)).Where(s => s.IsOpen).ToList();
         var ids = open.SelectMany(s => new[] { s.OutId, s.InId }).Distinct().ToArray();
         var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.AmountCents }).ToDictionaryAsync(t => t.Id, ct);
         var groups = TransferMatcher.Groups(open.Where(s => IsIn(s.OutId) || IsIn(s.InId)));

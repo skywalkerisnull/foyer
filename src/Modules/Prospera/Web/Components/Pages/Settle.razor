@@ -1,6 +1,7 @@
 @page "/prospera/settle"
 @inject ProsperaApiClient Api
 @inject NavigationManager Navigation
+@inject Prospera.Server.Infrastructure.HomeChoices Home
 @if (names is null) { return; } @* still loading *@
 @if (!sharing.On)
 {
@@ -125,7 +126,7 @@
                 <PanelLink Class="row-name" Href="@SettlingText.Link(payment)">@MoneyText.Format(payment.AmountCents) to @names!.AccountName(payment.AccountId)</PanelLink>
                 <span class="row-meta">From @names!.AccountName(payment.FromAccountId) on @BudgetText.Day(payment.Date.ToDay())</span>
                 @foreach (var purchase in payment.Purchases) { <span class="row-meta bought">@Bought(purchase)</span> }
-                <span class="row-meta">@SettlingText.Why(payment)@(payment.AmountCents - payment.Purchases.Sum(p => p.Cents) is > 0 and var over && payment.How != SettledHow.None ? $" {MoneyText.Format(over)} of it isn't for a purchase here." : "")</span>
+                <span class="row-meta">@SettlingText.Why(payment, Home.Get(ProsperaSettings.SettleBefore))@(payment.AmountCents - payment.Purchases.Sum(p => p.Cents) is > 0 and var over && payment.How != SettledHow.None ? $" {MoneyText.Format(over)} of it isn't for a purchase here." : "")</span>
             </span>
             <span class="row-end--acts"><PostButton Action="@(SettlingText.Link(payment) + "/undo")" Label="Undo" Says="@($"Undo what {MoneyText.Format(payment.AmountCents)} from {SettlingText.Route(payment, names!)} paid for")" Quiet="true" /></span>
         </li>;

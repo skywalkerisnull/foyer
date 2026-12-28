@@ -26,7 +26,8 @@ internal static class ExportEndpoints
 
         app.MapExport("/prospera/export/week", "/prospera/week", "budget", async (context, api, today, ct) =>
         {
-            var at = BudgetAddress.Of(context.Request.Query, await api.ListBudgetsAsync(ct), today);
+            var budgets = await api.ListBudgetsAsync(ct);
+            var at = BudgetAddress.Of(context.Request.Query, budgets, today, BudgetOpens.Of(context, budgets));
             var (names, envelopes, periodRead) = (ToldApart.LoadAsync(api, ct), GoalEnvelopes.LoadAsync(api, today, ct), PeriodAsync(api, at, ct));
             await Task.WhenAll(names, envelopes, periodRead);
             var period = await periodRead;
@@ -50,7 +51,7 @@ internal static class ExportEndpoints
         app.MapExport("/prospera/export/forecast", "/prospera/forecast", "forecast", async (context, api, today, ct) =>
         {
             var names = await ToldApart.LoadAsync(api, ct);
-            var ask = ForecastAsk.Of(context.Request, names);
+            var ask = ForecastAsk.Of(context.Request, names, context.RequestServices.GetRequiredService<ISettings>(), context.RequestServices.GetRequiredService<HomeChoices>());
             var run = await api.RunForecastAsync(ask.ToRequest(names), ct);
             var book = new Workbook();
             book.AddForecast(run, names, ask.PersonId, await api.ListTaxTablesAsync(ct));
@@ -158,7 +159,7 @@ internal static class ExportEndpoints
         var (weeks, months) = (new List<(BudgetAddress, BudgetPeriod)>(), new List<(BudgetAddress, BudgetPeriod)>());
         foreach (var budget in (await budgetsRead).Where(b => b.AccountIds.Count > 0))
         {
-            var week = new BudgetAddress(ToldApart.Of(budget, names), BudgetView.Week, today, today);
+            var week = new BudgetAddress(ToldApart.Of(budget, names), BudgetView.Week, today, today, new(ProsperaSettings.Joint, BudgetView.Week));
             var month = week with { View = BudgetView.Month };
             weeks.Add((week, await PeriodAsync(api, week, ct)));
             months.Add((month, await PeriodAsync(api, month, ct)));

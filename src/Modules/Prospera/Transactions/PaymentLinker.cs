@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Recurring;
 
 namespace Prospera.Server.Transactions;
@@ -12,10 +13,8 @@ namespace Prospera.Server.Transactions;
 /// shown, and undone in one tap. It moves no money and changes no amount.
 /// </summary>
 public sealed class PaymentLinker(
-    ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler, ISettings settings, TimeProvider time)
+    ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler, HomeChoices home, TimeProvider time)
 {
-    /// <summary>How long after, or before, a side that is waiting the other side's date may be.</summary>
-    public const int WaitingDays = 10;
     /// <summary>How the change record names it.</summary>
     public const string Name = "Prospera";
 
@@ -55,16 +54,17 @@ public sealed class PaymentLinker(
         var newRows = await db.Transactions.Where(t => added.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.AccountId }).ToListAsync(ct);
         if (newRows.Count == 0) return;
 
-        var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, ct));
+        var rules = TransferRules.Of(home);
+        var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, rules.DaysApart, ct), rules.DaysApart);
         var suggested = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).ToHashSet();
         var (first, last) = (newRows.Min(r => r.Date), newRows.Max(r => r.Date));
         // What fits a side that is waiting is that one's, or a person's to choose.
         var learnt = await LearntTransfers.ReadAsync(db, ct);
-        var fits = await CompleteAsync(fresh, first, last, suggested, learnt, accounts, ct);
+        var fits = await CompleteAsync(fresh, first, last, suggested, learnt, rules, accounts, ct);
 
         var paid = await PaidTransfersAsync(first, last, ct);
         // Off is off: only the other side of what is already marked is still found.
-        var byItself = settings.Get(TransferSettings.LinkBothSides);
+        var byItself = home.Get(TransferSettings.LinkBothSides);
         if (byItself) await LinkCertainAsync(suggestions, fresh, fits, paid, learnt, accounts, ct);
         // The bank's word gives way to the transfer. Undoing the link puts it back.
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
@@ -73,37 +73,37 @@ public sealed class PaymentLinker(
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
         await db.SaveChangesAsync(ct);
         // Only what came now. What was there before waits for someone to ask, on the Transfers page.
-        await LinkLearntAsync(Chosen(await LearntTransfers.PlanAsync(db, learnt, fresh, ct)), accounts, ct);
+        await LinkLearntAsync(Chosen(await LearntTransfers.PlanAsync(db, learnt, rules, fresh, ct)), accounts, ct);
         // A credit that was taken for a refund is a payment after all.
         await PaymentSettler.DissolveAsync(db, changes, linked, ct, waited);
         await db.SaveChangesAsync(ct);
         // What came in may be the payment, or the purchases that an earlier one was for.
         // A payment can have waited on its card for the account it came from.
         (first, last) = (linked.Select(r => r.Date).Append(first).Min(), linked.Select(r => r.Date).Append(last).Max());
-        await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-WaitingDays), last.AddDays(PaymentSettler.Days), ct);
+        await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-rules.WaitingDays), last.AddDays(rules.SettleDays), ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }
 
     /// <summary>What the household lets Prospera do by itself.</summary>
-    private LearntPlan Chosen(LearntPlan plan) => new(settings.Get(TransferSettings.LinkBothSides) ? plan.Pairs : [], settings.Get(TransferSettings.MarkOneSide) ? plan.OneSided : []);
+    private LearntPlan Chosen(LearntPlan plan) => new(home.Get(TransferSettings.LinkBothSides) ? plan.Pairs : [], home.Get(TransferSettings.MarkOneSide) ? plan.OneSided : []);
 
     /// <summary>
     /// Links everything that what people confirmed makes certain, however old, because someone asked: the pairs, or what has only one side here. Its own
     /// database transaction, with every account locked. Who asks must be known already. Returns what it did, to undo it together.
     /// </summary>
     public Task<LinkedLot> LinkLearntAsync(bool oneSide, CancellationToken ct) => LinkLotAsync(LinkLotOrigin.Asked,
-        async () => await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), null, ct) is var plan && oneSide ? plan with { Pairs = [] } : plan with { OneSided = [] }, ct);
+        async () => await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), TransferRules.Of(home), null, ct) is var plan && oneSide ? plan with { Pairs = [] } : plan with { OneSided = [] }, ct);
 
     /// <summary>The same after a person linked one, with what the household lets it do by itself.</summary>
     public Task<LinkedLot> LinkFollowingAsync(CancellationToken ct) =>
-        LinkLotAsync(LinkLotOrigin.Followed, async () => Chosen(await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), null, ct)), ct);
+        LinkLotAsync(LinkLotOrigin.Followed, async () => Chosen(await LearntTransfers.PlanAsync(db, await LearntTransfers.ReadAsync(db, ct), TransferRules.Of(home), null, ct)), ct);
 
     /// <summary>
     /// The same for the others that say the same as one a person linked or marked, because that person said so. Prospera chose which they are, so they teach nothing.
     /// </summary>
     public Task<LinkedLot> LinkAlikeAsync(Guid id, Guid other, CancellationToken ct) => LinkLotAsync(LinkLotOrigin.Alike,
-        async () => await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) is { } one ? await LearntTransfers.AlikePlanAsync(db, one, other, ct) : LearntPlan.Nothing, ct);
+        async () => await db.Transactions.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct) is { } one ? await LearntTransfers.AlikePlanAsync(db, one, other, TransferRules.Of(home), ct) : LearntPlan.Nothing, ct);
 
     private async Task<LinkedLot> LinkLotAsync(LinkLotOrigin why, Func<Task<LearntPlan>> planned, CancellationToken ct)
     {
@@ -168,23 +168,23 @@ public sealed class PaymentLinker(
     internal static bool IsSorted(TransactionEntity row) => row.CategoryId is not null && row.CategorisedBy != CategorySource.Bank;
 
     /// <summary>
-    /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other within three days, or
-    /// failing that within ten. Nothing else on that account may fit in the whole ten days, unless it is as clearly another waiting side's, and what has a
+    /// Links the sides that were waiting to what has arrived for them, where each is the only one that fits the other as near as two banks date one transfer (<see cref="TransferRules.DaysApart"/>), or
+    /// failing that within the days a transfer can take. Nothing else on that account may fit in all of those, unless it is as clearly another waiting side's, and what has a
     /// category, looks like a refund, or says what always came from another account is left for a person. Returns everything that fits a side that was waiting, linked or not.
     /// </summary>
     private async Task<HashSet<Guid>> CompleteAsync(
-        HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, Learnt learnt, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
+        HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, Learnt learnt, TransferRules rules, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
         var withTransactions = accounts.Values.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn == null).Select(a => a.Id).ToArray();
         // Far enough to see every other side that what fits a new one could belong to.
-        var (from, to) = (first.AddDays(-2 * WaitingDays), last.AddDays(2 * WaitingDays));
+        var (from, to) = (first.AddDays(-2 * rules.WaitingDays), last.AddDays(2 * rules.WaitingDays));
         var waiting = await db.Transactions
             .Where(t => t.TransferAccountId != null && withTransactions.Contains(t.AccountId) && t.Date >= from && t.Date <= to)
             .ToListAsync(ct);
         if (waiting.Count == 0) return [];
 
         var amounts = waiting.Select(w => -w.AmountCents).Distinct().ToArray();
-        (from, to) = (waiting.Min(w => w.Date).AddDays(-WaitingDays), waiting.Max(w => w.Date).AddDays(WaitingDays));
+        (from, to) = (waiting.Min(w => w.Date).AddDays(-rules.WaitingDays), waiting.Max(w => w.Date).AddDays(rules.WaitingDays));
         var free = await db.Transactions
             .Where(t => withTransactions.Contains(t.AccountId) && amounts.Contains(t.AmountCents) && t.Date >= from && t.Date <= to
                 && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit && t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone)
@@ -192,11 +192,11 @@ public sealed class PaymentLinker(
         var pairs = waiting.SelectMany(w => free
             .Where(t => t.AmountCents == -w.AmountCents && t.AccountId != w.AccountId && Math.Abs(t.Date.DayNumber - w.Date.DayNumber) is var days
                 // Where Prospera marked it, the money may have gone to another account after all.
-                && (t.AccountId == w.TransferAccountId ? days <= WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= TransferMatcher.MaxDaysApart))
+                && (t.AccountId == w.TransferAccountId ? days <= rules.WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= rules.DaysApart))
             .Select(t => (Waiting: w, Arrived: t))).ToList();
         var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.Arrived), learnt.Words, ct);
         // A pair as near as any transfer's sides are comes first: a payment the same as last week's isn't in doubt because of it.
-        foreach (var reach in new[] { TransferMatcher.MaxDaysApart, WaitingDays })
+        foreach (var reach in new[] { rules.DaysApart, rules.WaitingDays })
         {
             var near = pairs.Where(p => p.Waiting.TransferId is null && p.Arrived.TransferId is null && Math.Abs(p.Arrived.Date.DayNumber - p.Waiting.Date.DayNumber) <= reach).ToList();
             var uses = near.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id }).CountBy(id => id).ToDictionary();
@@ -213,7 +213,7 @@ public sealed class PaymentLinker(
         // The payment may be the further one, and the nearer a refund. What is close to another waiting side is that one's.
         bool HasAnother(TransactionEntity side, TransactionEntity arrived) =>
             pairs.Where(p => p.Waiting.Id == side.Id && p.Arrived.Id != arrived.Id && p.Arrived.AccountId == arrived.AccountId)
-                .Any(p => !pairs.Exists(o => o.Arrived.Id == p.Arrived.Id && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= TransferMatcher.MaxDaysApart));
+                .Any(p => !pairs.Exists(o => o.Arrived.Id == p.Arrived.Id && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= rules.DaysApart));
 
         // What a person marked is so whatever it says. What Prospera marked by itself may have been learnt otherwise since.
         bool IsFromElsewhere(TransactionEntity side, TransactionEntity arrived) =>
@@ -278,6 +278,7 @@ public sealed class PaymentLinker(
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
         if (rows.Count == 0) return;
         var transfers = (await occurrences.ItemsAsync(ct)).Where(i => i is { Kind: RecurringKind.Transfer, OtherAccountId: not null }).ToList();
+        var match = occurrences.Match;
         foreach (var row in rows)
         {
             var due = paid[row.Id];
@@ -286,7 +287,7 @@ public sealed class PaymentLinker(
             var other = row.AccountId == due.From ? due.To : due.From;
             if (!accounts.TryGetValue(other, out var target) || target.ClosedOn is not null) continue;
             // Another transfer it could pay as well, to somewhere else: a person says which.
-            if (transfers.Any(i => (i.AccountId == row.AccountId ? i.OtherAccountId : i.OtherAccountId == row.AccountId ? i.AccountId : other) != other && CouldPay(i, row))) continue;
+            if (transfers.Any(i => (i.AccountId == row.AccountId ? i.OtherAccountId : i.OtherAccountId == row.AccountId ? i.AccountId : other) != other && CouldPay(i, row, match))) continue;
             var reason = $"pays {due.Item}, due {Day(due.Due)}";
             Mark(row, target, reason);
             linked.Add(row);
@@ -294,12 +295,12 @@ public sealed class PaymentLinker(
     }
 
     /// <summary>Whether a transaction has a recurring transfer's words, and an amount it could have, from either of its accounts.</summary>
-    private static bool CouldPay(RecurringItemEntity item, TransactionEntity row)
+    private static bool CouldPay(RecurringItemEntity item, TransactionEntity row, PaymentMatch match)
     {
         var sign = item.AccountId == row.AccountId ? 1 : -1;
         return OccurrenceMatcher.Recognises(
             RecurringOccurrences.ToDue(item, row.Date) with { AccountId = row.AccountId, OtherAccountId = null, PlannedCents = sign * item.AmountOn(row.Date).AmountCents },
-            new(row.Id, row.AccountId, row.Date, row.AmountCents, row.MatchText));
+            new(row.Id, row.AccountId, row.Date, row.AmountCents, row.MatchText), match);
     }
 
     /// <summary>A recurring transfer's date that a transaction pays. Money goes from <paramref name="From"/> to <paramref name="To"/>.</summary>
@@ -308,7 +309,8 @@ public sealed class PaymentLinker(
     private async Task<IReadOnlyDictionary<Guid, Paid>> PaidTransfersAsync(DateOnly first, DateOnly last, CancellationToken ct)
     {
         var found = new Dictionary<Guid, Paid>();
-        var reach = OccurrenceMatcher.LoanDaysBefore + OccurrenceMatcher.DaysAfter;
+        var match = occurrences.Match;
+        var reach = match.EarliestDays + match.DaysAfter;
         foreach (var (item, occurrence) in await occurrences.EnteredBetweenAsync(first.AddDays(-reach), last.AddDays(reach), ct))
         {
             if (item.Kind != RecurringKind.Transfer || item.OtherAccountId is not { } other || occurrence.State != OccurrenceState.Paid) continue;

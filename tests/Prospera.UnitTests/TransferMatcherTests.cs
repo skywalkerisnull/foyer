@@ -17,19 +17,19 @@ public class TransferMatcherTests
     {
         var (paid, received) = (Row(Everyday, outDay, -500), Row(Savings, inDay, 500));
 
-        Assert.Equal([new Suggestion(paid.Id, received.Id, true)], TransferMatcher.Suggest([received, paid]));
+        Assert.Equal([new Suggestion(paid.Id, received.Id, true)], TransferMatcher.Suggest([received, paid], 3));
     }
 
     [Fact]
     public void Four_days_apart_or_unequal_do_not_pair()
     {
-        Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, -500), Row(Savings, 14, 500), Row(Savings, 6, 500), Row(Savings, 10, 501), Row(Savings, 10, -500)]));
-        Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, 0), Row(Savings, 10, 0)]));
+        Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, -500), Row(Savings, 14, 500), Row(Savings, 6, 500), Row(Savings, 10, 501), Row(Savings, 10, -500)], 3));
+        Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, 0), Row(Savings, 10, 0)], 3));
     }
 
     [Fact]
     public void One_account_never_pairs_with_itself() =>
-        Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, -500), Row(Everyday, 10, 500)]));
+        Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, -500), Row(Everyday, 10, 500)], 3));
 
     [Fact]
     public void One_out_with_two_possible_ins_is_ambiguous_both_times()
@@ -38,7 +38,7 @@ public class TransferMatcherTests
         var (first, second) = (Row(Savings, 10, 500), Row(Savings, 12, 500));
         var (otherOut, otherIn) = (Row(Everyday, 10, -700), Row(Savings, 10, 700));
 
-        var suggestions = TransferMatcher.Suggest([paid, first, second, otherOut, otherIn]);
+        var suggestions = TransferMatcher.Suggest([paid, first, second, otherOut, otherIn], 3);
 
         Assert.Equal(3, suggestions.Count);
         Assert.Contains(new Suggestion(paid.Id, first.Id, false), suggestions);
@@ -52,7 +52,7 @@ public class TransferMatcherTests
         var (first, second) = (Row(Everyday, 10, -500), Row(Everyday, 14, -500));
         var received = Row(Savings, 12, 500);
 
-        Assert.All(TransferMatcher.Suggest([first, second, received]), s => Assert.False(s.Unambiguous));
+        Assert.All(TransferMatcher.Suggest([first, second, received], 3), s => Assert.False(s.Unambiguous));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public class TransferMatcherTests
     {
         var (paid, received) = (Row(Everyday, 10, -500) with { Undone = true }, Row(Savings, 10, 500));
 
-        var suggestion = Assert.Single(TransferMatcher.Suggest([paid, received]));
+        var suggestion = Assert.Single(TransferMatcher.Suggest([paid, received], 3));
 
         Assert.Equal((false, true, false), (suggestion.Unambiguous, suggestion.Undone, suggestion.IsOpen));
     }
@@ -70,8 +70,8 @@ public class TransferMatcherTests
     {
         var (paid, received) = (Row(Everyday, 10, -500) with { Sorted = true }, Row(Savings, 10, 500));
 
-        Assert.True(Assert.Single(TransferMatcher.Suggest([paid, received])).IsOpen);
-        Assert.False(Assert.Single(TransferMatcher.Suggest([paid, received with { Sorted = true }])).IsOpen);
+        Assert.True(Assert.Single(TransferMatcher.Suggest([paid, received], 3)).IsOpen);
+        Assert.False(Assert.Single(TransferMatcher.Suggest([paid, received with { Sorted = true }], 3)).IsOpen);
     }
 
     [Fact]
@@ -95,7 +95,7 @@ public class TransferMatcherTests
     {
         Candidate[] rows = [.. Enumerable.Range(0, outs).Select(i => Row(Everyday, 10 + i, -500)), .. Enumerable.Range(0, ins).Select(i => Row(Savings, 10 + i, 500))];
 
-        var taken = TransferMatcher.Most(TransferMatcher.Suggest(rows));
+        var taken = TransferMatcher.Most(TransferMatcher.Suggest(rows, 3));
 
         Assert.Equal(most, taken.Count);
         Assert.Equal(2 * most, taken.SelectMany(t => new[] { t.OutId, t.InId }).Distinct().Count());
@@ -107,6 +107,6 @@ public class TransferMatcherTests
         // The 13th can only be for the 16th, which the 14th is nearer to.
         var (early, late, first, second) = (Row(Everyday, 13, -500), Row(Everyday, 14, -500), Row(Savings, 16, 500), Row(Savings, 17, 500));
 
-        Assert.Equal(2, TransferMatcher.Most(TransferMatcher.Suggest([early, late, first, second])).Count);
+        Assert.Equal(2, TransferMatcher.Most(TransferMatcher.Suggest([early, late, first, second], 3)).Count);
     }
 }

@@ -16,7 +16,7 @@ public class OccurrenceMatcherTests
     private static Candidate Paid(int day, long cents = -8900, string text = "CARD INTERNET CO", Guid? account = null) =>
         new(Guid.NewGuid(), account ?? Account, new(2026, 12, day), cents, text);
 
-    private static DueOccurrence MatchOne(ItemDue due, params Candidate[] transactions) => Assert.Single(OccurrenceMatcher.Match([due], transactions, [], Today));
+    private static DueOccurrence MatchOne(ItemDue due, params Candidate[] transactions) => Assert.Single(OccurrenceMatcher.Match([due], transactions, [], Today, Usual.Match));
 
     [Theory]
     [InlineData(7, false)]
@@ -79,13 +79,13 @@ public class OccurrenceMatcherTests
         var (tenth, second) = (Paid(10), Paid(17));
 
         // The 10th is 3 days after the 7th and 4 before the 14th.
-        Assert.Equal([tenth.Id, null], OccurrenceMatcher.Match(weekly, [tenth], [], Today).Select(o => o.TransactionId));
-        Assert.Equal([tenth.Id, second.Id], OccurrenceMatcher.Match(weekly, [second, tenth], [], Today).Select(o => o.TransactionId));
+        Assert.Equal([tenth.Id, null], OccurrenceMatcher.Match(weekly, [tenth], [], Today, Usual.Match).Select(o => o.TransactionId));
+        Assert.Equal([tenth.Id, second.Id], OccurrenceMatcher.Match(weekly, [second, tenth], [], Today, Usual.Match).Select(o => o.TransactionId));
 
         // Two items that look alike, due the same day, need two transactions.
         var twins = new[] { Bill(), Bill(item: Guid.NewGuid()) };
-        Assert.Single(OccurrenceMatcher.Match(twins, [Paid(12)], [], Today), o => o.State == OccurrenceState.Paid);
-        Assert.Equal(2, OccurrenceMatcher.Match(twins, [Paid(12), Paid(12)], [], Today).Select(o => o.TransactionId).Distinct().Count());
+        Assert.Single(OccurrenceMatcher.Match(twins, [Paid(12)], [], Today, Usual.Match), o => o.State == OccurrenceState.Paid);
+        Assert.Equal(2, OccurrenceMatcher.Match(twins, [Paid(12), Paid(12)], [], Today, Usual.Match).Select(o => o.TransactionId).Distinct().Count());
     }
 
     [Theory]
@@ -106,8 +106,8 @@ public class OccurrenceMatcherTests
     {
         var (near, chosen) = (Paid(12), Paid(24, -20000, "SOMETHING ELSE"));
 
-        var skipped = Assert.Single(OccurrenceMatcher.Match([Bill()], [near], [new(Item, Due, ExceptionKind.Skipped, null)], Today));
-        var paid = Assert.Single(OccurrenceMatcher.Match([Bill()], [near, chosen], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], Today));
+        var skipped = Assert.Single(OccurrenceMatcher.Match([Bill()], [near], [new(Item, Due, ExceptionKind.Skipped, null)], Today, Usual.Match));
+        var paid = Assert.Single(OccurrenceMatcher.Match([Bill()], [near, chosen], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], Today, Usual.Match));
 
         Assert.Equal(new DueOccurrence(Item, Due, -8900, OccurrenceState.Skipped, Corrected: true), skipped);
         Assert.Equal(new DueOccurrence(Item, Due, -8900, OccurrenceState.Paid, chosen.Id, -20000, chosen.Date, true), paid);
@@ -121,9 +121,9 @@ public class OccurrenceMatcherTests
         var transaction = Paid(14);
 
         Assert.Equal([OccurrenceState.Paid, OccurrenceState.Late],
-            OccurrenceMatcher.Match([first, second], [transaction], [new(Item, Due, ExceptionKind.PaidBy, transaction.Id)], Today).Select(o => o.State));
+            OccurrenceMatcher.Match([first, second], [transaction], [new(Item, Due, ExceptionKind.PaidBy, transaction.Id)], Today, Usual.Match).Select(o => o.State));
         Assert.Equal([OccurrenceState.Paid, OccurrenceState.Skipped],
-            OccurrenceMatcher.Match([first, second], [transaction], [new(other, new(2026, 12, 14), ExceptionKind.Skipped, null)], Today).Select(o => o.State));
+            OccurrenceMatcher.Match([first, second], [transaction], [new(other, new(2026, 12, 14), ExceptionKind.Skipped, null)], Today, Usual.Match).Select(o => o.State));
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public class OccurrenceMatcherTests
         arrived = arrived with { TransferAccountId = Account, PairId = left.Id };
         foreach (var chosen in new[] { left, arrived })
         {
-            var found = Assert.Single(OccurrenceMatcher.Match([Contribution()], [left, arrived], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], new(2026, 12, 28)));
+            var found = Assert.Single(OccurrenceMatcher.Match([Contribution()], [left, arrived], [new(Item, Due, ExceptionKind.PaidBy, chosen.Id)], new(2026, 12, 28), Usual.Match));
             Assert.Equal((left.Id, arrived.Id, true), (found.TransactionId, found.Other?.Id, found.Corrected));
         }
     }
@@ -192,6 +192,6 @@ public class OccurrenceMatcherTests
     {
         ItemDue[] dues = [Contribution(), Contribution(item: Guid.NewGuid()) with { AccountId = Guid.NewGuid() }];
 
-        Assert.Single(OccurrenceMatcher.Match(dues, [Row(Joint, 12, 230000)], [], Today), o => o.State == OccurrenceState.Paid);
+        Assert.Single(OccurrenceMatcher.Match(dues, [Row(Joint, 12, 230000)], [], Today, Usual.Match), o => o.State == OccurrenceState.Paid);
     }
 }
