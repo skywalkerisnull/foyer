@@ -48,17 +48,19 @@ public static class Shade
     /// <param name="climbers">How tall each grows. Null where nobody has said, and then it's as high as what it climbs.</param>
     public static int Height(int support, bool solid, IEnumerable<int?> climbers) => solid ? support : climbers.Select(c => Math.Min(c ?? support, support)).DefaultIfEmpty(0).Max();
 
+    /// <summary>What throws it, side on to the sun when nobody has said how long it is.</summary>
+    public static Line Wide(Line line, Shadow shadow)
+    {
+        if (line.Length >= 1) return line;
+        var (ax, ay) = (-shadow.DownCm / shadow.Length * Narrow / 2, shadow.AcrossCm / shadow.Length * Narrow / 2);
+        return new(line.X1 - ax, line.Y1 - ay, line.X1 + ax, line.Y1 + ay);
+    }
+
     /// <summary>Whether a spot is in it.</summary>
     public static bool Holds(Line line, Shadow shadow, double x, double y)
     {
-        var length = shadow.Length;
-        if (length < 1) return false;
-        if (line.Length < 1)
-        {
-            // Side on to the sun.
-            var (ax, ay) = (-shadow.DownCm / length * Narrow / 2, shadow.AcrossCm / length * Narrow / 2);
-            line = new(line.X1 - ax, line.Y1 - ay, line.X1 + ax, line.Y1 + ay);
-        }
+        if (shadow.Length < 1) return false;
+        line = Wide(line, shadow);
 
         var (bx, by) = (line.X2 - line.X1, line.Y2 - line.Y1);
         var cross = bx * shadow.DownCm - by * shadow.AcrossCm;

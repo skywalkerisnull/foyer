@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts, Supports supports) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
@@ -19,6 +19,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom)) } };
 
         if (await frosts.TonightAsync(ct) is { } frost) response.Frost = frosts.ToContract(frost);
+        response.Wind = await supports.WindAsync(ct);
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
         var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
         foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Include(f => f.Person).Where(f => f.FilledAt >= since && !f.OnlyLooked).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))

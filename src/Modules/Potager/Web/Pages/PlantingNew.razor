@@ -56,6 +56,7 @@
                             <WhereOptions Beds="beds" Free="guide.Free" Chosen="@Form.Bed" />
                         </select>
                     </Field>
+                    @if (supports.Count > 0 && (Known is null || Known.Climbs)) { <ClimbsOn Name="Form.Support" Supports="supports" Chosen="@Form.Support" Error="@Error("support_id")" /> }
                     <Field Id="count" Label="How many plants" Hint="Leave it empty for as many as fit, when it has a place and how far apart they go is known." Error="@Error("count")"><input class="box" type="number" min="1" inputmode="numeric" id="count" name="Form.Count" value="@Form.Count" aria-describedby="count-hint count-error" /></Field>
                     <PlaceBoxes X="@Form.X" Y="@Form.Y" Wide="@Form.Wide" Long="@Form.Long" Layout="Form.Layout" Apart="@Form.Apart" Rows="@Form.Rows" Error="Error" />
                     <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
@@ -81,6 +82,7 @@
         public SeedLeft Left { get; set; }
         public string? Used { get; set; }
         public string? Bed { get; set; }
+        public string? Support { get; set; }
         public string? Count { get; set; }
         public string? X { get; set; }
         public string? Y { get; set; }
@@ -109,6 +111,9 @@
     private IReadOnlyList<Grown> grown = [];
     private IReadOnlyList<Bed> beds = [];
     private IReadOnlyList<SeedPacket> seeds = [];
+    private IReadOnlyList<Support> supports = [];
+    /// <summary>What's going in, when it's been said.</summary>
+    private Plant? Known => all.FirstOrDefault(p => p.Id == ((Form!.Plant ?? "").Split(':') is ["packet", _, var of, ..] ? of : Form.Plant));
     private static readonly (SeedLeft Value, string Name)[] Left = [(SeedLeft.Unspecified, "As it was"), .. GardenText.Lefts];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
 
@@ -133,12 +138,15 @@
     protected override async Task OnInitializedAsync()
     {
         var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        supports = await Api.SupportsAsync(Context.RequestAborted);
         seeds = await s;
         guide = await g;
         all = await p;
         others = [.. all.Where(x => !guide.Advice.Any(now => now.Plant.Id == x.Id && Good(now.Advice)))];
         beds = [.. (await b).OrderBy(x => x.Growing.Count > 0)];
         Form ??= new() { Id = Guid.CreateVersion7().ToString(), Plant = seeds.FirstOrDefault(x => x.Id == Packet) is { } from ? From(from) : Plant, Bed = Places.First(beds.FirstOrDefault(x => x.Id == Bed), guide.Free, X, Y), Started = Today };
+        // The first there with nothing on it yet.
+        Form.Support ??= Known is { Climbs: true } ? supports.FirstOrDefault(x => x.BedId == Places.BedOf(Form.Bed) && x.BedId.Length > 0 && x.Climbing.Count == 0)?.Id : null;
         // Where it's going is known, so each can say how many go there.
         inBed = beds.FirstOrDefault(x => x.Id == Places.BedOf(Form.Bed));
         space = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds) ?? (inBed is { Shape: BedShape.Round, WidthCm: > 0, Growing.Count: 0 } ? new() { WidthCm = inBed.WidthCm, LengthCm = inBed.WidthCm } : null);
@@ -152,7 +160,7 @@
     private async Task SaveAsync()
     {
         var (packet, plant, variety) = (Form!.Plant ?? "").Split(':', 4) is ["packet", var id, var of, var kind] ? (id, seeds.FirstOrDefault(x => x.Id == id)?.PlantId ?? of, kind) : ("", Form.Plant ?? "", "");
-        var planting = new Planting { Id = Form.Id ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" };
+        var planting = new Planting { Id = Form.Id ?? "", SupportId = Form.Support ?? "", PlantId = plant, PacketId = packet, Variety = variety, PacketLeft = packet.Length > 0 ? Form.Left : SeedLeft.Unspecified, SeedsUsed = packet.Length > 0 ? Numbers.Read(Form.Used) : 0, BedId = Places.BedOf(Form.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = Form.Start, ReadyOn = Form.Ready ?? "", Note = Form.Note ?? "" };
         try
         {
             try

@@ -38,6 +38,19 @@ internal static class GardenText
     public static string Size(Bed bed) => bed.WidthCm == 0 ? bed.Size : bed.Shape == BedShape.Round ? Length(bed.WidthCm) + " across" : Sides(bed.WidthCm, bed.LengthCm);
     public static string Sides(int width, int length) => (width < 100) == (length < 100) ? $"{Length(width).Split(' ')[0]} × {Length(length)}" : $"{Length(width)} × {Length(length)}";
 
+    public static (SupportKind Value, string Name)[] Supports { get; } = [(SupportKind.Trellis, "Trellis"), (SupportKind.Fence, "Fence"), (SupportKind.Arch, "Arch"), (SupportKind.Stakes, "Stakes or a teepee"), (SupportKind.Wall, "Wall")];
+    public static (Edge Value, string Name)[] Edges { get; } = [(Edge.North, "The north edge"), (Edge.East, "The east edge"), (Edge.South, "The south edge"), (Edge.West, "The west edge"), (Edge.Middle, "The middle")];
+
+    /// <summary>With what it climbs, when the page asked. Null leaves it as it is.</summary>
+    public static Planting With(this Planting planting, string? support)
+    {
+        if (support is not null) planting.SupportId = support;
+        return planting;
+    }
+
+    /// <summary>"1.8 m high, 2.4 m long · Beans, cucumbers".</summary>
+    public static string Support(Support s) => string.Join(" · ", new[] { $"{Length(s.HeightCm)} high{(s.LengthCm > 0 ? $", {Length(s.LengthCm)} long" : "")}", JobRules.List([.. s.Climbing.Select(c => c.PlantName).Distinct()]) }.Where(t => t.Length > 0));
+
     /// <summary>What the map marks, in words.</summary>
     public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer")];
 

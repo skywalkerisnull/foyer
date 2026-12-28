@@ -1,13 +1,14 @@
 @using System.Globalization
 @* An area of the garden from above, in centimetres (docs/adr/0016). Everything that's the same size however close it's looked at, a name or a handle, is drawn in points and scaled by --u, the
    centimetres to a point: assets/map.js sets it as the map is zoomed. Without the script the frame scrolls and "zoom" is a link. *@
-<div class="map" data-map="@(Edit ? "edit" : "view")" data-area="@Area.Id">
+<div class="map" data-map="@(Edit ? "edit" : Draw is not null ? "line" : "view")" data-area="@Area.Id">
     <div class="frame" style="aspect-ratio:@Area.WidthCm/@Area.LengthCm">
         <svg viewBox="@N(-pad) @N(-pad) @N(Area.WidthCm + 2 * pad) @N(Area.LengthCm + 2 * pad)" role="group" aria-label="@(Several ? Area.Name : "The garden") from above, @GardenText.Sides(Area.WidthCm, Area.LengthCm), @GardenText.North(Area.NorthDeg)" style="--u:@N(unit);width:@(Zoom * 100)%;height:@(Zoom * 100)%">
             <defs><pattern id="squares" width="@square" height="@square" patternUnits="userSpaceOnUse"><path d="M@(square) 0H0V@(square)" /></pattern></defs>
             <g class="ground"><rect width="@Area.WidthCm" height="@Area.LengthCm" /><rect class="squares" width="@Area.WidthCm" height="@Area.LengthCm" fill="url(#squares)" /></g>
             @* A finger is wider than a pot: these go under every bed, so a bed itself is always what's tapped first. *@
             <g class="near" aria-hidden="true">
+                @if (Draw is null) { @foreach (var s in Lines(Standing: false)) { <a href="/potager/supports/@s.Id" tabindex="-1" data-support="@s.Id">@Reach(s)</a> } }
                 @foreach (var bed in Beds)
                 {
                     <a href="@Href(bed)" tabindex="-1" data-bed="@bed.Id"><g style="@At(bed)"><circle r="22" /></g></a>
@@ -15,13 +16,18 @@
             </g>
             @foreach (var bed in Beds)
             {
-                @if (Edit)
+                @if (Draw is not null)
+                {
+                    <g class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-x="@bed.Placement.XCm" data-y="@bed.Placement.YCm" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)"><g class="body" transform="@Turned(bed)">@Shape(bed)</g>@Label(bed, false, marks: false)</g>
+                }
+                else if (Edit)
                 {
                     <a href="@Href(bed)" id="map-@bed.Id" class="b @Kind(bed) @(bed.Id == Chosen ? "chosen" : null)" data-bed="@bed.Id" data-x="@bed.Placement.XCm" data-y="@bed.Placement.YCm" data-wide="@N(Extent(bed).Width)" data-high="@N(Extent(bed).Length)" aria-current="@(bed.Id == Chosen ? "true" : null)">
                         <title>@GardenText.Says(bed)</title>
                         <g class="body" transform="@Turned(bed)">
                             @Shape(bed)
                             <g class="plots" transform="@Corner(bed)">@foreach (var g in Placed(bed)) { @Plot(g.Patch) }</g>
+                            @foreach (var s in Supports.Where(s => s.BedId == bed.Id)) { <g class="@Look(s)">@Drawn(InBed(s, bed))</g> }
                         </g>
                         @Label(bed, false, marks: false)
                     </a>
@@ -47,6 +53,15 @@
                     </g>
                 }
             }
+            @foreach (var shadow in Shadows)
+            {
+                @if (Supports.FirstOrDefault(s => s.Id == shadow.SupportId && s.AreaId == Area.Id) is { } s) { <polygon class="shade" points="@Cast(s, shadow)" /> }
+            }
+            @foreach (var s in Lines(Standing: Edit))
+            {
+                <a href="/potager/supports/@s.Id" class="@Look(s)" data-support="@s.Id"><title>@s.Called. @GardenText.Support(s)</title>@Drawn(At(s))</a>
+            }
+            @if (Draw is { } line) { <g class="support drawn chosen" data-drawn>@Drawn(line)<g class="end" style="@Scaled(line.X1, line.Y1)"><circle r="9" /></g><g class="end" style="@Scaled(line.X2, line.Y2)"><circle r="9" /></g></g> }
             @if (Edit)
             {
                 @if (New is not null) { <g class="ghost chosen" hidden="@(New.WidthCm == 0)"><g class="body" transform="@Turned(New)">@Shape(New)</g></g> }
@@ -84,6 +99,12 @@
     /// <summary>The day it's of, when that isn't today.</summary>
     [Parameter] public string On { get; set; } = "";
 
+    /// <summary>Every one there is; those of this area are drawn.</summary>
+    [Parameter] public IReadOnlyList<Support> Supports { get; set; } = [];
+    [Parameter] public IReadOnlyList<SupportShadow> Shadows { get; set; } = [];
+    /// <summary>One that's being drawn with a finger, from end to end. Nothing else on the map is tapped then.</summary>
+    [Parameter] public Line? Draw { get; set; }
+
     private double unit, pad;
     private int square;
 
@@ -94,6 +115,24 @@
         unit = Math.Max(Area.WidthCm / 330.0, Area.LengthCm / 420.0) / Zoom;
         pad = 14 * unit;
         square = Math.Max(Area.WidthCm, Area.LengthCm) > 4000 ? 500 : 100;
+    }
+
+    /// <param name="Standing">Only those by themselves: while the garden's being changed, a bed's own are drawn in it, to go with it.</param>
+    private IEnumerable<Support> Lines(bool Standing) => Supports.Where(s => s.AreaId == Area.Id && (s.BedId.Length == 0 || !Standing) && !(Draw is not null && s.Id == Chosen));
+    private string Look(Support s) => "support" + (s.BlocksSun ? " solid" : "") + (s.Id == Chosen ? " chosen" : "");
+    private static Line At(Support s) => new(s.X1Cm, s.Y1Cm, s.X2Cm, s.Y2Cm);
+    /// <summary>In its bed's own measures, from its middle.</summary>
+    private Line InBed(Support s, Bed bed) => SupportPlaces.On(new(0, 0, bed.WidthCm, bed.LengthCm, 0), bed.Shape == BedShape.Round, s.Along == Edge.Middle ? Side.Middle : SupportPlaces.Facing((int)s.Along - 1, Area.NorthDeg + bed.Placement.TurnDeg));
+    private static string Path(Line l) => $"M{N(l.X1)} {N(l.Y1)}L{N(l.X2)} {N(l.Y2)}";
+    /// <summary>A line, or a small tent for stakes nobody has said the length of.</summary>
+    private static RenderFragment Drawn(Line l) => l.Length < 1 ? @<g class="tent" style="@Scaled(l.X1, l.Y1)"><path d="M0 -11L10 8H-10z" /></g> : @<g><path class="edge" d="@Path(l)" /><path class="ln" d="@Path(l)" /></g>;
+    /// <summary>Wide enough for a finger.</summary>
+    private static RenderFragment Reach(Support s) => At(s) is var l && l.Length < 1 ? @<g style="@Scaled(l.X1, l.Y1)"><circle r="22" /></g> : @<path class="reach" d="@Path(l)" />;
+    private static string Cast(Support s, SupportShadow of)
+    {
+        var shadow = new Shadow(of.AcrossCm, of.DownCm);
+        var l = Shade.Wide(At(s), shadow);
+        return $"{N(l.X1)},{N(l.Y1)} {N(l.X2)},{N(l.Y2)} {N(l.X2 + of.AcrossCm)},{N(l.Y2 + of.DownCm)} {N(l.X1 + of.AcrossCm)},{N(l.Y1 + of.DownCm)}";
     }
 
     private static string N(double n) => n.ToString("0.###", CultureInfo.InvariantCulture);

@@ -8,7 +8,7 @@ using static Microsoft.Playwright.Assertions;
 namespace Potager.EndToEndTests;
 
 /// <summary>The garden's map, on a phone. The garden is invented: 9 by 7 metres.</summary>
-public class MapJourneyTests(Services services, Browser browser)
+public partial class MapJourneyTests(Services services, Browser browser)
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
     private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });

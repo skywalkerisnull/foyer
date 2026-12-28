@@ -23,7 +23,7 @@
     act = null;
     if (!el) { map = null; return; }
     const frame = $('.frame', el), svg = $('svg', frame), ground = $('.ground rect', svg);
-    map = { el, frame, svg, edit: el.dataset.map === 'edit', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
+    map = { el, frame, svg, edit: el.dataset.map === 'edit', line: el.dataset.map === 'line', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
     map.beds = [...svg.querySelectorAll('.b')].map(b => { const { x, y, wide, high } = b.dataset, words = $('.words', b); return { el: b, words, x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', b)) }; });
     el.classList.add('live');
     frame.scrollTo(0, 0);
@@ -54,7 +54,7 @@
     map.svg.setAttribute('viewBox', [map.x - w * u / 2, map.y - h * u / 2, w * u, h * u].map(round).join(' '));
     map.svg.style.setProperty('--u', u);
     // All of it's showing, so there's nothing to pan and a finger scrolls the page. While changing, the page stays still.
-    map.el.classList.toggle('whole', !map.edit && !map.near);
+    map.el.classList.toggle('whole', !map.edit && !map.line && !map.near);
     // A name that would lie over its neighbours waits until it's looked at closer, and its number is there meanwhile. How small a bed looks decides how much is drawn in it.
     for (const bed of map.beds) {
       const { classList, style } = bed.el, least = Math.min(bed.wide, bed.high) / u;
@@ -126,7 +126,7 @@
     down.set(event.pointerId, { x: event.x, y: event.y, x0: event.x, y0: event.y, moved: false });
     if (down.size === 2) { act?.stop?.(); act = pinch(); swallow = true; return; }
     if (down.size > 2) return;
-    act = (map.edit && changing(event)) || pan(event);
+    act = (map.edit && changing(event)) || (map.line && lining(event)) || pan(event);
   }, true);
   addEventListener('pointermove', event => {
     const finger = down.get(event.pointerId);
@@ -331,6 +331,34 @@
     return best;
   }
 
+  // Something to climb, from one end to the other. A finger on one of its ends moves that; two move the map.
+  const line = () => $('form[data-line]')?.elements, ENDS = ['X1', 'Y1', 'X2', 'Y2'], ends = () => ENDS.map(name => cm(line()['Form.' + name]));
+  function lining(event) {
+    if (!line()) return null;
+    const were = ENDS.map(name => line()['Form.' + name].value), said = line()['Form.Where'].value, now = ends(), spot = at(event);
+    const known = !now.includes(null) && said === 'area:' + map.el.dataset.area, far = [0, 2].map(i => known ? Math.hypot(now[i] - spot[0], now[i + 1] - spot[1]) : Infinity), end = Math.min(...far) < 24 * map.u ? far.indexOf(Math.min(...far)) : -1;
+    const held = end < 0 ? null : now.slice(2 - 2 * end, 4 - 2 * end), put = ([x, y]) => [clamp(snap(x), 0, map.w), clamp(snap(y), 0, map.l)];
+    const fillIn = values => { ENDS.forEach((name, i) => { line()['Form.' + name].value = values[i]; }); lined(); };
+    return {
+      stop() { line()['Form.Where'].value = said; fillIn(were); },
+      move(finger) {
+        const to = put(at(finger)), from = held ?? put(spot);
+        line()['Form.Where'].value = 'area:' + map.el.dataset.area;
+        fillIn((end === 0 ? [...to, ...from] : [...from, ...to]).map(metres));
+      },
+    };
+  }
+  function lined() {
+    const its = map?.line && $('[data-drawn]', map.svg), [x1, y1, x2, y2] = its ? ends() : [];
+    if (!its || [x1, y1, x2, y2].includes(null)) return;
+    // As Web/Parts/GardenMap.Drawn has it.
+    const first = its.firstElementChild, tent = x1 === x2 && y1 === y2, d = `M${x1} ${y1}L${x2} ${y2}`;
+    first.setAttribute('class', tent ? 'tent' : '');
+    first.style.transform = tent ? scaled(x1, y1) : '';
+    first.innerHTML = tent ? '<path d="M0 -11L10 8H-10z"/>' : `<path class="edge" d="${d}"/><path class="ln" d="${d}"/>`;
+    its.querySelectorAll('.end').forEach((el, i) => { el.style.transform = i === 0 ? scaled(x1, y1) : scaled(x2, y2); });
+  }
+
   // Presses run together: one change is sent once they stop.
   function step(x, y, t, by = STEP) {
     const bed = place();
@@ -478,6 +506,7 @@
   }
   document.addEventListener('input', event => {
     if (/\.(Wide|Long)$/.test(event.target.name)) guess();
+    if (event.target.form?.matches('[data-line]')) lined();
     if (!map?.edit) return;
     if (event.target.form === form()) draw(place()); else if (event.target.form === adding()) drawNew();
   });

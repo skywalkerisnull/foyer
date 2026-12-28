@@ -1,0 +1,68 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Foyer.Tests;
+using Microsoft.Playwright;
+using static Microsoft.Playwright.Assertions;
+
+namespace Potager.EndToEndTests;
+
+public partial class MapJourneyTests
+{
+    private static async Task<JsonNode[]> SupportsAsync(HttpClient api) => [.. ((await api.GetFromJsonAsync<JsonNode>("/potager/v1/supports", Ct))!["supports"]?.AsArray() ?? []).Select(s => s!)];
+
+    [Fact]
+    public async Task A_fence_is_drawn_with_a_finger_from_end_to_end()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Trellis or fence" }).TapAsync();
+        await Expect(page.Locator("#along")).ToBeHiddenAsync();
+        await page.Locator("#kind").SelectOptionAsync(new SelectOptionValue { Label = "Fence" });
+        await page.Locator(".map .ground").ScrollIntoViewIfNeededAsync();
+        await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(700, 550));
+        await Expect(page.Locator("#x1")).Not.ToHaveValueAsync("");
+        await phone.PictureAsync("fence-drawn");
+        double Metres(string text) => double.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var first = Metres(await page.Locator("#x1").InputValueAsync());
+        Assert.InRange(first, 0.8, 1.2);
+        Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 6.8, 7.2);
+        // A finger on one end moves that end, and leaves the other.
+        await phone.DragAsync(await phone.AtAsync(700, 550), await phone.AtAsync(500, 550));
+        Assert.Equal(first, Metres(await page.Locator("#x1").InputValueAsync()));
+        Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 4.8, 5.2);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "To climb" })).ToBeVisibleAsync();
+        var fence = Assert.Single(await SupportsAsync(phone.Api));
+        Assert.Equal(("SUPPORT_KIND_FENCE", 180), ((string)fence["kind"]!, (int)fence["heightCm"]!));
+        Assert.InRange((int)fence["lengthCm"]!, 360, 440);
+        Assert.Empty(phone.Problems);
+    }
+
+    /// <summary>Beans with nothing to climb are given a trellis, by plain forms too.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Beans_are_given_something_to_climb(bool script)
+    {
+        await using var phone = await StartAsync(script);
+        var (api, page) = (phone.Api, phone.Page);
+        var bed = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]![0]!["id"]!;
+        var beans = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == "Beans")!["id"]!;
+        await AddAsync(api, "plantings", new { plantId = beans, bedId = bed });
+        var planting = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plantings", Ct))!["plantings"]![0]!["id"]!;
+        await phone.GoAsync("plantings/" + planting);
+        await page.GetByRole(AriaRole.Link, new() { Name = "Add something to climb" }).ClickAsync();
+        await Expect(page.Locator("#along")).ToBeVisibleAsync();
+        await Expect(page.Locator("#x1")).ToBeHiddenAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Climbs Trellis on the north edge of Box 1" })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Add something to climb" })).ToHaveCountAsync(0);
+        var trellis = (string)Assert.Single(await SupportsAsync(api))["id"]!;
+        await phone.GoAsync("supports/" + trellis);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Remove", Exact = true }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/potager/garden$"));
+        Assert.Empty(await SupportsAsync(api));
+        Assert.Empty(phone.Problems);
+    }
+}

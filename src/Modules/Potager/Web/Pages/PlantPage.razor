@@ -52,6 +52,8 @@
                     <Field Id="frost" Label="What frost does to it" Error="@Error("frost")">
                         <select class="box" id="frost" name="Form.Frost" aria-describedby="frost-error">@foreach (var (value, name) in GardenText.Frosts) { <option value="@value" selected="@(Form.Frost == value)">@name</option> }</select>
                     </Field>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Climbs" value="true" checked="@Form.Climbs" />It needs something to climb</label></div>
+                    <Field Id="tall" Label="How tall it grows, in centimetres" Error="@Error("height_cm")">@Number("tall", "Form.Tall", Form.Tall, 2000)</Field>
                     <Field Id="soil" Label="The coldest soil its seed comes up in, in degrees" Error="@Error("min_soil_c")">@Number("soil", "Form.Soil", Form.Soil, 40)</Field>
                     <Field Id="again" Label="Days until the next lot, if it's sown again and again" Error="@Error("sow_every_days")">@Number("again", "Form.Again", Form.Again, 365)</Field>
                     <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
@@ -86,6 +88,8 @@
         public string? Keeps { get; set; }
         public Family Family { get; set; }
         public Frost Frost { get; set; }
+        public bool Climbs { get; set; }
+        public string? Tall { get; set; }
         public string? Soil { get; set; }
         public string? Again { get; set; }
         public string? Note { get; set; }
@@ -118,13 +122,13 @@
         ("When to start it", GardenText.Window(plant)), ("How", plant.Start == Start.Unspecified ? "" : GardenText.Of(GardenText.Starts, plant.Start)),
         ("Ready in", GardenText.Between(plant.DaysFrom, plant.DaysTo, "days")), ("Apart", GardenText.Between(plant.SpacingFromCm, plant.SpacingToCm, "cm")),
         ("Its seed keeps", GardenText.Between(plant.SeedKeepsYears, 0, plant.SeedKeepsYears == 1 ? "year" : "years")), ("Family", Rotation.Name(plant.Family)),
-        ("Frost", plant.Frost == Frost.Unspecified ? "" : GardenText.Of(GardenText.Frosts, plant.Frost)), ("Soil at least", plant.MinSoilC == 0 ? "" : plant.MinSoilC + "°"), ("Sow again every", GardenText.Between(plant.SowEveryDays, 0, plant.SowEveryDays == 1 ? "day" : "days")),
+        ("Frost", plant.Frost == Frost.Unspecified ? "" : GardenText.Of(GardenText.Frosts, plant.Frost)), ("Grows to", plant.HeightCm == 0 ? "" : GardenText.Length(plant.HeightCm)), ("Climbs", plant.Climbs ? "Yes, give it something to climb" : ""), ("Soil at least", plant.MinSoilC == 0 ? "" : plant.MinSoilC + "°"), ("Sow again every", GardenText.Between(plant.SowEveryDays, 0, plant.SowEveryDays == 1 ? "day" : "days")),
     }.Where(f => f.Item2.Length > 0)];
 
     private static Input From(Plant plant) => new()
     {
         Name = plant.Name, Chosen = plant.Chosen, Start = plant.Start, From = plant.SowFrom, To = plant.SowTo, Days = Numbers.Box(plant.DaysFrom), DaysTo = Numbers.Box(plant.DaysTo),
-        Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Frost = plant.Frost, Soil = Numbers.Box(plant.MinSoilC), Again = Numbers.Box(plant.SowEveryDays), Note = plant.Note, Source = plant.Source, Revision = plant.Revision,
+        Space = Numbers.Box(plant.SpacingFromCm), SpaceTo = Numbers.Box(plant.SpacingToCm), Keeps = Numbers.Box(plant.SeedKeepsYears), Family = plant.Family, Frost = plant.Frost, Climbs = plant.Climbs, Tall = Numbers.Box(plant.HeightCm), Soil = Numbers.Box(plant.MinSoilC), Again = Numbers.Box(plant.SowEveryDays), Note = plant.Note, Source = plant.Source, Revision = plant.Revision,
     };
 
     /// <summary>The plant as it is now, with only what was typed here over it.</summary>
@@ -164,7 +168,7 @@
             await Api.SavePlantAsync(new Plant
             {
                 Id = Id?.ToString() ?? "", Name = Form!.Name ?? "", Chosen = Form.Chosen, Start = Form.Start, SowFrom = Form.From, SowTo = Form.To, DaysFrom = Numbers.Read(Form.Days), DaysTo = Numbers.Read(Form.DaysTo),
-                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Frost = Form.Frost, MinSoilC = Numbers.Read(Form.Soil), SowEveryDays = Numbers.Read(Form.Again), Note = Form.Note ?? "", Source = Form.Source ?? "", Revision = Form.Revision ?? "",
+                SpacingFromCm = Numbers.Read(Form.Space), SpacingToCm = Numbers.Read(Form.SpaceTo), SeedKeepsYears = Numbers.Read(Form.Keeps), Family = Form.Family, Frost = Form.Frost, Climbs = Form.Climbs, HeightCm = Numbers.Read(Form.Tall), MinSoilC = Numbers.Read(Form.Soil), SowEveryDays = Numbers.Read(Form.Again), Note = Form.Note ?? "", Source = Form.Source ?? "", Revision = Form.Revision ?? "",
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)

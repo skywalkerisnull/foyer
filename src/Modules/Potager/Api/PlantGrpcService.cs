@@ -63,12 +63,14 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         response.Advice.Clear();
         response.Advice.AddRange(ordered);
         PlantEntity[] ready = [.. from now in ordered where now.Advice == Advice.Now && (!now.Started || now.SowAgain) join p in plants on now.Plant.Id equals p.Plant.Id.ToString() select p.Plant];
+        // A climber suits a bed that has something to climb with nothing on it yet.
+        var climbable = await db.Supports.Where(s => s.BedId != null && !db.Plantings.Any(p => p.SupportId == s.Id && p.FinishedOn == null)).Select(s => s.BedId!.Value).ToHashSetAsync(ct);
         foreach (var bed in beds.Where(b => b.WidthCm is null ? free.Any(f => f.Id == b.Id) : response.Free.Any(f => f.BedId == b.Id.ToString())))
         {
             var room = response.Free.FirstOrDefault(f => f.BedId == bed.Id.ToString())?.Patch;
             Plot? plot = room is null ? null : new Plot(room.XCm, room.YCm, room.WidthCm, room.LengthCm);
             Grown[] before = Rotation.In((BedKind)bed.Kind) ? [.. BedPlots.Grown(everything[bed.Id])] : [];
-            var suits = ready.Where(p => (room is null || p.SpacingFromCm is not { } apart || apart <= Math.Min(room.WidthCm, room.LengthCm)) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).Select(p => p.Name).ToList();
+            var suits = ready.Where(p => (!p.Climbs || climbable.Contains(bed.Id)) && (room is null || p.SpacingFromCm is not { } apart || apart <= Math.Min(room.WidthCm, room.LengthCm)) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).Select(p => p.Name).ToList();
             if (suits.Count > 0) response.Suits.Add(new BedSuits { BedId = bed.Id.ToString(), PlantNames = { suits } });
         }
 

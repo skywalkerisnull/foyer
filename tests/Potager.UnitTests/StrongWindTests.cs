@@ -9,8 +9,10 @@ public sealed class StrongWindTests
     private static readonly DateTimeOffset Now = new(2026, 8, 5, 0, 0, 0, TimeSpan.Zero);
     private static readonly TimeZoneInfo Home = TimeZoneInfo.CreateCustomTimeZone("home", TimeSpan.FromHours(10), null, null);
 
-    private static string Says(double hoursOld, params (int Ahead, double? Gust)[] hours) => StrongWind.Says(new("Mallee Hollow", default, -30.1, 150, Now.AddHours(-hoursOld),
-        [.. hours.Select(h => new WeatherHour(Now.AddHours(h.Ahead), null, null, null, null, null, null, h.Gust, null, null, null, null, true, true))], [], [], null, null, "", "", ""), Now, Home, 60, 24);
+    private static string Says(double hoursOld, params (int Ahead, double? Gust)[] hours) => Says(hoursOld, 60, 24, hours);
+
+    private static string Says(double hoursOld, int strong, int ahead, params (int Ahead, double? Gust)[] hours) => StrongWind.Says(new("Mallee Hollow", default, -30.1, 150, Now.AddHours(-hoursOld),
+        [.. hours.Select(h => new WeatherHour(Now.AddHours(h.Ahead), null, null, null, null, null, null, h.Gust, null, null, null, null, true, true))], [], [], null, null, "", "", ""), Now, Home, strong, ahead);
 
     [Fact]
     public void It_says_when_and_how_strong()
@@ -29,5 +31,14 @@ public sealed class StrongWindTests
         Assert.Equal("", Says(1, (25, 90), (0, 90)));
         Assert.Equal("", Says(6, (4, 90)));
         Assert.Equal("", StrongWind.Says(null, Now, Home, 60, 24));
+    }
+
+    [Fact, Setting("potager.wind_kmh"), Setting("potager.wind_ahead")]
+    public void How_strong_and_how_far_ahead_are_the_homes()
+    {
+        Assert.Equal("", Says(1, 60, 24, (4, 50)));
+        Assert.NotEqual("", Says(1, 50, 24, (4, 50)));
+        Assert.Equal("", Says(1, 60, 24, (30, 70)));
+        Assert.StartsWith("Strong wind tomorrow", Says(1, 60, 36, (30, 70)), StringComparison.Ordinal);
     }
 }
