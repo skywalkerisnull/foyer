@@ -1,0 +1,137 @@
+using System.Collections.Concurrent;
+using System.Collections.Frozen;
+using Foyer.Host.Parts;
+using F = Foyer.Host.Home.From;
+
+namespace Foyer.Host.Home;
+
+/// <summary>One row of <c>home.setting_values</c>: what one level says, for the home, a subject or a person.</summary>
+/// <param name="SaidOn">What <see cref="OldPlaces"/> had to say of a notification nobody chose on or off for.</param>
+internal sealed record KeptSetting(string Setting, From At, Guid? Person, string Subject, Said Says, bool? SaidOn = null)
+{
+    public (string, From, Guid?, string) Key => (Setting, At, Person, Subject);
+}
+
+/// <summary>Everything chosen, as it was at one moment, and what has been worked out from it since. A change makes another.</summary>
+/// <param name="people">Who signs in by which subject.</param>
+internal sealed class KeptSettings(IEnumerable<KeptSetting> rows, IReadOnlyDictionary<string, Guid> people, long version = 0, Guid began = default)
+{
+    private readonly FrozenDictionary<(string, From, Guid?, string), KeptSetting> rows = rows.ToFrozenDictionary(r => r.Key);
+
+    public static KeptSettings Nothing { get; } = new([], new Dictionary<string, Guid>());
+
+    public long Version { get; } = version;
+    public Guid Began { get; } = began;
+
+    /// <summary>The version after which there's news, or null when what's here says nothing of what's there now: nothing was read yet, the tables were made again, or a kept copy was put back.</summary>
+    public long? Since(Guid began, long version) => this == Nothing || began != Began || version < Version ? null : Version;
+    public IReadOnlyDictionary<string, Guid> People { get; } = people;
+    public IEnumerable<KeptSetting> Rows => rows.Values;
+
+    /// <summary>Only for whom something is kept, so asking about others fills nothing up.</summary>
+    public ConcurrentDictionary<(string, Guid?, string), Worked> Answers { get; } = new();
+
+    public KeptSetting? Row(string setting, From at, Guid? person = null, string subject = "") => rows.GetValueOrDefault((setting, at, person, subject));
+    public Said? Says(string setting, From at, Guid? person = null, string subject = "") => Row(setting, at, person, subject)?.Says;
+
+    /// <summary>With what has changed since put in its place.</summary>
+    public KeptSettings With(IReadOnlyCollection<KeptSetting> changed, IReadOnlyDictionary<string, Guid> people, long version)
+    {
+        var all = rows.ToDictionary(r => r.Key, r => r.Value);
+        foreach (var row in changed) all[row.Key] = row;
+        return new(all.Values, people, version, Began);
+    }
+}
+
+/// <summary>What's in force, from memory (ADR-0019). <see cref="HouseholdSettings"/> keeps it up to date; until it first has, what the server's files say holds, and then what's usual.</summary>
+internal sealed class SettingsReader : ISettings
+{
+    private readonly FrozenDictionary<string, Setting> declared;
+    private readonly FrozenDictionary<string, Said> files;
+    private volatile KeptSettings kept = KeptSettings.Nothing;
+    private KeptSettings? begun;
+
+    /// <param name="files">What this container's own files say of the settings that are its parts', by id. Others' are in the table, as the containers that have them said.</param>
+    public SettingsReader(ModuleSet modules, IReadOnlyDictionary<string, Said>? files = null)
+    {
+        declared = modules.Settings.ToFrozenDictionary(s => s.Setting.Id, s => s.Setting, StringComparer.Ordinal);
+        this.files = (files ?? new Dictionary<string, Said>()).ToFrozenDictionary(StringComparer.Ordinal);
+    }
+
+    public KeptSettings Kept => kept;
+
+    public void TakeUp(KeptSettings now)
+    {
+        begun ??= now;
+        kept = now;
+    }
+
+    public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Of(Work(setting, whom).Value);
+
+    public Worked Work(Setting setting, Whom whom)
+    {
+        var from = InUse(Declared(setting.Id));
+        Guid? person = whom.SignIn is { } signIn && from.People.TryGetValue(signIn, out var id) ? id : null;
+        return whom.Device is { } device && declared[setting.Id].Cookie is { } cookie && device.Cookies.TryGetValue(cookie, out var said)
+            ? Work(from, declared[setting.Id], person, "", said, false)
+            : Work(from, declared[setting.Id], person, whom.Subject ?? "", null, whom.IsPlatform);
+    }
+
+    /// <summary>The home's as it would be if Foyer started now.</summary>
+    public Worked WorkNext(Setting setting) => Work(kept, Declared(setting.Id), null, "", null, false);
+
+    /// <summary>For someone who isn't here, by who they are.</summary>
+    public Worked Work(Setting setting, Guid person) => Work(InUse(Declared(setting.Id)), declared[setting.Id], person, "", null, false);
+
+    public T Get<T>(Setting<T> setting, Guid person) => setting.Of(Work(setting, person).Value);
+
+    public Setting? Find(string id) => declared.GetValueOrDefault(id);
+
+    /// <summary>What the server's files say: this container's own, or what the one that has the part last wrote down. Null when that hasn't started with this version.</summary>
+    public Said? Files(string id, KeptSettings? of = null) => files.GetValueOrDefault(id) ?? (of ?? kept).Says(id, F.Files);
+
+    private KeptSettings InUse(Setting setting) => setting.Takes == Takes.Restart ? begun ?? kept : kept;
+
+    private Setting Declared(string id) => declared.GetValueOrDefault(id) ?? throw new ArgumentException($"There's no setting called '{id}'.", nameof(id));
+
+    private Worked Work(KeptSettings from, Setting setting, Guid? person, string subject, string? device, bool platform)
+    {
+        var said = new Dictionary<From, Said>();
+        void Add(From at, Said? says)
+        {
+            if (says is not null) said[at] = says;
+        }
+
+        if (platform)
+        {
+            Add(F.Files, Files(setting.Id, from));
+            Add(F.Platform, from.Says(setting.Id, F.Platform));
+            return SettingRules.Work(setting, said, Followed());
+        }
+
+        var (own, its) = (person is null ? null : from.Says(setting.Id, F.Person, person), subject.Length == 0 ? null : from.Says(setting.Id, F.Subject, null, subject));
+        if (setting.Follows is null)
+        {
+            // Someone nothing is kept for has the home's answer.
+            if (own is null) person = null;
+            if (its is null) subject = "";
+        }
+
+        // One that follows another depends on what's kept of that too, so it's worked out each time.
+        var keep = device is null && setting.Follows is null;
+        if (keep && from.Answers.TryGetValue((setting.Id, person, subject), out var before)) return before;
+
+        Add(F.Files, Files(setting.Id, from));
+        Add(F.Platform, from.Says(setting.Id, F.Platform));
+        Add(F.Household, from.Says(setting.Id, F.Household));
+        Add(F.Subject, its);
+        Add(F.Person, own);
+        if (device is not null) Add(F.Device, new(device));
+        var answer = SettingRules.Work(setting, said, Followed());
+        if (keep) from.Answers[(setting.Id, person, subject)] = answer;
+        return answer;
+
+        // ModuleSet has seen that it's there, is the same kind, and doesn't lead back here.
+        string? Followed() => setting.Follows is { } other ? Work(from, declared[other], person, subject, null, platform).Value : null;
+    }
+}

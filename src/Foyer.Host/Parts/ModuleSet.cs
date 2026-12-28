@@ -63,18 +63,32 @@ public sealed class ModuleSet
 
         if (ModelUses.CountBy(u => u.Id).FirstOrDefault(c => c.Value > 1) is { Key: { } again }) throw new InvalidOperationException($"Two uses of a model are called '{again}'.");
         // Only what's allowed, rather than all but what's refused: a key nobody thought of is refused too.
-        if (Foyer.Host.Home.HomeSettings.All.Select(s => (Part: Home, s.Key)).Concat(Known.SelectMany(m => (m.Settings ?? []).Select(s => (Part: m.Id, s.Key)))).FirstOrDefault(s => !ServersOwn.Allows(s.Part, s.Key)) is { Key: { } theirs }) throw new InvalidOperationException($"'{theirs}' isn't the household's to set.");
+        if (Foyer.Host.Home.HomeSettings.All.Select(s => (Part: Home, s.Key)).Concat(Known.SelectMany(m => (m.Settings ?? []).Select(s => (Part: m.Id, s.Key)))).FirstOrDefault(s => s.Key is not null && !ServersOwn.Allows(s.Part, s.Key)) is { Key: { } theirs }) throw new InvalidOperationException($"'{theirs}' isn't the household's to set.");
         Settings = [.. Foyer.Host.Home.HomeSettings.All.Select(s => (Home, s)), .. Known.SelectMany(m => (m.Settings ?? []).Concat((m.Models ?? []).Select(Lumen.LumenSettings.ADayOf)).Select(s => (m.Id, s)))];
         foreach (var (part, s) in Settings)
         {
             if (!s.Id.StartsWith(part + ".", StringComparison.Ordinal) || s.Id.Length > 80) throw new InvalidOperationException($"A setting can't be called '{s.Id}': it starts with its part's id and a dot.");
-            if (s.Read(s.Usual) != s.Usual) throw new InvalidOperationException($"{s.Id} can't usually be '{s.Usual}'.");
+            if (s.Fault is { } fault) throw new InvalidOperationException($"{s.Id} {fault}.");
+            if (s.Needs is { } needs && !permissions.Contains((part, needs))) throw new InvalidOperationException($"{s.Id} needs '{needs}', which isn't a permission of its part's.");
+            if (Notifications.NotificationSettings.KindOf(s.Id) is not null) throw new InvalidOperationException($"A setting can't be called '{s.Id}': notifications' own end like that.");
         }
 
         var features = Known.SelectMany(m => (m.Switches ?? []).Select(f => (Part: m.Id, Feature: f))).ToList();
         if (features.FirstOrDefault(f => !f.Feature.Id.StartsWith(f.Part + ".", StringComparison.Ordinal) || f.Feature.Id.Length > 80 || !f.Feature.Id.All(c => char.IsAsciiLetterLower(c) || char.IsAsciiDigit(c) || c is '.' or '_')) is { Feature: { } odd }) throw new InvalidOperationException($"A feature can't be called '{odd.Id}': it starts with its part's id and a dot, in lower case.");
-        Settings = [.. Settings, .. features.Select(f => (f.Part, Setting.Flag(f.Feature.Id, f.Feature.Key, f.Feature.Title, f.Feature.Description, f.Feature.On)))];
-        if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.CountBy(s => s.Setting.Key.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
+        Settings = [.. Settings, .. features.Select(f => (f.Part, (Setting)Foyer.Host.Home.HouseholdFeatures.SettingOf(f.Feature))),
+            .. Known.SelectMany(m => (m.Notifications ?? []).Select(k => (Part: m.Id, Kind: k))).Append((Part: Home, Kind: Assistants.AssistantStore.Asking)).SelectMany(k => Notifications.NotificationSettings.Of(Notifications.Notifier.Key(k.Part, k.Kind), k.Kind).Select(s => (k.Part, s)))];
+        if (Settings.CountBy(s => s.Setting.Id).Concat(Settings.Where(s => s.Setting.Key is not null).CountBy(s => s.Setting.Key!.ToLowerInvariant())).FirstOrDefault(c => c.Value > 1) is { Key: { } same }) throw new InvalidOperationException($"Two settings are '{same}'.");
+
+        foreach (var (_, s) in Settings)
+        {
+            // Whatever it follows is there and can stand in for it, and in the end follows nothing.
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            for (var (at, next) = (s, s.Follows); next is not null; next = at.Follows)
+            {
+                at = Settings.FirstOrDefault(o => o.Setting.Id == next).Setting is { } there && there.Kind == s.Kind ? there : throw new InvalidOperationException($"{s.Id} follows '{next}', and there's none of its kind.");
+                if (!seen.Add(next)) throw new InvalidOperationException($"{s.Id} follows itself.");
+            }
+        }
 
         // Never taken for the usual, which is mostly on. What it was given isn't said: it could be anything, put there by mistake.
         if (features.Select(f => f.Feature.Key).FirstOrDefault(key => configuration[key] is { } given && !bool.TryParse(given, out _)) is { } neither) throw new InvalidOperationException($"{neither} can only be true or false.");

@@ -1,0 +1,7 @@
+@* What was looked for, so that saving one comes back to the same list. *@
+@if (Of.Search is { } q) { <input type="hidden" name="q" value="@q" /> }
+@if (Of.Changed) { <input type="hidden" name="show" value="changed" /> }
+
+@code {
+    [Parameter, EditorRequired] public SettingsView Of { get; set; } = null!;
+}

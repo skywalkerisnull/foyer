@@ -14,13 +14,14 @@ public class FeatureRulesTests
 {
     private const string Rota = ChoresPart.Rota, Stars = ChoresPart.Stars;
 
-    /// <param name="chosen">As kept: "Features:chores.rota" for the household, with ":1" after it for one child.</param>
+    /// <param name="chosen">"chores.rota" for the household, with ":1" after it for one child.</param>
     private static IFeatures Of(Dictionary<string, string?>? chosen = null, Dictionary<string, string?>? given = null)
     {
-        var live = new LiveSettings();
-        var configuration = new ConfigurationBuilder().AddInMemoryCollection(given ?? []).Add(live).Build();
-        live.Apply(new(chosen ?? [], StringComparer.OrdinalIgnoreCase));
-        return new HouseholdFeatures(new ModuleSet([new Alpha(), new ChoresPart()], configuration), configuration, live, null!);
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(given ?? []).Build();
+        var modules = new ModuleSet([new Alpha(), new ChoresPart()], configuration);
+        var settings = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
+        settings.TakeUp(new((chosen ?? []).Select(c => c.Key.Split(':') is [var feature, var subject] ? new KeptSetting(feature, From.Subject, null, subject, new(c.Value)) : new(c.Key, From.Household, null, "", new(c.Value))), new Dictionary<string, Guid>()));
+        return new HouseholdFeatures(modules, settings, null!);
     }
 
     [Theory]
@@ -34,8 +35,8 @@ public class FeatureRulesTests
     public void A_child_can_only_narrow_what_the_household_has(string? household, string? child, bool on)
     {
         var chosen = new Dictionary<string, string?>();
-        if (household is not null) chosen["Features:" + Rota] = household;
-        if (child is not null) chosen[$"Features:{Rota}:1"] = child;
+        if (household is not null) chosen[Rota] = household;
+        if (child is not null) chosen[$"{Rota}:1"] = child;
         var features = Of(chosen);
         Assert.Equal(on, features.On(Rota, "1"));
         // Nothing said of one is anything to another.
@@ -49,14 +50,14 @@ public class FeatureRulesTests
         Assert.True(Of().On(Rota));
         Assert.False(Of().On(Stars));
         Assert.True(Of(given: new() { ["Features:" + Stars] = "true" }).On(Stars));
-        Assert.False(Of(new() { ["Features:" + Stars] = "false" }, new() { ["Features:" + Stars] = "true" }).On(Stars));
+        Assert.False(Of(new() { [Stars] = "false" }, new() { ["Features:" + Stars] = "true" }).On(Stars));
     }
 
     /// <summary>One that's for everyone alone has no answer of a child's, whatever was once kept; nor can a container be given one the settings page wouldn't show.</summary>
     [Fact]
     public void Only_what_can_be_chosen_for_each_is()
     {
-        Assert.True(Of(new() { ["Features:" + Stars] = "true", [$"Features:{Stars}:1"] = "false" }).On(Stars, "1"));
+        Assert.True(Of(new() { [Stars] = "true", [$"{Stars}:1"] = "false" }).On(Stars, "1"));
         Assert.True(Of(given: new() { [$"Features:{Rota}:1"] = "false" }).On(Rota, "1"));
     }
 
