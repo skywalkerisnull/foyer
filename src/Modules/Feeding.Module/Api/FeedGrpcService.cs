@@ -16,8 +16,11 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
 
     public override async Task<ListFeedsResponse> ListFeeds(ListFeedsRequest request, ServerCallContext context)
     {
-        var (from, to) = new Problems().Range(request.From, request.To, records.Now);
-        var rows = await records.ListAsync<FeedingEntry>(e => (e.IsBF || e.IsEBM || e.IsIF) && e.DateTime >= from && e.DateTime < to, e => e.DateTime, request.ShowDeleted, context.CancellationToken);
+        var problems = new Problems();
+        problems.Unless(request.Latest >= 0, "latest", "Use 1 or more, or 0 for all.");
+        problems.ThrowIfAny();
+        var (from, to) = request.Latest > 0 ? (request.From?.ToDateTime() ?? DateTime.UnixEpoch, request.To?.ToDateTime() ?? DateTime.MaxValue.ToUniversalTime()) : problems.Range(request.From, request.To, records.Now);
+        var rows = await records.ListAsync<FeedingEntry>(e => (e.IsBF || e.IsEBM || e.IsIF) && e.DateTime >= from && e.DateTime < to, e => e.DateTime, request.ShowDeleted, context.CancellationToken, request.Latest > 0 ? request.Latest : int.MaxValue);
         return new() { Feeds = { rows.Select(ToContract) } };
     }
 

@@ -39,6 +39,30 @@ public class RoundPagesTests(Containers containers)
         Assert.Contains("Last feed", Browsing.Words(looking));
     }
 
+    /// <summary>The buttons are what it's for: they don't wait for the last feed, which comes once it can (live.js).</summary>
+    [Fact]
+    public async Task A_last_feed_that_takes_long_doesnt_take_the_buttons_with_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var (browser, api) = (await app.SignInAsync("sam"), await app.ApiAsync());
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(24 * 100) });
+        await browser.PageAsync("/feeding/formula");
+        await using (var db = new Npgsql.NpgsqlConnection(app.Tables))
+        {
+            await db.OpenAsync(TestContext.Current.CancellationToken);
+            await using var held = await db.BeginTransactionAsync(TestContext.Current.CancellationToken);
+            await using var hold = new Npgsql.NpgsqlCommand("LOCK TABLE \"FeedingEntries\" IN ACCESS EXCLUSIVE MODE", db, held);
+            await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+            var above = Above(await browser.PageAsync("/feeding/formula"));
+            Assert.Equal(6, Kinds(above).Count);
+            Assert.DoesNotContain("No feeds yet", Browsing.Words(above));
+            Assert.Contains("id=\"live-round\"", above);
+        }
+
+        // However long ago it was.
+        Assert.Matches("Last feed.*ago", Browsing.Words(await browser.PageAsync("/feeding/last-feed")));
+    }
+
     /// <summary>An app opened from a phone's own screen may have no other way back.</summary>
     [Fact]
     public async Task There_is_a_way_back_at_the_top()
@@ -89,6 +113,6 @@ public class RoundPagesTests(Containers containers)
         var egg = await api.FoodAsync("Egg");
         await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
         var page = Browsing.Words(await browser.PageAsync("/feeding/reactions"));
-        Assert.Matches("Record a reaction.*Egg.*Mild.*Hives.*000", page);
+        Assert.Matches("Phone 000.*Record a reaction.*Egg.*Mild.*Hives", page);
     }
 }

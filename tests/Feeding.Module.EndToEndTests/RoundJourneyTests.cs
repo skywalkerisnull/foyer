@@ -45,4 +45,40 @@ public class RoundJourneyTests(Containers containers, Browsers browsers) : Journ
         await Expect(page).ToHaveURLAsync(app.Address + "feeding/charts/sleep");
         if (width >= 800) await Expect(above).ToContainTextAsync("0m");
     }
+
+    /// <summary>Formula has nothing else to keep up, so the row over it sees to itself.</summary>
+    [Fact]
+    public async Task The_last_feed_keeps_up_over_a_page_with_nothing_else_to()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(3) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 1100, false);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + "feeding/formula");
+        await visit.ListeningAsync();
+        var last = page.Locator("#live-round");
+        await Expect(last).ToContainTextAsync("3h");
+        // The other parent's.
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 100, Time = Rest.Ago(2) });
+        await Expect(last).ToContainTextAsync("2h", new() { Timeout = 3_000 });
+        // And one from the sheet over it, with what was typed there left as it was.
+        await page.Locator("#age_months").FillAsync("5");
+        await page.Locator(".above").GetByRole(AriaRole.Link, new() { Name = "Feed", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Formula" }).CheckAsync(new() { Force = true });
+        await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("120");
+        await page.Locator("#log").GetByRole(AriaRole.Button, new() { NameRegex = new("^Save") }).ClickAsync();
+        await Expect(last).ToContainTextAsync("Last feed 0m ago", new() { Timeout = 3_000 });
+        await Expect(page.Locator("#age_months")).ToHaveValueAsync("5");
+        // On a phone it isn't shown, and nothing is asked for it. Wider again, it's as it is now.
+        await page.SetViewportSizeAsync(390, 844);
+        await Expect(last).ToBeHiddenAsync();
+        var asked = 0;
+        page.Request += (_, r) => asked += r.Url.EndsWith("/feeding/last-feed", StringComparison.Ordinal) ? 1 : 0;
+        foreach (var feed in (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds) (await api.DeleteAsync($"/feeding/v1/feeds/{feed.Id}", TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        await Task.Delay(1_000, TestContext.Current.CancellationToken);
+        Assert.Equal(0, asked);
+        await page.SetViewportSizeAsync(1100, 844);
+        await Expect(last).ToContainTextAsync("No feeds yet", new() { Timeout = 3_000 });
+    }
 }
