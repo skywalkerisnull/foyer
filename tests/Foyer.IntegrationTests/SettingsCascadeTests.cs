@@ -170,12 +170,19 @@ public sealed class SettingsCascadeTests(Services services)
     [Fact]
     public async Task What_the_server_fixes_stays()
     {
-        await using var foyer = await StartAsync(split: true, "--Alpha:Seats=8", "--Foyer:Fixed=alpha.seats");
+        await using var foyer = await StartAsync(split: true, "--Alpha:Seats=8", "--Foyer:Fixed=alpha.seats, chores.rota");
         using var parent = await foyer.ApiAsync("parent");
         await parent.GetAsync("/v1/people/me/access", Ct);
         using var no = await parent.PutAsJsonAsync("/v1/settings/alpha.seats", new { value = "6" }, Ct);
         Assert.Equal(HttpStatusCode.BadRequest, no.StatusCode);
         Assert.Contains("whoever runs Foyer", await no.Content.ReadAsStringAsync(Ct));
+        // Chosen before it was fixed: kept, and not what's in use, nor said to be.
+        await KeptOddly.SetAsync(foyer.Database, "alpha.seats", "6");
+        var seats = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "alpha.seats");
+        Assert.Equal("8", seats.GetProperty("value").GetString());
+        // A feature is refused in the same way.
+        using var nor = await parent.PutAsJsonAsync("/v1/features/" + Rota, new { on = false }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, nor.StatusCode);
         Assert.StartsWith("8 seats", await parent.GetStringAsync("/alpha/v1/table", Ct));
     }
 

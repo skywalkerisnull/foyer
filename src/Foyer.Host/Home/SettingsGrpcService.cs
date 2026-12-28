@@ -11,10 +11,12 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet modules, LettingIn letting, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HomeDbContext db, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
+        // What another container has just kept, too.
+        await settings.TakeUpAsync(context.CancellationToken);
         var rows = await settings.RowsAsync(context.CancellationToken);
         var installed = await InstalledAsync(context);
         return new() { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id))) } };
@@ -54,13 +56,13 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, ModuleSet 
             .Where(s => s.Setting is { Key: not null, Kind: <= SettingKind.TimeZone, Lowest: not SettingLevel.Platform })
             .Where(s => !modules.Features.ContainsKey(s.Setting.Id) && !closed.Contains(s.Part) && (!Lumen.LumenSettings.IsOne(s.Setting) || Lumen.LumenOptions.IsSet(configuration)))];
 
-    private static Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
+    private Contract ToContract(string part, Foyer.Setting setting, SettingRow? row)
     {
         var usual = setting.Read(row?.Usual) ?? setting.Usual;
         var contract = new Contract
         {
             Id = setting.Id, Part = part, Title = setting.Title, Description = setting.Description, Kind = (Contracts.Home.V1.SettingKind)((int)setting.Kind + 1),
-            Value = setting.Read(row?.Value) ?? usual, UsualValue = usual, Least = setting.Least, Most = setting.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
+            Value = reader.Work(setting, Whom.Home).Value, UsualValue = usual, Least = setting.Least, Most = setting.Most, ChangedBy = row?.ChangedBy ?? "", ChangedAt = row?.ChangedAt?.ToTimestamp(),
         };
         contract.Choices.AddRange((setting.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }));
         return contract;
