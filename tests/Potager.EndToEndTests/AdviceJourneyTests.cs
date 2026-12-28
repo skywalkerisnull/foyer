@@ -34,6 +34,14 @@ public class AdviceJourneyTests(Services services, Browser browser)
         await page.GotoAsync(new Uri(foyer.Address, "/potager/plants").ToString());
         var waiting = page.Locator("section").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "Best to wait" }) });
         await Expect(waiting.Locator(".li").Filter(new() { HasText = "Melons" })).ToContainTextAsync("rost");
+        if (script)
+        {
+            var bed = await (await api.PostAsJsonAsync("/potager/v1/beds", new { name = "Back fence", size = "2.4 by 1.2 m" }, Ct)).Content.ReadFromJsonAsync<JsonNode>(Ct);
+            var tomatoes = (await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().Single(p => (string)p!["name"]! == "Tomatoes")!;
+            (await api.PostAsJsonAsync("/potager/v1/plantings", new { plantId = (string)tomatoes["id"]!, bedId = (string)bed!["id"]! }, Ct)).EnsureSuccessStatusCode();
+            await EachFitsAsync(foyer, context, "frost", "potager/plants", "potager/garden", "potager/jobs", "potager/plants/months", "potager/plants/" + (string)tomatoes["id"]!);
+        }
+
         await page.GetByRole(AriaRole.Link, new() { Name = "See what would change" }).TapAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Months for where we are");
         await page.GetByLabel("Potatoes").UncheckAsync();
@@ -42,5 +50,26 @@ public class AdviceJourneyTests(Services services, Browser browser)
         await Expect(page.GetByText("One plant has the months for another climate.")).ToBeVisibleAsync();
         await page.Locator("a.li").Filter(new() { HasText = "Tomatoes" }).TapAsync();
         await Expect(page.GetByText("These months are for a warm temperate climate.")).ToBeVisibleAsync();
+        if (!script) return;
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_COOL_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        await EachFitsAsync(foyer, context, "none", "potager/plants", "potager/plants/months");
+    }
+
+    /// <summary>On a phone and a desk, light and dark, nothing runs off the side. SHOTS names a folder to keep pictures in.</summary>
+    private async Task EachFitsAsync(Arrangement foyer, IBrowserContext signedIn, string called, params string[] paths)
+    {
+        var (state, shots) = (await signedIn.StorageStateAsync(), Environment.GetEnvironmentVariable("SHOTS"));
+        foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
+        {
+            await using var context = await browser.Chromium.NewContextAsync(new() { StorageState = state, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 1500 } });
+            var page = await context.NewPageAsync();
+            foreach (var (n, path) in paths.Index())
+            {
+                await page.GotoAsync(new Uri(foyer.Address, "/" + path).ToString());
+                await Expect(page.Locator("h1").First).ToBeVisibleAsync();
+                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"/{path} runs off the side at {width}");
+                if (shots is not null) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"{called}{n}-{width}-{scheme}.png".ToLowerInvariant()) });
+            }
+        }
     }
 }
