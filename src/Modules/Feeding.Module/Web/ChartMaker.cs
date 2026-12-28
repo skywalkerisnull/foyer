@@ -429,7 +429,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
             [new Plot("Nursery", "°C", ["Nursery"]) { Colours = ["room"], Measured = [.. lines.Select(l => new PlotLine(l))], Bottom = Along(at, from, to) }.Scaled(fromNought: false)],
             ["When", "°C", "Lowest", "Highest", "Readings"], [.. Enumerable.Reverse(temperatures).Select(t => (IReadOnlyList<string>)[Moment(t.Time), $"{t.TemperatureC:0.0}", $"{t.LowestC:0.0}", $"{t.HighestC:0.0}", $"{t.Readings}"])])
         {
-            // Of what was read, not of the averages: six hours' average hides a cold hour.
+            // Of what was read, not of the averages: three hours' average hides a cold hour.
             Sums = [("Average", $"{temperatures.Sum(t => t.TemperatureC * t.Readings) / temperatures.Sum(t => t.Readings):0.0} °C"), ("Lowest", $"{temperatures.Min(t => t.LowestC):0.0} °C"), ("Highest", $"{temperatures.Max(t => t.HighestC):0.0} °C")],
         };
     }
@@ -512,7 +512,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         var parts = new List<ListRoomTemperaturesResponse>();
         foreach (var (start, end) in Askings(first, at.Last)) parts.Add(await api.ChartRoomAsync(start, end, home.Zone.Id, ct));
         if (!at.Monthly) return parts[0];
-        // Four points a day for years are more than can be seen, so one each.
+        // Eight points a day for years are more than can be seen, so one each.
         return new()
         {
             Sensor = parts.LastOrDefault(p => p.Temperatures.Count > 0)?.Sensor ?? parts[^1].Sensor, MinutesEach = DayLong,

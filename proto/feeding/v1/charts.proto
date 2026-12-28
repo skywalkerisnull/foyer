@@ -200,7 +200,7 @@ message RoomTemperature {
 message ListRoomTemperaturesResponse {
   // The sensor's own name. Empty when none is chosen for the nursery.
   string sensor = 1;
-  // 15 for up to 2 days, 60 for up to 14, then 360.
+  // 5 for up to 2 days, 15 for up to 7, 60 for up to 30, then 180.
   int32 minutes_each = 2;
   repeated RoomTemperature temperatures = 3;
 }
