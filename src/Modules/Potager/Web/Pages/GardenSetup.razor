@@ -1,0 +1,127 @@
+@page "/potager/garden/setup"
+@attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        @if (Kept is not null) { <p class="wrong" role="alert">There's something on its map now. Move it to another area, or take it off the map, first.</p> }
+        <section>
+            @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
+            <form method="post" @onsubmit="SaveAsync" @formname="garden" novalidate>
+                <AntiforgeryToken /><input type="hidden" name="Form.Id" value="@Form.Id" /><input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                @* What Enter presses. *@
+                <button class="unseen" tabindex="-1" aria-hidden="true">Save</button>
+                <Field Id="name" Label="What it's called" Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
+                @if (string.IsNullOrEmpty(Form.Id))
+                {
+                    <fieldset class="about">
+                        <legend>Haven't measured it?</legend>
+                        <p class="n">Start with one of these. The size can be changed any time, and nothing on the map moves.</p>
+                        <div class="btns">@foreach (var (width, length) in Sizes) { <button class="btn" name="Form.About" value="@width">@(width / 100) × @(length / 100) m</button> }</div>
+                    </fieldset>
+                    <p>Or say how big it is, as you'd see it from above. A long step is about a metre.</p>
+                }
+                else { <p class="n">As you'd see it from above. Nothing on the map moves when it's changed.</p> }
+                <div class="numbers">
+                    <Field Id="wide" Label="Across, m" Error="@Error("width_cm")"><input class="box" id="wide" name="Form.Wide" value="@Form.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
+                    <Field Id="long" Label="Up and down, m" Error="@Error("length_cm")"><input class="box" id="long" name="Form.Long" value="@Form.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /></Field>
+                </div>
+                <fieldset>
+                    <legend>Which way is north on it?</legend>
+                    @foreach (var (value, name) in ((string, string)[])[("0", "Up"), ("90", "To the right"), ("180", "Down"), ("270", "To the left"), ("", "Some other way")])
+                    {
+                        <label class="pick"><input type="radio" name="Form.North" value="@value" checked="@(value == (Form.North ?? ""))" />@name</label>
+                    }
+                </fieldset>
+                <Field Id="degrees" Label="Some other way, in degrees" Hint="Clockwise from up. A phone's compass can tell you." Error="@Error("north_deg")"><input class="box" id="degrees" name="Form.Degrees" value="@Form.Degrees" inputmode="numeric" autocomplete="off" aria-describedby="degrees-hint degrees-error" /></Field>
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="@(areas.Count == 0 ? "/potager/garden" : AreaPages.Edit(areas.Count > 1 && Form.Id is { Length: > 0 } its ? its : null))">Cancel</a></div>
+            </form>
+        </section>
+        @if (areas.Count > 1 && areas.FirstOrDefault(a => a.Id == Form.Id) is { } area)
+        {
+            <section>
+                <h2>Remove @area.Name</h2>
+                @if (there.Count > 0)
+                {
+                    <p>Move what's on its map to another area first, or take it off: @string.Join(", ", there.Select(b => b.Name)).</p>
+                    <div class="btns"><a class="btn" href="@AreaPages.Edit(area.Id)">Go to its map</a></div>
+                }
+                else { <form method="post" action="/potager/areas/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@area.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form> }
+            </section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        /// <summary>Empty for a new one.</summary>
+        public string? Id { get; set; }
+        public string? Revision { get; set; }
+        public string? Name { get; set; }
+        /// <summary>One of the sizes offered, by its width.</summary>
+        public int? About { get; set; }
+        public string? Wide { get; set; }
+        public string? Long { get; set; }
+        /// <summary>Clockwise from the top of the map to north. The API keeps the other way about: which way the top faces.</summary>
+        public string? North { get; set; }
+        public string? Degrees { get; set; }
+    }
+
+    private static readonly (int Width, int Length)[] Sizes = [(500, 400), (1000, 800), (2000, 1500)];
+
+    [SupplyParameterFromForm(FormName = "garden")] private Input? Form { get; set; }
+    [SupplyParameterFromQuery(Name = "area")] private string? AreaId { get; set; }
+    [SupplyParameterFromQuery] private string? New { get; set; }
+    [SupplyParameterFromQuery] private string? Kept { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private IReadOnlyList<Area> areas = [];
+    private IReadOnlyList<Bed> there = [];
+    private string title = "";
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ReadAsync();
+        Form ??= New is null && AreaPages.Shown(Context, areas, AreaId) is { } area ? Of(area) : new() { Name = areas.Count == 0 ? "Garden" : null, North = "0" };
+        title = areas.Count == 0 ? "How big is the garden?" : string.IsNullOrEmpty(Form!.Id) ? "Another area" : "Change " + (areas.FirstOrDefault(a => a.Id == Form.Id)?.Name ?? "it");
+    }
+
+    private async Task ReadAsync()
+    {
+        var garden = await Api.GardenAsync(Context.RequestAborted);
+        areas = garden.Areas;
+        there = [.. garden.Beds.Where(b => b.Placement is { } at && at.AreaId == (Form?.Id ?? AreaPages.Shown(Context, areas, AreaId)?.Id))];
+    }
+
+    private static Input Of(Area area)
+    {
+        var north = (360 - area.NorthDeg) % 360;
+        return new() { Id = area.Id, Revision = area.Revision, Name = area.Name, Wide = Numbers.Metres(area.WidthCm), Long = Numbers.Metres(area.LengthCm), North = north % 90 == 0 ? Numbers.Box(north) ?? "0" : "", Degrees = north % 90 == 0 ? null : Numbers.Box(north) };
+    }
+
+    private async Task SaveAsync()
+    {
+        var north = string.IsNullOrEmpty(Form!.North) ? string.IsNullOrWhiteSpace(Form.Degrees) ? -1 : Form.Degrees.Trim() is "0" ? 0 : Numbers.Read(Form.Degrees) : Numbers.Read(Form.North) is > 0 and var said ? said : 0;
+        var (wide, @long) = Sizes.FirstOrDefault(s => s.Width == Form.About) is { Width: > 0 } about ? about : (Numbers.Cm(Form.Wide) ?? 0, Numbers.Cm(Form.Long) ?? 0);
+        Area area;
+        try
+        {
+            area = await Api.SaveAreaAsync(new() { Id = Form.Id ?? "", Name = Form.Name ?? "", WidthCm = wide, LengthCm = @long, NorthDeg = north is >= 0 and <= 360 ? (360 - north) % 360 : -1, Revision = Form.Revision ?? "" }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            await ReadAsync();
+            if (ex.Fields.ContainsKey("revision") && areas.FirstOrDefault(a => a.Id == Form.Id) is { } now) Form = Of(now);
+            return;
+        }
+
+        Nav.NavigateTo(AreaPages.Edit(areas.Any(a => a.Id != area.Id) ? area.Id : null));
+    }
+}

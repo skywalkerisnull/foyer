@@ -4,7 +4,7 @@
 //   foyer.canWait([{ url, label, show, reset }])   their forms that can wait to be sent: which address, what to call it, how
 //                                                  it looks done meanwhile
 //   foyer.takes(form => true | false | undefined)  a form that waits in some other way
-//   foyer.sends(async live => …)                   what that other way has waiting, sent once Foyer answers
+//   foyer.sends({ waiting, says, send })           what that other way has waiting: how many, in words, and sending it once Foyer answers
 //   foyer.onPage(() => …)                          what each of their pages needs, loaded or swapped in
 //
 // A change waits in this device's storage, in order, with an id, so sending it twice does it once (SentChanges.cs), and
@@ -84,7 +84,7 @@
       const day = at.toDateString() === new Date().toDateString() ? 'today' : at.toLocaleDateString('en-AU', { weekday: 'short', day: 'numeric', month: 'short' });
       text += ` Saved ${day} at ${time}.`;
     }
-    for (const sender of senders) text += sender.says?.() ?? '';
+    for (const sender of senders) text += sender.says();
     if (el.textContent !== text) el.textContent = text;
   }
 
@@ -92,8 +92,10 @@
     const el = document.getElementById('sync-bar'), changes = list(OUTBOX), problems = list(PROBLEMS);
     if (!el) return;
     const open = el.querySelector('details')?.open || changes.some(c => c.why);
-    el.hidden = changes.length + problems.length === 0;
+    const others = offline ? '' : senders.map(s => s.says()).join('').trim();
+    el.hidden = changes.length + problems.length === 0 && !others;
     el.textContent = '';
+    if (others) el.append(Object.assign(document.createElement('p'), { textContent: others }));
     for (const problem of problems) {
       const p = Object.assign(document.createElement('p'), { textContent: `Couldn't save “${problem.label}”. ${problem.why}` });
       p.setAttribute('role', 'alert');
@@ -186,17 +188,20 @@
     return true;
   }
 
+  // How many the parts have waiting.
+  const theirs = () => senders.reduce((n, s) => n + s.waiting(), 0);
+
   async function reconnect() {
-    const parts = senders.some(s => s.waiting()), before = list(OUTBOX).length;
-    let some = parts || (list(OUTBOX).some(c => !kept.has(c.id)) && !stuck);
+    const left = () => list(OUTBOX).length + theirs(), before = left();
+    let some = theirs() > 0 || (list(OUTBOX).some(c => !kept.has(c.id)) && !stuck);
     if (sending || (!offline && !some)) return;
     sending = true;
     try {
       if (!(await live('/health/live')).response.ok) return;
       for (const sender of senders) await sender.send();
       stuck = !(await sendChanges());
-      // Nothing went but what's kept: the page has no news to load again for.
-      if (!parts && !stuck && list(OUTBOX).length === before) some = false;
+      // Nothing went, so the page has no news to load again for: it would only find the same waiting, and load again.
+      if (left() === before) some = false;
       offline = false;
       bar();
       // What was sent isn't on the kept pages yet, however lately they were saved.
@@ -243,7 +248,7 @@
   for (const name of ['pointerdown', 'keydown', 'scroll']) document.addEventListener(name, later, { passive: true, capture: true });
 
   document.addEventListener('submit', event => {
-    if (event.target.getAttribute?.('action') === '/signout' && (list(OUTBOX).length > 0 || senders.some(s => s.waiting()))
+    if (event.target.getAttribute?.('action') === '/signout' && (list(OUTBOX).length > 0 || theirs() > 0)
       && !confirm("Something you did offline hasn't been sent yet. Signing out now loses it. Sign out anyway?")) { event.preventDefault(); return; }
     if (event.target instanceof HTMLFormElement && event.target.method === 'post') sessionStorage.removeItem(SAVED_AT);
     // Signing out leaves nothing behind: sw.js drops the pages, this drops the rest.

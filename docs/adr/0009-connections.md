@@ -17,7 +17,8 @@ tokens there'd be several places to look when something stops, and several to le
 - **Not answering and needing a person are different.** The first is tried again at each use. After a token's been refused or taken back, it's left alone until someone connects it.
 - **Home Assistant is the one door from Foyer to the home network**, at the address an adult gave: never Foyer's own container, the machine it's on as seen from there, link-local
   addresses or a redirect, and plain http only to a private address, because the token goes with it. Another container on its network can be given: Home Assistant may be one. Everything else outside still goes through `SafeHttp`, which reaches only public ones.
-- **Foyer tells it what happens** as events, `foyer_timer_done`, for the household's own automations. Foyer never switches anything on or off.
+- **Foyer tells it what happens** as events, `foyer_timer_done`, for the household's own automations. Foyer never switches anything on or off. It may call exactly one of Home Assistant's services, by name:
+  `weather.get_forecasts`, which answers with a forecast and changes nothing ([ADR-0015](0015-weather-is-foyers.md)). `HomeAssistantLink.MaySend` refuses every other service, and anything else that isn't a read or a `foyer_` event, before it's sent.
 - **Microsoft 365 is agreed to apart from signing in**, by whoever wants it, through the same registration and certificate, for reading calendars and nothing else. What's kept is the
   refresh token; access tokens stay in memory. The answer from Microsoft is good only in the browser that asked, for the person who asked, for
   15 minutes, and only for the account they sign in to Foyer with: on a shared tablet Microsoft offers whoever has signed in there.

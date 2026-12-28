@@ -17,6 +17,8 @@ public sealed class Outside : HttpMessageHandler
     public bool HouseUserMayTell { get; set; } = true;
     /// <summary>What it says of any state asked for, in place of the garden's.</summary>
     public string? OddState { get; set; }
+    /// <summary>What it says for a path, in place of the usual: a forecast's has its kind after it, "/api/services/weather/get_forecasts hourly".</summary>
+    public System.Collections.Concurrent.ConcurrentDictionary<string, string> HouseSays { get; } = new();
     /// <summary>Graph refuses this many calls that have a token, as it does one taken back early.</summary>
     public int GraphRefuses { get; set; }
     /// <summary>What Graph gives for an address, by what it has in it: the first that fits.</summary>
@@ -43,6 +45,10 @@ public sealed class Outside : HttpMessageHandler
             if (!HouseUserMayTell && path.StartsWith("/api/events/", StringComparison.Ordinal)) return Say(HttpStatusCode.Unauthorized, "401: Unauthorized");
             Heard.Enqueue((path, body));
             if (OddState is { } odd && path.StartsWith("/api/states/", StringComparison.Ordinal)) return Say(HttpStatusCode.OK, odd);
+            var asked = path == "/api/services/weather/get_forecasts" ? $"{path} {System.Text.Json.JsonDocument.Parse(body).RootElement.GetProperty("type").GetString()}" : path.StartsWith("/api/history/", StringComparison.Ordinal) ? "/api/history " + System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["filter_entity_id"] : path;
+            if (HouseSays.TryGetValue(asked, out var says)) return Say(HttpStatusCode.OK, says);
+            // As it does of a weather that has no forecast of that kind.
+            if (path.StartsWith("/api/services/", StringComparison.Ordinal)) return Say(HttpStatusCode.InternalServerError, "500 Internal Server Error");
             return path switch
             {
                 "/api/config" => Say(HttpStatusCode.OK, """{"location_name":"Our place","version":"2026.12.1"}"""),

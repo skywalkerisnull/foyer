@@ -1,0 +1,159 @@
+@page "/potager/seeds/{Id:guid}"
+@inject PotagerClient Api
+@inject NavigationManager Nav
+@inject GardenClock Clock
+<PageTitle>@title</PageTitle>
+@if (packet is not null && Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
+        <section>
+            <p>@GardenText.Packet(packet)</p>
+            @if (packet.Age == SeedAge.Old) { <p>It's probably too old. Sow thickly, or try ten on a damp paper towel first.</p> }
+            @foreach (var (label, text) in facts)
+            {
+                <div class="li"><span class="grow">@label</span><strong>@text</strong></div>
+            }
+            @if (packet.Note.Length > 0) { <p>@packet.Note</p> }
+            @if (may && packet.Left != SeedLeft.None) { <div class="btns"><a class="btn p" href="/potager/plantings/new?packet=@packet.Id">Plant these</a></div> }
+        </section>
+        @if (sowings.Count > 0)
+        {
+            <section>
+                <h2>Sown from it</h2>
+                @foreach (var s in sowings)
+                {
+                    <a class="li" href="/potager/plantings/@s.PlantingId"><span class="grow"><strong>@GardenText.Day(s.StartedOn, Clock.Today)</strong><small>@string.Join(" · ", new[] { JobRules.In(s.BedName, s.AreaName), GardenText.Of(GardenText.CameUps, s.CameUp), GardenText.Of(GardenText.Outcomes, s.Outcome) }.Where(t => t.Length > 0))</small></span><Icon Name="right" /></a>
+                }
+            </section>
+        }
+        @if (may)
+        {
+            <section>
+                <h2>Change it</h2>
+                <form method="post" @onsubmit="SaveAsync" @formname="packet" novalidate>
+                    <AntiforgeryToken />
+                    <input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                    <Choices T="SeedLeft" Legend="Left" Name="Form.Left" Names="GardenText.Lefts" Value="Form.Left" Error="@Error("left")" />
+                    <Field Id="counted" Label="Seeds left, if you've counted" Error="@Error("seeds_left")">@Number("counted", "Form.Counted", Form.Counted)</Field>
+                    <Field Id="plant" Label="Plant" Error="@Error("plant_id")">
+                        <select class="box" id="plant" name="Form.Plant" aria-describedby="plant-error">@foreach (var p in plants) { <option value="@p.Id" selected="@(p.Id == Form.Plant)">@p.Name</option> }</select>
+                    </Field>
+                    <Field Id="variety" Label="Variety" Error="@Error("variety")">@Text("variety", "Form.Variety", Form.Variety, 60)</Field>
+                    <Choices T="SeedOrigin" Legend="Where it came from" Name="Form.Origin" Names="GardenText.Origins" Value="Form.Origin" Error="@Error("origin")" />
+                    <Field Id="supplier" Label="From whom" Error="@Error("supplier")">@Text("supplier", "Form.Supplier", Form.Supplier, 60)</Field>
+                    <Field Id="packed" Label="Packed or saved on" Error="@Error("packed_on")">@Date("packed", "Form.Packed", Form.Packed)</Field>
+                    <Field Id="useby" Label="Use by" Hint="As it's printed." Error="@Error("use_by")">@Date("useby", "Form.UseBy", Form.UseBy)</Field>
+                    <Field Id="kept" Label="Kept in" Error="@Error("kept_in")">@Text("kept", "Form.KeptIn", Form.KeptIn, 60)</Field>
+                    <h2>From the packet</h2>
+                    <p class="n">Its days are used in place of the plant's own for what you sow from it.</p>
+                    <Field Id="depth" Label="Millimetres deep" Error="@Error("depth_mm")">@Number("depth", "Form.Depth", Form.Depth)</Field>
+                    <Field Id="space" Label="Centimetres apart" Error="@Error("spacing_cm")">@Number("space", "Form.Space", Form.Space)</Field>
+                    <Field Id="rows" Label="Centimetres between rows" Error="@Error("row_spacing_cm")">@Number("rows", "Form.Rows", Form.Rows)</Field>
+                    <Field Id="days" Label="Days to harvest, at the soonest" Error="@Error("days_from")">@Number("days", "Form.Days", Form.Days)</Field>
+                    <Field Id="days2" Label="Days to harvest, at the latest" Error="@Error("days_to")">@Number("days2", "Form.DaysTo", Form.DaysTo)</Field>
+                    <Field Id="note" Label="Note" Error="@Error("note")">@Text("note", "Form.Note", Form.Note, 500)</Field>
+                    <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/seeds">Cancel</a></div>
+                </form>
+            </section>
+            <section>
+                <h2>Remove it</h2>
+                <p class="n">For one added by mistake. When it's empty, say none is left instead.</p>
+                <form method="post" action="/potager/seeds/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@packet.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Revision { get; set; }
+        public SeedLeft Left { get; set; }
+        public string? Counted { get; set; }
+        public string? Plant { get; set; }
+        public string? Variety { get; set; }
+        public SeedOrigin Origin { get; set; }
+        public string? Supplier { get; set; }
+        public string? Packed { get; set; }
+        public string? UseBy { get; set; }
+        public string? KeptIn { get; set; }
+        public string? Depth { get; set; }
+        public string? Space { get; set; }
+        public string? Rows { get; set; }
+        public string? Days { get; set; }
+        public string? DaysTo { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromForm(FormName = "packet")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private SeedPacket? packet;
+    private IReadOnlyList<PacketSowing> sowings = [];
+    private IReadOnlyList<Plant> plants = [];
+    private (string, string)[] facts = [];
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "";
+    private bool may;
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    private static RenderFragment Text(string id, string name, string? value, int most) => @<input class="box" id="@id" name="@name" value="@value" maxlength="@most" autocomplete="off" aria-describedby="@(id)-error" />;
+    private static RenderFragment Number(string id, string name, string? value) => @<input class="box" type="number" min="1" inputmode="numeric" id="@id" name="@name" value="@value" aria-describedby="@(id)-error" />;
+    private static RenderFragment Date(string id, string name, string? value) => @<input class="box" type="date" id="@id" name="@name" value="@value" aria-describedby="@(id)-error" />;
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        if (may) plants = await Api.PlantsAsync(Context.RequestAborted);
+        await ReadAsync();
+        Form ??= new()
+        {
+            Revision = packet!.Revision, Left = packet.Left, Counted = Numbers.Box(packet.SeedsLeft), Plant = packet.PlantId, Variety = packet.Variety, Origin = packet.Origin, Supplier = packet.Supplier, Packed = packet.PackedOn, UseBy = packet.UseBy,
+            KeptIn = packet.KeptIn, Depth = Numbers.Box(packet.DepthMm), Space = Numbers.Box(packet.SpacingCm), Rows = Numbers.Box(packet.RowSpacingCm), Days = Numbers.Box(packet.DaysFrom), DaysTo = Numbers.Box(packet.DaysTo), Note = packet.Note,
+        };
+    }
+
+    private async Task ReadAsync()
+    {
+        var found = await Api.SeedAsync(Id.ToString(), Context.RequestAborted);
+        sowings = found.Sowings;
+        title = GardenText.Named(found.Packet.PlantName, found.Packet.Variety);
+        var p = found.Packet;
+        facts = [.. new[]
+        {
+            ("When to sow it", p.Why), ("Seeds counted", Numbers.Box(p.SeedsLeft) ?? ""), ("From", p.Supplier), ("Should come up well until", GardenText.Day(p.GoodUntil, Clock.Today)), ("Deep", GardenText.Between(p.DepthMm, 0, "mm")),
+            ("Apart", GardenText.Between(p.SpacingCm, 0, "cm")), ("Between rows", GardenText.Between(p.RowSpacingCm, 0, "cm")), ("Ready in", GardenText.Between(p.DaysFrom, p.DaysTo, "days")),
+        }.Where(f => f.Item2.Length > 0)];
+        packet = p;
+    }
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            await Api.SaveSeedAsync(new SeedPacket
+            {
+                Id = Id.ToString(), Revision = Form!.Revision ?? "", Left = Form.Left, SeedsLeft = Numbers.Read(Form.Counted), PlantId = Form.Plant ?? "", Variety = Form.Variety ?? "", Origin = Form.Origin, Supplier = Form.Supplier ?? "",
+                PackedOn = Form.Packed ?? "", UseBy = Form.UseBy ?? "", KeptIn = Form.KeptIn ?? "", DepthMm = Numbers.Read(Form.Depth), SpacingCm = Numbers.Read(Form.Space), RowSpacingCm = Numbers.Read(Form.Rows),
+                DaysFrom = Numbers.Read(Form.Days), DaysTo = Numbers.Read(Form.DaysTo), Note = Form.Note ?? "",
+            }, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            // It's shown above as it is now; saving again is saying theirs is right.
+            if (errors.ContainsKey("revision"))
+            {
+                await ReadAsync();
+                Form!.Revision = packet!.Revision;
+            }
+
+            return;
+        }
+
+        Nav.NavigateTo("/potager/seeds");
+    }
+}

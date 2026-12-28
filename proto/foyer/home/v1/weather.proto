@@ -1,0 +1,298 @@
+syntax = "proto3";
+
+package foyer.home.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Foyer.Contracts.Home.V1";
+
+// The weather where home is, fetched and kept by Foyer: from the household's own Home Assistant, or from Open-Meteo, which is sent a rough place and its height,
+// and nothing else (ADR-0015).
+service WeatherService {
+  // The weather for some days, for anyone in the household. A part that needs it asks IWeather, not this.
+  rpc GetWeather(GetWeatherRequest) returns (GetWeatherResponse) {
+    option (google.api.http) = {get: "/v1/weather"};
+  }
+
+  // Finds a town in Foyer's own list; nothing goes out. Adults only. What's typed is posted, so it's in no address.
+  rpc FindTowns(FindTownsRequest) returns (FindTownsResponse) {
+    option (google.api.http) = {
+      post: "/v1/weather/towns:find"
+      body: "*"
+    };
+  }
+
+  // Where home is, for the weather. Adults only.
+  rpc GetWeatherPlace(GetWeatherPlaceRequest) returns (GetWeatherPlaceResponse) {
+    option (google.api.http) = {get: "/v1/weather/place"};
+  }
+
+  // Says where home is, or puts its height or climate right. Somewhere new removes the weather there was. Adults only, and not by an assistant.
+  rpc SetWeatherPlace(SetWeatherPlaceRequest) returns (SetWeatherPlaceResponse) {
+    option (google.api.http) = {
+      put: "/v1/weather/place"
+      body: "*"
+    };
+  }
+
+  // What Home Assistant has that the weather can come from. Adults only.
+  rpc GetHouseWeather(GetHouseWeatherRequest) returns (GetHouseWeatherResponse) {
+    option (google.api.http) = {get: "/v1/weather/house"};
+  }
+
+  // Says where the weather comes from. Another source removes the weather there was. Adults only, and not by an assistant.
+  rpc SetWeatherSource(SetWeatherSourceRequest) returns (SetWeatherSourceResponse) {
+    option (google.api.http) = {
+      put: "/v1/weather/source"
+      body: "source"
+    };
+  }
+
+  // Stops the weather, and removes it and the place. Adults only, and not by an assistant.
+  rpc ClearWeatherPlace(ClearWeatherPlaceRequest) returns (ClearWeatherPlaceResponse) {
+    option (google.api.http) = {delete: "/v1/weather/place"};
+  }
+}
+
+enum Climate {
+  CLIMATE_UNSPECIFIED = 0;
+  CLIMATE_TROPICAL = 1;
+  CLIMATE_SUBTROPICAL = 2;
+  CLIMATE_WARM_TEMPERATE = 3;
+  CLIMATE_COOL_TEMPERATE = 4;
+  CLIMATE_ARID = 5;
+}
+
+enum WeatherSourceKind {
+  // Not chosen: nothing is asked for yet.
+  WEATHER_SOURCE_KIND_UNSPECIFIED = 0;
+  WEATHER_SOURCE_KIND_OPEN_METEO = 1;
+  WEATHER_SOURCE_KIND_HOME_ASSISTANT = 2;
+}
+
+// Where the weather comes from. Names are Home Assistant's own ids, "weather.home" and "sensor.garden_rain".
+message WeatherSource {
+  WeatherSourceKind kind = 1;
+  // The rest is for Home Assistant only. Required for it.
+  string weather = 2;
+  // Sensors at home, each used for what has already happened in place of what was forecast. Rain is one that counts up.
+  string rain_sensor = 3;
+  string wind_sensor = 4;
+  string gust_sensor = 5;
+  string temperature_sensor = 6;
+  string humidity_sensor = 7;
+  // What Home Assistant doesn't have is asked of Open-Meteo, which is then sent the rough place. Without it nothing leaves the house.
+  bool fill_in = 8;
+}
+
+// One hour. A figure the service didn't give is left out.
+message WeatherHour {
+  // RFC 3339, in UTC.
+  string at = 1;
+  optional double temperature_c = 2;
+  optional int32 humidity_pct = 3;
+  optional double dew_point_c = 4;
+  // In the hour before.
+  optional double rain_mm = 5;
+  // Of any at all, in the hour before.
+  optional int32 rain_chance_pct = 6;
+  optional double wind_kmh = 7;
+  // The strongest in the hour before.
+  optional double gust_kmh = 8;
+  // Where the wind comes from: 0 is north, 90 east.
+  optional int32 wind_from_deg = 9;
+  optional int32 cloud_pct = 10;
+  // Reference evapotranspiration in the hour before.
+  optional double et0_mm = 11;
+  // 6 cm down.
+  optional double soil_c = 12;
+  // Whether it hadn't happened when it was fetched.
+  bool forecast = 13;
+  bool daylight = 14;
+}
+
+// One day at home.
+message WeatherDay {
+  // YYYY-MM-DD.
+  string day = 1;
+  optional double min_c = 2;
+  optional double max_c = 3;
+  optional double rain_mm = 4;
+  optional double et0_mm = 5;
+  optional double gust_kmh = 6;
+  // Whether any of it hadn't happened when it was fetched.
+  bool forecast = 7;
+  // RFC 3339, in UTC. Empty where the sun doesn't that day.
+  string sunrise = 8;
+  string sunset = 9;
+  // Its evapotranspiration was worked out from the day's temperatures alone, which is rougher.
+  bool et0_rough = 10;
+}
+
+// A usual month there, from ten years of modelled weather.
+message ClimateMonth {
+  // 1 to 12.
+  int32 month = 1;
+  double mean_min_c = 2;
+  double mean_max_c = 3;
+  double mean_rain_mm = 4;
+  // A day.
+  double mean_et0_mm = 5;
+  // Nights below 2 degrees, which is what the Bureau of Meteorology's frost maps count.
+  double frost_nights = 6;
+}
+
+message GetWeatherRequest {
+  // The first day, YYYY-MM-DD at home. Empty: yesterday.
+  string from = 1;
+  // The last. Empty: six days from now. No more than 60 days in all.
+  string to = 2;
+}
+
+message GetWeatherResponse {
+  // Whether anyone has said where home is. Without it the rest is empty.
+  bool has_place = 1;
+  string town = 2;
+  // Chosen by an adult, else what it looks like.
+  Climate climate = 3;
+  // When it was last fetched, RFC 3339 in UTC. Empty: not yet.
+  string fetched_at = 4;
+  int32 age_minutes = 5;
+  // Over 6 hours old. Over a day, don't act on it.
+  bool stale = 6;
+  repeated WeatherHour hours = 7;
+  repeated WeatherDay days = 8;
+  // Empty until it's been worked out.
+  repeated ClimateMonth usual = 9;
+  // MM-DD. Empty when there's no usual frost.
+  string usual_first_frost = 10;
+  string usual_last_frost = 11;
+  // To be shown, as a link, wherever any of this is.
+  string credit = 12;
+  string credit_url = 13;
+  // To a tenth of a degree, for the sun.
+  double latitude = 14;
+  WeatherSourceKind source = 15;
+  // Why there's nothing newer, or what's missing: "Home Assistant isn't answering." Empty when all is well.
+  string trouble = 16;
+}
+
+message Town {
+  string id = 1;
+  string name = 2;
+  string state = 3;
+  // To a tenth of a degree.
+  double latitude = 4;
+  double longitude = 5;
+  // To the nearest 50.
+  int32 elevation_m = 6;
+}
+
+message FindTownsRequest {
+  // How its name starts: two letters or more.
+  string starts = 1;
+}
+
+message FindTownsResponse {
+  // Ten at most, the biggest first.
+  repeated Town towns = 1;
+}
+
+message WeatherPlace {
+  // Shown, never sent.
+  string town = 1;
+  // As they're sent: to a tenth of a degree.
+  double latitude = 2;
+  double longitude = 3;
+  // As it's sent: to the nearest 50. Left out when nobody has said.
+  optional int32 elevation_m = 4;
+  // What an adult chose. Unspecified: it follows the suggestion.
+  Climate climate = 5;
+  // Unspecified until it's been worked out.
+  Climate suggested = 6;
+  // "About 14 frosty nights a year."
+  string suggested_why = 7;
+  // MM-DD. Empty when there's no usual frost.
+  string first_frost = 8;
+  string last_frost = 9;
+  string set_by = 10;
+  // Exactly what goes out, in words. Empty when nothing does.
+  string sent = 11;
+  WeatherSource source = 12;
+  string trouble = 13;
+  // What the forecast in use doesn't give: "gusts", "humidity". Empty before the first.
+  repeated string missing = 14;
+  // The frosts are what an adult typed.
+  bool own_frosts = 15;
+}
+
+message GetHouseWeatherRequest {}
+
+message GetHouseWeatherResponse {
+  // Whether Home Assistant is connected to Foyer.
+  bool connected = 1;
+  // Why the rest is empty. Empty when it isn't.
+  string trouble = 2;
+  // Where it has home, already rounded to what Foyer would keep. The exact place isn't kept or shown.
+  HousePlace place = 3;
+  repeated HouseThing weathers = 4;
+  repeated HouseThing rain = 5;
+  // For wind and gusts alike.
+  repeated HouseThing wind = 6;
+  repeated HouseThing temperature = 7;
+  repeated HouseThing humidity = 8;
+}
+
+message HousePlace {
+  string name = 1;
+  double latitude = 2;
+  double longitude = 3;
+  int32 elevation_m = 4;
+}
+
+message HouseThing {
+  // "sensor.garden_rain".
+  string id = 1;
+  string name = 2;
+}
+
+message SetWeatherSourceRequest {
+  WeatherSource source = 1;
+}
+
+message SetWeatherSourceResponse {
+  WeatherPlace place = 1;
+}
+
+message GetWeatherPlaceRequest {}
+
+message GetWeatherPlaceResponse {
+  // Left out when nobody has said.
+  WeatherPlace place = 1;
+}
+
+// A town_id, or a latitude, longitude and name. Whatever is given is rounded before it's kept.
+message SetWeatherPlaceRequest {
+  // From FindTowns.
+  string town_id = 1;
+  double latitude = 2;
+  double longitude = 3;
+  // Up to 80 characters.
+  string town = 4;
+  // 0 to 5000. Left out: the town's own, or the service's for that point. The same town_id as now keeps the height there is.
+  optional int32 elevation_m = 5;
+  // Unspecified: follow the suggestion. The same town_id as now keeps what was chosen.
+  Climate climate = 6;
+  // The usual first and last frost, MM-DD, for a household that knows better or has none worked out. Both or neither; both empty goes back to what's worked out.
+  // Left out: as they were, if this is the same place.
+  optional string first_frost = 7;
+  optional string last_frost = 8;
+}
+
+message SetWeatherPlaceResponse {
+  WeatherPlace place = 1;
+}
+
+message ClearWeatherPlaceRequest {}
+
+message ClearWeatherPlaceResponse {}

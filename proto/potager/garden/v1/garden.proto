@@ -1,0 +1,192 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+import "potager/garden/v1/beds.proto";
+import "potager/garden/v1/plantings.proto";
+import "potager/garden/v1/plants.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// The garden from above, to scale: one map, or one for each of its areas. Anyone who can open the garden may look; changing it needs the permission "potager.plan".
+service GardenService {
+  // The maps: each area's size, every bed whether or not it's on one, and the weather in a line.
+  rpc GetGarden(GetGardenRequest) returns (GetGardenResponse) {
+    option (google.api.http) = {get: "/v1/garden"};
+  }
+
+  // One bed: what's in it, where there's room, and everything that has grown there.
+  rpc GetBed(GetBedRequest) returns (GetBedResponse) {
+    option (google.api.http) = {get: "/v1/beds/{id}"};
+  }
+
+  // Adds an area: "Back yard", with how big it is and which way it faces. Two can't have the same name.
+  rpc CreateArea(CreateAreaRequest) returns (CreateAreaResponse) {
+    option (google.api.http) = {
+      post: "/v1/areas"
+      body: "area"
+      response_body: "area"
+    };
+  }
+
+  // Changes an area's name, size or north. Nothing in it moves, and it can't be made too small for what's there.
+  rpc UpdateArea(UpdateAreaRequest) returns (UpdateAreaResponse) {
+    option (google.api.http) = {
+      put: "/v1/areas/{area.id}"
+      body: "area"
+      response_body: "area"
+    };
+  }
+
+  // Removes an area with nothing on its map. What's there has to be moved to another, or taken off the map, first.
+  rpc DeleteArea(DeleteAreaRequest) returns (DeleteAreaResponse) {
+    option (google.api.http) = {delete: "/v1/areas/{id}"};
+  }
+
+  // Puts a bed on a map, or moves, turns or measures it, moves it to another area, or takes it off. What's planted in it goes with it. Remembered for a day, so whoever did it can undo it.
+  rpc PlaceBed(PlaceBedRequest) returns (PlaceBedResponse) {
+    option (google.api.http) = {
+      post: "/v1/beds/{id}:place"
+      body: "*"
+    };
+  }
+
+  // Puts back one change this person made to the map: GetGarden's last_move. Refused when the bed has been changed since by anyone, and not offered again.
+  // One that's been undone already does nothing, so it can be sent twice.
+  rpc UndoMove(UndoMoveRequest) returns (UndoMoveResponse) {
+    option (google.api.http) = {
+      post: "/v1/garden/moves/{id}:undo"
+      body: "*"
+    };
+  }
+}
+
+// Somewhere beds are, with a map of its own.
+message Area {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Up to 60 characters: "Back yard". Required.
+  string name = 2;
+  // Across the map, 100 to 20000.
+  int32 width_cm = 3;
+  // Down the map, 100 to 20000.
+  int32 length_cm = 4;
+  // The compass bearing of the map's top, 0 to 359: 0 when north is up, 90 when east is.
+  int32 north_deg = 5;
+  // Of what was read. A change drawn from an older one is refused. Empty on update: whatever is there is changed.
+  string revision = 7;
+}
+
+message GetGardenRequest {
+  // A day before today, for what was in the ground then, in the beds as they are now. There are no marks, water, weather or last_move. Empty: today.
+  string on = 1;
+}
+
+message GetGardenResponse {
+  // The first made first. None until someone has drawn one.
+  repeated Area areas = 1;
+  // By name, with today's marks.
+  repeated Bed beds = 2;
+  // The day it's of. Empty: today.
+  string on = 5;
+  // "24° · wind 9 km/h · no rain today". Empty with no weather, or with none from the last day.
+  string weather_line = 6;
+  // When it was fetched, RFC 3339 in UTC. Empty: not yet.
+  string weather_as_of = 7;
+  // Over 6 hours old.
+  bool weather_stale = 8;
+  // To be shown, as a link, wherever the weather is. Empty when nobody has said where home is.
+  string credit = 9;
+  string credit_url = 10;
+  // What this person changed last, if they can still undo it.
+  Move last_move = 12;
+}
+
+// A change to the map.
+message Move {
+  string id = 1;
+  string bed_id = 2;
+  string bed_name = 3;
+}
+
+message GetBedRequest {
+  string id = 1;
+}
+
+message GetBedResponse {
+  // With today's marks.
+  Bed bed = 1;
+  // The clear spaces in it, the largest first, up to three. None for one that hasn't been measured.
+  repeated FreeSpace free = 2;
+  // What was in it and is finished, the latest first.
+  repeated Planting before = 3;
+  // The families best not grown here again yet, though part of the bed may be clear. None for a pot or a tree.
+  repeated FamilyHere families = 4;
+}
+
+// The last of a family to grow in a bed.
+message FamilyHere {
+  Family family = 1;
+  // "Tomato family".
+  string family_name = 2;
+  string plant_name = 3;
+  // When it was finished.
+  string last_on = 4;
+  // When the three years are up.
+  string clear_on = 5;
+}
+
+message CreateAreaRequest {
+  Area area = 1;
+}
+
+message CreateAreaResponse {
+  // As stored.
+  Area area = 1;
+}
+
+message UpdateAreaRequest {
+  // With its id.
+  Area area = 1;
+}
+
+message UpdateAreaResponse {
+  // As stored.
+  Area area = 1;
+}
+
+message DeleteAreaRequest {
+  string id = 1;
+}
+
+message DeleteAreaResponse {}
+
+message PlaceBedRequest {
+  string id = 1;
+  // Unspecified: as it was.
+  BedShape shape = 2;
+  // Zero: as it was. It has to be measured to go on the map.
+  int32 width_cm = 3;
+  int32 length_cm = 4;
+  // Absent: off the map. Its centre has to be inside the area.
+  Placement placement = 5;
+  // From the bed as it was read. Empty: whatever is there is changed.
+  string revision = 6;
+}
+
+message PlaceBedResponse {
+  // As stored.
+  Bed bed = 1;
+  // For UndoMove. Empty when nothing changed.
+  string move_id = 2;
+}
+
+message UndoMoveRequest {
+  string id = 1;
+}
+
+message UndoMoveResponse {
+  // As it is again. Absent when undoing it removed a bed that had just been added, or there was nothing to undo.
+  Bed bed = 1;
+}

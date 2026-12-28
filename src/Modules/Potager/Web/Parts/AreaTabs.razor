@@ -1,0 +1,15 @@
+@* The garden's areas, over the map. Nothing with only one. *@
+@if (Areas.Count > 1)
+{
+    <nav class="areas" aria-label="Areas">
+        @foreach (var area in Areas) { <a href="@(Edit ? AreaPages.Edit(area.Id) : AreaPages.View(area, true) + (On.Length > 0 ? "?on=" + On : ""))" aria-current="@(area.Id == Shown.Id ? "page" : null)">@area.Name</a> }
+    </nav>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Area> Areas { get; set; } = [];
+    [Parameter, EditorRequired] public Area Shown { get; set; } = new();
+    /// <summary>An earlier day, kept from one to the next.</summary>
+    [Parameter] public string On { get; set; } = "";
+    [Parameter] public bool Edit { get; set; }
+}

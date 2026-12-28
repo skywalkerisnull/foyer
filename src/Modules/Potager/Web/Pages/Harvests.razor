@@ -30,7 +30,7 @@
                 @foreach (var h in found.Harvests)
                 {
                     <div class="li part">
-                        <span class="grow"><strong>@h.PlantName, @GardenText.Amount(h.Amount, h.Unit)</strong><small>@string.Join(" · ", new[] { GardenText.Day(h.PickedOn, Clock.Today), h.PickedBy, h.BedName, h.Note, found.Pantry == Pantry.Unspecified ? "" : h.InPantry ? "In the pantry" : h.PantryWaiting ? "Not in the pantry yet" : "" }.Where(x => x.Length > 0))</small></span>
+                        <span class="grow"><strong>@h.PlantName, @GardenText.Amount(h.Amount, h.Unit)</strong><small>@string.Join(" · ", new[] { GardenText.Day(h.PickedOn, Clock.Today), h.PickedBy, JobRules.In(h.BedName, h.AreaName), h.Note, found.Pantry == Pantry.Unspecified ? "" : h.InPantry ? "In the pantry" : h.PantryWaiting ? "Not in the pantry yet" : "" }.Where(x => x.Length > 0))</small></span>
                         <div class="btns" style="margin-top:0">
                         @if (Told != "refused" && !h.InPantry && h.ForPantry && (found.Pantry == Pantry.Ready || (found.Pantry == Pantry.NotAnswering && h.PantryWaiting)))
                         {
