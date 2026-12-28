@@ -13,8 +13,7 @@ using static Prospera.IntegrationTests.AssistantScene;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What the assistant's tools answer, when they refuse, and what is written down about it. Driven by the SDK's own client.</summary>
-[Collection(ProsperaCollection.Name)]
-public class AssistantToolTests(ProsperaFixture fixture)
+public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 

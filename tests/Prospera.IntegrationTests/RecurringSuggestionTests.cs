@@ -7,8 +7,7 @@ using Date = Google.Type.Date;
 namespace Prospera.IntegrationTests;
 
 /// <summary>What seems to recur in a household's transactions, each test with a database of its own on Christmas Day 2026.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));
     private readonly string subject = ProsperaFixture.NewSubject();

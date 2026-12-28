@@ -7,8 +7,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>Reconciling an account with its statements, through the API and on the pages. The figures are invented.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class ReconciliationTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class ReconciliationTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private Household home = null!;
     private Account account = null!;

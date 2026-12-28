@@ -59,7 +59,7 @@
     {
         var ct = Context.RequestAborted;
         var read = await HouseholdNames.LoadAsync(Api, ct);
-        foreach (var budget in read.Budgets) stopped.AddRange((await Api.ListEnvelopesAsync(budget.Id, includeArchived: true, ct)).Where(e => e.ArchivedFrom is not null).Select(e => (budget, e)));
+        stopped.AddRange((await Api.ListEnvelopesOfEachAsync(read.Budgets, includeArchived: true, ct)).Where(e => e.Envelope.ArchivedFrom is not null));
         accounts = [.. read.TransactionAccounts];
         holding = await Api.SuggestBudgetAccountsAsync(ct);
         names = read;

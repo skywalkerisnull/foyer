@@ -6,8 +6,7 @@ using static Prospera.IntegrationTests.Household;
 namespace Prospera.IntegrationTests;
 
 /// <summary>/prospera/recurring shows the whole household's items, so each test has a database of its own, on Christmas Day 2026.</summary>
-[Collection(ProsperaCollection.Name)]
-public sealed class RecurringPageTests(ProsperaFixture fixture) : IAsyncLifetime
+public sealed class RecurringPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
     private readonly ProsperaFactory host = fixture.OnNewDatabase(new DateOnly(2026, 12, 25));
     private Household home = null!;
