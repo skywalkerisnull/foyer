@@ -77,7 +77,7 @@ public sealed class Visit : IAsyncDisposable
                 if (r.width && (r.height < 44 || r.right > innerWidth + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${r.width}x${r.height}`);
               }
               // An iPhone draws these at a size of its own, over what's beside them, unless told not to. No browser here does, so it's the telling that's looked for.
-              for (const e of main.querySelectorAll('input:is([type=date], [type=time], [type=month])')) {
+              for (const e of document.querySelectorAll('input:is([type=date], [type=time], [type=month])')) {
                 const s = getComputedStyle(e), r = e.getBoundingClientRect(), p = e.parentElement.getBoundingClientRect();
                 if (s.appearance !== 'none' || s.minWidth !== '0px' || (r.width && r.right > p.right + 1)) out.push(`${e.outerHTML.slice(0, 80)}: ${s.appearance}, ${s.minWidth}, ${r.right} of ${p.right}`);
               }
