@@ -125,7 +125,7 @@ public class RulesTests
     [InlineData("2026-12-26T18:59:00Z", true)]
     [InlineData("2026-12-26T19:00:00Z", false)] // too late to be worth saying
     public void A_reminder_has_its_moment(string now, bool time) =>
-        Assert.Equal(time, Reminders.IsTime(Today, new NotificationLead(1, new TimeOnly(17, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"), DateTimeOffset.Parse(now, CultureInfo.InvariantCulture)));
+        Assert.Equal(time, Reminders.IsTime(Today, new NotificationLead(1, new TimeOnly(17, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"), DateTimeOffset.Parse(now, CultureInfo.InvariantCulture), TablinumSettings.StillWorth.Usually()));
 
     [Theory]
     [InlineData("2026-12-19T22:59:00Z", false)]
@@ -136,7 +136,7 @@ public class RulesTests
     [InlineData("2026-12-27T09:59:00Z", true)] // the day itself
     [InlineData("2026-12-27T22:00:00Z", false)] // gone
     public void Whats_to_buy_is_said_whenever_its_found_out(string now, bool time) =>
-        Assert.Equal(time, Reminders.IsTimeToBuy(Today, new NotificationLead(7, new TimeOnly(9, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"), DateTimeOffset.Parse(now, CultureInfo.InvariantCulture)));
+        Assert.Equal(time, Reminders.IsTimeToBuy(Today, new NotificationLead(7, new TimeOnly(9, 0)), TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"), DateTimeOffset.Parse(now, CultureInfo.InvariantCulture), TablinumSettings.LateFrom.Usually(), TablinumSettings.LateUntil.Usually()));
 
     [Fact]
     public void A_reminder_at_a_time_the_clocks_skip_comes_after() =>

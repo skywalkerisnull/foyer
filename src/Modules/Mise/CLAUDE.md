@@ -18,6 +18,10 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   both together** (`CookCalculatorTests` compares them).
 - **Data** — `MiseDbContext` with snake_case tables; migrations apply at boot. Tag search uses a mapped
   `array_to_string` because EF can't translate predicates over the `text[]` column.
+- **Settings** — `MiseSettings` (`/docs/adr/0019`): what a home, a person or a screen may choose, each usually what Mise always did; figures below are the usual ones. Read
+  through `ISettings` each time (`PlanWays.For(http)` for the plan's, once a page) and hand the value to the pure rules (`CookWays` for cooking). The scripts have no figures of their own: a page says them in `<CookSounds />`, the offline cook gets them in
+  `/offline/data`'s `ways`, and they're part of every stamp. How roasts are liked is only ever one of what the guide offers; a done timer always rings once. How long leftovers keep in the fridge (3 days), meat's bench
+  time and probe temperatures are food safety, so never settings.
 - **Permissions** — `MisePolicies`: `mise.plan` (also marking others out), `mise.recipes`, `mise.shopping`, `mise.freezer` (also marking cooked), `mise.kitchen` (people, takeaway, roast guides); "parent" below means someone who has the one that fits. Pages take what they need (`PlanMay`, `CanEdit`, `CanShop`), offline data carries `canPlan` and `canMarkCooked`.
 - **Plans** — `MealPlanGrpcService` (`proto/mise/plans/v1`). Weeks run **Saturday–Friday** (`Plans/Weeks.cs`); any
   date in a week addresses it. Entries are PLANNED or CANDIDATE: parents add candidates, anyone votes (one vote per

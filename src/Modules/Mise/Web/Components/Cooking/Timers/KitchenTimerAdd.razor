@@ -1,6 +1,7 @@
 @* "Add a timer": a details holding a plain form. Name it (the current step and the usual suspects are offered), then
    start it with one of the quick presets, or set the minutes with the stepper or type a time ("10", "2:30") and press
    Start timer. In cook mode a step with a duration also offers "Time step 7 · 10 min" in one press. *@
+@inject ISettings Settings
 @{
     var step = Model.Suggestion;
     var names = new[] { step?.Label, "Pasta", "Rice", "Eggs", "Potatoes", "Garlic bread", "Toast" }
@@ -29,14 +30,14 @@
         <fieldset class="kt-presets">
             <legend class="field__label">Start it for</legend>
             <div class="kt-presets__list">
-                @foreach (var minutes in KitchenTimerInput.PresetMinutes)
+                @foreach (var minutes in KitchenTimerInput.Presets(Settings.Get(MiseSettings.TimerPresets, HttpContext)))
                 {
                     <button type="submit" name="preset" value="@(minutes * 60)" class="btn btn--secondary btn--sm" id="@($"{Prefix}timer-preset-{minutes}")">@minutes min</button>
                 }
             </div>
         </fieldset>
         <div class="kt-custom">
-            <InputStepper Id="@($"{Prefix}timer-minutes")" Name="minutes" Label="Minutes" Value="@(step is { Seconds: > 0 } ? Math.Min(1440, step.Seconds / 60) : 10)" Min="1" Max="1440"
+            <InputStepper Id="@($"{Prefix}timer-minutes")" Name="minutes" Label="Minutes" Value="@(step is { Seconds: > 0 } ? Math.Min(1440, step.Seconds / 60) : Settings.Get(MiseSettings.TimerStartsAt))" Min="1" Max="1440"
                           DecreaseLabel="A minute less" IncreaseLabel="A minute more" />
             <TextField Id="@($"{Prefix}timer-time")" Label="Or type a time" Name="time" Hint="Minutes, or m:ss" autocomplete="off" placeholder="2:30" inputmode="numeric" />
         </div>
@@ -45,6 +46,7 @@
 </details>
 
 @code {
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
     [Parameter, EditorRequired] public KitchenTimersModel Model { get; set; } = null!;
     [Parameter] public string Prefix { get; set; } = "";
     [Parameter] public bool Open { get; set; }

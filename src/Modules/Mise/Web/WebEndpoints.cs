@@ -44,16 +44,16 @@ internal static class WebEndpoints
 
         // htmx: the start sheet over the recipe page (the /recipes/{id}/prep page is its no-JS form), and its form,
         // re-rendered whole from its fields on every change (errors and hints depend on them, not only the preview). Any member may cook.
-        app.MapGet("/recipes/{id}/_prep", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, MiseApiClient api, TimeProvider clock,
+        app.MapGet("/recipes/{id}/_prep", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
             IConfiguration configuration, CancellationToken ct) =>
         {
-            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), ct);
+            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingPanel>(new { Model = model, Open = false });
         });
-        app.MapGet("/recipes/{id}/_prep-sheet", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, MiseApiClient api, TimeProvider clock,
+        app.MapGet("/recipes/{id}/_prep-sheet", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
             IConfiguration configuration, CancellationToken ct) =>
         {
-            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), ct);
+            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingSheet>(new { Model = model });
         });
 
@@ -100,13 +100,13 @@ internal static class WebEndpoints
             http.Response.Headers["HX-Replace-Url"] = "/mise/plan";
             return new RazorComponentResult<PlanBody>(new
             {
-                Model = await PlanLoader.LoadAsync(api, null, Today(http), PlanMay.Of(http.User), null, ct, SignedIn.Name(http.User), null, choice),
+                Model = await PlanLoader.LoadAsync(api, null, Today(http), PlanMay.Of(http.User), PlanWays.For(http), null, ct, SignedIn.Name(http.User), null, choice),
             });
         });
 
         app.MapGet("/plan/{week}/_add", async (string week, [AsParameters] AddMealQuery query, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
-            var model = await AddMealModel.LoadAsync(api, week, query.ToRequest(), Today(http), ct);
+            var model = await AddMealModel.LoadAsync(api, week, query.ToRequest(), Today(http), PlanWays.For(http), ct);
             return new RazorComponentResult<AddMealPanel>(new { Model = model with { CanAddPlaces = http.User.May(MisePolicies.Kitchen) }, Open = false });
         }).RequireAuthorization(MisePolicies.Plan);
 
@@ -120,7 +120,7 @@ internal static class WebEndpoints
             var servings = form.Servings;
             if (servings is not null && form.Kind is not null && !form.FreezerCook)
             {
-                servings = (await AddMealModel.LoadAsync(api, week, AddRequest(form, null), Today(http), ct)).TypedServings(servings);
+                servings = (await AddMealModel.LoadAsync(api, week, AddRequest(form, null), Today(http), PlanWays.For(http), ct)).TypedServings(servings);
             }
 
             var template = new MealEntry
@@ -171,8 +171,9 @@ internal static class WebEndpoints
             {
                 // "2 nights", "Weekday lunches", "Next week ›": the sheet again with the days changed, nothing planned.
                 var openedWeek = Weeks.StartOf(opened);
-                var shown = BulkDays.Clamp(Weeks.TryParse(form.BulkWeek, out var w) ? w : openedWeek, openedWeek);
-                var stepped = BulkDays.StepWeek(form.Mode, shown, openedWeek);
+                var ahead = PlanWays.For(http).WeeksAhead;
+                var shown = BulkDays.Clamp(Weeks.TryParse(form.BulkWeek, out var w) ? w : openedWeek, openedWeek, ahead);
+                var stepped = BulkDays.StepWeek(form.Mode, shown, openedWeek, ahead);
                 var quick = BulkDays.Quick(form.Mode, opened, shown, Today(http));
                 var days = quick is null ? (form.DaysPosted ? form.Days ?? [] : [BulkDays.Format(new BatchDay(opened, openedSlot))])
                     : [.. quick.Select(BulkDays.Format)];
@@ -221,7 +222,7 @@ internal static class WebEndpoints
                 {
                     var cook = entries[0];
                     cook.FreezerCook = true;
-                    cook.ExtraToFreeze = form.FreezerPortions ?? AddMealModel.DefaultFreezerPortions;
+                    cook.ExtraToFreeze = form.FreezerPortions ?? PlanWays.For(http).FreezerPortions;
                     cook.Servings = 0;
                     cook.EaterIds.Clear();
                     cook.Status = MealEntryStatus.Planned;
@@ -330,7 +331,7 @@ internal static class WebEndpoints
         app.MapGet("/plan/entries/_didnt-happen", async Task<IResult> (string? id, string? week, string? what, string? to, HttpContext http, MiseApiClient api,
             CancellationToken ct) =>
         {
-            var model = await DidntHappenModel.LoadAsync(api, id ?? "", week, what, to, Today(http), http.User.May(MisePolicies.Freezer), ct);
+            var model = await DidntHappenModel.LoadAsync(api, id ?? "", week, what, to, Today(http), http.User.May(MisePolicies.Freezer), PlanWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<DidntHappenPanel>(new { Model = model, Open = false });
         }).RequireAuthorization(MisePolicies.Plan);
 
@@ -419,7 +420,7 @@ internal static class WebEndpoints
         app.MapGet("/plan/{week}/_day/{date}",async Task<IResult> (string week, string date, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
             if (!Weeks.TryParse(date, out var day)) return Results.NotFound();
-            var plan = await PlanLoader.LoadAsync(api, date, Today(http), PlanMay.Of(http.User), null, ct, SignedIn.Name(http.User));
+            var plan = await PlanLoader.LoadAsync(api, date, Today(http), PlanMay.Of(http.User), PlanWays.For(http), null, ct, SignedIn.Name(http.User));
             return new RazorComponentResult<DayPanel>(new { Model = await DayPanelModel.LoadAsync(api, plan, day, ct), Open = false });
         });
 
@@ -429,7 +430,7 @@ internal static class WebEndpoints
             var today = Today(http);
             var start = Weeks.StartOf(Weeks.TryParse(week, out var w) ? w : today);
             var freezer = await api.ListFreezerBatchesAsync(false, ct);
-            var shelf = await PlanLoader.LoadShelfAsync(api, today, q, freezer, ct);
+            var shelf = await PlanLoader.LoadShelfAsync(api, today, PlanWays.For(http), q, freezer, ct);
             return new RazorComponentResult<ShelfResults>(new { WeekStart = Weeks.ToText(start), Today = today, Shelf = shelf });
         }).RequireAuthorization(MisePolicies.Plan);
 
@@ -857,7 +858,7 @@ internal static class WebEndpoints
             var toSave = person.Clone();
             if (toSave.Portion == 0 && toSave.Role != HouseholdRole.Unspecified)
             {
-                toSave.Portion = (double)PeopleRules.DefaultPortion(toSave.Role);
+                toSave.Portion = (double)PeopleRules.DefaultPortion(toSave.Role, http.RequestServices.GetRequiredService<ISettings>());
             }
 
             IReadOnlyDictionary<string, string> fields = new Dictionary<string, string>();
@@ -1033,7 +1034,7 @@ internal static class WebEndpoints
             });
 
             if (!IsHtmx(http)) return Results.Redirect($"/mise/plan/{weekStart}/day/{day}{ErrorQuery(error)}");
-            var plan = await PlanLoader.LoadAsync(api, day, Today(http), PlanMay.Of(http.User), null, ct, SignedIn.Name(http.User));
+            var plan = await PlanLoader.LoadAsync(api, day, Today(http), PlanMay.Of(http.User), PlanWays.For(http), null, ct, SignedIn.Name(http.User));
             var panel = await DayPanelModel.LoadAsync(api, plan, date, ct) with { Error = error };
             return new RazorComponentResult<DayPanelUpdate>(new { Model = panel, Behind = await PlanBehindAsync(http, api, day, null, ct) });
         });
@@ -1093,7 +1094,7 @@ internal static class WebEndpoints
     {
         if (IsHtmx(http))
         {
-            var model = await AddMealModel.LoadAsync(api, week, AddRequest(form, error), Today(http), ct);
+            var model = await AddMealModel.LoadAsync(api, week, AddRequest(form, error), Today(http), PlanWays.For(http), ct);
             http.Response.Headers["HX-Retarget"] = "#panel-host";
             http.Response.Headers["HX-Reswap"] = "innerHTML";
             return new RazorComponentResult<AddMealPanel>(new { Model = model with { CanAddPlaces = http.User.May(MisePolicies.Kitchen) }, Open = false });
@@ -1155,17 +1156,17 @@ internal static class WebEndpoints
     private static Task<PlanModel> PlanBehindAsync(HttpContext http, MiseApiClient api, string? weekText, string? error, CancellationToken ct)
     {
         var today = Today(http);
-        var range = PlanRanges.FromRequest(http.Request);
+        var (range, ways) = (PlanRanges.For(http), PlanWays.For(http));
         var earlier = false;
         if (Uri.TryCreate(http.Request.Headers["HX-Current-URL"].FirstOrDefault(), UriKind.Absolute, out var page))
         {
             var path = page.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
             var onToday = path is ["mise"] or ["mise", "plan"] || (path is ["mise", "plan", var on, ..] && Weeks.TryParse(on, out var shown) && Weeks.StartOf(shown) == Weeks.StartOf(today));
-            if (onToday && Weeks.TryParse(weekText, out var date) && PlanRanges.WeeksOf(range, today).Contains(Weeks.StartOf(date))) weekText = Weeks.ToText(today);
+            if (onToday && Weeks.TryParse(weekText, out var date) && PlanRanges.WeeksOf(range, today, ways).Contains(Weeks.StartOf(date))) weekText = Weeks.ToText(today);
             earlier = onToday && page.Query.Contains("earlier=1", StringComparison.Ordinal);
         }
 
-        return PlanLoader.LoadAsync(api, weekText, today, PlanMay.Of(http.User), error, ct, SignedIn.Name(http.User), null, range, earlier);
+        return PlanLoader.LoadAsync(api, weekText, today, PlanMay.Of(http.User), ways, error, ct, SignedIn.Name(http.User), null, range, earlier);
     }
 
     private static async Task<IResult> ShoppingListAsync(HttpContext http, MiseApiClient api, string weekStart, CancellationToken ct, string? error = null,
@@ -1185,7 +1186,7 @@ internal static class WebEndpoints
             CanPlan = http.User.May(MisePolicies.Plan),
             CanShop = http.User.May(MisePolicies.Shopping),
             ShoppedOn = list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), configuration) : (DateOnly?)null,
-            View = view ?? ShoppingByMeal.ViewFrom(null, http.Request.Cookies[ShoppingByMeal.CookieName]),
+            View = view ?? ShoppingByMeal.ViewFrom(null, http),
         });
     }
 

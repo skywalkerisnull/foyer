@@ -16,7 +16,7 @@ internal static class RunningLook
 
     public static bool IsChanged(RunningSetting s) => s.Says is not null || s.Trial is not null;
 
-    public static string Words(RunningSetting s, string value) => SettingsLook.Words(s.Kind, value, s.Choices);
+    public static string Words(RunningSetting s, string value) => SettingsLook.Words(s.Kind, value, s.Choices, s.Measure);
 
     /// <summary>One line: what it is, and where that came from.</summary>
     public static string Now(RunningSetting s) => $"{Capital(Words(s, s.Value))}. " + (s.FixedInFiles ? "Fixed by the server's files." : s.Source switch
@@ -46,13 +46,16 @@ internal static class RunningLook
         if (s.TriedFirst) yield return "It could shut people out, so a change is tried for ten minutes and goes back unless you keep it.";
     }
 
+    /// <summary>One change that was made. Before the first nothing was chosen here, and after it's put back nothing is.</summary>
+    public static string Said(PastChange c) => (c.Was.Length, c.Became.Length) is (0, 0) ? "Put back" : c.Was.Length == 0 ? $"Set to {c.Became}" : c.Became.Length == 0 ? $"Put back from {c.Was}" : $"From {c.Was} to {c.Became}";
+
     private static string Of(RunningSetting s, RunningWord says)
     {
         var kind = (Foyer.SettingKind)((int)s.Kind - 1);
         List<string> words = [];
         if (says.HasValue) words.Add(Words(s, says.Value));
-        if (says.HasLeast) words.Add("at least " + SettingWords.Limit(kind, says.Least));
-        if (says.HasMost) words.Add("at most " + SettingWords.Limit(kind, says.Most));
+        if (says.HasLeast) words.Add("at least " + SettingWords.Limit(kind, says.Least, s.Measure));
+        if (says.HasMost) words.Add("at most " + SettingWords.Limit(kind, says.Most, s.Measure));
         if (says.Choices.Count > 0) words.Add("only " + string.Join(" or ", says.Choices.Select(c => Words(s, c))));
         if (says.Locked) words.Add("fixed");
         return string.Join(", ", words);
@@ -60,7 +63,7 @@ internal static class RunningLook
 
     /// <summary>What a limit's box counts, so that every figure in the row is a whole number of them.</summary>
     public static (int Of, string Name) Unit(RunningSetting s) => s.Kind is Kind.Duration or Kind.Size
-        ? SettingWords.Unit(s.Kind == Kind.Size ? Foyer.SettingKind.Size : Foyer.SettingKind.Duration, s.Least, s.Most, s.Says is { HasLeast: true } l ? l.Least : s.Least, s.Says is { HasMost: true } m ? m.Most : s.Most) : (1, "");
+        ? SettingWords.Unit(s.Kind == Kind.Size ? Foyer.SettingKind.Size : Foyer.SettingKind.Duration, s.Least, s.Most, s.Says is { HasLeast: true } l ? l.Least : s.Least, s.Says is { HasMost: true } m ? m.Most : s.Most) : (1, s.Measure);
 
     /// <summary>What's said now as the form keeps it, so that a change made since is noticed.</summary>
     public static string Mark(RunningSetting s) => Google.Protobuf.JsonFormatter.Default.Format(s.Says ?? new());

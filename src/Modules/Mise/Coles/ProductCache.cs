@@ -10,19 +10,20 @@ namespace Mise.Server.Coles;
 /// The product search with a memory: everything found is kept, and the same words are answered from it. A price a few weeks old is
 /// fine here. The whole answer is kept in the search's own order, so a change to <see cref="ProductRanking"/> applies to it too.
 /// </summary>
-public sealed partial class ProductCache(MiseDbContext db, IProductSearch search, TimeProvider clock)
+public sealed partial class ProductCache(MiseDbContext db, IProductSearch search, TimeProvider clock, ISettings settings)
 {
-    /// <summary>After this the shop is asked again, to pick up new products; what's kept still answers if it can't be reached.</summary>
-    public static readonly TimeSpan Fresh = TimeSpan.FromDays(30);
-    /// <summary>"Nothing found" is kept only a day, in case the search was having a bad one.</summary>
-    public static readonly TimeSpan FreshNothing = TimeSpan.FromDays(1);
+    /// <summary>
+    /// After this many days the shop is asked again, to pick up new products; what's kept still answers if it can't be reached. "Nothing found" is
+    /// usually kept only a day, in case the search was having a bad one.
+    /// </summary>
+    private TimeSpan Fresh(bool found) => TimeSpan.FromDays(settings.Get(found ? MiseSettings.ProductsKept : MiseSettings.NothingKept, Whom.Platform));
     private const long SaveLock = 0x4d69_7365_5072_6f64; // "MiseProd"
 
     public async Task<IReadOnlyList<FoundProduct>> SearchAsync(string words, CancellationToken ct)
     {
-        var key = Key(words);
+        var key = Key(words, settings.Get(MiseSettings.ColesStore));
         var kept = await db.ProductSearches.AsNoTracking().Include(s => s.Results).ThenInclude(r => r.Product).FirstOrDefaultAsync(s => s.Words == key, ct);
-        if (kept is not null && clock.GetUtcNow() - kept.SearchedAt < (kept.Results.Count > 0 ? Fresh : FreshNothing)) return Read(kept);
+        if (kept is not null && clock.GetUtcNow() - kept.SearchedAt < Fresh(kept.Results.Count > 0)) return Read(kept);
 
         IReadOnlyList<FoundProduct> found;
         try
@@ -38,8 +39,12 @@ public sealed partial class ProductCache(MiseDbContext db, IProductSearch search
         return found;
     }
 
-    /// <summary>The same words however they're typed: lower case, single spaces.</summary>
-    public static string Key(string words) => Gaps().Replace(words, " ").Trim().ToLowerInvariant();
+    /// <summary>The same words however they're typed: lower case, single spaces. Another store than the usual one has answers of its own.</summary>
+    public static string Key(string words, int store)
+    {
+        var key = Gaps().Replace(words, " ").Trim().ToLowerInvariant();
+        return store == MiseSettings.ColesStore.Usually() ? key : $"{key} @{store}";
+    }
 
     private static List<FoundProduct> Read(ProductSearchEntity kept) =>
         [.. kept.Results.OrderBy(r => r.Position).Select(r => r.Product!).Select(p =>

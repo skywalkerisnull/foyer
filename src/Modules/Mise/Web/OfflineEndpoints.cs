@@ -28,7 +28,10 @@ internal static class OfflineEndpoints
         {
             var today = Weeks.Today(clock, configuration);
             var start = Weeks.StartOf(today);
-            DateOnly[] starts = [start, start.AddDays(7)];
+            var settings = http.RequestServices.GetRequiredService<ISettings>();
+            var ways = CookWays.For(http).ToJson();
+            ways["newMeal"] = (int)PlanWays.For(http).NewMeal;
+            DateOnly[] starts = [.. Enumerable.Range(0, settings.Get(MiseSettings.KeptOffline)).Select(i => start.AddDays(7 * i))];
             var weeks = new List<Week>();
             foreach (var s in starts) weeks.Add(await api.GetWeekAsync(Weeks.ToText(s), ct));
             var people = await api.ListPeopleAsync(ct);
@@ -40,7 +43,7 @@ internal static class OfflineEndpoints
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
                 + Weeks.ToText(today) + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + http.Request.Cookies["foyer.theme"]
-                + PlanRanges.Name(PlanRanges.FromRequest(http.Request));
+                + PlanRanges.Name(PlanRanges.For(http)) + PlanWays.For(http) + ways.ToJsonString();
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
 
@@ -87,6 +90,9 @@ internal static class OfflineEndpoints
                 ["sessions"] = Array(sessions),
                 ["freezer"] = Array(freezer),
                 ["recipes"] = new JsonArray([.. recipes.Select(r => new JsonObject { ["id"] = r.Id, ["title"] = r.Title, ["servings"] = r.Servings })]),
+                ["ways"] = ways,
+                // This week's the worker knows by itself. A shopping list changes with every tick, so they're asked for each time and have no stamp.
+                ["always"] = new JsonArray([.. starts.Skip(1).Select(Weeks.ToText).SelectMany(w => new[] { $"/mise/shopping/{w}", $"/mise/plan/{w}" }).Select(u => JsonValue.Create(u))]),
                 ["saves"] = saves,
             };
             http.Response.Headers.CacheControl = "no-store";

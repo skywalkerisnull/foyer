@@ -32,6 +32,9 @@ public sealed record SettingsView(string? Search, bool Changed, string Page = "/
 /// <summary>Which settings the page shows and what it says of each. It's worked out from what the API answered alone.</summary>
 internal static class SettingsLook
 {
+    /// <summary>Times are said as they are here: "2:31 am".</summary>
+    public static CultureInfo Au { get; } = CultureInfo.GetCultureInfo("en-AU");
+
     /// <summary>As many of a part's as are shown without asking for more.</summary>
     public const int Few = 8;
 
@@ -81,8 +84,8 @@ internal static class SettingsLook
     public static bool Shown(SettingsView view, bool changed, IEnumerable<string> says) => (!view.Changed || changed)
         && (view.Search?.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(word => says.Any(s => CultureInfo.InvariantCulture.CompareInfo.IndexOf(s, word, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0)) ?? true);
 
-    public static string Words(Contract s, string value) => Words(s.Kind, value, s.Choices);
-    public static string Words(Kind kind, string value, IEnumerable<SettingChoice> choices) => SettingWords.Of((Foyer.SettingKind)((int)kind - 1), value, choices.Select(c => (c.Value, c.Name)));
+    public static string Words(Contract s, string value) => Words(s.Kind, value, s.Choices, s.Measure);
+    public static string Words(Kind kind, string value, IEnumerable<SettingChoice> choices, string measure) => SettingWords.Of((Foyer.SettingKind)((int)kind - 1), value, choices.Select(c => (c.Value, c.Name)), measure);
 
     /// <summary>Where its value came from, and whatever else someone would wonder at.</summary>
     public static string Where(Contract s, TimeZoneInfo zone)

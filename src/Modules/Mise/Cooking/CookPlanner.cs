@@ -12,7 +12,20 @@ namespace Mise.Server.Cooking;
 /// <param name="StartTime">Work forward from this. With neither, the plan starts at <paramref name="Now"/>.</param>
 /// <param name="Picks">What's picked from the recipe's pick groups; null: its defaults (<see cref="Recipes.IngredientPicking"/>).</param>
 public sealed record CookPlanInput(Recipe Recipe, RoastProfile? Profile, int Servings, int WeightGrams, Doneness Doneness,
-    DateTimeOffset? ServeTime, DateTimeOffset? StartTime, DateTimeOffset Now, IngredientPicks? Picks = null);
+    DateTimeOffset? ServeTime, DateTimeOffset? StartTime, DateTimeOffset Now, IngredientPicks? Picks = null)
+{
+    public HeatingUp Heats { get; init; } = HeatingUp.Usual;
+}
+
+/// <summary>How many minutes this home's oven and air fryer take to heat up.</summary>
+public sealed record HeatingUp(int Oven, int AirFryer)
+{
+    public static HeatingUp Usual { get; } = new(MiseSettings.OvenHeats.Usually(), MiseSettings.AirFryerHeats.Usually());
+
+    public static HeatingUp Of(ISettings settings) => new(settings.Get(MiseSettings.OvenHeats), settings.Get(MiseSettings.AirFryerHeats));
+
+    public int For(Appliance appliance) => appliance == Appliance.AirFryer ? AirFryer : Oven;
+}
 
 /// <summary>
 /// Turns a recipe into a cook plan: ingredients scaled to the servings, and every method step timed from its rule
@@ -64,7 +77,7 @@ public static class CookPlanner
             plan = Build(input, servings, scale, grams, start + lead);
         }
 
-        Heat(plan, plan.Roast is { } roast && recipe.RoastProfileId.Length > 0 && input.Profile is { } profile ? [new Roasting(roast, profile, recipe.Title, true)] : [], recipe.Title);
+        Heat(plan, plan.Roast is { } roast && recipe.RoastProfileId.Length > 0 && input.Profile is { } profile ? [new Roasting(roast, profile, recipe.Title, true)] : [], recipe.Title, input.Heats);
         return plan;
     }
 
@@ -124,12 +137,9 @@ public static class CookPlanner
                 roasts.Add(new Roasting(roast, profile, inputs[d].Recipe.Title, d == 0));
         }
 
-        Heat(meal, roasts, main.Recipe.Title);
+        Heat(meal, roasts, main.Recipe.Title, main.Heats);
         return meal;
     }
-
-    /// <summary>How long an appliance takes to heat up: the oven as <see cref="RoastCalculator.PreheatMinutes"/>.</summary>
-    public static int HeatUpMinutes(Appliance appliance) => appliance == Appliance.AirFryer ? 3 : RoastCalculator.PreheatMinutes;
 
     private sealed record Use(Appliance Appliance, int Celsius, DateTimeOffset From, DateTimeOffset To, string Dish, bool Announced);
 
@@ -144,7 +154,7 @@ public static class CookPlanner
     /// clash and changes nothing; a step at 0 takes it as it is. It goes off when its last step ends. The roast's own steps already
     /// say when the oven goes on and down, so those changes are followed but not repeated, and a roast alone gets no "off".
     /// </summary>
-    private static void Heat(CookPlan plan, IReadOnlyList<Roasting> roasts, string title)
+    private static void Heat(CookPlan plan, IReadOnlyList<Roasting> roasts, string title, HeatingUp heats)
     {
         plan.Heat.Clear();
         plan.Clashes.Clear();
@@ -190,10 +200,11 @@ public static class CookPlanner
                     {
                         if (!u.Announced)
                         {
+                            var heating = setting == 0 ? heats.For(appliance) : 0;
                             plan.Heat.Add(new HeatChange
                             {
-                                Appliance = appliance, Celsius = u.Celsius, FromCelsius = setting, Dish = u.Dish,
-                                Time = Timestamp.FromDateTimeOffset(setting == 0 ? u.From.AddMinutes(-HeatUpMinutes(appliance)) : u.From),
+                                Appliance = appliance, Celsius = u.Celsius, FromCelsius = setting, Dish = u.Dish, HeatMinutes = heating,
+                                Time = Timestamp.FromDateTimeOffset(u.From.AddMinutes(-heating)),
                             });
                         }
 
@@ -223,7 +234,7 @@ public static class CookPlanner
     {
         var recipe = input.Recipe;
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
-        var roast = profile is null ? null : RoastCalculator.Plan(profile, grams, input.Doneness, serve);
+        var roast = profile is null ? null : RoastCalculator.Plan(profile, grams, input.Doneness, serve, input.Heats);
 
         var steps = recipe.Method.Select((s, i) => Time(i + 1, s, profile, roast, grams)).ToList();
 

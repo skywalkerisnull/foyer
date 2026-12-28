@@ -15,6 +15,7 @@
 }
 
 @code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
     [Parameter] public string? Week { get; set; }
     [SupplyParameterFromQuery] public string? Date { get; set; }
     [SupplyParameterFromQuery] public int? Slot { get; set; }
@@ -46,6 +47,6 @@
             Eaters = Eaters, EatersPosted = EatersPosted == true, Days = Days, DaysPosted = DaysPosted == true, BulkWeek = BulkWeek, Cooking = Cooking,
             With = With, Course = Course, Separate = Separate == true,
         };
-        model = await AddMealModel.LoadAsync(Api, Week, request, Weeks.Today(Clock, Configuration), default);
+        model = await AddMealModel.LoadAsync(Api, Week, request, Weeks.Today(Clock, Configuration), PlanWays.For(HttpContext), default);
     }
 }

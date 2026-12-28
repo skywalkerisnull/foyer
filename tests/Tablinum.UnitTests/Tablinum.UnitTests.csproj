@@ -14,8 +14,11 @@
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Using Include="Xunit" />
+    <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Foyer" />
+    <Using Include="Foyer.Tests" />
   </ItemGroup>
 </Project>

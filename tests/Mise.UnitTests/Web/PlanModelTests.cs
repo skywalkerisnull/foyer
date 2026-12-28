@@ -51,8 +51,22 @@ public class PlanModelTests
     private static PlanModel Ranged(PlanRange? range, DateOnly today, bool earlier = false)
     {
         var week = new Week { WeekStart = PlanModel.WeekOf(today) };
-        var days = PlanRanges.WeeksOf(range ?? PlanRange.Week, today).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
+        var days = PlanRanges.WeeksOf(range ?? PlanRange.Week, today, PlanWays.Usual).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
         return Build(week, today) with { Range = range, Earlier = earlier, Days = [.. days] };
+    }
+
+    [Theory]
+    [Setting("mise.plan_days_back")]
+    [InlineData("2026-12-24", 1, "Yesterday")]
+    [InlineData("2026-12-24", 2, "Last 2 days")]
+    [InlineData("2026-12-24", 4, "Earlier this week")]
+    [InlineData("2026-12-21", 5, "Last 5 days")] // three of them last week's
+    public void The_days_gone_by_are_called_what_they_are(string today, int back, string title)
+    {
+        var (on, ways) = (DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture), PlanWays.Usual with { DaysBack = back });
+        var days = PlanRanges.WeeksOf(PlanRange.Rolling, on, ways).SelectMany(w => PlanView.DaysOf(new Week { WeekStart = PlanModel.WeekOf(w) }));
+        var model = Build(new Week { WeekStart = PlanModel.WeekOf(on) }, on) with { Range = PlanRange.Rolling, Days = [.. days], Ways = ways };
+        Assert.Equal((back, title), (model.PastDays.Count, model.PastTitle));
     }
 
     [Theory]
@@ -68,7 +82,7 @@ public class PlanModelTests
         var on = DateOnly.Parse(today, System.Globalization.CultureInfo.InvariantCulture);
         var model = Ranged(range, on);
 
-        Assert.Equal(weeks, PlanRanges.WeeksOf(range, on).Count);
+        Assert.Equal(weeks, PlanRanges.WeeksOf(range, on, PlanWays.Usual).Count);
         Assert.Equal(from, model.ShownDays[0].DateText);
         Assert.Equal(to, model.ShownDays[^1].DateText);
         Assert.InRange(model.PastDays.Count, 0, 2);

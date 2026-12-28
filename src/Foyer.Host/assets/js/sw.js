@@ -26,7 +26,7 @@ const OFFLINE = '/_foyer/offline.html';
 
 // A part's rules: { files, data, keyOf(url), standIn(url), always(now), asData(url) }
 //   files          what its pages need without a connection
-//   data           the address listing what to save: { saves: [{ url, stamp }] }
+//   data           the address listing what to save: { saves: [{ url, stamp }], always: [url] }, the second as always(now) but for the server to say
 //   keyOf(url)     what its page is saved as, or null when it isn't
 //   standIn(url)   the page that stands in for it otherwise
 //   always(now)    pages saved every time, with no stamp, and again whenever they're looked at
@@ -171,6 +171,9 @@ const first = (ask) => { for (const part of parts) { const answer = ask(part); i
 const keyOf = (url) => (url.pathname === '/' ? '/' : first((part) => part.keyOf?.(url)));
 const always = (now) => ['/', ...parts.flatMap((part) => part.always?.(now) ?? [])];
 
+// One a part's data says to keep whatever happens (its "always"), as it's saved: with no stamp.
+const changing = async (key) => (await (await caches.open(PAGES)).match(key))?.headers.get('X-Stamp') === '';
+
 async function page(event, url) {
   const key = keyOf(url), started = Date.now(), generation = signedOut;
   // Asked for by the browser while this worker woke up, where it can (navigation preload).
@@ -179,7 +182,11 @@ async function page(event, url) {
     // A redirect (to sign in) can't be read here: the browser follows it.
     if (response.type === 'opaqueredirect') return response;
     if (!isOurs(response)) return null;
-    if (key && plain(url) && always(new Date()).includes(key)) event.waitUntil(key === '/' ? keepHome(response, generation) : store(key, response.clone(), generation, started));
+    if (key === '/' && plain(url)) event.waitUntil(keepHome(response, generation));
+    else if (key && plain(url)) {
+      const copy = response.clone();
+      event.waitUntil((async () => { if (always(new Date()).includes(key) || await changing(key)) await store(key, copy, generation, started); })());
+    }
     return response;
   }, () => null);
 
@@ -273,7 +280,18 @@ async function saveOnce() {
       continue;
     }
     keep.add(part.data);
-    for (const { url, stamp } of JSON.parse(text).saves) {
+    const listed = JSON.parse(text);
+    // Data from before it said (its container is a build behind): what was kept that way stays, and is asked for again.
+    const root = part.data.slice(0, part.data.indexOf('/', 1) + 1);
+    if (!listed.always) for (const request of await cache.keys()) {
+      const path = new URL(request.url).pathname;
+      if (path.startsWith(root) && !keep.has(path) && await changing(path)) { keep.add(path); queue.push([path, '']); }
+    }
+    for (const url of listed.always ?? []) {
+      keep.add(url);
+      queue.push([url, '']);
+    }
+    for (const { url, stamp } of listed.saves) {
       keep.add(url);
       if ((await cache.match(url))?.headers.get('X-Stamp') !== stamp) queue.push([url, stamp]);
     }
