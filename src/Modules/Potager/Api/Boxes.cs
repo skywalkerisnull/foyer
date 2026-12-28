@@ -18,10 +18,10 @@ internal sealed record BoxNow(BedEntity Bed, IReadOnlyList<FillEntity> Since, Le
 }
 
 /// <param name="All">Every wicking box, by its bed.</param>
-internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas);
+internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas, HomePeople Everyone);
 
 /// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
-public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier)
+public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people)
 {
     // The furthest any forecast goes.
     private const int Forecast = 16;
@@ -40,12 +40,12 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var said = await SaidAsync(ids, ct);
         double? Rain(DateOnly day) => home?.Days.FirstOrDefault(d => d.Day == day)?.RainMm;
         BoxNow Now(BedEntity bed) => since[bed.Id].ToList() is { Count: > 0 } its ? new(bed, its, Estimate(bed, crops[bed.Id], said.Contains(bed.Id), home, its[^1], clock.Now)) : new(bed, [], null);
-        return new(beds.ToDictionary(b => b.Id, Now), home, (Rain(today.AddDays(-1)), Rain(today)), await AreaNames.ReadAsync(db, ct));
+        return new(beds.ToDictionary(b => b.Id, Now), home, (Rain(today.AddDays(-1)), Rain(today)), await AreaNames.ReadAsync(db, ct), await people.AllAsync(ct));
     }
 
     /// <summary>For each, the last fill and what its float has shown since, the latest last.</summary>
     private async Task<ILookup<Guid, FillEntity>> SinceAsync(Guid[] beds, CancellationToken ct) =>
-        (beds.Length == 0 ? [] : await db.Fills.AsNoTracking().Include(f => f.Person)
+        (beds.Length == 0 ? [] : await db.Fills.AsNoTracking()
             .Where(f => beds.Contains(f.BedId) && !db.Fills.Any(l => l.BedId == f.BedId && !l.OnlyLooked && (l.FilledAt > f.FilledAt || (l.FilledAt == f.FilledAt && l.Id > f.Id))))
             .OrderBy(f => f.FilledAt).ThenBy(f => f.Id).ToListAsync(ct)).ToLookup(f => f.BedId);
 
@@ -76,7 +76,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var bed = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = {bedId} FOR UPDATE").FirstOrDefaultAsync(ct) ?? throw Rpc.NotFound("Bed");
         // Its answer was lost, or it was pressed twice.
-        if (await db.Fills.AsNoTracking().Include(f => f.Person).FirstOrDefaultAsync(f => f.Id == id, ct) is { } before)
+        if (await db.Fills.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id, ct) is { } before)
         {
             if (before.BedId != bedId) Problems.Throw("id", "That one's already saved.");
             return before;
@@ -125,7 +125,6 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         await held.CommitAsync(ct);
         // The others that want filling are still in "Needs a look".
         if (told && (!onlyLooked || Reservoir.Share((FoundLeft)found) >= 0.5)) await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
-        await db.Entry(fill).Reference(f => f.Person).LoadAsync(ct);
         return fill;
     }
 
@@ -153,7 +152,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var area = Area(bed);
         var water = new Water
         {
-            BedId = bed.Id.ToString(), BedName = bed.Name, ReservoirLitres = bed.ReservoirLitres ?? 0, AreaM2 = Math.Round(area ?? 0, 2), Factor = (double)bed.WaterFactor, Known = level is not null, LastFilledAt = filled is null ? "" : Moment(filled.FilledAt), LastFilledBy = filled?.Person?.Name ?? "",
+            BedId = bed.Id.ToString(), BedName = bed.Name, ReservoirLitres = bed.ReservoirLitres ?? 0, AreaM2 = Math.Round(area ?? 0, 2), Factor = (double)bed.WaterFactor, Known = level is not null, LastFilledAt = filled is null ? "" : Moment(filled.FilledAt), LastFilledBy = now.Everyone.Find(filled?.FilledBy)?.Name ?? "",
             HasFloat = bed.HasFloat, AreaName = now.Areas.Of(bed),
         };
         if (last is { OnlyLooked: true }) (water.LastLookedAt, water.LastShowed) = (Moment(last.FilledAt), (Found)last.Found);
@@ -170,9 +169,9 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         return water;
     }
 
-    internal static Fill ToContract(FillEntity f, bool mayDelete)
+    internal static Fill ToContract(FillEntity f, HomePeople everyone, bool mayDelete)
     {
-        var fill = new Fill { Id = f.Id.ToString(), BedId = f.BedId.ToString(), FilledAt = Moment(f.FilledAt), Found = (Found)f.Found, FilledBy = f.Person?.Name ?? "", FactorBefore = (double)f.FactorBefore, FactorAfter = (double)f.FactorAfter, MayDelete = mayDelete, OnlyLooked = f.OnlyLooked };
+        var fill = new Fill { Id = f.Id.ToString(), BedId = f.BedId.ToString(), FilledAt = Moment(f.FilledAt), Found = (Found)f.Found, FilledBy = everyone.Find(f.FilledBy)?.Name ?? "", FactorBefore = (double)f.FactorBefore, FactorAfter = (double)f.FactorAfter, MayDelete = mayDelete, OnlyLooked = f.OnlyLooked };
         if (f.ExpectedLeft is { } left) fill.ExpectedLeft = (double)left;
         return fill;
     }
