@@ -1,3 +1,4 @@
+using Prospera.Server;
 using Prospera.Server.Accounts;
 
 namespace Prospera.UnitTests.Accounts;
@@ -5,11 +6,12 @@ namespace Prospera.UnitTests.Accounts;
 public class AccountRecordsTests
 {
     private static readonly DateOnly Opened = new(2025, 1, 1);
+    private static readonly RecordDays Usual = RecordDays.Of(new Chosen());
     private static readonly DateOnly Latest = new(2026, 9, 1);
 
     /// <summary>What is known some days after the latest transaction, with others so many days before it.</summary>
     private static AccountRecords After(int days, params int[] before) =>
-        AccountRecords.Of(Opened, [Latest, .. before.Select(b => Latest.AddDays(-b))], Latest.AddDays(days));
+        AccountRecords.Of(Opened, [Latest, .. before.Select(b => Latest.AddDays(-b))], Latest.AddDays(days), Usual);
 
     [Theory]
     [InlineData(7, false)]
@@ -50,7 +52,7 @@ public class AccountRecordsTests
     [InlineData(36, true)]
     public void An_account_just_opened_counts_from_its_opening(int days, bool old)
     {
-        var records = AccountRecords.Of(Opened, [], Opened.AddDays(days));
+        var records = AccountRecords.Of(Opened, [], Opened.AddDays(days), Usual);
 
         Assert.Equal((null, days, 35, old), (records.Latest, records.DaysAgo, records.UsualDays, records.IsOld));
     }
@@ -58,7 +60,7 @@ public class AccountRecordsTests
     [Fact]
     public void Several_on_a_day_are_one_day_and_later_ones_do_not_count()
     {
-        var records = AccountRecords.Of(Opened, [Latest, Latest, Latest.AddDays(-2), Latest.AddDays(20)], Latest.AddDays(10));
+        var records = AccountRecords.Of(Opened, [Latest, Latest, Latest.AddDays(-2), Latest.AddDays(20)], Latest.AddDays(10), Usual);
 
         Assert.Equal((Latest, 10, 35, false), (records.Latest, records.DaysAgo, records.UsualDays, records.IsOld));
     }
@@ -66,4 +68,20 @@ public class AccountRecordsTests
     /// <summary>A gap that began before the 13 weeks isn't in them.</summary>
     [Fact]
     public void Only_gaps_inside_the_13_weeks_count() => Assert.Equal(6, After(8, 6, 12, 92).UsualDays);
+
+    [Fact, Setting("prospera.records_quiet")]
+    public void A_busy_account_may_be_quiet_for_as_long_as_the_home_says() =>
+        Assert.Equal((true, false), (With(ProsperaSettings.RecordsQuiet, 4, 5, 1, 2, 3).IsOld, With(ProsperaSettings.RecordsQuiet, 14, 14, 1, 2, 3).IsOld));
+
+    [Fact, Setting("prospera.records_look_back")]
+    public void Gaps_count_as_far_back_as_the_home_says() => Assert.Equal(80, With(ProsperaSettings.RecordsLookBack, 182, 8, 6, 12, 92).UsualDays);
+
+    [Fact, Setting("prospera.records_fewest")]
+    public void Two_days_are_enough_where_the_home_says_so() => Assert.Equal(10, With(ProsperaSettings.RecordsFewest, 2, 8, 10).UsualDays);
+
+    [Fact, Setting("prospera.records_unknown")]
+    public void An_account_with_hardly_any_may_be_quiet_for_as_long_as_the_home_says() => Assert.Equal(60, With(ProsperaSettings.RecordsUnknown, 60, 8).UsualDays);
+
+    private static AccountRecords With(Foyer.Setting<int> setting, int value, int days, params int[] before) =>
+        AccountRecords.Of(Opened, [Latest, .. before.Select(b => Latest.AddDays(-b))], Latest.AddDays(days), RecordDays.Of(new Chosen().With(setting, value)));
 }

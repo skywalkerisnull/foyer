@@ -25,15 +25,14 @@ public sealed record TransactionFilter
     /// <summary>What was searched for on /search, when "See all" there led here.</summary>
     public string Search { get; init; } = "";
     public string PageToken { get; init; } = "";
-    /// <summary>How many to show at once: each "Show 50 more" adds <see cref="PageSize"/>, up to <see cref="Most"/>.</summary>
-    public int Show { get; init; } = PageSize;
+    /// <summary>How many to show at once, up to <see cref="Most"/>; 0 for as many as the person chose (<see cref="ProsperaSettings.TransactionsShown"/>), which each "Show 50 more" adds.</summary>
+    public int Show { get; init; }
 
-    public const int PageSize = 50;
     /// <summary>More than this on one page is slow to open on a phone: then it goes on to a next page.</summary>
     public const int Most = 300;
 
     /// <summary>Whether it leaves anything out. A later page of everything doesn't, nor does a longer one.</summary>
-    public bool IsSet => this with { PageToken = "", Show = PageSize } != new TransactionFilter();
+    public bool IsSet => this with { PageToken = "", Show = 0 } != new TransactionFilter();
 
     public static TransactionFilter Of(IQueryCollection query)
     {
@@ -50,7 +49,7 @@ public sealed record TransactionFilter
             Text = Read("text"),
             Search = Read("search"),
             PageToken = Read("page_token"),
-            Show = int.TryParse(Read("show"), NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Clamp(show, PageSize, Most) : PageSize,
+            Show = int.TryParse(Read("show"), NumberStyles.None, CultureInfo.InvariantCulture, out var show) ? Math.Min(show, Most) : 0,
         };
     }
 
@@ -61,11 +60,14 @@ public sealed record TransactionFilter
         [
             ("person_id", PersonId), ("account_id", AccountId), ("category_id", Uncategorised ? NoCategory : CategoryId),
             ("from", From), ("to", To), ("text", Text), ("search", Search), ("page_token", PageToken),
-            ("show", Show == PageSize ? "" : Show.ToString(CultureInfo.InvariantCulture)),
+            ("show", Show == 0 ? "" : Show.ToString(CultureInfo.InvariantCulture)),
         ];
         var query = new QueryBuilder(own.Concat(more).Where(p => p.Value.Length > 0).Select(p => KeyValuePair.Create(p.Name, p.Value)));
         return "/prospera/transactions" + query.ToQueryString();
     }
+
+    /// <summary>How many it shows, for someone who is shown <paramref name="pageSize"/> at first.</summary>
+    public int Rows(int pageSize) => Math.Clamp(Show, pageSize, Most);
 
     /// <summary>What it asks for, in words; empty when it isn't set.</summary>
     public string Words(HouseholdNames names)
@@ -84,13 +86,13 @@ public sealed record TransactionFilter
         static string Day(string text) => DateOnly.TryParseExact(text, "yyyy-MM-dd", out var day) ? DayText.Short(day) : text;
     }
 
-    /// <summary>Throws <see cref="ApiValidationException"/> when a date can't be read.</summary>
+    /// <summary>Throws <see cref="ApiValidationException"/> when a date can't be read. What isn't asked for by the page itself takes the API's own number at a time.</summary>
     public ListTransactionsRequest ToRequest()
     {
         var typed = new TypedFields();
         var request = new ListTransactionsRequest
         {
-            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, Search = Search, PageToken = PageToken, PageSize = Show,
+            PersonId = PersonId, AccountId = AccountId, CategoryId = CategoryId, Uncategorised = Uncategorised, Text = Text, Search = Search, PageToken = PageToken,
             From = From.Length == 0 ? null : typed.Day("from", From),
             To = To.Length == 0 ? null : typed.Day("to", To),
         };

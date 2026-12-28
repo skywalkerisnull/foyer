@@ -42,7 +42,7 @@ internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDi
 /// Builds the plan a forecast runs from: accounts as they stood when the first day began, recurring items, and the terms and
 /// details entered for forecasting. Where nothing was entered it goes by recent transactions, and says so. It only reads.
 /// </summary>
-public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, HouseholdReading reading)
+public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances balances, RecurringOccurrences occurrences, BudgetLines budgetLines, HouseholdReading reading, ISettings settings)
 {
     /// <summary>What is only about pay before tax, tax or super, so it says nothing about a plan without them.</summary>
     private static readonly HashSet<ForecastGapKind> AboutTax =

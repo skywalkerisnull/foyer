@@ -16,7 +16,7 @@ public sealed partial class BudgetGrpcService
     private async Task WarnAsync(Contracts.V1.SafeToSpend safe, BudgetScheme scheme, CancellationToken ct)
     {
         var (today, ours) = (clock.Today(), scheme.AccountIds);
-        var records = await db.AccountRecordsAsync(ours, today, ct);
+        var records = await db.AccountRecordsAsync(ours, today, RecordDays.Of(settings), ct);
         foreach (var account in safe.Accounts)
         {
             if (!records.TryGetValue(Guid.Parse(account.AccountId), out var known)) continue;

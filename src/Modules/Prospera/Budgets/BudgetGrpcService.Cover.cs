@@ -41,7 +41,7 @@ public sealed partial class BudgetGrpcService
             });
         }
 
-        var records = await db.AccountRecordsAsync([.. response.Shortfalls.Select(s => Guid.Parse(s.AccountId))], today, ct);
+        var records = await db.AccountRecordsAsync([.. response.Shortfalls.Select(s => Guid.Parse(s.AccountId))], today, RecordDays.Of(settings), ct);
         foreach (var shortfall in response.Shortfalls)
         {
             if (!records.TryGetValue(Guid.Parse(shortfall.AccountId), out var known)) continue;

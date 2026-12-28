@@ -1,4 +1,5 @@
 @using Prospera.Server.Infrastructure
+@inject ISettings Settings
 @* Everything the forecast warns of, in plain words. The same warning about the same account is told once, with its other dates under it. *@
 <section class="part" id="look" aria-labelledby="look-head">
     <div class="part-head"><h2 id="look-head">Worth a look @if (About is not null) { <Explain Label="What these are about">@About</Explain> }</h2></div>
@@ -14,7 +15,7 @@
 
 @code {
     internal const string OldMore = "The forecast starts from that figure.";
-    private const int DaysUntilOld = 90, Few = 3, LongName = 70;
+    private const int Few = 3, LongName = 70;
 
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
     [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
@@ -39,7 +40,7 @@
 
     protected override void OnParametersSet()
     {
-        old = [.. Old(Run)];
+        old = [.. Old(Run, Settings.Get(ProsperaSettings.OldValuation))];
         warnings = [.. Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)).Select(g => g.ToList()).OrderBy(g => Said(g[0]).Urgent ? 0 : 1)];
     }
 
@@ -74,8 +75,8 @@
         </li>;
 
     /// <summary>The accounts whose value is too old to start from without a word.</summary>
-    internal static IEnumerable<ForecastAccount> Old(RunForecastResponse run) =>
-        run.Accounts.Where(a => a.ChangeId.Length == 0 && a.ValuedOn is not null && a.ValuedOn.ToDay() < run.Start.ToDay().AddDays(-DaysUntilOld));
+    internal static IEnumerable<ForecastAccount> Old(RunForecastResponse run, int after) =>
+        run.Accounts.Where(a => a.ChangeId.Length == 0 && a.ValuedOn is not null && a.ValuedOn.ToDay() < run.Start.ToDay().AddDays(-after));
 
     /// <param name="ofPerson">Whether the forecast is one person's share.</param>
     /// <param name="capConfirmed">See <see cref="CapConfirmed"/>.</param>

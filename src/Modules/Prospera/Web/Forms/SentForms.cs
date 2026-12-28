@@ -14,6 +14,25 @@ namespace Prospera.Server.Web;
 /// <param name="Go">The <c>HX-Redirect</c> it had.</param>
 internal sealed record SentAnswer(string? Then = null, string? Go = null);
 
+/// <summary>The latest answers, by the form. Only where the browser went is ever forgotten here: that a form was done is in the database.</summary>
+internal sealed class SentAnswers(ISettings settings, TimeProvider clock) : IDisposable
+{
+    private readonly MemoryCache kept = new(new MemoryCacheOptions());
+
+    public void Keep((Guid Person, Guid Id) form, SentAnswer answer)
+    {
+        // Those used longest ago make room.
+        var (count, most) = (kept.Count, settings.Get(ProsperaSettings.SentAnswers));
+        if (count >= most) kept.Compact((count - most + 1.5) / count);
+        kept.Set(form, (answer, clock.GetUtcNow()));
+    }
+
+    public SentAnswer? Find((Guid Person, Guid Id) form) =>
+        kept.TryGetValue(form, out (SentAnswer Answer, DateTimeOffset At) found) && clock.GetUtcNow() - found.At < TimeSpan.FromHours(settings.Get(ProsperaSettings.SentAnswersFor)) ? found.Answer : null;
+
+    public void Dispose() => kept.Dispose();
+}
+
 /// <summary>
 /// Does a form once, however often it is sent. PostForm and PostButton give each form an id of its own (<see cref="Field"/>). The same id from the same
 /// person with the same content is the same form again: its answer was lost, or its button was pressed twice. With other content it is someone who
@@ -21,12 +40,12 @@ internal sealed record SentAnswer(string? Then = null, string? Go = null);
 /// The id is claimed before the work and marked after it, not in the work's own transaction. So when the server stops between the two, nobody
 /// knows whether it was done: it isn't done again, and the person is asked to look (<see cref="SentClaim.IsUnsure"/>).
 /// </summary>
-internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock, IOptions<AntiforgeryOptions> antiforgery, ILogger<SentForms> logger) : IDisposable
+internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock, IOptions<AntiforgeryOptions> antiforgery, ISettings settings, ILogger<SentForms> logger) : IDisposable
 {
     public const string Field = "sent_once";
 
     private readonly ConcurrentDictionary<(Guid Person, Guid Id), Task> running = new();
-    private readonly MemoryCache answers = new(new MemoryCacheOptions { SizeLimit = 1000 });
+    private readonly SentAnswers answers = new(settings, clock);
 
     public void Dispose() => answers.Dispose();
 
@@ -53,7 +72,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
             if (before is not null && before.Content.AsSpan().SequenceEqual(content))
             {
                 claim.IsUnsure = !before.IsDone;
-                claim.Answer = before.IsDone ? answers.Get<SentAnswer>(key) ?? new() : null;
+                claim.Answer = before.IsDone ? answers.Find(key) ?? new() : null;
                 return claim;
             }
 
@@ -97,7 +116,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
     /// <summary>It was done, and answered like this.</summary>
     internal async Task DoneAsync(SentClaim claim, SentAnswer answer)
     {
-        answers.Set(claim.Key, answer, new MemoryCacheEntryOptions { Size = 1, AbsoluteExpirationRelativeToNow = TimeSpan.FromHours(12) });
+        answers.Keep(claim.Key, answer);
         await KeepAsync(db => Row(db, claim).ExecuteUpdateAsync(s => s.SetProperty(x => x.IsDone, true)));
     }
 

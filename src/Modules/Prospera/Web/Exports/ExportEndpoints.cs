@@ -53,7 +53,7 @@ internal static class ExportEndpoints
             var ask = ForecastAsk.Of(context.Request, names);
             var run = await api.RunForecastAsync(ask.ToRequest(names), ct);
             var book = new Workbook();
-            book.AddForecast(run, names, ask.PersonId, await api.ListTaxTablesAsync(ct));
+            book.AddForecast(run, names, ask.PersonId, await api.ListTaxTablesAsync(ct), OldAfter(context));
             return book;
         });
 
@@ -89,7 +89,7 @@ internal static class ExportEndpoints
         app.MapExport("/prospera/export/accounts", "/prospera/accounts", "accounts", async (context, api, today, ct) =>
         {
             var book = new Workbook();
-            var at = AccountsAddress.Of(context.Request);
+            var at = AccountsAddress.Of(context, context.RequestServices.GetRequiredService<ISettings>());
             var (names, progress) = (ToldApart.LoadAsync(api, ct), at.By == AccountGrouping.Goals ? api.ListGoalProgressAsync(ct: ct) : Task.FromResult(new ListGoalProgressResponse()));
             await Task.WhenAll(names, progress);
             book.AddAccounts(await names, today, at, (await progress).Goals);
@@ -115,8 +115,10 @@ internal static class ExportEndpoints
             return book;
         });
 
-        app.MapExport("/prospera/export/everything", "/prospera/export", "everything", (_, api, today, ct) => EverythingAsync(api, today, ct));
+        app.MapExport("/prospera/export/everything", "/prospera/export", "everything", (context, api, today, ct) => EverythingAsync(api, today, OldAfter(context), ct));
     }
+
+    private static int OldAfter(HttpContext context) => context.RequestServices.GetRequiredService<ISettings>().Get(ProsperaSettings.OldValuation);
 
     /// <param name="page">The page it is of, which shows what is wrong when the API refuses, such as a date in the filters.</param>
     private static void MapExport(this IEndpointRouteBuilder app, string address, string page, string name, Func<HttpContext, ProsperaApiClient, DateOnly, CancellationToken, Task<Workbook>> make) =>
@@ -145,7 +147,7 @@ internal static class ExportEndpoints
     private static Task<BudgetPeriod> PeriodAsync(ProsperaApiClient api, BudgetAddress at, CancellationToken ct) =>
         api.GetBudgetPeriodAsync(new() { BudgetId = at.Budget.Id, View = at.View, Date = at.Date.ToProto() }, ct);
 
-    private static async Task<Workbook> EverythingAsync(ProsperaApiClient api, DateOnly today, CancellationToken ct)
+    private static async Task<Workbook> EverythingAsync(ProsperaApiClient api, DateOnly today, int oldAfter, CancellationToken ct)
     {
         var (namesRead, transactionsRead, itemsRead, pointsRead, goalsRead, budgetsRead) = (
             ToldApart.LoadAsync(api, ct), api.ListAllTransactionsAsync(new(), ct), api.ListRecurringItemsAsync(includeEnded: true, ct),
@@ -205,7 +207,7 @@ internal static class ExportEndpoints
 
         book.AddRecurring(await itemsRead, names);
         if (loans.Count > 0) book.AddInterestSummary(loans, names.AccountName);
-        if (run is not null) book.AddForecast(run, names, "", await api.ListTaxTablesAsync(ct));
+        if (run is not null) book.AddForecast(run, names, "", await api.ListTaxTablesAsync(ct), oldAfter);
         book.AddGoals((await goalsRead).Goals, names, envelopes, today);
         book.AddNetWorth(await pointsRead, names, today);
         book.AddCategories(names.Categories);

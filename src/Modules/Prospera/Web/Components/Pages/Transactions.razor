@@ -2,6 +2,7 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
 @if (names is null) { return; } @* still loading, or sent on *@
 <PageHead Title="Transactions" Subtitle="@Summary">
     @if (names.Accounts.Any(a => a.Source == BalanceSource.Transactions))
@@ -13,7 +14,7 @@
             {
                 <RowMenu Looks="true" Label="More for these transactions">
                     @if (CanTick) { <a href="@filter.Url(("tick", "all"))"><Icon Name="check" />Tick all shown</a> }
-                    <ExportLink Page="@((filter with { PageToken = "", Show = TransactionFilter.PageSize }).Url())" />
+                    <ExportLink Page="@((filter with { PageToken = "", Show = 0 }).Url())" />
                 </RowMenu>
             }
         </div>
@@ -70,7 +71,7 @@
         }
     </section>
     <div class="pager">
-        @if (filter.PageToken.Length > 0) { <a class="btn" href="@((filter with { PageToken = "" }).Url())">Newest</a> }
+        @if (filter.PageToken.Length > 0) { <a class="btn" href="@((filter with { PageToken = "" }).Url())">@(oldestFirst ? "Oldest" : "Newest")</a> }
         @if (More is { } more) { <a class="btn" href="@more.Href">@more.Label</a> }
     </div>
 }
@@ -128,8 +129,10 @@ else
     private RuleSuggestion? offer;
     private string? badDates;
     private DateOnly today;
+    private int pageSize;
+    private bool oldestFirst;
 
-    private string Summary => FormattableString.Invariant($"{list.TotalCount:N0} {(filter.IsSet ? "found" : "in all")}, newest first")
+    private string Summary => FormattableString.Invariant($"{list.TotalCount:N0} {(filter.IsSet ? "found" : "in all")}, {(oldestFirst ? "oldest" : "newest")} first")
         + (filter.PageToken.Length > 0 && list.Transactions.Count > 0 ? $". These start at {DayText.Short(list.Transactions[0].Date.ToDay())}" : "");
 
     /// <summary>Whether any shown can be given a category here.</summary>
@@ -137,9 +140,9 @@ else
 
     /// <summary>The same page with more on it, opened at the first of them, until it is as long as it may be. Then the next page.</summary>
     private (string Href, string Label)? More => list.NextPageToken.Length == 0 ? null
-        : filter.Show < TransactionFilter.Most
-            ? ((filter with { Show = filter.Show + TransactionFilter.PageSize }).Url() + "#tx-" + list.Transactions[^1].Id, $"Show {TransactionFilter.PageSize} more")
-            : ((filter with { PageToken = list.NextPageToken, Show = TransactionFilter.PageSize }).Url(), "Older");
+        : filter.Rows(pageSize) is var rows && rows < TransactionFilter.Most
+            ? ((filter with { Show = Math.Min(rows + pageSize, TransactionFilter.Most) }).Url() + "#tx-" + list.Transactions[^1].Id, $"Show {Math.Min(pageSize, TransactionFilter.Most - rows)} more")
+            : ((filter with { PageToken = list.NextPageToken, Show = 0 }).Url(), oldestFirst ? "Newer" : "Older");
 
     private string? Said => State.Refused is not null ? null
         : Shared is { } shared ? TransactionForms.SaidFor(shared, Left ?? 0)
@@ -159,11 +162,14 @@ else
 
         today = Clock.Today();
         filter = TransactionFilter.Of(Context.Request.Query);
+        (pageSize, oldestFirst) = (Settings.Get(ProsperaSettings.TransactionsShown, Context), Settings.Get(ProsperaSettings.TransactionsOrder, Context) == "oldest");
         var ct = Context.RequestAborted;
         var known = await HouseholdNames.LoadAsync(Api, ct);
         try
         {
-            list = await Api.ListTransactionsAsync(filter.ToRequest(), ct);
+            var request = filter.ToRequest();
+            (request.PageSize, request.OldestFirst) = (filter.Rows(pageSize), oldestFirst);
+            list = await Api.ListTransactionsAsync(request, ct);
         }
         catch (ApiValidationException ex)
         {
