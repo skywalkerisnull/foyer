@@ -98,8 +98,8 @@ public static class MiseSettings
     public static readonly Setting<int> AirFryerHeats = Homes(Setting.Number("mise.air_fryer_heats", "Mise:AirFryerHeats", "The air fryer heats up in", "How long before it's needed a cook says to turn it on. 0 when yours needs no heating.", 3, 0, 10)) with { Measure = "minutes", Group = Timers };
 
     /// <summary>One of what a guide offers, and only where it does. Nobody having chosen is a choice of its own, so medium rare that somebody did choose is never cooked less. What the probe should read for each is the guide's, and nobody's to set here.</summary>
-    public static readonly Setting<string> Doneness = Own(Setting.Choice("mise.doneness", "Mise:Doneness", "Roasts cooked to", "Where the roast's guide offers it, or the next more done. Poultry, pork and mince keep to what's safe for them.",
-        "usual", [("usual", "As usual: medium rare or medium"), ("rare", "Rare"), ("medium_rare", "Medium rare"), ("medium", "Medium"), ("medium_well", "Medium well"), ("well_done", "Well done")])) with { Group = Timers };
+    public static readonly Setting<string> Doneness = Own(Setting.Choice("mise.doneness", "Mise:Doneness", "Roasts cooked to", "Where the roast's guide offers it, or the next more done. As usual is medium rare, else medium. Poultry, pork and mince keep to what's safe for them.",
+        "usual", [("usual", "As usual"), ("rare", "Rare"), ("medium_rare", "Medium rare"), ("medium", "Medium"), ("medium_well", "Medium well"), ("well_done", "Well done")])) with { Group = Timers };
 
     public static readonly Setting<int> KeptOffline = Homes(Setting.Number("mise.kept_offline", "Mise:KeptOffline", "Weeks kept for when you're offline", "This week and those after it: their plan, their shopping list and what's needed to cook them.", 2, 1, 4)) with { Measure = "weeks", Group = Planning };
 
