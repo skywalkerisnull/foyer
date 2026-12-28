@@ -6,9 +6,9 @@
 
   if (!window.FormData || !window.XMLHttpRequest || !window.DOMParser) return;
 
-  var LARGEST = 5 * 1024 * 1024;
+  var LARGEST = 5 * 1024 * 1024, LARGEST_REPORT = 8 * 1024 * 1024;
   var ALL = 40 * 1024 * 1024, MOST = 20;
-  var TYPES = /\.(csv|ofx|qfx|qif|txt|tsv)$/i;
+  var TYPES = /\.(csv|ofx|qfx|qif|txt|tsv|xls)$/i, REPORT = /\.xls$/i;
   var depth = 0, sending = null;
 
   document.documentElement.setAttribute('data-has-drop', '');
@@ -41,6 +41,7 @@
   function wrong(file) {
     if (!TYPES.test(file.name)) return 'That isn’t a bank file. Use CSV, OFX or QIF.';
     if (file.size === 0) return 'The file is empty.';
+    if (REPORT.test(file.name)) return file.size > LARGEST_REPORT ? 'The file is larger than 8 MB. Export a shorter period.' : '';
     if (file.size > LARGEST) return 'The file is larger than 5 MB. Export a shorter period.';
     return '';
   }
@@ -107,7 +108,8 @@
     });
     xhr.addEventListener('load', function () {
       var to = new URL(xhr.responseURL || location.href);
-      if (xhr.status === 200 && /^\/prospera\/import\/([0-9a-f-]{36}|together)$/.test(to.pathname)) {
+      // Several shares reports and no bank file go to the import page itself, which lists them.
+      if (xhr.status === 200 && (/^\/prospera\/import\/((shares\/)?[0-9a-f-]{36}|together)$/.test(to.pathname) || (to.pathname === '/prospera/import' && !to.searchParams.has('too_large')))) {
         if (left.length && f.isConnected) { rest(f); refuse(f, left.join(' ')); offer(f, to.pathname); return; }
         if (f.isConnected) location.assign(to.pathname);
         else sending = null;

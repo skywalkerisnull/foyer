@@ -35,6 +35,8 @@ internal static class RecordTypes
     public const string Security = "security";
     /// <summary>Something that happened to a holding.</summary>
     public const string HoldingEntry = "holding_entry";
+    /// <summary>A broker's report brought in or taken out, for all that came with it.</summary>
+    public const string ShareReport = "share_report";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>
