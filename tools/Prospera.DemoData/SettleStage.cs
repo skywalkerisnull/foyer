@@ -71,7 +71,7 @@ internal sealed class SettleStage(Ready ready, TextWriter output)
         {
             var (left, arrived) = (await AddRowAsync(payer, daysAgo, -cents, "TRANSFER TO WEEKEND CARD"), await AddRowAsync(card, daysAgo, cents, "PAYMENT RECEIVED"));
             // Prospera may have linked them already, which is what was asked for then.
-            await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = left, InId = arrived }, ct);
+            await api.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = left, InId = arrived, OnlyThese = true }, ct);
             payments.Add(arrived);
         }
 

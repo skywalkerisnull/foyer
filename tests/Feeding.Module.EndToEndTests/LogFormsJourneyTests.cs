@@ -193,7 +193,9 @@ public class LogFormsJourneyTests(Containers containers, Browsers browsers) : Jo
         await Button(page, "Take out Kiwi").ClickAsync();
         await Expect(page.Locator(".tray")).ToContainTextAsync("Chosen: 2");
 
-        // Then the reaction to it, in the same sheet.
+        // Then the reaction to it, in the same sheet. Yesterday's, as 8 this morning is still to come when this runs at night.
+        var date = page.Locator("#log [name=date]");
+        await date.FillAsync(DateOnly.Parse(await date.InputValueAsync(), System.Globalization.CultureInfo.InvariantCulture).AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         await Button(page, "Save, then log a reaction").ClickAsync();
         await Expect(page.Locator("#log .done")).ToContainTextAsync("The meal is recorded");
         await Expect(Food(page, "Cashew")).ToBeCheckedAsync();

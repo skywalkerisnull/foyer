@@ -2,6 +2,7 @@
 @using ModelUse = Foyer.Contracts.Home.V1.ModelUse
 <section id="models" class="models">
     <h2>AI models</h2>
+    @if (Saved == "models") { <p role="status">Saved.</p> }
     <p class="n">Whoever runs Foyer lists the models, and who receives what's sent to each. Each part is asked about by itself, and may send to nobody until it's turned on here. One yes covers everything that part uses models for, and no other part. If a model comes to belong to somebody the part may not send to, what used it stops.</p>
     @if (!Of.On) { <p class="note">AI models are off, under Foyer below, so nothing is sent whatever is on here.</p> }
     @if (!Of.Checked) { <p class="note">The gateway isn't answering just now. This is what was last known: a model may have gone since.</p> }
@@ -14,7 +15,7 @@
         </div>
     }
     <form class="li part setting" id="model-home" method="post" action="/settings/model">
-        <AntiforgeryToken /><input type="hidden" name="of" value="home" />
+        <AntiforgeryToken /><input type="hidden" name="of" value="home" /><ViewFields Of="View" />
         <span class="grow"><strong id="model-home-title">For the home</strong><small id="model-home-about">What every part goes by unless it has its own, and what answers a question asked from Home.</small><small>@Answers(Of.Model)</small></span>
         @Pick("home", Of.Chosen, "What Foyer was set up with")
         <button class="btn save" aria-label="Save the home's model">Save</button>
@@ -26,7 +27,7 @@
         @if (part.Uses.Count > 1 || part.Chosen.Length > 0)
         {
             <form class="li part setting" id="@("model-" + part.Id)" method="post" action="/settings/model">
-                <AntiforgeryToken /><input type="hidden" name="of" value="@part.Id" />
+                <AntiforgeryToken /><input type="hidden" name="of" value="@part.Id" /><ViewFields Of="View" />
                 <span class="grow"><strong id="@($"model-{part.Id}-title")">For all of @part.Name</strong><small id="@($"model-{part.Id}-about")">Unless something below has its own.</small></span>
                 @Pick(part.Id, part.Chosen, "The home's")
                 <button class="btn save" aria-label="@($"Save the model for all of {part.Name}")">Save</button>
@@ -35,7 +36,7 @@
         @foreach (var use in part.Uses)
         {
             <form class="li part setting" id="@("model-" + use.Id)" method="post" action="/settings/model">
-                <AntiforgeryToken /><input type="hidden" name="of" value="@use.Id" />
+                <AntiforgeryToken /><input type="hidden" name="of" value="@use.Id" /><ViewFields Of="View" />
                 <span class="grow"><strong id="@($"model-{use.Id}-title")">@use.Title</strong><small id="@($"model-{use.Id}-about")">@use.Description @(use.Background ? "It's sent by itself, with nobody asking." : "")</small><small>@Answers(use.Model)</small></span>
                 @Pick(use.Id, use.Chosen, part.Uses.Count > 1 || part.Chosen.Length > 0 ? $"{part.Name}'s" : "The home's")
                 <button class="btn save" aria-label="@($"Save the model for {Called(part, use)}")">Save</button>
@@ -44,7 +45,7 @@
         @foreach (var (to, i) in part.Recipients.Select((r, i) => (r, i)))
         {
             <form class="li part now" id="@($"agree-{part.Id}-{i}")" method="post" action="/settings/agree">
-                @Named(part, to)<input type="hidden" name="agreed" value="false" />
+                @Named(part, to)<ViewFields Of="View" /><input type="hidden" name="agreed" value="false" />
                 <span class="grow"><strong id="@($"agree-{part.Id}-{i}-title")">@part.Name may send to @to.SentTo</strong><small id="@($"agree-{part.Id}-{i}-about")">@Covers(part) @Goes(part, to)</small></span>
                 <label class="onoff"><input class="sw2" id="@($"agree-{part.Id}-{i}-on")" type="checkbox" role="switch" name="agreed" value="true" checked="@to.Agreed" aria-labelledby="@($"agree-{part.Id}-{i}-title")" aria-describedby="@($"agree-{part.Id}-{i}-about")" /></label>
                 <button class="btn save" aria-label="@($"Save whether {part.Name} may send to {to.SentTo}")">Save</button>
@@ -52,7 +53,7 @@
             @if (to.Added.Count > 0)
             {
                 <form class="li part" id="@($"again-{part.Id}-{i}")" method="post" action="/settings/agree">
-                    @Named(part, to)<input type="hidden" name="agreed" value="true" />
+                    @Named(part, to)<ViewFields Of="View" /><input type="hidden" name="agreed" value="true" />
                     <span class="grow"><strong>New in @part.Name</strong><small>@New(part, to)</small></span>
                     <button class="btn" aria-label="@($"Agree again that {part.Name} may send to {to.SentTo}, with what's new")">Agree again</button>
                 </form>
@@ -65,6 +66,9 @@
 
 @code {
     [Parameter, EditorRequired] public ListModelsResponse Of { get; set; } = null!;
+    [Parameter] public SettingsView View { get; set; } = SettingsView.All;
+    /// <summary>The id on the page of what was just saved.</summary>
+    [Parameter] public string? Saved { get; set; }
     private List<(PartModels Part, ModelUse Use)> stopped = [];
 
     protected override void OnParametersSet() =>

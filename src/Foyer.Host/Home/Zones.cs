@@ -4,9 +4,9 @@ using Foyer.Host.Parts;
 namespace Foyer.Host.Home;
 
 /// <summary>People's zones, read with what they may open and kept as long.</summary>
-internal sealed class Zones(PartsStore parts, IConfiguration configuration) : IZones
+internal sealed class Zones(PartsStore parts, SettingsReader settings) : IZones
 {
-    public TimeZoneInfo Home => Find(configuration["Home:TimeZone"]) ?? Find("Australia/Brisbane") ?? TimeZoneInfo.Utc;
+    public TimeZoneInfo Home => Find(settings.Get(HomeSettings.TimeZone)) ?? Find("Australia/Brisbane") ?? TimeZoneInfo.Utc;
 
     public Task<TimeZoneInfo> OfAsync(ClaimsPrincipal user, CancellationToken ct = default) =>
         PeopleRules.Read(user) is { } signIn ? OfAsync(signIn.Subject, ct) : Task.FromResult(Home);
@@ -15,13 +15,18 @@ internal sealed class Zones(PartsStore parts, IConfiguration configuration) : IZ
     {
         try
         {
-            return Find(await parts.ZoneAsync(subject, ct)) ?? Home;
+            return Of(settings.Work(HomeSettings.TimeZone, Whom.Person(subject)), await parts.ZoneAsync(subject, ct));
         }
         catch (PartsUnknownException)
         {
-            return Home;
+            return Of(settings.Work(HomeSettings.TimeZone, Whom.Person(subject)), null);
         }
     }
+
+    /// <summary>What they chose, else where their browser last was, else the home's. Where the home's is fixed for everyone, it's that.</summary>
+    /// <param name="chosen">What's in force for them of the setting.</param>
+    public static TimeZoneInfo Of(Worked chosen, string? device) =>
+        (chosen.Of == From.Person || chosen.Locked is not null ? null : Find(device)) ?? Find(chosen.Value) ?? Find(HomeSettings.TimeZone.Usual) ?? TimeZoneInfo.Utc;
 
     public static TimeZoneInfo? Find(string? id) => id is { Length: > 0 } && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) ? zone : null;
 

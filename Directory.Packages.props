@@ -48,6 +48,7 @@
     <!-- Feeding -->
     <!-- Reads the old Excel files that nabtrade gives (Prospera). MIT, no dependencies. -->
     <PackageVersion Include="ExcelDataReader" Version="3.7.0" />
+    <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
     <PackageVersion Include="Markdig" Version="1.8.0" />
   </ItemGroup>
 </Project>

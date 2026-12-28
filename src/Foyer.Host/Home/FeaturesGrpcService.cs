@@ -12,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>Whom a feature is for is asked of its part each time, as the person asking: someone it's closed to never hears a name.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet modules, LettingIn letting, PartsGateway gateway, HomeDbContext db) : FeaturesService.FeaturesServiceBase
+internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsStore parts, PartsGateway gateway, HomeDbContext db, IConfiguration configuration) : FeaturesService.FeaturesServiceBase
 {
     public override async Task<ListFeaturesResponse> ListFeatures(ListFeaturesRequest request, ServerCallContext context) =>
         new() { Features = { await ReadAsync(f => request.Part.Length == 0 || f.Part == request.Part, request.Part, context) } };
@@ -31,9 +31,30 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet 
         }
 
         var by = PeopleRules.Read(user) is { } signIn ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) : null;
-        if (request.HasSubject) await settings.ChooseAsync(found.Feature, request.Subject, request.HasOn ? request.On : null, by, ct);
-        else await settings.ChooseAsync(modules.Settings.First(s => s.Setting.Id == found.Feature.Id).Setting, request.HasOn ? request.On ? "true" : "false" : null, by, ct);
-        return new() { Feature = (await ReadAsync(f => f.Feature == found.Feature, found.Part, context)).Single() };
+        var who = await Asker.OfAsync(user, by, configuration, parts, ct);
+        try
+        {
+            if (request.HasSubject) await settings.ChooseAsync(found.Feature, request.Subject, request.HasOn ? request.On : null, who, ct);
+            else await settings.ChooseAsync(HouseholdFeatures.SettingOf(found.Feature), request.HasOn ? request.On ? "true" : "false" : null, who, ct);
+        }
+        catch (SettingNotTheirsException no)
+        {
+            throw RpcErrors.PermissionDenied(no.Message);
+        }
+        catch (SettingRefusedException no)
+        {
+            throw RpcErrors.Invalid("on", no.Message);
+        }
+
+        try
+        {
+            return new() { Feature = (await ReadAsync(f => f.Feature == found.Feature, found.Part, context)).Single() };
+        }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or OperationCanceledException)
+        {
+            // It's saved, and in use here. Only who changed it, and whom else it could be for, can't be said.
+            return new() { Feature = ToContract(found.Part, found.Feature, new(null, reader.Work(HouseholdFeatures.SettingOf(found.Feature), Whom.Platform).Value, null, null), null, new Dictionary<(string, string), FeatureRow>()) };
+        }
     }
 
     /// <summary>What an adult may turn on and off. Of a part closed to them, nothing: what it can do is its own affair, as its settings are.</summary>
@@ -52,22 +73,21 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, ModuleSet 
                    select ToContract(f.Part, f.Feature, rows[f.Feature.Id], subjects.GetValueOrDefault(f.Part), choices)];
     }
 
-    // As kept, not as this container last took it up, so the page shows what was just chosen in another.
-    private static Contract ToContract(string part, Foyer.Feature feature, SettingRow row, PartsGateway.Subjects? subjects, IReadOnlyDictionary<(string, string), FeatureRow> choices)
+    private Contract ToContract(string part, Foyer.Feature feature, SettingRow row, PartsGateway.Subjects? subjects, IReadOnlyDictionary<(string, string), FeatureRow> choices)
     {
-        var usual = bool.Parse(row.Usual!);
-        var on = bool.TryParse(row.Value, out var said) ? said : usual;
+        var setting = HouseholdFeatures.SettingOf(feature);
+        var (usual, on) = (bool.Parse(row.Usual!), reader.Get(setting));
         var contract = new Contract
         {
             Id = feature.Id, Part = part, Title = feature.Title, Description = feature.Description, On = on, UsuallyOn = usual, ForEach = feature.ForEach,
-            ChangedBy = row.ChangedBy ?? "", ChangedAt = row.ChangedAt?.ToTimestamp(),
+            ChangedBy = row.ChangedBy ?? "", ChangedAt = row.ChangedAt?.ToTimestamp(), Fixed = reader.Work(setting, Whom.Home).Locked is < From.Household,
         };
         if (!feature.ForEach) return contract;
         (contract.Noun, contract.SubjectsUnavailable) = (subjects?.Noun ?? "", subjects is null);
         foreach (var s in subjects?.Of ?? [])
         {
             var choice = choices.GetValueOrDefault((feature.Id, s.Id));
-            var one = new Contracts.Home.V1.FeatureSubject { Id = s.Id, Name = s.Name, On = on && choice?.On != false, ChangedBy = choice?.ChangedBy ?? "", ChangedAt = choice?.ChangedAt.ToTimestamp() };
+            var one = new Contracts.Home.V1.FeatureSubject { Id = s.Id, Name = s.Name, On = reader.Get(setting, Whom.For(s.Id)), ChangedBy = choice?.ChangedBy ?? "", ChangedAt = choice?.ChangedAt.ToTimestamp() };
             if (choice is not null) one.Chosen = choice.On;
             contract.Subjects.Add(one);
         }

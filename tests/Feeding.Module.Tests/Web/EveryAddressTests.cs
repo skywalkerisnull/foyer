@@ -33,6 +33,7 @@ public partial class EveryAddressTests(Containers containers)
         var pages = typeof(FeedingModule).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes(typeof(RouteAttribute), false).Cast<RouteAttribute>()).Select(r => r.Template).ToList();
         Assert.NotEmpty(pages);
         var adult = await app.SignInAsync("sam");
+        await app.GiveAsync("feeding.clear", "sam"); // Nobody has it until it's given.
         foreach (var page in pages)
         {
             IEnumerable<string> addresses = page switch

@@ -1,6 +1,5 @@
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
 using Prospera.Server.Recurring;
@@ -13,7 +12,7 @@ namespace Prospera.Server.Transactions;
 /// shown, and undone in one tap. It moves no money and changes no amount.
 /// </summary>
 public sealed class PaymentLinker(
-    ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler, IOptionsSnapshot<TransferSettings> chosen, TimeProvider time)
+    ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler, ISettings settings, TimeProvider time)
 {
     /// <summary>How long after, or before, a side that is waiting the other side's date may be.</summary>
     public const int WaitingDays = 10;
@@ -64,8 +63,8 @@ public sealed class PaymentLinker(
         var fits = await CompleteAsync(fresh, first, last, suggested, learnt.Words, accounts, ct);
 
         var paid = await PaidTransfersAsync(first, last, ct);
-        // Off is off: only the other side of what someone marked is still found.
-        var byItself = chosen.Value.LinkBothSides;
+        // Off is off: only the other side of what is already marked is still found.
+        var byItself = settings.Get(TransferSettings.LinkBothSides);
         if (byItself) await LinkCertainAsync(suggestions, fresh, fits, paid, learnt, accounts, ct);
         // The bank's word gives way to the transfer. Undoing the link puts it back.
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
@@ -87,7 +86,7 @@ public sealed class PaymentLinker(
     }
 
     /// <summary>What the household lets Prospera do by itself.</summary>
-    private LearntPlan Chosen(LearntPlan plan) => new(chosen.Value.LinkBothSides ? plan.Pairs : [], chosen.Value.MarkOneSide ? plan.OneSided : []);
+    private LearntPlan Chosen(LearntPlan plan) => new(settings.Get(TransferSettings.LinkBothSides) ? plan.Pairs : [], settings.Get(TransferSettings.MarkOneSide) ? plan.OneSided : []);
 
     /// <summary>
     /// Links everything that what people confirmed makes certain, however old, because someone asked: the pairs, or what has only one side here. Its own

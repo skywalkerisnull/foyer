@@ -81,11 +81,10 @@ public sealed class SettingsTests(Services services)
     [Fact]
     public async Task A_setting_its_part_hasnt_started_with_waits_for_it()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using var foyer = await Arrangement.StartAsync(services, split: true);
         using var parent = await foyer.ApiAsync("parent");
-        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var older = data.CreateCommand("DELETE FROM home.settings WHERE id = 'alpha.seats'")) await older.ExecuteNonQueryAsync(Ct);
-        Assert.DoesNotContain("alpha.seats", await parent.GetStringAsync("/v1/settings", Ct));
+        await KeptOddly.ForgetPartsWordAsync(foyer.Database, "alpha.seats");
+        await UntilAsync(parent, "/v1/settings", t => !t.Contains("alpha.seats", StringComparison.Ordinal));
         Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, "alpha.seats", "5"));
     }
 
@@ -95,8 +94,8 @@ public sealed class SettingsTests(Services services)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: true, null, "--Home:TimeZone=Australia/Perth");
         using var parent = await foyer.ApiAsync("parent");
-        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var odd = data.CreateCommand("UPDATE home.settings SET value = 'Mars/Olympus' WHERE id = 'home.time_zone'; UPDATE home.settings SET value = 'true' WHERE id = 'alpha.specials'")) await odd.ExecuteNonQueryAsync(Ct);
+        await KeptOddly.SetAsync(foyer.Database, "home.time_zone", "Mars/Olympus");
+        await KeptOddly.SetAsync(foyer.Database, "alpha.specials", "true");
         await UntilAsync(parent, "/alpha/v1/table", t => t.EndsWith("specials, Australia/Perth", StringComparison.Ordinal));
         Assert.Equal("Australia/Perth", (await ReadAsync(parent, "home.time_zone")).GetProperty("value").GetString());
     }
@@ -116,13 +115,12 @@ public sealed class SettingsTests(Services services)
 
         Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, "Auth:Authority", "https://example.com"));
         // One no version here knows, or can't have any more, changes nothing.
-        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var odd = data.CreateCommand("INSERT INTO home.settings (id, value) VALUES ('Auth:Authority', 'x'); UPDATE home.settings SET value = '99' WHERE id = 'alpha.seats'; UPDATE home.settings SET value = 'true' WHERE id = 'alpha.specials'")) await odd.ExecuteNonQueryAsync(Ct);
+        foreach (var (id, value) in new[] { ("Auth:Authority", "x"), ("alpha.seats", "99"), ("alpha.specials", "true") }) await KeptOddly.SetAsync(foyer.Database, id, value);
         await UntilAsync(parent, "/alpha/v1/table", t => t.StartsWith("4 seats, specials", StringComparison.Ordinal));
         Assert.Equal("4", (await ReadAsync(parent, "alpha.seats")).GetProperty("value").GetString());
     }
 
-    [Theory, MemberData(nameof(Both))]
+    [Theory, MemberData(nameof(Both)), Setting("home.assistants")]
     public async Task Assistants_turned_off_can_do_nothing(bool split)
     {
         await using var foyer = await Arrangement.StartAsync(services, split);

@@ -120,10 +120,18 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
         return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
     }
 
-    public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, CancellationToken ct)
+    public Task<GetExportCountsResponse> ExportCountsAsync(string first, string last, string zone, CancellationToken ct) =>
+        SendAsync<GetExportCountsResponse>(HttpMethod.Get, $"{At}files/counts?first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
+
+    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept", null, ct);
+
+    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, CancellationToken ct) =>
+        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { Confirm = confirm, DeletedBefore = before }, ct);
+
+    public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, string zone, CancellationToken ct)
     {
-        using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/json") } };
-        using var response = await files.PostAsync($"{At}files:import?save={(save ? "true" : "false")}", content, ct);
+        using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/octet-stream") } };
+        using var response = await files.PostAsync($"{At}files:import?save={(save ? "true" : "false")}&time_zone={Uri.EscapeDataString(zone)}", content, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
         switch (response.StatusCode)
         {

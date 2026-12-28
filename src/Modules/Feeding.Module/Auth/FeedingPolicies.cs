@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 
 namespace Feeding.Module.Auth;
 
-/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). Adults have them all to begin with, and children none. Looking needs only the part, but for the camera.</summary>
+/// <summary>What an adult can give someone or take away (Foyer's ADR-0007). To begin with adults have them all but for clearing out, which nobody has, and children none. Looking needs only the part, but for the camera.</summary>
 public static class FeedingPolicies
 {
     public const string Log = "feeding.log";
@@ -13,6 +13,7 @@ public static class FeedingPolicies
     public const string Baby = "feeding.baby";
     public const string Lumen = "feeding.lumen";
     public const string Camera = "feeding.camera";
+    public const string Clear = "feeding.clear";
 
     public static IReadOnlyList<Permission> All { get; } =
     [
@@ -22,6 +23,7 @@ public static class FeedingPolicies
         new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
         new(Lumen, "Ask Lumen", "It's off in Feeding for now, and nothing is sent. This is for what was asked before: keeping, deleting and restoring it, and saving what it drafted, which needs the permission for that too."),
         new(Camera, "Watch the camera", "The baby's room, live, with its sound. Without this, Feeding shows no sign of a camera.", Assistants: false),
+        new(Clear, "Clear out deleted records", $"Takes away for good what was deleted over {Api.Clearing.Days} days ago. It can't be undone, so nobody has this to begin with, and only an adult can use it.", Assistants: false, StartsOff: true),
     ];
 }
 
@@ -37,6 +39,7 @@ public sealed class Rights(IHttpContextAccessor accessor)
     public bool Baby => User?.May(FeedingPolicies.Baby) == true;
     public bool Lumen => User?.May(FeedingPolicies.Lumen) == true;
     public bool Camera => User?.May(FeedingPolicies.Camera) == true;
+    public bool Clear => User is { } user && user.IsAdult() && user.May(FeedingPolicies.Clear);
 
     public bool May(string permission) => User?.May(permission) == true;
 
@@ -52,7 +55,7 @@ public sealed class Rights(IHttpContextAccessor accessor)
     }
 
     /// <summary>By the kind of form.</summary>
-    public bool Change(string kind) => kind switch { "medicine" or "formula" => Medicines, "food" or "recipe" or "plan" => Food, "baby" => Baby, _ => Log };
+    public bool Change(string kind) => kind switch { "medicine" or "formula" => Medicines, "food" or "recipe" or "plan" => Food, "baby" => Baby, "clear" => Clear, _ => Log };
 
     /// <summary>For a page that is only a form: the shell then says it isn't theirs to change.</summary>
     public void Need(string kind)

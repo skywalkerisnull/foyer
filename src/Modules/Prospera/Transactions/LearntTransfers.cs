@@ -113,18 +113,24 @@ internal static class LearntTransfers
     }
 
     /// <summary>
-    /// What came for a side that waits four to ten days away is that one's, or a person's to choose, unless something nearer came for it too.
+    /// What came for a side that waits, and wasn't taken for it when it came, is that one's or a person's to choose where it came four to ten days away, or is one of several
+    /// in all of the ten days. One that is close to another waiting side is that one's, and stands in nobody's way.
     /// </summary>
     private static void LeaveToWaiting(List<TransferSide> rows, IReadOnlyList<Suggestion> waiting)
     {
         if (waiting.Count == 0) return;
         var byId = rows.ToDictionary(r => r.Id);
         var held = new HashSet<Guid>();
-        foreach (var side in waiting.Where(w => byId.ContainsKey(w.OutId) && byId.ContainsKey(w.InId)).Select(w => (Out: byId[w.OutId], In: byId[w.InId]))
-            .Select(p => p.Out.WaitsFor is not null ? (Waits: p.Out, Came: p.In) : (Waits: p.In, Came: p.Out)).GroupBy(p => p.Waits.Id))
+        var pairs = waiting.Where(w => byId.ContainsKey(w.OutId) && byId.ContainsKey(w.InId)).Select(w => (Out: byId[w.OutId], In: byId[w.InId]))
+            .Select(p => p.Out.WaitsFor is not null ? (Waits: p.Out, Came: p.In) : (Waits: p.In, Came: p.Out)).ToList();
+        var close = pairs.Where(IsClose).ToLookup(p => p.Came.Id, p => p.Waits.Id);
+        foreach (var side in pairs.GroupBy(p => p.Waits.Id))
         {
-            if (side.All(p => Math.Abs(p.Came.Date.DayNumber - p.Waits.Date.DayNumber) > TransferMatcher.MaxDaysApart)) held.UnionWith(side.Select(p => p.Came.Id));
+            var could = side.Where(p => IsClose(p) || !close[p.Came.Id].Any()).ToList();
+            if (could.Count > 1 || !could.Exists(IsClose)) held.UnionWith(could.Select(p => p.Came.Id));
         }
+
+        static bool IsClose((TransferSide Waits, TransferSide Came) p) => Math.Abs(p.Came.Date.DayNumber - p.Waits.Date.DayNumber) <= TransferMatcher.MaxDaysApart;
 
         for (var i = 0; i < rows.Count; i++) if (held.Contains(rows[i].Id)) rows[i] = rows[i] with { Refused = true };
     }

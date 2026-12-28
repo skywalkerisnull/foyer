@@ -43,7 +43,8 @@ public class RoundJourneyTests(Containers containers, Browsers browsers) : Journ
 
         await Expect(page.Locator("dialog.fd-sheet")).ToBeHiddenAsync();
         await Expect(page).ToHaveURLAsync(app.Address + "feeding/charts/sleep");
-        if (width >= 800) await Expect(above).ToContainTextAsync("0m");
+        // The form took the minute it was opened in, which may be over.
+        if (width >= 800) await Expect(above).ToContainTextAsync(new System.Text.RegularExpressions.Regex(@"Last feed\s+[01]m"));
     }
 
     /// <summary>Formula has nothing else to keep up, so the row over it sees to itself.</summary>
@@ -80,5 +81,18 @@ public class RoundJourneyTests(Containers containers, Browsers browsers) : Journ
         Assert.Equal(0, asked);
         await page.SetViewportSizeAsync(1100, 844);
         await Expect(last).ToContainTextAsync("No feeds yet", new() { Timeout = 3_000 });
+    }
+
+    /// <summary>Opened by its address, so nothing before it said what the time is.</summary>
+    [Fact]
+    public async Task The_last_feed_is_right_on_a_device_whose_clock_isnt()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(3) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 1100, false, clock: DateTime.UtcNow.AddHours(2));
+        await visit.Page.GotoAsync(app.Address + "feeding/formula");
+        await visit.ListeningAsync();
+        await Expect(visit.Page.Locator("#live-round")).ToContainTextAsync("Last feed 3h");
     }
 }

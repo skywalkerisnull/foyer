@@ -69,6 +69,19 @@ public sealed class FeedingApp : IAsyncDisposable
         return signedIn.StatusCode == HttpStatusCode.Redirect ? browser : throw new InvalidOperationException($"The callback didn't sign in: {(int)signedIn.StatusCode}");
     }
 
+    /// <summary>What nobody has until an adult gives it to them (<see cref="Permission.StartsOff"/>): to whoever this browser is signed in as, or to the API's own person.</summary>
+    public async Task GiveAsync(string permission, string to = "test-parent")
+    {
+        // They're somebody here once they've asked for something.
+        using (var person = await ApiAsync()) (await person.GetAsync("/v1/assistants")).EnsureSuccessStatusCode();
+        await using var data = Npgsql.NpgsqlDataSource.Create(Database);
+        await using var give = data.CreateCommand("INSERT INTO home.person_access (person_id, what, allowed, updated_at) SELECT id, $1, true, now() FROM home.people WHERE subject = $2");
+        give.Parameters.Add(new Npgsql.NpgsqlParameter { Value = permission });
+        give.Parameters.Add(new Npgsql.NpgsqlParameter { Value = to });
+        if (await give.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException($"There's no {to} here.");
+        await Task.Delay(1500); // What someone may do is a second old at most.
+    }
+
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 
     /// <summary>An API client whose role comes from the scope asked for: "parent" or "child".</summary>

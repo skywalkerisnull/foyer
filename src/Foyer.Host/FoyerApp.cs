@@ -45,6 +45,8 @@ public static class FoyerApp
         services.AddSingleton<IParts>(sp => sp.GetRequiredService<PartsStore>());
         services.AddHostedService<Heartbeat>();
         services.AddSingleton<LiveSettings>();
+        services.AddSingleton(_ => new SettingsReader(modules, HouseholdSettings.InFiles(modules, builder.Configuration)));
+        services.AddSingleton<ISettings>(sp => sp.GetRequiredService<SettingsReader>());
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
         services.AddSingleton<HouseholdFeatures>();
@@ -175,6 +177,7 @@ public static class FoyerApp
             app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
+            app.MapGrpcService<YourSettingsGrpcService>();
             app.MapGrpcService<FeaturesGrpcService>();
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();
@@ -204,6 +207,7 @@ public static class FoyerApp
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
+        app.SayWhoRunsFoyer();
         await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();
         foreach (var module in modules.Here) await module.MigrateAsync(app.Services, ct);

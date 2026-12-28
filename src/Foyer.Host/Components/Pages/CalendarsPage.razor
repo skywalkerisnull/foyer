@@ -64,11 +64,26 @@
                 <div class="btns"><button class="btn p">Add</button></div>
             </form>
         </section>
-        @if (Context.User.IsAdult())
+        @if (weeks is not null)
         {
             <section aria-labelledby="weeks">
                 <h2 id="weeks">Weeks</h2>
-                <p class="n">Weeks start on @Weeks.Home for everyone here. <a href="/settings#home.week_starts">Change it in Settings</a></p>
+                <form method="post" action="/calendar/weeks">
+                    <AntiforgeryToken />
+                    <div class="field">
+                        <label for="week-starts">Weeks start on, for you</label>
+                        <select class="box" id="week-starts" name="day" disabled="@weeks.Locked" aria-describedby="weeks-said" data-land="@(Weeks is not null)">
+                            <option value="" selected="@(!weeks.HasChosen)">As at home (@DayName(weeks.Household))</option>
+                            @foreach (var c in weeks.Choices) { <option value="@c.Value" selected="@(weeks.HasChosen && weeks.Chosen == c.Value)">@c.Name</option> }
+                        </select>
+                        <p class="n" id="weeks-said" role="status">@(weeks.Locked ? "It's the same for everyone here." : Weeks is not null ? "Saved." : "")</p>
+                    </div>
+                    @if (!weeks.Locked) { <div class="btns"><button class="btn p" id="weeks-save">Save</button></div> }
+                </form>
+                @if (Context.User.IsAdult())
+                {
+                    <p class="n">At home, weeks start on @DayName(weeks.Household). <a href="/settings#home.week_starts">Change it in Settings</a></p>
+                }
             </section>
         }
     </div>
@@ -78,14 +93,21 @@
     private static readonly (CalendarSharing, string)[] Choices = [(CalendarSharing.Full, "Everything"), (CalendarSharing.Busy, "Only when I'm busy"), (CalendarSharing.None, "Nothing")];
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    [Inject] private IWeeks Weeks { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Saved { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? Added { get; set; }
     [SupplyParameterFromQuery] public string? Refused { get; set; }
+    [SupplyParameterFromQuery] public string? Weeks { get; set; }
     private ListCalendarsResponse? mine;
+    private YourSetting? weeks;
 
-    protected override async Task OnInitializedAsync() => mine = await Api.CalendarsAsync(Context.RequestAborted);
+    protected override async Task OnInitializedAsync()
+    {
+        weeks = (await Api.YourSettingsAsync(Context.RequestAborted)).FirstOrDefault(s => s.Id == HouseWeeks.Setting.Id);
+        mine = await Api.CalendarsAsync(Context.RequestAborted);
+    }
+
+    private static string DayName(string day) => HouseWeeks.Setting.Choices!.First(c => c.Value == day).Name;
 
     private string Says(Contracts.Home.V1.Calendar c) => c.Problem.Length > 0 && c.Sharing != CalendarSharing.None ? c.Problem : Saved == c.Id ? "Saved." : Added == c.Id ? "Added." : c.FromWeb ? "From the web" : "";
 }

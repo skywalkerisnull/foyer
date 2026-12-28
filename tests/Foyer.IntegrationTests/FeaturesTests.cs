@@ -89,10 +89,10 @@ public sealed partial class FeaturesTests(Services services)
     [Fact]
     public async Task A_feature_its_part_hasnt_started_with_waits_for_it()
     {
-        await using var foyer = await StartAsync(split: false);
+        await using var foyer = await StartAsync(split: true);
         using var parent = await foyer.ApiAsync("parent");
-        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var older = data.CreateCommand("DELETE FROM home.settings WHERE id = 'chores.rota'")) await older.ExecuteNonQueryAsync(Ct);
+        await KeptOddly.ForgetPartsWordAsync(foyer.Database, Rota);
+        for (var i = 0; i < 40 && (await parent.GetStringAsync("/v1/features", Ct)).Contains(Rota, StringComparison.Ordinal); i++) await Task.Delay(150, Ct);
         Assert.DoesNotContain(Rota, await parent.GetStringAsync("/v1/features", Ct));
         Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Rota, new { on = false }));
     }
@@ -202,13 +202,13 @@ public sealed partial class FeaturesTests(Services services)
         {
             var on = round % 2 == 1;
             var said = await Task.WhenAll(TickAsync(alex, Rota, on, "1"), TickAsync(sam, Rota, !on, "2"), TickAsync(sam, Stars, on), TickAsync(alex, Rota, true));
-            Assert.All(said, to => Assert.Equal("/settings", to));
+            Assert.All(said, to => Assert.StartsWith("/settings?saved=chores.", to));
             var rota = await ReadAsync(parent, Rota);
             Assert.Equal((true, on, !on, on), (Is(rota, "on"), Is(rota.GetProperty("subjects")[0], "on"), Is(rota.GetProperty("subjects")[1], "on"), Is(await ReadAsync(parent, Stars), "on")));
         }
 
         // The same one at the same moment: one of the two answers stands, and neither is an error.
-        Assert.All(await Task.WhenAll(TickAsync(alex, Rota, true, "1"), TickAsync(sam, Rota, false, "1"), TickAsync(alex, Stars, true), TickAsync(sam, Stars, false)), to => Assert.Equal("/settings", to));
+        Assert.All(await Task.WhenAll(TickAsync(alex, Rota, true, "1"), TickAsync(sam, Rota, false, "1"), TickAsync(alex, Stars, true), TickAsync(sam, Stars, false)), to => Assert.StartsWith("/settings?saved=chores.", to));
         var last = (await ReadAsync(parent, Rota)).GetProperty("subjects")[0];
         Assert.Equal(Is(last, "on") ? "alex" : "sam", last.GetProperty("changedBy").GetString());
         Assert.Contains("Off. Changed by sam", await AfterAsync(TickAsync(sam, Rota, false, "1"), () => alex.GetStringAsync("/settings", Ct)));
@@ -236,7 +236,7 @@ public sealed partial class FeaturesTests(Services services)
         Assert.DoesNotContain("Robin", page);
         Assert.Contains("while Chores is running and open to you", page);
         // The household's own is still theirs to change; a child's isn't, whether or not there is one.
-        Assert.Equal("/settings", await TickAsync(alex, Rota, true));
+        Assert.Equal($"/settings?saved={Rota}#{Rota}", await TickAsync(alex, Rota, true));
         var (there, not) = (await TickAsync(alex, Rota, true, "1"), await TickAsync(alex, Rota, true, "9"));
         Assert.Contains("isn%27t%20open%20to%20you", there);
         Assert.Equal(there, not);
@@ -274,8 +274,9 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings", Ct));
         // By its page, as a browser's sign-in opens no API and whoever has a token here isn't in.
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync(Page, Ct)).StatusCode);
-        Assert.Equal("/settings", await TickAsync(alex, Rota, false));
-        await Arrangement.SettleAsync();
+        Assert.Equal($"/settings?saved={Rota}#{Rota}", await TickAsync(alex, Rota, false));
+        // The part's own container asks what's new every two seconds.
+        for (var i = 0; i < 40 && (await alex.GetAsync(Page, Ct)).StatusCode != HttpStatusCode.NotFound; i++) await Task.Delay(150, Ct);
         Assert.Equal(HttpStatusCode.NotFound, (await alex.GetAsync(Page, Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/chores/jobs", Ct)).StatusCode);
     }
@@ -307,9 +308,9 @@ public sealed partial class FeaturesTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         foreach (var child in new[] { "1", "2" }) await SetAsync(parent, Rota, new { subject = child, on = false });
         await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using (var other = data.CreateCommand("INSERT INTO home.feature_choices (feature, subject, on_, changed_at) VALUES ('alpha.thing', '1', false, now())")) await other.ExecuteNonQueryAsync(Ct);
+        await KeptOddly.SetAsync(foyer.Database, "alpha.thing", "false", level: 5, subject: "1");
         (await parent.PostAsync("/chores/v1/gone?child=1", null, Ct)).EnsureSuccessStatusCode();
-        await using var left = data.CreateCommand("SELECT string_agg(feature || ' ' || subject, ', ' ORDER BY feature) FROM home.feature_choices");
+        await using var left = data.CreateCommand("SELECT string_agg(setting || ' ' || subject, ', ' ORDER BY setting) FROM home.setting_values WHERE level = 5 AND value IS NOT NULL");
         Assert.Equal("alpha.thing 1, chores.rota 2", await left.ExecuteScalarAsync(Ct));
         Assert.Equal("true", await parent.GetStringAsync($"/chores/v1/on?feature={Rota}&child=1", Ct));
         Assert.Equal(HttpStatusCode.NotFound, await SetAsync(parent, Rota, new { subject = "1", on = false }));
