@@ -10,6 +10,10 @@ public sealed class RpcAttribute(params string[] names) : Attribute
     public IReadOnlyList<string> Names { get; } = names;
 }
 
+/// <summary>A tool that changes something and is called for what it answers: a link to open, who someone is. Lumen isn't given it, as a draft has nowhere to show the answer.</summary>
+[AttributeUsage(AttributeTargets.Method)]
+public sealed class ForItsAnswerAttribute : Attribute;
+
 /// <summary>A tool that waits for the person's yes each time, in Foyer: what can't be undone, or leaves the house.</summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class AsksFirstAttribute : Attribute

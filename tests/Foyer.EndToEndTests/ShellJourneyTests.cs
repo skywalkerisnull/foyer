@@ -333,12 +333,17 @@ public class ShellJourneyTests(Services services, Browser browser)
     [Fact]
     public async Task Nothing_scrolls_sideways_and_every_control_can_be_pressed()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        await using var foyer = await Arrangement.StartAsync(services, split: false, extra: Arrangement.WithLumen);
         await SignInAsync(foyer, "alex");
         await using (var data = Npgsql.NpgsqlDataSource.Create(foyer.Database))
         await using (var asks = data.CreateCommand("""
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, NULL, NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_asks SELECT gen_random_uuid(), id, 'helper', 'alpha', true, 'shout', NULL, NULL, 1, now(), now() + interval '1 hour' FROM home.people WHERE subject = 'alex';
+            UPDATE home.settings SET value = 'true' WHERE id = 'alpha.lumen_looks';
+            INSERT INTO home.lumen_conversations SELECT '00000000-0000-0000-0000-000000000001', id, 'alpha', 'What did everyone say about dinner on Sunday, and has anyone answered?', now() FROM home.people WHERE subject = 'alex';
+            INSERT INTO home.lumen_messages (id, conversation_id, question, text, looked_at, kept, cut_short, at) VALUES (9001, '00000000-0000-0000-0000-000000000001', true, 'What did everyone say about dinner on Sunday?', '{}', '{alpha}', false, now()),
+                (9002, '00000000-0000-0000-0000-000000000001', false, E'## Sunday\n\nSam wants **roast chicken**. See [the plan](/alpha/plan).\n\n- One\n- Two\n\n| Day | Dinner | Who is cooking it | What else goes with it | Notes |\n|---|---|---|---|---|\n| Sunday | Roast chicken with everything | Sam and Alex | Potatoes, peas and gravy | Averyveryverylongwordwithoutanybreaksinitatall |', '{Read the notes}', '{alpha}', true, now());
+            INSERT INTO home.lumen_drafts (id, message_id, place, part, tool, arguments, says, state, problem, runs_out_at) SELECT gen_random_uuid(), 9002, s, 'alpha', 'add_note', '{}', E'Text: “Roast at six, please”\nWho: “Everyone”', s, NULL, now() + interval '1 day' FROM generate_series(1, 5) s;
             INSERT INTO home.assistant_grants SELECT id, 'helper', 'beta', false, now() + interval '3 days', now() FROM home.people WHERE subject = 'alex';
             INSERT INTO home.assistant_acts (person_id, assistant, part, tool, looked, outcome, at) SELECT id, 'helper', 'beta', 'add_note', false, 1, now() FROM home.people WHERE subject = 'alex'
             """)) await asks.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
@@ -348,7 +353,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "time-zone", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "connections", "calendar", "time-zone", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");

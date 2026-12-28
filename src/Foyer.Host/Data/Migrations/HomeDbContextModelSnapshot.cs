@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227193831_WebCalendars";
+    public override string LastMigrationId => "20261228004900_SentBy";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -377,6 +377,214 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
+            {
+                b.Property<string>("Feature")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("feature");
+
+                b.Property<string>("Subject")
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("ChangedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("changed_at");
+
+                b.Property<Guid?>("ChangedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("changed_by");
+
+                b.Property<bool>("On")
+                    .HasColumnType("boolean")
+                    .HasColumnName("on_");
+
+                b.HasKey("Feature", "Subject");
+
+                b.HasIndex("ChangedBy");
+
+                b.ToTable("feature_choices", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AskedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("asked_at");
+
+                b.Property<string>("Part")
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("title");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId", "AskedAt");
+
+                b.ToTable("lumen_conversations", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenDraftEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<string>("Arguments")
+                    .HasColumnType("text")
+                    .HasColumnName("arguments");
+
+                b.Property<Guid?>("Instead")
+                    .HasColumnType("uuid")
+                    .HasColumnName("instead");
+
+                b.Property<string>("Lookups")
+                    .HasColumnType("text")
+                    .HasColumnName("lookups");
+
+                b.Property<long>("MessageId")
+                    .HasColumnType("bigint")
+                    .HasColumnName("message_id");
+
+                b.Property<string>("Part")
+                    .IsRequired()
+                    .HasMaxLength(40)
+                    .HasColumnType("character varying(40)")
+                    .HasColumnName("part");
+
+                b.Property<short>("Place")
+                    .HasColumnType("smallint")
+                    .HasColumnName("place");
+
+                b.Property<string>("Problem")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("problem");
+
+                b.Property<DateTimeOffset>("RunsOutAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("runs_out_at");
+
+                b.Property<string>("Says")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("says");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.Property<string>("Tool")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("tool");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MessageId");
+
+                b.ToTable("lumen_drafts", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_lumen_drafts_state", "state BETWEEN 1 AND 6");
+                    });
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenMessageEntity", b =>
+            {
+                var id = b.Property<long>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("id");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<Guid>("ConversationId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("conversation_id");
+
+                b.Property<bool>("CutShort")
+                    .HasColumnType("boolean")
+                    .HasColumnName("cut_short");
+
+                b.PrimitiveCollection<string[]>("Kept")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("kept");
+
+                b.PrimitiveCollection<string[]>("LookedAt")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("looked_at");
+
+                b.Property<string>("Problem")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("problem");
+
+                b.Property<bool>("Question")
+                    .HasColumnType("boolean")
+                    .HasColumnName("question");
+
+                b.Property<string>("Text")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ConversationId", "Id");
+
+                b.ToTable("lumen_messages", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenUseEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<int>("Answers")
+                    .HasColumnType("integer")
+                    .HasColumnName("answers");
+
+                b.Property<long>("TokensSent")
+                    .HasColumnType("bigint")
+                    .HasColumnName("tokens_sent");
+
+                b.Property<long>("TokensWritten")
+                    .HasColumnType("bigint")
+                    .HasColumnName("tokens_written");
+
+                b.HasKey("PersonId", "Day");
+
+                b.ToTable("lumen_use", "home");
+            });
+
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>
             {
                 b.Property<Guid>("PersonId")
@@ -671,6 +879,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("received_at");
 
+                b.Property<string>("SentBy")
+                    .HasColumnType("text")
+                    .HasColumnName("sent_by");
+
                 b.HasKey("Id");
 
                 b.HasIndex("ReceivedAt");
@@ -791,6 +1003,50 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("PersonId")
                     .OnDelete(DeleteBehavior.Cascade);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FeatureChoiceEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ChangedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenDraftEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.LumenMessageEntity", null)
+                    .WithMany()
+                    .HasForeignKey("MessageId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenMessageEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.LumenConversationEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ConversationId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.LumenUseEntity", b =>
+            {
+                b.HasOne("Foyer.Host.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Foyer.Host.Data.NotificationChoiceEntity", b =>

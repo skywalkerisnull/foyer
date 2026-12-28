@@ -72,6 +72,6 @@
     {
         var outcome = await Corrections.SaveAsync("baby", 0, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo("/feeding/baby?done=saved");
+        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync("/feeding/baby?done=saved"));
     }
 }

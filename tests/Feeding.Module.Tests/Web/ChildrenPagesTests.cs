@@ -76,10 +76,10 @@ public class ChildrenPagesTests(Containers containers)
         var browser = await app.SignInAsync("sam");
         Assert.Contains("data-baby=\"1\"", await browser.PageAsync("/feeding/today?baby=1"), StringComparison.Ordinal);
         using var live = await browser.SendAsync(new HttpRequestMessage(HttpMethod.Get, $"/feeding/today?baby={second}") { Headers = { { "X-Foyer-Live", "1" } } }, Ct);
-        Assert.Contains("222", await live.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Matches(@"(?<!\d)222(?!\d)", await live.Content.ReadAsStringAsync(Ct));
         var after = await browser.PageAsync("/feeding/today");
         Assert.Contains("data-baby=\"1\"", after, StringComparison.Ordinal);
-        Assert.DoesNotContain("222", after, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", after);
         // What opens from a page is for the page's child.
         Assert.Contains($"/feeding/log/feed/panel?baby={second}", await browser.PageAsync($"/feeding/today?baby={second}"), StringComparison.Ordinal);
         // One that isn't there isn't quietly another.
@@ -126,15 +126,15 @@ public class ChildrenPagesTests(Containers containers)
         await ChildrenTests.PutAwayAsync(api, second);
 
         // This browser last looked at the one who's now put away.
-        Assert.DoesNotContain("222", await browser.PageAsync("/"), StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", await browser.PageAsync("/"));
         var today = await browser.PageAsync("/feeding/today");
         Assert.Contains("data-baby=\"1\"", today, StringComparison.Ordinal);
-        Assert.DoesNotContain("222", today, StringComparison.Ordinal);
+        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", today);
         Assert.Equal("1", Baby(await browser.PageAsync("/feeding/log/feed"), "log-feed"));
 
         // Asked for, it's them, and it says so. What's opened from there is theirs too.
         var theirs = await browser.PageAsync($"/feeding/today?baby={second}");
-        Assert.Contains("222", theirs, StringComparison.Ordinal);
+        Assert.Matches(@"(?<!\d)222(?!\d)", theirs);
         Assert.Contains("Jay, put away", Browsing.Words(theirs), StringComparison.Ordinal);
         Assert.Contains($"/feeding/log/feed?baby={second}", theirs, StringComparison.Ordinal);
         foreach (var path in (string[])["log/feed", "log/dose", "log/feed/panel", "timeline", "medicines", "charts/intake"])
@@ -155,6 +155,38 @@ public class ChildrenPagesTests(Containers containers)
         Assert.DoesNotContain("error=", late.Headers.Location!.ToString(), StringComparison.Ordinal);
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1")).Feeds);
         Assert.Equal($"{second}", Baby(await browser.PageAsync("/feeding/log/feed"), "log-feed"));
+    }
+
+    /// <summary>Another tab went on to the first since. "Saved" over the first's page would look as if it were theirs.</summary>
+    [Fact]
+    public async Task What_was_done_is_said_on_the_page_of_the_child_it_was_done_for()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api);
+        var whose = $"baby={second}";
+        var pear = await api.PostAsync<Food>($"foods?baby_id={second}", new Food { Name = "Pear", Tier = FoodTier.Ingredient });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { BabyId = second, FoodIds = { pear.Id }, TimeZone = "Australia/Brisbane" });
+        var medicine = await api.PostAsync<Medicine>($"medicines?baby_id={second}", new Medicine { Name = "Panadol", IntervalHours = 4, MaxDoses = 4, PeriodHours = 24, Active = true });
+        var browser = await app.SignInAsync("sam");
+        var sitting = Regex.Match(await browser.PageAsync($"/feeding/solids?{whose}"), "href=\"(/feeding/solids/sitting/[a-z0-9-]+)").Groups[1].Value;
+        string? gone = null;
+        foreach (var (path, form) in new[] { ($"/feeding/medicines/{medicine.Id}", "medicine"), ("/feeding/formula", "formula"), (sitting, "sitting"), (sitting, "delete"), ($"/feeding/medicines/{medicine.Id}", "delete") })
+        {
+            var page = await browser.PageAsync($"{path}?{whose}");
+            await browser.PageAsync("/feeding/today?baby=1");
+            using var sent = await browser.SubmitAsync(page, form);
+            gone = sent.Headers.Location?.ToString() ?? "";
+            Assert.True(gone.Contains("done=", StringComparison.Ordinal) && gone.EndsWith(whose, StringComparison.Ordinal), $"{path} {form}: {sent.StatusCode} {gone}");
+        }
+
+        // And so is the way back.
+        await browser.PageAsync("/feeding/today?baby=1");
+        var back = await browser.PageAsync(gone!);
+        await browser.PageAsync("/feeding/today?baby=1");
+        var undo = WebUtility.HtmlDecode(Regex.Match(back, "action=\"(/feeding/medicines/[0-9]+/restore[^\"]*)\"").Groups[1].Value);
+        using var restored = await browser.PostAsync(undo, new FormUrlEncodedContent(Browsing.Form(back, $"{second}").Fields), Ct);
+        Assert.EndsWith(whose, restored.Headers.Location!.ToString(), StringComparison.Ordinal);
     }
 
     /// <summary>Another tab may have gone on to another child since.</summary>
@@ -183,8 +215,8 @@ public class ChildrenPagesTests(Containers containers)
         Assert.All(links, l => Assert.Contains("baby=1", l, StringComparison.Ordinal));
         await browser.PageAsync($"/feeding/today?baby={second}");
         var figures = await browser.PageAsync(links.Single(l => l.StartsWith("/feeding/charts/intake/figures", StringComparison.Ordinal)));
-        Assert.Contains("111", figures, StringComparison.Ordinal);
-        Assert.DoesNotContain("222", figures, StringComparison.Ordinal);
+        Assert.Matches(@"(?<!\d)111(?!\d)", figures);
+        Assert.DoesNotMatch(@"(?<!\d)222(?!\d)", figures);
     }
 
     [Fact]

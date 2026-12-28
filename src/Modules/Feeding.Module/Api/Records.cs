@@ -107,10 +107,7 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
             var row = await rows.FirstOrDefaultAsync(e => e.Id == id, ct);
             if (row is null || !isOne(row)) throw Problems.NotFound(what);
             if (!await change(db, row)) return row;
-            // Always later than it was, whatever the clock does.
-            var now = Now;
-            var after = Version(row).AddMicroseconds(1);
-            row.UpdatedAt = now > after ? now : after;
+            row.UpdatedAt = After(row, Now);
             await db.SaveChangesAsync(ct);
             await held.CommitAsync(ct);
         }
@@ -118,6 +115,9 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
         await changes.NotifyDataChanged();
         return await GetAsync(id, what, isOne, ct, evenDeleted: true);
     }
+
+    /// <summary>Always later than it was, whatever the clock does.</summary>
+    public static DateTime After(IRecord row, DateTime now) => now > Version(row).AddMicroseconds(1) ? now : Version(row).AddMicroseconds(1);
 
     public static DateTime Version(IRecord row) => row.UpdatedAt ?? row.CreatedAt;
 }

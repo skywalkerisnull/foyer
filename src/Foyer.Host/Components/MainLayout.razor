@@ -1,6 +1,8 @@
 @inherits LayoutComponentBase
 @inject ShellData Shell
 @inject Assets Files
+@inject IFeatures Features
+@inject Foyer.Host.Lumen.LumenParts Lumen
 @if (areas is not null)
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
@@ -33,6 +35,10 @@
             <div class="tools">
             @if (Context.User.IsMember())
             {
+            @if (lumen)
+            {
+                <a class="ib" href="/lumen@(here.Info.Id == ShellData.HomeArea.Id ? "" : "?from=" + here.Info.Id)" aria-label="Ask Lumen"><Icon Name="lumen" /></a>
+            }
             <a class="ib" href="/search" aria-label="Search"><Icon Name="search" /></a>
             <a class="ib" href="/attention" aria-label="Needs a look"><Icon Name="bell" /><span hx-get="/attention/count" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></span></a>
             }
@@ -72,7 +78,7 @@
         {
             <nav class="tabs" aria-label="@here.Info.Name" style="@TabColours">
                 @{
-                    var tabs = here.Info.Tabs.Where(t => t.Needs is null || Context.User.May(t.Needs)).ToList();
+                    var tabs = here.Info.Tabs.Where(t => (t.Needs is null || Context.User.May(t.Needs)) && (t.Feature is null || Features.On(t.Feature))).ToList();
                     var last = tabs.LastOrDefault();
                     var stands = tabs.Count > 5 && current is { GivesWay: true };
                 }
@@ -108,6 +114,7 @@
     private Area here = null!;
     private Tab? current;
     private Me me = null!;
+    private bool lumen;
 
     // Home's own is ink, so what's on it is the other way round.
     private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
@@ -122,6 +129,15 @@
         here = open.FirstOrDefault(a => path.StartsWithSegments("/" + a.Info.Id)) ?? open[0];
         // The longest that matches: a page deeper in belongs to the tab it's under.
         current = here.Info.Tabs.Where(t => t.Path == "/" ? path == "/" : path.StartsWithSegments(t.Path) || t.Covers?.Any(c => path.StartsWithSegments(c)) == true).MaxBy(t => t.Path.Length);
+        try
+        {
+            lumen = (await Lumen.ForAsync(Context.User, Context.RequestAborted)).Count > 0;
+        }
+        catch (PartsUnknownException) when (Failed is not null)
+        {
+            // As in ShellData: the page that says something's wrong.
+        }
+
         areas = open;
     }
 }

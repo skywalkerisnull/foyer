@@ -31,6 +31,12 @@
     return Date.now() >= page.ends;
   };
 
+  // A sleep under way is longer each minute, though nobody records anything (data-ages).
+  const aged = page => {
+    page.got ??= Date.now();
+    return Date.now() - page.got >= 60000 && !!page.querySelector('[data-ages]');
+  };
+
   // A button redrawn between a finger going down and coming up never hears of the tap.
   let pressed = null, letGo = null;
   document.addEventListener('pointerdown', () => { pressed ??= new Promise(done => { letGo = done; }); }, true);
@@ -39,7 +45,7 @@
   const refresh = async () => {
     const page = root();
     if (busy || !page) return;
-    if (!owed && !over(page) && (!latest || page.dataset.version === latest) || document.hidden) return;
+    if (!owed && !over(page) && !aged(page) && (!latest || page.dataset.version === latest) || document.hidden) return;
     busy = true;
     owed = false;
     const asked = latest, address = location.href;
@@ -58,6 +64,7 @@
       page.dataset.version = next.dataset.version;
       document.dispatchEvent(new CustomEvent('feeding:fresh'));
       page.ends = Date.now() + 1000 * next.dataset.left;
+      page.got = Date.now();
     } catch { /* no connection: it's looked at again when there is */ } finally {
       busy = false;
       if (latest !== asked || owed) refresh();

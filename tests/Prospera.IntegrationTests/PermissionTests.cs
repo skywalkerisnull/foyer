@@ -22,7 +22,7 @@ public class PermissionTests(Services services)
     /// <summary>These change nothing, or only what is the person's own: who they are, and what they say about assistants.</summary>
     private const string Free = """
         CheckLoanInterest GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPreview
-        GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetPayDetail GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetSharing GetTransaction GetUnlinkedPayments
+        GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetPayDetail GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetSharing GetStartAgain GetTransaction GetUnlinkedPayments
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
         ListGoals ListHoldings ListImports ListJoinedPayments ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues PreviewBudgetAccount SuggestBudgetAccounts
@@ -32,7 +32,7 @@ public class PermissionTests(Services services)
         """;
 
     private const string Changes = """
-        AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
+        PutBack StartAgain AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
         CreateAccount CreateCategory CreateEntry CreateEnvelope CreateGoal CreateLoan CreatePerson CreateRecurringItem CreateRule CreateScenario CreateTransaction DeleteAccount DeleteCategory
         DeleteEntry DeleteGoal DeleteMove DeletePerson DeletePrice DeleteRecurringItem DeleteRule DeleteScenario DeleteSecurity DeleteSplit DeleteTransaction DeleteValue DiscardImport
         DiscardReconciliation DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers MarkTransferToAccount MatchOccurrence MoveChange MoveGoal

@@ -97,9 +97,47 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
 
         await page.GotoAsync(app.Address + "feeding/foods");
         await visit.LooksRightAsync(Named("foods", script, width));
-        await page.GetByRole(AriaRole.Link, new() { Name = "Kiwi" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Kiwi", Exact = true }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Ask your doctor before giving it again");
         await visit.LooksRightAsync(Named("food", script, width));
+    }
+
+    [Theory, MemberData(nameof(Ways))]
+    public async Task Planning_what_was_reacted_to_is_asked_about_and_can_be_said_yes_to(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await StockAsync(app);
+        using var api = await app.ApiAsync();
+        var egg = (await api.GetAsync<ListFoodsResponse>("foods")).Foods.Single(f => f.Name == "Egg").Id;
+        await api.FoodAsync("Omelette", from: egg);
+        await api.PostAsync<Reaction>("reactions?time_zone=UTC", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg } });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        var (sure, wrong) = (page.GetByRole(AriaRole.Checkbox, new() { Name = "Save it anyway" }), page.Locator("#food_ids-error"));
+
+        await page.GotoAsync($"{app.Address}feeding/solids/plan");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Dinner, Today" }).ClickAsync();
+        await Expect(sure).ToHaveCountAsync(0);
+        await page.Locator("summary", new() { HasText = "Other" }).ClickAsync();
+        await Food(page, "Egg").CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(wrong).ToHaveTextAsync("A reaction to Egg is recorded. Ask your doctor before giving it again.");
+        await Expect(wrong).ToBeInViewportAsync();
+        await Expect(page.GetByText("Nothing is saved yet.")).ToBeInViewportAsync();
+        await Expect(sure).Not.ToBeCheckedAsync();
+        await visit.LooksRightAsync(Named("plan-reacted", script, width));
+
+        // Yes to egg isn't yes to an omelette.
+        await sure.CheckAsync();
+        await page.Locator("summary", new() { HasText = "Other" }).ClickAsync();
+        await Food(page, "Omelette").CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(wrong).ToContainTextAsync("counts for Omelette too");
+        await Expect(sure).Not.ToBeCheckedAsync();
+        await visit.LooksRightAsync(Named("plan-reacted-both", script, width));
+        await sure.CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#live-plan")).ToContainTextAsync("Omelette");
     }
 
     [Fact]
@@ -115,11 +153,11 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GotoAsync(app.Address + "feeding/foods");
         await visit.ListeningAsync();
         await Finder(page).FillAsync("pea");
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple", Exact = true })).ToBeHiddenAsync();
         using var api = await app.ApiAsync();
         await api.FoodAsync("Peach");
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Peach" })).ToBeVisibleAsync();
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple" })).ToBeHiddenAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Peach", Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Apple", Exact = true })).ToBeHiddenAsync();
     }
 
     [Theory, MemberData(nameof(Ways))]

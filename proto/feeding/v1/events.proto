@@ -83,6 +83,7 @@ message ListEventsRequest {
   // and the 50 newest are given.
   string query = 4;
   // Every one there has ever been: "from" and "to" aren't needed. For a query, it changes nothing.
+  // There's no limit on how many: a family has few.
   bool all_time = 5;
   // Whose, as BabyService says.
   int32 baby_id = 6;

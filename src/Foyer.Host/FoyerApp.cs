@@ -5,6 +5,7 @@ using Foyer.Host.Connections;
 using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
+using Foyer.Host.Lumen;
 using Foyer.Host.Notifications;
 using Foyer.Host.Parts;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -21,6 +22,7 @@ public static class FoyerApp
     {
         var builder = WebApplication.CreateBuilder(args);
         var services = builder.Services;
+        LumenOptions.SetUsual(builder.Configuration);
         var modules = new ModuleSet(catalogue, builder.Configuration);
 
         builder.AddTelemetry(modules.IsFront ? "foyer" : string.Join('+', modules.Here.Select(m => m.Info.Id)));
@@ -43,11 +45,15 @@ public static class FoyerApp
         services.AddSingleton<LiveSettings>();
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
+        services.AddSingleton<HouseholdFeatures>();
+        services.AddSingleton<IFeatures>(sp => sp.GetRequiredService<HouseholdFeatures>());
+        services.AddSingleton<IFeatureChoices>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddScoped<PersonDirectory>();
         services.AddScoped<LettingIn>();
         services.AddSingleton<IZones, Zones>();
         services.AddSingleton<AssistantProof>();
         services.AddScoped<AssistantStore>();
+        services.AddSingleton<LumenParts>();
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();
@@ -80,6 +86,7 @@ public static class FoyerApp
         {
             o.EnableDetailedErrors = builder.Environment.IsDevelopment();
             o.Interceptors.Add<GoneAway>();
+            o.Interceptors.Add<FeatureInterceptor>();
         }).AddJsonTranscoding(o =>
             o.TypeRegistry = Google.Protobuf.Reflection.TypeRegistry.FromMessages(Google.Rpc.BadRequest.Descriptor));
         services.AddRazorComponents();
@@ -92,6 +99,7 @@ public static class FoyerApp
         {
             foreach (var module in catalogue.Except(modules.Here)) module.AddClient(services, builder.Configuration);
             services.AddAssistants(catalogue);
+            services.AddLumen(catalogue);
         }
 
         instead?.Invoke(services);
@@ -122,6 +130,8 @@ public static class FoyerApp
         app.UseAuthentication();
         app.UseMiddleware<PartGate>();
         app.UseAuthorization();
+        // After both of those, so that a feature that's off is known only to someone who could have used it.
+        app.UseFeatures();
         app.UseTooBig();
         // Outside the next: what the API refused wasn't done, though the answer is only a way to sign in again.
         app.UseApiFailures();
@@ -139,6 +149,7 @@ public static class FoyerApp
             app.MapGrpcService<AccessGrpcService>();
             app.MapGrpcService<TimeZonesGrpcService>();
             app.MapGrpcService<SettingsGrpcService>();
+            app.MapGrpcService<FeaturesGrpcService>();
             app.MapGrpcService<ConnectionsGrpcService>();
             app.MapConnectionEndpoints();
             app.MapGrpcService<Calendar.CalendarGrpcService>();
@@ -147,6 +158,8 @@ public static class FoyerApp
             app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);
             app.MapGrpcService<AssistantsGrpcService>();
             app.MapAssistantEndpoints();
+            app.MapGrpcService<LumenGrpcService>();
+            app.MapLumenEndpoints();
             app.MapHomeEndpoints();
             app.MapNotificationEndpoints();
             app.MapPartsElsewhere(modules);
@@ -158,6 +171,7 @@ public static class FoyerApp
     /// <summary>Brings the database up to date, then answers.</summary>
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
+        app.CheckFeatures();
         await ModuleDatabase.MigrateAsync<HomeDbContext>(app.Services, ct);
         await app.ShareSessionKeysAsync(ct);
         await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);

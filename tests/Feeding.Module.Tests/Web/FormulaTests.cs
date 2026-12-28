@@ -42,6 +42,7 @@ public class FormulaTests(Containers containers)
         var page = await browser.PageAsync("/feeding/formula?weight_kg=7&age_months=4");
         Assert.Matches("5 days to 3 months 150 1050 mL 3 to 6 months \\(now\\) 120 840 mL 6 to 12 months 100 700 mL", Browsing.Words(page));
         Assert.Contains("Children's Health Queensland", Browsing.Words(page));
+        Assert.Contains("90 to 120 mL from 6 to 12 months", Browsing.Words(page));
         Assert.DoesNotContain("(now)", Browsing.Words(await browser.PageAsync("/feeding/formula?weight_kg=9&age_months=12")));
     }
 
@@ -158,9 +159,17 @@ public class FormulaTests(Containers containers)
         // Every four hours is six feeds: 648 a day, 108 a feed.
         Assert.Equal((6, -10, 648, 110), (guide.Settings.FeedsPerDay, guide.Settings.AdjustmentPercent, guide.MlPerDay, guide.MlPerFeed));
 
+        Assert.Equal(4, guide.Settings.HoursBetweenFeeds);
+
         var page = await browser.PageAsync("/feeding/formula");
-        using (var refused = await browser.SubmitAsync(page, "formula", ("feeds_per_day", "0"))) Assert.Matches("id=\"feeds_per_day-error\"[^>]*>Use 1 to 24", await refused.Content.ReadAsStringAsync(Ct));
-        using (await browser.SubmitAsync(page, "formula", ("feeds_per_day", "8"), ("adjustment_percent", "5"), ("round_to_ml", "10"), ("suggest", null))) { }
+        // Said in hours there, so it is here, and stays so.
+        Assert.Equal(("hours", "4"), Browsing.Form(page, "formula").Fields is var held ? (held["schedule"], held["hours_between_feeds"]) : default);
+        using (var refused = await browser.SubmitAsync(page, "formula", ("hours_between_feeds", "30"))) Assert.Matches("id=\"hours_between_feeds-error\"[^>]*>Use 1 to 24 hours", await refused.Content.ReadAsStringAsync(Ct));
+        using (await browser.SubmitAsync(page, "formula", ("hours_between_feeds", "2.5"))) { }
+        Assert.Equal((null, 2.5m), await settings.GetSettingsAsync() is var hourly ? (hourly.FeedsPerDay, hourly.HoursBetweenFeeds) : default);
+        Assert.Equal(9.6, (await GuideAsync(api)).Settings.FeedsPerDay, 3);
+        using (var refused = await browser.SubmitAsync(page, "formula", ("schedule", "feeds"), ("feeds_per_day", "0"))) Assert.Matches("id=\"feeds_per_day-error\"[^>]*>Use 1 to 24", await refused.Content.ReadAsStringAsync(Ct));
+        using (await browser.SubmitAsync(page, "formula", ("schedule", "feeds"), ("feeds_per_day", "8"), ("adjustment_percent", "5"), ("round_to_ml", "10"), ("suggest", null))) { }
         var saved = await settings.GetSettingsAsync();
         Assert.Equal((true, 8m, null, 5m, 10m, false, true, "Kept"),
             (saved.UseCustomFeedingSchedule, saved.FeedsPerDay, saved.HoursBetweenFeeds, saved.AdjustmentPercentage, saved.RoundToNearest, saved.ShowSuggestedPillOnFeedSheet, saved.UseOlderGuidelines, saved.Notes));

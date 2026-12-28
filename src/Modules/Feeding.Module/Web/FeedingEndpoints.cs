@@ -1,3 +1,4 @@
+using Feeding.Contracts.V1;
 using Feeding.Module.Auth;
 using Feeding.Module.Web.Partials;
 using Foyer;
@@ -25,10 +26,10 @@ internal static class FeedingEndpoints
             rights.Need("feed");
             return new RazorComponentResult<LogMenu>();
         });
-        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, int? food, string? date, Logbook book, Rights rights) =>
+        routes.MapGet("/log/{kind}/panel", (string kind, int? medicine, int[]? food, int? meal, string? date, string? time, Logbook book, Rights rights) =>
         {
             rights.Need(kind);
-            return Panel(kind, book.Fresh(food, date), Logbook.NoErrors, medicine);
+            return Panel(kind, book.Fresh(food, date, time, meal), Logbook.NoErrors, medicine);
         });
 
         // Saved: said, and the page it was opened over sees to itself (feeding.js, live.js). Not saved: the form again, where it was.
@@ -62,10 +63,34 @@ internal static class FeedingEndpoints
             }
             catch (ApiValidationException)
             {
-                return Results.LocalRedirect("/feeding/medicines?deleted=true&done=taken");
+                return Results.LocalRedirect(await api.ToAsync("/feeding/medicines?deleted=true&done=taken"));
             }
 
-            return Results.LocalRedirect("/feeding/medicines?done=restored");
+            return Results.LocalRedirect(await api.ToAsync("/feeding/medicines?done=restored"));
+        });
+        // Stopping one, or giving it again, without opening it. What it's to be is said, so that pressed twice is the same as once.
+        routes.MapPost("/medicines/{id:int}/given", async (int id, [FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, CancellationToken ct) =>
+        {
+            rights.Need("medicine");
+            for (var again = true; ; again = false)
+            {
+                var medicine = await api.GetAsync<Medicine>("medicine", id, ct);
+                medicine.Active = form["given"] == "true";
+                try
+                {
+                    await api.ChangeAsync("medicine", id, medicine, home.Zone.Id, ct);
+                    return Results.LocalRedirect(await api.ToAsync($"/feeding/medicines?done={(medicine.Active ? "started" : "stopped")}"));
+                }
+                catch (ApiChangedException) when (again)
+                {
+                    // Its rules were changed just then: those stay.
+                }
+                catch (ApiValidationException)
+                {
+                    // Today's app takes rules that aren't taken here. Its own page says which.
+                    return Results.LocalRedirect(await api.ToAsync("/feeding/medicines?done=rules"));
+                }
+            }
         });
         routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
         {
@@ -77,10 +102,16 @@ internal static class FeedingEndpoints
             catch (ApiValidationException)
             {
                 // Its name has been given to another since.
-                return Results.LocalRedirect("/feeding/foods?deleted=true&done=taken");
+                return Results.LocalRedirect(await api.ToAsync("/feeding/foods?deleted=true&done=taken"));
             }
 
-            return Results.LocalRedirect("/feeding/foods?done=restored");
+            return Results.LocalRedirect(await api.ToAsync("/feeding/foods?done=restored"));
+        });
+        routes.MapPost("/solids/sitting/{id}/restore", async (string id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
+        {
+            _ = form; // Taking a form is what has its token checked.
+            await api.RestoreSittingAsync(id, ct);
+            return Results.LocalRedirect(await api.ToAsync("/feeding/solids?done=restored"));
         });
         routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, CancellationToken ct) =>
         {

@@ -38,7 +38,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysChange))]
     [McpServerTool(Name = "change_medicine", Title = "Change a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a medicine. Only what's given changes.")]
-    public async Task<string> Change([Description("From list_medicines.")] int id, string? name = null, [Description(Hours)] int? hoursBetween = null, [Description(Most)] int? maxDoses = null, int? periodHours = null,
+    public async Task<string> Change([Description("From list_medicines."), IdOf("medicine")] int id, string? name = null, [Description(Hours)] int? hoursBetween = null, [Description(Most)] int? maxDoses = null, int? periodHours = null,
         [Description("Leave out to keep them; empty takes them away.")] string? notes = null, [Description("Whether it's still given.")] bool? active = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Medicine>("medicine", id, m => Fill(m, name, hoursBetween, maxDoses, periodHours, notes, active), ct));
 
@@ -79,7 +79,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysDelete))]
     [McpServerTool(Name = "delete_medicine", Title = "Delete a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Deletes a medicine. Its doses stay, and restore_medicine brings it back. For one that's only finished with, change_medicine with active false is better.")]
-    public async Task<string> Delete([Description("From list_medicines.")] int id, CancellationToken ct)
+    public async Task<string> Delete([Description("From list_medicines."), IdOf("medicine")] int id, CancellationToken ct)
     {
         await api.DeleteAsync("medicine", id, ct);
         return "Deleted. restore_medicine brings it back.";
@@ -93,7 +93,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysRestore))]
     [McpServerTool(Name = "restore_medicine", Title = "Restore a medicine", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Brings back a medicine that was deleted, as it was, with its limits.")]
-    public async Task<string> Restore([Description("From list_medicines with deleted.")] int id, CancellationToken ct)
+    public async Task<string> Restore([Description("From list_medicines with deleted."), IdOf("medicine")] int id, CancellationToken ct)
     {
         await api.RestoreAsync("medicine", id, ct);
         return tell.Of(await api.GetAsync<Medicine>("medicine", id, ct));
@@ -113,31 +113,37 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysFormula))]
     [McpServerTool(Name = "change_formula_settings", Title = "Change the formula guide's settings", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes how the formula guide works out a feed. Only what's given changes.")]
-    public async Task<string> Formula([Description("1 to 24.")] double? feedsPerDay = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
+    public async Task<string> Formula([Description("1 to 24. Leave out when saying the hours between them.")] double? feedsPerDay = null, [Description("Instead of feeds a day, 1 to 24.")] double? hoursBetweenFeeds = null, [Description("More or less than the published amount, -50 to 50.")] int? adjustmentPercent = null, [Description("1, 5 or 10.")] int? roundToMl = null,
         [Description("Whether the amount is mentioned where a feed is logged.")] bool? suggest = null, CancellationToken ct = default)
     {
         var settings = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
-        return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, adjustmentPercent, roundToMl, suggest), ct));
+        return tell.Of(await api.ChangeAsync(Fill(settings, feedsPerDay, hoursBetweenFeeds, adjustmentPercent, roundToMl, suggest), ct));
     }
 
-    private static FormulaSettings Fill(FormulaSettings was, double? feeds, int? adjustment, int? round, bool? suggest) => new()
+    private static FormulaSettings Fill(FormulaSettings was, double? feeds, double? hours, int? adjustment, int? round, bool? suggest)
     {
-        FeedsPerDay = feeds ?? was.FeedsPerDay, AdjustmentPercent = adjustment ?? was.AdjustmentPercent, RoundToMl = round ?? was.RoundToMl, Suggest = suggest ?? was.Suggest,
-    };
+        if (feeds is not null && hours is not null) throw new McpException("Say feeds a day or the hours between them, not both.");
+        var now = was.Clone();
+        (now.AdjustmentPercent, now.RoundToMl, now.Suggest) = (adjustment ?? was.AdjustmentPercent, round ?? was.RoundToMl, suggest ?? was.Suggest);
+        if (feeds is { } a) { now.FeedsPerDay = a; now.ClearHoursBetweenFeeds(); }
+        if (hours is { } b) (now.HoursBetweenFeeds, now.FeedsPerDay) = (b, b > 0 ? 24 / b : 0);
+        return now;
+    }
 
     /// <summary>How much to feed a baby is worked out from these.</summary>
     [Rpc("GetFormulaGuide")]
     private async Task<string?> SaysFormula(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         var was = (await api.FormulaAsync(null, null, tell.Zone, ct)).Settings;
-        var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"));
+        var now = Fill(was, Telling.HeldOr<double?>(call, "feedsPerDay"), Telling.HeldOr<double?>(call, "hoursBetweenFeeds"), Telling.HeldOr<int?>(call, "adjustmentPercent"), Telling.HeldOr<int?>(call, "roundToMl"), Telling.HeldOr<bool?>(call, "suggest"));
         string[] changes =
         [
-            Said("Feeds a day", Words.Figure(now.FeedsPerDay), Words.Figure(was.FeedsPerDay)), Said("Adjustment", $"{now.AdjustmentPercent}%", $"{was.AdjustmentPercent}%"),
+            Said("Feeds a day", Often(now), Often(was)), Said("Adjustment", $"{now.AdjustmentPercent}%", $"{was.AdjustmentPercent}%"),
             Said("To the nearest", $"{now.RoundToMl} mL", $"{was.RoundToMl} mL"), Said("Mentioned where a feed is logged", now.Suggest ? "yes" : "no", was.Suggest ? "yes" : "no"),
         ];
         return changes.All(c => c.Length == 0) ? null : $"Change how the formula guide works out a feed. {string.Join(" ", changes.Where(c => c.Length > 0))}";
 
+        static string Often(FormulaSettings s) => s.HasHoursBetweenFeeds ? $"one every {Words.Figure(s.HoursBetweenFeeds)} hours" : Words.Figure(s.FeedsPerDay);
         static string Said(string what, string now, string was) => now == was ? "" : $"{what}: {now}. It was: {was}.";
     }
 }

@@ -207,7 +207,7 @@ public partial class WhoseRecordsTests(Containers containers)
         var found = Sources().SelectMany(s => Bulk().Matches(s.Text).Select(m => (s.File, Text: s.Text[s.Text[..m.Index].LastIndexOf(';')..s.Text.IndexOf(';', m.Index)]))).ToList();
         // Locks and signals touch no table. The rows of what's shared are locked without a child, on the other branch of the same if.
         var ofRecords = found.Where(f => !f.Text.Contains("pg_advisory_xact_lock", StringComparison.Ordinal) && !f.Text.Contains("pg_notify", StringComparison.Ordinal)).ToList();
-        Assert.Equal(["LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "Records.cs", "Records.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
+        Assert.Equal(["LumenGrpcService.cs", "LumenGrpcService.cs", "LumenGrpcService.cs", "Records.cs", "Records.cs", "Sittings.cs", "Sittings.cs"], ofRecords.Select(f => f.File).Order(StringComparer.Ordinal));
         Assert.All(ofRecords.Where(f => !f.Text.TrimStart(';').TrimStart().StartsWith("else await", StringComparison.Ordinal)), f => Assert.True(f.Text.Contains("WhoseRecords.Baby", StringComparison.Ordinal), $"{f.File} doesn't say which child: {f.Text}"));
     }
 

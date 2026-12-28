@@ -80,6 +80,9 @@ message Meal {
   int32 times_given = 9;
   // Something in it is suspected of a reaction.
   bool reacted = 10;
+
+  // Only sent: a yes to putting these foods in it though they've been reacted to, as PlannedMeal's.
+  repeated int32 even_if_reacted = 11;
 }
 
 message ListMealsRequest { bool show_deleted = 1; int32 baby_id = 2; }

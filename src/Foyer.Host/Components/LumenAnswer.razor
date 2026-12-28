@@ -1,0 +1,47 @@
+@inject HomeClient Api
+@inject ModuleSet Modules
+@* What came of the last question. While it's being answered this is asked for each second, in place of itself. *@
+@if (all is not null)
+{
+    <div id="answer" aria-busy="@(Busy ? "true" : null)" data-live="@(Busy ? "" : null)" @attributes="again">
+        @if (Busy)
+        {
+            <section class="said-by">
+                <p class="n">@Doing</p>
+                @if (all.SoFar.Length > 0) { <div class="md">@((MarkupString)LumenText.ToHtml(all.SoFar, Modules))</div> }
+            </section>
+            <noscript><div class="btns"><a class="btn" href="/lumen/@all.Id">See if it's finished</a></div></noscript>
+        }
+        else if (all.State == LumenState.Unfinished)
+        {
+            <section class="said-by">
+                <h2>No answer</h2>
+                <p>@(all.Problem.Length > 0 ? all.Problem : "Lumen was stopped before it finished.")</p>
+                @if (all.AskAfresh) { <div class="btns"><a class="btn p" href="/lumen/@all.Id?box=1#text">Put it in the box</a></div> }
+                else { <form method="post" action="/lumen/again" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="id" value="@all.Id" /><div class="btns"><button class="btn p">Ask again</button></div></form> }
+            </section>
+        }
+        else if (all.Messages.LastOrDefault() is { Question: false } last)
+        {
+            <LumenSaid Of="last" In="@all.Id" Pressed="@Pressed" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    /// <summary>If it's been read already.</summary>
+    [Parameter] public LumenConversation? Read { get; set; }
+    [Parameter] public string? Pressed { get; set; }
+    private LumenConversation? all;
+    private Dictionary<string, object>? again;
+    private bool Busy => all!.State == LumenState.Answering;
+    private string Doing => all!.LookedAt.Count == 0 ? "Lumen is thinking…" : $"Lumen is answering. So far: {string.Join(", ", all.LookedAt)}.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var now = Read ?? await Api.LumenConversationAsync(Id);
+        again = now.State != LumenState.Answering ? null : new() { ["hx-get"] = $"/lumen/{now.Id}/answer", ["hx-trigger"] = "every 1s", ["hx-swap"] = "outerHTML", ["hx-target"] = "this", ["hx-select"] = "unset" };
+        all = now;
+    }
+}

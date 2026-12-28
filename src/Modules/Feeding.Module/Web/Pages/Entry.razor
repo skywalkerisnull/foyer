@@ -10,6 +10,10 @@
     <div class="wrap narrow fd">
         <div class="head"><h1>@Title</h1><WhosePage /></div>
         <Clashed With="clash" />
+        @if (Kind is "solids" or "meal")
+        {
+            <EatenWith Id="@($"{(Kind == "meal" ? "meal" : "food")}-{Id}")" />
+        }
         <section><LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@at.Url(Here)" Back="@at.Url()" /></section>
         @if (open is not null)
         {

@@ -54,7 +54,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
             var row = new SolidFood { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10 };
-            await ApplyAsync(db, row, sent, ct);
+            await ApplyAsync(db, row, sent, records.Now, ct);
             db.Add(row);
             await db.SaveChangesAsync(ct);
             await changes.NotifyDataChanged();
@@ -71,7 +71,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         {
             await db.Entry(row).Collection(f => f.Classifications).LoadAsync(ct);
             await db.Entry(row).Collection(f => f.HierarchyAsChild).LoadAsync(ct);
-            await ApplyAsync(db, row, sent, ct);
+            await ApplyAsync(db, row, sent, records.Now, ct);
         }, ct);
         return new() { Food = await ReadAsync(sent.Id, "", ct) };
     }
@@ -120,7 +120,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         problems.Unless(!await db.SolidFoods.AnyAsync(f => f.Id != id && f.Name.ToLower() == lower, ct), "name", $"There's already a food called {name}.");
     }
 
-    private static async Task ApplyAsync(FeedingContext db, SolidFood row, Food sent, CancellationToken ct)
+    private static async Task ApplyAsync(FeedingContext db, SolidFood row, Food sent, DateTime now, CancellationToken ct)
     {
         var (problems, name) = (new Problems(), sent.Name.Trim());
         problems.Unless(name.Length > 0, "name", "Enter a name.");
@@ -142,6 +142,13 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         if (row.Id != 0 && foods.FirstOrDefault(f => from.Contains(f.Id) && FoodRules.AndMadeFrom(foods, [row.Id]).Contains(f.Id) && !had.Contains(f.Id)) is { } loop)
             problems.Add("made_from", $"{loop.Name} is made from this.");
         problems.ThrowIfAny();
+        if (name != row.Name)
+        {
+            // "Scrambled eggs", made from nothing: no other check would ever know it for egg, so it's asked while there's someone to say.
+            var book = await FoodBook.OpenAsync(db, DateOnly.FromDateTime(now), ct);
+            var named = FoodRules.OnlyNamedIn(name, from, [.. book.All.Where(f => f.Id != row.Id)], book.Reacted).Select(f => f.Id).ToList();
+            book.Ask("name", named, sent.EvenIfReacted, $"The name has {book.Named(named)} in it. ", $" If this is made from {book.Named(named)}, say so here too.");
+        }
 
         (row.Name, row.Tier, row.DefaultFrequencyDays) = (name, sent.Tier == Contracts.V1.FoodTier.Ingredient ? Models.Solids.FoodTier.Ingredient : Models.Solids.FoodTier.Food, sent.HasEveryDays ? sent.EveryDays : null);
         var allergen = kinds.FirstOrDefault(FoodBook.IsAllergen);

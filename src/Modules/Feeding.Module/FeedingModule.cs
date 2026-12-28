@@ -102,6 +102,7 @@ public sealed partial class FeedingModule : IModule, IHasCard
         services.AddSingleton<Forms>();
         services.AddScoped<Logbook>();
         services.AddScoped<Corrections>();
+        services.AddScoped<Sittings>();
         services.AddScoped<ChartMaker>();
         services.AddScoped<IAttention, FeedingAttention>();
         services.AddScoped<ISearch, FeedingSearch>();

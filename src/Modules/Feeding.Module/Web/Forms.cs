@@ -62,7 +62,7 @@ public sealed class Forms(Household home)
         (e.Time, e.Category, e.Title, e.Notes) = (home.Instant(p, "date", "time", errors, e.Time), (EventCategory)p.Choice("category"), p["title"].Trim(), p["notes"].Trim());
 
     public void Fill(Serving s, Posted p, Dictionary<string, string> errors) =>
-        (s.Time, s.MealOfDay, s.Notes) = (home.Instant(p, "date", "time", errors, s.Time), (MealOfDay)p.Choice("meal_of_day"), p["notes"].Trim());
+        (s.Time, s.MealOfDay, s.Notes) = (home.Instant(p, s.Date, s.Time, errors), (MealOfDay)p.Choice("meal_of_day"), p["notes"].Trim());
 
     public void Fill(Reaction r, Posted p, Dictionary<string, string> errors)
     {
@@ -77,6 +77,7 @@ public sealed class Forms(Household home)
         if (p.Number("every_days", errors) is { } days) f.EveryDays = days;
         Set(f.KindIds, p.Ids("kind_ids"));
         Set(f.MadeFrom, p.Ids("food_ids"));
+        Set(f.EvenIfReacted, p.Ids(Sure));
     }
 
     public static void Fill(Meal m, Posted p, Dictionary<string, string> errors)
@@ -86,7 +87,11 @@ public sealed class Forms(Household home)
         foreach (var gone in m.Foods.Where(f => !ids.Contains(f.FoodId)).ToList()) m.Foods.Remove(gone);
         foreach (var id in ids.Where(id => m.Foods.All(f => f.FoodId != id))) m.Foods.Add(new MealFood { FoodId = id });
         foreach (var food in m.Foods.Where(f => p.Has(Amount(f.FoodId)))) food.Amount = p[Amount(food.FoodId)].Trim();
+        Set(m.EvenIfReacted, p.Ids(Sure));
     }
+
+    /// <summary>The box that says yes to foods that have been reacted to: those the question named (AskReacted).</summary>
+    public const string Sure = "even_if_reacted_ids";
 
     /// <summary>The box for how much of a food is in a meal.</summary>
     public static string Amount(int food) => $"amount_{Text(food)}";
@@ -107,14 +112,23 @@ public sealed class Forms(Household home)
         if (p.Number("period_hours", errors) is { } hours) m.PeriodHours = hours;
     }
 
-    public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors) => new()
+    public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors)
     {
-        FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0, AdjustmentPercent = p.Number("adjustment_percent", errors) ?? 0, RoundToMl = p.Choice("round_to_ml"), Suggest = p.Ticked("suggest"),
+        var settings = Rest(p, errors);
+        if (p["schedule"] == "hours") settings.HoursBetweenFeeds = p.Figure("hours_between_feeds", "hours", errors) ?? 0;
+        else settings.FeedsPerDay = p.Figure("feeds_per_day", "feeds", errors) ?? 0;
+        return settings;
+    }
+
+    private static FormulaSettings Rest(Posted p, Dictionary<string, string> errors) => new()
+    {
+        AdjustmentPercent = p.Number("adjustment_percent", errors) ?? 0, RoundToMl = p.Choice("round_to_ml"), Suggest = p.Ticked("suggest"),
     };
 
     public static Posted Of(FormulaSettings s) => new(new Dictionary<string, string>
     {
-        ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
+        ["schedule"] = s.HasHoursBetweenFeeds ? "hours" : "feeds", ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)),
+        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
     });
 
     public Posted Of(Medicine m) => Read(m.UpdateTime, null, new()
@@ -133,7 +147,7 @@ public sealed class Forms(Household home)
 
     public Posted Of(Serving s) => Read(s.UpdateTime, s.Time, new()
     {
-        ["meal_of_day"] = Text((int)s.MealOfDay), ["notes"] = s.Notes, ["what"] = s.HasMealId ? $"{s.Name}: {string.Join(", ", s.Foods.Select(f => f.Name))}" : s.Name,
+        ["date"] = s.Date, ["meal_of_day"] = Text((int)s.MealOfDay), ["notes"] = s.Notes, ["what"] = s.HasMealId ? $"{s.Name}: {string.Join(", ", s.Foods.Select(f => f.Name))}" : s.Name,
     });
 
     public Posted Of(Reaction r) => Read(r.UpdateTime, r.Time, new() { ["severity"] = Text((int)r.Severity), ["description"] = r.Description, ["notes"] = r.Notes, ["food_ids"] = Posted.Text(r.FoodIds), ["cause"] = r.SuspectedCause });
@@ -193,7 +207,7 @@ public sealed class Forms(Household home)
     private Posted Read(Timestamp seen, Timestamp? time, Dictionary<string, string> fields)
     {
         fields["seen"] = Seen(seen);
-        if (time is not null) (fields["date"], fields["time"]) = (Date(time), home.Time(time));
+        if (time is not null) (fields["date"], fields["time"]) = (fields.GetValueOrDefault("date") ?? Date(time), home.Time(time));
         return new Posted(fields).Opened();
     }
 

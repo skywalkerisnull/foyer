@@ -23,6 +23,11 @@ internal sealed class VitaminDGrpcService(Records records, IDbContextFactory<Fee
         var today = LocalTimes.DayOf(records.Now, zone);
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
         var given = await GivenAsync(db, today.AddDays(1 - Days), today, zone, context.CancellationToken);
+        var (from, to) = (LocalTimes.StartOf(today, zone), LocalTimes.StartOf(today.AddDays(1), zone));
+        var offered = await db.Medicines.Where(m => m.IsActive).OrderBy(m => m.SortOrder).ThenBy(m => m.Name).Select(m => new { m.Id, m.Name }).ToListAsync(context.CancellationToken);
+        // One deleted since was still given: found by the doses there are, so nobody else's come with it.
+        var doses = await db.MedicationDoses.Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.MedicineId).ToListAsync(context.CancellationToken);
+        var names = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => doses.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.Name, context.CancellationToken);
         var days = Enumerable.Range(0, Days).Select(n => today.AddDays(n + 1 - Days)).ToList();
         return new()
         {
@@ -30,6 +35,9 @@ internal sealed class VitaminDGrpcService(Records records, IDbContextFactory<Fee
             DaysGiven = days.Count(given.Contains),
             // Today isn't over.
             DaysInARow = Enumerable.Reverse(days).Skip(given.Contains(today) ? 0 : 1).TakeWhile(given.Contains).Count(),
+            FeedsToday = await db.FeedingEntries.CountAsync(e => e.VitaminDAdministered && e.DateTime >= from && e.DateTime < to, context.CancellationToken),
+            DosesToday = doses.Count(id => MedicineNames.IsVitaminD(names.GetValueOrDefault(id, ""))),
+            MedicineIds = { offered.Where(m => MedicineNames.IsVitaminD(m.Name)).Select(m => m.Id) },
         };
     }
 

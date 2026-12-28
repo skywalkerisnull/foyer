@@ -1,0 +1,49 @@
+@inject ModuleSet Modules
+@* A question, or an answer with the changes it suggests. *@
+@if (Of.Question)
+{
+    <p class="asked" id="m-@Of.Id" tabindex="-1" data-land="@(Land ? "" : null)"><span class="unseen">You asked: </span>@Of.Text</p>
+}
+else
+{
+    <section class="said-by">
+        <div class="md">@((MarkupString)LumenText.ToHtml(Of.Text, Modules))</div>
+        @if (Of.CutShort) { <p class="n">It stopped there: that's the longest an answer may be.</p> }
+        @foreach (var d in Of.Drafts)
+        {
+            <div class="draft" id="d-@d.Id" tabindex="-1" data-land="@(d.Id == Pressed ? "" : null)">
+                <h3>@d.PartName: @d.Title</h3>
+                @if (d.Says.Length > 0) { <p class="says">@d.Says</p> }
+                @if (d.State == LumenDraftState.Waiting)
+                {
+                    <form method="post" action="/lumen/draft" hx-disabled-elt="find button">
+                        <AntiforgeryToken /><input type="hidden" name="id" value="@In" /><input type="hidden" name="draft" value="@d.Id" />
+                        <div class="btns"><button class="btn p" name="answer" value="yes">Do it</button><button class="btn" name="answer" value="no">No</button></div>
+                    </form>
+                }
+                else
+                {
+                    <p class="came" role="status">@Came(d)</p>
+                }
+            </div>
+        }
+        @if (Of.LookedAt.Count > 0) { <p class="n">Looked at: @string.Join(", ", Of.LookedAt)</p> }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public LumenMessage Of { get; set; } = null!;
+    [Parameter, EditorRequired] public string In { get; set; } = "";
+    [Parameter] public string? Pressed { get; set; }
+    /// <summary>Whether the page opens here, once a form's answer is in it.</summary>
+    [Parameter] public bool Land { get; set; }
+
+    private static string Came(LumenDraft d) => d.State switch
+    {
+        LumenDraftState.Done => "Done.",
+        LumenDraftState.Failed => $"It didn't work. {d.Problem}",
+        LumenDraftState.PutAside => "You said no. Nothing was changed.",
+        LumenDraftState.OutOfDate => "This is out of date, so nothing was changed. If there's a new one below, that's what it would do now.",
+        _ => "Foyer can't tell whether this was finished. Look at how things are now.",
+    };
+}

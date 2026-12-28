@@ -99,6 +99,52 @@ public class ChildrenTests(Containers containers)
         }
     }
 
+    /// <summary>Twins eat together: at the same moment, the same food, and still each their own.</summary>
+    [Fact]
+    public async Task What_two_children_ate_at_one_moment_is_two_sittings()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await SecondAsync(api);
+        var pear = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Pear", Tier = FoodTier.Ingredient })).Id;
+        var oats = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Oats", Tier = FoodTier.Ingredient })).Id;
+        var time = Rest.Ago(3);
+        async Task<string> AteAsync(int baby, params int[] foods) => (await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { BabyId = baby, Time = time, TimeZone = Sydney, MealOfDay = MealOfDay.Lunch, FoodIds = { foods } })).Servings[0].Id;
+        var (first, others) = (await AteAsync(1, pear, oats), await AteAsync(second, pear, oats));
+        async Task<int> EatenAsync(int baby, string id) => (await api.GetAsync<Sitting>($"sittings/{id}?baby_id={baby}")).Servings.Count;
+        Assert.Equal((2, 2), (await EatenAsync(1, first), await EatenAsync(second, others)));
+        Assert.Equal(HttpStatusCode.NotFound, await api.StatusAsync(HttpMethod.Get, $"sittings/{others}?baby_id=1"));
+
+        // Changed for one, it isn't for the other.
+        var was = await api.GetAsync<Sitting>($"sittings/{first}?baby_id=1");
+        await api.PutAsync<Sitting>($"sittings/{first}", new UpdateSittingRequest { BabyId = 1, Version = was.Version, Time = was.Time, TimeZone = Sydney, MealOfDay = MealOfDay.Dinner, FoodIds = { pear } });
+        var theirs = await api.GetAsync<Sitting>($"sittings/{others}?baby_id={second}");
+        Assert.Equal((2, MealOfDay.Lunch), (theirs.Servings.Count, theirs.MealOfDay));
+
+        // Nor deleted, nor brought back.
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(HttpMethod.Delete, $"sittings/{others}?baby_id={second}"));
+        Assert.Equal(1, await EatenAsync(1, was.Servings.Single(o => o.Foods[0].FoodId == pear).Id));
+        Assert.Equal(HttpStatusCode.OK, await api.StatusAsync(HttpMethod.Post, $"sittings/{others}:restore?baby_id={second}"));
+        Assert.Equal((1, 2), (await EatenAsync(1, was.Servings.Single(o => o.Foods[0].FoodId == pear).Id), await EatenAsync(second, others)));
+    }
+
+    /// <summary>What one reacted to is asked about before it's planned for them, and is an ordinary food to the other.</summary>
+    [Fact]
+    public async Task A_reaction_is_one_childs()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await SecondAsync(api);
+        var egg = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Egg", Tier = FoodTier.Ingredient })).Id;
+        await api.PostAsync<Reaction>($"reactions?time_zone={Sydney}&baby_id=1", new Reaction { Time = Rest.Ago(2), Severity = ReactionSeverity.Mild, Description = "Hives", FoodIds = { egg } });
+        async Task<FoodState> StateAsync(int baby) => (await api.GetAsync<Food>($"foods/{egg}?time_zone={Sydney}&baby_id={baby}")).State;
+        Assert.Equal((FoodState.Reacted, true), (await StateAsync(1), await StateAsync(second) != FoodState.Reacted));
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2);
+        var plan = new PlannedMeal { Date = $"{day:yyyy-MM-dd}", MealOfDay = MealOfDay.Lunch, Items = { new PlannedItem { FoodId = egg } } };
+        Assert.Contains("even_if_reacted", (await api.RefusedAsync(HttpMethod.Put, "plans?baby_id=1", plan)).Keys);
+        Assert.False((await api.PutAsync<PlannedMeal>($"plans?baby_id={second}", plan)).Items[0].Reacted);
+    }
+
     /// <summary>What the page of one child can't do to another's record, whatever number it's sent.</summary>
     [Fact]
     public async Task Anothers_record_isnt_there()

@@ -29,6 +29,15 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
     public Task ChooseSettingAsync(string id, string value, CancellationToken ct = default) =>
         SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), new UpdateSettingRequest { Value = value }, ct);
 
+    public async Task<IReadOnlyList<Contracts.Home.V1.Feature>> FeaturesAsync(CancellationToken ct = default) => (await SendAsync<ListFeaturesResponse>(HttpMethod.Get, "v1/features", null, ct)).Features;
+    /// <param name="subject">Null for the household.</param>
+    public Task SetFeatureAsync(string id, string? subject, bool on, CancellationToken ct = default)
+    {
+        var change = new SetFeatureRequest { On = on };
+        if (subject is not null) change.Subject = subject;
+        return SendAsync<Contracts.Home.V1.Feature>(HttpMethod.Put, "v1/features/" + Uri.EscapeDataString(id), change, ct);
+    }
+
     public async Task<IReadOnlyList<Connection>> ConnectionsAsync(CancellationToken ct = default) => (await SendAsync<ListConnectionsResponse>(HttpMethod.Get, "v1/connections", null, ct)).Connections;
     public Task TestConnectionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Connection>(HttpMethod.Post, $"v1/connections/{Uri.EscapeDataString(id)}/test", new TestConnectionRequest(), ct);
@@ -60,6 +69,15 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         SendAsync<AnswerAssistantAskResponse>(HttpMethod.Post, $"v1/assistant-asks/{Uri.EscapeDataString(id)}:answer", new AnswerAssistantAskRequest { Yes = yes, LookOnly = lookOnly, Hours = hours }, ct);
     public Task RemoveAssistantAsync(string assistant, string part, CancellationToken ct = default) =>
         SendAsync<RemoveAssistantAccessResponse>(HttpMethod.Post, $"v1/assistants/{Uri.EscapeDataString(assistant)}:remove", new RemoveAssistantAccessRequest { Part = part }, ct);
+
+    public Task<GetLumenResponse> LumenAsync(CancellationToken ct = default) => SendAsync<GetLumenResponse>(HttpMethod.Get, "v1/lumen", null, ct);
+    public Task<ListLumenConversationsResponse> LumenConversationsAsync(string? from, CancellationToken ct = default) =>
+        SendAsync<ListLumenConversationsResponse>(HttpMethod.Get, "v1/lumen/conversations?page_token=" + Uri.EscapeDataString(from ?? ""), null, ct);
+    public Task<LumenConversation> LumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<LumenConversation>(HttpMethod.Get, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);
+    public async Task<string> AskLumenAsync(AskLumenRequest question, CancellationToken ct = default) => (await SendAsync<AskLumenResponse>(HttpMethod.Post, "v1/lumen/questions", question, ct)).ConversationId;
+    public Task DeleteLumenConversationAsync(string id, CancellationToken ct = default) => SendAsync<DeleteLumenConversationResponse>(HttpMethod.Delete, "v1/lumen/conversations/" + Uri.EscapeDataString(id), null, ct);
+    public Task<LumenDraft> AnswerLumenDraftAsync(string id, bool yes, CancellationToken ct = default) =>
+        SendAsync<LumenDraft>(HttpMethod.Post, $"v1/lumen/drafts/{Uri.EscapeDataString(id)}:answer", new AnswerLumenDraftRequest { Yes = yes }, ct);
 
     public async Task<string> PushKeyAsync(CancellationToken ct = default) => (await SendAsync<GetVapidPublicKeyResponse>(HttpMethod.Get, "v1/push-config", null, ct)).PublicKey;
     public async Task<IReadOnlyList<PushDevice>> DevicesAsync(CancellationToken ct = default) => (await SendAsync<ListPushDevicesResponse>(HttpMethod.Get, "v1/push-devices", null, ct)).Devices;

@@ -163,7 +163,7 @@
     if (vitaminD && mine.some(change => same(change, vitaminD) && foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
 
     for (const state of document.querySelectorAll('[data-medicine]')) {
-      const dosed = state.parentElement.querySelector('.dosed');
+      const dosed = state.querySelector('.dosed');
       const words = state.querySelector('span'), given = mine.filter(change => same(change, state) && foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
       if (given) {
         dosed?.remove();

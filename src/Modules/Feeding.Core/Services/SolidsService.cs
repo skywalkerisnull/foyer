@@ -96,9 +96,7 @@ public class SolidsService
     {
         var foods = await GetFoodsAsync(includeDeleted: true);
         using var context = _contextFactory.CreateDbContext();
-        // From the reactions, and past the filter: a food deleted since is still what it was to.
-        var suspected = await context.FoodReactions.IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync();
-        var ids = FoodRules.Reacted(foods, suspected);
+        var ids = FoodRules.Reacted(foods, await FoodReactionService.SuspectedAsync(context, foods));
         return new(ids, [.. foods.Where(f => ids.Contains(f.Id))]);
     }
 

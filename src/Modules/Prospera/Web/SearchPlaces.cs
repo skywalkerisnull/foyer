@@ -58,6 +58,7 @@ internal static class SearchPlaces
         new("Budget settings", "/prospera/week/settings", "/prospera/week/settings", "week", "start week accounts in the budget"),
         new("Category rules", CategoryForms.Rules, "/prospera/categories", "rule", "automatic categorise"),
         new("Export", "/prospera/export", "/prospera/export", "export", "excel download spreadsheet backup"),
+        new("Start again", StartAgainForms.Page, StartAgainForms.Page, "history", "clear reset wipe erase put back restore"),
         new("Your profile", "/prospera/profile", "/prospera/profile", "people", "account settings name assistant"),
     ];
 

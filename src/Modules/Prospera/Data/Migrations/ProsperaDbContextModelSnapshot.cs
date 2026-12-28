@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227171111_ZoneOfABill";
+    public override string LastMigrationId => "20261227204455_StartAgain";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2173,6 +2173,72 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("At");
 
                 b.ToTable("sent_forms");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.StartAgainEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<int>("Accounts")
+                    .HasColumnType("integer")
+                    .HasColumnName("accounts");
+
+                b.Property<string>("Act")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("act");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("ByIssuer")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("by_issuer");
+
+                b.Property<string>("ByName")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("by_name");
+
+                b.Property<string>("BySubject")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("by_subject");
+
+                b.Property<Guid?>("CopyOf")
+                    .HasColumnType("uuid")
+                    .HasColumnName("copy_of");
+
+                b.Property<DateTimeOffset?>("GoneAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("gone_at");
+
+                b.Property<DateTimeOffset>("KeptUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("kept_until");
+
+                var order = b.Property<long>("Order")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("order_no");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityAlwaysColumn(order);
+
+                b.Property<int>("Transactions")
+                    .HasColumnType("integer")
+                    .HasColumnName("transactions");
+
+                b.HasKey("Id");
+
+                b.HasIndex("Order")
+                    .IsUnique();
+
+                b.ToTable("start_agains");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.TransactionEntity", b =>

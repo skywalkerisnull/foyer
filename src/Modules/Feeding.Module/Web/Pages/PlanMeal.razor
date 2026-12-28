@@ -1,5 +1,6 @@
 @page "/feeding/solids/plan/{Date}/{Meal}"
 @inject Corrections Corrections
+@inject FeedingClient Api
 @inject Household Home
 @inject NavigationManager Nav
 @inject Rights Rights
@@ -38,6 +39,6 @@
     {
         var outcome = await Corrections.PlanAsync(day, meal, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(List + "?done=saved");
+        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync(List + "?done=saved"));
     }
 }

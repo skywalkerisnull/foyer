@@ -26,6 +26,7 @@ internal static class WebEndpoints
         app.MapSearch();
         app.MapAttention();
         app.MapAssistantForms();
+        app.MapStartAgainForms();
         app.MapExports();
     }
 }

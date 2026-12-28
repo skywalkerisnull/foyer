@@ -32,7 +32,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
             var row = new MealRow { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(m => (int?)m.SortOrder, ct) ?? 0) + 10 };
-            await ApplyAsync(db, row, sent, ct);
+            await ApplyAsync(db, row, sent, records.Now, ct);
             db.Add(row);
             await db.SaveChangesAsync(ct);
             await changes.NotifyDataChanged();
@@ -48,7 +48,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         await records.UpdateAsync<MealRow>(sent.Id, sent.UpdateTime, What, Any, async (db, row) =>
         {
             await db.Entry(row).Collection(m => m.Components).LoadAsync(ct);
-            await ApplyAsync(db, row, sent, ct);
+            await ApplyAsync(db, row, sent, records.Now, ct);
         }, ct);
         return new() { Meal = await OneAsync(sent.Id, ct) };
     }
@@ -110,7 +110,7 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         problems.Unless(!await db.Meals.AnyAsync(m => m.Id != id && m.Name.ToLower() == lower, ct), "name", $"There's already a meal called {name}.");
     }
 
-    private static async Task ApplyAsync(FeedingContext db, MealRow row, Meal sent, CancellationToken ct)
+    private static async Task ApplyAsync(FeedingContext db, MealRow row, Meal sent, DateTime now, CancellationToken ct)
     {
         var (problems, name) = (new Problems(), sent.Name.Trim());
         problems.Unless(name.Length > 0, "name", "Enter a name.");
@@ -125,6 +125,8 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         var known = await db.SolidFoods.Where(f => ids.Contains(f.Id)).Select(f => f.Id).ToListAsync(ct);
         problems.Unless(ids.All(id => known.Contains(id) || row.Components.Any(c => c.FoodId == id)), "foods", "Choose from the foods there are.");
         problems.ThrowIfAny();
+        var added = ids.Except(row.Components.Select(c => c.FoodId)).ToList();
+        if (added.Count > 0) (await FoodBook.OpenAsync(db, DateOnly.FromDateTime(now), ct)).Ask("foods", added, sent.EvenIfReacted);
 
         (row.Name, row.Notes) = (name, notes);
         foreach (var gone in row.Components.Where(c => !ids.Contains(c.FoodId)).ToList()) row.Components.Remove(gone);

@@ -23,7 +23,7 @@
     listen();
   }
 
-  var SHAPES_AFTER = 150, SAID_FOR = 6000;
+  var SHAPES_AFTER = 150, SAID_FOR = 6000, SAID_AFTER = 1000, LONGEST = 8000;
   var IS_PANEL = /<section id="panel" data-kind="(side|modal)"/;
   var asked = 0, opener = null, title = '', clean = '', refused = false, after = null, saidUntil = null, closing = false;
 
@@ -278,6 +278,7 @@
     if (by && by.name) more[by.name] = by.value;
     window.htmx.ajax('POST', action.pathname + action.search, { source: form, target: '#panel', select: '#panel', swap: 'outerHTML', headers: { 'X-Prospera-Panel': '1' }, values: more })
       .catch(function () { /* app.js says so */ }).then(function () {
+        if (form.dataset.saved) return; // it goes as soon as the next page is here, and there is nothing to press again
         delete form.dataset.sending;
         buttons.forEach(function (button) { button.disabled = false; });
       });
@@ -289,6 +290,7 @@
     if (!config || !config.headers || !config.headers['X-Prospera-Panel']) return;
     if (!over.open || !panel()) { event.detail.shouldSwap = false; return; }
     if (xhr.status === 204) {
+      config.elt.dataset.saved = 'true';
       var said = xhr.getResponseHeader('X-Prospera-Said');
       goTo(xhr.getResponseHeader('X-Prospera-Then') || '', said ? decodeURIComponent(said) : config.elt.getAttribute('data-said'), true); // detail.elt is the target, config.elt the form
       return;
@@ -331,7 +333,12 @@
       var again = function () { under(fresh()); say(said); };
       if (at >= 0) { after = again; history.go(at - trail.length); } else load(++asked).then(again);
     } else {
-      pages().ask(then).then(function (html) { return IS_PANEL.test(html); }, function () { return false; }).then(function (isPanel) {
+      // It is saved whatever becomes of the page after it: said here when that is slow to come, and one that never comes isn't waited for.
+      var slow = setTimeout(function () { if (over.open) say(said); }, SAID_AFTER), late;
+      var longest = new Promise(function (done) { late = setTimeout(function () { done(''); }, LONGEST); });
+      Promise.race([pages().askAfter(new URL(then, location.href).href), longest]).then(function (html) { return IS_PANEL.test(html); }, function () { return false; }).then(function (isPanel) {
+        clearTimeout(slow);
+        clearTimeout(late);
         if (!isPanel) { close(function () { say(said); pages().go(new URL(then, location.href).href, 'push'); }); return; }
         history.replaceState(history.state, '', then);
         load(++asked).then(function () { if (isSaved) under(fresh()); say(said); });

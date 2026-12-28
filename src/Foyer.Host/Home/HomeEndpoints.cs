@@ -88,6 +88,24 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Adult);
 
+        app.MapPost("/settings/feature", async ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                // Sent with no subject in it, it's the household's. An empty one is a mistake, and the API says so.
+                await api.SetFeatureAsync(id, form.TryGetValue("subject", out var subject) ? subject.ToString() : null, form["on"].LastOrDefault() == "true", ct);
+                return Results.LocalRedirect("/settings");
+            }
+            catch (ApiValidationException ex)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString(ex.Message));
+            }
+            catch (ApiNotFoundException)
+            {
+                return Results.LocalRedirect("/settings?error=" + Uri.EscapeDataString("That's no longer there, so nothing was changed."));
+            }
+        }).RequireAuthorization(Policies.Adult);
+
         app.MapPost("/calendar/sharing", async ([FromForm] string id, [FromForm] int sharing, [FromForm] string? first, HomeClient api, CancellationToken ct) =>
         {
             var from = DateOnly.TryParseExact(first, "yyyy-MM-dd", out var day) ? "from=" + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";
@@ -144,6 +162,7 @@ internal static class HomeEndpoints
 
         app.MapPost("/signout", async ([FromForm(Name = "__RequestVerificationToken")] string? _, HttpContext http) =>
         {
+            http.RequestServices.GetRequiredService<Lumen.Answers>().StopAll(PeopleRules.Read(http.User)?.Subject);
             await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
             await http.SignOutAsync(OpenIdConnectDefaults.AuthenticationScheme, new AuthenticationProperties { RedirectUri = "/" });
         }).RequireAuthorization(anyone);

@@ -13,12 +13,18 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "feed", "nappy", "sleep", "dose", "measurement", "event", "solids", "reaction" };
     public static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
 
-    /// <summary>For a food on a day, from the grid. A day that's no day, still to come or long past is as if it weren't said.</summary>
-    public Posted Fresh(int? food, string? date)
+    /// <summary>
+    /// For a food or a meal, on a day from the grid, or for what was eaten at a time, when it's a reaction to it. A day that's no day, still to come or
+    /// long past is as if it weren't said, but one with a time is always of something recorded.
+    /// </summary>
+    public Posted Fresh(IEnumerable<int>? foods, string? date, string? time = null, int? meal = null)
     {
         var fresh = Fresh();
-        if (food is > 0 and var id) fresh = fresh.With("food_ids", Posted.Text([id]));
-        return DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) && day <= home.Today && day > home.Today.AddDays(-31) ? fresh.With("date", date!) : fresh;
+        if (foods?.Where(id => id > 0).ToList() is { Count: > 0 } ids) fresh = fresh.With("food_ids", Posted.Text(ids));
+        if (meal is > 0 and var whole) fresh = fresh.With("meal_ids", Posted.Text([whole]));
+        var timed = TimeOnly.TryParseExact(time, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+        if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day) || day > home.Today || (!timed && day <= home.Today.AddDays(-31))) return fresh;
+        return timed ? fresh.With("date", date!).With("time", time!) : fresh.With("date", date!);
     }
 
     /// <summary>What a form starts with. The amounts are those today's app offers.</summary>

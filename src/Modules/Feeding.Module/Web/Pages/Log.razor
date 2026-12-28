@@ -30,8 +30,10 @@
 @code {
     [Parameter] public string Kind { get; set; } = "";
     [SupplyParameterFromQuery] private int? Medicine { get; set; }
-    [SupplyParameterFromQuery] private int? Food { get; set; }
+    [SupplyParameterFromQuery] private int[]? Food { get; set; }
+    [SupplyParameterFromQuery] private int? Meal { get; set; }
     [SupplyParameterFromQuery] private string? Date { get; set; }
+    [SupplyParameterFromQuery] private string? Time { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     /// <summary>Sent from a page of before forms said whose they are, when there's more than one child.</summary>
     [SupplyParameterFromQuery] private bool Unsaid { get; set; }
@@ -45,7 +47,7 @@
         Rights.Need(Kind);
         if (Unsaid) children = await Api.BabiesAsync();
         if (Context.Request.HasFormContentType && await Api.WhoseAsync() is null) Nav.NavigateTo($"/feeding/log/{Kind}?{(Later ? "error=" + Uri.EscapeDataString("It doesn't say which child it's for. Enter it again.") : "unsaid=true")}");
-        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date);
+        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date, Time, Meal);
     }
 
     private bool Later => Context.Request.Headers.ContainsKey("X-Foyer-Change");
@@ -58,6 +60,6 @@
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
         else if (outcome.Said is null) errors = outcome.Errors;
-        else Nav.NavigateTo("/feeding/today" + (await Api.AddressAsync() is { Length: > 0 } whose ? "?" + whose : ""));
+        else Nav.NavigateTo(await Api.ToAsync("/feeding/today"));
     }
 }

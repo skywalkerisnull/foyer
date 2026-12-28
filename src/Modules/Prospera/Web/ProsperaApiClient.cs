@@ -595,6 +595,16 @@ public sealed partial class ProsperaApiClient(HttpClient http)
     public Task<AssistantAccess> StopAssistantAsync(CancellationToken ct = default) =>
         SendAsync<AssistantAccess>(HttpMethod.Post, "v1/assistant:stop", new StopAssistantRequest(), ct);
 
+    /// <summary>Who cleared Prospera or put something back, and what can still be put back.</summary>
+    public Task<StartAgainStatus> GetStartAgainAsync(CancellationToken ct = default) =>
+        SendAsync<StartAgainStatus>(HttpMethod.Get, "v1/start-again", null, ct);
+
+    public Task<StartAgainStatus> StartAgainAsync(StartAgainRequest request, CancellationToken ct = default) =>
+        SendAsync<StartAgainStatus>(HttpMethod.Post, "v1/start-again", request, ct);
+
+    public Task<StartAgainStatus> PutBackAsync(PutBackRequest request, CancellationToken ct = default) =>
+        SendAsync<StartAgainStatus>(HttpMethod.Post, $"v1/start-again/{Uri.EscapeDataString(request.Id)}:putBack", request, ct);
+
     /// <summary>What assistants asked for lately, newest first.</summary>
     public Task<ListAssistantCallsResponse> ListAssistantCallsAsync(string pageToken = "", CancellationToken ct = default) =>
         SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);

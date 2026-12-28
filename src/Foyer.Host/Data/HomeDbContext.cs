@@ -22,6 +22,10 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<NotificationChoiceEntity> NotificationChoices => Set<NotificationChoiceEntity>();
     public DbSet<NotificationSentEntity> NotificationsSent => Set<NotificationSentEntity>();
     public DbSet<VapidKeyEntity> VapidKeys => Set<VapidKeyEntity>();
+    public DbSet<LumenConversationEntity> LumenConversations => Set<LumenConversationEntity>();
+    public DbSet<LumenMessageEntity> LumenMessages => Set<LumenMessageEntity>();
+    public DbSet<LumenDraftEntity> LumenDrafts => Set<LumenDraftEntity>();
+    public DbSet<LumenUseEntity> LumenUse => Set<LumenUseEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -125,6 +129,74 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(s => s.ChangedAt).HasColumnName("changed_at");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.ChangedBy).OnDelete(DeleteBehavior.SetNull);
         });
+        model.Entity<FeatureChoiceEntity>(e =>
+        {
+            e.ToTable("feature_choices");
+            e.HasKey(c => new { c.Feature, c.Subject });
+            e.Property(c => c.Feature).HasColumnName("feature").HasMaxLength(80);
+            e.Property(c => c.Subject).HasColumnName("subject").HasMaxLength(80);
+            e.Property(c => c.On).HasColumnName("on_");
+            e.Property(c => c.ChangedBy).HasColumnName("changed_by");
+            e.Property(c => c.ChangedAt).HasColumnName("changed_at");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.ChangedBy).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<LumenConversationEntity>(e =>
+        {
+            e.ToTable("lumen_conversations");
+            e.HasKey(c => c.Id);
+            e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(c => c.PersonId).HasColumnName("person_id");
+            e.Property(c => c.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(c => c.Title).HasColumnName("title").HasMaxLength(100);
+            e.Property(c => c.AskedAt).HasColumnName("asked_at");
+            e.HasIndex(c => new { c.PersonId, c.AskedAt });
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<LumenMessageEntity>(e =>
+        {
+            e.ToTable("lumen_messages");
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id");
+            e.Property(m => m.ConversationId).HasColumnName("conversation_id");
+            e.Property(m => m.Question).HasColumnName("question");
+            e.Property(m => m.Text).HasColumnName("text");
+            e.PrimitiveCollection(m => m.LookedAt).HasColumnName("looked_at");
+            e.PrimitiveCollection(m => m.Kept).HasColumnName("kept");
+            e.Property(m => m.CutShort).HasColumnName("cut_short");
+            e.Property(m => m.Problem).HasColumnName("problem").HasMaxLength(300);
+            e.Property(m => m.At).HasColumnName("at");
+            e.HasIndex(m => new { m.ConversationId, m.Id });
+            e.HasOne<LumenConversationEntity>().WithMany().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<LumenDraftEntity>(e =>
+        {
+            e.ToTable("lumen_drafts", t => t.HasCheckConstraint("ck_lumen_drafts_state", "state BETWEEN 1 AND 6"));
+            e.HasKey(d => d.Id);
+            e.Property(d => d.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(d => d.MessageId).HasColumnName("message_id");
+            e.Property(d => d.Place).HasColumnName("place");
+            e.Property(d => d.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(d => d.Tool).HasColumnName("tool").HasMaxLength(100);
+            e.Property(d => d.Arguments).HasColumnName("arguments");
+            e.Property(d => d.Lookups).HasColumnName("lookups");
+            e.Property(d => d.Instead).HasColumnName("instead");
+            e.Property(d => d.Says).HasColumnName("says");
+            e.Property(d => d.State).HasColumnName("state");
+            e.Property(d => d.Problem).HasColumnName("problem").HasMaxLength(300);
+            e.Property(d => d.RunsOutAt).HasColumnName("runs_out_at");
+            e.HasOne<LumenMessageEntity>().WithMany().HasForeignKey(d => d.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<LumenUseEntity>(e =>
+        {
+            e.ToTable("lumen_use");
+            e.HasKey(u => new { u.PersonId, u.Day });
+            e.Property(u => u.PersonId).HasColumnName("person_id");
+            e.Property(u => u.Day).HasColumnName("day");
+            e.Property(u => u.Answers).HasColumnName("answers");
+            e.Property(u => u.TokensSent).HasColumnName("tokens_sent");
+            e.Property(u => u.TokensWritten).HasColumnName("tokens_written");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(u => u.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
         model.Entity<AssistantGrantEntity>(e =>
         {
             e.ToTable("assistant_grants");
@@ -192,6 +264,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasKey(c => c.Id);
             e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(c => c.ReceivedAt).HasColumnName("received_at");
+            e.Property(c => c.SentBy).HasColumnName("sent_by");
             e.HasIndex(c => c.ReceivedAt);
         });
         model.Entity<PushDeviceEntity>(e =>
@@ -254,6 +327,8 @@ public sealed class SentChangeEntity
 {
     public Guid Id { get; set; }
     public DateTimeOffset ReceivedAt { get; set; }
+    /// <summary>The sign-in that sent it. None on one from before this was kept.</summary>
+    public string? SentBy { get; set; }
 }
 
 public sealed class PersonEntity

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Feeding.Contracts.V1;
 using Microsoft.AspNetCore.Http;
 
@@ -8,9 +9,16 @@ namespace Feeding.Module.Web;
 /// <param name="From">The first day, where someone chose one. Otherwise it's <paramref name="Days"/> up to <paramref name="Day"/>.</param>
 /// <param name="Kinds">Only these. None is every kind.</param>
 /// <param name="Baby">Whose, when there are several: another tab may be about another child.</param>
-public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted, int? Baby)
+public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted, int? Baby)
 {
     private const int Most = 90;
+
+    /// <summary>The page an entry was opened from, when that isn't the timeline: "sleep", or "observations.weight" for one kind of them.</summary>
+    public string? Back { get; private init; }
+
+    /// <summary>To an entry, from a page other than the timeline.</summary>
+    public static TimelineAt FromPage(string page, int? baby) => new(null, null, Stretches[0], "ribbon", [], false, baby) { Back = page };
+
     public static readonly IReadOnlyList<(string Id, string Name)> Views = [("list", "List"), ("ribbon", "Ribbon"), ("lanes", "Lanes")];
     public static readonly IReadOnlyList<int> Stretches = [7, 30, Most];
 
@@ -21,7 +29,10 @@ public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string 
         Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : "ribbon",
         [.. query["kind"].Select(k => int.TryParse(k, NumberStyles.None, CultureInfo.InvariantCulture, out var kind) && kind > 0 && System.Enum.IsDefined((EntryKind)kind) ? kind : 0).Where(k => k > 0).Distinct().Order()],
         query["deleted"] == "true",
-        int.TryParse(query[CurrentBaby.Field], NumberStyles.None, CultureInfo.InvariantCulture, out var baby) ? baby : null);
+        int.TryParse(query[CurrentBaby.Field], NumberStyles.None, CultureInfo.InvariantCulture, out var baby) ? baby : null) { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null };
+
+    [GeneratedRegex(@"^(today|sleep|medicines|events(\.[1-9])?|observations(\.[a-z]{1,20})?)\z")]
+    private static partial Regex Backs();
 
     private static DateOnly? Date(string? sent) => DateOnly.TryParseExact(sent, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d.Year is >= 2001 and < 9998 ? d : null;
 
@@ -39,6 +50,14 @@ public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string 
     /// <summary>To the timeline, or to one entry of it that leads back.</summary>
     public string Url(string path = "/feeding/timeline", string? done = null)
     {
+        if (Back is not null)
+        {
+            var (page, only) = Back.Split('.') is [var p, var o] ? (p, $"{(p == "events" ? "category" : "kind")}={o}") : (Back, "");
+            var said = done is null ? "" : $"done={done}";
+            var whose = Baby is { } whom ? $"{CurrentBaby.Field}={whom}" : "";
+            return path == "/feeding/timeline" ? Joined($"/feeding/{page}", only, whose, said) : Joined(path, $"back={Back}", whose, said);
+        }
+
         List<string> query = [];
         if (From is { } from) query.Add($"from={from:yyyy-MM-dd}");
         if (Day is { } day) query.Add($"day={day:yyyy-MM-dd}");
@@ -50,4 +69,6 @@ public sealed record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string 
         if (done is not null) query.Add($"done={done}");
         return path + "?" + string.Join('&', query);
     }
+
+    private static string Joined(string path, params string[] query) => string.Join('&', query.Where(q => q.Length > 0)) is { Length: > 0 } said ? $"{path}?{said}" : path;
 }

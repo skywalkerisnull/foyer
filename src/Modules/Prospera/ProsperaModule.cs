@@ -18,6 +18,7 @@ using Prospera.Server.People;
 using Prospera.Server.Reconciliations;
 using Prospera.Server.Recurring;
 using Prospera.Server.Search;
+using Prospera.Server.StartAgain;
 using Prospera.Server.Transactions;
 using Prospera.Server.Web;
 using Prospera.Server.Web.Shell;
@@ -88,6 +89,8 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddHostedService<AssistantCallCleaner>();
         services.AddSingleton<SentForms>();
         services.AddHostedService<SentFormCleaner>();
+        services.AddScoped<KeptCopies>();
+        services.AddHostedService<KeptCopyCleaner>();
 
         // Prospera's own services only: a failure's message can quote what it was about, so it goes neither to the caller nor to the log.
         var grpc = services.AddGrpc();
@@ -110,6 +113,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<LoanGrpcService>(grpc);
         Guard<SearchGrpcService>(grpc);
         Guard<AssistantGrpcService>(grpc);
+        Guard<StartAgainGrpcService>(grpc);
 
         AddClient(services, configuration);
         services.AddSingleton<HouseholdMoments>();
@@ -154,6 +158,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGrpcService<LoanGrpcService>();
         routes.MapGrpcService<SearchGrpcService>();
         routes.MapGrpcService<AssistantGrpcService>();
+        routes.MapGrpcService<StartAgainGrpcService>();
         routes.MapGroup("").RequireAuthorization(ProsperaPolicies.Member).MapWebEndpoints();
     }
 

@@ -8,6 +8,7 @@
     <div class="wrap two fd" id="today" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <h1 class="unseen">Today</h1>
         <div class="head"><WhosePage />
+            <Said Done="@Done" Back="today" />
             <div class="nows" id="live-last" data-fresh>
                 <NowTile Kind="sleep">
                     @if (today.CurrentSleep is { } asleep)
@@ -48,7 +49,7 @@
                 <RoomNow Tile="true" />
                 @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time))
                 {
-                    <a class="btn wide" data-going href="/feeding/timeline/feed/@going.Id"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
+                    <a class="btn wide" data-going href="/feeding/timeline/feed/@going.Id?back=today"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
                 }
             </div>
         </div>
@@ -60,7 +61,7 @@
                     <LogTiles Asleep="today.CurrentSleep is not null" />
                 </section>
             }
-            <div class="col" id="live-now" data-fresh>
+            <div class="col" id="live-now" data-fresh data-ages="@(today.CurrentSleep is not null)">
             <section>
                 <div class="sh"><h2>So far today</h2><LumenLink Label="Today" Range="LumenRange.Today" Text="Summarise today so far." /></div>
                 <dl class="sums">
@@ -83,7 +84,7 @@
                 }
                 @foreach (var m in today.Medicines)
                 {
-                    <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /><small class="dosed">@Dosed(m)</small></span><LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
+                    <div class="li"><span class="tile s" style="@Marks.Colour("dose")"><Icon Name="pill" /></span><span class="grow"><strong>@m.Name</strong><MedicineState Of="m" /></span><LogLink Kind="dose" Medicine="m.Id" Class="btn"><Icon Name="plus" />Give<span class="unseen"> @m.Name</span></LogLink></div>
                 }
             </section>
             </div>
@@ -132,13 +133,13 @@
                             {
                                 <span class="tags">@foreach (var t in together)
                                 {
-                                    <a href="/feeding/timeline/@Marks.Id(t)/@t.Id">@Eaten(t)</a>
-                                }</span>
+                                    <a href="/feeding/timeline/@Marks.Id(t)/@t.Id?back=today">@Eaten(t)</a>
+                                }<a href="@Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}")">Change all</a></span>
                             }
                         }
                         else if (Rights.Log && Corrections.Kinds.Contains(Marks.Id(e)))
                         {
-                            <a class="over-row" href="/feeding/timeline/@Marks.Id(e)/@e.Id">@e.Title</a>
+                            <a class="over-row" href="/feeding/timeline/@Marks.Id(e)/@e.Id?back=today">@e.Title</a>
                         }
                         else
                         {
@@ -155,6 +156,8 @@
 }
 
 @code {
+    /// <summary>What was just done, when an entry here was opened and changed.</summary>
+    [Parameter] public string? Done { get; set; }
     private const int Most = 15;
     private static readonly MealOfDay[] Order = [MealOfDay.Breakfast, MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner];
     private GetTodayResponse? today;
@@ -169,8 +172,6 @@
     private int allergensToday;
 
     private string Named(string date) => Home.Day(DateOnly.ParseExact(date, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today";
-
-    private string Dosed(Medicine m) => Words.List(m.Status.LastDoseTime is { } last ? $"Last {Home.When(last)}" : "", m.HasMaxDoses ? $"{m.Status.DosesInPeriod} of {m.MaxDoses} in {m.PeriodHours}h" : "");
 
     protected override async Task OnInitializedAsync()
     {

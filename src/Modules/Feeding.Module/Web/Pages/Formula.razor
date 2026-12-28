@@ -13,12 +13,12 @@
         {
             <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>
         }
-        <section>
+        <section id="guide">
             @switch (guide.State)
             {
                 case FormulaGuideState.Ready:
                     <p class="hero small">About @guide.MlPerFeed mL a feed</p>
-                    <p class="lead">@guide.MlPerDay mL a day over @Words.Figure(guide.Settings.FeedsPerDay) feeds</p>
+                    <p class="lead">@guide.MlPerDay mL a day over @Words.Figure(Math.Round(guide.Settings.FeedsPerDay, 1)) feeds@(guide.Settings.HasHoursBetweenFeeds ? $", one every {Words.Figure(guide.Settings.HoursBetweenFeeds)} hours" : "")</p>
                     <p>@guide.MlPerKg mL for each kg a day at @(guide.AgeMonths == 0 ? "under a month, from 5 days old" : Words.Count(guide.AgeMonths, "month", "months"))@(guide.Settings.AdjustmentPercent is not 0 and var by ? $", {by:+0;-0}%" : "").</p>
                     break;
                 case FormulaGuideState.NoWeight:
@@ -51,10 +51,11 @@
         </section>
         <section>
             <h2>For another weight or age</h2>
-            <form method="get" action="/feeding/formula">
-                <div class="when">
-                    <div class="field"><label for="weight_kg">Weight, kg</label><input class="box" id="weight_kg" name="weight_kg" inputmode="decimal" value="@asked["weight_kg"]" /><p class="wrong">@wrong.GetValueOrDefault("weight_kg")</p></div>
-                    <div class="field"><label for="age_months">Age, months</label><input class="box" id="age_months" name="age_months" inputmode="numeric" value="@asked["age_months"]" /><p class="wrong">@wrong.GetValueOrDefault("age_months")</p></div>
+            @* Each press of a stepper asks again. Without JavaScript the button does. *@
+            <form method="get" action="/feeding/formula" hx-get="/feeding/formula" hx-trigger="change delay:300ms, submit" hx-target="#guide" hx-select="#guide" hx-swap="outerHTML" hx-select-oob="#by-age,#weight_kg-error,#age_months-error">
+                <div class="when even">
+                    <div class="field"><label for="weight_kg">Weight, kg</label><input class="box" id="weight_kg" name="weight_kg" inputmode="decimal" autocomplete="off" data-step="0.1" data-least="0.3" data-most="40" data-from="@Words.Figure(Math.Round(guide.WeightKg > 0 ? guide.WeightKg : 3.5, 1))" value="@asked["weight_kg"]" /><p class="wrong" id="weight_kg-error" role="status">@wrong.GetValueOrDefault("weight_kg")</p></div>
+                    <div class="field"><label for="age_months">Age, months</label><input class="box" id="age_months" name="age_months" inputmode="numeric" autocomplete="off" data-step="1" data-least="0" data-most="60" data-from="@guide.AgeMonths" value="@asked["age_months"]" /><p class="wrong" id="age_months-error" role="status">@wrong.GetValueOrDefault("age_months")</p></div>
                 </div>
                 <p class="n">@(guide.BirthDate.Length > 0 ? $"Left empty, the age is from the date of birth, {DateOnly.ParseExact(guide.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture).ToString("dd/MM/yyyy", CultureInfo.InvariantCulture)}." : "There's no date of birth on the baby's profile, so the age is from the first measurement.")</p>
                 <button class="btn">Work it out</button>
@@ -64,7 +65,7 @@
         {
             <section><h2>Settings</h2><LogForm Kind="formula" Posted="fields!" Errors="errors" OnSave="SaveAsync" Action="/feeding/formula" /></section>
         }
-        <section>
+        <section id="by-age">
             <h2>By age</h2>
             <table>
                 <thead><tr><th>Age</th><th>mL for each kg a day</th>@if (guide.WeightKg > 0) {<th>For @Words.Figure(guide.WeightKg) kg a day</th>}</tr></thead>
@@ -77,6 +78,7 @@
                 </tbody>
             </table>
             <p class="n">From "Your guide to the first 12 months", Children's Health Queensland, June 2026, page 68. Before any adjustment.</p>
+            <p class="n">A guide only: go by whether the baby is showing they're hungry or full. Victoria's Better Health Channel says 90 to 120 mL from 6 to 12 months.</p>
         </section>
     </div>
 }
@@ -119,7 +121,7 @@
             if (mistakes.Count == 0)
             {
                 await Api.ChangeAsync(settings, Context.RequestAborted);
-                Nav.NavigateTo("/feeding/formula?done=saved");
+                Nav.NavigateTo(await Api.ToAsync("/feeding/formula?done=saved"));
             }
         }
         catch (ApiValidationException e)

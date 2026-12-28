@@ -37,7 +37,7 @@ public class ArrangementTests(Services services)
     [
         "/prospera", "/prospera/overview", "/prospera/week", "/prospera/accounts", "/prospera/people", "/prospera/people/add", "/prospera/choose", "/prospera/search", "/prospera/attention",
         "/prospera/attention/count", "/prospera/export/everything", "/prospera/export/transactions", "/prospera/whole?page=/prospera/week",
-        "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
+        "/prospera/profile/start-again", "/prospera/_parts/card", "/prospera/_parts/attention", "/prospera/_parts/dates?first=2026-12-01&last=2026-12-31",
     ];
 
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults());
@@ -344,6 +344,210 @@ public class ArrangementTests(Services services)
             return await count.ExecuteScalarAsync(Ct);
         }
     }
+
+    /// <summary>Clearing touches nothing outside Prospera's own tables, and leaves nothing of what was there on any of Foyer's pages.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Cleared_nothing_shows_and_nothing_else_goes_and_it_all_comes_back(bool split)
+    {
+        const string page = "/prospera/profile/start-again";
+        await using var foyer = await StartAsync(split);
+        using var browser = await SetUpAsync(foyer);
+        using var api = await foyer.ApiAsync("parent");
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        var me = (await ReadAsync(db, $"SELECT id::text FROM prospera.people WHERE display_name = '{Name}'"))[0];
+        using (var chosen = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync("/prospera/choose"), "/prospera/choose/link", ("person_id", me)), Ct)) Assert.Equal(HttpStatusCode.Redirect, chosen.StatusCode);
+        var others = await ReadAsync(db, OtherTables);
+        Assert.NotEmpty(others);
+        var home = await HomeAsync();
+        Assert.Contains("has no category", await browser.GetStringAsync("/", Ct), StringComparison.Ordinal);
+
+        using (var sent = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync(page), page + "/clear", ("phrase", "clear everything")), Ct)) Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
+
+        Assert.DoesNotContain("has no category", await browser.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Equal(others, await ReadAsync(db, OtherTables));
+        Assert.Equal(home, await HomeAsync());
+        Assert.Equal(["0"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.accounts"));
+        Assert.Contains($"href=\"{page}\"", await browser.ReadPageAsync("/prospera/choose"), StringComparison.Ordinal);
+
+        // It is deleted when its time is over, also while Prospera is turned off.
+        var latest = (await api.CallAsync<StartAgainStatus>(HttpMethod.Get, "/prospera/v1/start-again")).LatestId;
+        using (var back = await browser.SendAsync(Pages.FormRequest(await browser.ReadPageAsync(page), $"{page}/{latest}/put-back"), Ct)) Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
+        Assert.Contains("has no category", await browser.GetStringAsync("/", Ct), StringComparison.Ordinal);
+        Assert.Equal(home, await HomeAsync());
+        await ReadAsync(db, "UPDATE prospera.start_agains SET kept_until = now() RETURNING ''");
+        (await api.PutAsJsonAsync("/v1/parts/prospera", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        await Server.StartAgain.KeptCopyCleaner.RoundAsync(foyer.Of("prospera").Services, Ct);
+        Assert.Empty(await ReadAsync(db, "SELECT nspname::text FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'"));
+        Assert.Equal(["1"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.accounts"));
+
+        // Who is let in, and what each may do.
+        async Task<List<string>> HomeAsync() => await ReadAsync(db, "SELECT to_jsonb(p)::text FROM home.person_access p ORDER BY 1");
+    }
+
+    /// <summary>Straight at Prospera's own server too, with the front's word that its tool may call anything.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_assistant_can_neither_clear_nor_put_back(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        await parent.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" });
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        await ReadAsync(db, "INSERT INTO prospera.assistant_agreements (person_id, agreed_at, ends_at) SELECT id, now(), now() + interval '90 days' FROM prospera.people RETURNING ''");
+        using var helper = await foyer.AssistantAsync("parent");
+        var token = helper.DefaultRequestHeaders.Authorization!.Parameter!;
+        using var straight = new HttpClient { BaseAddress = new(foyer.Of("prospera").Urls.First()), DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
+        straight.DefaultRequestHeaders.Add(Foyer.AssistantCall.Header, AssistantDoor.Proof(foyer.Of("prospera").Services, token));
+        using var adult = new HttpClient { BaseAddress = straight.BaseAddress, DefaultRequestHeaders = { Authorization = parent.DefaultRequestHeaders.Authorization } };
+
+        foreach (var (address, body) in new (string, Google.Protobuf.IMessage)[]
+        {
+            ("/prospera/v1/start-again", new StartAgainRequest { RequestId = Guid.NewGuid().ToString(), Phrase = "clear everything" }),
+            ($"/prospera/v1/start-again/{Guid.NewGuid()}:putBack", new PutBackRequest { RequestId = Guid.NewGuid().ToString() }),
+        })
+        {
+            using var through = await helper.CallRawAsync(HttpMethod.Post, address, body);
+            Assert.True(through.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden, $"{address} {(int)through.StatusCode}");
+            using var direct = await straight.CallRawAsync(HttpMethod.Post, address, body);
+            Assert.Equal(HttpStatusCode.Forbidden, direct.StatusCode);
+        }
+
+        Assert.Equal(["0"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.start_agains"));
+        // The same address answers a person.
+        using var asked = await adult.CallRawAsync(HttpMethod.Post, "/prospera/v1/start-again", new StartAgainRequest { RequestId = Guid.NewGuid().ToString() });
+        Assert.Equal(HttpStatusCode.BadRequest, asked.StatusCode);
+    }
+
+    /// <summary>Foyer can be reached from the internet: somebody signed out learns nothing of what was cleared or by whom, and changes nothing. Nor does a token that is for something else.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Signed_out_there_is_nothing_of_starting_again(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var parent = await foyer.ApiAsync("parent");
+        await using var db = NpgsqlDataSource.Create(foyer.Database);
+        var cleared = await ClearedAsync(parent);
+        using var signedIn = await foyer.SignInAsync("alex");
+        // Even with what a form of the page had in it.
+        var put = $"{StartAgainPage}/{cleared}/put-back";
+        var body = await Pages.FormRequest(await signedIn.ReadPageAsync(StartAgainPage), put).Content!.ReadAsStringAsync(Ct);
+        var before = await StartedAsync(db);
+        using var front = foyer.NewBrowser();
+        using var straight = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new(foyer.Of("prospera").Urls.First()) };
+
+        foreach (var (who, isFront) in new[] { (front, true), (straight, false) })
+        {
+            foreach (var address in (string[])[StartAgainPage, "/prospera/choose", put])
+            {
+                using var page = await who.GetAsync(address, Ct);
+                await NothingSaidAsync(page, $"GET {address}");
+                if (isFront) Assert.StartsWith(services.Issuer, page.Headers.Location?.ToString(), StringComparison.Ordinal);
+                using var swap = new HttpRequestMessage(HttpMethod.Get, address) { Headers = { { "HX-Request", "true" } } };
+                using var swapped = await who.SendAsync(swap, Ct);
+                await NothingSaidAsync(swapped, $"GET {address} by a script");
+            }
+
+            foreach (var address in (string[])[StartAgainPage + "/clear", put])
+            {
+                using var sent = await who.PostAsync(address, new StringContent(body + "&phrase=clear+everything", System.Text.Encoding.UTF8, "application/x-www-form-urlencoded"), Ct);
+                await NothingSaidAsync(sent, $"POST {address}");
+            }
+
+            await ApiRefusesAsync(who, cleared);
+        }
+
+        using var elsewhere = await foyer.ApiAsync("elsewhere");
+        var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(elsewhere.DefaultRequestHeaders.Authorization!.Parameter);
+        Assert.Equal((services.Issuer, false), (token.Issuer, token.Audiences.Contains("foyer-api")));
+        await ApiRefusesAsync(elsewhere, cleared);
+        straight.DefaultRequestHeaders.Authorization = elsewhere.DefaultRequestHeaders.Authorization;
+        await ApiRefusesAsync(straight, cleared);
+
+        Assert.Equal(before, await StartedAsync(db));
+    }
+
+    /// <summary>Whole and split at once, since a token is let through for a minute after its time.</summary>
+    [Fact]
+    public async Task With_a_token_whose_time_is_over_there_is_nothing_of_starting_again()
+    {
+        await using var whole = await Arrangement.StartAsync(services, false, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults(), $"--Auth:Authority={services.ShortIssuer}");
+        await using var split = await Arrangement.StartAsync(services, true, ["prospera"], () => [new ProsperaModule()], s => s.OpenProsperaToAdults(), $"--Auth:Authority={services.ShortIssuer}");
+        using var http = new HttpClient();
+        using var answer = await http.PostAsync(services.ShortIssuer + "/token", new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "client_credentials", ["client_id"] = "tests", ["client_secret"] = "unused", ["scope"] = "openid parent",
+        }), Ct);
+        var token = (await answer.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(Ct)).GetProperty("access_token").GetString();
+        var all = new List<(HttpClient Who, string Cleared, NpgsqlDataSource Db, List<string> Before)>();
+        foreach (var foyer in (Arrangement[])[whole, split])
+        {
+            var front = new HttpClient { BaseAddress = foyer.Address, DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
+            var straight = new HttpClient { BaseAddress = new(foyer.Of("prospera").Urls.First()), DefaultRequestHeaders = { Authorization = new("Bearer", token) } };
+            var db = NpgsqlDataSource.Create(foyer.Database);
+            // It is good to begin with.
+            var cleared = await ClearedAsync(front);
+            using var read = await straight.GetAsync("/prospera/v1/start-again", Ct);
+            Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+            var before = await StartedAsync(db);
+            all.AddRange([(front, cleared, db, before), (straight, cleared, db, before)]);
+        }
+
+        await Task.Delay(TimeSpan.FromSeconds(75), Ct);
+
+        foreach (var (who, cleared, db, before) in all)
+        {
+            await ApiRefusesAsync(who, cleared);
+            Assert.Equal(before, await StartedAsync(db));
+            who.Dispose();
+        }
+
+        foreach (var db in all.Select(a => a.Db).Distinct()) await db.DisposeAsync();
+    }
+
+    private const string StartAgainPage = "/prospera/profile/start-again";
+
+    /// <summary>Alex Invented clears Prospera and begins anew. The id of what is kept.</summary>
+    private static async Task<string> ClearedAsync(HttpClient api)
+    {
+        await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex Invented" });
+        var cleared = await api.CallAsync<StartAgainStatus>(HttpMethod.Post, "/prospera/v1/start-again", new StartAgainRequest { RequestId = Guid.NewGuid().ToString(), Phrase = "clear everything" });
+        return cleared.LatestId;
+    }
+
+    /// <summary>What there is that starting again would change.</summary>
+    private static async Task<List<string>> StartedAsync(NpgsqlDataSource db) => await ReadAsync(db, """
+        SELECT to_jsonb(s)::text FROM prospera.start_agains s UNION ALL SELECT nspname::text FROM pg_namespace WHERE nspname LIKE 'prospera_kept_%'
+        UNION ALL SELECT to_jsonb(p)::text FROM prospera.people p UNION ALL SELECT to_jsonb(c)::text FROM prospera.categories c ORDER BY 1
+        """);
+
+    private static async Task NothingSaidAsync(HttpResponseMessage answer, string what)
+    {
+        Assert.False(answer.IsSuccessStatusCode, $"{what}: {(int)answer.StatusCode}");
+        var said = WebUtility.HtmlDecode(await answer.Content.ReadAsStringAsync(Ct)) + answer.Headers;
+        foreach (var word in (string[])["Invented", "cleared everything", "Kept until", "can be put back", "accounts and"]) Assert.False(said.Contains(word, StringComparison.OrdinalIgnoreCase), $"{what} says {word}");
+    }
+
+    private static async Task ApiRefusesAsync(HttpClient who, string cleared)
+    {
+        foreach (var (method, address, body) in new (HttpMethod, string, Google.Protobuf.IMessage?)[]
+        {
+            (HttpMethod.Get, "/prospera/v1/start-again", null),
+            (HttpMethod.Post, "/prospera/v1/start-again", new StartAgainRequest { RequestId = Guid.NewGuid().ToString(), LatestId = cleared, Phrase = "clear everything" }),
+            (HttpMethod.Post, $"/prospera/v1/start-again/{cleared}:putBack", new PutBackRequest { RequestId = Guid.NewGuid().ToString(), LatestId = cleared }),
+        })
+        {
+            using var answer = await who.CallRawAsync(method, address, body);
+            await NothingSaidAsync(answer, $"{method} {address}");
+            Assert.Equal(HttpStatusCode.Unauthorized, answer.StatusCode);
+        }
+    }
+
+    private const string OtherTables = "SELECT n.nspname || '.' || c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname NOT LIKE 'prospera_kept_%' AND n.nspname NOT LIKE 'pg_%' ORDER BY 1";
 
     /// <param name="status">What each is answered; null for anything that isn't an answer.</param>
     private static async Task RefusedAsync(HttpClient child, HttpClient api, string when, HttpStatusCode? status)

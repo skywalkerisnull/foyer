@@ -5,7 +5,7 @@ using Prospera.Server.Infrastructure;
 namespace Prospera.Server.Web;
 
 /// <summary>Which area something belongs to, so that its pages can point to their own.</summary>
-public enum AttentionAbout { Budget, Accounts, Plan, Activity }
+public enum AttentionAbout { Budget, Accounts, Plan, Activity, Everything }
 
 /// <summary>One thing that needs a look: an icon, a sentence, perhaps a figure, and one place to do something about it.</summary>
 /// <param name="About">Whose it is.</param>
@@ -21,7 +21,8 @@ public sealed record AttentionItem(AttentionAbout About, bool Urgent, string Ico
 /// <param name="Before">What goes before what wasn't seen.</param>
 /// <param name="Dues">What came due lately, or does in the next days.</param>
 /// <param name="After">What goes after it.</param>
-internal sealed record AttentionFound(IReadOnlyList<AttentionItem> Before, IReadOnlyList<Occurrence> Dues, IReadOnlyList<AttentionItem> After);
+/// <param name="IsKept">Whether something that was cleared can be put back. Everyone is told but whoever did it, so who did is asked for each.</param>
+internal sealed record AttentionFound(IReadOnlyList<AttentionItem> Before, IReadOnlyList<Occurrence> Dues, IReadOnlyList<AttentionItem> After, bool IsKept);
 
 /// <summary>What <see cref="Attention"/> found last, for everyone: both people see the same household.</summary>
 internal sealed class AttentionMemory
@@ -36,7 +37,7 @@ internal sealed class AttentionMemory
 /// "Needs a look": the one list of what waits for a person, from what the pages say already. It is worked out when somebody asks and kept
 /// until any record or the date changes. It never waits for a forecast: what that warns of is <c>AttentionForecast</c>, and isn't counted.
 /// </summary>
-internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, PersonClock theirs, IHttpContextAccessor accessor)
+internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, HouseholdMoments moments, PersonClock theirs, HouseholdClock household, IHttpContextAccessor accessor)
 {
     /// <summary>How far back a payment that didn't come is still worth a look. /recurring has the older ones.</summary>
     private const int DaysBack = 35;
@@ -52,7 +53,8 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var found = await EverythingAsync(ct);
         await theirs.FindAsync(ct);
         IReadOnlyList<AttentionItem> all = [.. found.Before.Concat(NotSeen(found.Dues)).Concat(found.After).OrderByDescending(i => i.Urgent)];
-        return !user!.May(ProsperaPolicies.Change) ? [.. all.Where(i => i.Urgent)] : all;
+        if (!user!.May(ProsperaPolicies.Change)) all = [.. all.Where(i => i.Urgent)];
+        return found.IsKept ? [.. await ClearedAsync(ct), .. all] : all;
     }
 
     private async Task<AttentionFound> EverythingAsync(CancellationToken ct)
@@ -88,7 +90,8 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
         var recurring = api.ListRecurringSuggestionsAsync(ct);
-        await Task.WhenAll(recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, worth, statements);
+        var cleared = api.GetStartAgainAsync(ct);
+        await Task.WhenAll(cleared, recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -144,8 +147,13 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
             .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record")));
 
-        return new(before, await occurrences, found);
+        return new(before, await occurrences, found, (await cleared).Events.Any(e => e.Copy == KeptCopyState.Kept));
     }
+
+    /// <summary>What somebody else cleared or put back, for as long as that can be undone. For everyone, whether they may change records or not.</summary>
+    private async Task<IEnumerable<AttentionItem>> ClearedAsync(CancellationToken ct) =>
+        (await api.GetStartAgainAsync(ct)).Events.Where(e => e.Copy == KeptCopyState.Kept && !e.ByCaller).Select(e => new AttentionItem(AttentionAbout.Everything, false, "history",
+            $"{StartAgainText.Did(e)} on {StartAgainText.Time(household, e.At)}", $"What was here before can be put back until {StartAgainText.Time(household, e.KeptUntil)}.", StartAgainForms.Page, "See it"));
 
     /// <summary>What hasn't been seen on the day it was due, as that reads for whoever is looking.</summary>
     private IEnumerable<AttentionItem> NotSeen(IReadOnlyList<Occurrence> dues)

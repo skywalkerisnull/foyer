@@ -49,6 +49,37 @@ service ServingService {
       response_body: "serving"
     };
   }
+
+  // Everything eaten together: at the same time, for the same meal of the day. It's asked for by any serving in it, and one that's been
+  // taken off still says which it was.
+  rpc GetSitting(GetSittingRequest) returns (GetSittingResponse) {
+    option (google.api.http) = {
+      get: "/v1/sittings/{id}"
+      response_body: "sitting"
+    };
+  }
+
+  // Changes when it was, which meal of the day, its notes and what was eaten, all of it or none. What isn't named any more is deleted, and
+  // RestoreSitting brings it back. A reaction to a food stays, whatever is done to the sittings it was in.
+  rpc UpdateSitting(UpdateSittingRequest) returns (UpdateSittingResponse) {
+    option (google.api.http) = {
+      put: "/v1/sittings/{id}"
+      body: "*"
+      response_body: "sitting"
+    };
+  }
+
+  rpc DeleteSitting(DeleteSittingRequest) returns (DeleteSittingResponse) {
+    option (google.api.http) = {delete: "/v1/sittings/{id}"};
+  }
+
+  // Brings back a deleted serving and whatever was deleted from its sitting along with it.
+  rpc RestoreSitting(RestoreSittingRequest) returns (RestoreSittingResponse) {
+    option (google.api.http) = {
+      post: "/v1/sittings/{id}:restore"
+      response_body: "sitting"
+    };
+  }
 }
 
 enum MealOfDay {
@@ -92,6 +123,20 @@ message NewFood {
   bool allergen = 2;
 }
 
+message Sitting {
+  // The serving it was asked for by, such as food-12, or another in it if that one's gone.
+  string id = 1;
+  // Another one whenever anything in it changes.
+  string version = 2;
+  google.protobuf.Timestamp time = 3;
+  MealOfDay meal_of_day = 4;
+  // Left out when they aren't the same for everything in it.
+  optional string notes = 5;
+  // The family's day it was, YYYY-MM-DD.
+  string date = 6;
+  repeated Serving servings = 7;
+}
+
 message ListServingsRequest {
   // The first and last days wanted, as YYYY-MM-DD. At most 92 days.
   string first = 1;
@@ -133,3 +178,27 @@ message DeleteServingRequest { string id = 1; int32 baby_id = 2; }
 message DeleteServingResponse {}
 message RestoreServingRequest { string id = 1; int32 baby_id = 2; }
 message RestoreServingResponse { Serving serving = 1; }
+message GetSittingRequest { string id = 1; int32 baby_id = 2; }
+message GetSittingResponse { Sitting sitting = 1; }
+message UpdateSittingRequest {
+  string id = 1;
+  // As it was read. When it has changed since, the answer is ABORTED.
+  string version = 2;
+  google.protobuf.Timestamp time = 3;
+  // Whose day it is, such as Australia/Sydney.
+  string time_zone = 4;
+  MealOfDay meal_of_day = 5;
+  // For everything in it, at most 500 characters. Left out: each keeps its own.
+  optional string notes = 6;
+  // All that was eaten, and not only what's new: at least one of something, and at most 40 of everything.
+  repeated int32 food_ids = 7;
+  repeated int32 meal_ids = 8;
+  repeated NewFood new_foods = 9;
+  // Whose, as BabyService says.
+  int32 baby_id = 10;
+}
+message UpdateSittingResponse { Sitting sitting = 1; }
+message DeleteSittingRequest { string id = 1; int32 baby_id = 2; }
+message DeleteSittingResponse {}
+message RestoreSittingRequest { string id = 1; int32 baby_id = 2; }
+message RestoreSittingResponse { Sitting sitting = 1; }

@@ -1,5 +1,5 @@
-using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Foyer.Host.Data;
 using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
@@ -11,7 +11,7 @@ namespace Foyer.Host.Assistants;
 /// Every tool call goes through here: is it allowed, does it wait for a yes, and what's recorded. What it lets through carries proof of it
 /// (<see cref="AssistantProof"/>), without which no part answers an assistant.
 /// </summary>
-internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, AssistantProof proof, IHttpContextAccessor accessor)
+internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, AssistantProof proof, IZones zones, TimeProvider clock, IHttpContextAccessor accessor)
 {
     public const string NobodyHere = "Foyer doesn't know whose assistant you are. They need to open Foyer in a browser and sign in there first.";
     private const string OpenItem = "foyer.assistant-tools";
@@ -43,7 +43,13 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
     private async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string name, IDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
         var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
-        if (tool.AsksFirst is not null && await SaysAsync(tool, arguments, ct) is { } says) return await HoldAsync(person, assistant, tool, arguments, says, ct);
+        if (tool.AsksFirst is not null)
+        {
+            // Their yes may come an hour on: it's to the time it has now.
+            var filled = tool.Filled(runs.ProtocolTool, Node(arguments), clock.GetUtcNow(), await zones.OfAsync(Http.User, ct), ownId: false).ToDictionary(a => a.Key, a => JsonSerializer.SerializeToElement(a.Value));
+            if (await SaysAsync(tool, runs, filled, ct) is { } says) return await HoldAsync(person, assistant, tool, filled, says, ct);
+        }
+
         return await DoAsync(context, tool, runs, person, assistant, arguments, ct);
     }
 
@@ -100,7 +106,7 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
         // Everything that could stop it comes before their yes is used up.
         var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
         var arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(store.ArgumentsOf(ask) ?? throw new McpException("Foyer can't read that call any more. Make it again.")) ?? [];
-        var says = tool.AsksFirst is null ? null : await SaysAsync(tool, arguments, ct);
+        var says = tool.AsksFirst is null ? null : await SaysAsync(tool, runs, arguments, ct);
         if (says is not null && says != store.SaysOf(ask))
         {
             // They said yes to something else: a thing renamed since, a list that has grown.
@@ -123,14 +129,21 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
         }
     }
 
-    /// <summary>What the person is asked, in the part's own words when it has some; null when it needn't ask. Never the assistant's.</summary>
-    private async Task<string?> SaysAsync(ToolFacts tool, IDictionary<string, JsonElement> arguments, CancellationToken ct)
+    /// <summary>What the person is asked: the part's own words when it has some, and under them all the call was given. Null when it needn't ask. Never the assistant's words for it.</summary>
+    private async Task<string?> SaysAsync(ToolFacts tool, McpServerTool runs, IDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
-        if (tool.AsksFirst!.Says is not { } method) return string.Join("\n", arguments.Select(a => $"{AsksFirstAttribute.Named(a.Key)}: {AsksFirstAttribute.Named(a.Value.ToString())}"));
-        var says = tool.Class.GetMethod(method, BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic) ?? throw new InvalidOperationException($"{tool.Class.Name} has no {method}.");
-        return await AsAllowedAsync(tool.Part, says.GetCustomAttribute<RpcAttribute>()?.Names ?? [],
-            () => (Task<string?>)says.Invoke(ActivatorUtilities.CreateInstance(Http.RequestServices, tool.Class), [arguments.AsReadOnly(), ct])!);
+        string? theirs = null;
+        if (tool.AsksFirst!.Says is not null)
+        {
+            var (methods, ask) = ToolSet.Says(Http.RequestServices, tool, arguments.AsReadOnly(), ct);
+            theirs = await AsAllowedAsync(tool.Part, methods, ask);
+            if (theirs is null) return null;
+        }
+
+        return new DraftWords(unnamed: true, longest: 20_000).For(runs.ProtocolTool, Node(arguments), theirs, out var wrong, tool) ?? throw new McpException(wrong);
     }
+
+    private static JsonObject Node(IDictionary<string, JsonElement> arguments) => new(arguments.Select(a => KeyValuePair.Create(a.Key, JsonNode.Parse(a.Value.GetRawText()))));
 
     private async Task<T> AsAllowedAsync<T>(string part, IReadOnlyList<string> methods, Func<Task<T>> act)
     {

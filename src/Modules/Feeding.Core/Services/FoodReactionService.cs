@@ -23,6 +23,20 @@ public class FoodReactionService
 
     private Task NotifyAsync() => _realTime?.NotifyDataChanged() ?? Task.CompletedTask;
 
+    /// <summary>
+    /// The foods a reaction on record, however old, may have been to: the one place that's read, for the pages, the API and Lumen alike. <paramref name="foods"/> is every food, deleted ones too,
+    /// as one deleted since is still what it was to.
+    /// </summary>
+    public static async Task<IReadOnlySet<int>> SuspectedAsync(FeedingContext context, IReadOnlyCollection<SolidFood> foods, CancellationToken ct = default)
+    {
+        // From the reactions, and past the filter that hides deleted foods.
+        var suspected = (await context.FoodReactions.IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
+        // One deleted and added again, or down twice, is the same food to a baby.
+        var names = foods.Where(f => suspected.Contains(f.Id)).Select(f => f.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        suspected.UnionWith(foods.Where(f => names.Contains(f.Name.Trim())).Select(f => f.Id));
+        return suspected;
+    }
+
     public async Task<List<FoodReaction>> GetReactionsAsync()
     {
         using var context = _contextFactory.CreateDbContext();

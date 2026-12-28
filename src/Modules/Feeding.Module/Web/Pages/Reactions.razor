@@ -14,6 +14,10 @@
             {
                 <p class="n">None recorded.</p>
             }
+            else
+            {
+                <p class="n">@Words.Count(reactions.Count, "reaction", "reactions") recorded.</p>
+            }
             @foreach (var r in reactions)
             {
                 <div class="li"><Icon Name="bell" /><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/reaction/{r.Id}" : null)">@r.Description</RowLink>

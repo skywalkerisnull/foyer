@@ -1,13 +1,19 @@
 @page "/prospera/choose"
+@using Prospera.Server.Infrastructure
 @attribute [ChoosesPerson]
 @inject ProsperaApiClient Api
 @inject PageState State
+@inject HouseholdClock Clock
 <PageTitle>Which of these is you? · Prospera</PageTitle>
 <PageTop Tabs="false" />
 <div class="stack">
     <h1>Which of these is you?</h1>
     <p>You're signed in. Pick your name so your accounts show as yours.</p>
 </div>
+@if (cleared is not null)
+{
+    <Notice><p>@StartAgainText.Did(cleared) on @StartAgainText.Time(Clock, cleared.At). What was here before can be put back until @StartAgainText.Time(Clock, cleared.KeptUntil). <a href="@StartAgainForms.Page">See it</a></p></Notice>
+}
 <PostForm Asks="true" Action="/prospera/choose/link" Submit="Continue">
     <fieldset class="choices">
         <legend class="visually-hidden">Which of these is you?</legend>
@@ -26,12 +32,16 @@
 @code {
     private IReadOnlyList<Person> people = [];
 
+    // The latest whose copy can still be put back.
+    private StartAgainEvent? cleared;
+
     // Nobody is chosen for them, unless being new is the only choice.
     private string? chosen;
 
     protected override async Task OnInitializedAsync()
     {
         people = await Api.ListPeopleAsync();
+        cleared = (await Api.GetStartAgainAsync()).Events.FirstOrDefault(e => e.Copy == KeptCopyState.Kept);
         chosen = State.Refused?.Values["person_id"].ToString() ?? (people.All(p => p.HasSignIn) ? "new" : null);
     }
 }

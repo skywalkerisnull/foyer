@@ -95,7 +95,8 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
         var notes = problems.Notes(sent.Notes, row.Notes, 1000);
         var ids = sent.FoodIds.ToHashSet();
         var had = row.SuspectedFoods.Select(f => f.Id).ToHashSet();
-        var added = await db.SolidFoods.Where(f => ids.Contains(f.Id) && !had.Contains(f.Id)).ToListAsync(ct);
+        // One deleted from the list of foods since was still eaten.
+        var added = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Where(f => ids.Contains(f.Id) && !had.Contains(f.Id)).ToListAsync(ct);
         problems.Unless(added.Count == ids.Except(had).Count(), "food_ids", "Choose from the foods there are.");
         problems.ThrowIfAny();
         (row.Description, row.Notes) = (description, notes);

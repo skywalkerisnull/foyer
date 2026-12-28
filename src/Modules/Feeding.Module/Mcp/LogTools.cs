@@ -26,7 +26,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysFeed))]
     [Description("Logs a feed: breast, expressed milk (ebm), formula, or more than one. An amount or minutes is enough to say which. Vitamin D is ticked on the feed it was given with, and asks first when it was too soon for the medicine of that name. One in the last five minutes also ends a sleep that's under way.")]
     public async Task<string> Feed(int? breastMinutes = null, int? ebmMl = null, int? formulaMl = null, [Description("For a breastfeed without minutes.")] bool breast = false, [Description("For expressed milk without an amount.")] bool ebm = false,
-        [Description("For formula without an amount.")] bool formula = false, bool vitaminD = false, [Description(Attached)] string? attachment = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
+        [Description("For formula without an amount.")] bool formula = false, bool vitaminD = false, [Description(Attached)] string? attachment = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
     {
         var feed = new Feed { ClientId = Telling.IdOr(clientId), Time = tell.At(time), Breast = breast, Ebm = ebm, Formula = formula, VitaminD = vitaminD };
         Fill(feed, breastMinutes, ebmMl, formulaMl, attachment, notes);
@@ -74,7 +74,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("CreateNappy")]
     [McpServerTool(Name = "log_nappy", Title = "Log a nappy", Destructive = false, OpenWorld = false)]
     [Description("Logs a nappy that was wet, dirty or both, and how much. Stool and colour are for a dirty one. One in the last five minutes also ends a sleep that's under way.")]
-    public async Task<string> Nappy(Size wet = Size.No, Size dirty = Size.No, Stool? stool = null, Colour? colour = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
+    public async Task<string> Nappy(Size wet = Size.No, Size dirty = Size.No, Stool? stool = null, Colour? colour = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(new Nappy
         {
             ClientId = Telling.IdOr(clientId), Time = tell.At(time), Wet = (NappySize)(int)wet, Dirty = (NappySize)(int)dirty, Bowels = (Bowels)(int)(stool ?? 0), Colour = (NappyColour)(int)(colour ?? 0), Notes = notes ?? "",
@@ -98,12 +98,12 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("StartSleep")]
     [McpServerTool(Name = "start_sleep", Title = "The baby is asleep", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Starts a sleep now, or up to six hours ago. If one is already under way, that one is the answer and nothing changes.")]
-    public async Task<string> StartSleep([Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) => tell.Of(await api.StartSleepAsync(new() { StartTime = tell.At(time), ClientId = Telling.IdOr(clientId) }, ct));
+    public async Task<string> StartSleep([Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) => tell.Of(await api.StartSleepAsync(new() { StartTime = tell.At(time), ClientId = Telling.IdOr(clientId) }, ct));
 
     [Rpc("GetToday", "EndSleep")]
     [McpServerTool(Name = "end_sleep", Title = "The baby is awake", Destructive = false, OpenWorld = false)]
     [Description("Ends the sleep that's under way, now or at a time since it began.")]
-    public async Task<string> EndSleep([Description(When)] string? time = null, CancellationToken ct = default) =>
+    public async Task<string> EndSleep([Description(When), NowIfLeftOut] string? time = null, CancellationToken ct = default) =>
         (await api.TodayAsync(tell.Zone, ct)).CurrentSleep is { } asleep ? tell.Of(await api.EndSleepAsync(asleep.Id, tell.At(time), ct)) : throw new McpException("No sleep is under way.");
 
     [Rpc("CreateSleep")]
@@ -122,7 +122,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [McpServerTool(Name = "log_dose", Title = "Log a dose", Destructive = false, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysDose))]
     [Description("Logs a dose of a medicine that has been given. One that was too soon, or more than the most, asks first with why. The answer has the medicine's status now, with when the next may be given.")]
-    public async Task<string> Dose([Description("From list_medicines.")] int medicineId, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
+    public async Task<string> Dose([Description("From list_medicines.")] int medicineId, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
     {
         var at = tell.At(time);
         // Not due, so they've been asked. Due, and it's refused if someone gives one in the meantime.
@@ -174,7 +174,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("CreateMeasurement")]
     [McpServerTool(Name = "log_measurement", Title = "Log a measurement", Destructive = false, OpenWorld = false)]
     [Description("Logs a weight without clothes, a length, a head measurement, or those together; or a temperature on its own. A temperature of 38 or more in a baby under 3 months needs a doctor straight away: say so.")]
-    public async Task<string> Measurement(double? weightKg = null, double? lengthCm = null, double? headCm = null, double? temperatureC = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
+    public async Task<string> Measurement(double? weightKg = null, double? lengthCm = null, double? headCm = null, double? temperatureC = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default)
     {
         var measured = new Measurement { ClientId = Telling.IdOr(clientId), Time = tell.At(time), Notes = notes ?? "" };
         Fill(measured, weightKg, lengthCm, headCm, temperatureC);
@@ -202,7 +202,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("CreateEvent")]
     [McpServerTool(Name = "log_event", Title = "Log an event", Destructive = false, OpenWorld = false)]
     [Description("Logs a milestone, something about the baby's health, a medical visit, or anything else worth keeping. A reaction to food has its own tool.")]
-    public async Task<string> Event([Description("At most 160 characters.")] string title, Category category, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
+    public async Task<string> Event([Description("At most 160 characters.")] string title, Category category, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(new Event { ClientId = Telling.IdOr(clientId), Title = title, Category = (EventCategory)(int)category, Notes = notes ?? "", Time = tell.At(time) }, ct));
 
     [Rpc("GetEvent", "UpdateEvent")]
@@ -219,7 +219,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [McpServerTool(Name = "log_solids", Title = "Log solids", Destructive = false, OpenWorld = false)]
     [Description("Logs everything eaten at one sitting: foods from list_foods, meals from list_baby_meals, and new foods by name. All of it is recorded, or none.")]
     public async Task<string> Solids(int[]? foodIds = null, int[]? mealIds = null, [Description("Only what isn't in list_foods. Say if it's a common allergen.")] NewFoodToLog[]? newFoods = null,
-        [Description("Leave out to go by the time of day.")] DayMeal? meal = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
+        [Description("Leave out to go by the time of day.")] DayMeal? meal = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
         tell.List("servings", await api.AddAsync(new CreateServingsRequest
         {
             ClientId = Telling.IdOr(clientId), TimeZone = tell.Zone, Time = tell.At(time), MealOfDay = (MealOfDay)(int)(meal ?? 0), Notes = notes ?? "",
@@ -228,7 +228,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
 
     [Rpc("GetServing", "UpdateServing")]
     [McpServerTool(Name = "change_solids", Title = "Change solids", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Changes when solids were given, which meal of the day it was, or the notes. What was eaten can't be changed: delete it and log it again. Only what's given changes.")]
+    [Description("Changes when solids were given, which meal of the day it was, or the notes. change_sitting changes what was eaten, or everything eaten then at once. Only what's given changes.")]
     public async Task<string> ChangeSolids([Description("As list_entries gives it, such as food-12 or meal-7.")] string id, DayMeal? meal = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, CancellationToken ct = default)
     {
         var (kind, number) = id.Split('-') switch
@@ -247,7 +247,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("CreateReaction")]
     [McpServerTool(Name = "log_reaction", Title = "Record a reaction", Destructive = false, OpenWorld = false)]
     [Description("Records a reaction, and the foods it may have been to. Those are then never said to be due. If the baby has any of the guide's signs of an emergency, tell them to phone 000 first.")]
-    public async Task<string> Reaction([Description("What was seen.")] string description, Severity severity, [Description("From list_foods. Leave out if it isn't known.")] int[]? foodIds = null, string? notes = null, [Description(When)] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
+    public async Task<string> Reaction([Description("What was seen.")] string description, Severity severity, [Description("From list_foods. Leave out if it isn't known.")] int[]? foodIds = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, CancellationToken ct = default) =>
         tell.Of(await api.AddAsync(new Reaction { ClientId = Telling.IdOr(clientId), Description = description, Severity = (ReactionSeverity)(int)severity, Notes = notes ?? "", Time = tell.At(time), FoodIds = { foodIds ?? [] } }, tell.Zone, ct));
 
     [Rpc("GetReaction", "UpdateReaction")]
