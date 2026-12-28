@@ -86,6 +86,8 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("main form.setting")).ToHaveCountAsync(1);
         if (script) await Expect(page.Locator("[id='alpha.seats-save']")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Changed (1)" }).ClickAsync();
+        // The page before it has the same row, so it's this list that has to be there.
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Changed (1)" })).ToHaveAttributeAsync("aria-current", "true");
         await Expect(page.GetByLabel("Seats", new() { Exact = true })).ToHaveValueAsync("6");
         await page.GetByRole(AriaRole.Button, new() { Name = "Put back to 4: seats" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Nothing has been changed");
