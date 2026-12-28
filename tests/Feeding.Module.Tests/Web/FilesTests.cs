@@ -72,9 +72,9 @@ public class FilesTests(Containers containers)
         Assert.Contains("2026-12-18 13:00,Paracetamol", await FileAsync(api, FileKind.Doses));
         var measured = await FileAsync(api, FileKind.Measurements);
         // New columns are after the old ones: a spreadsheet may count on where those are.
-        Assert.Contains("When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Scales,Length measured with,Lying or standing,Taken,Room °C\r\n", measured);
-        Assert.Contains("2026-12-19 12:00,7.85,,,,,Digital baby,,,,\r\n", measured);
-        Assert.Contains("2026-12-19 12:00,,,,37.2,,,,,Under the arm,22\r\n", measured);
+        Assert.Contains("When,Weight kg,Length cm,Head cm,Temperature °C,Notes,Scales,Length measured with,Lying or standing,Taken,Room °C,Clothes g\r\n", measured);
+        Assert.Contains("2026-12-19 12:00,7.85,,,,,Digital baby,,,,,\r\n", measured);
+        Assert.Contains("2026-12-19 12:00,,,,37.2,,,,,Under the arm,22,\r\n", measured);
         Assert.Contains("First word", await FileAsync(api, FileKind.Events));
         // The days are the household's: the feed was on the 21st there.
         Assert.DoesNotContain("120", await FileAsync(api, FileKind.Feeds, "&last=2026-12-20"));
