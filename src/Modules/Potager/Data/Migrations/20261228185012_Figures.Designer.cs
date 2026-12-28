@@ -587,8 +587,8 @@ partial class _20261228185012_Figures
 
                 b.Property<string>("Source")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
+                    .HasMaxLength(400)
+                    .HasColumnType("character varying(400)")
                     .HasColumnName("source");
 
                 b.Property<short?>("SowEveryDays")

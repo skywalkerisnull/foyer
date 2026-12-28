@@ -21,18 +21,20 @@ public static class PlantFigures
         return d is null && a is null ? null : (d, a);
     }
 
-    private const string First = "Gardenate", Factsheet = "Health and Wellbeing Queensland, school veggie gardens factsheet";
+    private const string First = "Gardenate, sub-tropical Australia", Factsheet = "Health and Wellbeing Queensland, school veggie gardens factsheet";
 
-    /// <summary>The new figures' source in place of the first one's. The months keep theirs, and the family's own words stay.</summary>
-    public static string Source(string before, string now, int most)
+    /// <summary>The new figures' source in place of the first one's, with the family's own words around it kept, and the months' beside it.</summary>
+    /// <param name="months">Whether it still has the months it came with, which these aren't the source of.</param>
+    public static string Source(string before, string now, bool months, int most)
     {
-        var months = before.IndexOf(PlantMonths.Rest, StringComparison.Ordinal) is >= 0 and var at ? before[..at] : "";
-        var was = before[months.Length..];
-        if (months.Length > 0 && was.Length > PlantMonths.Rest.Length) was = was[PlantMonths.Rest.Length..];
-        // Of the first plants, the factsheet's own had only their months from it.
-        if (months.Length == 0 && was.StartsWith(Factsheet, StringComparison.Ordinal)) months = $"Months: {Factsheet}. ";
-        else if (was.Length > 0 && !was.Contains(First, StringComparison.Ordinal) && !was.StartsWith(Factsheet, StringComparison.Ordinal)) return before;
-        var both = months.Length == 0 ? now : months + PlantMonths.Rest + now;
+        var at = before.IndexOf(PlantMonths.Rest, StringComparison.Ordinal);
+        var (whose, was) = at < 0 ? ("", before) : (before[..at], before[(at + PlantMonths.Rest.Length)..]);
+        // Where a plant came with both, only its months were the factsheet's.
+        var (came, its) = was.Contains($"{Factsheet}, and {First}", StringComparison.Ordinal) ? ($"{Factsheet}, and {First}", Factsheet) : (First, First);
+        var known = was.Contains(came, StringComparison.Ordinal);
+        if (known && whose.Length == 0 && months) whose = $"Months: {its}. ";
+        var rest = known ? was.Replace(came, now, StringComparison.Ordinal) : was.Length == 0 ? now : $"{was}; {now}";
+        var both = whose.Length == 0 ? rest : whose + PlantMonths.Rest + rest;
         return both.Length <= most ? both : both[..(most - 1)] + "…";
     }
 }

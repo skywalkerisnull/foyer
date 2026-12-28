@@ -188,7 +188,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.SpacingFromCm).HasColumnName("spacing_from_cm");
             e.Property(p => p.SpacingToCm).HasColumnName("spacing_to_cm");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
-            e.Property(p => p.Source).HasColumnName("source").HasMaxLength(200);
+            e.Property(p => p.Source).HasColumnName("source").HasMaxLength(400);
             e.Property(p => p.PantryNote).HasColumnName("pantry_note").HasMaxLength(200).HasDefaultValue("");
             e.Property(p => p.SeedKeepsYears).HasColumnName("seed_keeps_years");
             e.Property(p => p.Family).HasColumnName("family").HasDefaultValue((short)0);
