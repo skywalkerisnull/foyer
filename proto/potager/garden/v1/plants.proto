@@ -43,9 +43,34 @@ service PlantService {
   rpc GetPlantingGuide(GetPlantingGuideRequest) returns (GetPlantingGuideResponse) {
     option (google.api.http) = {get: "/v1/planting-guide"};
   }
+
+  // The starting plants whose months would be others in the home's climate, with both. Nothing changes until UseClimateMonths is asked. Needs "potager.plan".
+  rpc ListClimateMonths(ListClimateMonthsRequest) returns (ListClimateMonthsResponse) {
+    option (google.api.http) = {get: "/v1/plants:climateMonths"};
+  }
+
+  // Gives the plants named the months for the home's climate, and says where they came from.
+  rpc UseClimateMonths(UseClimateMonthsRequest) returns (UseClimateMonthsResponse) {
+    option (google.api.http) = {
+      post: "/v1/plants:useClimateMonths"
+      body: "*"
+    };
+  }
+
+  // The starting plants that still have days to harvest or spacings from before they were looked up again, with the new ones. Nothing changes until UseFigures is asked. Needs "potager.plan".
+  rpc ListFigures(ListFiguresRequest) returns (ListFiguresResponse) {
+    option (google.api.http) = {get: "/v1/plants:figures"};
+  }
+
+  // Gives the plants named the figures looked up again, and says where they came from. What the family changed stays.
+  rpc UseFigures(UseFiguresRequest) returns (UseFiguresResponse) {
+    option (google.api.http) = {
+      post: "/v1/plants:useFigures"
+      body: "*"
+    };
+  }
 }
 
-// How it's started.
 // What it's related to, for not growing the same family in the same place too soon.
 enum Family {
   // Nobody has said.
@@ -77,6 +102,18 @@ enum Family {
   FAMILY_OTHER = 13;
 }
 
+// What frost does to it once it's outside.
+enum Frost {
+  // Nobody has said, and then nothing is said of frost.
+  FROST_UNSPECIFIED = 0;
+  // Any frost harms it.
+  FROST_TENDER = 1;
+  // It takes a light one.
+  FROST_LIGHT = 2;
+  FROST_HARDY = 3;
+}
+
+// How it's started.
 enum Start {
   START_UNSPECIFIED = 0;
   // Sown where it will grow.
@@ -112,11 +149,23 @@ message Plant {
   int32 spacing_to_cm = 10;
   // Up to 500 characters.
   string note = 11;
-  // Where its figures came from, up to 200 characters.
+  // Where its figures came from, up to 400 characters.
   string source = 12;
   // How long its seed keeps, in years. Zero when it isn't known.
   int32 seed_keeps_years = 13;
   Family family = 14;
+  Frost frost = 15;
+  // How long after one sowing to make the next, in days. Zero when it isn't sown again and again.
+  int32 sow_every_days = 16;
+  // The coldest soil its seed comes up in. Zero when it isn't known.
+  int32 min_soil_c = 17;
+  // Output only. The climate its months are for: "warm temperate", "the subtropics". Empty when they're the family's own.
+  string months_for = 18;
+  // Output only. Set when we've no source for this plant's months in the climate they're for: "We couldn't check these months…".
+  string months_says = 19;
+  // Which state of it this is, as a planting's: an update that sends an older one is refused, with a violation of this field. Empty on an update means
+  // whatever is there.
+  string revision = 20;
 }
 
 message ListPlantsRequest {}
@@ -167,6 +216,88 @@ message GetPlantingGuideResponse {
   repeated Bed free_beds = 3;
   // Clear spaces in the beds that have been measured, whether or not something else grows in them.
   repeated FreeSpace free = 5;
+  // Every plant with months, and what to do about it now: those to start, then soon, then to wait for, each with seed first, then on the family's list.
+  repeated PlantNow advice = 4;
+  // The home's climate, "warm temperate". Empty when nobody has said where home is.
+  string climate = 6;
+  // What the advice goes by when it isn't all there: "No forecast: going by the usual dates." Also whose the months are, when there are none here for the home's climate. Empty when it's all there.
+  string says = 7;
+  // Whom the weather is from, to be shown with it.
+  string credit = 8;
+  string credit_url = 9;
+  // What would do well in each bed that has room.
+  repeated BedSuits suits = 10;
+  // How many plants have months for another climate than the home's.
+  int32 months_to_change = 11;
+  // How many plants have figures that have been looked up again.
+  int32 figures_to_change = 12;
+}
+
+// What to start now in a bed: its family has been out of there long enough, and there's room for one.
+message BedSuits {
+  string bed_id = 1;
+  // Three at most, those there's seed for first.
+  repeated string plant_names = 2;
+}
+
+message ListClimateMonthsRequest {}
+
+message ListClimateMonthsResponse {
+  string climate = 1;
+  repeated ClimateMonths plants = 2;
+  // Whose months the plants have, when there are none here for the home's climate: "We have no months for the tropics yet: these are for the subtropics". Empty when there are.
+  string says = 3;
+}
+
+// One plant's months, as they are and as they'd be.
+message ClimateMonths {
+  string plant_id = 1;
+  string plant_name = 2;
+  int32 sow_from = 3;
+  int32 sow_to = 4;
+  int32 new_from = 5;
+  int32 new_to = 6;
+  string source = 7;
+  // The family changed them, so they're best left unless someone says.
+  bool own = 8;
+}
+
+message UseClimateMonthsRequest {
+  repeated string plant_ids = 1;
+}
+
+message UseClimateMonthsResponse {
+  // Those that changed.
+  repeated Plant plants = 1;
+}
+
+message ListFiguresRequest {}
+
+message ListFiguresResponse {
+  repeated Figures plants = 1;
+}
+
+// One plant's figures, as they'd be. Its own say what they are now.
+message Figures {
+  Plant plant = 1;
+  // Whether its days to harvest would change. Zero in both means there's no source for them, and they'd be left empty.
+  bool days = 2;
+  int32 new_days_from = 3;
+  int32 new_days_to = 4;
+  // Whether how far apart they go would change. Zero in both as above.
+  bool spacing = 5;
+  int32 new_spacing_from_cm = 6;
+  int32 new_spacing_to_cm = 7;
+  string source = 8;
+}
+
+message UseFiguresRequest {
+  repeated string plant_ids = 1;
+}
+
+message UseFiguresResponse {
+  // Those that changed.
+  repeated Plant plants = 1;
 }
 
 // A plant that can go in this month.
@@ -182,4 +313,11 @@ message PlantNow {
   repeated SeedPacket packets = 5;
   // With a bed asked about, how many fit in the first clear space there at the plant's closest spacing. Zero when that can't be said.
   int32 fits = 10;
+  Advice advice = 6;
+  // Why, or until when: "Until 28 February", "Frost usually ends here about 6 September."
+  string why = 7;
+  // The day its months next begin, when they haven't.
+  string opens_on = 8;
+  // Some is in, and it's time for the next lot.
+  bool sow_again = 9;
 }

@@ -31,6 +31,9 @@ public enum PickedIn { Grams = 1, Kilograms, Each, Bunches }
 [JsonConverter(typeof(JsonStringEnumConverter<RelatedTo>))]
 public enum RelatedTo { NotSaid, Tomato, Cabbage, Pea, Onion, Carrot, Beet, Pumpkin, Daisy, Mint, Grass, Rose, MorningGlory, Other }
 
+[JsonConverter(typeof(JsonStringEnumConverter<InFrost>))]
+public enum InFrost { NotSaid, AnyHarmsIt, TakesALightOne, DoesntMind }
+
 /// <summary>A place in a bed.</summary>
 public sealed record BedPart(int XCm, int YCm, int WidthCm, int LengthCm)
 {
@@ -52,7 +55,7 @@ internal sealed class GardenTools(PotagerClient api)
         """;
 
     private const string Place = "Whereabouts in its bed, which has to be measured: in centimetres from the bed's top left corner before it's turned. what_to_plant and get_bed list the clear spaces.";
-    private const string Related = "Its botanical family, by the vegetable it's named for: Tomato has capsicums and potatoes, Daisy lettuce, Grass sweet corn. For not growing one family in one place more than once in three years.";
+    private const string Related = "Its botanical family, by the vegetable it's named for: Tomato has capsicums and potatoes, Daisy lettuce, Grass sweet corn. For not growing one family in the same place again too soon.";
     private const string Litres = "What it holds underneath, 5 to 2000, for a wicking box. 0 when it isn't one.";
     private const string Floats = "It has a float that shows how full it is. Only for a wicking box, and only when they say.";
     private const string FromBeds = "From list_beds.", FromPlants = "From list_plants.", FromPlantings = "From list_plantings.", Date = "YYYY-MM-DD. Leave out for today.";
@@ -102,28 +105,46 @@ internal sealed class GardenTools(PotagerClient api)
     public async Task<string> Plants(CancellationToken ct) => Of(new ListPlantsResponse { Plants = { await api.PlantsAsync(ct) } });
 
     [Rpc("GetPlantingGuide")]
-    [McpServerTool(Name = "what_to_plant", Title = "What can go in now", ReadOnly = true, OpenWorld = false), Description("What can be sown or planted this month, which are in their last weeks, the seed there is for each, the beds and pots that are free, and the clear spaces in the rest. With a bed, only its spaces, and how many of each plant fit in the largest.")]
+    [McpServerTool(Name = "what_to_plant", Title = "What to plant, and when", ReadOnly = true, OpenWorld = false), Description("advice: what to start now, in a tray under cover, soon, or later, and why, by the months for where they live, the usual frosts, the week's forecast and the soil. Also the seed there is for each, the beds and pots that are free, the clear spaces in the rest, and what suits each. With a bed, only its spaces, and how many of each plant fit in the largest.")]
     public async Task<string> WhatToPlant([Description(FromBeds)] string? bedId = null, CancellationToken ct = default) => Of(await api.GuideAsync(bedId ?? "", ct: ct));
 
     [Rpc("CreatePlant")]
     [McpServerTool(Name = "add_plant", Title = "Add a plant", Destructive = false, OpenWorld = false), Description("Adds a plant to choose from.")]
     public async Task<string> AddPlant([Description("As the kitchen would say it: \"Tomatoes\".")] string name, [Description("Whether it's on the family's own list, which brings up jobs.")] bool chosen = true, StartedAs? start = null,
         [Description("The first month to start it, 1 to 12, for where they live.")] int sowFrom = 0, [Description("The last month, 1 to 12.")] int sowTo = 0, int daysFrom = 0, int daysTo = 0, int spacingFromCm = 0, int spacingToCm = 0,
-        [Description("How long its seed keeps.")] int seedKeepsYears = 0, [Description(Related)] RelatedTo? family = null, string? note = null, [Description("Where the figures came from.")] string? source = null, CancellationToken ct = default) =>
-        Of(await api.SavePlantAsync(new Plant { Name = name, Chosen = chosen, Start = (Start)(start ?? 0), SowFrom = sowFrom, SowTo = sowTo, DaysFrom = daysFrom, DaysTo = daysTo, SpacingFromCm = spacingFromCm, SpacingToCm = spacingToCm, SeedKeepsYears = seedKeepsYears, Family = (Family)(family ?? 0), Note = note ?? "", Source = source ?? "" }, ct));
+        [Description("How long its seed keeps.")] int seedKeepsYears = 0, [Description(Related)] RelatedTo? family = null, InFrost? frost = null, [Description("Days from one sowing to the next, for what's sown again and again.")] int sowEveryDays = 0, [Description("The coldest soil its seed comes up in.")] int minSoilC = 0,
+        string? note = null, [Description("Where the figures came from.")] string? source = null, CancellationToken ct = default) =>
+        Of(await api.SavePlantAsync(new Plant { Name = name, Chosen = chosen, Start = (Start)(start ?? 0), SowFrom = sowFrom, SowTo = sowTo, DaysFrom = daysFrom, DaysTo = daysTo, SpacingFromCm = spacingFromCm, SpacingToCm = spacingToCm, SeedKeepsYears = seedKeepsYears, Family = (Family)(family ?? 0), Frost = (Frost)(frost ?? 0), SowEveryDays = sowEveryDays, MinSoilC = minSoilC, Note = note ?? "", Source = source ?? "" }, ct));
 
     [Rpc("ListPlants", "UpdatePlant")]
     [McpServerTool(Name = "update_plant", Title = "Change a plant", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a plant, or puts it on the family's list or takes it off. Only what's given changes; 0 means not known.")]
     public async Task<string> UpdatePlant([Description(FromPlants)] string plantId, string? name = null, bool? chosen = null, StartedAs? start = null, int? sowFrom = null, int? sowTo = null, int? daysFrom = null, int? daysTo = null,
-        int? spacingFromCm = null, int? spacingToCm = null, int? seedKeepsYears = null, [Description(Related)] RelatedTo? family = null, string? note = null, string? source = null, CancellationToken ct = default)
+        int? spacingFromCm = null, int? spacingToCm = null, int? seedKeepsYears = null, [Description(Related)] RelatedTo? family = null, InFrost? frost = null, int? sowEveryDays = null, int? minSoilC = null, string? note = null, string? source = null, CancellationToken ct = default)
     {
         var plant = Find(await api.PlantsAsync(ct), p => p.Id, plantId, "list_plants").Clone();
         (plant.Name, plant.Chosen, plant.Start) = (name ?? plant.Name, chosen ?? plant.Chosen, start is { } s ? (Start)s : plant.Start);
         (plant.SowFrom, plant.SowTo, plant.DaysFrom, plant.DaysTo) = (sowFrom ?? plant.SowFrom, sowTo ?? plant.SowTo, daysFrom ?? plant.DaysFrom, daysTo ?? plant.DaysTo);
         (plant.SpacingFromCm, plant.SpacingToCm, plant.Note, plant.Source) = (spacingFromCm ?? plant.SpacingFromCm, spacingToCm ?? plant.SpacingToCm, note ?? plant.Note, source ?? plant.Source);
+        (plant.Frost, plant.SowEveryDays, plant.MinSoilC) = (frost is { } harm ? (Frost)harm : plant.Frost, sowEveryDays ?? plant.SowEveryDays, minSoilC ?? plant.MinSoilC);
         (plant.SeedKeepsYears, plant.Family) = (seedKeepsYears ?? plant.SeedKeepsYears, family is { } f ? (Family)f : plant.Family);
         return Of(await api.SavePlantAsync(plant, ct));
     }
+
+    [Rpc("ListClimateMonths")]
+    [McpServerTool(Name = "list_climate_months", Title = "Months for where they live", ReadOnly = true, OpenWorld = false), Description("Plants that still have another climate's sowing months, with the ones for where they live and the source. own: the family changed them, so ask before using others.")]
+    public async Task<string> ClimateMonths(CancellationToken ct) => Of(await api.ClimateMonthsAsync(ct));
+
+    [Rpc("UseClimateMonths")]
+    [McpServerTool(Name = "use_climate_months", Title = "Use the months for where they live", Destructive = true, Idempotent = true, OpenWorld = false), Description("Gives the plants named the sowing months for where they live, from list_climate_months. Only when they've said so.")]
+    public async Task<string> UseClimateMonths([Description("From list_climate_months.")] string[] plantIds, CancellationToken ct) => Of(new UseClimateMonthsResponse { Plants = { await api.UseMonthsAsync(plantIds, ct) } });
+
+    [Rpc("ListFigures")]
+    [McpServerTool(Name = "list_figures", Title = "Better growing figures", ReadOnly = true, OpenWorld = false), Description("Plants that still have their first days to harvest or spacings, with the ones looked up again and their source. Zeros where days or spacing is true: there's no source, so it would be left empty.")]
+    public async Task<string> ListFigures(CancellationToken ct) => Of(new ListFiguresResponse { Plants = { await api.FiguresAsync(ct) } });
+
+    [Rpc("UseFigures")]
+    [McpServerTool(Name = "use_figures", Title = "Use better growing figures", Destructive = true, Idempotent = true, OpenWorld = false), Description("Gives the plants named the figures from list_figures. What the family changed stays. Only when they've said so.")]
+    public async Task<string> UseFigures([Description("From list_figures.")] string[] plantIds, CancellationToken ct) => Of(new UseFiguresResponse { Plants = { await api.UseFiguresAsync(plantIds, ct) } });
 
     [Rpc("DeletePlant"), AsksFirst(Says = nameof(SaysDeletePlant))]
     [McpServerTool(Name = "delete_plant", Title = "Remove a plant", Destructive = true, OpenWorld = false), Description("Removes a plant that has never been planted or picked, with no seed of it. Otherwise use update_plant with chosen false.")]
