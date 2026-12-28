@@ -49,6 +49,29 @@ public sealed class PaymentLinker(
         if (added.Count == 0) return;
         Begin(LinkLotOrigin.Arrived);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LinkArrivedAsync(added, ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// The same for what a confirmed import saved, once: it says itself that it's still to be done, and stops saying so in the same database transaction. So it can be asked again, and by two at
+    /// once, and an import that was cut off after it was saved is linked by <see cref="Imports.ImportLinker"/>.
+    /// </summary>
+    /// <returns>Whether it was still to be done.</returns>
+    public async Task<bool> LinkImportAsync(Guid id, CancellationToken ct)
+    {
+        Begin(LinkLotOrigin.Arrived);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Before the accounts, as removing it has them.
+        if (await db.Database.ExecuteSqlAsync($"UPDATE imports SET link_pending = false WHERE id = {id} AND link_pending", ct) == 0) return false;
+        await LinkArrivedAsync(await db.Transactions.Where(t => t.ImportId == id && db.Imports.Any(i => i.Id == id && i.State == ImportState.Confirmed)).Select(t => t.Id).ToListAsync(ct), ct);
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
+    private async Task LinkArrivedAsync(IReadOnlyCollection<Guid> added, CancellationToken ct)
+    {
+        if (added.Count == 0) return;
         var accounts = await db.LockAccountsAsync(await db.Accounts.Select(a => a.Id).ToListAsync(ct), ct);
         var fresh = added.ToHashSet();
         var newRows = await db.Transactions.Where(t => added.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.AccountId }).ToListAsync(ct);
@@ -83,7 +106,6 @@ public sealed class PaymentLinker(
         (first, last) = (linked.Select(r => r.Date).Append(first).Min(), linked.Select(r => r.Date).Append(last).Max());
         await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-rules.WaitingDays), last.AddDays(rules.SettleDays), ct);
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
     }
 
     /// <summary>What the household lets Prospera do by itself.</summary>

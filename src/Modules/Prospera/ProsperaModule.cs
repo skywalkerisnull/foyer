@@ -89,6 +89,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<ForecastGrpcService>();
         services.AddScoped<RecurringGrpcService>();
         services.AddHostedService<ImportDraftCleaner>();
+        services.AddHostedService<ImportLinker>();
         services.AddHostedService<AssistantCallCleaner>();
         services.AddSingleton<SentForms>();
         services.AddHostedService<SentFormCleaner>();

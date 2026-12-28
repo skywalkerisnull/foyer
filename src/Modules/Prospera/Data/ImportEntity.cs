@@ -85,6 +85,8 @@ public sealed class ImportEntity
     public Guid? BatchId { get; set; }
     /// <summary>Its account was added for it, so undoing all of the batch takes that away too.</summary>
     public bool MadeAccount { get; set; }
+    /// <summary>Its transactions are saved, and <see cref="Transactions.PaymentLinker"/> hasn't looked at them yet. Taken back in the same save as what that links.</summary>
+    public bool LinkPending { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -146,6 +148,7 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.RecordsShared).HasColumnName("records_shared");
         e.Property(i => i.BatchId).HasColumnName("batch_id");
         e.Property(i => i.MadeAccount).HasColumnName("made_account").HasDefaultValue(false);
+        e.Property(i => i.LinkPending).HasColumnName("link_pending").HasDefaultValue(false);
         e.Property(i => i.Version).IsRowVersion();
         // Transactions keep their import, so only an account without any can go, and its old imports with it.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);

@@ -285,6 +285,7 @@ public sealed partial class ImportGrpcService(
         import.State = ImportState.Confirmed;
         import.Content = null;
         import.RecordsShared = true;
+        import.LinkPending = saved.Count > 0;
         import.SavedCount = saved.Count;
         import.AlreadyImportedCount = reading.Plan.Count(p => p.State == RowState.AlreadyImported);
         import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - excluded.Count - saved.Count;
@@ -295,8 +296,9 @@ public sealed partial class ImportGrpcService(
         await db.SaveChangesAsync(ct);
         await ReleaseFileAsync(import, ct);
         await transaction.CommitAsync(ct);
-        await linker.LinkAsync([.. db.Transactions.Local.Where(t => t.ImportId == id).Select(t => t.Id)], ct);
-        return new() { Import = await ToMessageAsync(import, ct) };
+        // Cut off here, ImportLinker does it soon.
+        await linker.LinkImportAsync(id, ct);
+        return new() { Import = await ToMessageAsync(await db.Imports.AsNoTracking().SingleAsync(i => i.Id == id, ct), ct) };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -374,6 +376,7 @@ public sealed partial class ImportGrpcService(
             await db.ImportRecognised.Where(r => r.ImportId == owner && kept.Contains(r.TransactionId)).ExecuteDeleteAsync(ct);
         }
 
+        await MovedOpenings.KeepAsync(db, plan.Openings, ct);
         if (plan.Message.OpeningRestored) SetOpening(account, import.PreviousOpeningDate!.Value, import.PreviousOpeningBalanceCents!.Value);
         if (plan.Heir is { } heirId)
         {
@@ -462,7 +465,8 @@ public sealed partial class ImportGrpcService(
     /// the earlier opening passes to; the token changes with anything the removal was worked out from.
     /// </summary>
     private sealed record Removal(
-        ImportRemoval Message, List<Guid> Going, List<(Guid Owner, List<Guid> Rows)> Kept, Dictionary<Guid, Wrote> Rewritten, Guid? Heir, List<TickMove> Moves, string Token);
+        ImportRemoval Message, List<Guid> Going, List<(Guid Owner, List<Guid> Rows)> Kept, Dictionary<Guid, Wrote> Rewritten, Guid? Heir, List<TickMove> Moves,
+        IReadOnlyDictionary<Guid, MovedOpenings.Move> Openings, string Token);
 
     /// <summary>A tick that would go with its transaction.</summary>
     private sealed record LostTick(Guid TransactionId, Guid Statement, DateOnly StatementDate, DateOnly Date, long AmountCents);
@@ -528,17 +532,19 @@ public sealed partial class ImportGrpcService(
         var going = rows.Where(r => !kept.ContainsKey(r.Id)).ToList();
         var goingIds = going.Select(r => r.Id).ToList();
 
-        var moved = import is { PreviousOpeningDate: not null, PreviousOpeningBalanceCents: not null };
+        var openings = await MovedOpenings.ReadAsync(db, account, ct);
+        var its = openings.GetValueOrDefault(id);
+        var moved = its is not null;
         var restore = false;
         ImportEntity? heir = null;
-        if (moved && account.Source == BalanceSource.Transactions)
+        if (its is not null && account.Source == BalanceSource.Transactions)
         {
-            var date = import.PreviousOpeningDate!.Value;
-            restore = account.OpeningDate == import.NewOpeningDate && account.OpeningBalanceCents == import.NewOpeningBalanceCents
+            var date = its.Previous.Date;
+            restore = (account.OpeningDate, account.OpeningBalanceCents) == its.New
                 && (account.ClosedOn is null || date <= account.ClosedOn)
                 && !await db.Transactions.AnyAsync(t => t.AccountId == account.Id && t.Date < date && !goingIds.Contains(t.Id), ct)
                 && !await db.RecordedValues.AnyAsync(v => v.AccountId == account.Id && v.Date < date, ct);
-            if (!restore) heir = await HeirAsync(import, account, kept.ToDictionary(k => k.Key, k => k.Value.Id), goingIds, ct);
+            if (!restore) heir = await HeirAsync(import, its, openings, account, kept.ToDictionary(k => k.Key, k => k.Value.Id), goingIds, ct);
         }
 
         // Reconciliation: which of those going are on a statement, where their ticks can go, and what stops agreeing.
@@ -555,7 +561,7 @@ public sealed partial class ImportGrpcService(
             [.. lostTicks.Select(k => new LostTick(k.TransactionId, k.ReconciliationId, k.StatementDate, k.Date, k.AmountCents))], ct);
         var statements = (await db.StatementsAsync([account.Id], ct))[account.Id].ToList();
         var disagreeing = new List<DateOnly>();
-        var balance = restore ? import.PreviousOpeningBalanceCents!.Value : account.OpeningBalanceCents;
+        var balance = restore ? its!.Previous.Cents : account.OpeningBalanceCents;
         foreach (var statement in statements)
         {
             balance += ticks.Where(k => k.ReconciliationId == statement.Id && k.Date <= k.StatementDate && !gone.Contains(k.TransactionId)).Sum(k => k.AmountCents)
@@ -572,7 +578,7 @@ public sealed partial class ImportGrpcService(
 
         var total = await db.Transactions.Where(t => t.AccountId == account.Id).SumAsync(t => t.AmountCents, ct);
         var before = account.OpeningBalanceCents + total;
-        var after = (restore ? import.PreviousOpeningBalanceCents!.Value : account.OpeningBalanceCents) + total - going.Sum(r => r.AmountCents) + changed.Values.Sum();
+        var after = (restore ? its!.Previous.Cents : account.OpeningBalanceCents) + total - going.Sum(r => r.AmountCents) + changed.Values.Sum();
         var message = new ImportRemoval
         {
             Removed = going.Count,
@@ -582,6 +588,7 @@ public sealed partial class ImportGrpcService(
             Noted = going.Count(r => r.Noted),
             Linked = going.Where(r => r.TransferId != null).Select(r => r.TransferId).Distinct().Count(),
             OpeningRestored = restore,
+            OpeningCorrected = restore && its!.Corrected,
             OpeningStays = moved && !restore,
             OpeningPassedTo = heir?.FileName ?? "",
             OpeningNow = new OpeningBalance { Date = account.OpeningDate.ToProto(), BalanceCents = account.OpeningBalanceCents },
@@ -610,6 +617,7 @@ public sealed partial class ImportGrpcService(
             kept.Where(k => k.Value.AsDate is not null).ToDictionary(k => k.Key, k => new Wrote(k.Value.AsDate!.Value, k.Value.AsDescription!, k.Value.AsBankId, changed.ContainsKey(k.Key) ? k.Value.AsAmountCents : null)),
             heir?.Id,
             moves,
+            openings,
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(seen))));
     }
 
@@ -617,21 +625,21 @@ public sealed partial class ImportGrpcService(
     /// Who an opening this import moved, and can't put back yet, passes to: the import that moved it again from there, otherwise
     /// one that moved nothing and holds something dated before the old date. Null when nothing of theirs keeps it.
     /// </summary>
-    private async Task<ImportEntity?> HeirAsync(ImportEntity import, AccountEntity account, Dictionary<Guid, Guid> owners, List<Guid> goingIds, CancellationToken ct)
+    private async Task<ImportEntity?> HeirAsync(
+        ImportEntity import, MovedOpenings.Move its, Dictionary<Guid, MovedOpenings.Move> openings, AccountEntity account, Dictionary<Guid, Guid> owners, List<Guid> goingIds, CancellationToken ct)
     {
         var others = await db.Imports.AsNoTracking()
             .Where(i => i.Id != import.Id && i.AccountId == account.Id && i.State == ImportState.Confirmed)
             .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id)
             .Select(i => new ImportEntity
             {
-                Id = i.Id, FileName = i.FileName, Format = i.Format, PreviousOpeningDate = i.PreviousOpeningDate,
-                PreviousOpeningBalanceCents = i.PreviousOpeningBalanceCents, NewOpeningDate = i.NewOpeningDate,
+                Id = i.Id, FileName = i.FileName, Format = i.Format, NewOpeningDate = i.NewOpeningDate,
             })
             .ToListAsync(ct);
-        var built = others.LastOrDefault(i => i.PreviousOpeningDate == import.NewOpeningDate && i.PreviousOpeningBalanceCents == import.NewOpeningBalanceCents);
+        var built = others.LastOrDefault(i => openings.GetValueOrDefault(i.Id)?.Previous == its.New);
         if (built is not null) return built;
-        if (account.OpeningDate != import.NewOpeningDate || account.OpeningBalanceCents != import.NewOpeningBalanceCents) return null;
-        var earlier = await db.Transactions.Where(t => t.AccountId == account.Id && t.Date < import.PreviousOpeningDate && !goingIds.Contains(t.Id))
+        if ((account.OpeningDate, account.OpeningBalanceCents) != its.New) return null;
+        var earlier = await db.Transactions.Where(t => t.AccountId == account.Id && t.Date < its.Previous.Date && !goingIds.Contains(t.Id))
             .Select(t => new { t.Id, t.ImportId }).ToListAsync(ct);
         var holding = earlier.Select(t => owners.TryGetValue(t.Id, out var owner) ? owner : t.ImportId).ToHashSet();
         return others.LastOrDefault(i => i.NewOpeningDate is null && holding.Contains(i.Id));

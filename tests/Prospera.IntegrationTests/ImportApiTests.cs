@@ -311,8 +311,53 @@ public class ImportApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         Assert.Equal(3, (await PreviewAsync(home, await StartAsync(home, account, February))).Counts.NewRows);
     }
 
+    /// <summary>What a person says the balance is always wins: the import takes its own move back, and not the correction.</summary>
     [Fact]
-    public async Task Removing_leaves_an_opening_that_was_changed_since()
+    public async Task Removing_goes_back_to_the_earlier_opening_date_and_keeps_a_balance_corrected_since()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        await home.SpendAsync(account, Day(2026, 3, 5), -10_00);
+        var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
+        await CorrectAsync(home, account, 60_00);
+
+        var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{done.Id}")).Keeping;
+        await UndoAsync(home, done);
+
+        Assert.Equal((true, true, false, 60_00L, 60_00L), (keeping.OpeningRestored, keeping.OpeningCorrected, keeping.OpeningStays, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
+        var after = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 3, 1), 70_00L, 60_00L), (after.OpeningDate, after.OpeningBalanceCents, after.BalanceCents));
+    }
+
+    /// <summary>Two that each moved it, and a correction before, between or after them, taken out in either order.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public async Task A_corrected_balance_stays_whichever_import_goes_first(int after, bool latestFirst)
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var february = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
+        if (after == 1) await CorrectAsync(home, account, 60_00);
+        // Its opening leads up to the one there is, as a bank's balances do.
+        var there = (await home.AccountAsync(account.Id)).OpeningBalanceCents;
+        var january = await ConfirmAsync(home, await StartAsync(home, account, Header + "10/01/2026,-9.00,Earlier,\n10/02/2026,-4.00,Between,\n"), new OpeningBalance { Date = Day(2026, 1, 1), BalanceCents = there + 9_00 });
+        if (after == 2) await CorrectAsync(home, account, 60_00);
+
+        foreach (var import in latestFirst ? new[] { january, february } : [february, january]) await UndoAsync(home, import);
+
+        var left = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 3, 1), 60_00L, 60_00L), (left.OpeningDate, left.OpeningBalanceCents, left.BalanceCents));
+    }
+
+    [Fact]
+    public async Task Removing_leaves_an_opening_whose_date_a_person_changed_since()
     {
         using var home = await CreateAsync(fixture);
         var request = home.NewAccount();
@@ -320,15 +365,24 @@ public class ImportApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         var account = await home.AddAsync(request);
         var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
         var edit = Edit(await home.AccountAsync(account.Id));
-        edit.OpeningBalanceCents = 100_00;
+        (edit.OpeningDate, edit.OpeningBalanceCents) = (Day(2026, 1, 15), 100_00);
         await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
         var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{done.Id}")).Keeping;
         await UndoAsync(home, done);
 
-        Assert.Equal((false, true, 70_00L, 100_00L), (keeping.OpeningRestored, keeping.OpeningStays, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
+        Assert.Equal((false, false, true), (keeping.OpeningRestored, keeping.OpeningCorrected, keeping.OpeningStays));
         var after = await home.AccountAsync(account.Id);
-        Assert.Equal((Day(2026, 2, 1), 100_00, 100_00L), (after.OpeningDate, after.OpeningBalanceCents, after.BalanceCents));
+        Assert.Equal((Day(2026, 1, 15), 100_00L), (after.OpeningDate, after.OpeningBalanceCents));
+    }
+
+    /// <summary>As "Correct the balance" on the account's page does.</summary>
+    private static async Task CorrectAsync(Household home, Account account, long balance)
+    {
+        var now = await home.AccountAsync(account.Id);
+        var edit = Edit(now);
+        edit.OpeningBalanceCents += balance - now.BalanceCents;
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
     }
 
     [Fact]
