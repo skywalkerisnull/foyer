@@ -11,7 +11,7 @@ namespace Foyer.Host.Assistants;
 /// Every tool call goes through here: is it allowed, does it wait for a yes, and what's recorded. What it lets through carries proof of it
 /// (<see cref="AssistantProof"/>), without which no part answers an assistant.
 /// </summary>
-internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, AssistantProof proof, IHttpContextAccessor accessor)
+internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, AssistantProof proof, IZones zones, TimeProvider clock, IHttpContextAccessor accessor)
 {
     public const string NobodyHere = "Foyer doesn't know whose assistant you are. They need to open Foyer in a browser and sign in there first.";
     private const string OpenItem = "foyer.assistant-tools";
@@ -43,7 +43,13 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
     private async Task<CallToolResult> RunAsync(RequestContext<CallToolRequestParams> context, string name, IDictionary<string, JsonElement> arguments, CancellationToken ct)
     {
         var (tool, runs, person, assistant) = await AllowedAsync(name, ct);
-        if (tool.AsksFirst is not null && await SaysAsync(tool, runs, arguments, ct) is { } says) return await HoldAsync(person, assistant, tool, arguments, says, ct);
+        if (tool.AsksFirst is not null)
+        {
+            // Their yes may come an hour on: it's to the time it has now.
+            var filled = tool.Filled(runs.ProtocolTool, Node(arguments), clock.GetUtcNow(), await zones.OfAsync(Http.User, ct), ownId: false).ToDictionary(a => a.Key, a => JsonSerializer.SerializeToElement(a.Value));
+            if (await SaysAsync(tool, runs, filled, ct) is { } says) return await HoldAsync(person, assistant, tool, filled, says, ct);
+        }
+
         return await DoAsync(context, tool, runs, person, assistant, arguments, ct);
     }
 
@@ -134,9 +140,10 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
             if (theirs is null) return null;
         }
 
-        var given = new JsonObject(arguments.Select(a => KeyValuePair.Create(a.Key, JsonNode.Parse(a.Value.GetRawText()))));
-        return new DraftWords(unnamed: true, longest: 20_000).For(runs.ProtocolTool, given, theirs, out var wrong) ?? throw new McpException(wrong);
+        return new DraftWords(unnamed: true, longest: 20_000).For(runs.ProtocolTool, Node(arguments), theirs, out var wrong, tool) ?? throw new McpException(wrong);
     }
+
+    private static JsonObject Node(IDictionary<string, JsonElement> arguments) => new(arguments.Select(a => KeyValuePair.Create(a.Key, JsonNode.Parse(a.Value.GetRawText()))));
 
     private async Task<T> AsAllowedAsync<T>(string part, IReadOnlyList<string> methods, Func<Task<T>> act)
     {

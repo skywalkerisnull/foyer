@@ -55,7 +55,7 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
     {
         try
         {
-            var says = words.For(tool.ProtocolTool, arguments, await TheirsAsync(facts, arguments, ct), out var wrong);
+            var says = words.For(tool.ProtocolTool, arguments, await TheirsAsync(facts, arguments, ct), out var wrong, facts);
             return (says, wrong, true);
         }
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
@@ -73,7 +73,7 @@ internal sealed class LumenCalls(ToolSet tools, IEnumerable<McpServerTool> offer
             if (await FindAsync(lookup.Tool, ct) is not var (looks, runs) || looks.Changes) return (null, false);
             var (worked, found, reached) = await RunAsync(person, looks, runs, lookup.Arguments, ct);
             if (!reached) return (null, false);
-            if (worked) words.Learn(lookup, Outgoing.Json(found));
+            if (worked) words.Learn(lookup, Outgoing.Json(found), looks);
         }
 
         var (says, _, answered) = await SaysAsync(facts, tool, arguments, words, ct);

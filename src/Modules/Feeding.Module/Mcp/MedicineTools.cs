@@ -38,7 +38,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysChange))]
     [McpServerTool(Name = "change_medicine", Title = "Change a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Changes a medicine. Only what's given changes.")]
-    public async Task<string> Change([Description("From list_medicines.")] int id, string? name = null, [Description(Hours)] int? hoursBetween = null, [Description(Most)] int? maxDoses = null, int? periodHours = null,
+    public async Task<string> Change([Description("From list_medicines."), IdOf("medicine")] int id, string? name = null, [Description(Hours)] int? hoursBetween = null, [Description(Most)] int? maxDoses = null, int? periodHours = null,
         [Description("Leave out to keep them; empty takes them away.")] string? notes = null, [Description("Whether it's still given.")] bool? active = null, CancellationToken ct = default) =>
         tell.Of(await tell.ChangeAsync<Medicine>("medicine", id, m => Fill(m, name, hoursBetween, maxDoses, periodHours, notes, active), ct));
 
@@ -79,7 +79,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysDelete))]
     [McpServerTool(Name = "delete_medicine", Title = "Delete a medicine", Destructive = true, Idempotent = true, OpenWorld = false)]
     [Description("Deletes a medicine. Its doses stay, and restore_medicine brings it back. For one that's only finished with, change_medicine with active false is better.")]
-    public async Task<string> Delete([Description("From list_medicines.")] int id, CancellationToken ct)
+    public async Task<string> Delete([Description("From list_medicines."), IdOf("medicine")] int id, CancellationToken ct)
     {
         await api.DeleteAsync("medicine", id, ct);
         return "Deleted. restore_medicine brings it back.";
@@ -93,7 +93,7 @@ internal sealed class MedicineTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysRestore))]
     [McpServerTool(Name = "restore_medicine", Title = "Restore a medicine", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Brings back a medicine that was deleted, as it was, with its limits.")]
-    public async Task<string> Restore([Description("From list_medicines with deleted.")] int id, CancellationToken ct)
+    public async Task<string> Restore([Description("From list_medicines with deleted."), IdOf("medicine")] int id, CancellationToken ct)
     {
         await api.RestoreAsync("medicine", id, ct);
         return tell.Of(await api.GetAsync<Medicine>("medicine", id, ct));
