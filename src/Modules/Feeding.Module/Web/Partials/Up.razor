@@ -1,0 +1,21 @@
+@* The way back at the top of a page: an app opened from a phone's own screen may have no other. *@
+@if (Parent is var (at, name) && at.Length > 0)
+{
+    <a class="ib up" href="/feeding/@at" aria-label="Back to @name"><Icon Name="right" /></a>
+}
+
+@code {
+    private static readonly Dictionary<string, (string At, string Name)> Lists = new()
+    {
+        ["charts"] = ("charts", "Charts"), ["foods"] = ("foods", "Foods and meals"), ["meals"] = ("foods", "Foods and meals"), ["solids"] = ("solids", "Solids"),
+        ["medicines"] = ("medicines", "Medicines"), ["lumen"] = ("lumen", "Lumen"),
+    };
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>The list something is from, or More for the list itself.</summary>
+    private (string At, string Name) Parent => Context.Request.Path.Value!.Trim('/').Split('/') switch
+    {
+        [_, var list, _, ..] => Lists.GetValueOrDefault(list, ("more", "More")),
+        [_, not ("today" or "timeline" or "more" or "log" or "camera")] => ("more", "More"),
+        _ => ("", ""),
+    };
+}

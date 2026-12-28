@@ -27,7 +27,7 @@
     window.htmx?.process(fresh);
   };
 
-  window.addEventListener('click', event => { if (event.target.closest?.('.fd button[formaction][aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+  window.addEventListener('click', event => { if (event.target.closest?.('.fd button:is([formaction], [type=submit], :not([type]))[aria-disabled=true]')) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
 
   // Whether the day it was drawn on is over. Measured from when it came, as a phone's clock may be wrong.
   const over = page => {
@@ -104,7 +104,7 @@
     if (!hub) {
       hub = new signalR.HubConnectionBuilder().withUrl('/feeding/hubs/live').configureLogging(signalR.LogLevel.None)
         .withAutomaticReconnect({ nextRetryDelayInMilliseconds: c => Math.min(30000, 1000 * 2 ** c.previousRetryCount) }).build();
-      hub.on('changed', version => { latest = version; refresh(); states(); });
+      hub.on('changed', version => { latest = version; refresh(); states(); document.dispatchEvent(new CustomEvent('feeding:heard')); });
       hub.onreconnecting(() => { delete document.documentElement.dataset.feedingLive; });
       hub.onreconnected(() => { document.documentElement.dataset.feedingLive = 'on'; });
     }

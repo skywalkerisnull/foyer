@@ -7,7 +7,7 @@
 @if (answer is not null)
 {
     <div class="wrap narrow fd" id="vitamin-d" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><h1>Vitamin D</h1></div>
+        <div class="head"><Up /><h1>Vitamin D</h1></div>
         <section id="live-vitamin-d" data-fresh>
             <p class="state"><Icon Name="@(answer.Days[^1].Given ? "check" : "bell")" /><strong>@(answer.Days[^1].Given ? "Given today" : "Not given yet today")@(How.Length > 0 ? $", {How}" : "")</strong></p>
             <dl class="sums three" style="@Marks.Colour("dose")">

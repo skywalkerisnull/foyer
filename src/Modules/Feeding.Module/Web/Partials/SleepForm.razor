@@ -6,8 +6,11 @@
 }
 else if (ready)
 {
+    <p class="n sleep-says" role="status"></p>
+    @* It follows what's pressed elsewhere (feeding.js), and what's typed below isn't in it. *@
+    <div data-sleeping="@(asleep?.Id ?? 0)">
     @* The form that was sent is always here to answer, even if the sleep has started or ended elsewhere since. *@
-    if (asleep is not null || Of.Posted.Form == "log-end")
+    @if (asleep is not null || Of.Posted.Form == "log-end")
     {
         <LogShell Name="log-end" Save="Awake now" Since="asleep?.StartTime" Cancel="false">
             <input type="hidden" name="ended" value="" />
@@ -20,7 +23,7 @@ else if (ready)
             }
         </LogShell>
     }
-    if (asleep is null || Of.Posted.Form == "log-start")
+    @if (asleep is null || Of.Posted.Form == "log-start")
     {
         <LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" Ago="true" /></LogShell>
     }
@@ -38,6 +41,7 @@ else if (ready)
     {
         <template data-sleep="log-start"><LogShell Name="log-start" Save="Asleep" Cancel="false"><input type="hidden" name="ended" value="" /><When Label="Fell asleep" Ago="true" /></LogShell></template>
     }
+    </div>
     <details class="past" open="@(Of.Posted.Form == "log-past")">
         <summary>Add one that's over</summary>
         <LogShell Name="log-past" Save="Add">@Both</LogShell>

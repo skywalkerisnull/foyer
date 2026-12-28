@@ -38,4 +38,57 @@ public class RoundPagesTests(Containers containers)
         Assert.Empty(Kinds(looking));
         Assert.Contains("Last feed", Browsing.Words(looking));
     }
+
+    /// <summary>An app opened from a phone's own screen may have no other way back.</summary>
+    [Fact]
+    public async Task There_is_a_way_back_at_the_top()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var (browser, api) = (await app.SignInAsync("sam"), await app.ApiAsync());
+        var pear = await api.FoodAsync("Pear");
+        foreach (var (at, back, called) in (ValueTuple<string, string, string>[])[("solids", "more", "More"), ("foods", "more", "More"), ("reactions", "more", "More"), ("medicines", "more", "More"), ("vitamin-d", "more", "More"),
+            ("formula", "more", "More"), ("sleep", "more", "More"), ("observations", "more", "More"), ("events", "more", "More"), ("baby", "more", "More"), ("files", "more", "More"), ("charts", "more", "More"),
+            ("charts/sleep", "charts", "Charts"), ($"foods/{pear.Id}", "foods", "Foods and meals"), ("foods/new", "foods", "Foods and meals"), ("meals/new", "foods", "Foods and meals"), ("medicines/new", "medicines", "Medicines"), ("solids/plan", "solids", "Solids")])
+        {
+            Assert.True(Regex.IsMatch(await browser.PageAsync("/feeding/" + at), $"(?s)<div class=\"head[^\"]*\">\\s*<a class=\"ib up\" href=\"/feeding/{back}\" aria-label=\"Back to {called}\""), at);
+        }
+
+        foreach (var at in (string[])["today", "timeline", "more"]) Assert.DoesNotContain("class=\"ib up\"", await browser.PageAsync("/feeding/" + at));
+    }
+
+    [Fact]
+    public async Task Today_counts_whats_overdue_and_says_when_no_allergen_is_tracked()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var (browser, api) = (await app.SignInAsync("sam"), await app.ApiAsync());
+        Assert.Contains("No allergens tracked", Browsing.Words(await browser.PageAsync("/feeding/today")));
+        foreach (var name in (string[])["Egg", "Milk"])
+        {
+            var food = await api.PostAsync<Food>("foods", new Food { Name = name, Tier = FoodTier.Food, Allergen = true, EveryDays = 3 });
+            await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { FoodIds = { food.Id }, TimeZone = "Australia/Sydney", Time = Rest.Ago(24 * 10) });
+        }
+
+        var today = await browser.PageAsync("/feeding/today");
+        Assert.DoesNotContain("No allergens tracked", Browsing.Words(today));
+        Assert.Matches("2 .*Egg and Milk", Browsing.Words(Regex.Match(today, "(?s)<a class=\"late-foods\" href=\"/feeding/solids\".*?</a>").Value));
+        // From a square of the tracker, why it's asked for is beside the food.
+        var egg = (await api.GetAsync<ListFoodsResponse>("foods")).Foods.Single(f => f.Name == "Egg");
+        Assert.Contains("Egg is an allergen, to be given every 3 days", Browsing.Words(await browser.PageAsync($"/feeding/log/solids?food={egg.Id}")));
+        await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
+        Assert.DoesNotContain("to be given every", Browsing.Words(await browser.PageAsync($"/feeding/log/solids?food={egg.Id}")));
+    }
+
+    [Fact]
+    public async Task An_ingredient_has_a_button_and_reactions_lead_with_the_food()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var (browser, api) = (await app.SignInAsync("sam"), await app.ApiAsync());
+        Assert.Contains("href=\"/feeding/foods/new?tier=2\"", await browser.PageAsync("/feeding/foods"));
+        Assert.Equal("2", Browsing.Form(await browser.PageAsync("/feeding/foods/new?tier=2"), "food").Fields["tier"]);
+        Assert.Equal("1", Browsing.Form(await browser.PageAsync("/feeding/foods/new?tier=9"), "food").Fields["tier"]);
+        var egg = await api.FoodAsync("Egg");
+        await api.PostAsync<Reaction>("reactions?time_zone=Australia/Sydney", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
+        var page = Browsing.Words(await browser.PageAsync("/feeding/reactions"));
+        Assert.Matches("Record a reaction.*Egg.*Mild.*Hives.*000", page);
+    }
 }

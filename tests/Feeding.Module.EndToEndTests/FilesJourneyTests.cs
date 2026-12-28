@@ -28,7 +28,7 @@ public class FilesJourneyTests(Containers containers, Browsers browsers) : Journ
         await page.GetByRole(AriaRole.Radio, new() { Name = "Female", Exact = true }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Wren", Level = 1 })).ToBeVisibleAsync();
-        await Expect(page.GetByText("6 months")).ToBeVisibleAsync();
+        await Expect(page.Locator("main .hero")).ToContainTextAsync("6 months");
         await visit.LooksRightAsync(Named("baby", script, width));
     }
 

@@ -360,6 +360,28 @@
     only(form, name === 'temperature_c' ? [name] : [...was.filter(one => one !== 'temperature_c'), name]);
   });
 
+  // The other parent may press Awake first: what's offered here then isn't what's so. What's being filled in is only told.
+  document.addEventListener('input', event => { const now = event.target.closest?.('.fd [data-sleeping]'); if (now) now.dataset.typed = 'yes'; });
+  document.addEventListener('feeding:heard', async () => {
+    const now = document.querySelector('.fd [data-sleeping]'), quiet = () => now.isConnected && !now.querySelector('.htmx-request') && !window.foyer?.waiting().some(change => change.url.includes('/log/sleep'));
+    if (!now || !quiet()) return;
+    try {
+      const answer = await fetch('/feeding/log/sleep/panel', { cache: 'no-store', headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      if (!answer.ok || answer.redirected) return;
+      const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('[data-sleeping]');
+      if (!fresh || !quiet() || fresh.dataset.sleeping === now.dataset.sleeping) return;
+      const ended = fresh.dataset.sleeping === '0', next = document.importNode(fresh, true), says = now.parentElement.querySelector('.sleep-says');
+      says.textContent = ended ? 'The sleep was ended elsewhere.' : 'A sleep was started elsewhere.';
+      if (now.dataset.typed) return;
+      now.replaceWith(next);
+      // Its button isn't the one a finger on its way down was for.
+      for (const press of next.querySelectorAll('.btn.p')) { press.setAttribute('aria-disabled', 'true'); setTimeout(() => press.removeAttribute('aria-disabled'), 800); }
+      window.htmx?.process(next);
+      came();
+      clocks();
+    } catch { /* no connection: Save says so */ }
+  });
+
   const came = () => { ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);

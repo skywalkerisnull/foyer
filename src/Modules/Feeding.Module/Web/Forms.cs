@@ -122,13 +122,13 @@ public sealed class Forms(Household home)
 
     private static FormulaSettings Rest(Posted p, Dictionary<string, string> errors) => new()
     {
-        AdjustmentPercent = p.Number("adjustment_percent", errors) ?? 0, RoundToMl = p.Choice("round_to_ml"), Suggest = p.Ticked("suggest"),
+        AdjustmentPercent = p.Number("adjustment_percent", errors) ?? 0, RoundToMl = p.Choice("round_to_ml"), Suggest = p.Ticked("suggest"), AdjustExpressed = p.Ticked("adjust_expressed"),
     };
 
     public static Posted Of(FormulaSettings s) => new(new Dictionary<string, string>
     {
         ["schedule"] = s.HasHoursBetweenFeeds ? "hours" : "feeds", ["feeds_per_day"] = Words.Figure(Math.Round(s.FeedsPerDay, 1)),
-        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
+        ["hours_between_feeds"] = Words.Figure(s.HasHoursBetweenFeeds ? s.HoursBetweenFeeds : Math.Round(48 / s.FeedsPerDay) / 2), ["adjust_expressed"] = s.AdjustExpressed ? "true" : "", ["adjustment_percent"] = Text(s.AdjustmentPercent), ["round_to_ml"] = Text(s.RoundToMl), ["suggest"] = Tick(s.Suggest),
     });
 
     public Posted Of(Medicine m) => Read(m.UpdateTime, null, new()

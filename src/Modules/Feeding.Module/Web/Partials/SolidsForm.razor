@@ -15,6 +15,10 @@
     }
     else
     {
+        @if (why is not null)
+        {
+            <p class="n">@why</p>
+        }
         <FoodPicker Label="What was eaten" Foods="foods" Meals="meals" Kinds="kinds" First="first" />
         @* The next one shows once there's a name in the last (feeding.css), so it needs no script. *@
         @foreach (var (food, allergen) in Posted.NewOnes)
@@ -33,6 +37,8 @@
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     /// <summary>What's been reacted to, or is called after it, is below and not put first.</summary>
     private static bool May(Food f) => f.State != FoodState.Reacted && !f.NamedReacted;
+    /// <summary>Come from a square of the tracker: why it's asked for.</summary>
+    private string? why;
     private bool Whole => Of.Kind == Sittings.Kind;
     private IReadOnlyList<Food> foods = [];
     private IReadOnlyList<Meal> meals = [];
@@ -48,6 +54,8 @@
         var planned = (await plan).SelectMany(m => m.Items).Where(i => !i.Given && !Whole).ToList();
         var was = Of.Posted.Before();
         var since = $"{Home.Today.AddDays(-14):yyyy-MM-dd}";
+        if (!Of.Editing && Of.Posted.Form.Length == 0 && Of.Posted.Ids("food_ids") is [var one] && foods.FirstOrDefault(f => f.Id == one) is { } come && May(come) && (come.Allergen || come.EveryDays > 0))
+            why = $"{come.Name} is {Words.And([.. new[] { come.Allergen ? "an allergen" : "" }.Where(w => w.Length > 0)])}{(come.Allergen && come.EveryDays > 0 ? ", " : "")}{(come.EveryDays > 0 ? $"to be given every {Words.Count(come.EveryDays, "day", "days")}" : "")}.";
         first =
         [
             // Come from the grid, with the food chosen.
