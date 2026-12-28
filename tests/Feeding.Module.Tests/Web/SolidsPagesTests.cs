@@ -22,7 +22,7 @@ public class SolidsPagesTests(Containers containers)
     private static Task<CreateServingsResponse> ServeAsync(HttpClient api, double hoursAgo, params int[] foods) =>
         api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { Time = Rest.Ago(hoursAgo), TimeZone = Sydney, FoodIds = { foods } });
     private static Task<PlannedMeal> PlanAsync(HttpClient api, int daysAhead, MealOfDay meal, params int[] foods) =>
-        api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{Today.AddDays(daysAhead):yyyy-MM-dd}", MealOfDay = meal, Items = { foods.Select(f => new PlannedItem { FoodId = f }) } });
+        api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{Today.AddDays(daysAhead):yyyy-MM-dd}", MealOfDay = meal, Items = { foods.Select(f => new PlannedItem { FoodId = f }) }, EvenIfReacted = { foods } });
     private static string Box(string page, string name, int value) => Regex.Match(page, $"<label[^>]*>\\s*<input type=\"checkbox\" name=\"{name}\" value=\"{value}\".*?</label>", RegexOptions.Singleline).Value;
 
     [Fact]

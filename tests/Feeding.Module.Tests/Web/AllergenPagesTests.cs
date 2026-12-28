@@ -59,6 +59,64 @@ public class AllergenPagesTests(Containers containers)
         Assert.Contains("Reaction recorded", Browsing.Words(await browser.PageAsync("/feeding/solids")));
     }
 
+    /// <summary>The question is by the field, its box is there only then and never ticked for them, and a yes is only to the foods it named.</summary>
+    [Fact]
+    public async Task What_was_reacted_to_is_asked_about_before_its_planned_put_in_a_meal_or_named_again()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (egg, milk, pear) = ((await api.FoodAsync("Egg", allergen: true)).Id, (await api.FoodAsync("Milk", allergen: true)).Id, (await api.FoodAsync("Pear")).Id);
+        await ReactAsync(api, egg, milk);
+        static string Asked(string html) => Regex.Match(html, "<input[^>]*name=\"even_if_reacted_ids\"[^>]*>").Value;
+        foreach (var (at, form, name) in (ValueTuple<string, string, string?>[])[($"solids/plan/{Today:yyyy-MM-dd}/lunch", "plan", null), ("meals/new", "recipe", "Brunch")])
+        {
+            var page = await browser.PageAsync("/feeding/" + at);
+            Assert.Equal("", Asked(page));
+            using var first = await browser.SubmitAsync(page, form, ("name", name), ("food_ids", $"{egg},{pear}"));
+            var html = await first.Content.ReadAsStringAsync(Ct);
+            Assert.Matches("id=\"food_ids-error\"[^>]*>A reaction to Egg is recorded. Ask your doctor before giving it again", html);
+            Assert.Contains($"value=\"{egg}\"", Asked(html));
+            Assert.DoesNotContain(" checked", Asked(html));
+            Assert.DoesNotContain("data-fresh", html);
+            // Yes, but with milk as well.
+            using var second = await browser.SubmitAsync(html, form, ("food_ids", $"{egg},{milk},{pear}"), ("even_if_reacted_ids", $"{egg}"));
+            html = await second.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("A reaction to Egg, Milk is recorded", Browsing.Words(html));
+            Assert.Contains($"value=\"{egg},{milk}\"", Asked(html));
+            Assert.DoesNotContain(" checked", Asked(html));
+            using var third = await browser.SubmitAsync(html, form, ("even_if_reacted_ids", $"{egg},{milk}"));
+            Assert.Equal(HttpStatusCode.Redirect, third.StatusCode);
+        }
+
+        // Open again with it in: nothing's asked.
+        var meal = Assert.Single((await api.GetAsync<ListMealsResponse>("meals")).Meals);
+        using var noted = await browser.SubmitAsync(await browser.PageAsync($"/feeding/meals/{meal.Id}"), "recipe", ("notes", "Cold"));
+        Assert.Equal(HttpStatusCode.Redirect, noted.StatusCode);
+
+        using var named = await browser.SubmitAsync(await browser.PageAsync("/feeding/foods/new"), "food", ("name", "Scrambled eggs"));
+        var asked = await named.Content.ReadAsStringAsync(Ct);
+        Assert.Matches("id=\"name-error\"[^>]*>The name has Egg in it", asked);
+        using var sure = await browser.SubmitAsync(asked, "food", ("even_if_reacted_ids", $"{egg}"));
+        Assert.Equal(HttpStatusCode.Redirect, sure.StatusCode);
+    }
+
+    /// <summary>Save pressed twice, with a yes: the first did it, and the second isn't someone else's change.</summary>
+    [Fact]
+    public async Task A_yes_sent_twice_is_one_change()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (egg, pear) = ((await api.FoodAsync("Egg", allergen: true)).Id, (await api.FoodAsync("Pear")).Id);
+        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Lunch box", Foods = { new MealFood { FoodId = pear } } });
+        await ReactAsync(api, egg);
+        var page = await browser.PageAsync($"/feeding/meals/{meal.Id}");
+        for (var n = 0; n < 2; n++)
+        {
+            using var saved = await browser.SubmitAsync(page, "recipe", ("food_ids", $"{egg},{pear}"), ("even_if_reacted_ids", $"{egg}"));
+            Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task Almonds_are_an_allergen_though_tree_nuts_are_deleted()
     {

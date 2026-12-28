@@ -110,6 +110,9 @@ message Food {
   string last_had = 16;
   repeated int32 used_in = 17;
   repeated int32 meal_ids = 18;
+
+  // Only sent: a yes to a new name with these foods in it, which have been reacted to, when made_from doesn't say so. As PlannedMeal's.
+  repeated int32 even_if_reacted = 19;
 }
 
 message FoodKind {

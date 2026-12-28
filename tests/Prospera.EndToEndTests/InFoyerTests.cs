@@ -208,7 +208,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await Expect(page.Locator("#main")).Not.ToContainTextAsync("Prospera");
     }
 
-    /// <summary>Every part's stylesheets and scripts are on every page. Without another part's, each page is exactly what it is with them.</summary>
+    /// <summary>Every part's stylesheets and scripts are on every page. Without another part's, each page is exactly what it is with them. Feeding's aren't tried on Home, where its own card is.</summary>
     [Fact]
     public async Task Its_styles_change_nothing_of_the_other_pages_and_theirs_nothing_of_its()
     {
@@ -218,6 +218,8 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         [
             ("/", "prospera"), ("/search", "prospera"), ("/attention", "prospera"), ("/people", "prospera"), ("/settings", "prospera"), ("/mise/plan", "prospera"), ("/mise/recipes", "prospera"), ("/mise/shopping", "prospera"),
             ("/prospera/overview", "mise"), ("/prospera/accounts", "mise"), ("/prospera/people", "mise"), ("/prospera/people/add", "mise"), ("/prospera/transactions", "mise"),
+            ("/settings", "feeding"), ("/mise/plan", "feeding"), ("/mise/recipes", "feeding"), ("/prospera/overview", "feeding"), ("/prospera/categories", "feeding"), ("/prospera/people", "feeding"),
+            ("/feeding", "prospera"), ("/feeding", "mise"), ("/feeding/timeline", "prospera"),
         ])
         {
             await page.GotoAsync(fixture.BaseUrl + address);

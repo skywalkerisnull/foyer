@@ -121,7 +121,7 @@ public class FoodsTests(Containers containers)
         var all = (await api.GetAsync<ListAllergensResponse>("allergens")).Allergens.ToDictionary(a => a.Name);
         Assert.Equal((FoodState.Reacted, "", FoodState.Overdue), (all["Egg"].State, all["Egg"].DueDate, all["Milk"].State));
         Assert.Equal(FoodState.Reacted, (await api.GetAsync<Food>($"foods/{omelette.Id}")).State);
-        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = omelette.Id } } });
+        var meal = await api.PostAsync<Meal>("meals", new Meal { Name = "Brunch", Foods = { new MealFood { FoodId = omelette.Id } }, EvenIfReacted = { omelette.Id } });
         Assert.True(meal.Reacted);
     }
 
