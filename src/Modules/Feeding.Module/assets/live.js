@@ -48,12 +48,13 @@
       // As a boosted link asks, so a session that has ended is a plain refusal here and not another site's page.
       const answer = await fetch(address, { headers: { 'HX-Request': 'true', 'HX-Boosted': 'true' } });
       if (!answer.ok) return;
-      const next = new DOMParser().parseFromString(await answer.text(), 'text/html').querySelector('.fd[data-version]');
+      const whole = new DOMParser().parseFromString(await answer.text(), 'text/html'), next = whole.querySelector('.fd[data-version]');
       if (pressed) await Promise.race([pressed, new Promise(done => setTimeout(done, 5000))]);
       // They may have gone to another page meanwhile.
       if (!next || root() !== page || location.href !== address) return;
-      for (const old of page.querySelectorAll('[data-fresh]')) {
-        const fresh = next.querySelector('#' + old.id);
+      // And in the row above it (RoundAbove).
+      for (const old of [...page.querySelectorAll('[data-fresh]'), ...document.querySelectorAll('.above [data-fresh]')]) {
+        const fresh = whole.querySelector('#' + old.id);
         if (fresh) swap(old, document.importNode(fresh, true));
       }
       page.dataset.version = next.dataset.version;
