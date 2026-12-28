@@ -63,7 +63,7 @@ public class ShoppingCheckJourneyTests(E2eFixture fixture)
         await Expect(CheckRow(page, salt).Locator(".shopping-check__where")).ToHaveTextAsync("Usually in the pantry");
         var buying = await page.Locator(".shopping-meal__buying strong").InnerTextAsync(); // "Buying for 4 serves"
         var serves = int.Parse(new string([.. buying.Where(char.IsDigit)]));
-        await Expect(CheckRow(page, passata).Locator(".item-amount")).ToHaveTextAsync($"{serves * 10} g");
+        await Expect(CheckRow(page, passata).Locator(".item-amount")).ToHaveTextAsync(PlanUi.TenGramsEach(serves));
         await Expect(ToBuy(page, beef)).ToHaveCountAsync(1);
         await Expect(page.Locator(".shopping-item", new() { HasText = salt })).ToHaveCountAsync(0); // asked about, not listed yet
 
