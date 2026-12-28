@@ -59,6 +59,84 @@ public sealed class MoneyFlowTests
         }
     }
 
+    /// <summary>The joint account pays a card and a holding account, and is followed through both. Every amount is as it was, never a share.</summary>
+    [Fact]
+    public void One_account_is_followed_through_the_card_it_paid_to_what_the_card_bought()
+    {
+        var (sam, joint, card, holding, home, other) = (Add("Sam everyday", 0), Add("Joint everyday", 0), Add("Sam card", 0, AccountKind.CreditCard), Add("Loan holding", 0, AccountKind.Savings), Add("Home loan", -1_000_00, AccountKind.Mortgage), Add("Other", 0));
+        Line(sam, 1, 5_000_00, Salary);
+        Move(sam, joint, 2, 3_000_00);
+        Move(sam, card, 3, 100_00);
+        Move(sam, other, 3, 50_00);
+        Line(joint, 4, -200_00, Rates);
+        Move(joint, holding, 5, 900_00);
+        Move(holding, home, 6, 700_00);
+        Line(card, 7, -350_00, Food);
+        Move(joint, card, 20, 400_00);
+
+        var flow = MoneyFlow.Of(accounts, lines, From, To);
+        var path = AccountPath.Of(flow, joint, [new(card, joint, 400_00, []), new(card, sam, 100_00, [])], From);
+
+        Assert.True(path.AccountIds.SetEquals([joint, card, holding, home]));
+        Assert.Equal(
+        [
+            "Sam everyday > Joint everyday 300000", "Joint everyday > Loan holding 90000", "Loan holding > Home loan 70000", "Joint everyday > Sam card 40000", "Sam card > Food 35000",
+            "Joint everyday > Home 20000", "Sam card > Sam card 10000",
+        ], path.Movements.Select(Told));
+        Assert.Equal(FlowEndKind.OtherAccount, path.Movements[0].From.Kind);
+        Assert.Equal(FlowEndKind.OtherMoney, path.Movements[^1].From.Kind);
+        var paid = Assert.Single(path.Cards);
+        Assert.Equal((card, 400_00L, 0L, false), (paid.CardId, paid.PaidCents, paid.MatchedCents, paid.Exact));
+        foreach (var on in flow.Accounts.Where(a => path.AccountIds.Contains(a.Account.Id))) Assert.Equal(on.EndedCents - on.StartedCents, Change(path, on.Account.Id));
+    }
+
+    [Fact]
+    public void A_payment_said_to_be_for_purchases_leads_to_those_and_to_nothing_else_the_card_bought()
+    {
+        var (joint, card) = (Add("Joint everyday", 1_000_00), Add("Sam card", -500_00, AccountKind.CreditCard));
+        Line(card, 7, -999_00, Rates);
+        Line(card, 8, -30_00, Food);
+        Move(joint, card, 9, 100_00);
+        // Bought the month before, some of it, and 5.00 given back. 15.00 of the payment isn't said.
+        List<FlowLine> bought = [new(card, From.AddDays(-4), -60_00, Food), new(card, From.AddDays(7), -30_00, Food), new(card, From.AddDays(8), 5_00, Rates)];
+
+        var path = AccountPath.Of(MoneyFlow.Of(accounts, lines, From, To), joint, [new(card, joint, 100_00, bought)], From);
+
+        Assert.Equal(["Joint everyday > Sam card 10000", "Sam card > Food 9000", "Sam card > Sam card 1500", "Home > Sam card 500"], path.Movements.Select(Told));
+        Assert.Equal(FlowEndKind.NotMatched, path.Movements[2].To.Kind);
+        Assert.Equal(0, Change(path, card));
+        var paid = Assert.Single(path.Cards);
+        Assert.Equal((100_00L, 85_00L, true, 60_00L), (paid.PaidCents, paid.MatchedCents, paid.Exact, paid.BeforeCents));
+        Assert.Equal((From.AddDays(-4), From.AddDays(7)), (paid.For[0].First, paid.For[0].Last));
+
+        // One payment that nobody matched, and it is the card's own purchases again.
+        Move(joint, card, 12, 50_00);
+        path = AccountPath.Of(MoneyFlow.Of(accounts, lines, From, To), joint, [new(card, joint, 100_00, bought), new(card, joint, 50_00, [])], From);
+        Assert.Equal(["Sam card > Home 99900", "Joint everyday > Sam card 15000", "Sam card > Food 3000"], path.Movements.Select(Told));
+        Assert.Equal((150_00L, 85_00L, false), (path.Cards[0].PaidCents, path.Cards[0].MatchedCents, path.Cards[0].Exact));
+    }
+
+    [Fact]
+    public void Money_that_went_round_does_not_lead_back_to_the_account_followed()
+    {
+        var (a, b, c) = (Add("A", 1_000_00), Add("B", 0), Add("C", 0));
+        Move(a, b, 3, 500_00);
+        Move(b, c, 10, 120_00);
+        Move(c, a, 11, 50_00);
+
+        var path = AccountPath.Of(MoneyFlow.Of(accounts, lines, From, To), b, [], From);
+
+        Assert.True(path.AccountIds.SetEquals([b, c]));
+        Assert.Equal(["A > B 50000", "B > C 12000", "C > A 5000"], path.Movements.Select(Told));
+        // What came back is told, and isn't in the picture.
+        Assert.Equal([450_00L, 70_00L, 0L], path.Movements.Select(m => m.OneWayCents));
+    }
+
+    private static string Told(Movement m) => $"{m.From.Name} > {m.To.Name} {m.Cents}";
+
+    private static long Change(AccountPath path, Guid id) =>
+        path.Movements.Where(m => m.To is { Kind: FlowEndKind.Account } && m.To.AccountId == id).Sum(m => m.Cents) - path.Movements.Where(m => m.From is { Kind: FlowEndKind.Account } && m.From.AccountId == id).Sum(m => m.Cents);
+
     [Fact]
     public void Back_and_forth_leaves_the_difference_and_round_a_loop_leaves_none_of_it()
     {

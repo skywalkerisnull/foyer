@@ -143,6 +143,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                         </li>
                     }
                 </ul>
+                @if (total > 0) { <a class="more" href="@FlowText.Url("", null, account: account.Id)">Where its money came from and went</a> }
             </section>
         }
     </div>
