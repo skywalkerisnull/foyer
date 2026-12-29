@@ -107,7 +107,7 @@
             saved = await Api.RecordAsync(new Harvest
             {
                 Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", TreeId = Form.Tree ?? "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
-            }, Form.InPantry, Form.Seed, Context.RequestAborted);
+            }, Form.InPantry, Form.Seed, Context.RequestAborted, waited: Later.Is(Context));
         }
         catch (ApiValidationException ex)
         {
@@ -118,6 +118,6 @@
             return;
         }
 
-        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry) + (saved.Harvest.SprayWarning.Length > 0 ? "&early=" + saved.Harvest.Id : ""));
+        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry) + (saved.Harvest.SprayWarning.Length > 0 ? "&early=" + saved.Harvest.Id : "") + (saved.SeedSays.Length > 0 ? "&seed=kept" : ""));
     }
 }

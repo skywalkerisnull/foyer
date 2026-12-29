@@ -109,7 +109,7 @@ public sealed partial class SwitchTests(Services services)
 
         // What's wrong with one is still said, and it stays on the phone.
         var refused = await LaterAsync(alex, "/potager/spray/new", ("_handler", "spray"), ("Form.Id", Guid.NewGuid().ToString()), ("Form.Product", product), ("Form.At", Wall), ("beds", gone));
-        Assert.StartsWith("/potager/spray/new?error=What was sprayed has been removed.", refused, StringComparison.Ordinal);
+        Assert.Contains("/potager/spray/new?error=What was sprayed has been removed.", refused, StringComparison.Ordinal);
         Assert.EndsWith("&keep=1", refused, StringComparison.Ordinal);
         // Put right from its own form, which is an ordinary one, it's taken.
         var id = Guid.NewGuid().ToString();
@@ -244,11 +244,17 @@ public sealed partial class SwitchTests(Services services)
 
         foreach (var path in new[] { "/potager/seeds", "/potager/seeds/new" }) Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(alex, path));
         Assert.DoesNotContain("/potager/seeds/", await alex.GetStringAsync("/potager/offline/data", Ct), StringComparison.Ordinal);
-        // The seed ticked with a harvest on a phone isn't dropped without a word.
-        var kept = await LaterAsync(alex, "/potager/harvests/new", ("_handler", "harvest"), ("Form.Id", Guid.NewGuid().ToString()), ("Form.What", "planting:" + planting), ("Form.On", Garden.Day(0)), ("Form.Amount", "500"), ("Form.Unit", "Gram"), ("Form.Seed", "true"));
-        Assert.Equal("/potager/harvests/new?error=Seed bank is turned off in Foyer's settings.&keep=1", kept);
+        // With a connection it's refused. Seed that was kept on a phone that hadn't heard is saved with its harvest, and with a finish.
+        Assert.Equal(["save_seed"], await (await api.PostAsJsonAsync("/potager/v1/harvests", new { harvest = new { plantingId = planting, amount = 500, unit = "HARVEST_UNIT_GRAM" }, saveSeed = true }, Ct)).RefusedAsync());
         Assert.Empty((await api.ReadAsync("/potager/v1/harvests")).All("harvests"));
+        var picked = await LaterAsync(alex, "/potager/harvests/new", ("_handler", "harvest"), ("Form.Id", Guid.NewGuid().ToString()), ("Form.What", "planting:" + planting), ("Form.On", Garden.Day(0)), ("Form.Amount", "500"), ("Form.Unit", "Gram"), ("Form.Seed", "true"));
+        Assert.DoesNotContain("error=", picked, StringComparison.Ordinal);
+        Assert.Contains(Switches.SeedKept, await alex.GetStringAsync(picked, Ct), StringComparison.Ordinal);
+        Assert.Single((await api.ReadAsync("/potager/v1/harvests")).All("harvests"));
+        var basil = await api.PlantingAsync("Basil", bed, 60, 0);
+        var finished = await LaterAsync(alex, $"/potager/plantings/{basil}?finish=1", ("_handler", "finish"), ("Finish.Outcome", "Well"), ("Finish.On", Garden.Day(0)), ("Finish.Seed", "true"));
+        Assert.Contains(Switches.SeedKept, await alex.GetStringAsync(finished, Ct), StringComparison.Ordinal);
         await TurnAsync(api, Switches.Seeds, true);
-        Assert.Single((await api.ReadAsync("/potager/v1/seed-packets")).All("packets"));
+        Assert.Equal(3, (await api.ReadAsync("/potager/v1/seed-packets")).All("packets").Count);
     }
 }

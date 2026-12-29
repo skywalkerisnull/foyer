@@ -20,6 +20,9 @@ public static class Switches
         new(Spraying, "Spraying", "When the weather suits, and what was sprayed. Off, nothing new is recorded, except what was sprayed on a phone that hadn't heard yet. \"No picking until\" and \"check the label\" still show until their days are over, and a spray can still be removed or put right."),
     ];
 
+    /// <summary>For seed kept on a phone that hadn't heard: it happened, so it's saved.</summary>
+    public const string SeedKept = "The seed you kept is saved too. Its packet shows when the seed bank is on.";
+
     /// <summary>In Foyer's own words: what a refusal says.</summary>
     public static string Says(string feature) => $"{All.Single(f => f.Id == feature).Title} is turned off in Foyer's settings.";
 }

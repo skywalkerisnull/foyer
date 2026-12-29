@@ -131,6 +131,8 @@ message RecordHarvestRequest {
   bool put_in_pantry = 2;
   // Seed was kept from it: adds a packet, saved that day. Needs "potager.plan".
   bool save_seed = 3;
+  // It was recorded on a phone that may not have heard that the seed bank is off, so what was kept is saved though it is.
+  bool waited = 4;
 }
 
 message RecordHarvestResponse {
@@ -140,6 +142,8 @@ message RecordHarvestResponse {
   Pantry pantry = 2;
   // The packet of seed kept from it, when that was asked for.
   string saved_packet_id = 3;
+  // That the packet is saved but shows only when the seed bank is on. Empty when it's on. Pass it on.
+  string seed_says = 4;
 }
 
 message PutHarvestInPantryRequest {

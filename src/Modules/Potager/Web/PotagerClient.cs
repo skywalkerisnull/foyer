@@ -102,8 +102,8 @@ public sealed class PotagerClient(HttpClient http, IFeatures features) : ApiClie
     public Task UndoAsync(string id, string on = "", CancellationToken ct = default) => SendAsync<UndoJobResponse>(HttpMethod.Post, $"{V1}jobs/{Id(id)}:undo", new UndoJobRequest { DoneOn = on }, ct);
 
     public Task<ListHarvestsResponse> HarvestsAsync(string on = "", CancellationToken ct = default) => SendAsync<ListHarvestsResponse>(HttpMethod.Get, $"{V1}harvests?on={Id(on)}", null, ct);
-    public Task<RecordHarvestResponse> RecordAsync(Harvest harvest, bool pantry, bool saveSeed = false, CancellationToken ct = default) =>
-        SendAsync<RecordHarvestResponse>(HttpMethod.Post, V1 + "harvests", new RecordHarvestRequest { Harvest = harvest, PutInPantry = pantry, SaveSeed = saveSeed }, ct);
+    public Task<RecordHarvestResponse> RecordAsync(Harvest harvest, bool pantry, bool saveSeed = false, CancellationToken ct = default, bool waited = false) =>
+        SendAsync<RecordHarvestResponse>(HttpMethod.Post, V1 + "harvests", new RecordHarvestRequest { Harvest = harvest, PutInPantry = pantry, SaveSeed = saveSeed, Waited = waited }, ct);
     public Task<PutHarvestInPantryResponse> PutInPantryAsync(string id, CancellationToken ct = default) =>
         SendAsync<PutHarvestInPantryResponse>(HttpMethod.Post, $"{V1}harvests/{Id(id)}:putInPantry", new PutHarvestInPantryRequest(), ct);
     public Task RemoveHarvestAsync(string id, CancellationToken ct = default) => SendAsync<DeleteHarvestResponse>(HttpMethod.Delete, V1 + "harvests/" + Id(id), null, ct);

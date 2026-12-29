@@ -43,7 +43,6 @@ public class SwitchesTests
         // As the API answers for a feature that's off: a reason, and no field.
         var off = Later.Refused("/potager/jobs", new ApiValidationException(Switches.Says(Switches.Wicking), new Dictionary<string, string>()));
         Assert.Equal("/potager/jobs?error=Wicking boxes is turned off in Foyer's settings.&keep=1", Uri.UnescapeDataString(off));
-        Assert.EndsWith("&keep=1", Later.Refused("/potager/harvests/new", new ApiValidationException("No.", new Dictionary<string, string> { ["save_seed"] = Switches.Says(Switches.Seeds) })), StringComparison.Ordinal);
         Assert.DoesNotContain("keep", Later.Refused("/potager/harvests/new", new ApiValidationException("No.", new Dictionary<string, string> { ["amount"] = "How much?" })), StringComparison.Ordinal);
     }
 }

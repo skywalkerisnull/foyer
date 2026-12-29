@@ -199,6 +199,7 @@ message Bed {
   // Absent: not on the map, which stops nothing. Taken on create, and not on update.
   Placement placement = 13;
   // What it holds underneath, 5 to 2000, for a wicking box: a bed, raised bed or pot. Zero: it isn't one. A wicking box has no reminder to water it.
+  // Turning wicking boxes off (docs/adr/0012) changes neither this nor has_float: they're stored and answered as they are.
   int32 reservoir_litres = 14;
   // It has a float that shows how full it is. Only for a wicking box; no unless said.
   bool has_float = 19;

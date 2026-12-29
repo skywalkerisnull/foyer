@@ -17,7 +17,7 @@ internal static class Later
     private const string Keep = "&keep=1";
     private static string Why(ApiValidationException why) => why.Fields.Count == 0 ? why.Message : string.Join(' ', why.Fields.Values);
     /// <summary>What needs something turned off since stays on the phone, until it's on again or whoever made it removes it (docs/adr/0012).</summary>
-    public static string Refused(string page, ApiValidationException why) => Refused(page, Why(why)) + (why.Fields.Count == 0 || why.Fields.ContainsKey("save_seed") ? Keep : "");
+    public static string Refused(string page, ApiValidationException why) => Refused(page, Why(why)) + (why.Fields.Count == 0 ? Keep : "");
     /// <summary>One that stays on the phone, saying why, to be put right: nobody would know to record it again.</summary>
     public static string Kept(string page, ApiValidationException why) => Refused(page, Why(why)) + Keep;
     public static string Refused(string page, string why) => $"{page}?error={Uri.EscapeDataString(why)}";

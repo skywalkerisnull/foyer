@@ -107,7 +107,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     public override async Task<FinishPlantingResponse> FinishPlanting(FinishPlantingRequest request, ServerCallContext context)
     {
         var planting = await FindAsync(request.Id, context.CancellationToken);
-        if (request.SaveSeed && !features.On(Switches.Seeds)) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
+        var hidden = request.SaveSeed && !features.On(Switches.Seeds);
+        if (hidden && !request.Waited) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
         // Pressed twice, or by two people: the first said it.
         if (planting.FinishedOn is not null && !request.SaveSeed) return new() { Planting = await AnswerAsync(planting, context.CancellationToken) };
         var problems = new Problems();
@@ -117,7 +118,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             problems.Check(on <= clock.Today, "finished_on", "That day hasn't come yet.");
             problems.Throw();
             await KeepSeedAsync(planting, on, context);
-            return new() { Planting = await AnswerAsync(planting, context.CancellationToken) };
+            return await FinishedAsync();
         }
 
         problems.Check(request.Outcome != Outcome.Unspecified && Enum.IsDefined(request.Outcome), "outcome", "Say how it went.");
@@ -138,7 +139,14 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         }
 
         await WithdrawAsync(planting.Id);
-        return new() { Planting = await AnswerAsync(planting, context.CancellationToken) };
+        return await FinishedAsync();
+
+        async Task<FinishPlantingResponse> FinishedAsync()
+        {
+            var its = await AnswerAsync(planting, context.CancellationToken);
+            its.SeedSays = hidden ? Switches.SeedKept : "";
+            return new() { Planting = its };
+        }
     }
 
     /// <summary>The first to finish it said how it went, but seed someone else kept from it is still theirs to record. Sent twice, it's one packet.</summary>

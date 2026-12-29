@@ -35,7 +35,8 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     {
         var (said, user, ct) = (request.Harvest ?? new(), context.User(), context.CancellationToken);
         if (request.SaveSeed && !user.May(PotagerPolicies.Plan)) throw new RpcException(new Status(StatusCode.PermissionDenied, "The seed box is changed by whoever looks after the garden."));
-        if (request.SaveSeed && !features.On(Switches.Seeds)) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
+        var hidden = request.SaveSeed && !features.On(Switches.Seeds);
+        if (hidden && !request.Waited) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
         var problems = new Problems();
         var planting = Guid.TryParse(said.PlantingId, out var plantingId) ? await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == plantingId, ct) : null;
         problems.Check(said.PlantingId.Length == 0 || planting is not null, "planting_id", "It's been removed. Choose another.");
@@ -85,7 +86,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         if (planting is not null) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()), ct: CancellationToken.None);
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
         var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
-        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "" };
+        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "", SeedSays = hidden ? Switches.SeedKept : "" };
     }
 
     [Authorize(Policy = PotagerPolicies.Harvests)]

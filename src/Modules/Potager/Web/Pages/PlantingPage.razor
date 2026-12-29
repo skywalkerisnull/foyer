@@ -8,6 +8,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>@GardenText.Named(planting.PlantName, planting.Variety)</h1></div>
+        @if (Seed is "kept") { <p class="note" role="status">@Switches.SeedKept</p> }
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
         @if (already) { <p class="wrong" role="alert">It's already finished.@(string.IsNullOrWhiteSpace(Finish?.Note) ? "" : " What you wrote is in the note below: save to keep it.")@(Finish?.Seed == true ? " The seed you kept is in the seed box." : "")</p> }
         <section data-picks="@(planting.FinishedOn.Length == 0 ? $"{planting.Id} {planting.BedId}" : null)">
@@ -166,6 +167,7 @@
     private IReadOnlyList<FreeSpace> free = [];
     private IReadOnlyList<Support> supports = [];
     private bool may, already, climbs;
+    [SupplyParameterFromQuery(Name = "seed")] private string? Seed { get; set; }
     private string then = "/potager/garden";
     private static readonly (CameUp Value, string Name)[] CameUps = [(CameUp.Unspecified, "Not said"), .. GardenText.CameUps];
 
@@ -246,13 +248,14 @@
 
     private async Task FinishAsync()
     {
-        var said = new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note?.Trim() ?? "", SaveSeed = Finish.Seed };
+        var said = new FinishPlantingRequest { Id = planting!.Id, FinishedOn = Finish!.On ?? "", Outcome = Finish.Outcome, Note = Finish.Note?.Trim() ?? "", SaveSeed = Finish.Seed, Waited = Later.Is(Context) };
         var was = planting.FinishedOn.Length > 0;
         if (!was || said.SaveSeed)
         {
             await TryAsync(async () =>
             {
                 planting = await Api.FinishAsync(said, Context.RequestAborted);
+                if (planting.SeedSays.Length > 0) then = Page + "?seed=kept";
                 already = (was && !Later.Is(Context)) || Differs();
                 // Seed kept from it has a packet to finish.
                 if (said.SaveSeed && !already && !Later.Is(Context) && (await Api.SeedsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.SavedFrom == planting.Id && p.PackedOn == planting.FinishedOn) is { } kept) then = "/potager/seeds/" + kept.Id;
@@ -260,7 +263,7 @@
         }
         else already = !Later.Is(Context) || Differs();
         if (errors.Count > 0) return;
-        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it." + (said.Note.Length > 0 ? $" You wrote: {said.Note}" : "") + (said.SaveSeed ? " The seed you kept is in the seed box." : "")) : then);
+        if (Later.Is(Context)) Nav.NavigateTo(already ? Later.Refused(Page, "Someone else had finished it." + (said.Note.Length > 0 ? $" You wrote: {said.Note}" : "") + (!said.SaveSeed ? "" : planting.SeedSays.Length > 0 ? " " + planting.SeedSays : " The seed you kept is in the seed box.")) : then);
         if (!already) return;
         // Someone got there first. Theirs stands, and what this person wrote waits in the note for them to keep.
         Form = From(planting);
