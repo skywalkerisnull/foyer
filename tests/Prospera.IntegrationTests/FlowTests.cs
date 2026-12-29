@@ -330,7 +330,10 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         page = await PageAsync(address);
         Assert.Contains("value=\"both\" aria-current=\"true\"", page);
         Assert.Contains("class=\"flow-back\"", page);
-        Assert.Contains("My savings to Everyday: $200.00 back, 1 transfer, 20 Nov", page);
+        // Each of the two drawings says how much, how often and when, wherever its boxes and lanes have the amount: the wide one on pointing, the narrow one on a touch.
+        var narrow = page.IndexOf("class=\"flow-narrow\"", StringComparison.Ordinal);
+        Assert.Contains("<title>My savings to Joint everyday: $200.00 back, 1 transfer, 20 Nov</title>", page[..narrow]);
+        Assert.Contains("data-name=\"My savings to Joint everyday\" data-told=\"$200.00 back, 1 transfer, 20 Nov\"", page[narrow..]);
         Assert.Contains("$200.00 came back", page);
         // Planned is drawn so too, and what it was for has no ways to choose.
         Assert.Contains("value=\"both\" aria-current=\"true\"", await PageAsync("/prospera/flow?view=planned"));

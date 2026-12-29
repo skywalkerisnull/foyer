@@ -125,7 +125,8 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         // The words under the picture change it as the switch does.
         await page.GetByText("The picture leaves out the $200.00 that went round.").GetByRole(AriaRole.Button, new() { Name = "Both ways" }).ClickAsync();
         await Assertions.Expect(Way("Both ways")).ToHaveAttributeAsync("aria-current", "true");
-        await Assertions.Expect(picture.Locator("a", new() { HasText = "My savings to Everyday: $200.00 back, 1 transfer, 21 Dec" })).ToHaveCountAsync(1);
+        // Of the two drawings only the wide one has links.
+        await Assertions.Expect(picture.Locator(phone ? "g[data-name]" : "a", new() { HasText = "My savings to Everyday: $200.00 back, 1 transfer, 21 Dec" })).ToHaveCountAsync(1);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "28 Nov to 25 Dec" })).ToBeVisibleAsync();
         Assert.True((await Way("Net").BoundingBoxAsync())!.Height >= 44);
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));

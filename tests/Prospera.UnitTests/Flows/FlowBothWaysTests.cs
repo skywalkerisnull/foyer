@@ -368,6 +368,11 @@ public sealed partial class FlowBothWaysTests
             var query = follow.Length == 0 ? "?period=28-days" : $"?period=28-days&account={home.Accounts.Single(a => a.Name == follow).Id}";
             var html = await DrawAsync(home, query, $"{which}{(follow.Length > 0 ? "-one" : "")}-{(isBoth ? "both" : "net")}", isBoth ? "prospera.flow-ways=both" : "", follow);
             Assert.Contains(follow.Length > 0 ? follow + ", " : "Every account balances", html);
+            if (!isBoth || which != "busy") continue;
+            // Where a box says what went back and not its lane, the lane still tells how often and when, in both drawings.
+            var at = html.IndexOf("class=\"flow-narrow\"", StringComparison.Ordinal);
+            Assert.Contains("<title>Rainy day to Joint everyday: $800.00 back, 1 transfer, 17 Dec</title>", html[..at]);
+            Assert.Contains("data-name=\"Rainy day to Joint everyday\" data-told=\"$800.00 back, 1 transfer, 17 Dec\"", html[at..]);
         }
 
         foreach (var narrow in new[] { false, true })
