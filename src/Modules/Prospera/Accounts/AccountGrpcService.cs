@@ -6,6 +6,7 @@ using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Holdings;
+using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Reconciliations;
 
@@ -66,6 +67,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             request.OpeningDate, request.OpeningBalanceCents, request.Owners, ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await MovedOpenings.LockAsync(db, id, ct);
         // The loans it is an offset of are locked with it, in the one order: it may stop being one.
         var loans = details.Kind == AccountKind.Offset ? [] : await db.AccountOffsets.Where(o => o.OffsetId == id).Select(o => o.LoanId).ToListAsync(ct);
         var account = (await db.LockAccountsAsync([id, .. loans], ct)).GetValueOrDefault(id) ?? throw RpcErrors.NotFound("Account");
@@ -101,7 +103,9 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             throw RpcErrors.Precondition("This account has transactions or values before that opening date.");
         }
 
+        var (openedOn, opened) = (account.OpeningDate, account.OpeningBalanceCents);
         Apply(details, account);
+        if (account.Source == BalanceSource.Transactions && account.OpeningDate == openedOn && account.OpeningBalanceCents != opened) await MovedOpenings.CorrectedAsync(db, account, opened, ct);
         var fields = FieldChange.Between(before, Describe(account));
         if (fields.Count > 0)
         {

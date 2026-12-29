@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228213857_HeldInQuiet";
+    public override string LastMigrationId => "20261229002912_ForecastWind";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1592,6 +1592,11 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("Forecast")
                     .HasColumnType("boolean")
                     .HasColumnName("forecast");
+
+                b.Property<decimal?>("ForecastWindKmh")
+                    .HasPrecision(5, 1)
+                    .HasColumnType("numeric(5,1)")
+                    .HasColumnName("forecast_wind_kmh");
 
                 b.Property<decimal?>("GustKmh")
                     .HasPrecision(5, 1)
