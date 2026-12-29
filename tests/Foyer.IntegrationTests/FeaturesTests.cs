@@ -189,6 +189,7 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Equal("Nobody has any stars yet.", await SaidAsync($"/v1/features/{Stars}/effect?on=true"));
         // It's off already.
         Assert.Equal("", await SaidAsync($"/v1/features/{Stars}/effect?on=false"));
+        Assert.Equal("", await SaidAsync(Effect + "3&subject=1"));
         using var child = await foyer.ApiAsync("child-robin");
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync(Effect + "8", Ct)).StatusCode);
 
@@ -212,6 +213,12 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Contains("check what this changes", await alex.GetStringAsync(asks, Ct));
         Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "9"), ("told", "")));
         Assert.Equal("9", await ValueAsync());
+
+        // Turned off, the part isn't asked, and there's no doubt to tell anyone of.
+        (await parent.PutAsJsonAsync("/v1/parts/chores", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        var off = await parent.GetFromJsonAsync<JsonElement>(Effect + "8", Ct);
+        Assert.False(Is(off, "unchecked"));
+        Assert.False(off.TryGetProperty("says", out var still) && still.GetString() is { Length: > 0 });
     }
 
     [Theory, MemberData(nameof(Both))]

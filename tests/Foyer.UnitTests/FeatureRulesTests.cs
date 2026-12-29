@@ -15,13 +15,17 @@ public class FeatureRulesTests
     private const string Rota = ChoresPart.Rota, Stars = ChoresPart.Stars;
 
     /// <param name="chosen">"chores.rota" for the household, with ":1" after it for one child.</param>
-    private static HouseholdFeatures Of(Dictionary<string, string?>? chosen = null, Dictionary<string, string?>? given = null)
+    private static HouseholdFeatures Of(Dictionary<string, string?>? chosen = null, Dictionary<string, string?>? given = null) => new(Modules(given), Reader(chosen, given), null!);
+
+    private static ModuleSet Modules(Dictionary<string, string?>? given = null) => new([new Alpha(), ChoresPart.Asking()], new ConfigurationBuilder().AddInMemoryCollection(given ?? []).Build());
+
+    private static SettingsReader Reader(Dictionary<string, string?>? chosen = null, Dictionary<string, string?>? given = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(given ?? []).Build();
-        var modules = new ModuleSet([new Alpha(), ChoresPart.Asking()], configuration);
+        var modules = Modules(given);
         var settings = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
         settings.TakeUp(new((chosen ?? []).Select(c => c.Key.Split(':') is [var feature, var subject] ? new KeptSetting(feature, From.Subject, null, subject, new(c.Value)) : new(c.Key, From.Household, null, "", new(c.Value))), new Dictionary<string, Guid>()));
-        return new HouseholdFeatures(modules, settings, null!);
+        return settings;
     }
 
     [Theory]
@@ -75,6 +79,24 @@ public class FeatureRulesTests
         var one = Assert.Single(hidden);
         Assert.Equal(("chores", Rota, "Rota", "Most jobs", ""), (one.Part, one.Feature, one.Title, Assert.Single(one.Settings), one.Subject));
         Assert.Contains("Rota", Assert.Throws<Grpc.Core.RpcException>(() => off.Check(ChoresPart.Most)).Status.Detail);
+    }
+
+    /// <summary>A part is asked about what would be in force, and not at all when nothing would be different.</summary>
+    [Theory]
+    [InlineData("false", null, "1", "true", "false", "false")]  // off for the home, whatever is said of a child
+    [InlineData("true", "false", "1", "true", "false", "true")]
+    [InlineData("true", "false", "1", null, "false", "true")]    // put back
+    [InlineData("true", null, "1", "true", "true", "true")]
+    [InlineData("false", null, null, null, "false", "true")]     // the home's put back
+    [InlineData("true", null, null, "false", "true", "false")]
+    public void What_a_change_comes_to_is_what_would_be_in_force(string home, string? child, string? subject, string? value, string now, string then)
+    {
+        var chosen = new Dictionary<string, string?> { [Rota] = home };
+        if (child is not null) chosen[$"{Rota}:1"] = child;
+        var reader = Reader(chosen);
+        Assert.Equal((now, then), reader.Change(reader.Find(Rota)!, value, subject));
+        // Only worked out: nothing is changed by asking.
+        Assert.Equal(now, reader.Work(reader.Find(Rota)!, subject is null ? Whom.Home : Whom.For(subject)).Value);
     }
 
     [Fact]

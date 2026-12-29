@@ -43,9 +43,9 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     internal async Task<IReadOnlyDictionary<string, KeptByPart>> KeptAsync(ClaimsPrincipal user, IReadOnlyCollection<string> of, CancellationToken ct) => of.Count == 0 ? new Dictionary<string, KeptByPart>()
         : (await AskAsync(user, "_parts/settings", (r, c) => r.Content.ReadFromJsonAsync<List<KeptByPart>>(c), ct, only: Only(of))).SelectMany(p => p.Answer ?? []).ToDictionary(k => k.Id, StringComparer.Ordinal);
 
-    /// <summary>What a part says a change would do. Null when it couldn't be asked.</summary>
-    internal async Task<Said?> ChangesAsync(ClaimsPrincipal user, string part, ChangeAsked change, CancellationToken ct) =>
-        (await AskAsync(user, "_parts/changes", (r, c) => r.Content.ReadFromJsonAsync<Said>(c), ct, change, p => p.Id == part)).FirstOrDefault()?.Answer;
+    /// <summary>What a part says a change would do. Nobody's answer when it's turned off.</summary>
+    internal Task<IReadOnlyList<FromPart<Said>>> ChangesAsync(ClaimsPrincipal user, string part, ChangeAsked change, CancellationToken ct) =>
+        AskAsync(user, "_parts/changes", (r, c) => r.Content.ReadFromJsonAsync<Said>(c), ct, change, p => p.Id == part);
 
     /// <param name="Of">Null when it has nothing to say.</param>
     internal sealed record Said(WhatChanges? Of);

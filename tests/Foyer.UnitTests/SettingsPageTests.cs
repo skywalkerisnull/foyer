@@ -3,6 +3,8 @@ using System.Text.RegularExpressions;
 using Foyer.Contracts.Home.V1;
 using Foyer.Host.Components;
 using Foyer.Host.Home;
+using Foyer.Host.Parts;
+using Foyer.StandIns;
 using Google.Protobuf.WellKnownTypes;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
@@ -67,7 +69,19 @@ public sealed partial class SettingsPageTests
     [InlineData("", true, null, true)]
     [InlineData("", true, "", false)]                   // told so, and going on all the same
     [InlineData("", true, "It has no days.", false)]
+    [InlineData("No days.\nNo water.", false, "No days.\r\nNo water.", false)] // as a browser sends it back
     public void Theyre_asked_when_theres_something_they_werent_told(string says, bool isUnchecked, string? told, bool asks) => Assert.Equal(asks, SettingEffect.Asks(says, isUnchecked, told));
+
+    /// <summary>One that's turned off isn't asked, so there's no doubt to tell them of.</summary>
+    [Fact]
+    public void A_part_thats_off_has_nothing_to_say_and_one_that_doesnt_answer_couldnt_be_checked()
+    {
+        FromPart<PartsGateway.Said> From(PartsGateway.Said? said) => new(new Alpha().Info, said);
+        Assert.Equal(new SettingEffect(), SettingEffect.Of([]));
+        Assert.True(SettingEffect.Of([From(null)]).Unchecked);
+        Assert.Equal(new SettingEffect(), SettingEffect.Of([From(new(null))]));
+        Assert.Equal("No days.", SettingEffect.Of([From(new(new("No days.")))]).Says);
+    }
 
     private static string Drawn(string html) => WebUtility.HtmlDecode(html);
     private static string Plain(string html) => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ").Trim();
