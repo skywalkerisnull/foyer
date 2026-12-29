@@ -47,7 +47,7 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         return (left, arrived);
     }
 
-    /// <summary>$100 a week for a year, and a car of $24,000 three weeks ago.</summary>
+    /// <summary>$100 a week 52 times, the first 360 days ago, where the records begin, and a car of $24,000 three weeks ago.</summary>
     private static async Task<Transaction> CarAsync(Household home, Account from)
     {
         for (var week = 51; week >= 0; week--) await home.SpendAsync(from, Ago((7 * week) + 3), -100_00, "Any Market");
@@ -194,7 +194,9 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(0, await fixture.WithDatabaseAsync(db => db.PaymentAnswers.CountAsync(a => gone.Contains(a.TransactionId), Ct)));
     }
 
-    /// <summary>A quarter of $24,000 over 13 weeks, since nothing like it came in a year. The same with everything unusual counted: the rule for the very largest is there too.</summary>
+    /// <summary>
+    /// Nothing like the car came in the 360 days there are records of, so it came once in those: $24,000 for 91 days of 360 is $6,066.67, and $466.67 for each of the 13 weeks. The same with everything unusual counted: the rule for the very largest is there too.
+    /// </summary>
     [Theory]
     [InlineData("true")]
     [InlineData("false")]
@@ -212,11 +214,11 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         var said = await SayAsync(home, car, PaymentAnswerKind.Again);
 
         var after = await RunAsync(home);
-        Assert.InRange(Weekly(after, ForecastGapKind.SpendingFromHistory), 561_00, 562_00);
+        Assert.Equal(100_00 + 466_67, Weekly(after, ForecastGapKind.SpendingFromHistory));
         Assert.DoesNotContain(after.Gaps, g => g.Kind == ForecastGapKind.OneOffSpendingLeftOut);
         var one = Assert.Single(after.Answered);
         Assert.Equal((car.Id, 24_000_00L, PaymentAnswerKind.Again, said.Version, false), (one.TransactionId, one.Cents, one.Kind, one.Version, one.MoneyIn));
-        Assert.InRange(one.WeeklyCents, 461_00, 462_00);
+        Assert.Equal(466_67, one.WeeklyCents);
 
         // Taken back, all is as it was, to the cent.
         await SayAsync(home, car, PaymentAnswerKind.None, said.Version);
@@ -237,7 +239,8 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await SayAsync(home, arrived, PaymentAnswerKind.Again);
 
         var run = await RunAsync(home);
-        Assert.InRange(Weekly(run, ForecastGapKind.TransfersFromHistory), 349_00, 351_00);
+        // Once in the 360 days there are records of: $13,000 for 91 days of 360 is $3,286.11, and $252.78 for each of the 13 weeks.
+        Assert.Equal(100_00 + 252_78, Weekly(run, ForecastGapKind.TransfersFromHistory));
         Assert.Equal((everyday.Id, savings.Id, 13_000_00L), Assert.Single(run.Answered) is var one ? (one.FromAccountId, one.ToAccountId, one.Cents) : default);
     }
 
@@ -370,7 +373,7 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         using var again = await browser.SendFormAsync(Details, there + "/again");
         Assert.Equal((HttpStatusCode.Redirect, Details), (again.StatusCode, again.Headers.Location?.ToString()));
         var html = await browser.ReadPageAsync(Details);
-        Assert.Matches("(?s)What was said.*?\\$24,000\\.00 on 8 December 2026.*?Will happen again: \\$46[12] a week.*?Undo", html);
+        Assert.Matches("(?s)What was said.*?\\$24,000\\.00 on 8 December 2026.*?Will happen again: \\$467 a week.*?Undo", html);
 
         using var undone = await browser.SendFormAsync(Details, there + "/undo");
         Assert.DoesNotContain("What was said", await browser.ReadPageAsync(Details));
