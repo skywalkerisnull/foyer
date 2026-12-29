@@ -359,6 +359,25 @@ public class RecentPaymentsTests
         Assert.Equal((900_00, 76_93), (Recent.Average(byHand, moneyOut: true), Recent.Average(pairs.Count * 500_00L, moneyOut: true)));
     }
 
+    /// <summary>Four weeks of rent at once are neither a one-off nor something that comes once a year, with a gap of four weeks. In an ordinary week, or from someone else, they are.</summary>
+    [Theory]
+    [InlineData("Any Agent", true, false, true)]
+    [InlineData("Any Agent", true, true, true)]
+    [InlineData("Any Agent", false, false, false)]
+    [InlineData("Any Motors", true, false, false)]
+    public void Four_weeks_paid_at_once_count_whole(string words, bool isGap, bool isYearly, bool counts)
+    {
+        DateOnly on = new(2026, 11, 2);
+        bool IsAhead(DateOnly d, DateOnly from) => d >= from && d < from.AddDays(28);
+        var each = Every(7, new(2025, 9, 1)).Where(d => !isGap || !(IsAhead(d, on) || (isYearly && IsAhead(d, on.AddDays(-364))))).Select(d => Paid(d, -500_00, "Any Agent"));
+
+        var went = Of(true, Long, [.. each, Paid(on, isGap ? -2_000_00 : -2_100_00, words), .. isYearly ? [Paid(on.AddDays(-364), -2_000_00, words)] : Array.Empty<Payment>()]);
+
+        Assert.Equal(counts ? 0 : 1, went.Once.Count);
+        Assert.Empty(went.Seldom);
+        Assert.Equal(counts ? 500_00 : isGap ? 9 * 500_00 / 13 : 500_00, Recent.Average(-went.Cents, moneyOut: true), 1.0);
+    }
+
     /// <summary>25,000 that all say the same take well under a second. Each compared with every other took half a minute.</summary>
     [Fact]
     public void A_large_household_is_quick()

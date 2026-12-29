@@ -11,7 +11,17 @@ namespace Prospera.Server.Forecasts;
 /// <summary>A payment that isn't repeated.</summary>
 /// <param name="Cents">Without a sign.</param>
 /// <param name="Category">Its category's name, or empty.</param>
-internal sealed record LargeOnce(DateOnly On, long Cents, LeftOutFor Why, string Category);
+/// <param name="Id">The transaction, of two the one that the money left.</param>
+internal sealed record LargeOnce(DateOnly On, long Cents, LeftOutFor Why, string Category, Guid Id);
+
+/// <summary>A payment of the recent weeks that a person answered about.</summary>
+/// <param name="Id">The transaction that has the answer.</param>
+/// <param name="Cents">Without a sign.</param>
+/// <param name="Category">Its category's name; empty when it has none or several.</param>
+/// <param name="From">For a transfer, the account it left, and <paramref name="To"/> the one it reached.</param>
+/// <param name="WeeklyCents">What it counts for a week, without a sign.</param>
+/// <param name="IsOtherAnswered">Whether another side of it has an answer of its own, which holds once this one is taken back.</param>
+internal sealed record AnsweredPayment(Guid Id, DateOnly On, long Cents, bool IsMoneyIn, string Category, Guid? From, Guid? To, PaymentSaid Said, uint Version, long WeeklyCents, bool IsOtherAnswered = false);
 
 /// <param name="WeeklyOffCents">How far off it would have been, a week, over all the household's averages together.</param>
 /// <param name="Since">When it last stopped or began again. Null is all along.</param>
@@ -34,7 +44,7 @@ internal sealed record Judged(IReadOnlyList<JudgedStep> Steps, int Days)
 public sealed partial class PlanBuilder
 {
     /// <summary>What moved between two accounts. The flows, one from each, are only there when they are averaged.</summary>
-    private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
+    private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To, Guid Id)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
 
     /// <summary>What a budget earns or spends, or what moves one way between two accounts, by its flows.</summary>
     private sealed record Average(IReadOnlyList<Signals.FlowSignal> Flows)
@@ -47,7 +57,7 @@ public sealed partial class PlanBuilder
         public bool IsByYear => Flows.Any(f => f.Goes.IsByYear);
 
         /// <summary>The one-offs, oldest first.</summary>
-        public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name))).OrderBy(o => o.On)];
+        public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name, l.Payment.Id))).OrderBy(o => o.On)];
 
         /// <summary>What it all comes to over some weeks.</summary>
         public long For(Weeks weeks) => Flows.Sum(f => f.For(weeks.Count));
@@ -55,6 +65,38 @@ public sealed partial class PlanBuilder
         /// <summary>What a payment is in it for, all its parts together.</summary>
         public long Counted(Guid payment) => Flows.Sum(f => f.Goes.Counted.GetValueOrDefault(payment));
     }
+
+    /// <summary>What was marked as moved up to a day, with the transaction each goes by and the first day that any bank shows of it. One that reached several accounts is there whole or not at all.</summary>
+    internal static IReadOnlyList<(Budgets.MarkedMove Move, Guid Id, DateOnly On)> Until(IEnumerable<Budgets.MarkedMove> marked, DateOnly last) =>
+        [.. marked.GroupBy(m => m.Left?.Id ?? m.Arrived[0].Side.Id).Select(g => (g.Key, On: g.Min(m => m.On), Moves: g)).Where(g => g.On <= last).SelectMany(g => g.Moves.Select(m => (m, g.Key, g.On)))];
+
+    /// <summary>
+    /// What moved from one of a pair's accounts. One that reached two accounts of a budget is one payment, on the first day that either bank shows it, and what it paid back comes off it
+    /// and no other. What paid back without its transfer is less moved.
+    /// </summary>
+    internal static IReadOnlyList<Payment> OneWay(Guid from, IEnumerable<(DateOnly Date, long Cents, Guid From, Guid To, Guid Id)> moved) =>
+        [.. moved.Where(m => m.From == from).GroupBy(m => m.Id).Select(g => new Payment(g.Key, from, g.Min(m => m.Date), g.Sum(m => m.Cents), "")).Where(p => p.Cents != 0)];
+
+    /// <summary>All of its weeks as they were, with nothing left out.</summary>
+    internal static Signals.FlowSignal Whole(Signals.PaymentFlow of)
+    {
+        var recently = of.Payments.Where(m => m.On >= of.Weeks.From && m.On <= of.Weeks.To).ToList();
+        return new(of, new(recently.Sum(m => m.Cents), [], [], recently.ToDictionary(m => m.Id, m => m.Cents), []), []);
+    }
+
+    /// <summary>What was answered, oldest first. The parts of a split payment are one, and so is one that several budgets have a part of.</summary>
+    /// <param name="signals">Each flow, and for a transfer the two accounts it is between.</param>
+    /// <param name="answeredBy">The answer for each payment. It can be on another of the transactions that are one transfer, and then that one is told, or taking it back would do nothing.</param>
+    /// <param name="answeredTwice">The payments that several of their transactions have an answer for, each its own.</param>
+    internal static IReadOnlyList<AnsweredPayment> AnsweredIn(IEnumerable<(Signals.FlowSignal Signal, (Guid One, Guid Two)? Pair)> signals, IReadOnlyDictionary<Guid, PaymentAnswerEntity> answeredBy, IReadOnlySet<Guid>? answeredTwice = null) =>
+        [.. signals.SelectMany(s => (s.Signal.Answered ?? []).Select(p => (p, s.Signal.Flow, s.Pair))).GroupBy(a => answeredBy[a.p.Payment.Id].TransactionId).Select(g =>
+        {
+            var (one, _, pair) = g.OrderBy(a => a.p.Payment.On).First();
+            var (names, cents, its) = (g.Select(a => a.Flow.Name).Distinct().ToList(), g.Sum(a => a.p.Payment.Cents), answeredBy[one.Payment.Id]);
+            Guid? to = pair is not { } ends ? null : ends.One == one.Payment.Account ? ends.Two : ends.One;
+            return new AnsweredPayment(g.Key, one.Payment.On, Math.Abs(cents), pair is null && cents > 0, names is [var name] ? name : "", pair is null ? null : one.Payment.Account, to, one.Said, its.Version,
+                g.Sum(a => a.Flow.Weeks.Average(Math.Abs(a.p.Cents), moneyOut: true)), g.Any(a => answeredTwice?.Contains(a.p.Payment.Id) == true));
+        }).OrderBy(a => a.On).ThenBy(a => a.Id)];
 
     internal static Signals.Caution CautionOf(HomeChoices home) => Enum.Parse<Signals.Caution>(home.Get(ProsperaSettings.UnusualCaution));
 

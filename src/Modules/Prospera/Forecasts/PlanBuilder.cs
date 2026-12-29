@@ -37,9 +37,10 @@ internal sealed record LoanRepaid(long TermsCents, long RecurringCents, Schedule
 /// <param name="EnteredGrowth">The growth rates that were entered for an account itself, not taken from the assumptions.</param>
 /// <param name="Kinds">What each of the household's accounts is.</param>
 /// <param name="Judged">How well its averages would have done. Null when that is turned off, or the records are too short.</param>
+/// <param name="Answered">What people said of payments in the weeks its averages are of. None for an assistant.</param>
 /// <param name="IsForAssistant">Whether an assistant asked. What is put into words later has none for it.</param>
 internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
-    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth, Judged? Judged = null, bool IsForAssistant = false)
+    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth, Judged? Judged = null, bool IsForAssistant = false, IReadOnlyList<AnsweredPayment>? Answered = null)
 {
     /// <summary>The same plan, run to a day. What was read for it is the same however far it goes.</summary>
     public BuiltPlan Until(DateOnly end) => this with { Plan = Plan with { End = end }, Gaps = [.. Gaps.Where(g => !(g.Ends >= end))] };
@@ -246,7 +247,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         // An assistant has better figures for it, and neither what was left out nor why.
         if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. ForAssistant(gaps)]);
-        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged, withoutTax);
+        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged, withoutTax, withoutTax ? [] : history.Answered);
     }
 
     /// <summary>
