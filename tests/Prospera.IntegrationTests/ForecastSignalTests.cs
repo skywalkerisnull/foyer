@@ -370,7 +370,8 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var said = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
         Assert.Contains("Some months are dearer than others in each of the last 2 years", said.Message);
         Assert.Contains("the most is $284.54 a week in December", said.Message);
-        Assert.Contains($"{food.Name} goes by the last twelve full months instead, as these weeks say too little of a year of it.", said.Message);
+        // It begins a sentence there, with a capital.
+        Assert.Contains($". {char.ToUpperInvariant(food.Name[0])}{food.Name[1..]} goes by the last twelve full months instead, as these weeks say too little of a year of it.", said.Message);
         // All of December 2024 isn't in two years back from today.
         Assert.Contains($"{food.Name}: December was $1,500.00 in 2025, and a usual month is $400.00.", said.Message);
         Assert.Equal(120_83, said.WeeklyCents);
