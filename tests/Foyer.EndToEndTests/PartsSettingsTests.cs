@@ -15,10 +15,11 @@ public class PartsSettingsTests(Services services, Browser browser)
     [Fact]
     public async Task A_refused_setting_says_what_it_can_be()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false, ["potager", "prospera"], () => [new Potager.PotagerModule(), new Prospera.Server.ProsperaModule()], null, "--Foyer:RunBy=alex");
+        await using var foyer = await Arrangement.StartAsync(services, split: false, ["potager", "prospera"], () => [new Potager.PotagerModule(), new Prospera.Server.ProsperaModule()], null, "--Foyer:RunBy=alex", "--Home:FirstIn=test-parent");
         using var api = await foyer.ApiAsync("parent");
         var me = JsonDocument.Parse(await api.GetStringAsync("/v1/people/me/access", Ct)).RootElement.GetProperty("personId").GetString();
         (await api.PatchAsJsonAsync($"/v1/people/{me}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } }, Ct)).EnsureSuccessStatusCode();
+        (await api.PutAsJsonAsync("/v1/parts/prospera", new { letInOnly = false }, Ct)).EnsureSuccessStatusCode();
         const string soon = "potager.sow_soon", bills = "yours-prospera.bills_at", sow = "How far ahead to look for what to sow";
         foreach (var scheme in new[] { ColorScheme.Light, ColorScheme.Dark })
         {
