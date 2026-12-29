@@ -24,7 +24,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts",
         "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
         "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "goals", "holding_entries", "import_answers", "import_files",
-        "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "people", "person_tax", "reconciliation_ticks", "reconciliations",
+        "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations",
         "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows",
         "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports",
         "transaction_splits", "transactions",

@@ -37,6 +37,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO import_given_ids (transaction_id, import_id, bank_id) SELECT t.id, i.id, 'example' FROM imports i, transactions t LIMIT 1",
         "INSERT INTO import_recognised (import_id, transaction_id) SELECT i.id, t.id FROM imports i, transactions t LIMIT 1",
         "INSERT INTO link_lots (id, at, origin) VALUES (gen_random_uuid(), now(), 'Asked')",
+        "INSERT INTO payment_answers (transaction_id, answer) SELECT id, 'OneOff' FROM transactions LIMIT 1",
         "INSERT INTO movement_words (word, meaning) VALUES ('EXAMPLE', 'Buy')",
         "INSERT INTO share_reports (id, file_name, state, created_by, created_at, entry_count, price_count, security_count, kept_count) VALUES (gen_random_uuid(), 'invented.xls', 'Discarded', gen_random_uuid(), now(), 0, 0, 0, 0)",
         "INSERT INTO share_report_numbers (share_report_id, number_print, key_id) SELECT id, 'example', 999 FROM share_reports LIMIT 1",

@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "google/type/date.proto";
 import "prospera/v1/accounts.proto";
 import "prospera/v1/frequency.proto";
+import "prospera/v1/transactions.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
@@ -713,6 +714,33 @@ message RunForecastResponse {
   // How far off the averages would have been on past days. Not set for a person, for an assistant, when the household turned off
   // leaving out what is unusual, or when the records are too short to say.
   ForecastHindsight hindsight = 16;
+  // The payments of the weeks its averages are of that a person answered about, oldest first, as far as the averages have them. Empty for an
+  // assistant.
+  repeated ForecastAnswered answered = 17;
+}
+
+// A payment or transfer that a person said was a one-off or will happen again.
+message ForecastAnswered {
+  // The transaction's id. Of two linked ones, the one the money left.
+  string transaction_id = 1;
+  // When it was.
+  google.type.Date date = 2;
+  // How much, without a sign.
+  int64 cents = 3;
+  // Whether it came in from outside the household's accounts.
+  bool money_in = 4;
+  // Its category's name. Empty when it has none, several, or is a transfer.
+  string category = 5;
+  // For a transfer, the id of the account it left; otherwise empty.
+  string from_account_id = 6;
+  // For a transfer, the id of the account it reached; otherwise empty.
+  string to_account_id = 7;
+  // What was said: a one-off, or that it will happen again.
+  PaymentAnswerKind kind = 8;
+  // The answer's version, to send back when taking it back.
+  uint32 version = 9;
+  // What it counts for a week in the average, without a sign: 0 for a one-off.
+  int64 weekly_cents = 10;
 }
 
 // How far off each way of going by the records would have been, on past days, for the 13 weeks after each.
@@ -1094,6 +1122,9 @@ message ForecastOneOff {
   string category = 3;
   // Whether it is left out for being far more than is usual for its category. Otherwise it is far bigger than all the rest.
   bool unusual = 4;
+  // The transaction's id, to say that it will happen again. Of two linked ones, the one the money left. Empty for an amount that is no
+  // transaction by itself.
+  string transaction_id = 5;
 }
 
 // What happened in an event.
