@@ -122,7 +122,8 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(picture.Locator(".flow-back")).ToHaveCountAsync(0);
         await Assertions.Expect(Way("Net")).ToHaveAttributeAsync("aria-current", "true");
 
-        await Way("Both ways").ClickAsync();
+        // The words under the picture change it as the switch does.
+        await page.GetByText("The picture leaves out the $200.00 that went round.").GetByRole(AriaRole.Button, new() { Name = "Both ways" }).ClickAsync();
         await Assertions.Expect(Way("Both ways")).ToHaveAttributeAsync("aria-current", "true");
         await Assertions.Expect(picture.Locator("a", new() { HasText = "My savings to Everyday: $200.00 back, 1 transfer, 21 Dec" })).ToHaveCountAsync(1);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "28 Nov to 25 Dec" })).ToBeVisibleAsync();
@@ -135,7 +136,7 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(Way("Net")).ToHaveAttributeAsync("aria-current", "true");
         await Assertions.Expect(picture.Locator(".flow-back")).ToHaveCountAsync(0);
 
-        ILocator Way(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+        ILocator Way(string name) => page.Locator("form.switch").GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
     }
 
     /// <summary>The switcher keeps the address of the page it left, and a period that ends today isn't over a week later.</summary>

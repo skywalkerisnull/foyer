@@ -73,6 +73,7 @@ public sealed partial class FlowBothWaysTests
     public void Whatever_moved_every_account_balances_and_every_amount_can_be_read()
     {
         var (backs, circles, gathered, followedBack, said) = (0, 0, 0, 0, 0);
+        var fourInARow = 0;
         for (var seed = 1; seed <= 200; seed++)
         {
             var home = InventedFlow.Any(seed, out var follow);
@@ -85,6 +86,13 @@ public sealed partial class FlowBothWaysTests
                         if ((narrow ? FlowPicture.Narrow(flow, both: true) : FlowPicture.Of(flow, both: true)) is not { } picture) continue;
                         Balances(flow, picture);
                         CanBeRead(picture, narrow);
+                        // Up to four accounts one after another fit a page 1280 across, unless one had $100,000.00 or more through it.
+                        if (!narrow && picture.Nodes.Where(n => n.Side == FlowSide.Box).Select(n => n.X).Distinct().Count() is var inARow and <= 4 && picture.Nodes.All(n => n.Told.All(t => Cents(t.Contains('$', StringComparison.Ordinal) ? t : "$0.00") < 100_000_00)))
+                        {
+                            Assert.True(picture.ShownFrom is not null, $"It is {picture.Width:0} wide, with {inARow} in a row.");
+                            if (inARow == 4) fourInARow++;
+                        }
+
                         backs += picture.Bands.Count(b => b.IsBack);
                         circles += picture.Bands.Count(b => b.Told.Contains("went round", StringComparison.Ordinal));
                         gathered += picture.Bands.Count(b => b.IsBack && b.Told.Contains(" any of the ", StringComparison.Ordinal));
@@ -100,6 +108,7 @@ public sealed partial class FlowBothWaysTests
         }
 
         // The rule was tried on every shape it is about.
+        Assert.True(fourInARow > 10, $"{fourInARow}");
         Assert.All([backs, circles, gathered, followedBack, said], n => Assert.True(n > 50, $"{backs}, {circles}, {gathered}, {followedBack}, {said}"));
     }
 
@@ -146,6 +155,14 @@ public sealed partial class FlowBothWaysTests
         // However much went round, it is no taller than what twelve accounts and their endings take.
         Assert.InRange(picture.Height, 1, narrow ? 2_200 : 2_000);
         if (narrow) Assert.Equal(FlowPicture.NarrowWidth, picture.Width);
+        else
+        {
+            // The least of its letters is 12 high, and it is only shown where it isn't drawn smaller. One that no page has room for is never shown.
+            if (picture.ShownFrom is { } from) Assert.True(from * 16 / picture.Width * 12 >= 12, $"Its letters are {from * 16 / picture.Width * 12:0.0} high.");
+            else Assert.True(picture.Width > FlowPicture.Widest);
+            foreach (var box in picture.Nodes.Where(n => n.Side == FlowSide.Box)) Assert.All(box.Amounts.Where(a => a.Contains('$', StringComparison.Ordinal)), a => Assert.True(9 + (a.Length * 7) <= box.Width + 9, $"{a} is wider than {box.Name}."));
+        }
+
         Assert.All(picture.Bands, b => Assert.InRange(b.Thickness, 2, 331));
         Assert.All(picture.Bands.Where(b => b.IsBack), b => Assert.NotEmpty(b.Arrows));
         foreach (var node in picture.Nodes)
@@ -290,9 +307,10 @@ public sealed partial class FlowBothWaysTests
             Assert.Contains("action=\"/prospera/flow/ways?period=28-days\"", html);
             Assert.Matches($"value=\"{(isBoth ? "both" : "net")}\" aria-current=\"true\"", html);
             Assert.Single(Regex.Matches(html, "name=\"ways\" value=\"(net|both)\" aria-current"));
+            Assert.Single(Regex.Matches(html, "id=\"flow-ways\""));
             Assert.Equal(isBoth, html.Contains("class=\"flow-back\"", StringComparison.Ordinal));
             Assert.Equal(isBoth, html.Contains(">Came back<", StringComparison.Ordinal));
-            Assert.Equal(!isBoth, html.Contains("The picture leaves it out.", StringComparison.Ordinal));
+            Assert.Equal(!isBoth, html.Contains("The picture leaves out the $1,400.00 that went round. <button class=\"in-words tap tap--after\" type=\"submit\" form=\"flow-ways\" name=\"ways\" value=\"both\">Both ways</button> shows it.", StringComparison.Ordinal));
             Assert.Contains("Went round and came back: $400.00, Everyday → Holding → Rainy day → Everyday.", html);
             Assert.Contains("2 transfers, 1 Dec to 15 Dec; $1,000.00 came back", html);
             Assert.Contains("2 transfers, 1 Dec to 15 Dec; $1,000.00 went the other way", html);
@@ -321,14 +339,49 @@ public sealed partial class FlowBothWaysTests
             var picture = narrow ? FlowPicture.Narrow(flow, both: true)! : FlowPicture.Of(flow, both: true)!;
             Balances(flow, picture);
             CanBeRead(picture, narrow);
+            // Twelve accounts are drawn from left to right on a page 1280 across, whichever way.
+            if (!narrow) Assert.All([picture, FlowPicture.Of(flow)!], p => Assert.NotNull(p.ShownFrom));
         }
     }
 
-    private static Task<string> DrawAsync(InventedFlow home, string query, string look, string cookie, string follow = "") =>
+    [Fact]
+    public void Each_width_a_picture_can_ask_for_has_a_rule()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(folder!.FullName, "src/Modules/Prospera/assets/css/app.css"))) folder = folder.Parent;
+        var css = File.ReadAllText(Path.Combine(folder.FullName, "src/Modules/Prospera/assets/css/app.css"));
+        Assert.All(FlowPicture.ShownFroms, n => Assert.Contains($"@container (min-width: {n}rem) {{ .flow-from-{n} {{ display: block; }} .flow-from-{n} + .flow-narrow {{ display: none; }} }}", css));
+        Assert.Equal(FlowPicture.Widest, FlowPicture.ShownFroms[^1] * 16);
+    }
+
+    /// <summary>In both ways each of them is in the picture, so there is nothing to explain.</summary>
+    [Fact]
+    public void Only_the_net_picture_says_what_it_does_not_follow()
+    {
+        var flow = InventedFlow.Busy().Flow("Joint everyday");
+        Assert.Equal(" Where that went to another of your accounts, it is followed on from there, but not into Holidays and Sam everyday, because as much came back.", FlowText.WentOn(flow));
+        Assert.Equal(" Where that went to another of your accounts, it is followed on from there.", FlowText.WentOn(flow, both: true));
+    }
+
+    /// <summary>What is planned both ways, with a part of it seen. It is looked at as the page is.</summary>
+    [Fact]
+    public async Task What_is_planned_is_drawn_both_ways_on_the_page()
+    {
+        var home = InventedFlow.Small();
+        foreach (var isBoth in new[] { false, true })
+        {
+            var html = await DrawAsync(home, "?view=planned&period=28-days", "planned-" + (isBoth ? "both" : "net"), isBoth ? "prospera.flow-ways=both" : "", planned: true);
+            Assert.Equal(isBoth, html.Contains("class=\"flow-back", StringComparison.Ordinal));
+            Assert.Equal(isBoth, html.Contains("My savings to Everyday: Planned $1,000.00 back", StringComparison.Ordinal));
+            Assert.Equal(!isBoth, html.Contains("The picture leaves out the $1,400.00 that goes round.", StringComparison.Ordinal));
+        }
+    }
+
+    private static Task<string> DrawAsync(InventedFlow home, string query, string look, string cookie, string follow = "", bool planned = false) =>
         PageDrawing.DrawAsync<FlowPage>("/prospera/flow" + query, look, new()
         {
             ["accounts"] = new ListAccountsResponse { Accounts = { home.Accounts } }, ["people"] = new ListPeopleResponse(), ["categories"] = new ListCategoriesResponse(), ["budgets"] = new ListBudgetsResponse(),
-            ["budgets/accounts:suggest"] = new SuggestBudgetAccountsResponse(), ["budgets/accounts:shortfalls"] = new ListAccountShortfallsResponse(), ["flow"] = home.Flow(follow.Length > 0 ? follow : null),
+            ["budgets/accounts:suggest"] = new SuggestBudgetAccountsResponse(), ["budgets/accounts:shortfalls"] = new ListAccountShortfallsResponse(), ["flow"] = planned ? home.Planned() : home.Flow(follow.Length > 0 ? follow : null),
         }, cookie: cookie, clock: new Clock());
 
     private sealed class Clock : TimeProvider

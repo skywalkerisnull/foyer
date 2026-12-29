@@ -87,10 +87,11 @@ internal static class FlowText
     }
 
     /// <summary>What to say of where the money of the account followed went on to: nothing when it paid no other account.</summary>
-    public static string WentOn(GetFlowResponse flow)
+    /// <param name="both">Whether what came back is drawn too: then nothing is left out that would have to be explained.</param>
+    public static string WentOn(GetFlowResponse flow, bool both = false)
     {
         if (flow.Followed is not { } followed) return "";
-        var back = followed.Movements.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == followed.AccountId && m.To.Kind == FlowEndKind.Account && !followed.AccountIds.Contains(m.To.AccountId)).Select(m => m.To.Name).ToList();
+        List<string> back = both ? [] : followed.Movements.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == followed.AccountId && m.To.Kind == FlowEndKind.Account && !followed.AccountIds.Contains(m.To.AccountId)).Select(m => m.To.Name).ToList();
         var (on, names) = (followed.AccountIds.Count > 1 ? " Where that went to another of your accounts, it is followed on from there" : "", AccountText.List(back));
         return back.Count == 0 ? (on.Length > 0 ? on + "." : "") : on.Length > 0 ? $"{on}, but not into {names}, because as much came back." : $" It isn't followed into {names}, because as much came back.";
     }

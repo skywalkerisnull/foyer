@@ -13,8 +13,9 @@ else
     <p>@PlannedView.Summary(Flow.Planned)</p>
     @foreach (var loop in Flow.Planned.Loops)
     {
-        <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)).@(IsBoth ? "" : " The picture leaves it out.")</p>
+        <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)).</p>
     }
+    @if (!IsBoth) { <FlowLeftOut Loops="Flow.Planned.Loops" IsPlanned="true" /> }
     <div id="planned">
         <h3 class="flow-title">Each payment<Explain Label="What is planned here">Only bills, pays and transfers that Prospera knows come again. Everyday spending isn't here. Amounts are the planned ones.</Explain></h3>
         @if (ToCome.Any()) { @List(ToCome) }

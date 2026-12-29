@@ -46,6 +46,30 @@ internal sealed class InventedFlow
         return answer;
     }
 
+    /// <summary>The same as what was planned for the coming days: the first of it seen, one payment not, and the rest still to come.</summary>
+    public GetFlowResponse Planned()
+    {
+        var flow = Flow();
+        flow.Planned = new() { From = flow.From, To = flow.To, Loops = { flow.Loops } };
+        foreach (var (index, movement) in flow.Movements.Index())
+        {
+            flow.Planned.Movements.Add(new PlannedMovement
+            {
+                Movement = movement,
+                Dues =
+                {
+                    new Occurrence
+                    {
+                        ItemId = Guid.NewGuid().ToString(), Name = $"{movement.From.Name} to {movement.To.Name}", Due = movement.FirstDate, PlannedCents = movement.AmountCents,
+                        State = index == 1 ? OccurrenceState.Missed : index % 3 == 0 ? OccurrenceState.Paid : OccurrenceState.Due, PaidOn = index % 3 == 0 ? movement.FirstDate : null,
+                    },
+                },
+            });
+        }
+
+        return flow;
+    }
+
     public IReadOnlyList<Account> Accounts => [.. accounts.Select(a => new Account { Id = a.Id.ToString(), Name = a.Name, Kind = a.Kind, Source = a.Valued ? BalanceSource.Values : BalanceSource.Transactions })];
 
     private FlowingAccount Of(string name) => accounts.Single(a => a.Name == name);

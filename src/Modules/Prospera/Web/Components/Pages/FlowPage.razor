@@ -66,7 +66,7 @@
     @if (!IsByCategory)
     {
         @* Remembered as the period is, so it is sent too, and comes back to the same address. *@
-        <form class="switch" method="post" action="@(FlowForms.Ways + Context.Request.QueryString)" aria-label="Money that came back">
+        <form class="switch" id="@FlowForms.Switch" method="post" action="@(FlowForms.Ways + Context.Request.QueryString)" aria-label="Money that came back">
             <AntiforgeryToken />
             <button type="submit" name="ways" value="@FlowDrawn.Net" aria-current="@(isBoth ? null : "true")">Net</button>
             <button type="submit" name="ways" value="@FlowDrawn.Both" aria-current="@(isBoth ? "true" : null)">Both ways</button>
@@ -106,7 +106,7 @@
             var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
             if (flow.Accounts.FirstOrDefault(a => a.AccountId == flow.Followed?.AccountId) is { } own)
             {
-                <p class="flow-totals"><strong>@MoneyText.Format(own.InCents)</strong> came into @own.Name and <strong>@MoneyText.Format(own.OutCents)</strong> left it.@FlowText.WentOn(flow)</p>
+                <p class="flow-totals"><strong>@MoneyText.Format(own.InCents)</strong> came into @own.Name and <strong>@MoneyText.Format(own.OutCents)</strong> left it.@FlowText.WentOn(flow, isBoth)</p>
             }
             else
             {
@@ -118,8 +118,9 @@
             </ol>
             @foreach (var loop in shown.Loops)
             {
-                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)).@(isBoth ? "" : " The picture leaves it out.")</p>
+                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)).</p>
             }
+            @if (!isBoth) { <FlowLeftOut Loops="shown.Loops" /> }
             @if (flow.Followed is null && flow.QuietAccountIds.Count > 0) { <p class="chart-notes">Nothing moved through @AccountText.List([.. flow.QuietAccountIds.Select(names.AccountName)]).</p> }
         }
     </section>

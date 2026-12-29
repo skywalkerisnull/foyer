@@ -23,6 +23,8 @@ internal static class FlowDrawn
 internal static class FlowForms
 {
     public const string Period = FlowText.Page + "/period", Ways = FlowText.Page + "/ways";
+    /// <summary>The id of the form that <see cref="Ways"/> is, for a button elsewhere on the page.</summary>
+    public const string Switch = "flow-ways";
 
     public static void MapFlowForms(this IEndpointRouteBuilder app)
     {

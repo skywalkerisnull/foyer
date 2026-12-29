@@ -322,6 +322,8 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("$200.00 came back", page);
         Assert.DoesNotContain("aria-current=\"true\">Both ways", await PageAsync(address + "&ways=both"));
 
+        Assert.Contains("The picture leaves out the $200.00 that went round.", page);
+
         // Back to the same page, with its account and dates.
         var chosen = await browser.SendFormAsync(address, "/prospera/flow/ways", ("ways", "both"));
         Assert.Equal(address, chosen.Headers.Location!.OriginalString);

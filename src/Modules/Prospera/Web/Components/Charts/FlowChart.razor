@@ -1,11 +1,11 @@
 @using System.Globalization
 @* Money running from where it came in, through the accounts, to where it ended: <FlowChart Picture="…" Narrow="…" />.
-   Drawn twice, and app.css picks one by the chart's own width: from left to right where there is room, and on a phone from top to
+   Drawn twice, and app.css picks one by the chart's own width: from left to right where there is room for all of it, and otherwise, as on a phone, from top to
    bottom. The accounts' own figures are always on the page, so this is hidden from a screen reader and the wide one's links are left
    out of the keyboard's way. Each band and box of the wide one says what it is in a <title>, as "A to B: $1.00, 1 transfer". The
    narrow one has no links: js/charts.js shows the same words on a touch. Drawn both ways, what came back is an outline with arrowheads
    all along it, so that it isn't told by colour. *@
-<div class="flow-picture">
+<div class="@($"flow-picture{(Picture.ShownFrom is { } from ? $" flow-from-{from}" : "")}")">
     <svg viewBox="@($"0 0 {At(Picture.Width)} {At(Picture.Height)}")" width="@At(Picture.Width)" aria-hidden="true">
         @Patterns("")
         @foreach (var band in Picture.Bands.OrderBy(b => b.IsBack).ThenByDescending(b => b.Thickness))
