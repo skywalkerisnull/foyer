@@ -292,9 +292,9 @@ public class FilesTests(Containers containers)
              "sleepSessions":[{"StartTime":"2026-12-02T10:00:00Z","EndTime":"2026-12-02T09:00:00Z"}]}
             """, true);
         Assert.Equal(2, brought.Kinds.Sum(k => k.Added));
-        Assert.Contains("2 of the feeds and nappies, with a time that can't be right (numbers 2 and 4)", brought.LeftOut);
-        Assert.Contains("1 of the feeds and nappies, with something that can't be read (number 5)", brought.LeftOut);
-        Assert.Contains("1 of the sleeps, with an end that can't be right (number 1)", brought.LeftOut);
+        Assert.Empty(brought.LeftOut);
+        Assert.Equal(4, brought.ProblemCount);
+        Assert.Equal(["Feeds and nappies 2: Its time can't be right", "Feeds and nappies 4: Its time can't be right", "Feeds and nappies 5: Something in it can't be read", "Sleeps 1: Its end can't be right"], Said(brought));
         Assert.Empty((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
     }
 
@@ -309,8 +309,8 @@ public class FilesTests(Containers containers)
              "feedingEntries":[{ {{At}},"IsIF":true,"AmountFormula":"1000000"},{ {{At}},"IsIF":true,"AmountFormula":"60-90 ml"}]}
             """, true);
         Assert.Equal([("Feeds and nappies", 1), ("Measurements", 1)], brought.Kinds.Select(k => (k.Name, k.Added)));
-        Assert.Contains("1 feed with an amount that can't be right", brought.LeftOut);
-        Assert.Contains("3 measurements that can't be right", brought.LeftOut);
+        Assert.Empty(brought.LeftOut);
+        Assert.Equal(["Feeds and nappies 1: Its amount can't be right", "Temperatures 1: It can't be right", "Weights 2: It can't be right", "Weights 3: It can't be right"], Said(brought).Order(StringComparer.Ordinal));
         // Whatever it called itself, it's a weight, and every page that shows weights still opens.
         var browser = await app.SignInAsync("sam");
         foreach (var page in (string[])["baby", "charts/growth", "observations"]) Assert.Contains("4", await browser.PageAsync("/feeding/" + page));
@@ -327,7 +327,8 @@ public class FilesTests(Containers containers)
             {"temperatureMeasurements":[{"DateTime":"2026-12-19T02:00:00Z","TemperatureCelsius":37,"RoomTemperature":99999999999},{"DateTime":"2026-12-19T03:00:00Z","TemperatureCelsius":37.2,"RoomTemperature":500},{"DateTime":"2026-12-19T04:00:00Z","TemperatureCelsius":37.4,"RoomTemperature":21.5}]}
             """, true);
         Assert.Equal(3, brought.Kinds.Sum(k => k.Added));
-        Assert.Contains("2 room temperatures that can't be right", brought.LeftOut);
+        Assert.Equal(0, brought.ProblemCount);
+        Assert.Contains("rows 1 and 2 of the temperatures", Assert.Single(brought.Warnings), StringComparison.Ordinal);
         Assert.Equal([false, false, true], (await api.GetAsync<ListMeasurementsResponse>("measurements?from=2026-12-19T00:00:00Z&to=2026-12-20T00:00:00Z")).Measurements.OrderBy(m => m.Time.Seconds).Select(m => m.HasRoomTemperatureC));
     }
 
@@ -342,17 +343,63 @@ public class FilesTests(Containers containers)
     }
 
     [Theory]
-    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":"x","Category":99}]}""", "a choice there isn't")]
-    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":""}]}""", "no title")]
-    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","WetNappies":7}]}""", "a choice there isn't")]
-    [InlineData("""{"feedingEntries":[null]}""", "something that can't be read")]
+    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":"x","Category":99}]}""", "Something in it isn't one of the choices")]
+    [InlineData("""{"events":[{"OccurredAt":"2026-05-01T03:04:05Z","Title":""}]}""", "It has no title")]
+    [InlineData("""{"feedingEntries":[{"DateTime":"2026-05-01T03:04:05Z","WetNappies":7}]}""", "Something in it isn't one of the choices")]
+    [InlineData("""{"feedingEntries":[null]}""", "Something in it can't be read")]
     public async Task A_row_that_cant_be_right_is_left_out_and_said(string file, string why)
     {
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         var brought = await BringAsync(api, file, true);
         Assert.Equal(0, brought.Kinds.Sum(k => k.Added));
-        Assert.Contains($", with {why} (number 1)", Assert.Single(brought.LeftOut));
+        Assert.Equal((1, why), (Assert.Single(brought.Problems).Row, brought.Problems[0].Reason));
+    }
+
+    private static IEnumerable<string> Said(ImportRecordsResponse brought) => brought.Problems.Select(p => $"{p.Table} {p.Row}: {p.Reason}");
+
+    /// <summary>What to put right, and where, both before anything is brought in and after.</summary>
+    [Fact]
+    public async Task The_page_lists_the_rows_of_a_JSON_file_that_cant_come_in()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        var page = await browser.PageAsync("/feeding/files");
+        var rows = string.Join(',', Enumerable.Range(0, 60).Select(_ => """{"DateTime":"2096-12-01T10:00:00Z","WeightGrams":4000}"""));
+        using var check = await UploadAsync(browser, page, "{\"feedingEntries\":[{\"DateTime\":\"2026-12-01T10:00:00Z\",\"IsBF\":true}],\"weightMeasurements\":[" + rows + "]}");
+        var shown = await check.Content.ReadAsStringAsync(Ct);
+        const string First = "Weights, row 1: Its time can't be right.";
+        foreach (var words in (string[])["60 rows can't be brought in", First, "Weights, row 50:", "the first 50", "Correct the file and bring it in again"]) Assert.Contains(words, Browsing.Words(shown), StringComparison.Ordinal);
+        Assert.DoesNotContain("more)", Browsing.Words(shown), StringComparison.Ordinal);
+        using var saved = await browser.SubmitAsync(shown, "bring");
+        var after = Browsing.Words(await browser.PageAsync(saved.Headers.Location!.OriginalString));
+        foreach (var words in (string[])["1 brought in", "60 rows weren't brought in", First, "Correct the file and bring it in again"]) Assert.Contains(words, after, StringComparison.Ordinal);
+        // Said to who brought it in, once it's asked for, and to nobody else.
+        Assert.DoesNotContain(First, Browsing.Words(await (await app.SignInAsync("alex")).PageAsync(saved.Headers.Location!.OriginalString)), StringComparison.Ordinal);
+        Assert.DoesNotContain(First, Browsing.Words(await browser.PageAsync("/feeding/files")), StringComparison.Ordinal);
+
+        using var none = await UploadAsync(browser, page, "{\"weightMeasurements\":[" + rows + "]}");
+        var all = Browsing.Words(await none.Content.ReadAsStringAsync(Ct));
+        Assert.Contains(First, all, StringComparison.Ordinal);
+        Assert.DoesNotContain("nothing new", all, StringComparison.Ordinal);
+    }
+
+    /// <summary>Which child it's of can't be told, so it isn't said to be another's.</summary>
+    [Fact]
+    public async Task A_row_that_doesnt_say_clearly_whose_it_is_cant_be_read()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api);
+        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Breast = true, Time = Rest.Ago(3) });
+        var file = JsonNode.Parse(await api.GetStringAsync($"feeding/v1/files/export?kind={(int)FileKind.Everything}&time_zone=UTC&baby_id=1", Ct))!;
+        file["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"BabyId":"one","DateTime":"2026-12-01T10:00:00Z","IsBF":true}"""));
+        file["feedingEntries"]!.AsArray().Add(JsonNode.Parse($$"""{"BabyId":{{second}},"DateTime":"never","IsBF":true}"""));
+        using var content = new StringContent(file.ToJsonString(), Encoding.UTF8, "application/json");
+        using var answer = await api.PostAsync("feeding/v1/files:import?save=true&baby_id=1", content, Ct);
+        var brought = Google.Protobuf.JsonParser.Default.Parse<ImportRecordsResponse>(await answer.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(["Feeds and nappies 2: Something in it can't be read"], Said(brought));
+        Assert.Contains("1 record of another child", brought.LeftOut);
     }
 
     [Theory]

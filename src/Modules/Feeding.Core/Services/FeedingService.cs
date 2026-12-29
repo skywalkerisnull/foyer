@@ -127,7 +127,7 @@ public class FeedingService
             try
             {
                 _logger.LogInformation("FeedingService: Attempting to end sleep session before creating real-time feeding entry");
-                var sleepWasEnded = await _sleepSessionService.EndCurrentSleepSessionAsync(now);
+                var sleepWasEnded = await _sleepSessionService.EndCurrentSleepSessionAsync(now, now < arrived ? entryUtc : null);
                 if (sleepWasEnded)
                 {
                     _logger.LogInformation("FeedingService: Successfully ended active sleep session");

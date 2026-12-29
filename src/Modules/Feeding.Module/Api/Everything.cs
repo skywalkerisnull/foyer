@@ -8,7 +8,9 @@ using Feeding.Models.Events;
 using Feeding.Models.Measurements;
 using Feeding.Models.Medications;
 using Feeding.Models.Solids;
+using Feeding.Services;
 using Microsoft.EntityFrameworkCore;
+using ImportProblem = Feeding.Contracts.V1.ImportProblem;
 
 namespace Feeding.Module.Api;
 
@@ -17,6 +19,7 @@ internal static class Everything
 {
     private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString, Converters = { new JsonStringEnumConverter() } };
 
+    private const string Unread = "Something in it can't be read";
     public const string AnothersFile = "This file is about another child here. Choose that child first.";
 
     public static async Task<byte[]> WriteAsync(FeedingContext db, DateTime now, Span days, bool withCleared, CancellationToken ct)
@@ -113,7 +116,7 @@ internal static class Everything
     };
 
     /// <summary>What a file has, each with how to tell whether it's there already.</summary>
-    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut, string? Unsure);
+    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut, IReadOnlyList<ImportProblem> Problems, IReadOnlyList<string> Warnings);
 
     /// <summary>What's said of a medicine for the child, which is known here by its name: its number is the other household's.</summary>
     public sealed record Had(string Medicine, MedicineForBaby Row);
@@ -144,39 +147,33 @@ internal static class Everything
         if (root.ValueKind != JsonValueKind.Object || !root.EnumerateObject().Any(p => p.Name is "feedingEntries" or "sleepSessions" or "events" || p.Name.EndsWith("Measurements", StringComparison.Ordinal))) NotOurs();
         string? unsure = null;
         var theirs = Theirs();
-        List<(string Name, string Why, int Number)> bad = [];
+        // What can't be right is left out and said, and doesn't stop the rest: this may be the family's only copy.
+        List<ImportProblem> bad = [];
         var (others, alone) = (0, root.TryGetProperty("babies", out var said) && said.GetArrayLength() == 1);
-        var feeds = Rows<FeedingEntry>("feedingEntries", e => e.DateTime, (e, t) => e.DateTime = t).ToList();
-        var measurements = ((IEnumerable<BaseMeasurement>)[.. Rows<TemperatureMeasurement>("temperatureMeasurements"), .. Rows<WeightMeasurement>("weightMeasurements"), .. Rows<HeightMeasurement>("heightMeasurements"), .. Rows<GrowthMeasurement>("growthMeasurements"),
-                .. Rows<HeadCircumferenceMeasurement>("headCircumferenceMeasurements"), .. Rows<SleepMeasurement>("sleepMeasurements")]).ToList();
-        var sleeps = Rows<SleepSession>("sleepSessions", s => s.StartTime, (s, t) => s.StartTime = t, s =>
+        var feeds = Rows<FeedingEntry>("feedingEntries", "Feeds and nappies", e => e.DateTime, (e, t) => e.DateTime = t, e => !Can(e.AmountEBM) || !Can(e.AmountFormula) ? "Its amount can't be right" : e.BFDurationMinutes is null or (>= 0 and <= 1440) ? null : "Its minutes can't be right").ToList();
+        // The room's is only beside the baby's, so that's all that goes.
+        List<int> rooms = [];
+        var measurements = ((IEnumerable<BaseMeasurement>)[.. Measured<TemperatureMeasurement>("temperatureMeasurements", "Temperatures", (t, n) =>
+                {
+                    if (t.RoomTemperature is null or (>= -50 and <= 60)) return;
+                    t.RoomTemperature = null;
+                    rooms.Add(n);
+                }), .. Measured<WeightMeasurement>("weightMeasurements", "Weights"), .. Measured<HeightMeasurement>("heightMeasurements", "Lengths"), .. Measured<GrowthMeasurement>("growthMeasurements", "Weights with lengths"),
+                .. Measured<HeadCircumferenceMeasurement>("headCircumferenceMeasurements", "Heads"), .. Measured<SleepMeasurement>("sleepMeasurements", "Sleep measurements")]).ToList();
+        var sleeps = Rows<SleepSession>("sleepSessions", "Sleeps", s => s.StartTime, (s, t) => s.StartTime = t, s =>
             {
                 if (s.EndTime is not { } end) return null;
                 (s.EndTime, s.DurationMinutes) = (Utc(end), (int)(Utc(end) - s.StartTime).TotalMinutes);
-                return s.EndTime <= s.StartTime || s.EndTime > now.AddMinutes(5) ? "an end that can't be right" : null;
+                return s.EndTime <= s.StartTime || s.EndTime > now.AddMinutes(5) ? "Its end can't be right" : null;
             }).ToList();
-        var events = Rows<BabyEvent>("events", e => e.OccurredAt, (e, t) => e.OccurredAt = t, e => string.IsNullOrWhiteSpace(e.Title) ? "no title" : e.Title.Length > 160 || e.Notes?.Length > 2000 ? "too many words" : null).ToList();
-        var medicines = Medicines();
-        problems.ThrowIfAny();
-
-        // What can't be right is left out and said, and doesn't stop the rest: this may be the family's only copy.
+        var events = Rows<BabyEvent>("events", "Events", e => e.OccurredAt, (e, t) => e.OccurredAt = t, e => string.IsNullOrWhiteSpace(e.Title) ? "It has no title" : e.Title.Length > 160 || e.Notes?.Length > 2000 ? "It has too many words" : null).ToList();
         var leftOut = LeftOut.Where(l => root.TryGetProperty(l.Key, out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0).Select(l => l.Value).ToList();
-        foreach (var same in bad.GroupBy(w => (w.Name, w.Why)))
-        {
-            var which = same.Select(w => w.Number).ToList();
-            leftOut.Add($"{which.Count} of the {Called(same.Key.Name)}, with {same.Key.Why} ({(which.Count == 1 ? "number" : "numbers")} {Web.Words.And((string[])[.. which.Take(10).Select(w => $"{w}"), .. which.Count > 10 ? (string[])[$"{which.Count - 10} more"] : []])})");
-        }
-
+        var medicines = Medicines();
         if (others > 0) leftOut.Add($"{others} {(others == 1 ? "record" : "records")} of another child");
         if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
-        Without(feeds, e => Can(e.AmountEBM) && Can(e.AmountFormula) && e.BFDurationMinutes is null or (>= 0 and <= 1440), "feed with an amount that can't be right", "feeds with amounts that can't be right");
-        Without(measurements, Can, "measurement that can't be right", "measurements that can't be right");
-        // The room's is only beside the baby's, so that's all that goes.
-        var rooms = measurements.OfType<TemperatureMeasurement>().Where(t => t.RoomTemperature is not null and not (>= -50 and <= 60)).ToList();
-        foreach (var t in rooms) t.RoomTemperature = null;
-        if (rooms.Count > 0) leftOut.Add($"{rooms.Count} room {(rooms.Count == 1 ? "temperature" : "temperatures")} that can't be right");
-        Without(medicines, m => MedicineGrpcService.Can(m.Row), "medicine with limits that can't be right", "medicines with limits that can't be right");
-        return new(feeds, measurements, sleeps, events, medicines, leftOut, unsure);
+        List<string> warnings = unsure is null ? [] : [unsure];
+        if (rooms.Count > 0) warnings.Add($"The room can't have been as {(rooms.Count == 1 ? $"row {rooms[0]}" : $"rows {Web.Words.And([.. rooms.Select(n => $"{n}")])}")} of the temperatures {(rooms.Count == 1 ? "says" : "say")}. The baby's own is brought in without it, so put the room's right in the file first, or on the timeline afterwards.");
+        return new(feeds, measurements, sleeps, events, medicines, leftOut, bad, warnings);
 
         // Null when it's all of one child.
         int? Theirs()
@@ -221,30 +218,73 @@ internal static class Everything
         List<Had> Medicines()
         {
             if (!root.TryGetProperty("medicinesForBabies", out var rows)) return [];
-            try
+            if (rows.ValueKind != JsonValueKind.Array)
             {
-                var names = root.GetProperty("medicines").Deserialize<List<Models.Medications.Medicine>>(Options)!.Where(m => !m.IsDeleted).ToDictionary(m => m.Id, m => m.Name);
-                // One who was deleted had no records, but may have been said to have a medicine.
-                var gone = root.TryGetProperty("babies", out var all) ? all.Deserialize<List<Models.Baby>>(Options)!.Where(b => b.IsDeleted).Select(b => b.Id).ToHashSet() : [];
-                return [.. rows.Deserialize<List<MedicineForBaby>>(Options)!.Where(r => (theirs is { } id ? r.BabyId == id || alone && r.BabyId == 0 : !gone.Contains(r.BabyId)) && names.ContainsKey(r.MedicineId)).Select(r => new Had(names[r.MedicineId], r))];
-            }
-            catch (Exception e) when (e is JsonException or ArgumentException or KeyNotFoundException or InvalidOperationException)
-            {
-                problems.Add("file", "Nothing can be brought in: which medicines each child has can't be read.");
+                leftOut.Add("which medicines are given, as that can't be read");
                 return [];
             }
+
+            // By their numbers in the file. One that's there twice may be either.
+            List<Models.Medications.Medicine> known = [];
+            List<ImportProblem> unread = [];
+            if (root.TryGetProperty("medicines", out var all) && all.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var (row, n) in all.EnumerateArray().Select((r, i) => (r, i + 1)))
+                    if (As<Models.Medications.Medicine>(row) is { Name: not null } one) known.Add(one);
+                    else if (!IsDeleted(row)) unread.Add(new() { Table = "Medicines", Row = n, Reason = Unread });
+            }
+
+            // One who was deleted had no records, but may have been said to have a medicine.
+            var gone = root.TryGetProperty("babies", out var babies) ? babies.Deserialize<List<Models.Baby>>(Options)!.Where(b => b.IsDeleted).Select(b => b.Id).ToHashSet() : [];
+            List<Had> had = [];
+            var untold = false;
+            List<ImportProblem> wrong = [];
+            foreach (var (row, n) in rows.EnumerateArray().Select((r, i) => (r, i + 1)))
+            {
+                var mine = Mine(row);
+                if (mine is false) continue;
+                var one = mine is null ? null : As<MedicineForBaby>(row);
+                if (one is not null && theirs is null && gone.Contains(one.BabyId)) continue;
+                var named = one is null ? [] : known.Where(m => m.Id == one.MedicineId).ToList();
+                // Deleted there, so nobody is given it.
+                if (named.Count > 0 && named.All(m => m.IsDeleted)) continue;
+                var names = named.Where(m => !m.IsDeleted).DistinctBy(m => MedicineNames.Key(m.Name)).ToList();
+                var why = one is null ? Unread : names.Count != 1 ? "Which medicine it is can't be told" : !MedicineGrpcService.Can(one) ? "Its limits can't be right" : null;
+                untold |= one is not null && names.Count != 1;
+                if (why is not null) wrong.Add(new() { Table = "Medicines given", Row = n, Reason = why });
+                else had.Add(new(names[0].Name, one!));
+            }
+
+            // They don't come in themselves, so one that can't be read only matters if it may be one of these.
+            if (untold) bad.AddRange(unread);
+            bad.AddRange(wrong);
+            return had;
         }
 
         static JsonElement? Said(JsonElement row, string name) => row.EnumerateObject().Where(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)).Select(p => (JsonElement?)p.Value).LastOrDefault();
+        static bool IsDeleted(JsonElement row) => row.ValueKind == JsonValueKind.Object && Said(row, "IsDeleted") is { ValueKind: JsonValueKind.True };
 
-        static string Called(string rows) => rows switch
+        // Whether it's the child's, which may be readable when the rest isn't. Null when it can't be told.
+        bool? Mine(JsonElement row)
         {
-            "feedingEntries" => "feeds and nappies", "sleepSessions" => "sleeps", "events" => "events", _ => "measurements",
-        };
+            if (row.ValueKind != JsonValueKind.Object) return null;
+            if (theirs is not { } id) return true;
+            // One that doesn't say, in a file of one child, is theirs. In a file of several it's nobody's.
+            if (Said(row, "BabyId") is not { } of) return alone;
+            return (of.ValueKind == JsonValueKind.Number ? of.TryGetInt32(out var whose) : int.TryParse(of.ValueKind == JsonValueKind.String ? of.GetString() : null, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out whose))
+                ? whose == id || alone && whose == 0 : null;
+        }
 
-        void Without<T>(List<T> rows, Predicate<T> can, string one, string many)
+        static T? As<T>(JsonElement row) where T : class
         {
-            if (rows.RemoveAll(r => !can(r)) is > 0 and var n) leftOut.Add($"{n} {(n == 1 ? one : many)}");
+            try
+            {
+                return row.Deserialize<T>(Options);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
 
         void NotOurs()
@@ -253,7 +293,10 @@ internal static class Everything
             problems.ThrowIfAny();
         }
 
-        IEnumerable<T> Rows<T>(string name, Func<T, DateTime>? time = null, Action<T, DateTime>? at = null, Func<T, string?>? wrong = null) where T : class, IMadeOnce, IOfABaby, new()
+        IEnumerable<T> Measured<T>(string name, string called, Action<T, int>? also = null) where T : BaseMeasurement, new() =>
+            Rows<T>(name, called, wrong: m => Can(m) ? null : "It can't be right", also: also);
+
+        IEnumerable<T> Rows<T>(string name, string called, Func<T, DateTime>? time = null, Action<T, DateTime>? at = null, Func<T, string?>? wrong = null, Action<T, int>? also = null) where T : class, IMadeOnce, IOfABaby, new()
         {
             if (!root.TryGetProperty(name, out var rows)) yield break;
             if (rows.ValueKind != JsonValueKind.Array) NotOurs();
@@ -261,37 +304,18 @@ internal static class Everything
             foreach (var row in rows.EnumerateArray())
             {
                 n++;
-                T? one = null;
-                try
+                if (IsDeleted(row)) continue;
+                var mine = Mine(row);
+                if (mine is false)
                 {
-                    one = row.Deserialize<T>(Options);
-                }
-                catch (JsonException)
-                {
-                }
-
-                // Whose it is, and whether it's there at all, may be readable when the rest isn't.
-                if (one is null && row.ValueKind == JsonValueKind.Object)
-                {
-                    if (Said(row, "IsDeleted") is { ValueKind: JsonValueKind.True }) continue;
-                    if (theirs is { } id && !(Said(row, "BabyId") is { ValueKind: JsonValueKind.Number } of && of.TryGetInt32(out var whose) ? whose == id || alone && whose == 0 : alone))
-                    {
-                        others++;
-                        continue;
-                    }
+                    others++;
+                    continue;
                 }
 
-                string? why = one is null ? "something that can't be read" : null;
+                var one = mine is null ? null : As<T>(row);
+                var why = Unread;
                 if (one is not null)
                 {
-                    if (one.IsDeleted) continue;
-                    // One that doesn't say, in a file of one child, is theirs. In a file of several it's nobody's.
-                    if (theirs is { } id && one.BabyId != id && !(alone && one.BabyId == 0))
-                    {
-                        others++;
-                        continue;
-                    }
-
                     // Whose it is here is settled as it's saved.
                     one.BabyId = 0;
                     // Its kind is the list it's in, whatever it says.
@@ -299,15 +323,16 @@ internal static class Everything
                     var when = Utc(one is BaseMeasurement m ? m.DateTime : time!(one));
                     if (one is BaseMeasurement measured) (measured.DateTime, measured.FeedingEntryId, measured.FeedingEntry) = (when, null, null);
                     else at!(one, when);
-                    why = !Defined(one) ? "a choice there isn't" : when.Year < 2000 || when > now.AddMinutes(5) ? "a time that can't be right" : wrong?.Invoke(one);
+                    why = !Defined(one) ? "Something in it isn't one of the choices" : when.Year < 2000 || when > now.AddMinutes(5) ? "Its time can't be right" : wrong?.Invoke(one);
                 }
 
                 if (why is not null)
                 {
-                    bad.Add((name, why, n));
+                    bad.Add(new() { Table = called, Row = n, Reason = why });
                     continue;
                 }
 
+                also?.Invoke(one!, n);
                 yield return one!;
             }
         }

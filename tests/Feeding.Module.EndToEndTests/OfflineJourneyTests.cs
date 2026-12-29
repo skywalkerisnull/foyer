@@ -845,6 +845,33 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
     }
 
+    /// <summary>It ends the sleep when it's sent, and the phone still says asleep.</summary>
+    [Fact]
+    public async Task A_feed_kept_while_they_sleep_says_what_it_will_do()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using (var before = await app.ApiAsync()) await before.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(2) });
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Expect(page.Locator("main .btn.p", new() { HasText = "Awake now" })).ToBeVisibleAsync();
+        await Expect(page.Locator(".will-wake")).ToHaveCountAsync(0);
+        await page.GotoAsync(app.Address + "feeding/log/feed");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Breast" }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Expect(page.Locator(".will-wake")).ToContainTextAsync("The feed kept on this phone ends this sleep at");
+        await Expect(page.Locator(".will-wake")).ToContainTextAsync("press Awake now when they wake");
+        await page.Locator("main .btn.p", new() { HasText = "Awake now" }).ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(2);
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        Assert.NotNull(Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps).EndTime);
+    }
+
     [Fact]
     public async Task Going_back_after_saving_and_saving_again_is_another_record()
     {

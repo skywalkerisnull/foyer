@@ -98,7 +98,8 @@ public class SleepSessionService
     /// </summary>
     /// <returns>True if a session was found and ended, false otherwise.</returns>
     /// <param name="at">When they woke, if that was before now. A sleep begun since goes on.</param>
-    public async Task<bool> EndCurrentSleepSessionAsync(DateTime? at = null)
+    /// <param name="had">When the late one that woke them was had. A sleep begun then or after isn't one it ended.</param>
+    public async Task<bool> EndCurrentSleepSessionAsync(DateTime? at = null, DateTime? had = null)
     {
         using var context = _contextFactory.CreateDbContext();
 
@@ -118,7 +119,7 @@ public class SleepSessionService
             .OrderByDescending(s => s.StartTime)
             .FirstOrDefaultAsync();
 
-        if (currentSession is not null && currentSession.StartTime >= endTime) return false;
+        if (currentSession is not null && (currentSession.StartTime >= endTime || currentSession.StartTime >= had)) return false;
 
         if (currentSession == null)
         {

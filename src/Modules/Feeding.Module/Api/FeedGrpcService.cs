@@ -13,6 +13,7 @@ namespace Feeding.Module.Api;
 internal sealed class FeedGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines, IFeatures features) : FeedService.FeedServiceBase
 {
     private const string What = "Feed";
+    private const string TooSoon = "It's too soon for vitamin D, or more than the most.";
 
     public override async Task<ListFeedsResponse> ListFeeds(ListFeedsRequest request, ServerCallContext context)
     {
@@ -41,7 +42,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
         {
             // Checked only if it's new, as one sent again was recorded before this was turned off.
             RefuseOff(new(), feed, problems);
-            problems.Unless(!request.OnlyIfDue || !feed.VitaminD || await medicines.GetVitaminDClashAsync(entry.DateTime) is null, "only_if_due", "It's too soon for vitamin D, or more than the most.");
+            problems.Unless(!request.OnlyIfDue || !feed.VitaminD || await medicines.GetVitaminDClashAsync(entry.DateTime) is null, "only_if_due", TooSoon);
             problems.ThrowIfAny();
             return await feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime());
         }, context.CancellationToken);
@@ -51,16 +52,29 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
     public override async Task<UpdateFeedResponse> UpdateFeed(UpdateFeedRequest request, ServerCallContext context)
     {
         var feed = request.Feed ?? new();
-        return new()
+        return new() { Feed = ToContract(feed.VitaminD ? await turns.TakeAsync("doses", ChangeAsync, context.CancellationToken) : await ChangeAsync()) };
+
+        async Task<FeedingEntry> ChangeAsync()
         {
-            Feed = ToContract(await records.UpdateAsync<FeedingEntry>(feed.Id, feed.UpdateTime, What, IsFeed, entry =>
+            if (request.OnlyIfDue && feed.VitaminD) await DueAsync(medicines, await records.GetAsync<FeedingEntry>(feed.Id, What, IsFeed, context.CancellationToken), feed.Time);
+            return await records.UpdateAsync<FeedingEntry>(feed.Id, feed.UpdateTime, What, IsFeed, entry =>
             {
                 var problems = new Problems();
                 entry.DateTime = problems.Time(feed.Time, "time", records.Now, required: true);
                 RefuseOff(entry, feed, problems);
                 Apply(entry, feed, problems);
-            }, context.CancellationToken)),
-        };
+            }, context.CancellationToken);
+        }
+    }
+
+    /// <summary>Whether vitamin D would be all right then, if it's only now ticked, or moves. What isn't changed isn't asked about again.</summary>
+    internal static async Task DueAsync(MedicationService medicines, FeedingEntry was, Google.Protobuf.WellKnownTypes.Timestamp? time)
+    {
+        var at = time?.ToDateTime() ?? was.DateTime;
+        if (was.VitaminDAdministered && at == was.DateTime) return;
+        var problems = new Problems();
+        problems.Unless(await medicines.GetVitaminDClashAsync(at, was.Id) is null, "only_if_due", TooSoon);
+        problems.ThrowIfAny();
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

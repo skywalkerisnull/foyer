@@ -114,9 +114,9 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             seen(mine, Forms.Seen(p["seen"]));
             try
             {
-                if (mine is Dose moved)
+                if (mine is Dose or Feed or Nappy)
                 {
-                    if (await MoveAsync(id, moved, p, ct) is { } asked) return new(false, p, asked);
+                    if (await MoveAsync(kind, id, mine, p, ct) is { } asked) return new(false, p, asked);
                 }
                 else await api.ChangeAsync(kind, id, mine, home.Zone.Id, ct);
                 return new(true, p, Logbook.NoErrors);
@@ -148,22 +148,28 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         }
     }
 
-    /// <summary>A dose moved, or of another medicine, is asked about as a new one is (<see cref="Logbook"/>): null once it's changed.</summary>
-    private async Task<Dictionary<string, string>?> MoveAsync(int id, Dose dose, Posted p, CancellationToken ct)
+    /// <summary>A dose moved, or of another medicine, is asked about as a new one is (<see cref="Logbook"/>), and so is vitamin D on a feed: null once it's changed.</summary>
+    private async Task<Dictionary<string, string>?> MoveAsync<T>(string kind, int id, T record, Posted p, CancellationToken ct) where T : IMessage, new()
     {
         try
         {
-            await api.ChangeIfDueAsync(id, dose, ct);
+            await api.ChangeIfDueAsync(kind, id, record, ct);
             return null;
         }
         catch (ApiValidationException e) when (e.Fields.ContainsKey("only_if_due"))
         {
-            var against = await api.DoseCheckAsync(dose.MedicineId, dose.Time?.ToDateTime(), ct, but: id);
-            var sure = $"{dose.MedicineId} {p["date"]} {p["time"]} {against.NearTime?.Seconds} {against.Given}";
+            var (what, against) = record switch
+            {
+                Dose d => ($"{d.MedicineId}", await api.DoseCheckAsync(d.MedicineId, d.Time?.ToDateTime(), ct, but: id)),
+                Feed f => ("vitamin-d", await api.VitaminDCheckAsync(f.Time?.ToDateTime(), ct, but: id)),
+                Nappy n => ("vitamin-d", await api.VitaminDCheckAsync(n.Time?.ToDateTime(), ct, but: id)),
+                _ => throw new InvalidOperationException($"A {kind} isn't given."),
+            };
+            var sure = $"{what} {p["date"]} {p["time"]} {against.NearTime?.Seconds} {against.Given}";
             // No longer so, unless another has been given since: that isn't what anybody said yes to.
-            if (against.Fine) await api.ChangeIfDueAsync(id, dose, ct);
+            if (against.Fine) await api.ChangeIfDueAsync(kind, id, record, ct);
             else if (p["sure"] != sure) return new() { ["sure"] = home.Against(against), ["sure_of"] = sure };
-            else await api.ChangeAsync("dose", id, dose, home.Zone.Id, ct);
+            else await api.ChangeAsync(kind, id, record, home.Zone.Id, ct);
             return null;
         }
     }

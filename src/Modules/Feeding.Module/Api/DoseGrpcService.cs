@@ -35,7 +35,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         var problems = new Problems();
         var id = problems.ClientId(request.ClientId);
         var at = request.Time?.ToDateTime() ?? records.Now;
-        var (which, vitaminD, itself, feed) = (request.MedicineId, request.VitaminD, request.ButId == 0 || request.VitaminD ? (int?)null : request.ButId, (int?)null);
+        var (which, vitaminD, itself, feed) = (request.MedicineId, request.VitaminD, request.ButId == 0 || request.VitaminD ? (int?)null : request.ButId, request.ButId != 0 && request.VitaminD ? request.ButId : (int?)null);
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
         if (id is not null)
         {
@@ -44,8 +44,8 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
             else throw Problems.NotFound(What);
         }
 
-        // Before it's given, only what can be.
-        if (id is null && features.Here() is var used && (vitaminD ? Switches.VitaminD : Switches.Medicines) is var of && !used[of]) throw Problems.NotNow(await WhoseInterceptor.SaysAsync(features, db, of, context.CancellationToken));
+        // Before it's given, only what can be. On a feed that's recorded, it was.
+        if (id is null && feed is null && features.Here() is var used && (vitaminD ? Switches.VitaminD : Switches.Medicines) is var of && !used[of]) throw Problems.NotNow(await WhoseInterceptor.SaysAsync(features, db, of, context.CancellationToken));
 
         // One recorded may be of a medicine deleted since. One still to be given can't.
         var medicine = vitaminD ? null : await db.Medicines.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == which && (itself != null || !m.IsDeleted), context.CancellationToken);

@@ -216,7 +216,7 @@ message GetDoseCheckRequest {
   bool vitamin_d = 4;
   // Whose, as BabyService says.
   int32 baby_id = 5;
-  // With a medicine: a dose already recorded that this would be instead of, so it isn't in its own way.
+  // A dose already recorded that this would be instead of, so it isn't in its own way. With vitamin_d: a feed.
   int32 but_id = 6;
 }
 message GetDoseCheckResponse {

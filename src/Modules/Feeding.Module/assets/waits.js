@@ -162,7 +162,11 @@
   const formOf = handler => document.querySelector(`.fd form:has(input[name=_handler][value=${handler}])`);
   const slept = () => {
     const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler')) && [...document.querySelectorAll('.fd form [name=baby]')].every(box => same(change, box))).pop();
-    if (!last) return;
+    if (last) turned(last);
+    willWake(last);
+  };
+
+  const turned = last => {
     const start = foyer.field(last, '_handler') === 'log-start', want = start ? 'log-end' : 'log-start';
     if (!formOf(want)) {
       const other = document.querySelector(`template[data-sleep="${want}"]`);
@@ -176,6 +180,22 @@
     form.querySelector('.count')?.remove();
     form.querySelector('.btn.p').textContent = 'Awake now';
     form.querySelector('.lead').textContent = `Asleep since ${foyer.field(last, 'time')}, kept on this phone`;
+  };
+
+  // A feed or nappy logged as it was had ends the sleep it was in when it's sent, as it does with a signal. The first does, and Awake now has the last word.
+  const willWake = last => {
+    const form = formOf('log-end'), since = form?.querySelector('[data-clock]')?.dateTime, kept = foyer.waiting();
+    if (!form || form.querySelector('.will-wake')) return;
+    const began = last ? `${foyer.field(last, 'date')} ${foyer.field(last, 'time')}` : since && at(new Date(since));
+    const wakes = began && kept.slice(last ? kept.findIndex(change => foyer.field(change, 'client_id') === foyer.field(last, 'client_id')) + 1 : 0).find(change => {
+      const had = `${foyer.field(change, 'date')} ${foyer.field(change, 'time')}`, pressed = foyer.field(change, 'pressed');
+      return ['feed', 'nappy'].includes(LOG.exec(change.url)?.[1]) && same(change, form) && pressed && had > began && had >= at(new Date(Date.parse(pressed) - 300_000));
+    });
+    if (!wakes) return;
+    form.querySelector('.going').after(Object.assign(document.createElement('p'), {
+      className: 'n will-wake',
+      textContent: `The ${LOG.exec(wakes.url)[1]} kept on this phone ends this sleep at ${foyer.field(wakes, 'time')} when it's sent. If they slept on, press Awake now when they wake.`,
+    }));
   };
 
   // Back shows a form as it was when it was sent. What's saved from it now is another record.
