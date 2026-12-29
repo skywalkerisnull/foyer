@@ -361,7 +361,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     private IEnumerable<string> About(Transaction transaction)
     {
         yield return AccountText.Day(transaction.Date, today);
-        yield return transaction.TransferAccountId.Length > 0 ? $"Transfer {(transaction.AmountCents < 0 ? "to" : "from")} {names!.AccountName(transaction.TransferAccountId)}"
+        yield return transaction.TransferAccountId.Length > 0 ? TransferText.Where(transaction.AmountCents, transaction.AccountId, transaction.TransferAccountId, names!)
             : transaction.Parts.Count > 0 ? "Split between categories"
             : names!.Category(transaction.CategoryId)?.Name ?? "No category";
         if (!transaction.Imported) yield return "Added by hand";

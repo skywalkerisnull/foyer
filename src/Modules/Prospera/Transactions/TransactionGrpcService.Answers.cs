@@ -41,6 +41,7 @@ public sealed partial class TransactionGrpcService
         var accounts = await db.LockAccountsAsync([.. before.Select(s => s.AccountId)], ct);
         var sides = await SidesOfAsync(id, ct);
         if (sides.Exists(s => !accounts.ContainsKey(s.AccountId))) throw RpcErrors.Stale();
+        if (sides is [var one, var two] && StraightThrough.Is(one.AccountId, two.AccountId)) throw RpcErrors.Precondition("This went straight through its account, so the forecast leaves it out.");
         // It changes no record of an account, so one that is open is enough: the payment still counts there.
         var on = sides.Select(s => s.AccountId).Concat(sides.Select(s => s.TransferAccountId).OfType<Guid>()).ToList();
         if (!await db.Accounts.AnyAsync(a => on.Contains(a.Id) && a.ClosedOn == null, ct)) throw RpcErrors.Precondition("The account is closed. Reopen it to change this.");
