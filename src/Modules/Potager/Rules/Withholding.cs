@@ -3,7 +3,8 @@ namespace Potager.Rules;
 /// <summary>A spray, as it bears on one thing it's recorded on. Whether that was in the ground is asked when it's recorded, and not again.</summary>
 /// <param name="On">The spray's day at home.</param>
 /// <param name="Days">Days before picking, from the label. Null when it doesn't say, or nobody has said.</param>
-public sealed record Sprayed(Guid SprayId, Guid ProductId, string Product, DateTimeOffset At, DateOnly On, int? Days);
+/// <param name="Check">The label is to be checked whatever its days are: they've been taken off the product, and nobody has said whether they were wrong here.</param>
+public sealed record Sprayed(Guid SprayId, Guid ProductId, string Product, DateTimeOffset At, DateOnly On, int? Days, bool Check = false);
 
 /// <param name="Until">The first day it may be picked, by the label. Null when no days are running.</param>
 /// <param name="By">The spray that says so.</param>
@@ -42,7 +43,7 @@ public static class Withholding
         ArgumentNullException.ThrowIfNull(sprays);
         var before = sprays.Where(s => s.On <= day && !(s.On == day && recorded < s.At)).ToList();
         var by = before.Where(s => s.Days is { } days && day < Clear(s.On, days)).MaxBy(s => Clear(s.On, s.Days!.Value));
-        var unsaid = before.Where(s => s.Days is null).MaxBy(s => s.At);
+        var unsaid = before.Where(s => s.Days is null || s.Check).MaxBy(s => s.At) is { } its ? its with { Days = null } : null;
         return by is null && unsaid is null ? null : new(by is null ? null : Clear(by.On, by.Days!.Value), by, unsaid);
     }
 

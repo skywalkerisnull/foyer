@@ -74,6 +74,10 @@
                             <WhereOptions Beds="beds" Free="free" Its="planting" Chosen="@Form.Bed" />
                         </select>
                     </Field>
+                    <div class="bed-changed">
+                        <Field Id="moved" Label="When did it move?" Hint="If you moved it to another bed. What each was sprayed with while it was there counts for it." Error="@Error("moved_on")"><input class="box" type="date" id="moved" name="Form.Moved" value="@Form.Moved" max="@Today" aria-describedby="moved-hint moved-error" /></Field>
+                        <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Always" value="true" checked="@Form.Always" />It was always there</label></div>
+                    </div>
                     @if (supports.Count > 0 && (planting.SupportId.Length > 0 || climbs)) { <ClimbsOn Name="Form.Support" Supports="supports" Chosen="@Form.Support" Error="@Error("support_id")" /> }
                     <Field Id="count" Label="How many plants" Error="@Error("count")"><input class="box" type="number" min="1" inputmode="numeric" id="count" name="Form.Count" value="@Form.Count" aria-describedby="count-error" /></Field>
                     <PlaceBoxes X="@Form.X" Y="@Form.Y" Wide="@Form.Wide" Long="@Form.Long" Layout="Form.Layout" Apart="@Form.Apart" Rows="@Form.Rows" Error="Error" />
@@ -116,6 +120,9 @@
         public string? WasNote { get; set; }
         public string? Support { get; set; }
         public string? WasSupport { get; set; }
+        /// <summary>Null on a page from before it was asked, and then nobody has said.</summary>
+        public string? Moved { get; set; }
+        public bool Always { get; set; }
         public string? X { get; set; }
         public string? Y { get; set; }
         public string? Wide { get; set; }
@@ -185,7 +192,7 @@
         var bed = beds.FirstOrDefault(b => b.Id == p.BedId) is { } its ? Places.Value(its, p.Patch) : p.BedId;
         var form = Said(p, bed);
         (form.Count, form.Layout, form.Apart, form.Rows) = (Numbers.Box(p.Count), p.Layout, Numbers.Box(p.SpacingCm), Numbers.Box(p.RowSpacingCm));
-        form.WasSet = form.Set;
+        (form.WasSet, form.Moved) = (form.Set, Today);
         return form;
     }
 
@@ -205,6 +212,7 @@
         now.Variety = Keep(typed.Variety, typed.WasVariety, now.Variety);
         now.Support = Keep(typed.Support, typed.WasSupport, now.Support);
         now.Bed = Keep(typed.Bed, typed.WasBed, now.Bed);
+        (now.Moved, now.Always) = (typed.Moved, typed.Always);
         now.Started = Keep(typed.Started, typed.WasStarted, now.Started);
         now.Ready = Keep(typed.Ready, typed.WasReady, now.Ready);
         now.Finished = Keep(typed.Finished, typed.WasFinished, now.Finished);
@@ -216,7 +224,7 @@
 
     private Task SaveAsync() => TryAsync(() => Api.SavePlantingAsync(new Planting
     {
-        Id = planting!.Id, PlantId = planting.PlantId, BedId = Places.BedOf(Form!.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, CameUp = Form.CameUp, Variety = Form.Variety ?? "", Note = Form.Note ?? "", Revision = Form.Revision ?? "",
+        Id = planting!.Id, PlantId = planting.PlantId, BedId = Places.BedOf(Form!.Bed), MovedOn = Places.BedOf(Form.Bed) == planting.BedId || Form.Always ? "" : Form.Moved is "" ? "?" : Form.Moved ?? "", AlwaysThere = Form.Always && Places.BedOf(Form.Bed) != planting.BedId, Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, CameUp = Form.CameUp, Variety = Form.Variety ?? "", Note = Form.Note ?? "", Revision = Form.Revision ?? "",
     }.With(supports.Count > 0 && (planting.SupportId.Length > 0 || climbs) ? Form.Support ?? "" : null), Context.RequestAborted), "note");
 
     private async Task FinishAsync()

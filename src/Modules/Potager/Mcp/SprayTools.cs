@@ -73,10 +73,12 @@ internal sealed class SprayTools(PotagerClient api)
     }
 
     [Rpc("CorrectSprayDays")]
-    [McpServerTool(Name = "correct_spray_days", Title = "Say whether earlier days were wrong", Destructive = true, Idempotent = true, OpenWorld = false), Description("After a product's days before picking are changed, sprays from before have askedDays in list_sprays: ask the person whether the old days were wrong for those too, and pass on what they say. Until then the longer is gone by. Never answer it for them.")]
-    public async Task<string> Correct([Description(FromProducts)] string productId, [Description("From list_sprays: those with askedDays.")] string[] sprayIds, [Description("The askedDays they were asked about.")] int days, [Description("Yes: those take these days too. No: they keep their own.")] bool wereWrong, CancellationToken ct)
+    [McpServerTool(Name = "correct_spray_days", Title = "Say whether earlier days were wrong", Destructive = true, Idempotent = true, OpenWorld = false), Description("After a product's days before picking are changed, sprays from before have askedDays, or askedToCheck when it has none now, in list_sprays: ask the person whether the old days were wrong for those too, and pass on what they say. Until then the longer is gone by. Never answer it for them.")]
+    public async Task<string> Correct([Description(FromProducts)] string productId, [Description("From list_sprays: those with askedDays or askedToCheck.")] string[] sprayIds, [Description("Yes: those take these days too, or none. No: they keep their own.")] bool wereWrong, [Description("The askedDays they were asked about. Leave out for askedToCheck.")] int? days = null, CancellationToken ct = default)
     {
-        await api.CorrectSprayDaysAsync(new() { ProductId = productId, SprayIds = { sprayIds }, WithholdingDays = days, WereWrong = wereWrong }, ct);
+        var request = new CorrectSprayDaysRequest { ProductId = productId, SprayIds = { sprayIds }, WereWrong = wereWrong };
+        if (days is { } its) request.WithholdingDays = its;
+        await api.CorrectSprayDaysAsync(request, ct);
         return "Done.";
     }
 

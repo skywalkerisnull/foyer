@@ -14,17 +14,17 @@
         {
             <section id="asked">
                 <h2>Was this wrong before too?</h2>
-                <p>The days before picking are now @now. @(asked.Count == 1 ? "This was" : "These were") sprayed with other days, and the longer goes until you say.</p>
+                <p>@(now is null ? "It has no days before picking now." : $"The days before picking are now {now}.") @(asked.Count == 1 ? "This was" : "These were") sprayed with @(now is null ? "some, so the label is to be checked" : "other days, and the longer goes") until you say.</p>
                 @Sprayed(asked)
                 <form method="post" action="/potager/spray/products/days">
                     <AntiforgeryToken /><input type="hidden" name="id" value="@Id" /><input type="hidden" name="days" value="@now" />
                     @foreach (var s in asked) { <input type="hidden" name="sprays" value="@s.Id" /> }
-                    <div class="btns"><button class="btn p" name="wrong" value="true">Yes, use @now for @(asked.Count == 1 ? "it" : "them") too</button><button class="btn" name="wrong" value="false">No, @(asked.Count == 1 ? "it was" : "they were") right</button></div>
+                    <div class="btns"><button class="btn p" name="wrong" value="true">Yes, @(now is null ? "none" : $"use {now}") for @(asked.Count == 1 ? "it" : "them") too</button><button class="btn" name="wrong" value="false">No, @(asked.Count == 1 ? "it was" : "they were") right</button></div>
                 </form>
             </section>
         }
         <section>
-            <p>Copy these from the label on your own bottle. Foyer doesn't know any product, and never suggests one or an amount.</p>
+            <p style="margin-bottom:18px">Copy these from the label on your own bottle. Foyer doesn't know any product, and never suggests one or an amount.</p>
             <form method="post" @onsubmit="SaveAsync" @formname="product" novalidate>
                 <AntiforgeryToken /><input type="hidden" name="Form.Revision" value="@Form.Revision" />
                 <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
@@ -79,7 +79,8 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private bool away;
-    private int now;
+    /// <summary>Null when the label doesn't say.</summary>
+    private int? now;
     private IReadOnlyList<Spray> asked = [], others = [];
     private string title = "Something you spray";
 
@@ -98,12 +99,9 @@
     {
         var p = (await Api.SprayProductsAsync(Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
         (title, away) = (p.Name, p.PutAway);
-        if (p.HasWithholdingDays)
-        {
-            now = p.WithholdingDays;
-            var its = await SpraysAsync(p.Id);
-            (asked, others) = ([.. its.Where(s => s.HasAskedDays)], [.. its.Where(s => !s.HasAskedDays && s.HasWithholdingDays && s.WithholdingDays != now)]);
-        }
+        now = p.HasWithholdingDays ? p.WithholdingDays : null;
+        var its = await SpraysAsync(p.Id);
+        (asked, others) = ([.. its.Where(s => s.HasAskedDays || s.AskedToCheck)], [.. its.Where(s => !s.HasAskedDays && !s.AskedToCheck && s.HasWithholdingDays && s.WithholdingDays != now)]);
 
         return new() { Revision = p.Revision, Name = p.Name, UsedFor = p.UsedFor, Rain = p.RainFreeHours > 0 ? p.RainFreeHours.ToString() : "", Hot = p.MaxC > 0 ? p.MaxC.ToString() : "", Picking = p.HasWithholdingDays ? p.WithholdingDays.ToString() : "", Again = p.ReapplyDays > 0 ? p.ReapplyDays.ToString() : "", Bees = p.BeeWarning, Note = p.Note };
     }
@@ -122,7 +120,7 @@
             // Here none is an answer, and empty is another.
             if (!string.IsNullOrWhiteSpace(Form.Picking)) said.WithholdingDays = int.TryParse(Form.Picking.Trim(), out var days) ? days : -1;
             var saved = Id is null ? await Api.AddSprayProductAsync(said, Context.RequestAborted) : await Api.SaveSprayProductAsync(said, Context.RequestAborted);
-            ask = Id is not null && (await SpraysAsync(saved.Id)).Any(s => s.HasAskedDays);
+            ask = Id is not null && (await SpraysAsync(saved.Id)).Any(s => s.HasAskedDays || s.AskedToCheck);
         }
         catch (ApiValidationException ex)
         {

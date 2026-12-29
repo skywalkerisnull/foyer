@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229004054_WhereItWas";
+    public override string LastMigrationId => "20261229010222_MovedOn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -873,9 +873,17 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("id");
 
+                b.Property<DateOnly>("ArrivedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("arrived_on");
+
                 b.Property<Guid?>("FromBedId")
                     .HasColumnType("uuid")
                     .HasColumnName("from_bed_id");
+
+                b.Property<DateOnly>("LeftOn")
+                    .HasColumnType("date")
+                    .HasColumnName("left_on");
 
                 b.Property<DateTimeOffset>("MovedAt")
                     .HasColumnType("timestamp with time zone")
@@ -891,11 +899,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("FromBedId");
-
                 b.HasIndex("PlantingId");
-
-                b.HasIndex("ToBedId");
 
                 b.ToTable("planting_moves", "potager");
             });
@@ -1036,6 +1040,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("bed_id");
 
+                b.Property<bool>("Tree")
+                    .HasColumnType("boolean")
+                    .HasColumnName("tree");
+
                 b.HasKey("SprayId", "BedId");
 
                 b.HasIndex("BedId");
@@ -1052,6 +1060,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<short?>("AskedDays")
                     .HasColumnType("smallint")
                     .HasColumnName("asked_days");
+
+                b.Property<bool>("AskedToCheck")
+                    .HasColumnType("boolean")
+                    .HasColumnName("asked_to_check");
 
                 b.Property<string>("Note")
                     .IsRequired()
@@ -1090,6 +1102,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("sprays", "potager", t =>
                     {
                         t.HasCheckConstraint("ck_sprays_asked", "asked_days IS NULL OR (asked_days BETWEEN 0 AND 365 AND withholding_days IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_sprays_asked_to_check", "NOT asked_to_check OR (asked_days IS NULL AND withholding_days IS NOT NULL)");
 
                         t.HasCheckConstraint("ck_sprays_withholding", "withholding_days BETWEEN 0 AND 365");
                     });
@@ -1430,21 +1444,11 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Potager.Data.PlantingMoveEntity", b =>
             {
-                b.HasOne("Potager.Data.BedEntity", null)
-                    .WithMany()
-                    .HasForeignKey("FromBedId")
-                    .OnDelete(DeleteBehavior.SetNull);
-
                 b.HasOne("Potager.Data.PlantingEntity", null)
                     .WithMany("Moves")
                     .HasForeignKey("PlantingId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
-
-                b.HasOne("Potager.Data.BedEntity", null)
-                    .WithMany()
-                    .HasForeignKey("ToBedId")
-                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Potager.Data.SeedPacketEntity", b =>

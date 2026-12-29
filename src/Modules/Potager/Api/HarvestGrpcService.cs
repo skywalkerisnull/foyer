@@ -40,7 +40,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         problems.Check(said.PlantingId.Length == 0 || planting is not null, "planting_id", "It's been removed. Choose another.");
         var plant = planting?.Plant ?? (Guid.TryParse(said.PlantId, out var plantId) ? await db.Plants.FirstOrDefaultAsync(p => p.Id == plantId, ct) : null);
         problems.Check(plant is not null, "plant_id", "Choose what was picked.");
-        var tree = Guid.TryParse(said.TreeId, out var treeId) ? await db.Beds.AsNoTracking().FirstOrDefaultAsync(b => b.Id == treeId && b.Kind == (short)BedKind.Tree, ct) : null;
+        var tree = Guid.TryParse(said.TreeId, out var treeId) ? await db.Beds.AsNoTracking().FirstOrDefaultAsync(b => b.Id == treeId && (b.Kind == (short)BedKind.Tree || db.SprayBeds.Any(s => s.BedId == b.Id && s.Tree)), ct) : null;
         problems.Check(said.TreeId.Length == 0 || tree is not null, "tree_id", "It's been removed. Choose another.");
         problems.Check(said.TreeId.Length == 0 || said.PlantingId.Length == 0, "tree_id", "Choose what's growing there, or the tree: not both.");
         var on = problems.Day(said.PickedOn, "picked_on") ?? clock.Today;

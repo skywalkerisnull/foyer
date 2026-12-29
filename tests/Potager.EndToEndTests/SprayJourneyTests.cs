@@ -137,6 +137,14 @@ public class SprayJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("main")).ToContainTextAsync("Remove this spray?");
         if (script) await EachFitsAsync(foyer, context, "remove", new Uri(page.Url).AbsolutePath.TrimStart('/'));
         if (!script) return;
+        // Only another bed asks how it came to be there.
+        var other = await AddAsync("beds", new { name = "Trellis" });
+        await GoAsync("plantings/" + tomatoes);
+        await Expect(page.GetByLabel("It was always there")).ToBeHiddenAsync();
+        await page.Locator("#bed").SelectOptionAsync(other);
+        await Expect(page.GetByLabel("When did it move?")).Not.ToHaveValueAsync("");
+        await page.GetByLabel("It was always there").CheckAsync();
+        if (Environment.GetEnvironmentVariable("SHOTS") is { } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "spray-moved-390.png"), FullPage = true });
         await AddAsync("spray-products", new { name = "Copper" });
         await AddAsync("beds", new { name = "Corner tree", kind = "BED_KIND_TREE" });
         await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
@@ -181,7 +189,7 @@ public class SprayJourneyTests(Services services, Browser browser)
             {
                 await page.GotoAsync(new Uri(foyer.Address, "/" + path).ToString());
                 await Expect(page.Locator("h1").First).ToBeVisibleAsync();
-                await page.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
+                await page.EvaluateAsync("document.querySelectorAll('main details').forEach(d => d.open = true)");
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"/{path} runs off the side at {width}");
                 if (shots is not null) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"spray-{called}-{width}-{scheme}-{n}.png") });
             }

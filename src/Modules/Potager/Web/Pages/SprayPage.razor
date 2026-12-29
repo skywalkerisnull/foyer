@@ -19,11 +19,11 @@ else if (outlook is not null)
         <div class="head"><h1>Spray</h1></div>
         @if (sprays.Sprays.FirstOrDefault(s => s.Id == Recorded) is { } saved)
         {
-            <div class="note" role="status"><p>Saved: @saved.ProductName, @saved.Where.</p>@if (saved.NoPicking.Length > 0) { <p><strong>@saved.NoPicking</strong></p> }@if (saved.PantryNote.Length > 0) { <p>@saved.PantryNote</p> }</div>
+            <div class="note" role="status"><p>Saved: @saved.ProductName, @saved.Where.</p>@if (saved.BedIds.Count > 0 && saved.Plants.Count > 0) { <p>It covers @JobRules.List([.. saved.Plants.Select(p => JobRules.Name(p))]).</p> }@if (saved.NoPicking.Length > 0) { <p><strong>@saved.NoPicking</strong></p> }@if (saved.PantryNote.Length > 0) { <p>@saved.PantryNote</p> }</div>
         }
         @if (may)
         {
-            @foreach (var asked in sprays.Sprays.Where(s => s.HasAskedDays).DistinctBy(s => s.ProductId)) { <div class="note"><p>You've changed the days before picking for @asked.ProductName. <a href="/potager/spray/products/@asked.ProductId">Were they wrong before too?</a></p></div> }
+            @foreach (var asked in sprays.Sprays.Where(s => s.HasAskedDays || s.AskedToCheck).DistinctBy(s => s.ProductId)) { <div class="note"><p>You've changed the days before picking for @asked.ProductName. <a href="/potager/spray/products/@asked.ProductId">Were they wrong before too?</a></p></div> }
         }
         @if (products.Count > 0)
         {

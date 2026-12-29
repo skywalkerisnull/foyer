@@ -25,7 +25,7 @@
                 </Field>
                 @if (trees.Count > 0)
                 {
-                    <Field Id="tree" Label="From a tree" Hint="For something picked from a tree that nothing is recorded as planted at. Not said, it's held to what each of those was sprayed with." Error="@Error("tree_id")">
+                    <Field Id="tree" Label="From a tree" Hint="For what's picked from the tree itself. Not said, and not recorded as growing anywhere, it's held to what every tree was sprayed with." Error="@Error("tree_id")">
                         <select class="box" id="tree" name="Form.Tree" aria-describedby="tree-hint tree-error">
                             <option value="">Not said</option>
                             @foreach (var t in trees) { <option value="@t.Id" data-picks=" @t.Id" selected="@(t.Id == Form.Tree)">@JobRules.In(t.Name, t.AreaName)@(sprays.NoPicking.FirstOrDefault(n => n.PlantingId.Length == 0 && n.BedId == t.Id) is { } held ? " · " + held.Says : "")</option> }
@@ -90,7 +90,7 @@
         // What's ready, then what will be soonest.
         growing = [.. (await g).OrderBy(x => x.ReadyOn.Length == 0).ThenBy(x => x.ReadyOn, StringComparer.Ordinal)];
         plants = await p;
-        trees = [.. (await Api.BedsAsync(Context.RequestAborted)).Where(b => b.Kind == BedKind.Tree && b.Growing.Count == 0).OrderBy(b => b.Name, StringComparer.CurrentCulture)];
+        trees = [.. (await Api.BedsAsync(Context.RequestAborted)).Where(b => b.Kind == BedKind.Tree || b.NoPicking.Length > 0).OrderBy(b => b.Name, StringComparer.CurrentCulture)];
         pantry = (await h).Pantry;
         sprays = await Api.SpraysAsync(ct: Context.RequestAborted);
         Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, Tree = Tree, On = Today, InPantry = true };

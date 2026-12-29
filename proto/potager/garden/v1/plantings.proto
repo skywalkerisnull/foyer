@@ -141,6 +141,13 @@ message Planting {
   optional bool climbs = 30;
   // "No picking until Tuesday 5 January.", or to check a label first. Empty when no spray is in the way today. Output only, while it's growing.
   string no_picking = 31;
+  // Only for an update that changes its bed: the day it moved, yyyy-MM-dd. That day it counts as in both. Left out, with always_there false, it counts as in both beds since it last moved, which warns too much rather than too little, and
+  // moved_says says so. Given with the same bed, it can only put its last move earlier. No warning is ever taken off by it.
+  string moved_on = 32;
+  // Only for an update: it was in this bed all along, since it last moved, and the other was a mistake. Not with moved_on.
+  bool always_there = 33;
+  // "Nobody said when it moved, so…" Only in the answer to an update that changed its bed and didn't say. Pass it on. Output only.
+  string moved_says = 34;
 }
 
 message ListPlantingsRequest {

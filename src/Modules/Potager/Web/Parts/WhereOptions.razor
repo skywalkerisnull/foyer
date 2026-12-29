@@ -21,5 +21,5 @@
     // A space that has gone since the page was drawn leaves the bed.
     protected override void OnParametersSet() => chosen = Beds.SelectMany(b => Places.In(b, Free, Its)).Any(p => p.Value == Chosen) ? Chosen : Places.BedOf(Chosen);
 
-    private RenderFragment One((string Value, string Name) place) => @<option value="@place.Value" selected="@(place.Value == chosen)">@place.Name</option>;
+    private RenderFragment One((string Value, string Name) place) => @<option value="@place.Value" selected="@(place.Value == chosen)" data-its="@(Its is { BedId.Length: > 0 } && Places.BedOf(place.Value) == Its.BedId ? "" : null)">@place.Name</option>;
 }

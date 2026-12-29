@@ -14,7 +14,7 @@ namespace Potager.Api;
 /// <summary>What was sprayed, what it says of picking, and who's waiting for a good time.</summary>
 public sealed partial class SprayGrpcService
 {
-    private const string Gone = "It's been removed. Choose another.";
+    private const string Gone = "It's been removed. Choose another.", Lost = "Something else that was sprayed has been removed since.";
 
     public override async Task<ListSpraysResponse> ListSprays(ListSpraysRequest request, ServerCallContext context)
     {
@@ -50,13 +50,21 @@ public sealed partial class SprayGrpcService
         var (bedIds, plantingIds) = (Ids(said.BedIds, "bed_ids"), Ids(said.PlantingIds, "planting_ids"));
         problems.Check(bedIds.Length + plantingIds.Length > 0, "bed_ids", "Choose what was sprayed.");
         var beds = await db.Beds.FromSql($"SELECT * FROM potager.beds WHERE id = ANY({bedIds}) ORDER BY id FOR UPDATE").AsNoTracking().ToListAsync(ct);
-        problems.Check(beds.Count == bedIds.Length, "bed_ids", "One of those has been removed. Choose again.");
+        problems.Check(beds.Count == bedIds.Length || request.PassOverRemoved, "bed_ids", "One of those has been removed. Choose again.");
         var on = clock.DayOf(at);
         var plantings = await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Moves).AsSingleQuery()
             .Where(p => plantingIds.Contains(p.Id) || (p.BedId != null && bedIds.Contains(p.BedId.Value)) || p.Moves.Any(m => m.FromBedId != null && bedIds.Contains(m.FromBedId.Value))).ToListAsync(ct);
         // By where it was that day, which isn't always where it is.
         plantings = [.. plantings.Where(p => plantingIds.Contains(p.Id) || sprayings.WasIn(p, bedIds, on))];
-        problems.Check(plantingIds.All(p => plantings.Any(x => x.Id == p)), "planting_ids", "One of those has been removed. Choose again.");
+        problems.Check(plantingIds.All(p => plantings.Any(x => x.Id == p)) || request.PassOverRemoved, "planting_ids", "One of those has been removed. Choose again.");
+        if (request.PassOverRemoved && (beds.Count < bedIds.Length || !plantingIds.All(p => plantings.Any(x => x.Id == p))))
+        {
+            // What was moved out of a bed that's gone has been found by now.
+            bedIds = [.. beds.Select(b => b.Id)];
+            problems.Check(beds.Count + plantings.Count > 0, "bed_ids", "What was sprayed has been removed. Choose again.");
+            if (note.Length + Lost.Length < 500) note = $"{note} {Lost}".Trim();
+        }
+
         if (plantings.FirstOrDefault(p => p.StartedOn > on || p.FinishedOn < on) is { } absent) problems.Add("planting_ids", $"{absent.Plant.Name} wasn't in the ground that day.");
         var days = said.HasWithholdingDays ? Days(problems, said.WithholdingDays) : null;
         problems.Check(!(said.HasWithholdingDays && request.LabelDoesntSay), "withholding_days", "Give the days, or say that the label doesn't: not both.");
@@ -72,7 +80,7 @@ public sealed partial class SprayGrpcService
         }
 
         var spray = new SprayEntity { Id = id, ProductId = product.Id, SprayedAt = at, WithholdingDays = product.WithholdingDays, Note = note, SprayedBy = await gardeners.WhoAsync(user, ct), RecordedAt = clock.Now };
-        spray.Beds.AddRange(bedIds.Select(b => new SprayBedEntity { BedId = b }));
+        spray.Beds.AddRange(beds.Select(b => new SprayBedEntity { BedId = b.Id, Tree = b.Kind == (short)BedKind.Tree }));
         spray.Plantings.AddRange(plantings.Select(p => new SprayPlantingEntity { PlantingId = p.Id }));
         db.Sprays.Add(spray);
         var who = Subject(user);
@@ -148,10 +156,18 @@ public sealed partial class SprayGrpcService
     /// </summary>
     private async Task DaysSaidAsync(SprayProductEntity product, CancellationToken ct)
     {
-        if (product.WithholdingDays is not { } days) return;
+        if (product.WithholdingDays is not { } days)
+        {
+            // Its label doesn't say after all. The longest one can is what it might matter for.
+            foreach (var s in await db.Sprays.Where(s => s.ProductId == product.Id && s.WithholdingDays != null).ToListAsync(ct)) (s.AskedDays, s.AskedToCheck) = (null, clock.Today < Withholding.Clear(clock.DayOf(s.SprayedAt), 365));
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
         await db.Sprays.Where(s => s.ProductId == product.Id && s.WithholdingDays == null).ExecuteUpdateAsync(u => u.SetProperty(s => s.WithholdingDays, days), ct);
         foreach (var s in await db.Sprays.Where(s => s.ProductId == product.Id).ToListAsync(ct))
         {
+            s.AskedToCheck = false;
             s.AskedDays = s.WithholdingDays != days && clock.Today < Withholding.Clear(clock.DayOf(s.SprayedAt), Math.Max(s.WithholdingDays!.Value, days)) ? days : null;
         }
 
@@ -169,12 +185,12 @@ public sealed partial class SprayGrpcService
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var product = await HeldAsync(id, ct) ?? throw Rpc.NotFound("Product");
         // It was asked about these days, and yes to others isn't yes to these.
-        problems.Check(request.HasWithholdingDays && product.WithholdingDays == request.WithholdingDays, "withholding_days", "The days have been changed since. Look again.");
+        problems.Check(product.WithholdingDays == (request.HasWithholdingDays ? request.WithholdingDays : null), "withholding_days", "The days have been changed since. Look again.");
         problems.Throw();
         foreach (var s in await db.Sprays.Where(s => s.ProductId == id && sprays.Contains(s.Id)).ToListAsync(ct))
         {
             if (request.WereWrong) s.WithholdingDays = product.WithholdingDays;
-            s.AskedDays = null;
+            (s.AskedDays, s.AskedToCheck) = (null, false);
         }
 
         await db.SaveChangesAsync(ct);
@@ -227,14 +243,14 @@ public sealed partial class SprayGrpcService
         // One removed since went from the spray too, and isn't another. A bed brings what was in it, so there may be more than was named.
         beds = await db.Beds.Where(b => beds.Contains(b.Id)).Select(b => b.Id).ToArrayAsync(ct);
         plantings = await db.Plantings.Where(p => plantings.Contains(p.Id)).Select(p => p.Id).ToArrayAsync(ct);
-        var same = beds.ToHashSet().SetEquals(itsBeds) && (beds.Length > 0 ? plantings.All(itsPlantings.Contains) : plantings.ToHashSet().SetEquals(itsPlantings)) && (said.SprayedAt.Length == 0 || Moment(said.SprayedAt, new()) == before.SprayedAt);
-        if (!same || said.ProductId != before.ProductId.ToString() || note != before.Note || before.SprayedBy != await gardeners.WhoAsync(context.User(), context.CancellationToken)) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
+        var same = beds.ToHashSet().SetEquals(itsBeds) && (said.BedIds.Count > 0 ? plantings.All(itsPlantings.Contains) : plantings.ToHashSet().SetEquals(itsPlantings)) && (said.SprayedAt.Length == 0 || Moment(said.SprayedAt, new()) == before.SprayedAt);
+        if (!same || said.ProductId != before.ProductId.ToString() || (note != before.Note && $"{note} {Lost}".Trim() != before.Note) || before.SprayedBy != await gardeners.WhoAsync(context.User(), context.CancellationToken)) Problems.Throw("id", "That one's already saved. Save again to record this as well.");
         return new() { Spray = await OneAsync(before.Id, context) };
 
         static Guid[] Ids(IEnumerable<string> given) => [.. given.Select(g => Guid.TryParse(g, out var id) ? id : Guid.Empty).Distinct()];
     }
 
-    [GeneratedRegex(@"(Z|[+-]\d\d(:?\d\d)?)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\d:\d\d(:\d\d(\.\d+)?)?\s*(Z|[+-]\d\d(:?\d\d)?)\s*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex Offset();
 
     private IQueryable<SprayEntity> Whole() => db.Sprays.AsNoTracking().AsSplitQuery().Include(s => s.Product).Include(s => s.Beds).ThenInclude(b => b.Bed).Include(s => s.Plantings).ThenInclude(p => p.Planting.Plant).Include(s => s.Plantings).ThenInclude(p => p.Planting.Bed);
@@ -255,7 +271,7 @@ public sealed partial class SprayGrpcService
             {
                 Id = s.Id.ToString(), ProductId = s.ProductId.ToString(), ProductName = s.Product.Name, SprayedAt = Iso(s.SprayedAt), Note = s.Note, SprayedBy = everyone.Find(s.SprayedBy)?.Name ?? "", MayDelete = may,
                 BedIds = { s.Beds.Select(b => b.BedId.ToString()) }, PlantingIds = { s.Plantings.Select(p => p.PlantingId.ToString()) }, Where = Where(s),
-                NoPicking = Mine(s)?.Says(today) ?? "", PantryNote = listed && names.Count > 0 ? $"Mise may still list {JobRules.List([.. names.Select(n => JobRules.Name(n))])} as ready in the garden." : "",
+                NoPicking = Mine(s)?.Says(today) ?? "", AskedToCheck = s.AskedToCheck, Plants = { s.Plantings.Select(p => p.Planting.Plant.Name).Distinct().Order(StringComparer.CurrentCulture) }, PantryNote = listed && names.Count > 0 ? $"Mise may still list {JobRules.List([.. names.Select(n => JobRules.Name(n))])} as ready in the garden." : "",
             };
             if (s.WithholdingDays is { } days) its.WithholdingDays = days;
             if (s.AskedDays is { } asked) its.AskedDays = asked;
@@ -273,7 +289,7 @@ public sealed partial class SprayGrpcService
     private async Task<IReadOnlyList<NoPicking>> NoPickingAsync(CancellationToken ct)
     {
         var (now, today, areas) = (await sprayings.NowAsync(ct), clock.Today, await AreaNames.ReadAsync(db, ct));
-        Guid[] plantings = [.. now.ByPlanting.Select(p => p.Key)], trees = [.. now.Bare.Select(t => t.Bed)];
+        Guid[] plantings = [.. now.ByPlanting.Select(p => p.Key)], trees = [.. now.Trees.Keys];
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Include(p => p.Bed).Where(p => p.FinishedOn == null && plantings.Contains(p.Id)).ToListAsync(ct))
             .Select(p => (Planting: p.Id.ToString(), Bed: p.BedId?.ToString() ?? "", Name: p.Bed is null ? p.Plant.Name : $"{p.Plant.Name}, {JobRules.In(p.Bed.Name, areas.Of(p.Bed))}", Held: now.Of(p)));
         var bare = (await db.Beds.AsNoTracking().Where(b => trees.Contains(b.Id)).ToListAsync(ct)).Select(b => (Planting: "", Bed: b.Id.ToString(), Name: JobRules.In(b.Name, areas.Of(b)), Held: Withholding.On(today, now.Trees[b.Id].Its)));

@@ -177,9 +177,10 @@ internal sealed class GardenTools(PotagerClient api)
         Of(await api.SavePlantingAsync(new Planting { SupportId = supportId ?? "", Patch = place?.ToPatch(), Layout = (Layout)(setOut ?? 0), SpacingCm = spacingCm ?? 0, RowSpacingCm = rowSpacingCm ?? 0, Count = count, PlantId = plantId ?? "", PacketId = packetId ?? "", PacketLeft = (SeedLeft)(packetLeft ?? 0), SeedsUsed = seedsUsed, Variety = variety ?? "", BedId = bedId, StartedOn = startedOn ?? "", Start = (Start)(start ?? 0), ReadyOn = readyOn ?? "", Note = note ?? "" }.Climbing(climbs), ct));
 
     [Rpc("ListPlantings", "UpdatePlanting")]
-    [McpServerTool(Name = "update_planting", Title = "Change a planting", Destructive = true, Idempotent = true, OpenWorld = false), Description("Corrects a planting. Only what's given changes. An empty readyOn is worked out again; an empty finishedOn puts it back in the ground.")]
+    [McpServerTool(Name = "update_planting", Title = "Change a planting", Destructive = true, Idempotent = true, OpenWorld = false), Description("Corrects a planting. Only what's given changes. An empty readyOn is worked out again; an empty finishedOn puts it back in the ground. When its bed changes, ask when it moved, or whether it was always there; pass on movedSays when the answer has it.")]
     public async Task<string> UpdatePlanting([Description(FromPlantings)] string plantingId, string? bedId = null, string? startedOn = null, string? readyOn = null, string? finishedOn = null, HowItWent? outcome = null, HowItCameUp? cameUp = null, string? variety = null, string? note = null,
-        [Description(Place)] BedPart? place = null, SetOut? setOut = null, [Description("Centimetres between plants.")] int? spacingCm = null, [Description("Centimetres between rows.")] int? rowSpacingCm = null, int? count = null, [Description(SupportTools.FromSupports + " Empty: nothing.")] string? supportId = null, CancellationToken ct = default)
+        [Description(Place)] BedPart? place = null, SetOut? setOut = null, [Description("Centimetres between plants.")] int? spacingCm = null, [Description("Centimetres between rows.")] int? rowSpacingCm = null, int? count = null, [Description(SupportTools.FromSupports + " Empty: nothing.")] string? supportId = null,
+        [Description("With bedId: the day it moved, yyyy-MM-dd. Leave out when they haven't said.")] string? movedOn = null, [Description("With bedId: it was there all along, and the other bed was a mistake. Only when they say so.")] bool alwaysThere = false, CancellationToken ct = default)
     {
         var planting = Find(await api.PlantingsAsync(ct: ct), p => p.Id, plantingId, "list_plantings").Clone();
         (planting.BedId, planting.StartedOn, planting.ReadyOn) = (bedId ?? planting.BedId, startedOn ?? planting.StartedOn, readyOn ?? planting.ReadyOn);
@@ -187,6 +188,7 @@ internal sealed class GardenTools(PotagerClient api)
         (planting.CameUp, planting.Variety) = (cameUp is { } up ? (CameUp)up : planting.CameUp, variety ?? planting.Variety);
         if (place is not null) planting.Patch = place.ToPatch();
         if (supportId is not null) planting.SupportId = supportId;
+        (planting.MovedOn, planting.AlwaysThere) = (movedOn ?? "", alwaysThere);
         (planting.Layout, planting.SpacingCm, planting.RowSpacingCm, planting.Count) = (setOut is { } set ? (Layout)set : planting.Layout, spacingCm ?? planting.SpacingCm, rowSpacingCm ?? planting.RowSpacingCm, count ?? planting.Count);
         return Of(await api.SavePlantingAsync(planting, ct));
     }

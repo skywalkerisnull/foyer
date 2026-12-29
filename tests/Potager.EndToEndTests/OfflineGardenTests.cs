@@ -206,8 +206,13 @@ public class OfflineGardenTests(Services services, Browser browser)
         await Expect(page.GetByLabel("Back fence")).ToBeCheckedAsync();
         await Expect(page.GetByLabel("Note")).ToHaveValueAsync("Both sides");
         await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · 4 days before picking" });
+        // The connection goes again before it's saved, so it waits as well, and takes the first with it.
+        await page.Context.SetOfflineAsync(true);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('offline'))");
         await Button(page, "Save").ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Saved: Shed oil, Back fence.");
+        await HoldsAsync(page, "async () => JSON.parse(localStorage.getItem('foyer.outbox')).length === 2");
+        await page.Context.SetOfflineAsync(false);
+        await page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
         await HoldsAsync(page, "async () => JSON.parse(localStorage.getItem('foyer.outbox') ?? '[]').length === 0");
         Assert.Equal("Both sides", (string)Assert.Single((await ReadAsync(api, "sprays"))["sprays"]!.AsArray())!["note"]!);
     }

@@ -169,13 +169,16 @@
     return token && who ? { token, who } : null;
   }
 
+  // One that was refused and stayed, filled in again and kept as well: the later one goes, and the first goes with it once it's saved.
+  const replaces = (later, change) => !!change.why && later.at > change.at && later.url === change.url && field(change, 'Form.Id') !== null && field(later, 'Form.Id') === field(change, 'Form.Id');
+
   // In order, as plain form posts: a refused one comes back to a page with error= in its address. False when they have to wait
   // (signed out, or as somebody else).
   async function sendChanges() {
     if (list(OUTBOX).length === 0) return true;
     const session = await signedIn('/');
     if (!session) return false;
-    for (let change; (change = list(OUTBOX).find(c => !kept.has(c.id)));) {
+    for (let change; (change = list(OUTBOX).find(c => !kept.has(c.id) && !list(OUTBOX).some(n => replaces(n, c))));) {
       if (change.user && change.user !== session.who) return false;
       const body = new URLSearchParams([['__RequestVerificationToken', session.token], ...change.fields]);
       const { response } = await live(change.url, { method: 'POST', body, headers: { 'X-Foyer-Change': change.id, 'X-Foyer-Made': String(change.at ?? '') } }, 20000);
@@ -184,12 +187,12 @@
       let why = at.searchParams.get('error');
       if (!why && (!response.ok || at.pathname === '/denied')) why = response.status === 404 ? "It's no longer there." : "You can't do that.";
       if (why && at.searchParams.has('keep')) {
-        kept.add(change.id);
+        for (const c of list(OUTBOX)) if (c.id === change.id || replaces(change, c)) kept.add(c.id);
         setList(OUTBOX, list(OUTBOX).map(c => c.id === change.id ? { ...c, why } : c));
         continue;
       }
       if (why) couldnt(change.label, why);
-      setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id));
+      setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id && (why || !replaces(change, c))));
     }
     return true;
   }

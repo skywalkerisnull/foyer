@@ -57,7 +57,7 @@ service SprayService {
     };
   }
 
-  // Answers whether a product's days before picking were wrong for sprays recorded before they were changed: each has asked_days. Yes gives them the product's; no leaves them their own. Until it's answered the longer is gone by.
+  // Answers whether a product's days before picking were wrong for sprays recorded before they were changed: each has asked_days or asked_to_check. Yes gives them the product's; no leaves them their own. Until it's answered the longer is gone by.
   rpc CorrectSprayDays(CorrectSprayDaysRequest) returns (CorrectSprayDaysResponse) {
     option (google.api.http) = {
       post: "/v1/spray-products/{product_id}:correctDays"
@@ -232,11 +232,15 @@ message Spray {
   string pantry_note = 13;
   // The product's days before picking, changed since, while nobody has said whether withholding_days was wrong too: the longer is gone by. Unset when there's nothing to ask. Output only.
   optional int32 asked_days = 14;
+  // As asked_days, when the product has none any more: the label is to be checked, until somebody says. Output only.
+  bool asked_to_check = 15;
+  // The plants it covers, by name. Output only.
+  repeated string plants = 16;
 }
 
 // Something that may not be picked yet, by a label, or whose label has to be looked at first.
 message NoPicking {
-  // Empty for a tree that has nothing recorded as planted there.
+  // Empty for a tree itself, whatever is recorded as planted at it.
   string planting_id = 1;
   string bed_id = 2;
   string name = 3;
@@ -265,6 +269,8 @@ message RecordSprayRequest {
   Spray spray = 1;
   // The label has been looked at, and gives no days before picking. Only for a product that has none.
   bool label_doesnt_say = 2;
+  // It waited on a phone: beds and plantings removed since are passed over, though not what was moved out of them before, and the note says so. With nothing left it's refused.
+  bool pass_over_removed = 3;
 }
 
 message RecordSprayResponse {
@@ -277,7 +283,7 @@ message CorrectSprayDaysRequest {
   repeated string spray_ids = 2;
   // Their days were wrong before too.
   bool were_wrong = 3;
-  // The product's days as they were asked about: refused when they've been changed since.
+  // The product's days as they were asked about, left out when it has none: refused when they've been changed since.
   optional int32 withholding_days = 4;
 }
 

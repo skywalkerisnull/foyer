@@ -34,14 +34,6 @@ public sealed partial class SprayDiaryTests
         return (string?)picked["harvest"]!["sprayWarning"] ?? "";
     }
 
-    /// <summary>As if it had been moved that many days ago.</summary>
-    private static async Task MovedAgoAsync(Arrangement foyer, int days)
-    {
-        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
-        await using var set = data.CreateCommand($"UPDATE potager.planting_moves SET moved_at = moved_at - interval '{days} days'");
-        Assert.True(await set.ExecuteNonQueryAsync(Ct) > 0);
-    }
-
     [Fact]
     public async Task A_sprayed_trees_days_hold_whatever_is_recorded_there_afterwards()
     {
@@ -65,9 +57,37 @@ public sealed partial class SprayDiaryTests
         var planting = await api.PlantingAsync("Beans", tree, 0, 0);
         Assert.StartsWith("No picking until", await SaysAsync(api, planting), StringComparison.Ordinal);
         Assert.StartsWith("Picked too early", await WarnedAsync(api, new { plantingId = planting, amount = 1, unit = "HARVEST_UNIT_KILOGRAM" }, pantry: true), StringComparison.Ordinal);
-        Assert.Equal(planting, (string)Assert.Single((await api.ReadAsync(Sprays)).All("noPicking"))!["plantingId"]!);
-        // What's from elsewhere isn't held up by a tree with something recorded at it.
+        Assert.Equal(["", planting], (await api.ReadAsync(Sprays)).All("noPicking").Select(h => (string)h!["plantingId"]!).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task What_grows_under_a_sprayed_tree_isnt_the_tree()
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var tree = await api.BedAsync(also: new { name = "Corner tree", kind = "BED_KIND_TREE" });
+        await SprayAsync(api, await ProductAsync(api, days: 14), [tree], 2);
+        var under = await api.PlantingAsync("Lettuce", tree, 30, 0);
+
+        // The tree's own fruit isn't recorded as growing anywhere, so it's held, and stays out of the pantry.
+        var beans = await api.PlantAsync("Beans");
+        Assert.StartsWith("It doesn't say where from, and Corner tree was sprayed ", await WarnedAsync(api, new { plantId = beans, amount = 1, unit = "HARVEST_UNIT_KILOGRAM" }, pantry: true), StringComparison.Ordinal);
+        Assert.Contains($"<option value=\"{tree}\"", await alex.GetStringAsync("/potager/harvests/new", Ct), StringComparison.Ordinal);
+        async Task<string> TreeAsync() => (string?)(await api.ReadAsync("/potager/v1/beds/" + tree))["bed"]!["noPicking"] ?? "";
+        Assert.StartsWith("No picking until", await TreeAsync(), StringComparison.Ordinal);
+        // What's growing in a box is from the box.
+        await api.PlantingAsync("Basil", await api.BedAsync("Box"), 30, 0);
         Assert.Equal("", await WarnedAsync(api, new { plantId = await api.PlantAsync("Basil"), amount = 1, unit = "HARVEST_UNIT_BUNCH" }));
+
+        // Neither the day that's finished, nor calling the tree a bed, takes it off.
+        await api.AddAsync($"/potager/v1/plantings/{under}:finish", new { outcome = "OUTCOME_WELL" });
+        Assert.StartsWith("No picking until", await TreeAsync(), StringComparison.Ordinal);
+        var its = (await api.ReadAsync("/potager/v1/beds/" + tree))["bed"]!;
+        its["kind"] = "BED_KIND_BED";
+        (await api.PutAsJsonAsync("/potager/v1/beds/" + tree, its, Ct)).EnsureSuccessStatusCode();
+        Assert.StartsWith("No picking until", await TreeAsync(), StringComparison.Ordinal);
+        Assert.StartsWith("Picked too early", await WarnedAsync(api, new { plantId = beans, treeId = tree, amount = 1, unit = "HARVEST_UNIT_EACH" }), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -77,9 +97,8 @@ public sealed partial class SprayDiaryTests
         using var api = await foyer.ApiAsync("parent");
         var (bed, other) = (await api.BedAsync(), await api.BedAsync("Trellis"));
         var (tomatoes, basil) = (await api.PlantingAsync("Tomatoes", bed, 60, 10), await api.PlantingAsync("Basil", other, 60, 10));
-        await ChangeAsync(api, tomatoes, p => p["bedId"] = other);
-        await ChangeAsync(api, basil, p => p["bedId"] = bed);
-        await MovedAgoAsync(foyer, 2);
+        await ChangeAsync(api, tomatoes, p => (p["bedId"], p["movedOn"]) = (other, Garden.Day(-2)));
+        await ChangeAsync(api, basil, p => (p["bedId"], p["movedOn"]) = (bed, Garden.Day(-2)));
         await SprayAsync(api, await ProductAsync(api, days: 20), [bed], 4);
         Assert.StartsWith("No picking until", await SaysAsync(api, tomatoes), StringComparison.Ordinal);
         Assert.Equal("", await SaysAsync(api, basil));
@@ -90,6 +109,123 @@ public sealed partial class SprayDiaryTests
         // A start put later doesn't take the warning off what was recorded as sprayed.
         await ChangeAsync(api, tomatoes, p => p["startedOn"] = Garden.Day(-1));
         Assert.StartsWith("No picking until", await SaysAsync(api, tomatoes), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_move_is_dated_by_when_it_moved()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        var (bed, other) = (await api.BedAsync(), await api.BedAsync("Trellis"));
+        await SprayAsync(api, await ProductAsync(api, days: 20), [bed], 4);
+        async Task<JsonNode> SaveAsync(string planting, string to, string? on = null, bool always = false)
+        {
+            using var answer = await SendAsync(planting, to, on, always);
+            Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(Ct));
+            return JsonNode.Parse(await answer.Content.ReadAsStringAsync(Ct))!;
+        }
+
+        async Task<HttpResponseMessage> SendAsync(string planting, string to, string? on, bool always)
+        {
+            var its = (await api.ReadAsync("/potager/v1/plantings")).All("plantings").Single(p => (string)p!["id"]! == planting)!;
+            (its["bedId"], its["alwaysThere"]) = (to, always);
+            if (on is not null) its["movedOn"] = on;
+            return await api.PutAsJsonAsync("/potager/v1/plantings/" + planting, its, Ct);
+        }
+
+        // Moved in the day before that was sprayed, and written down today.
+        Assert.StartsWith("No picking until", (string)(await SaveAsync(await api.PlantingAsync("Tomatoes", other, 60, 0), bed, Garden.Day(-5)))["noPicking"]!, StringComparison.Ordinal);
+        // The day after: it wasn't there yet.
+        var after = await api.PlantingAsync("Basil", other, 60, 0);
+        Assert.Equal("", (string?)(await SaveAsync(after, bed, Garden.Day(-3)))["movedSays"] ?? "");
+        Assert.Equal("", await SaysAsync(api, after));
+        // And then it turns out it had always been: only ever more is held.
+        Assert.StartsWith("No picking until", (string)(await SaveAsync(after, bed, always: true))["noPicking"]!, StringComparison.Ordinal);
+        Assert.StartsWith("No picking until", (string)(await SaveAsync(after, bed, Garden.Day(0)))["noPicking"]!, StringComparison.Ordinal);
+
+        // Nobody said: in both since it went in, and the answer says so.
+        var unsaid = await SaveAsync(await api.PlantingAsync("Lettuce", other, 60, 0), bed);
+        Assert.StartsWith("No picking until", (string)unsaid["noPicking"]!, StringComparison.Ordinal);
+        Assert.StartsWith("Nobody said when it moved, so it counts as in both Trellis and Back fence from ", (string)unsaid["movedSays"]!, StringComparison.Ordinal);
+
+        // Always there is since it last moved, however many beds were named by mistake.
+        var third = await api.BedAsync("Third");
+        var moved = await api.PlantingAsync("Carrots", bed, 60, 0);
+        await SaveAsync(moved, other, Garden.Day(-10));
+        await SaveAsync(moved, third, always: true);
+        await SprayAsync(api, await ProductAsync(api, "Soap", 30), [third], 12);
+        var soap = (await api.ReadAsync(Sprays)).All("sprays").First(s => (string)s!["productName"]! == "Soap")!;
+        Assert.DoesNotContain(moved, soap["plantingIds"]?.AsArray().Select(p => (string)p!) ?? []);
+        Assert.Equal(["moved_on"], await (await SendAsync(moved, bed, Garden.Day(-11), false)).RefusedAsync());
+        Assert.Equal(["moved_on"], await (await SendAsync(moved, bed, Garden.Day(1), false)).RefusedAsync());
+        Assert.Equal(["moved_on"], await (await SendAsync(moved, bed, Garden.Day(-1), true)).RefusedAsync());
+
+        // By the page, as a plain form.
+        using var alex = await foyer.SignInAsync("alex");
+        async Task<string> PressAsync(string planting, params (string Name, string Value)[] said)
+        {
+            var page = await alex.GetStringAsync("/potager/plantings/" + planting, Ct);
+            Assert.Contains($"name=\"Form.Moved\" value=\"{Garden.Day(0)}\"", page, StringComparison.Ordinal);
+            var revision = WebUtility.HtmlDecode(Regex.Match(page, "name=\"Form.Revision\" value=\"([^\"]*)\"").Groups[1].Value);
+            var form = new Dictionary<string, string> { ["__RequestVerificationToken"] = Token().Match(page).Groups[1].Value, ["_handler"] = "planting", ["Form.Revision"] = revision, ["Form.Bed"] = bed, ["Form.Started"] = Garden.Day(-60) };
+            foreach (var (name, value) in said) form[name] = value;
+            using var sent = await alex.PostAsync("/potager/plantings/" + planting, new FormUrlEncodedContent(form), Ct);
+            Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
+            return await SaysAsync(api, planting);
+        }
+
+        Assert.Equal("", await PressAsync(await api.PlantingAsync("Zucchini", other, 60, 0), ("Form.Moved", Garden.Day(0))));
+        Assert.StartsWith("No picking until", await PressAsync(await api.PlantingAsync("Beans", other, 60, 0), ("Form.Moved", Garden.Day(0)), ("Form.Always", "true")), StringComparison.Ordinal);
+        // One left open since before it was asked says neither.
+        Assert.StartsWith("No picking until", await PressAsync(await api.PlantingAsync("Pumpkins", other, 60, 0)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Days_taken_off_a_product_are_asked_about_too_and_only_once()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        var bed = await api.BedAsync();
+        var planting = await api.PlantingAsync("Tomatoes", bed, 60, 0);
+        var product = await ProductAsync(api, days: 1);
+        var spray = (string)(await SprayAsync(api, product, [bed], 5))["id"]!;
+        Assert.Equal("", await SaysAsync(api, planting));
+        await DaysAsync(api, null);
+        Assert.Contains("check the label before picking", await SaysAsync(api, planting), StringComparison.Ordinal);
+        async Task<bool> AskedAsync() => (bool?)(await api.ReadAsync(Sprays)).All("sprays").Single()!["askedToCheck"] ?? false;
+        Assert.True(await AskedAsync());
+        using var alex = await foyer.SignInAsync("alex");
+        async Task SayAsync(string wrong)
+        {
+            var page = await alex.GetStringAsync("/potager/spray/products/" + product, Ct);
+            Assert.Contains("Was this wrong before too?", page, StringComparison.Ordinal);
+            using var sent = await alex.PostAsync("/potager/spray/products/days", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(page).Groups[1].Value), new("id", product), new("days", ""), new("sprays", spray), new("wrong", wrong)]), Ct);
+            Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
+            Assert.False(await AskedAsync());
+        }
+
+        await SayAsync("false");
+        Assert.Equal("", await SaysAsync(api, planting));
+
+        // Answered, it isn't asked again when something else about it is changed.
+        async Task NoteAsync(string note)
+        {
+            var its = (await api.ReadAsync(Products)).All("products").Single()!;
+            its["note"] = note;
+            (await api.PutAsJsonAsync($"{Products}/{product}", its, Ct)).EnsureSuccessStatusCode();
+        }
+
+        await NoteAsync("On the top shelf");
+        Assert.False(await AskedAsync());
+        await DaysAsync(api, 14);
+        (await api.PostAsJsonAsync($"{Products}/{product}:correctDays", new { sprayIds = new[] { spray }, wereWrong = false, withholdingDays = 14 }, Ct)).EnsureSuccessStatusCode();
+        await NoteAsync("On the bottom shelf");
+        Assert.Null((await api.ReadAsync(Sprays)).All("sprays").Single()!["askedDays"]);
+
+        // Yes: nobody knows them for that one either.
+        await DaysAsync(api, null);
+        await SayAsync("true");
+        Assert.Contains("check the label before picking", await SaysAsync(api, planting), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -164,9 +300,16 @@ public sealed partial class SprayDiaryTests
         Assert.DoesNotContain("error=", await SendAsync(bed, gone), StringComparison.Ordinal);
         var saved = Assert.Single((await api.ReadAsync(Sprays)).All("sprays"))!;
         Assert.Equal(("Back fence", "Something else that was sprayed has been removed since."), ((string)saved["where"]!, (string)saved["note"]!));
+        // What was moved out of one before that was removed is found all the same.
+        var emptied = await api.BedAsync("Emptied");
+        var moved = await api.PlantingAsync("Basil", emptied, 60, 0);
+        await ChangeAsync(api, moved, p => (p["bedId"], p["movedOn"]) = (bed, Garden.Day(0)));
+        (await api.DeleteAsync("/potager/v1/beds/" + emptied, Ct)).EnsureSuccessStatusCode();
+        Assert.DoesNotContain("error=", await SendAsync(emptied), StringComparison.Ordinal);
+        Assert.Contains((await api.ReadAsync(Sprays)).All("sprays"), s => s!["plantingIds"]!.AsArray().Select(p => (string)p!).SequenceEqual([moved]));
         // Nothing left of it, or something else wrong: it stays on the phone.
         foreach (var refused in new[] { await SendAsync(gone), await SendAsync() }) Assert.Matches("error=.+&keep=1", refused);
-        Assert.Single((await api.ReadAsync(Sprays)).All("sprays"));
+        Assert.Equal(2, (await api.ReadAsync(Sprays)).All("sprays").Count());
     }
 
     [Fact]
@@ -187,8 +330,8 @@ public sealed partial class SprayDiaryTests
         (await api.DeleteAsync("/potager/v1/plantings/" + tomatoes, Ct)).EnsureSuccessStatusCode();
         (await SendAsync([bed], [tomatoes])).EnsureSuccessStatusCode();
 
-        // A time without its offset is a guess.
-        Assert.Equal(["sprayed_at"], await (await api.PostAsJsonAsync(Sprays, new { spray = new { productId = product, bedIds = new[] { bed }, sprayedAt = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture) } }, Ct)).RefusedAsync());
+        // A time without its offset is a guess, and so is a day by itself.
+        foreach (var when in new[] { "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-dd" }) Assert.Equal(["sprayed_at"], await (await api.PostAsJsonAsync(Sprays, new { spray = new { productId = product, bedIds = new[] { bed }, sprayedAt = DateTime.UtcNow.AddDays(-1).ToString(when, CultureInfo.InvariantCulture) } }, Ct)).RefusedAsync());
     }
 
     [Fact]

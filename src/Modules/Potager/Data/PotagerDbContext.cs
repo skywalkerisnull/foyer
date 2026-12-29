@@ -201,12 +201,14 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             {
                 t.HasCheckConstraint("ck_sprays_withholding", "withholding_days BETWEEN 0 AND 365");
                 t.HasCheckConstraint("ck_sprays_asked", "asked_days IS NULL OR (asked_days BETWEEN 0 AND 365 AND withholding_days IS NOT NULL)");
+                t.HasCheckConstraint("ck_sprays_asked_to_check", "NOT asked_to_check OR (asked_days IS NULL AND withholding_days IS NOT NULL)");
             });
             e.Property(s => s.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(s => s.ProductId).HasColumnName("product_id");
             e.Property(s => s.SprayedAt).HasColumnName("sprayed_at");
             e.Property(s => s.WithholdingDays).HasColumnName("withholding_days");
             e.Property(s => s.AskedDays).HasColumnName("asked_days");
+            e.Property(s => s.AskedToCheck).HasColumnName("asked_to_check");
             e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(s => s.SprayedBy).HasColumnName("sprayed_by");
             e.Property(s => s.RecordedAt).HasColumnName("recorded_at");
@@ -220,6 +222,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.HasKey(b => new { b.SprayId, b.BedId });
             e.Property(b => b.SprayId).HasColumnName("spray_id");
             e.Property(b => b.BedId).HasColumnName("bed_id");
+            e.Property(b => b.Tree).HasColumnName("tree");
             e.HasOne<SprayEntity>().WithMany(s => s.Beds).HasForeignKey(b => b.SprayId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(b => b.Bed).WithMany().HasForeignKey(b => b.BedId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -239,10 +242,10 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(m => m.PlantingId).HasColumnName("planting_id");
             e.Property(m => m.FromBedId).HasColumnName("from_bed_id");
             e.Property(m => m.ToBedId).HasColumnName("to_bed_id");
+            e.Property(m => m.ArrivedOn).HasColumnName("arrived_on");
+            e.Property(m => m.LeftOn).HasColumnName("left_on");
             e.Property(m => m.MovedAt).HasColumnName("moved_at");
             e.HasOne<PlantingEntity>().WithMany(p => p.Moves).HasForeignKey(m => m.PlantingId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<BedEntity>().WithMany().HasForeignKey(m => m.FromBedId).OnDelete(DeleteBehavior.SetNull);
-            e.HasOne<BedEntity>().WithMany().HasForeignKey(m => m.ToBedId).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<SprayWaitEntity>(e =>
         {

@@ -1,8 +1,10 @@
 namespace Potager.Rules;
 
 /// <summary>A planting that was moved.</summary>
-/// <param name="From">The bed it was in. Null when that has been removed since, or it was in none.</param>
-public sealed record Moved(Guid? From, DateOnly On);
+/// <param name="From">The bed it was in. Null when it was in none.</param>
+/// <param name="Arrived">The first day it may have been in the next.</param>
+/// <param name="Left">The last day it may have been in this one: the same, when somebody said when it moved.</param>
+public sealed record Moved(Guid? From, DateOnly Arrived, DateOnly Left);
 
 /// <param name="To">The last day. The day it was moved it was in both, as nobody says at what time.</param>
 public sealed record Stay(Guid Bed, DateOnly From, DateOnly To);
@@ -18,11 +20,11 @@ public static class Whereabouts
     {
         ArgumentNullException.ThrowIfNull(moves);
         var (stays, since, until) = (new List<Stay>(), started, finished ?? DateOnly.MaxValue);
-        foreach (var move in moves.Append(new(now, until)))
+        foreach (var move in moves.Append(new(now, until, until)))
         {
-            var to = move.On < until ? move.On : until;
+            var to = move.Left < until ? move.Left : until;
             if (move.From is { } bed && since <= to) stays.Add(new(bed, since, to));
-            if (move.On > since) since = move.On;
+            if (move.Arrived > since) since = move.Arrived;
         }
 
         return stays;

@@ -81,10 +81,18 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     {
         var planting = await FindAsync(request.Planting?.Id ?? "", context.CancellationToken);
         if (request.Planting!.Revision is { Length: > 0 } read && read != Revisions.Of(planting.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
-        var was = planting.ReadyOn;
+        var (was, from) = (planting.ReadyOn, planting.Bed);
         await SaveAsync(planting, request.Planting, add: false, context.CancellationToken);
-        if (planting.ReadyOn != was || planting.FinishedOn is not null) await WithdrawAsync(planting.Id);
-        return new() { Planting = await AnswerAsync(planting, context.CancellationToken) };
+        var answer = await AnswerAsync(planting, context.CancellationToken);
+        // A spray it's only now known to have had takes "ready to pick" back too.
+        if (planting.ReadyOn != was || planting.FinishedOn is not null || answer.NoPicking.Length > 0) await WithdrawAsync(planting.Id);
+        if (from is not null && planting.Bed is { } bed && bed.Id != from.Id && request.Planting.MovedOn.Length == 0 && !request.Planting.AlwaysThere)
+        {
+            var since = await db.PlantingMoves.Where(m => m.PlantingId == planting.Id).OrderByDescending(m => m.MovedAt).ThenByDescending(m => m.Id).Select(m => m.ArrivedOn).FirstAsync(context.CancellationToken);
+            answer.MovedSays = $"Nobody said when it moved, so it counts as in both {from.Name} and {bed.Name} {(since == clock.Today ? "today" : $"from {JobRules.Day(since, clock.Today)} to today")}: what either was sprayed with holds it.";
+        }
+
+        return new() { Planting = answer };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -205,6 +213,9 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         planting.Variety = problems.Text(add && said.Variety.Trim().Length == 0 && packet is not null ? packet.Variety : said.Variety, "variety", 60);
         problems.Check(Enum.IsDefined(said.CameUp), "came_up", "Say how it came up.");
         problems.Check(Enum.IsDefined(said.PacketLeft), "packet_left", "Say how much is left.");
+        var movedOn = add ? null : problems.Day(said.MovedOn, "moved_on");
+        problems.Check(movedOn is null || !said.AlwaysThere, "moved_on", "Say when it moved, or that it was always there: not both.");
+        problems.Check(movedOn is null || (movedOn <= clock.Today && !(movedOn > finished)), "moved_on", finished is null ? "That day hasn't come yet." : "It was finished before that.");
         var used = add ? problems.Number(said.SeedsUsed, "seeds_used", 10_000) : null;
         problems.Throw();
 
@@ -216,7 +227,9 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             await db.Entry(plant).ReloadAsync(ct);
         }
 
-        if (!add && bed?.Id != planting.BedId) db.PlantingMoves.Add(new() { Id = Guid.CreateVersion7(), PlantingId = planting.Id, FromBedId = planting.BedId, ToBedId = bed?.Id, MovedAt = clock.Now });
+        var moves = add ? [] : await db.PlantingMoves.Where(m => m.PlantingId == planting.Id).OrderBy(m => m.MovedAt).ThenBy(m => m.Id).ToListAsync(ct);
+        if (!add) Move();
+        problems.Throw();
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
         (planting.Support, planting.SupportId) = (support, support?.Id);
         // Somebody has said it climbs.
@@ -251,6 +264,25 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         {
             if (!await db.Plantings.AsNoTracking().AnyAsync(p => p.Id == planting.Id, ct)) throw Rpc.NotFound("Planting");
             Problems.Throw("revision", Revisions.Changed);
+        }
+
+        // Never less than somebody said, and nothing that's recorded is taken away: a spray too many is asked about, one too few is eaten.
+        void Move()
+        {
+            var last = moves.LastOrDefault();
+            if (bed?.Id == planting.BedId)
+            {
+                // The same bed, and it was there earlier than it was taken to be.
+                var before = moves.Count > 1 ? moves[^2].ArrivedOn : started;
+                if (last is not null && (said.AlwaysThere ? before : movedOn) is { } earlier && earlier < last.ArrivedOn) last.ArrivedOn = earlier < before ? before : earlier;
+                return;
+            }
+
+            // It was never in the other, so it has been here since it last moved.
+            if (said.AlwaysThere) return;
+            var since = last is not null && last.ArrivedOn > started ? last.ArrivedOn : started;
+            problems.Check(!(movedOn < since), "moved_on", last is not null && last.ArrivedOn >= started ? $"It was moved before, on {JobRules.Day(since, clock.Today)}. Give that day or a later one." : "It wasn't in the ground yet.");
+            db.PlantingMoves.Add(new() { Id = Guid.CreateVersion7(), PlantingId = planting.Id, FromBedId = planting.BedId, ToBedId = bed?.Id, ArrivedOn = movedOn ?? since, LeftOn = movedOn ?? clock.Today, MovedAt = clock.Now });
         }
     }
 

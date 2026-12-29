@@ -102,6 +102,15 @@
       } },
   ]);
 
+  // What's growing somewhere, or the tree itself: the last one chosen, as both would be refused.
+  document.addEventListener('change', event => {
+    const box = event.target, form = box.form;
+    if (!form || !/^\/potager\/harvests\/new$/.test(form.getAttribute('action') ?? '')) return;
+    const [what, tree] = [form.elements['Form.What'], form.elements['Form.Tree']];
+    if (!tree?.value || !what.value.startsWith('planting:')) return;
+    if (box === tree) what.value = ''; else if (box === what) tree.value = '';
+  });
+
   const waits = form => [JOB, NEW, FINISH, FILL, SPRAY].some(address => address.test(form.getAttribute('action') ?? ''));
 
   // Before the shell's own listener, which takes what the form holds. What's missing is asked for now: later is too late to put it right.

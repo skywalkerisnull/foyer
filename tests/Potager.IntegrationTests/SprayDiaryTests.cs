@@ -131,7 +131,7 @@ public sealed partial class SprayDiaryTests(Services services)
         async Task MoveAsync(string planting, string to)
         {
             var its = (await api.ReadAsync("/potager/v1/plantings")).All("plantings").Single(p => (string)p!["id"]! == planting)!;
-            its["bedId"] = to;
+            (its["bedId"], its["movedOn"]) = (to, Garden.Day(0));
             (await api.PutAsJsonAsync("/potager/v1/plantings/" + planting, its, Ct)).EnsureSuccessStatusCode();
         }
 

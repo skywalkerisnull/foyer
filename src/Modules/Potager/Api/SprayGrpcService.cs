@@ -95,10 +95,10 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         yield return new() { Says = $"Wind from {SprayRules.WindLeast} to {limits.WindKmh} km/h.", Source = Wa, SourceUrl = WaUrl, Ours = $"They say 3 to 15. Which height they measure it at isn't said, so the lower is held against the wind near the ground and the higher against the forecast's, up at ten metres. A wind sensor at home is held to both as well, and whichever is stricter goes: nobody has said how high it is.{(limits.WindKmh < SprayRules.WindMost ? $" {limits.WindKmh} is what this home has chosen." : "")}" };
         yield return new() { Says = $"Gusts no more than {limits.GustKmh} km/h.", Ours = "Our own number. Queensland says only that gusts make it hard to tell where spray will go." };
         yield return new() { Says = $"No hotter than {SprayRules.HotFrom}°.", Source = Qld, SourceUrl = QldUrl, Ours = "Cold isn't judged: look for it on the label." };
-        if (product?.MaxC is { } most) yield return new() { Says = $"Not on a day that gets over {most}°.", Source = $"The label of {product.Name}, as you've typed it", Ours = "By the higher of the forecast for the day and for its hours." };
+        if (product?.MaxC is { } most) yield return new() { Says = $"Not on a day that gets over {most}°.", Source = $"the label of {product.Name}, as you've typed it", Ours = "By the higher of the forecast for the day and for its hours." };
         yield return new() { Says = $"Air neither too damp nor too dry: a Delta T from {SprayRules.DeltaLeast} to {SprayRules.DeltaMost}. That's the temperature less what a wet thermometer would say.", Source = Wa, SourceUrl = WaUrl };
         yield return product?.RainFreeHours is { } dry
-            ? new() { Says = $"No rain in that hour or the {dry} after it.", Source = $"The label of {product.Name}, as you've typed it", Ours = Raining }
+            ? new() { Says = $"No rain in that hour or the {dry} after it.", Source = $"the label of {product.Name}, as you've typed it", Ours = Raining }
             : new() { Says = $"No rain in that hour or the {limits.RainFreeHours} after it.", Ours = $"Our own number, for when the label doesn't say how long. {Raining}" };
         yield return new() { Says = "From two hours after sunrise to two hours before sunset.", Ours = "Our own hours. Air is often still around dawn, dusk and at night, and can hold spray and carry it off." };
         yield return new() { Says = "By weather less than six hours old, with every figure there, at both ends of the hour.", Ours = "Our own rule. When one is missing, it can't say." };
@@ -126,8 +126,10 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         await using var held = await db.Database.BeginTransactionAsync(context.CancellationToken);
         var product = await HeldAsync(id, context.CancellationToken) ?? throw Rpc.NotFound("Product");
         if (said.Revision.Length > 0 && said.Revision != Revisions.Of(product.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
+        var days = product.WithholdingDays;
         await SaveAsync(product, said, context.CancellationToken);
-        await DaysSaidAsync(product, context.CancellationToken);
+        // Only then: what was answered isn't asked again when something else about it is changed.
+        if (product.WithholdingDays != days) await DaysSaidAsync(product, context.CancellationToken);
         await held.CommitAsync(context.CancellationToken);
         await NotReadyAsync(id);
         return new() { Product = ToContract(product) };

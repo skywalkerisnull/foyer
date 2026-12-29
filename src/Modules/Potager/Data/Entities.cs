@@ -349,6 +349,8 @@ public sealed class SprayEntity
     public short? WithholdingDays { get; set; }
     /// <summary>The product's, changed since, while nobody has said whether this one's were wrong too. Until then the longer is gone by.</summary>
     public short? AskedDays { get; set; }
+    /// <summary>The same, when the product has none any more: its label is to be checked.</summary>
+    public bool AskedToCheck { get; set; }
     public string Note { get; set; } = "";
     public Guid? SprayedBy { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
@@ -362,6 +364,8 @@ public sealed class SprayBedEntity
     public Guid SprayId { get; set; }
     public Guid BedId { get; set; }
     public BedEntity Bed { get; set; } = null!;
+    /// <summary>It was a tree then, so the spray is on whatever is picked from it, though it's called something else since.</summary>
+    public bool Tree { get; set; }
 }
 
 /// <summary>Something that was sprayed, by name or with its bed. It keeps this wherever it's moved.</summary>
@@ -378,8 +382,13 @@ public sealed class PlantingMoveEntity
 {
     public Guid Id { get; set; }
     public Guid PlantingId { get; set; }
+    /// <summary>Kept once the bed has been removed, for a spray of it that comes late.</summary>
     public Guid? FromBedId { get; set; }
     public Guid? ToBedId { get; set; }
+    /// <summary>The first day it was in the new one, and the last in the old. One day when that was said; from its last move until it was recorded when not.</summary>
+    public DateOnly ArrivedOn { get; set; }
+    public DateOnly LeftOn { get; set; }
+    /// <summary>When it was recorded.</summary>
     public DateTimeOffset MovedAt { get; set; }
 }
 

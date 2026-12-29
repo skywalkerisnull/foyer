@@ -69,7 +69,7 @@ message Harvest {
   string plant_name = 3;
   // What it was picked from, if that's known.
   string planting_id = 4;
-  // The tree it was picked from (a bed of that kind), when nothing is recorded as planted at it. Not with a planting_id. Without either, a harvest is held to the sprays of every such tree.
+  // The tree it was picked from (a bed of that kind). Not with a planting_id. Without either, a harvest of a plant that isn't recorded as growing anywhere is held to the sprays of every tree.
   string tree_id = 16;
   // Output only.
   string bed_name = 5;
