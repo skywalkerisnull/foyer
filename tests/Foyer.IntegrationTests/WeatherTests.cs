@@ -65,7 +65,7 @@ public sealed class WeatherTests(Services services)
         using var alex = await foyer.ApiAsync("parent");
         await SayAsync(alex, Hollow);
         await FetchAsync(foyer, Fetched);
-        await DoAsync(foyer, "INSERT INTO home.weather_hours (at) SELECT date_trunc('hour', now()) - make_interval(days => d) FROM unnest(ARRAY[90, 101]) d");
+        await DoAsync(foyer, "INSERT INTO home.weather_hours (at, forecast) SELECT date_trunc('hour', now()) - make_interval(days => d), false FROM unnest(ARRAY[90, 101]) d");
         await DoAsync(foyer, "UPDATE home.weather_place SET next_fetch_at = now()");
         await FetchAsync(foyer, "next_fetch_at BETWEEN now() + interval '55 minutes' AND now() + interval '71 minutes'");
         for (var i = 0; i < 100 && await CountAsync(foyer, "SELECT count(*) FROM home.weather_hours WHERE at < now() - interval '30 days'") != 1; i++) await Task.Delay(100, Ct);
