@@ -769,11 +769,11 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         var bar = page.Locator("#sync-bar");
         await Expect(bar).ToContainTextAsync("Awake at 14:20.", new() { Timeout = 25_000 });
         await Expect(bar.Locator("summary")).ToHaveCountAsync(0);
-        Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
         await Expect(bar.GetByRole(AriaRole.Link)).ToHaveCountAsync(link ? 1 : 0);
-        if (link) Assert.True(await bar.GetByRole(AriaRole.Link).EvaluateAsync<bool>("a => a.origin === location.origin"));
-        // A script from before this knows nothing of it.
-        Assert.Null(await page.EvaluateAsync<string?>("() => localStorage.getItem('foyer.problems')"));
+        // The whole of it, or it would lead to evil.example.
+        if (link) await Expect(bar.GetByRole(AriaRole.Link)).ToHaveAttributeAsync("href", app.Address + to[3..]);
+        // Nothing waits, and a script from before this knows nothing of it. Waited for, as the kept page makes way for the real one about now.
+        await page.WaitForFunctionAsync("() => window.foyer?.waiting?.().length === 0 && localStorage.getItem('foyer.problems') === null");
         visit.Away = false;
     }
 
