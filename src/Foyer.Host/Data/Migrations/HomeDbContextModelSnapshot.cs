@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228214145_ForecastWind";
+    public override string LastMigrationId => "20261229002912_ForecastWind";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -916,11 +916,26 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("due_at");
 
+                b.Property<bool>("Held")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("held");
+
+                b.Property<string>("Item")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
+
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("sent_at");
 
                 b.HasKey("PersonId", "Kind", "About", "DueAt");
+
+                b.HasIndex("PersonId")
+                    .HasDatabaseName("ix_notifications_sent_held")
+                    .HasFilter("held");
 
                 b.HasIndex("SentAt");
 

@@ -14,6 +14,18 @@ public class CookPlanTextTests
         Assert.Equal("9:05 am", CookPlanText.Clock(new DateTimeOffset(2026, 12, 19, 23, 5, 0, TimeSpan.Zero), Zone));
     }
 
+    /// <summary>Whoever has the 24-hour clock has it in what's sent to their phone's script, too.</summary>
+    [Fact]
+    [Setting("home.clock")]
+    public void On_the_24_hour_clock_every_time_is()
+    {
+        using var words = Foyer.Wording.For(new Chosen().With(Foyer.HouseSettings.Clock, "24"), default);
+        Assert.Equal("09:05", CookPlanText.Clock(new DateTimeOffset(2026, 12, 19, 23, 5, 0, TimeSpan.Zero), Zone));
+        Assert.Equal("Start 17:10 · eat 18:30", CookPlanText.Summary(BolognesePlan(), Zone, Sunday));
+        Assert.Equal("Serve 18:05", MealText.Serve(new() { ServeTime = "18:05" }));
+        Assert.Equal(24, (int)CookWays.Usual.ToJson()["clock"]!);
+    }
+
     [Fact]
     public void The_summary_reads_start_and_eat()
     {
