@@ -42,6 +42,8 @@ public sealed partial class SprayGrpcService
         var note = problems.Text(said.Note, "note", 500);
         problems.Throw();
         if (await db.Sprays.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is { } before) return await AgainAsync(before, said, note, context);
+        // Refused, it would hide a warning: someone did spray (docs/adr/0012).
+        if (!request.Waited && !features.On(Switches.Spraying)) throw Rpc.Off(Switches.Spraying);
 
         // The product, then the beds: whatever's being planted in one either is seen here, or waits and finds this.
         await using var held = await db.Database.BeginTransactionAsync(ct);
@@ -121,12 +123,13 @@ public sealed partial class SprayGrpcService
     }
 
     [Authorize(Policy = PotagerPolicies.Spray)]
+    [NeedsFeature(Switches.Spraying)]
     public override async Task<AskForSprayWindowResponse> AskForSprayWindow(AskForSprayWindowRequest request, ServerCallContext context)
     {
         var (ct, who) = (context.CancellationToken, Subject(context.User()));
         Guid? product = request.ProductId.Length == 0 ? null : Rpc.Id(request.ProductId, "Product");
         if (product is not null && !await db.SprayProducts.AnyAsync(p => p.Id == product && !p.PutAway, ct)) throw Rpc.NotFound("Product");
-        var until = Revisions.At(clock.Now + SprayNotices.WaitsFor);
+        var until = Revisions.At(clock.Now.AddDays(settings.Get(GardenSettings.SprayWaits)));
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.spray_waits (id, product_id, subject, until) VALUES ({Guid.CreateVersion7()}, {product}, {who}, {until}) ON CONFLICT (subject, product_id) DO UPDATE SET until = EXCLUDED.until", ct);
         return new() { Wait = (await WaitsAsync(context.User(), ct)).First(w => w.ProductId == (product?.ToString() ?? "")) };
     }

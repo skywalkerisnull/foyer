@@ -1,6 +1,7 @@
 @page "/potager/spray/new"
 @using System.Globalization
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>I've sprayed</PageTitle>
@@ -11,7 +12,10 @@
         @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
         @if (products.Count == 0)
         {
+            @if (!Features.On(Switches.Spraying)) { <section><p>There's nothing left in what you spray. To add it again, turn Spraying on in <a href="/settings/at/potager.spraying">Settings</a>.</p></section> }
+            else {
             <section><p>First add what you spray, from its label. Then a spray can say when to pick.</p><div class="btns"><a class="btn p" href="/potager/spray/products/new">Add one</a></div></section>
+            }
         }
         else
         {
@@ -80,6 +84,7 @@
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
 
     private string Now => TimeZoneInfo.ConvertTime(Clock.Now, Clock.Zone).ToString(Wall, CultureInfo.InvariantCulture);
+    [SupplyParameterFromQuery(Name = "again")] private string? Again { get; set; }
     private string? Error(string field) => errors.GetValueOrDefault(field);
     private IReadOnlyList<string> Ticked(string box) => Context.Request.HasFormContentType ? [.. Context.Request.Form[box].OfType<string>()] : [];
     private bool On(string box, string id) => Ticked(box).Contains(id) || (box == "beds" && Bed == id && !Context.Request.HasFormContentType);
@@ -87,6 +92,8 @@
     protected override async Task OnInitializedAsync()
     {
         if (!Context.User.May(PotagerPolicies.Spray)) throw new ApiForbiddenException();
+        // One that's sent is taken, from a phone's queue or a form that was open when it was turned off, and one that was refused may be put right (assets/waits.js): someone did spray.
+        if (Form is null && Again is null && !Features.On(Switches.Spraying)) throw new ApiNotFoundException();
         var (p, b) = (Api.SprayProductsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
         products = [.. (await p).Where(x => !x.PutAway)];
         beds = [.. (await b).OrderBy(x => x.AreaName, StringComparer.CurrentCulture)];
@@ -103,7 +110,7 @@
         if (asks && !string.IsNullOrWhiteSpace(Form.Days)) spray.WithholdingDays = int.TryParse(Form.Days.Trim(), out var days) ? days : -1;
         try
         {
-            var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted, waited: Later.Is(Context));
+            var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted, queued: Later.Is(Context), form: true);
             Nav.NavigateTo("/potager/spray?recorded=" + saved.Id);
         }
         catch (ApiValidationException ex)

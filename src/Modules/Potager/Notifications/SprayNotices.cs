@@ -9,9 +9,7 @@ namespace Potager.Notifications;
 public sealed class SprayNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, SprayWeather weather, ISettings settings)
 {
     /// <summary>On, and at any hour, as it's only ever for someone who has asked and is waiting.</summary>
-    public static NotificationKind Kind { get; } = new("spray", "A good time to spray", "Only when you've pressed \"Tell me when\" on the Spray page.", GoodFor: TimeSpan.FromHours(3), ListedFor: TimeSpan.FromHours(18)) { AnyHour = true };
-
-    public static readonly TimeSpan WaitsFor = TimeSpan.FromDays(14);
+    public static NotificationKind Kind { get; } = new("spray", "A good time to spray", "Only when you've pressed \"Tell me when\" on the Spray page.", GoodFor: TimeSpan.FromHours(3), Feature: Switches.Spraying, ListedFor: TimeSpan.FromHours(18)) { AnyHour = true };
 
     public static string AboutOf(Guid? product) => $"spray:{product?.ToString() ?? "anything"}";
 
@@ -28,7 +26,7 @@ public sealed class SprayNotices(PotagerDbContext db, INotifier notifier, Garden
             var product = asked.First().Product;
             var limits = weather.Limits(product);
             if (await weather.ReadAsync(limits, ct) is not { } home || weather.TooOld(home)) continue;
-            if (SprayWindows.Tell(now, clock.Zone, SprayRules.In(SprayRules.Assess(home, now, clock.Zone, limits))) is not { } window) continue;
+            if (SprayWindows.Tell(now, clock.Zone, SprayRules.In(SprayRules.Assess(home, now, clock.Zone, limits)), settings.SprayHours()) is not { } window) continue;
             foreach (var wait in asked)
             {
                 // Remembered by the wait, so it's said once however the forecast wavers.
