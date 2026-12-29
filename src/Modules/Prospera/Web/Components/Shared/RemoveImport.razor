@@ -16,6 +16,7 @@
             @if (keeping.AccountClosed) { <text>This account is closed, so it must be reopened first.</text> }
         </p>
     }
+    @if (KeepsRates) { <p>@NotedText.Stay</p> }
     @if (keeping.OpeningRestored) { <p>The account’s opening goes back to its earlier date, with any correction made to its balance since.</p> }
     @if (keeping.OpeningPassedTo.Length > 0)
     {
@@ -51,6 +52,8 @@
 @code {
     [Parameter, EditorRequired] public GetImportResponse Detail { get; set; } = null!;
     [Parameter, EditorRequired] public string AccountName { get; set; } = "";
+    /// <summary>Whether its loan has rates from the bank's notes, which don't go with the rows.</summary>
+    [Parameter] public bool KeepsRates { get; set; }
 
     private static string Balance(ImportRemoval removal) => removal.BalanceBeforeCents == removal.BalanceAfterCents
         ? $"The balance stays {MoneyText.Format(removal.BalanceAfterCents)}."

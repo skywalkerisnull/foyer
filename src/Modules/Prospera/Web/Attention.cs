@@ -90,9 +90,10 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var reports = api.ListShareReportsAsync(ct);
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
+        var noted = api.ListNotedTermsAsync(ct);
         var recurring = api.ListRecurringSuggestionsAsync(ct);
         var cleared = api.GetStartAgainAsync(ct);
-        await Task.WhenAll(cleared, recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, reports, worth, statements);
+        await Task.WhenAll(noted, cleared, recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, reports, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -147,6 +148,11 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found.AddRange((await statements).Where(s => s.DisagreesOn is not null)
             .Select(s => new AttentionItem(AttentionAbout.Accounts, false, "equal", $"{names.AccountName(s.AccountId)} no longer agrees with its statement of {DayText.Short(s.DisagreesOn)}",
                 $"It is out by {MoneyText.Format(Math.Abs(s.DisagreesCents))}.", $"/prospera/accounts/{s.AccountId}/reconcile", "Reconcile")));
+
+        // Those that only differ from what somebody entered are on the loan's own page.
+        found.AddRange((await noted).Where(n => NotedText.HasAdded(n))
+            .Select(n => new AttentionItem(AttentionAbout.Accounts, false, "loan", $"{names.AccountName(n.AccountId)}: its bank's notes give {NotedText.Added(n)} you don't have",
+                null, $"/prospera/accounts/{n.AccountId}#bank-notes", "Look", n.Offer)));
 
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
             .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record", a.ValueDate is { } valued ? DayText.ForInput(valued.ToDay()) : null)));

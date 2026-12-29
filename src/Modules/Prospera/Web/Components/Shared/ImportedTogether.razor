@@ -28,6 +28,10 @@
                 <li><div class="row-main"><a class="row-name" href="/prospera/transfers">Transfers between your accounts</a><span class="row-meta">Check these first, so nothing is counted twice.</span></div></li>
                 <li><div class="row-main"><a class="row-name" href="/prospera/recurring">Bills and income</a><span class="row-meta">What comes and goes regularly.</span></div></li>
                 <li><div class="row-main"><PanelLink Class="row-name" Href="/prospera/week/setup" Query="false">Envelopes from what you spend</PanelLink><span class="row-meta">A weekly amount for each category.</span></div></li>
+                @foreach (var rates in noted)
+                {
+                    <li><div class="row-main"><a class="row-name" href="@($"/prospera/accounts/{rates.AccountId}#bank-notes")">@NotedText.InImport(rates, Accounts[rates.AccountId].Name)</a><span class="row-meta">The loan can take them from there.</span></div></li>
+                }
                 @foreach (var account in needRates)
                 {
                     <li><div class="row-main"><a class="row-name" href="@($"/prospera/accounts/{account.Id}")">@account.Name needs its rate</a><span class="row-meta">The forecast can’t work out its interest without one.</span></div></li>
@@ -48,14 +52,17 @@
 
     private readonly List<Account> needRates = [];
     private List<string> kept = [];
+    private List<NotedTerms> noted = [];
 
     protected override async Task OnInitializedAsync()
     {
         kept = [.. Batch.Where(i => i.MadeAccount && i.State == ImportState.Undone && Batch.All(o => o.AccountId != i.AccountId || o.State == ImportState.Undone))
             .Select(i => Accounts.GetValueOrDefault(i.AccountId)?.Name).OfType<string>().Distinct()];
+        noted = [.. (await Api.ListNotedTermsAsync()).Where(n => Accounts.ContainsKey(n.AccountId) && Batch.Any(i => i.State == ImportState.Confirmed && i.AccountId == n.AccountId))];
         foreach (var id in Batch.Where(i => i.State == ImportState.Confirmed).Select(i => i.AccountId).Distinct())
         {
             if (!Accounts.TryGetValue(id, out var account) || (account.Kind != AccountKind.Savings && !account.Kind.IsLoan())) continue;
+            if (noted.Exists(n => n.AccountId == id)) continue;
             if ((await Api.GetAccountTermsAsync(id)).TermsCase == AccountTerms.TermsOneofCase.None) needRates.Add(account);
         }
     }

@@ -1,0 +1,58 @@
+@* The rates and offset accounts in the bank's notes that a loan's terms don't have, each with a tick, what the ticked ones come to, and the way to accept them. *@
+<div class="stack stack--tight acc-noted">
+    <p>@NotedText.Offer(Noted, Names.AccountName, Today)</p>
+    @foreach (var line in NotedText.Besides(Noted, Names.AccountName)) { <p class="small">@line</p> }
+    @if (!Noted.HasTerms)
+    {
+        <div class="actions"><PanelLink Href="@($"{Address}/terms")" Query="false" Class="btn btn--primary">Use it, and add the term</PanelLink>@Dismiss</div>
+    }
+    else
+    {
+        <PostForm Action="@($"{Address}/bank-notes/use")" Submit="Use what is ticked">
+            <input type="hidden" name="version" value="@Noted.Version" />
+            <input type="hidden" name="offer" value="@Noted.Offer" />
+            <details class="data-table" open="@(IsChosen || Noted.Lines.Count == 0)">
+                <summary>Choose what to use<Icon Name="down" /></summary>
+                @if (rates.Count > 0)
+                {
+                    <fieldset class="field">
+                        <legend>Rates</legend>
+                        @foreach (var rate in rates) { @Tick(rate.Line, NotedText.Line(rate)) }
+                    </fieldset>
+                }
+                @if (offsets.Count > 0)
+                {
+                    <fieldset class="field">
+                        <legend>Offset accounts</legend>
+                        @foreach (var offset in offsets) { @Tick(offset.Line, NotedText.Line(offset, Names, Today)) }
+                    </fieldset>
+                }
+                <p><button class="btn" type="submit" formaction="@($"{Address}/bank-notes/look")">Work it out for these</button></p>
+            </details>
+            <p>@NotedText.Effect(Noted, Today)</p>
+        </PostForm>
+        @Dismiss
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public NotedTerms Noted { get; set; } = null!;
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>Whether somebody has just chosen the lines, so they stay in sight.</summary>
+    [Parameter] public bool IsChosen { get; set; }
+
+    private List<NotedRate> rates = [];
+    private List<NotedOffset> offsets = [];
+
+    private string Address => $"/prospera/accounts/{Noted.AccountId}";
+
+    protected override void OnParametersSet() => (rates, offsets) = ([.. Noted.Rates.Where(r => r.Line > 0)], [.. Noted.Offsets.Where(o => o.Line > 0)]);
+
+    private RenderFragment Tick(int line, (string Words, string Now) says) =>
+        @<label class="check"><input type="checkbox" name="lines" value="@line" checked="@Noted.Lines.Contains(line)" /><span class="list-main">@says.Words@if (says.Now.Length > 0) { <small>@says.Now</small> }</span></label>;
+
+    /// <summary>Nothing once it is dismissed.</summary>
+    private RenderFragment? Dismiss => Noted.State != NotedTermsState.Offered ? null :
+        @<PostButton Action="@($"{Address}/bank-notes/dismiss")" Label="@(NotedText.HasAdded(Noted) ? "Don't offer these" : "Keep mine")" Quiet="true"><input type="hidden" name="offer" value="@Noted.Offer" /></PostButton>;
+}

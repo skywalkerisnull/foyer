@@ -21,6 +21,7 @@
                     One with anything else on it stays: a transaction added by hand, a later file, a rule, a goal, a place in the budget, or a reconciliation, even an unfinished one.</p>
             }
             @if (hasOthers) { <p>Accounts that were here before go back to how they opened, where nothing else rests on it.</p> }
+            @if (keepsRates) { <p>@NotedText.Stay</p> }
             <p>What you said the bank’s categories mean is kept.</p>
         </PostForm>
     }
@@ -32,7 +33,7 @@
     private IReadOnlyList<Import>? batch;
     private List<Import> going = [];
     private List<string> made = [];
-    private bool hasOthers;
+    private bool hasOthers, keepsRates;
     private Dictionary<string, string> names = [];
 
     private string Name(Import import) => names.GetValueOrDefault(import.AccountId, "an account");
@@ -43,11 +44,14 @@
     {
         var all = await Api.ListImportsAsync();
         var one = all.FirstOrDefault(i => i.Id == Id.ToString()) ?? throw new ApiNotFoundException();
-        names = (await Api.ListAccountsAsync(true)).ToDictionary(a => a.Id, a => a.Name);
+        var accounts = await Api.ListAccountsAsync(true);
+        names = accounts.ToDictionary(a => a.Id, a => a.Name);
         var found = ImportsTogether.Batch(one, all);
         going = [.. found.Where(i => i.State == ImportState.Confirmed)];
         made = [.. going.Where(i => i.MadeAccount).Select(Name).Distinct()];
         hasOthers = going.Exists(i => !i.MadeAccount);
+        // A loan that was made for these files goes with its rates.
+        foreach (var loan in accounts.Where(a => a.IsLoan() && going.Exists(i => i.AccountId == a.Id && !i.MadeAccount))) keepsRates |= NotedText.HasSome(await Api.GetNotedTermsAsync(loan.Id));
         batch = found;
     }
 }
