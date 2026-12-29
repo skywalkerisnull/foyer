@@ -1,6 +1,6 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
-@* When an account is, was or will be a loan's offset. Shown for an offset account, and for any other that was one once. *@
+@* When an account is, was or will be a loan's offset. Shown for an offset account, and for any other that is or was one. *@
 @if (all is null || ((Account.Kind != AccountKind.Offset || Account.ClosedOn is not null) && all.Times.Count == 0)) { return; }
 <section class="part" id="offset" aria-labelledby="offset-head">
     <div class="part-head">

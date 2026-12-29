@@ -317,7 +317,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         if (kind == TermsKind.Card)
             return new CardTerms(stored.CardRateBp ?? 0, stored.StatementDay!.Value, stored.DueDay!.Value, stored.PaidInFull == true, stored.SetPaymentCents ?? 0, paidFrom);
         // Those that are over change nothing from here on.
-        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind == AccountKind.Offset).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
+        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind.HoldsCash() == true).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
         return new LoanTerms(rates, Same<Prospera.Forecasting.RepaymentType>(stored.RepaymentType), stored.InterestOnlyUntil, stored.TermEnds!.Value,
             new(Frequencies.FromProto(stored.RepaymentFrequency!.Value)!.Value, stored.FirstRepayment!.Value), stored.SetRepaymentCents ?? 0, paidFrom,
             [.. offsets.Select(o => o.OffsetId).Distinct()], stored.ChargeDay ?? 1, stored.FixedUntil, OffsetDays: [.. offsets.Select(o => new OffsetDays(o.OffsetId, o.Days))]);

@@ -39,7 +39,9 @@ internal static class AccountForms
             var request = typed.Edit(before, version);
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
-            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/prospera/accounts/{id}/offset/add?became=offset" : $"/prospera/accounts/{id}");
+            // An everyday account can have its loan already.
+            var asks = request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset && (await OffsetTimes.LoadAsync(api, $"{id}", await api.ListAccountsAsync(includeClosed: true, ct), ct)).Times.Count == 0;
+            return Results.Redirect(asks ? $"/prospera/accounts/{id}/offset/add?became=offset" : $"/prospera/accounts/{id}");
         });
 
         app.MapForm("/prospera/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>

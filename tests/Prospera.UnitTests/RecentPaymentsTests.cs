@@ -306,12 +306,18 @@ public class RecentPaymentsTests
     public void What_moved_by_hand_is_besides_the_recurring_transfers(long forward, long back, long theirsForward, long theirsBack, long net) =>
         Assert.Equal(net, RecentPayments.NetMoved(forward, back, theirsForward, theirsBack));
 
+    /// <summary>An everyday account that is linked stays one, as bills and budgets go through it. Its row says that it is an offset.</summary>
     [Theory]
-    [InlineData(AccountKind.Transaction, false, true)]
-    [InlineData(AccountKind.Transaction, true, false)]
-    [InlineData(AccountKind.Savings, false, false)]
-    public void An_everyday_account_that_becomes_an_offset_stays_in_its_budget(AccountKind kind, bool isAnswered, bool stays) =>
-        Assert.Equal(stays, OffsetPeriodsOf.StaysInBudget(new() { Name = "Any", Institution = "", Kind = kind, Source = BalanceSource.Transactions }, isAnswered));
+    [InlineData(AccountKind.Transaction, false)]
+    [InlineData(AccountKind.Savings, true)]
+    [InlineData(AccountKind.Offset, false)]
+    public void Only_a_savings_account_becomes_an_offset_account_by_being_linked(AccountKind kind, bool becomes)
+    {
+        var account = new AccountEntity { Id = Guid.NewGuid(), Name = "Any", Institution = "", Kind = kind, Source = BalanceSource.Transactions };
+
+        Assert.Equal(becomes, new List<AccountOffsetEntity> { new() { OffsetId = account.Id } }.BecomingOffset([account], new(2026, 12, 5)).Any());
+        Assert.Empty(new List<AccountOffsetEntity> { new() { OffsetId = account.Id, To = new(2026, 12, 4) } }.BecomingOffset([account], new(2026, 12, 5)));
+    }
 
     [Theory]
     [InlineData("Any Employer", null, false, true)]

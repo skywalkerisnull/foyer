@@ -103,7 +103,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             throw RpcErrors.Precondition("This account has transactions or values before that opening date.");
         }
 
-        var (openedOn, opened) = (account.OpeningDate, account.OpeningBalanceCents);
+        var (openedOn, opened, was) = (account.OpeningDate, account.OpeningBalanceCents, account.Kind);
         Apply(details, account);
         if (account.Source == BalanceSource.Transactions && account.OpeningDate == openedOn && account.OpeningBalanceCents != opened) await MovedOpenings.CorrectedAsync(db, account, opened, ct);
         var fields = FieldChange.Between(before, Describe(account));
@@ -112,7 +112,8 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             // Shares are rows of their own: this moves the account's version when only they changed.
             db.Entry(account).Property(a => a.Name).IsModified = true;
             changes.Record(RecordTypes.Account, id, "changed", fields);
-            if (account.Kind != AccountKind.Offset) await EndOffsetsAsync(id, loans, ct);
+            // An everyday account can be an offset too, so any other change to it leaves that alone.
+            if (account.Kind != was && account.Kind != AccountKind.Offset) await EndOffsetsAsync(id, loans, ct);
             await db.SaveChangesAsync(ct);
         }
 
@@ -121,7 +122,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     }
 
     /// <summary>
-    /// Ends the times that an account is an offset the night before today, when it becomes something else. What it was until then stays, so
+    /// Ends the times that an account is an offset the night before today, when it becomes another kind of account. What it was until then stays, so
     /// old interest is still checked with it.
     /// </summary>
     private async Task EndOffsetsAsync(Guid id, List<Guid> locked, CancellationToken ct)
