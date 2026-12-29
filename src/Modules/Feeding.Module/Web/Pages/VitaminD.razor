@@ -10,6 +10,7 @@
 {
     <div class="wrap narrow fd" id="vitamin-d" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><Up /><h1>Vitamin D</h1><WhosePage /></div>
+        <Lead Says="@($"Which days it was given, of the last {answer.Days.Count}.")" />
         <section id="live-vitamin-d" data-fresh>
             <p class="state"><Icon Name="@(answer.Days[^1].Given ? "check" : "bell")" /><strong>@(answer.Days[^1].Given ? "Given today" : "Not given yet today")@(How.Length > 0 ? $", {How}" : "")</strong></p>
             <dl class="sums three" style="@Marks.Colour("dose")">
@@ -23,7 +24,10 @@
                 @foreach (var day in answer.Days)
                 {
                     var date = DateOnly.ParseExact(day.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-                    <li class="@(day.Given ? "yes" : null)" style="@(day == answer.Days[0] ? $"grid-column-start:{((int)date.DayOfWeek - (int)starts + 7) % 7 + 1}" : null)"><span aria-hidden="true">@date.Day</span>
+                    var said = Home.Day(date) is { Length: > 0 } name ? name : "today";
+                    <li class="@(day.Given ? "yes" : null)" style="@(day == answer.Days[0] ? $"grid-column-start:{((int)date.DayOfWeek - (int)starts + 7) % 7 + 1}" : null)">
+                        @* Pressed, it says which day it is: a phone has no mouse to hold over it. *@
+                        <button type="button" popovertarget="day-@day.Date" title="@date.ToString("ddd d MMM", English)"><span aria-hidden="true">@date.Day</span>
                         @if (day.Given)
                         {
                             <Icon Name="check" />
@@ -32,7 +36,8 @@
                         {
                             <i aria-hidden="true">–</i>
                         }
-                        <span class="unseen">@(Home.Day(date) is { Length: > 0 } name ? name : "today"): @(day.Given ? "given" : "not given")</span></li>
+                        <span class="unseen">@said: @(day.Given ? "given" : "not given")</span></button>
+                        <p class="which-day" id="day-@day.Date" popover>@date.ToString("dddd d MMMM", English): @(day.Given ? "given" : "not given")</p></li>
                 }
             </ol>
             <p class="key"><span><Icon Name="check" />Given</span><span><b aria-hidden="true">–</b>Not given</span></p>
@@ -66,6 +71,7 @@
 }
 
 @code {
+    private static readonly System.Globalization.CultureInfo English = System.Globalization.CultureInfo.GetCultureInfo("en-AU");
     private GetVitaminDResponse? answer;
     private DayOfWeek starts;
     private IReadOnlyList<Medicine> medicines = [];

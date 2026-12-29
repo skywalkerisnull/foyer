@@ -25,3 +25,4 @@
 .fd .foods details a{display:inline-flex;align-items:center;min-height:44px}.fd .foods details li small{display:inline}
 .fd .rel{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.fd .rel .sub{margin:0}
 .fd #live-food .btns,.fd #live-meal .btns{margin-top:10px;gap:8px}.fd :is(#live-food,#live-meal,#live-of) .btn{padding:0 13px;min-height:44px}
+.fd .web circle.from{fill:var(--ink)}.fd .web text.from{fill:var(--on-ink);font-size:12.5px;font-weight:680;text-anchor:middle}.fd .key b.from{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--on-ink);font-size:12.5px}

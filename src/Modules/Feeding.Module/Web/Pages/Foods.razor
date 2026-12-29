@@ -16,6 +16,7 @@
                 <div class="btns" id="live-add" data-fresh><a class="btn p" href="@Api.To(at.To("/feeding/foods/new"))"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="@Api.To(at.To("/feeding/foods/new?tier=2"))"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="@Api.To(at.To("/feeding/meals/new"))"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
             }
         </div>
+        <Lead Says="What there is to give, and when it was last had." />
         <LogNow At="@at.Query()" Done="@Done" />
         @if (said is not null)
         {
@@ -114,7 +115,7 @@
                         <a class="ib shut" href="@Api.To((at with { Open = "" }).Url())" data-panel aria-label="Close @opened.Name"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></a>
                         @if (opened.Meal is { } meal)
                         {
-                            <MealAbout Meal="meal" Of="opened" Items="byKey" />
+                            <MealAbout Meal="meal" Of="opened" Items="byKey" Kinds="names" />
                         }
                         else
                         {
@@ -135,7 +136,7 @@
             }
             else if (at.View == "list")
             {
-                <FoodTable Items="shown" Kinds="kinds" At="at" />
+                <FoodTable Items="shown" Every="byKey" Kinds="kinds" At="at" />
             }
             else
             {

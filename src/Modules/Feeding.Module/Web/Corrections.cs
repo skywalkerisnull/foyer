@@ -9,7 +9,11 @@ namespace Feeding.Module.Web;
 public sealed record Clash(IReadOnlyList<(string Name, string Now, string After)> Lines);
 
 /// <summary>One record, open to be changed.</summary>
-public sealed record Open(Posted Fields, DateOnly Day, string? GoesToo);
+/// <param name="What">What it is, and <paramref name="When"/>, as it's recorded.</param>
+public sealed record Open(Posted Fields, DateOnly Day, string? GoesToo, string What = "", string When = "");
+
+/// <summary>One that's been deleted, to be read.</summary>
+public sealed record Read(string What, string When, IReadOnlyList<(string Name, string Said)> Lines);
 
 public sealed record Corrected(bool Saved, Posted Fields, IReadOnlyDictionary<string, string> Errors, Clash? Clash = null);
 
@@ -32,22 +36,44 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
 
     public Task<Open> OpenAsync(string kind, int id, CancellationToken ct) => kind switch
     {
-        "feed" => ReadAsync<Feed>(kind, id, f => new(forms.Of(f), Day(f.Time), f.WithNappy ? "The nappy recorded with it goes too." : null), ct),
-        "nappy" => ReadAsync<Nappy>(kind, id, n => new(forms.Of(n), Day(n.Time), n.WithFeed ? "The feed recorded with it goes too." : null), ct),
-        "sleep" => ReadAsync<Sleep>(kind, id, s => new(forms.Of(s), Day(s.EndTime ?? s.StartTime), null), ct),
-        "dose" => ReadAsync<Dose>(kind, id, d => new(forms.Of(d), Day(d.Time), null), ct),
-        "measurement" => ReadAsync<Measurement>(kind, id, m => new(forms.Of(m), Day(m.Time), null), ct),
-        "medicine" => ReadAsync<Medicine>(kind, id, m => new(forms.Of(m), home.Today, "The doses given stay."), ct),
-        "event" => ReadAsync<Event>(kind, id, e => new(forms.Of(e), Day(e.Time), null), ct),
-        "solids" => ReadAsync<Serving>(kind, id, s => new(forms.Of(s), Day(s.Time), null), ct),
-        "meal" => ReadAsync<Serving>(kind, id, s => new(forms.Of(s), Day(s.Time), "The foods in it go too."), ct),
-        "reaction" => ReadAsync<Reaction>(kind, id, r => new(forms.Of(r), Day(r.Time), r.FoodIds.Count > 0 ? "Its foods may then be said to be due again." : null), ct),
+        "feed" => ReadAsync<Feed>(kind, id, f => new(forms.Of(f), Day(f.Time), f.WithNappy ? "The nappy recorded with it goes too." : null, Words.Of(f), home.When(f.Time)), ct),
+        "nappy" => ReadAsync<Nappy>(kind, id, n => new(forms.Of(n), Day(n.Time), n.WithFeed ? "The feed recorded with it goes too." : null, Words.Of(n), home.When(n.Time)), ct),
+        "sleep" => ReadAsync<Sleep>(kind, id, s => new(forms.Of(s), Day(s.EndTime ?? s.StartTime), null, Slept(s), home.When(s.StartTime)), ct),
+        "dose" => ReadAsync<Dose>(kind, id, d => new(forms.Of(d), Day(d.Time), null, d.MedicineName, home.When(d.Time)), ct),
+        "measurement" => ReadAsync<Measurement>(kind, id, m => new(forms.Of(m), Day(m.Time), null, Words.Of(m), home.When(m.Time)), ct),
+        "medicine" => ReadAsync<Medicine>(kind, id, m => new(forms.Of(m), home.Today, "The doses given stay.", m.Name, ""), ct),
+        "event" => ReadAsync<Event>(kind, id, e => new(forms.Of(e), Day(e.Time), null, e.Title, home.When(e.Time)), ct),
+        "solids" => ReadAsync<Serving>(kind, id, s => new(forms.Of(s), Day(s.Time), null, s.Name, home.When(s.Time)), ct),
+        "meal" => ReadAsync<Serving>(kind, id, s => new(forms.Of(s), Day(s.Time), "The foods in it go too.", s.Name, home.When(s.Time)), ct),
+        "reaction" => ReadAsync<Reaction>(kind, id, r => new(forms.Of(r), Day(r.Time), r.FoodIds.Count > 0 ? "Its foods may then be said to be due again." : null, r.Description, home.When(r.Time)), ct),
         "food" => ReadAsync<Food>(kind, id, f => new(forms.Of(f), home.Today, "When it was given, and any reaction to it, stay."), ct),
         "recipe" => ReadAsync<Meal>(kind, id, m => new(forms.Of(m), home.Today, "When it was given stays."), ct),
         _ => throw new ApiNotFoundException(),
     };
 
-    public Task<Corrected> SaveAsync(string kind, int id, Posted p, CancellationToken ct) => kind switch
+        /// <summary>What was deleted, for whoever may read that kind of record: the API says who. What hasn't been is read on its own page.</summary>
+    public async Task<Read> DeletedAsync(string kind, int id, CancellationToken ct)
+    {
+        if (kind == "reaction") names = await NamesAsync(ct);
+        return kind switch
+        {
+            "feed" => await GoneAsync<Feed>(f => f.Deleted ? new(Words.Of(f), home.When(f.Time), [.. Lines(f)]) : null),
+            "nappy" => await GoneAsync<Nappy>(n => n.Deleted ? new(Words.Of(n), home.When(n.Time), [.. Lines(n)]) : null),
+            "sleep" => await GoneAsync<Sleep>(s => s.Deleted ? new(Slept(s), home.When(s.StartTime), [.. Lines(s)]) : null),
+            "dose" => await GoneAsync<Dose>(d => d.Deleted ? new(d.MedicineName, home.When(d.Time), [.. Lines(d)]) : null),
+            "measurement" => await GoneAsync<Measurement>(m => m.Deleted ? new(Words.Of(m), home.When(m.Time), [.. Lines(m)]) : null),
+            "event" => await GoneAsync<Event>(e => e.Deleted ? new(e.Title, home.When(e.Time), [.. Lines(e)]) : null),
+            "solids" or "meal" => await GoneAsync<Serving>(s => s.Deleted ? new(s.Name, home.When(s.Time), [.. Lines(s), .. s.HasMealId ? [("Foods", string.Join(", ", s.Foods.Select(f => $"{f.Name} {f.Amount}".TrimEnd())))] : Array.Empty<(string, string)>()]) : null),
+            "reaction" => await GoneAsync<Reaction>(r => r.Deleted ? new(r.Description, home.When(r.Time), [.. Lines(r)]) : null),
+            _ => throw new ApiNotFoundException(),
+        };
+
+        async Task<Read> GoneAsync<T>(Func<T, Read?> read) where T : IMessage, new() => read(await api.GetAsync<T>(kind, id, ct, deleted: true)) ?? throw new ApiNotFoundException();
+    }
+
+    private static string Slept(Sleep s) => s.EndTime is null ? "Still asleep" : $"Slept {Household.Span((int)(s.EndTime.ToDateTime() - s.StartTime.ToDateTime()).TotalMinutes)}";
+
+public Task<Corrected> SaveAsync(string kind, int id, Posted p, CancellationToken ct) => kind switch
     {
         "feed" => SaveAsync<Feed>(kind, id, p, forms.Of, forms.Fill, (f, v) => f.UpdateTime = v, Lines, ct),
         "nappy" => SaveAsync<Nappy>(kind, id, p, forms.Of, forms.Fill, (n, v) => n.UpdateTime = v, Lines, ct),

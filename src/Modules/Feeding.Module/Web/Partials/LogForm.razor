@@ -2,7 +2,7 @@
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
 @if (Panel && !Editing)
 {
-    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" />
+    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind)" />
     @if (Kind == "reaction")
     {
         <PhoneFirst />
@@ -69,6 +69,23 @@
     }
 
     public static string TitleOf(string kind) => kind switch { "feed" => "Log a feed", "nappy" => "Log a nappy", "sleep" => "Log a sleep", "dose" => "Give a medicine", "measurement" => "Record a measurement", "event" => "Record an event", "solids" => "Log solids", "reaction" => "Record a reaction", _ => "Feeding" };
+
+    /// <summary>What it's for, under its title.</summary>
+    public static string LeadOf(string kind) => kind switch
+    {
+        "feed" => "Choose all that apply.", "nappy" => "Wet, dirty or both.", "sleep" => "Just asleep, just awake, or one to add.", "dose" => "What was given, and when.",
+        "measurement" => "Weight, length and head together, or a temperature by itself.", "event" => "Firsts, injuries, vaccines and notes.", "solids" => "Find or tap what was eaten.",
+        "reaction" => "What you saw, and what it may be from.", "food" => "What it is, and how often to give it.", "recipe" => "Foods that are given together.",
+        "medicine" => "Its rules say when it may be given again.", _ => "",
+    };
+
+    /// <summary>What Save saves. With the script, a measurement says which (feeding.js).</summary>
+    public string Saves => Kind switch
+    {
+        "plan" => "Save plan", "baby" or "formula" => "Save",
+        _ when Editing && !Adding => "Save changes",
+        "recipe" => "Save meal", "solids" or "meal" or Sittings.Kind => "Save solids", _ => $"Save {Kind}",
+    };
 
     public string? Error(string field) => Errors.GetValueOrDefault(field);
 }

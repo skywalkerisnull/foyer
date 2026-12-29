@@ -27,7 +27,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
 
     [NeedsFeature(Switches.Medicines)]
     public override async Task<GetDoseResponse> GetDose(GetDoseRequest request, ServerCallContext context) =>
-        new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken), context.CancellationToken) };
+        new() { Dose = await ToContractAsync(await records.GetAsync<MedicationDose>(request.Id, What, Any, context.CancellationToken, request.ShowDeleted), context.CancellationToken) };
 
     [NoFeature("Of medicines or vitamin D, as it's asked. One that's recorded is always looked at: it says a dose was too soon.")]
     public override async Task<GetDoseCheckResponse> GetDoseCheck(GetDoseCheckRequest request, ServerCallContext context)

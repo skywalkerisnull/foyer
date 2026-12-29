@@ -212,3 +212,15 @@
 .fd .named{max-width:100%;padding-block:6px;overflow-wrap:anywhere}.fd .med>.stop.named{position:static;margin:6px 0 2px}.fd .switch:has(.named){flex-wrap:wrap}.fd fieldset.own>.n{margin:0 0 12px}
 /* Less than last time is said in words, and stands out as well. */
 .fd .says.lost{color:var(--bad);font-weight:640}
+/* A line under a title, and which record a form is about. */
+.fd .under{margin:-8px 6px 0}.fd-sheet .under{margin:0 0 10px}.fd .which{display:flex;align-items:center;gap:12px;margin:0 0 12px}.fd .which strong,.fd .which small{display:block;overflow-wrap:anywhere}.fd .which small{color:var(--soft)}
+.fd .read{margin:0}.fd .read .li{align-items:baseline;gap:16px}.fd .read dt{color:var(--soft)}.fd .read dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:70%}
+/* Save, in the colour of what it saves. It says what, too. */
+.fd .btn.p.saves[style]{background:var(--k);border-color:var(--k);color:light-dark(#fff,#13211b)}
+/* Blood, once chosen: a red edge and a triangle. */
+.fd .alarm .mark{display:none}.fd .alarm input:checked+span .mark{display:inline-block}.fd .alarm input:checked+span{border-color:var(--red);box-shadow:0 0 0 2px var(--surface),0 0 0 5px var(--red)}
+/* Today's, of a food that's overdue. */
+.fd .grid td[data-due]>*{background:color-mix(in srgb,var(--red) 14%,var(--surface));border:2px dashed var(--red);color:var(--red)}
+.fd .days li button{all:unset;box-sizing:border-box;display:grid;justify-items:center;align-content:center;width:100%;min-height:44px;cursor:pointer}.fd .days li button:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:10px}.fd .days li{padding:0}
+.fd .which-day{position:fixed;inset:auto;margin:6px;padding:8px 14px;border:0;border-radius:12px;background:var(--ink);color:var(--on-ink);font-weight:560;box-shadow:var(--shadow);position-area:bottom;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline}
+@supports not (position-area:bottom){.fd .which-day{inset:0;margin:auto;width:fit-content;height:fit-content}}

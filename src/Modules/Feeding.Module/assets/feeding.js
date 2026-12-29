@@ -359,6 +359,9 @@
       for (const each of one.querySelectorAll('input')) each.disabled = !is;
       form.querySelector(`[data-pick="${box.name}"]`).setAttribute('aria-pressed', String(is));
     }
+    // What Save saves.
+    const save = form.querySelector('.saves');
+    if (save) save.textContent = on.length > 1 ? 'Save measurements' : { weight_kg: 'Save weight', length_cm: 'Save length', head_cm: 'Save head', temperature_c: 'Save temperature' }[on[0]];
   };
   // A figure in any box of it, such as the room's beside a temperature.
   const holds = one => [...one.querySelectorAll('input[inputmode]')].some(box => box.value.trim());

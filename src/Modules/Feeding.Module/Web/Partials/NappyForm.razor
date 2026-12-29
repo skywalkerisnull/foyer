@@ -7,7 +7,7 @@
         <div class="seg">
             @foreach (var (value, name, swatch) in Colours)
             {
-                <label><input type="radio" name="colour" value="@((int)value)" checked="@(Of.Posted.Choice("colour") == (int)value)" /><span><Icon Name="check" /><i class="swatch" style="background:@swatch"></i>@name</span></label>
+                <label class="@(value == NappyColour.Blood ? "alarm" : null)"><input type="radio" name="colour" value="@((int)value)" checked="@(Of.Posted.Choice("colour") == (int)value)" /><span><Icon Name="check" /><i class="swatch" style="background:@swatch"></i>@name@if (value == NappyColour.Blood) {<svg class="i mark" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(FoodState.Overdue)" /></svg>}</span></label>
             }
         </div>
         @if (Of.Posted["colour_note"] is { Length: > 0 } note)

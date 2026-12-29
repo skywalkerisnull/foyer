@@ -1,0 +1,13 @@
+@* Which record a form changes, above its boxes, which may be what's wrong with it: what it is and when it was, as it's recorded now. *@
+@if (Open is { What.Length: > 0 })
+{
+    <div class="which"><span class="tile s" style="@Marks.Colour(Marks.LooksLike(Kind))"><Icon Name="@Marks.IconOf(Marks.LooksLike(Kind))" /></span><span class="grow"><strong>@Open.What</strong>@if (Open.When.Length > 0)
+    {
+        <small>@Open.When</small>
+    }</span></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Kind { get; set; } = "";
+    [Parameter, EditorRequired] public Open? Open { get; set; }
+}

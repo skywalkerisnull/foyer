@@ -16,6 +16,10 @@
 {
     <p class="n">Meant to be given @Of.Often.</p>
 }
+else if (!Of.Reacted)
+{
+    <p class="n">No schedule.</p>
+}
 @if (Of.Reacted)
 {
     <p class="n">Ask your doctor before giving it@(Food.NamedReacted ? "" : " again"). <a href="@Api.To("/feeding/reactions")">Reactions</a></p>

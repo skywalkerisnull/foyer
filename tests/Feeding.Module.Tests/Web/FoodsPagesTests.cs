@@ -658,7 +658,7 @@ public class FoodsPagesTests(Containers containers)
         Assert.Contains("5 foods, 1 meal, 3 links", Browsing.Words(all));
         // In words for whoever can't see the shape.
         Assert.Matches("aria-label=\"Egg: Overdue, allergen\"", drawing);
-        Assert.Matches("aria-label=\"Bircher: meal, [^\"]*has Milk\"", drawing);
+        Assert.Matches("aria-label=\"Bircher: meal, [^\"]*has Milk, 2 foods in it\"", drawing);
         Assert.Empty(Nodes(drawing, "dim"));
 
         // What a filter leaves out keeps its place, dimmed.
@@ -670,7 +670,7 @@ public class FoodsPagesTests(Containers containers)
         var open = await browser.PageAsync($"/feeding/foods?view=from&open=food-{has.Yoghurt.Id}");
         Assert.Equal((2, 1), (Links(Drawing(open), "lit"), Links(Drawing(open), "dim")));
         Assert.Matches("Greek yoghurt.*Given once|Greek yoghurt.*Not given by itself", Browsing.Words(open[open.IndexOf("id=\"live-of\"", StringComparison.Ordinal)..]));
-        Assert.Contains($"href=\"/feeding/foods/{has.Yoghurt.Id}\"", open);
+        Assert.Contains($"href=\"/feeding/foods/{has.Yoghurt.Id}?list=view%3Dfrom", open);
         foreach (var nonsense in (string[])["food-99999", "yoghurt", "%22%3E"]) Assert.Equal(0, Links(Drawing(await browser.PageAsync("/feeding/foods?view=from&open=" + nonsense)), "lit"));
 
         // Each made from the other, and a name longer than its box.
@@ -690,10 +690,10 @@ public class FoodsPagesTests(Containers containers)
         var (app, browser, _, has) = await OpenAsync();
         await using var _a = app;
         var list = await browser.PageAsync("/feeding/foods?view=list");
-        string Row(string name) => list.Split("<tr").Single(r => r.Contains($">{name}</a></", StringComparison.Ordinal) || r.Contains($"class=\"fname\" href=\"/feeding/meals/{has.Bircher.Id}\"", StringComparison.Ordinal) && name == "Bircher");
+        string Row(string name) => list.Split("<tr").Single(r => r.Contains($">{name}</a></", StringComparison.Ordinal) || r.Contains($"class=\"fname\" href=\"/feeding/meals/{has.Bircher.Id}?list=view%3Dlist\"", StringComparison.Ordinal) && name == "Bircher");
         Assert.Matches("Ingredient, every 10 days", Browsing.Words(list));
         Assert.Matches("Meal, 2 foods", Browsing.Words(Row("Bircher")));
-        Assert.Contains($"href=\"/feeding/foods/{has.Yoghurt.Id}\"", Row("Bircher"));
+        Assert.Contains($"href=\"/feeding/foods/{has.Yoghurt.Id}?list=view%3Dlist\"", Row("Bircher"));
         Assert.Contains("6 of 6: 5 foods, 1 meal", Browsing.Words(list));
         Assert.Contains("1 of 6: 0 foods, 1 meal", Browsing.Words(await browser.PageAsync("/feeding/foods?type=meal")));
     }

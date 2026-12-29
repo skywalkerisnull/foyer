@@ -10,7 +10,7 @@
 {
     <EatenWith Id="@($"{(Kind == "meal" ? "meal" : "food")}-{Id}")" At="At" />
 }
-<section><LogForm Kind="@Kind" Posted="Fields" Errors="Errors" OnSave="OnSave" Action="@Alone(At.Url(Here))" Back="@At.Url()" Panel="Panel" PanelAt="@Alone(At.Url(Here + "/panel"))" /></section>
+<section><Which Kind="@Kind" Open="Open" /><LogForm Kind="@Kind" Posted="Fields" Errors="Errors" OnSave="OnSave" Action="@Alone(At.Url(Here))" Back="@At.Url()" Panel="Panel" PanelAt="@Alone(At.Url(Here + "/panel"))" /></section>
 @if (Open is not null)
 {
     <section>

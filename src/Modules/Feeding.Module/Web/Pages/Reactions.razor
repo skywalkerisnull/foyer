@@ -10,6 +10,7 @@
 {
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><Up /><h1>Reactions</h1><WhosePage /></div>
+        <Lead Says="What was seen, and what it may be from." />
         @if (Rights.Log)
         {
             <div class="btns"><a class="btn p" href="@Api.To("/feeding/log/reaction")"><Icon Name="plus" />Record a reaction</a></div>

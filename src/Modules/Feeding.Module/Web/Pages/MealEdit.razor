@@ -12,7 +12,7 @@
         {
             <LogNow At="@FoodEndpoints.On(item, list)" Done="@Done" />
             <section id="live-meal" data-fresh>
-                <MealAbout Meal="meal" Of="item" Items="items" Page="true" />
+                <MealAbout Meal="meal" Of="item" Items="items" Kinds="kinds" Page="true" />
                 <GivenLately Name="@meal.Name" Meal="true" Servings="given" />
             </section>
         }
@@ -36,6 +36,7 @@
     private Meal? meal;
     private FoodItem? item;
     private Dictionary<string, FoodItem> items = [];
+    private Dictionary<int, string> kinds = [];
     private IReadOnlyList<Serving> given = [];
     private IReadOnlyDictionary<string, string> fresh = Logbook.NoErrors;
     private string? from;
@@ -49,6 +50,7 @@
         {
             items = FoodItem.Of(await Api.FoodsAsync(Home.Zone.Id, ct), [meal]).ToDictionary(i => i.Key);
             item = items[$"meal-{id}"];
+            kinds = (await Api.FoodKindsAsync(ct)).ToDictionary(k => k.Id, k => k.Name);
             if (meal.TimesGiven > 0) given = [.. (await Api.ServingsAsync(Home.Today.AddDays(-91), Home.Today, ct)).Where(s => s.HasMealId && s.MealId == id)];
         }
         else if (Id is null && From is { } of && (await Api.FoodsAsync(Home.Zone.Id, ct)).FirstOrDefault(f => f.Id == of) is { } food)

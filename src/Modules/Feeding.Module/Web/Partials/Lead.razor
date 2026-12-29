@@ -1,0 +1,9 @@
+@* A few words under a page's title, or a form's: what it's for. *@
+@if (Says.Length > 0)
+{
+    <p class="n under">@Says</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Says { get; set; } = "";
+}

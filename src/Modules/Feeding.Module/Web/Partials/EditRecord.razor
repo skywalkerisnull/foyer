@@ -11,6 +11,10 @@
     @* What's said above the form keeps up with what's logged. The form is left alone. *@
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><Up /><h1>@(Name ?? Title)</h1><WhosePage /></div>
+        @if (Id is null)
+        {
+            <Lead Says="@LogForm.LeadOf(Kind)" />
+        }
         @if (Kind == "medicine")
         {
             <EveryChilds />
@@ -26,6 +30,10 @@
         <section id="change">@if (Name is not null)
         {
             <h2>@Title</h2>
+        }
+        else
+        {
+            <Which Kind="@Kind" Open="open" />
         }<LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
         }
         @if (open is not null && Rights.Change(Kind))

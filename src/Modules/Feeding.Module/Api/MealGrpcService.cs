@@ -90,11 +90,12 @@ internal sealed class MealGrpcService(Records records, FoodBook book, IDbContext
         var foods = await book.OpenAsync(DateOnly.FromDateTime(records.Now), ct);
         await using var db = await contexts.CreateDbContextAsync(ct);
         var rows = await db.Meals.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => id == null || m.Id == id)
-            .Select(m => new { Meal = m, m.Components, Last = m.Logs.Where(l => !l.IsDeleted).Max(l => (DateOnly?)l.LogDate), Times = m.Logs.Count(l => !l.IsDeleted) })
+            .Select(m => new { Meal = m, m.Components, First = m.Logs.Where(l => !l.IsDeleted).Min(l => (DateOnly?)l.LogDate), Last = m.Logs.Where(l => !l.IsDeleted).Max(l => (DateOnly?)l.LogDate), Times = m.Logs.Count(l => !l.IsDeleted) })
             .AsSplitQuery().ToListAsync(ct);
         return [.. rows.OrderBy(r => r.Meal.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(r => r.Meal.Id).Select(r => new Meal
         {
             Id = r.Meal.Id, Name = r.Meal.Name, Notes = r.Meal.Notes ?? "", Deleted = r.Meal.IsDeleted, UpdateTime = Records.Version(r.Meal).ToTimestamp(), ClientId = r.Meal.ClientId?.ToString() ?? "",
+            FirstGiven = r.First?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "",
             LastGiven = r.Last?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", TimesGiven = r.Times, Reacted = r.Components.Any(c => foods.Reacted.Contains(c.FoodId)),
             NamedReacted = !r.Components.Any(c => foods.Reacted.Contains(c.FoodId)) && (foods.NamedReacted(r.Meal.Name) || r.Components.Any(c => foods.NamedReacted(c.FoodId))), WithinReacted = r.Components.Any(c => foods.Within.Contains(c.FoodId)),
             Foods =

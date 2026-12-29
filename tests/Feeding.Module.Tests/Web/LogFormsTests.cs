@@ -49,7 +49,7 @@ public class LogFormsTests(Containers containers)
         var porridge = await api.PostAsync<Meal>("meals", new Meal { Name = "Porridge", Foods = { new MealFood { FoodId = oats.Id } } });
         var page = await browser.PageAsync("/feeding/log/solids");
         // Enter presses a form's first button, which only saves.
-        Assert.Matches("(?s)<button class=\"btn p\">Save</button>.*name=\"then\" value=\"reaction\"", page);
+        Assert.Matches("(?s)<button class=\"btn p saves\"[^>]*>Save solids</button>.*name=\"then\" value=\"reaction\"", page);
         var day = Today.AddDays(-1);
         (string, string?)[] typed = [("food_ids", $"{pear.Id}"), ("meal_ids", $"{porridge.Id}"), ("new_food", "Kiwi"), ("date", $"{day:yyyy-MM-dd}"), ("time", "12:05"), ("then", "reaction")];
         // Nothing chosen: nothing is saved, and it stays on this form.

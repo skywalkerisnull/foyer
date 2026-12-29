@@ -1,0 +1,37 @@
+@page "/feeding/timeline/{Kind}/{Id:int}/deleted"
+@attribute [ByKind]
+@inject Corrections Corrections
+@inject FeedingClient Api
+@* What was deleted, to be read before it's restored. For whoever may read that kind of record, as the list it was opened from is: nothing here can be changed. *@
+<PageTitle>@Title</PageTitle>
+@if (was is not null)
+{
+    <div class="wrap narrow fd">
+        <div class="head"><h1>@Title</h1><WhosePage List="@at.Url()" /></div>
+        <section>
+            <Which Kind="@Kind" Open="new(new(Logbook.NoErrors), default, null, was.What, was.When)" />
+            <dl class="read">
+                @foreach (var (name, said) in was.Lines)
+                {
+                    <div class="li"><dt class="grow">@name</dt><dd class="lines">@said</dd></div>
+                }
+            </dl>
+            <div class="btns"><UndoButton Kind="@Kind" Id="Id" At="at" Name="Restore" /><a class="btn" href="@at.Url()">Back</a></div>
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public string Kind { get; set; } = "";
+    [Parameter] public int Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private TimelineAt at = null!;
+    private Read? was;
+    private string Title => $"Deleted {Marks.NameOf(Kind).ToLowerInvariant()}";
+
+    protected override async Task OnInitializedAsync()
+    {
+        at = TimelineAt.Of(Context.Request.Query, Ways) with { Baby = await Api.OneOfSeveralAsync() };
+        was = await Corrections.DeletedAsync(Kind, Id, Context.RequestAborted);
+    }
+}

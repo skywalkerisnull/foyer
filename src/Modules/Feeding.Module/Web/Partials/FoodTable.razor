@@ -36,6 +36,10 @@
                             }<small> @f.Amount</small>@if (f.Allergen)
                             {
                                 <small><b class="alg">Allergen</b></small>
+                            }
+                            @if (KindsOf(f.FoodId) is { Length: > 0 } its)
+                            {
+                                <small> @its</small>
                             }</li>
                         }</ul></details>
                     }
@@ -57,9 +61,12 @@
     private static readonly IReadOnlyList<(string Id, string Name)> Columns = [("name", "Name"), ("state", "State"), ("last", "Last"), ("times", "Times")];
     [Parameter, EditorRequired] public IReadOnlyList<FoodItem> Items { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<FoodKind> Kinds { get; set; } = [];
+    /// <summary>All there are, by their keys: a meal shown may have foods in it that aren't.</summary>
+    [Parameter, EditorRequired] public IReadOnlyDictionary<string, FoodItem> Every { get; set; } = null!;
     [Parameter, EditorRequired] public FoodsAt At { get; set; } = null!;
     private Dictionary<int, string> names = [];
     protected override void OnParametersSet() => names = Kinds.ToDictionary(k => k.Id, k => k.Name);
+    private string KindsOf(int food) => string.Join(", ", Every.GetValueOrDefault($"food-{food}")?.Kinds.Select(k => names.GetValueOrDefault(k, "")).Where(k => k.Length > 0) ?? []);
     private static string Is(FoodItem i) => Words.List(i.Meal is { } meal ? $"Meal, {Words.Count(meal.Foods.Count, "food", "foods")}" : i.Tier == FoodTier.Ingredient ? "Ingredient" : "", i.Often);
     private string When(FoodItem i) => i.Last.Length == 0 ? i.Had.Length == 0 ? "Never" : "" : Home.Day(i.Last) is var day ? char.ToUpperInvariant(day[0]) + day[1..] : "";
 }

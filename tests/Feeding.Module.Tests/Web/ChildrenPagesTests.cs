@@ -724,7 +724,7 @@ public class ChildrenPagesTests(Containers containers)
         var second = await ChildrenTests.SecondAsync(api, "Jay");
         var browser = await app.SignInAsync("sam");
         var sitting = Regex.Match(await browser.PageAsync("/feeding/solids?baby=1"), "href=\"(/feeding/solids/sitting/[a-z0-9-]+)").Groups[1].Value;
-        foreach (var (path, list) in new[] { ($"/feeding/timeline/feed/{feed.Id}?view=list", "/feeding/timeline?day="), ($"/feeding/timeline/feed/{feed.Id}?back=today", "/feeding/today?"), (sitting + "?", "/feeding/solids?") })
+        foreach (var (path, list) in new[] { ($"/feeding/timeline/feed/{feed.Id}?view=list", "/feeding/timeline?view=list"), ($"/feeding/timeline/feed/{feed.Id}?back=today", "/feeding/today?"), (sitting + "?", "/feeding/solids?") })
         {
             var jay = Switcher(await browser.PageAsync($"{path}&baby=1")).Single(c => c.Name == "Jay").Href;
             Assert.StartsWith(list, jay, StringComparison.Ordinal);

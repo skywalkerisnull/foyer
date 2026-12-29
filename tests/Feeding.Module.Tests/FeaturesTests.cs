@@ -115,12 +115,31 @@ public partial class FeaturesTests(Containers containers)
             ["reaction"] = (await api.PostAsync<Reaction>($"reactions?time_zone=UTC&baby_id={second}", new Reaction { Description = "Rash", Severity = ReactionSeverity.Mild })).Id, ["solids"] = int.Parse(served[5..], System.Globalization.CultureInfo.InvariantCulture),
         };
         Assert.Equal(ids.Keys.Order(), Logbook.Kinds.Order());
+        // The same again, deleted, to be read.
+        var gone = new Dictionary<string, int>();
+        foreach (var (kind, list) in new[] { ("feed", "feeds"), ("nappy", "nappies"), ("sleep", "sleeps"), ("dose", "doses"), ("measurement", "measurements"), ("event", "events"), ("reaction", "reactions") })
+        {
+            using var read = await api.GetAsync($"/feeding/v1/{list}/{ids[kind]}?baby_id={second}", Ct);
+            var copy = System.Text.Json.Nodes.JsonNode.Parse(await read.Content.ReadAsStringAsync(Ct))!.AsObject();
+            foreach (var name in (string[])["id", "clientId", "updateTime"]) copy.Remove(name);
+            // A sleep can't be inside another.
+            if (kind == "sleep") (copy["startTime"], copy["endTime"]) = ($"{DateTime.UtcNow.AddHours(-9):yyyy-MM-ddTHH:mm:ssZ}", $"{DateTime.UtcNow.AddHours(-8):yyyy-MM-ddTHH:mm:ssZ}");
+            using var made = await api.PostAsync($"/feeding/v1/{list}?baby_id={second}&time_zone=UTC", new StringContent(copy.ToJsonString(), System.Text.Encoding.UTF8, "application/json"), Ct);
+            Assert.True(made.IsSuccessStatusCode, $"{kind}: {await made.Content.ReadAsStringAsync(Ct)}");
+            gone[kind] = (int)System.Text.Json.Nodes.JsonNode.Parse(await made.Content.ReadAsStringAsync(Ct))!["id"]!;
+            using (await api.DeleteAsync($"/feeding/v1/{list}/{gone[kind]}?baby_id={second}", Ct)) { }
+        }
+
+        var again = (await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { BabyId = second, TimeZone = "UTC", FoodIds = { egg.Id } })).Servings[0].Id;
+        using (await api.DeleteAsync($"/feeding/v1/servings/{again}?baby_id={second}", Ct)) { }
+        gone["solids"] = int.Parse(again[5..], System.Globalization.CultureInfo.InvariantCulture);
 
         var pages = typeof(FeedingModule).Assembly.GetTypes().SelectMany(t => t.GetCustomAttributes<RouteAttribute>(false).Select(r => (r.Template, Says: t.GetCustomAttributes().ToList()))).SelectMany(p => (p.Template switch
         {
             "/feeding/foods/{Id:int}" => [($"/feeding/foods/{egg.Id}", null)], "/feeding/meals/{Id:int}" => [($"/feeding/meals/{brunch.Id}", null)], "/feeding/medicines/{Id:int}" => [($"/feeding/medicines/{medicine.Id}", null)],
             "/feeding/solids/sitting/{Id}" => [($"/feeding/solids/sitting/{served}", null)], "/feeding/solids/plan/{Date}/{Meal}" => [($"/feeding/solids/plan/{DateTime.UtcNow:yyyy-MM-dd}/lunch", null)],
-            "/feeding/timeline/{Kind}/{Id:int}" => ids.Select(k => ($"/feeding/timeline/{k.Key}/{k.Value}?alone=true", (string?)Switches.OfKind(k.Key))), "/feeding/log/{Kind}" => Logbook.Kinds.Select(k => ($"/feeding/log/{k}", (string?)Switches.OfKind(k))),
+            "/feeding/timeline/{Kind}/{Id:int}" => ids.Select(k => ($"/feeding/timeline/{k.Key}/{k.Value}?alone=true", (string?)Switches.OfKind(k.Key))), "/feeding/timeline/{Kind}/{Id:int}/deleted" => gone.Select(k => ($"/feeding/timeline/{k.Key}/{k.Value}/deleted", (string?)Switches.OfKind(k.Key))),
+            "/feeding/log/{Kind}" => Logbook.Kinds.Select(k => ($"/feeding/log/{k}", (string?)Switches.OfKind(k))),
             "/feeding/charts/{Name}" => ChartAt.All.Select(c => ($"/feeding/charts/{c.Name}", (string?)Switches.OfChart(c.Name))), "/feeding/lumen/{Id:int}" => [],
             _ => (IEnumerable<(string, string?)>)[(p.Template, null)],
         }).Select(a => (Address: a.Item1, Of: a.Item2 ?? p.Says.OfType<NeedsFeatureAttribute>().SingleOrDefault()?.Feature))).ToList();

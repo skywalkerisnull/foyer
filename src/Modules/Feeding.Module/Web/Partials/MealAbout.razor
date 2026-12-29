@@ -9,9 +9,13 @@
 <FoodStateLine Is="Of.State" Named="Of.Named" Within="Of.Within" />
 @if (Of.State != FoodState.NotYet)
 {
-    <p>@(Meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Meal.LastGiven)}.", _ => $"Given {Meal.TimesGiven} times, last {Home.Day(Meal.LastGiven)}." })</p>
+    <p>@(Meal.TimesGiven switch { 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Meal.LastGiven)}.", _ => $"Given {Meal.TimesGiven} times. First {Home.Day(Meal.FirstGiven)}, last {Home.Day(Meal.LastGiven)}." })</p>
 }
 <p class="n">@(allergens.Count == 0 ? "None of its foods is marked as an allergen." : $"Allergens: {allergens.Count} of {Words.Count(Meal.Foods.Count, "food", "foods")}. {string.Join(", ", Of.Allergens)}.")</p>
+@if (kinds.Length > 0)
+{
+    <p class="n">Kinds: @kinds.</p>
+}
 @if (Meal.Notes.Length > 0)
 {
     <p class="lines">@Meal.Notes</p>
@@ -37,6 +41,10 @@
     {
         <a class="fname" href="@Api.To(FoodName.At(List, "foods", f.FoodId))">@f.Name</a>
     }<small> @f.Amount</small>
+    @if (Items.GetValueOrDefault($"food-{f.FoodId}")?.Tier == FoodTier.Ingredient)
+    {
+        <small>Ingredient</small>
+    }
     @if (allergens.Contains(f.FoodId))
     {
         <small><b class="alg">Allergen</b></small>
@@ -49,9 +57,15 @@
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
     /// <summary>All there are, by their keys.</summary>
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, FoodItem> Items { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyDictionary<int, string> Kinds { get; set; } = null!;
     /// <summary>On its own page, which has its name at the top and the form to change it below.</summary>
     [Parameter] public bool Page { get; set; }
     private string Edit => (Page ? "" : FoodName.At(List, "meals", Meal.Id)) + "#change";
     private HashSet<int> allergens = [];
-    protected override void OnParametersSet() => allergens = [.. Meal.Foods.Where(f => f.Allergens.Count > 0).Select(f => f.FoodId)];
+    private string kinds = "";
+    protected override void OnParametersSet()
+    {
+        allergens = [.. Meal.Foods.Where(f => f.Allergens.Count > 0).Select(f => f.FoodId)];
+        kinds = string.Join(", ", Of.Kinds.Select(id => Kinds.GetValueOrDefault(id, "")).Where(k => k.Length > 0));
+    }
 }

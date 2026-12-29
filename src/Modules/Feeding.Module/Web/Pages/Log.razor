@@ -12,6 +12,7 @@
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
         <div class="head"><h1>@LogForm.TitleOf(Kind)</h1><WhosePage /></div>
+        <Lead Says="@(LogForm.LeadOf(Kind))" />
         @if (children.Count > 0)
         {
             <p class="wrong" role="alert">That didn't say which child it was for, so nothing was saved. Choose, and enter it again.</p>

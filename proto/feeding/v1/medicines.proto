@@ -204,7 +204,12 @@ message ListDosesRequest {
   int32 baby_id = 5;
 }
 message ListDosesResponse { repeated Dose doses = 1; }
-message GetDoseRequest { int32 id = 1; int32 baby_id = 2; }
+message GetDoseRequest {
+  int32 id = 1;
+  int32 baby_id = 2;
+  // One that's been deleted too, to be read before it's restored. Otherwise that's NOT_FOUND.
+  bool show_deleted = 3;
+}
 message GetDoseResponse { Dose dose = 1; }
 message GetDoseCheckRequest {
   int32 medicine_id = 1;
