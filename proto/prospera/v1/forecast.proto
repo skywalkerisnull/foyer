@@ -1117,6 +1117,11 @@ message ForecastGap {
   // For an average, each payment or transfer in it that is far bigger than the rest, oldest first, when the records are too short to tell
   // whether it was a one-off. It is taken to go on until someone says. Empty for an assistant.
   repeated ForecastOneOff unsure = 11;
+  // For an account with old records, how many of the days since its latest transaction or recorded balance are filled in with what is usual. Zero
+  // when nothing is, as after months without any.
+  int32 days_filled = 12;
+  // What those days add to the account's balance on the first day, by what was due and what is usual; negative when they take off.
+  int64 filled_cents = 13;
 }
 
 // A payment or transfer that a forecast doesn't repeat, or that it can't tell of.

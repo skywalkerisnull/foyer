@@ -49,6 +49,10 @@ else
                 case "debts": <DebtsAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
                 default: <CashAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
             }
+            @if (run.Gaps.Where(g => g.DaysFilled > 0).ToList() is { Count: > 0 } old)
+            {
+                <p class="small soft" id="filled-in">The days since the last file from @AccountText.List([.. old.Select(g => g.Name)]) are filled in with what was due and what is usual@(old.Sum(g => g.FilledCents) switch { 0 => "", > 0 and var more => $": {MoneyText.Format(more)} more in all", var less => $": {MoneyText.Format(-less)} less in all" }). <PanelLink Href="/prospera/import">Import a newer file</PanelLink></p>
+            }
         </div>
     </div>
     <div class="sheet">
