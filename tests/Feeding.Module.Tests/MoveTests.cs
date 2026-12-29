@@ -157,8 +157,8 @@ public class MoveTests(Containers containers)
         await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
         await using var app = await FeedingApp.StartAsync(containers, database);
         Assert.Equal(before, (await CountsAsync(database, "feeding")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal)));
-        // The child's details and how formula is worked out were two settings, and are the child's own. What they were is kept where nothing looks.
-        Assert.Equal(["BabyProfile.before", "FormulaSettings.before"], await ReadAsync(database, """SELECT "Key" FROM feeding."AppSettings" WHERE "Key" ~ '^(BabyProfile|FormulaSettings|Medicines)' ORDER BY 1"""));
+        // The child's details and how formula is worked out were two settings, and are the child's own. What they were stays, and nothing reads it.
+        Assert.Equal(["BabyProfile", "FormulaSettings"], await ReadAsync(database, """SELECT "Key" FROM feeding."AppSettings" WHERE "Key" ~ '^(BabyProfile|FormulaSettings|Medicines)' ORDER BY 1"""));
         foreach (var table in Theirs)
         {
             Assert.Equal([before.Single(c => c.StartsWith(table + " ", StringComparison.Ordinal)).Split(' ')[1]], await ReadAsync(database, $"SELECT count(*) FROM feeding.\"{table}\" WHERE \"BabyId\" = (SELECT \"Id\" FROM feeding.\"Babies\")"));
@@ -196,7 +196,7 @@ public class MoveTests(Containers containers)
         var before = (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal)));
         await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
         Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal))));
-        Assert.Equal([profile, profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile.before', 'BabyProfile.lost')"""));
+        Assert.Equal([profile, profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile', 'BabyProfile.lost')"""));
         Assert.Equal(["||unspecified|2|1"], await ReadAsync(database, TheChild));
         Assert.Equal(["true"], await ReadAsync(database, """SELECT ("FormulaSettings" IS NOT NULL)::text FROM "Babies" """));
     }
@@ -313,7 +313,7 @@ public class MoveTests(Containers containers)
         """;
     private const string Settings = """SELECT "Key" || ' ' || "Value" FROM "AppSettings" WHERE "Key" ~ '^(BabyProfile|FormulaSettings|Medicines)' ORDER BY "Key" """;
 
-    /// <summary>All that's there stays: the two settings under other names, and with several children what the column said, which by then is no child's.</summary>
+    /// <summary>All that's there stays: the two settings as they are, and with several children what the column said, which by then is no child's.</summary>
     [Theory, InlineData("one in agreement"), InlineData("two who differ"), InlineData("two, one of them deleted"), InlineData("none")]
     public async Task What_kept_the_version_before_running_goes_and_nothing_else_does(string children)
     {
@@ -336,7 +336,7 @@ public class MoveTests(Containers containers)
         await DropAsync(database);
         Assert.Equal(["0 0 0"], await ReadAsync(database, Bridge));
         var after = await ReadAsync(database, Settings);
-        Assert.Equal(settings.Select(s => s.Replace("BabyProfile ", "BabyProfile.before ", StringComparison.Ordinal).Replace("FormulaSettings ", "FormulaSettings.before ", StringComparison.Ordinal)), after.Take(2));
+        Assert.Equal(settings, after.Take(2));
         Assert.Contains("\"Initial\"", after[0], StringComparison.Ordinal);
         var column = after.Skip(2).ToList();
         if (children == "one in agreement") Assert.Empty(column);
@@ -346,9 +346,8 @@ public class MoveTests(Containers containers)
             Assert.Equal(medicines, kept.EnumerateObject().OrderBy(m => int.Parse(m.Name, System.Globalization.CultureInfo.InvariantCulture)).Select(m => $"{m.Name} {(m.Value.GetBoolean() ? "true" : "false")}"));
         }
 
-        // Every other row in every table is the same, whole.
-        static IEnumerable<string> Others(List<string> all) => all.Where(r => !System.Text.RegularExpressions.Regex.IsMatch(r, "^AppSettings .*\"Key\": \"(BabyProfile|FormulaSettings|Medicines)"));
-        Assert.Equal(Others(before), Others(await AllAsync(database)));
+        // Every row in every table is the same, whole, and there are no others.
+        Assert.Equal(before.Order(StringComparer.Ordinal), (await AllAsync(database)).Where(r => !r.Contains("\"Medicines.IsActive.before\"", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
     }
 
     /// <summary>With one child the two are kept the same, so if they weren't, one of them would be wrong and nobody could say which afterwards.</summary>

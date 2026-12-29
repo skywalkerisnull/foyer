@@ -11,7 +11,7 @@ namespace Foyer.Tests;
 /// <summary>
 /// A deploy as the household would have it: the version before and this one, each as it's published and with the real parts, one after the other on
 /// one database. Forward, back a version, and forward again. Robin and Pat have no sign-in and are here on the way back: from step 3 on, the ADR says not to go back while anyone is
-/// ("Going back a version"), as that version matches by first name. Nobody of theirs signs in there, so what's shown is only that no data is lost. Everyone in it is made up. Run by <c>scripts/rehearse-deploy.sh</c>, which builds both; no tier runs it.
+/// ("Going back a version"), as that version matches by first name. Nobody of theirs signs in there, so what's shown is only that no data is lost. Everyone in it is made up. Run by <c>scripts/rehearse-deploy.sh</c>, which builds both; no tier runs it but for what it lets by.
 /// </summary>
 public sealed class DeployRehearsalTests(Services services)
 {
@@ -169,6 +169,9 @@ public sealed class DeployRehearsalTests(Services services)
 
         await SentAsync(a, HttpMethod.Put, "/feeding/v1/baby", new { name = "Wilhelmina", birthDate = "2026-08-01" });
         await SentAsync(s, HttpMethod.Post, "/feeding/v1/nappies", new { time = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), wet = "NAPPY_SIZE_SMALL" });
+        // One that's given and one that isn't, for GivenAsBefore to tell apart.
+        await SentAsync(a, HttpMethod.Post, "/feeding/v1/medicines", new { name = "Given", intervalHours = 4, active = true });
+        await SentAsync(a, HttpMethod.Post, "/feeding/v1/medicines", new { name = "Stopped", intervalHours = 4, active = false });
 
         await SentAsync(s, HttpMethod.Post, "/potager/v1/beds", new { name = "Back fence" });
 
@@ -314,6 +317,7 @@ public sealed class DeployRehearsalTests(Services services)
     /// <summary>Each row that was there still is, with the same in every column it had. There may be new columns, rows and tables.</summary>
     private static async Task SameRowsAsync(NpgsqlDataSource data, Dictionary<string, List<string>> before)
     {
+        if (before.TryGetValue(Medicines, out var medicines) && medicines.Count > 0 && await IsActiveIsGoneAsync(data)) await GivenAsBeforeAsync(data, before);
         foreach (var (table, rows) in before)
         {
             if (rows.Count == 0) continue;
@@ -323,6 +327,64 @@ public sealed class DeployRehearsalTests(Services services)
             foreach (var row in now) rows.Remove(row);
             Assert.True(rows.Count == 0, $"{table} lost or changed: {string.Join(" ", rows.Take(3))}");
         }
+    }
+
+    private const string Medicines = "feeding.\"Medicines\"", ForBabies = "feeding.\"MedicinesForBabies\"";
+
+    private static async Task<bool> IsActiveIsGoneAsync(NpgsqlDataSource data) =>
+        await SqlAsync(data, "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'feeding' AND table_name = 'Medicines' AND column_name = 'IsActive'") == "0";
+
+    /// <summary>
+    /// The one column that may go, Medicines.IsActive (DropTheVersionBefore): only where it said the same as every child's "Given" beforehand, or, for a version
+    /// from before there was one, as what was made of it. It's taken out of the rows of before, and every other column is still compared.
+    /// </summary>
+    private static async Task GivenAsBeforeAsync(NpgsqlDataSource data, Dictionary<string, List<string>> before)
+    {
+        var had = before[Medicines].Select(r => JsonNode.Parse(r)!.AsObject()).ToList();
+        // It had gone already.
+        if (!had[0].ContainsKey("IsActive")) return;
+        var given = (before.TryGetValue(ForBabies, out var then) ? [.. then] : await ListAsync(data, $"SELECT to_jsonb(t)::text FROM {ForBabies} t")).Select(r => JsonNode.Parse(r)!).ToLookup(r => (int)r["MedicineId"]!, r => (bool)r["Given"]!);
+        foreach (var medicine in had)
+        {
+            var said = given[(int)medicine["Id"]!].DefaultIfEmpty(false).Distinct().ToList();
+            Assert.True(said.Count == 1 && said[0] == (bool)medicine["IsActive"]!, "feeding: a medicine's IsActive went, and wasn't what its Given said.");
+            medicine.Remove("IsActive");
+        }
+
+        // As PostgreSQL writes it, to be compared with what it writes now.
+        await using var again = data.CreateCommand("SELECT v::jsonb::text FROM unnest($1) v");
+        again.Parameters.AddWithValue(had.Select(m => m.ToJsonString()).ToArray());
+        await using var reader = await again.ExecuteReaderAsync(Ct);
+        before[Medicines].Clear();
+        while (await reader.ReadAsync(Ct)) before[Medicines].Add(reader.GetString(0));
+    }
+
+    /// <summary>What the rehearsal lets by, and that it's nothing else. Run with the rest: it needs no published version.</summary>
+    [Theory]
+    [InlineData("", null), InlineData("DROP COLUMN \"IsActive\"", null), InlineData("DROP COLUMN \"IsActive\", DROP COLUMN \"Notes\"", "Medicines\" lost or changed"), InlineData("DROP COLUMN \"Notes\"", "Medicines\" lost or changed")]
+    [InlineData("DROP COLUMN \"IsActive\"; UPDATE feeding.\"Medicines\" SET \"Notes\" = 'Other' WHERE \"Id\" = 2", "Medicines\" lost or changed"), InlineData("DROP COLUMN \"IsActive\"; DELETE FROM feeding.\"Medicines\" WHERE \"Id\" = 2", "Medicines\" lost or changed")]
+    [InlineData("DROP COLUMN \"IsActive\"; UPDATE feeding.\"AppSettings\" SET \"Key\" = 'BabyProfile.before'", "AppSettings\" lost or changed")]
+    [InlineData("differs; DROP COLUMN \"IsActive\"", "wasn't what its Given said"), InlineData("unsaid; DROP COLUMN \"IsActive\"", "wasn't what its Given said")]
+    public async Task Of_a_medicine_only_the_old_column_may_go_and_only_if_given_says_the_same(string change, string? wrong)
+    {
+        await using var data = NpgsqlDataSource.Create(await services.NewDatabaseAsync());
+        await SqlAsync(data, """
+            CREATE SCHEMA feeding;
+            CREATE TABLE feeding."Medicines" ("Id" int, "Name" text, "Notes" text, "At" timestamptz, "Most" numeric, "IsActive" boolean);
+            CREATE TABLE feeding."MedicinesForBabies" ("BabyId" int, "MedicineId" int, "Given" boolean);
+            CREATE TABLE feeding."AppSettings" ("Key" text, "Value" text);
+            INSERT INTO feeding."Medicines" VALUES (1, 'It’s "given" <&>', 'Caf\u00e9', '2026-06-01T01:02:03.123456Z', 4.50, true), (2, 'Stopped', NULL, now(), NULL, false), (3, 'Unsaid', '', now(), 1, false);
+            INSERT INTO feeding."MedicinesForBabies" VALUES (1, 1, true), (1, 2, false);
+            INSERT INTO feeding."AppSettings" VALUES ('BabyProfile', '{}');
+            """);
+        if (change.StartsWith("differs; ", StringComparison.Ordinal)) await SqlAsync(data, """UPDATE feeding."MedicinesForBabies" SET "Given" = true WHERE "MedicineId" = 2""");
+        if (change.StartsWith("unsaid; ", StringComparison.Ordinal)) await SqlAsync(data, """UPDATE feeding."Medicines" SET "IsActive" = true WHERE "Id" = 3""");
+        var before = new Dictionary<string, List<string>>();
+        foreach (var table in new[] { Medicines, ForBabies, "feeding.\"AppSettings\"" }) before[table] = await ListAsync(data, $"SELECT to_jsonb(t)::text FROM {table} t");
+        var drop = change.IndexOf("DROP", StringComparison.Ordinal);
+        if (drop >= 0) await SqlAsync(data, $"ALTER TABLE {Medicines} {change[drop..]}");
+        if (wrong is null) await SameRowsAsync(data, before);
+        else Assert.Contains(wrong, (await Assert.ThrowsAnyAsync<Xunit.Sdk.XunitException>(() => SameRowsAsync(data, before))).Message, StringComparison.Ordinal);
     }
 
     private static async Task<string> SqlAsync(NpgsqlDataSource data, string sql)

@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Feeding.Migrations;
 
 /// <summary>
-/// Takes away what <see cref="_20261228190844_KeepTheVersionBefore"/> was for: the version from before there were several children. Going back that far is
-/// ruled out, as every version since has the children. The version right before this one never reads or writes any of it, so it still runs on these tables.
-/// Nothing that's only here goes. The two settings hold a little that a child has no column for, so they stay under other names, which nothing reads. While
+/// Takes away what <see cref="_20261228190844_KeepTheVersionBefore"/> was for: the version from before there were several children, which can't run on these
+/// tables afterwards. The version right before this one never reads or writes any of it, so it still can.
+/// Nothing that's only here goes. The two settings hold a little that a child has no column for, so they stay as they are, and nothing reads them. While
 /// there's only ever been one child, a medicine's "IsActive" is their "Given": were the two to differ, it stops before anything is changed. From the second
 /// child on they part in ordinary use, and "IsActive" is what it was then: that's kept beside the settings, and nothing stops.
 /// </summary>
@@ -45,8 +45,6 @@ public partial class _20261229213520_DropTheVersionBefore : Migration
             DROP TRIGGER child_to_settings ON "Babies";
             DROP FUNCTION medicine_to_given(), given_to_medicine(), settings_to_child(), child_to_settings(), profile_of("Babies"), is_the_only_childs(), one_child();
             ALTER TABLE "Medicines" DROP COLUMN "IsActive";
-            -- As they were, and when: not under the names that say a profile couldn't be read (AddBabies).
-            UPDATE "AppSettings" SET "Key" = "Key" || '.before' WHERE "Key" IN ('BabyProfile', 'FormulaSettings');
             """);
     }
 
