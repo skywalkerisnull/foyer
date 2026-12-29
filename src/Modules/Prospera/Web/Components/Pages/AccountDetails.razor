@@ -89,7 +89,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         @if (JustUsed)
         {
             <Notice Icon="check">
-                <div class="acc-said"><p>@NotedText.Done(noted, today)</p><PostButton Action="@($"{Address}/bank-notes/undo")" Label="Undo"><input type="hidden" name="version" value="@noted.Version" /></PostButton></div>
+                <div class="acc-said"><p>@NotedText.Done(noted, names.AccountName, today)</p><PostButton Action="@($"{Address}/bank-notes/undo")" Label="Undo"><input type="hidden" name="version" value="@noted.Version" /></PostButton></div>
             </Notice>
         }
         else if (Notes == "undone") { <Notice Icon="check"><p>The loan's rates and offset accounts are as they were.</p></Notice> }

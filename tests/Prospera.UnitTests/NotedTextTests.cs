@@ -37,7 +37,7 @@ public sealed class NotedTextTests
         saver.Current.Add(new OffsetPeriod { AccountId = "b", From = new DateOnly(2031, 4, 1).ToProto() });
         var noted = new NotedTerms { HasTerms = true, Offsets = { pay, saver } };
 
-        Assert.Equal("Your bank's notes give this loan 1 offset account you don't have.", NotedText.Offer(noted, Names.AccountName, Today));
+        Assert.Equal("Your bank's notes give this loan 1 offset account you don't have: Pay account.", NotedText.Offer(noted, Names.AccountName, Today));
         Assert.Equal(("Pay account since 6 March 2031", "The bank named it on 7 Mar 2031"), NotedText.Line(pay, Names, Today));
         Assert.Equal(("Rainy day since 6 March 2031", "The bank named it on 7 Mar 2031. You have it since 1 April 2031. It becomes an offset account"), NotedText.Line(saver, Names, Today));
         noted.Offsets.Remove(pay);
@@ -84,9 +84,33 @@ public sealed class NotedTextTests
         };
 
         Assert.Equal($"With it, the forecast and the interest check go by 5.1% now and 1 offset account, {says}", NotedText.Effect(noted, Today));
-        Assert.Equal($"1 rate and 1 offset account added from your bank's notes. The rate is 5.1% now, {says}", NotedText.Done(noted, Today));
+        Assert.Equal($"1 rate and 1 offset account added from your bank's notes: Pay account. The rate is 5.1% now, {says}", NotedText.Done(noted, Names.AccountName, Today));
         noted.Lines.Clear();
         Assert.Equal("Nothing is ticked, so nothing would change.", NotedText.Effect(noted, Today));
+    }
+
+    [Fact]
+    public void Every_offset_account_on_offer_is_named_once_and_a_few_are_once_they_are_in()
+    {
+        static string Name(string id) => $"Saver {id}";
+        var noted = new NotedTerms
+        {
+            HasTerms = true, Rates = { Line(new(2031, 1, 7), 485, 510, NotedEffect.Added) },
+            Offsets = { Offset("1", NotedEffect.Added), Offset("2", NotedEffect.Added), Offset("1", NotedEffect.Added), Offset("3", NotedEffect.Added), Offset("4", NotedEffect.Same) },
+        };
+
+        Assert.Equal("Your bank's notes give this loan 1 rate and 3 offset accounts you don't have: Saver 1, Saver 2 and Saver 3.", NotedText.Offer(noted, Name, Today));
+        noted.Offsets.Add(Offset("5", NotedEffect.Added));
+        Assert.Equal("Your bank's notes give this loan 1 rate and 4 offset accounts you don't have: Saver 1, Saver 2, Saver 3 and Saver 5.", NotedText.Offer(noted, Name, Today));
+        (noted.HasTerms, noted.NotedNowBp) = (false, 510);
+        Assert.Equal("Your bank's notes give this loan's rate, now 5.1%, and 4 offset accounts: Saver 1, Saver 2, Saver 3 and Saver 5.", NotedText.Offer(noted, Name, Today));
+        noted.Rates.Clear();
+        Assert.Equal("Your bank's notes give this loan 4 offset accounts: Saver 1, Saver 2, Saver 3 and Saver 5.", NotedText.Offer(noted, Name, Today));
+
+        var done = new NotedTerms { HasTerms = true, Undo = new(), Result = new() { Rates = { Step(new(2031, 1, 7), 510) }, Offsets = { new[] { "1", "2", "3" }.Select(id => new OffsetPeriod { AccountId = id }) } } };
+        Assert.Equal("1 rate and 3 offset accounts added from your bank's notes: Saver 1, Saver 2 and Saver 3. The rate is 5.1% now.", NotedText.Done(done, Name, Today));
+        done.Result.Offsets.Add(new OffsetPeriod { AccountId = "5" });
+        Assert.Equal("1 rate and 4 offset accounts added from your bank's notes. The rate is 5.1% now.", NotedText.Done(done, Name, Today));
     }
 
     [Fact]
