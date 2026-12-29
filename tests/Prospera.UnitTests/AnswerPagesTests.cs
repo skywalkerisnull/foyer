@@ -28,10 +28,11 @@ public sealed class AnswerPagesTests
 
     private static Google.Type.Date Day(int year, int month, int day) => new() { Year = year, Month = month, Day = day };
 
-    private static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false) where T : IComponent
+    internal static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false,
+        Dictionary<string, IMessage>? also = null) where T : IComponent
     {
         var closed = isClosed ? Day(2026, 12, 20) : null;
-        return await PageDrawing.DrawAsync<T>(path, look, new()
+        Dictionary<string, IMessage> known = new()
         {
             ["accounts"] = new ListAccountsResponse { Accounts = { new Account { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction, ClosedOn = closed }, new Account { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } } },
             ["people"] = new ListPeopleResponse { People = { new Person { Id = Alex, DisplayName = "Alex" } } },
@@ -41,7 +42,9 @@ public sealed class AnswerPagesTests
             ["forecast:run"] = run ?? new(),
             [$"transactions/{row?.Id}"] = row ?? new(),
             [$"transactions/{row?.Id}/answer"] = answer ?? new() { Kind = PaymentAnswerKind.None },
-        }, row is null ? null : new() { ["Id"] = Guid.Parse(row.Id) }, mayChange: mayChange);
+        };
+        foreach (var (name, message) in also ?? []) known[name] = message;
+        return await PageDrawing.DrawAsync<T>(path, look, known, row is null ? null : new() { ["Id"] = Guid.Parse(row.Id) }, mayChange: mayChange);
     }
 
     [Fact]

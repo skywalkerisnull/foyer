@@ -210,6 +210,7 @@ public sealed class RecurringGrpcService(
                 var there = paid.AccountId == item.OtherAccountId;
                 if (paid.AccountId != item.AccountId && !there) throw RpcErrors.Invalid("transaction_id", "Choose a transaction in one of this item's accounts.");
                 if ((paid.AmountCents < 0) != ((item.Amounts[0].AmountCents < 0) != there)) throw RpcErrors.Invalid("transaction_id", "Choose a transaction that goes the same way as this item.");
+                if (await db.Transactions.Where(t => t.Id == transactionId).ThatWentStraightThrough(db).AnyAsync(ct)) throw RpcErrors.Invalid("transaction_id", "This one went straight through its account, so it paid nothing. Undo that first.");
                 return (ExceptionKind.PaidBy, transactionId);
             }, ct),
         };

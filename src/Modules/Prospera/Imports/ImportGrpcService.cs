@@ -1358,7 +1358,16 @@ public sealed partial class ImportGrpcService(
     private async Task CountTransfersAsync(Import message, Guid id, CancellationToken ct)
     {
         var rows = db.Transactions.Where(t => t.ImportId == id);
-        message.LinkedCount = await rows.CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.LinkedCount = await rows.WithoutStraightThrough(db).CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.StraightThroughCount = await rows.ThatWentStraightThrough(db).CountAsync(t => t.LinkedBy == LinkSource.Prospera && t.AmountCents > 0, ct);
+        var earlier = (await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordId == id && c.RecordType == RecordTypes.Import && c.Action == PaymentLinker.EarlierChanged).ToListAsync(ct))
+            .Select(c => c.Fields.ToDictionary(f => f.Field, f => f.New ?? "")).ToList();
+        if (earlier.Count > 0)
+        {
+            message.EarlierChangedCount = earlier.Sum(f => int.Parse(f["count"], CultureInfo.InvariantCulture));
+            message.EarlierChangedFrom = earlier.Min(f => DateOnly.ParseExact(f["date"], "yyyy-MM-dd", CultureInfo.InvariantCulture)).ToProto();
+        }
+
         message.WaitingCount = await rows.CountAsync(t => t.TransferAccountId != null && db.Accounts.Any(a => a.Id == t.TransferAccountId && a.Source == BalanceSource.Transactions), ct);
     }
 

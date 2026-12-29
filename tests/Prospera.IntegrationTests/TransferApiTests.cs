@@ -162,7 +162,7 @@ public class TransferApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     }
 
     [Fact]
-    public async Task Other_halves_are_nearest_first_and_within_45_days()
+    public async Task Other_halves_are_nearest_first_within_45_days_and_those_on_the_same_account_last()
     {
         using var home = await CreateAsync(fixture);
         var cents = NewAmount();
@@ -173,12 +173,13 @@ public class TransferApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         await home.SpendAsync(to, Day(2026, 4, 16), cents);
         await home.SpendAsync(to, Day(2026, 3, 1), -cents);
         await home.SpendAsync(to, Day(2026, 3, 1), cents + 1);
-        await home.SpendAsync(from, Day(2026, 3, 1), cents);
+        // It may have gone straight through this account, on the very day even.
+        var here = await home.SpendAsync(from, Day(2026, 3, 1), cents);
         await home.SpendAsync(closed, Day(2026, 3, 1), cents);
         await home.CloseAsync(await home.AccountAsync(closed.Id));
         var url = $"/prospera/v1/transactions/{paid.Id}/otherHalves";
 
-        Assert.Equal([near, far], (await home.GetAsync<ListOtherHalvesResponse>(url)).Transactions);
+        Assert.Equal([near, far, here], (await home.GetAsync<ListOtherHalvesResponse>(url)).Transactions);
         // Suggestions stay within three days.
         Assert.Empty(await SuggestionsAsync(home, near.Id, far.Id));
         await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", Link(paid, far));
