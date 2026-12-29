@@ -1,0 +1,29 @@
+@inject Uses Uses
+@* In place of a form that was open, or sent, when what it records was turned off. All that was typed goes along, so it can be sent again once that's on. *@
+@if (Of.Posted.Form.Length == 0)
+{
+    @* Delete was pressed, so there's nothing typed to keep, and nothing to send again but that. *@
+    <p class="wrong" role="alert">@says</p>
+    <p>Nothing was changed.</p>
+}
+else
+{
+    <LogShell Name="@Of.Posted.Form" Save="Try again">
+        @if (Of.Error("") is null)
+        {
+            <p class="wrong" role="alert">@says</p>
+        }
+        <p>Nothing was saved. What you entered is still here: an adult can turn it on again, and then you can try again.</p>
+        @foreach (var (field, value) in Of.Posted.Typed)
+        {
+            <input type="hidden" name="@field" value="@value" />
+        }
+    </LogShell>
+}
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter, EditorRequired] public string Off { get; set; } = "";
+    private string says = "";
+    protected override async Task OnInitializedAsync() => says = await Uses.SaysAsync(Off);
+}

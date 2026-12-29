@@ -20,7 +20,7 @@ internal static partial class Excel
     private enum Look : uint { Plain, Bold, Time, Day, Words, Left, TimeLeft, DayLeft, WordsLeft }
 
     /// <summary>A sheet for each, and one that says what they are. Its time zone is read when the file is brought in again.</summary>
-    public static byte[] Write(IEnumerable<Table> tables, Span days, TimeZoneInfo zone, DateTime now)
+    public static byte[] Write(IEnumerable<Table> tables, Span days, TimeZoneInfo zone, DateTime now, string? child = null)
     {
         using var to = new MemoryStream();
         using (var file = SpreadsheetDocument.Create(to, SpreadsheetDocumentType.Workbook))
@@ -39,6 +39,7 @@ internal static partial class Excel
             [
                 ("Taken out", LocalTimes.ToLocal(now, zone)), (ZoneSaid, zone.Id), ("First day", days == Span.All || days.First == Span.All.First ? "All" : days.First), ("Last day", days.Last == Span.All.Last ? "All" : days.Last),
                 ("Units", "mL, kg, cm and °C"), ("Deleted records", "Not in this file"),
+                .. child is null ? [] : new (string, object?)[] { ("Child", child) },
             ];
             Add(About, [20, 30], about.Select(a => (IEnumerable<Cell?>)[To(a.Said, Look.Bold), To(a.Of, Look.Left)]), headed: false);
 

@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @inject Household Home
 @inject Rights Rights
 @* Each food by day, newest first, a tap from logging it. A food counts whenever something made from it was had. *@
@@ -5,7 +6,7 @@
     <div class="sh"><h2>Food by day</h2></div>
     @if (had.Count + others.Count == 0)
     {
-        <p class="n">No foods yet. <a href="/feeding/foods">Add some</a>.</p>
+        <p class="n">No foods yet. <a href="@Api.To("/feeding/foods")">Add some</a>.</p>
     }
     else
     {
@@ -67,7 +68,7 @@
         @foreach (var r in rows)
         {
             <tr data-food="@r.Food.Id">
-                <th scope="row"><a href="/feeding/foods/@r.Food.Id">@r.Food.Name</a>@if (r.Food.Allergen)
+                <th scope="row"><a href="@Api.To($"/feeding/foods/{r.Food.Id}")">@r.Food.Name</a>@if (r.Food.Allergen)
                     {
                         <b class="alg"><span class="unseen"> Allergen</span></b>
                     }

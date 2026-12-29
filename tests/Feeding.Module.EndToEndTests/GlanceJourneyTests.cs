@@ -34,7 +34,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         // Still open after it was redrawn.
         await Expect(page.Locator($"#given-{id}")).ToHaveAttributeAsync("open", "");
         visit.Failing = "/feeding/medicines/states";
-        await page.RouteAsync("**/feeding/medicines/states", r => r.AbortAsync());
+        await page.RouteAsync("**/feeding/medicines/states?*", r => r.AbortAsync());
         await page.EvaluateAsync(Look);
         await Expect(page.Locator("#medicines [data-medicine]")).ToContainTextAsync("As of ");
         await Expect(page.Locator("#medicines .dosed")).ToHaveCountAsync(0);
@@ -43,7 +43,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         var colours = await page.EvaluateAsync<string[]>("() => ['.stop', '.give'].map(c => getComputedStyle(document.querySelector('#medicines ' + c)).backgroundColor)");
         Assert.NotEqual("", colours[0]);
         Assert.Equal(colours[0], colours[1]);
-        await page.UnrouteAsync("**/feeding/medicines/states");
+        await page.UnrouteAsync("**/feeding/medicines/states?*");
         await page.EvaluateAsync(Look);
         await Expect(page.Locator("#medicines .dosed")).ToContainTextAsync("2 of 4 in 24h");
     }
@@ -246,14 +246,14 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         var page = visit.Page;
         await page.Clock.InstallAsync();
         // Asked as it begins to listen, the server's own answer would put back what's changed below.
-        var first = page.WaitForResponseAsync("**/feeding/medicines/states");
+        var first = page.WaitForResponseAsync("**/feeding/medicines/states?*");
         await page.GotoAsync(app.Address + "feeding/today");
         await visit.ListeningAsync();
         await (await first).FinishedAsync();
         await page.EvaluateAsync("() => new Promise(done => setTimeout(done, 200))");
         var left = page.Locator("#today time[data-until]");
         await Expect(left).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^(3h|2h 59m)$"));
-        await page.RouteAsync("**/feeding/medicines/states", r => r.FulfillAsync(new() { Status = 204 }));
+        await page.RouteAsync("**/feeding/medicines/states?*", r => r.FulfillAsync(new() { Status = 204 }));
         await page.EvaluateAsync("() => { const t = document.querySelector('#today time[data-until]'); t.dateTime = new Date(Date.parse(t.dateTime) - 175 * 60000).toISOString(); }");
         await page.Clock.RunForAsync(20_000);
         await Expect(left).ToHaveTextAsync(new System.Text.RegularExpressions.Regex("^[45]m$"));

@@ -29,7 +29,7 @@ const OFFLINE = '/_foyer/offline.html';
 
 // A part's rules: { files, data, told(data), keyOf(url), standIn(url), always(now), asData(url) }
 //   files          what its pages need without a connection
-//   data           the address listing what to save: { saves: [{ url, stamp }], always: [url] }, the second as always(now) but for the server to say
+//   data           the address listing what to save: { saves: [{ url, stamp }], always: [url] }, the second as always(now) but for the server to say. One without a stamp is kept if it's there, and not asked for
 //   told(data)     given what its data last said, before any of the rest is asked
 //   keyOf(url)     what its page is saved as, or null when it isn't
 //   standIn(url)   the page that stands in for it otherwise
@@ -318,6 +318,8 @@ async function saveOnce() {
     }
     for (const { url, stamp } of listed.saves) {
       keep.add(url);
+      // With no stamp it's only left as it is: a page that isn't there for the one last looked at may be for another, whose is kept under the same address and a query.
+      if (stamp === undefined) continue;
       if ((await cache.match(url))?.headers.get('X-Stamp') !== stamp) queue.push([url, stamp]);
     }
   }

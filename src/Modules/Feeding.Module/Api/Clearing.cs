@@ -12,7 +12,7 @@ namespace Feeding.Module.Api;
 /// What was deleted long enough ago to be taken away for good, less whatever something that stays still points to: a food that was eaten, or that's in another; a medicine with doses; a feed a measurement
 /// was made at. What stays is all that isn't taken away here, so also what was deleted lately and may still be restored.
 /// </summary>
-internal sealed class Clearing(FeedingContext db, DateTime before)
+internal sealed class Clearing(FeedingContext db, DateTime before, int only = 0)
 {
     /// <summary>How long something deleted can still be brought back. Whatever says it takes it from here.</summary>
     public const int Days = 30;
@@ -42,6 +42,7 @@ internal sealed class Clearing(FeedingContext db, DateTime before)
         var feedsGo = Less(feeds, await All<BaseMeasurement>().Where(m => m.FeedingEntryId != null && !measurements.Contains(m.Id)).Select(m => m.FeedingEntryId!.Value).ToListAsync(ct));
         var eatenMealsGo = Less(eatenMeals, await All<SolidFoodLog>().Where(l => l.MealLogId != null && !eaten.Contains(l.Id)).Select(l => l.MealLogId!.Value).ToListAsync(ct));
         var medicinesGo = Less(medicines, await All<MedicationDose>().Where(d => !doses.Contains(d.Id)).Select(d => d.MedicineId).Distinct().ToListAsync(ct));
+        // Which child had it, and their own limits, hold nothing back: they go with the medicine, by the foreign key, and stay as long as it does.
         var mealsGo = Less(meals, await All<MealLog>().Where(l => !eatenMealsGo.Contains(l.Id)).Select(l => l.MealId).Distinct().ToListAsync(ct),
             await All<FoodPlan>().Where(p => p.MealId != null && !plans.Contains(p.Id)).Select(p => p.MealId!.Value).Distinct().ToListAsync(ct));
         var foodsGo = Less(foods, await All<SolidFoodLog>().Where(l => !eaten.Contains(l.Id)).Select(l => l.FoodId).Distinct().ToListAsync(ct),
@@ -64,7 +65,15 @@ internal sealed class Clearing(FeedingContext db, DateTime before)
             Of<FoodPlan>(plans, plans), Of<Meal>(meals, mealsGo), Of<SolidFood>(foods, foodsGo), Of<Medicine>(medicines, medicinesGo),
         ];
 
+        // What the children share is nobody's alone.
         async Task<List<int>> OldAsync<T>() where T : class, IRecord
+        {
+            var all = await EveryOldAsync<T>();
+            if (only == 0 || all.Count == 0) return all;
+            return typeof(IOfABaby).IsAssignableFrom(typeof(T)) ? await All<T>().Where(r => all.Contains(r.Id) && EF.Property<int>(r, nameof(IOfABaby.BabyId)) == only).OrderBy(r => r.Id).Select(r => r.Id).ToListAsync(ct) : [];
+        }
+
+        async Task<List<int>> EveryOldAsync<T>() where T : class, IRecord
         {
             if (!hold) return await All<T>().Where(r => r.IsDeleted && EF.Property<DateTime?>(r, "DeletedAt") < before).Select(r => r.Id).ToListAsync(ct);
             var table = db.Model.FindEntityType(typeof(T))!.GetTableName();
@@ -74,7 +83,7 @@ internal sealed class Clearing(FeedingContext db, DateTime before)
         }
     }
 
-    private IQueryable<T> All<T>() where T : class => db.Set<T>().AsNoTracking().IgnoreQueryFilters();
+    private IQueryable<T> All<T>() where T : class => db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]);
 
     private static List<int> Less(List<int> all, params List<int>[] pointedTo)
     {
@@ -83,5 +92,5 @@ internal sealed class Clearing(FeedingContext db, DateTime before)
     }
 
     private Kind Of<T>(List<int> old, List<int> go) where T : class, IRecord =>
-        new(typeof(T), go, old.Count - go.Count, ct => go.Count == 0 ? Task.FromResult(0) : db.Set<T>().IgnoreQueryFilters().Where(r => go.Contains(r.Id)).ExecuteDeleteAsync(ct));
+        new(typeof(T), go, old.Count - go.Count, ct => go.Count == 0 ? Task.FromResult(0) : db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => go.Contains(r.Id)).ExecuteDeleteAsync(ct));
 }

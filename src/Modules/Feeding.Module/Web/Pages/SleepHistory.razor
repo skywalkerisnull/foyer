@@ -1,4 +1,5 @@
 @page "/feeding/sleep"
+@attribute [NeedsFeature(Switches.Sleep)]
 @using System.Globalization
 @inject FeedingClient Api
 @inject Household Home
@@ -7,8 +8,8 @@
 <PageTitle>Sleep</PageTitle>
 @if (sleeps is not null)
 {
-    <div class="wrap narrow fd" id="sleep" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><Up /><h1>Sleep</h1></div>
+    <div class="wrap narrow fd" id="sleep" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>Sleep</h1><WhosePage /></div>
         <Said Done="@Done" Back="sleep" />
         <section id="live-sums" data-fresh data-ages="@today.Any(Home.UnderWay)">
             @if (today.FirstOrDefault(Home.UnderWay) is { } now)

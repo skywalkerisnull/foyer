@@ -30,7 +30,7 @@ public class FoodReactionService
     public static async Task<IReadOnlySet<int>> SuspectedAsync(FeedingContext context, IReadOnlyCollection<SolidFood> foods, CancellationToken ct = default)
     {
         // From the reactions, and past the filter that hides deleted foods.
-        var suspected = (await context.FoodReactions.IgnoreQueryFilters().Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
+        var suspected = (await context.FoodReactions.IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => !r.IsDeleted).SelectMany(r => r.SuspectedFoods.Select(f => f.Id)).Distinct().ToListAsync(ct)).ToHashSet();
         // One deleted and added again, or down twice, is the same food to a baby.
         var names = foods.Where(f => suspected.Contains(f.Id)).Select(f => f.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         suspected.UnionWith(foods.Where(f => names.Contains(f.Name.Trim())).Select(f => f.Id));
@@ -144,7 +144,7 @@ public class FoodReactionService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.FoodReactions.IgnoreQueryFilters()
+            ? context.FoodReactions.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.FoodReactions.AsQueryable();
         return await query
             .Include(r => r.SuspectedFoods)
@@ -161,7 +161,7 @@ public class FoodReactionService
     {
         using var context = _contextFactory.CreateDbContext();
         var reaction = await context.FoodReactions
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .FirstOrDefaultAsync(r => r.Id == id);
         if (reaction == null) return;
         reaction.IsDeleted = false;

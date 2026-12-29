@@ -1,4 +1,5 @@
 @page "/feeding/lumen"
+@attribute [NoFeature("Lumen has settings of its own.")]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -6,14 +7,14 @@
 <PageTitle>Lumen</PageTitle>
 @if (all is not null && lumen is not null)
 {
-    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><Up /><h1>Lumen</h1></div>
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>Lumen</h1><WhosePage /></div>
         @if (Deleted is { } gone)
         {
             <div class="done" role="status"><Icon Name="check" /><span>Conversation deleted</span>
                 @if (Rights.Lumen)
                 {
-                    <form method="post" action="/feeding/lumen/@gone/restore"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">Undo</button></form>
+                    <form method="post" action="/feeding/lumen/@gone/restore"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">Undo</button></form>
                 }
             </div>
         }

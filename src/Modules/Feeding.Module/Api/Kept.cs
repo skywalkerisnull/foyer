@@ -33,9 +33,9 @@ internal static class Kept
         await db.SaveChangesAsync(ct);
     }
 
-    public static async Task<GetRecordsKeptResponse> ReadAsync(FeedingContext db, DateTime before, CancellationToken ct)
+    public static async Task<GetRecordsKeptResponse> ReadAsync(FeedingContext db, DateTime before, int only, CancellationToken ct)
     {
-        var old = (await new Clearing(db, before).FindAsync(hold: false, ct)).ToDictionary(k => k.Of);
+        var old = (await new Clearing(db, before, only).FindAsync(hold: false, ct)).ToDictionary(k => k.Of);
         DateTime? last = null;
         GetRecordsKeptResponse kept = new()
         {
@@ -54,7 +54,7 @@ internal static class Kept
 
         async Task<KindKept> CountAsync<T>() where T : class, IRecord
         {
-            var all = await db.Set<T>().IgnoreQueryFilters().GroupBy(_ => 1).Select(g => new
+            var all = await db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).GroupBy(_ => 1).Select(g => new
             {
                 Kept = g.Count(r => !r.IsDeleted), Deleted = g.Count(r => r.IsDeleted), Made = g.Max(r => (DateTime?)r.CreatedAt), Changed = g.Max(r => r.UpdatedAt), Gone = g.Max(r => EF.Property<DateTime?>(r, "DeletedAt")),
             }).SingleOrDefaultAsync(ct);

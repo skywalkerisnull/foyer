@@ -4,6 +4,10 @@
   'use strict';
   const root = () => document.querySelector('.fd[data-version]');
   let latest = '', busy = false, owed = false, hub;
+  // The child something on a page is about: its form's, or the page's. Another tab may have gone on to another child since.
+  // What doesn't say is about the page's own child, not the one last looked at in another tab.
+  const whose = part => part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby ?? document.querySelector('[data-baby]')?.dataset.baby ?? '';
+  const about = (address, baby) => { const url = new URL(address, location.href); if (baby) url.searchParams.set('baby', baby); return url; };
 
   const swap = (old, fresh) => {
     const opened = [...old.querySelectorAll('details[open][id]')].map(d => d.id);
@@ -55,7 +59,7 @@
     const asked = latest, address = location.href;
     try {
       // As a boosted link asks, so a session that has ended is a plain refusal here and not another site's page.
-      const answer = await fetch(address, { headers: { 'HX-Request': 'true', 'HX-Boosted': 'true' } });
+      const answer = await fetch(about(address, whose(page)), { headers: { 'HX-Request': 'true', 'HX-Boosted': 'true', 'X-Foyer-Live': '1' } });
       if (!answer.ok) return;
       const whole = new DOMParser().parseFromString(await answer.text(), 'text/html'), next = whole.querySelector('.fd[data-version]');
       if (pressed) await Promise.race([pressed, new Promise(done => setTimeout(done, 5000))]);
@@ -86,7 +90,7 @@
     const asked = latest;
     let came = false;
     try {
-      const answer = await fetch('/feeding/last-feed', { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+      const answer = await fetch(about('/feeding/last-feed', whose(old)), { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
       if (!answer.ok || answer.redirected) return;
       const fresh = new DOMParser().parseFromString(await answer.text(), 'text/html').getElementById('live-round');
       if (!fresh) return;
@@ -105,16 +109,18 @@
     if (asking || document.hidden || !document.querySelector('[data-medicine]')) return;
     asking = true;
     try {
-      const answer = await fetch('/feeding/medicines/states', { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
-      if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) throw new Error(String(answer.status));
-      const next = new DOMParser().parseFromString(await answer.text(), 'text/html');
-      for (const old of document.querySelectorAll('[data-medicine]')) {
-        const fresh = next.querySelector(`[data-medicine="${old.dataset.medicine}"]`);
-        if (fresh) old.replaceWith(document.importNode(fresh, true));
-        else {
-          const row = old.closest('[data-tall]');
-          if (row) row.style.minHeight = `${row.getBoundingClientRect().height}px`; // As in swap.
-          old.textContent = 'No longer given';
+      for (const baby of new Set([...document.querySelectorAll('[data-medicine]')].map(whose))) {
+        const answer = await fetch(about('/feeding/medicines/states', baby), { cache: 'no-store', signal: AbortSignal.timeout(8000), headers: { 'HX-Request': 'true', 'X-Foyer-Live': '1' } });
+        if (!answer.ok || answer.redirected || !answer.headers.has('X-Foyer')) throw new Error(String(answer.status));
+        const next = new DOMParser().parseFromString(await answer.text(), 'text/html');
+        for (const old of [...document.querySelectorAll('[data-medicine]')].filter(one => whose(one) === baby)) {
+          const fresh = next.querySelector(`[data-medicine="${old.dataset.medicine}"]`);
+          if (fresh) old.replaceWith(document.importNode(fresh, true));
+          else {
+            const row = old.closest('[data-tall]');
+            if (row) row.style.minHeight = `${row.getBoundingClientRect().height}px`; // As in swap.
+            old.textContent = 'No longer given';
+          }
         }
       }
       document.dispatchEvent(new CustomEvent('feeding:states', { detail: { asked: true } }));

@@ -1,11 +1,14 @@
 @* Under the question a form came back with, about what's been reacted to. Its yes is to the foods the question named, and it's never ticked for them. *@
-@if (Of.Error("even_if_reacted") is { } named)
+@if (Asked is var (box, named))
 {
     <p class="n">Nothing is saved yet.</p>
-    <label class="pick"><input type="checkbox" name="@Forms.Sure" value="@named" aria-describedby="@About-error" data-land autofocus />Save it anyway</label>
+    <label class="pick"><input type="checkbox" name="@box" value="@named" aria-describedby="@About-error" data-land autofocus />Save it anyway</label>
 }
 
 @code {
+    /// <summary>For what's every child's: with several, its yes is to the children and the foods the question named. On the other forms that box is <see cref="AlsoFor"/>'s own.</summary>
+    [Parameter] public bool Shared { get; set; }
+    private (string Box, string Named)? Asked => Of.Error("even_if_reacted") is { } foods ? (Forms.Sure, foods) : Shared && Of.Error(AlsoFor.Sure) is { } pairs ? (AlsoFor.Sure, pairs) : null;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     /// <summary>The box the question is under.</summary>
     [Parameter, EditorRequired] public string About { get; set; } = "";

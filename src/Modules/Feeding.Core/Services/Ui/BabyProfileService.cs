@@ -1,93 +1,43 @@
-using System.Text.Json;
 using Feeding.Data;
-using Feeding.Helpers;
 using Feeding.Models;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace Feeding.Services.Ui;
 
 /// <summary>
-/// Scoped service for runtime-mutable baby identity (name, initial, age,
-/// stats). Wraps an <c>AppSettings</c> row keyed <c>"BabyProfile"</c> with
-/// JSON-serialised <see cref="BabyProfileData"/>. Defaults to the constants
-/// in <see cref="BabyProfile"/> until a user saves an edit from ProfileScreen.
-///
-/// Wave 6 will rewire the shell (TopBar, DesktopSidebar) to consume this
-/// service. For now only ProfileScreen reads/writes through it — the rest of
-/// the UI continues to read the static <see cref="BabyProfile"/> constants.
+/// Who the child is whom this work is about (<see cref="WhoseRecords"/>): name, birth and notes, from their row in <c>Babies</c>.
 /// </summary>
 public class BabyProfileService
 {
-    public const string SettingsKey = "BabyProfile";
-
     private readonly IDbContextFactory<FeedingContext> _contextFactory;
     private readonly Feeding.Services.IRealTimeService? _realTime;
-    private readonly ILogger<BabyProfileService> _logger;
 
     public BabyProfileService(
         IDbContextFactory<FeedingContext> contextFactory,
-        ILogger<BabyProfileService> logger,
         Feeding.Services.IRealTimeService? realTime = null)
     {
         _contextFactory = contextFactory;
-        _logger = logger;
         _realTime = realTime;
     }
 
-    /// <summary>
-    /// Load the baby profile. Falls back to the constants in
-    /// <see cref="BabyProfile"/> if no row is stored.
-    /// </summary>
     public async Task<BabyProfileData> GetAsync()
     {
         using var context = _contextFactory.CreateDbContext();
-
-        var json = await context.AppSettings
-            .Where(s => s.Key == SettingsKey)
-            .Select(s => s.Value)
-            .FirstOrDefaultAsync();
-
-        if (string.IsNullOrEmpty(json))
+        var baby = await Children.This(context).AsNoTracking().SingleAsync();
+        // Never filled in: as before there was anything saved.
+        return baby is { UpdatedAt: null, Name: "" } ? Defaults() : new()
         {
-            return Defaults();
-        }
-
-        try
-        {
-            return JsonSerializer.Deserialize<BabyProfileData>(json) ?? Defaults();
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogWarning(ex, "Failed to deserialize baby profile, returning defaults");
-            return Defaults();
-        }
+            Name = baby.Name, Initial = baby.Name.Length > 0 ? new System.Globalization.StringInfo(baby.Name).SubstringByTextElements(0, 1).ToUpperInvariant() : "",
+            DateOfBirth = baby.BirthDate, BirthWeightGrams = baby.BirthWeightGrams, BirthHeightCm = baby.BirthLengthCm, Sex = baby.Sex, Notes = baby.Notes,
+        };
     }
 
     public async Task SaveAsync(BabyProfileData data)
     {
         using var context = _contextFactory.CreateDbContext();
-        var json = JsonSerializer.Serialize(data);
-
-        var existing = await context.AppSettings
-            .FirstOrDefaultAsync(s => s.Key == SettingsKey);
-
-        if (existing != null)
-        {
-            existing.Value = json;
-            existing.UpdatedAt = DateTime.UtcNow;
-        }
-        else
-        {
-            context.AppSettings.Add(new AppSetting
-            {
-                Key = SettingsKey,
-                Value = json,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow,
-            });
-        }
-
+        var baby = await Children.This(context).SingleAsync();
+        (baby.Name, baby.BirthDate, baby.BirthWeightGrams, baby.BirthLengthCm, baby.Sex, baby.Notes, baby.UpdatedAt) =
+            (data.Name ?? "", data.DateOfBirth, data.BirthWeightGrams, data.BirthHeightCm, data.Sex ?? "unspecified", data.Notes ?? "", DateTime.UtcNow);
         await context.SaveChangesAsync();
 
         // Push to every connected circuit so TopBar / DesktopSidebar pick up

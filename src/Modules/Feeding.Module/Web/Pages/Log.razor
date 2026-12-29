@@ -1,19 +1,37 @@
 @page "/feeding/log/{Kind}"
+@attribute [ByKind]
+@inject FeedingClient Api
 @inject Household Home
 @inject Logbook Book
 @inject NavigationManager Nav
 @inject Rights Rights
+@inject Uses Uses
 <PageTitle>@LogForm.TitleOf(Kind)</PageTitle>
 @if (posted is not null)
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
-        <div class="head"><h1>@LogForm.TitleOf(Kind)</h1></div>
+        <div class="head"><h1>@LogForm.TitleOf(Kind)</h1><WhosePage /></div>
+        @if (children.Count > 0)
+        {
+            <p class="wrong" role="alert">That didn't say which child it was for, so nothing was saved. Choose, and enter it again.</p>
+            <div class="btns">
+                @foreach (var child in children)
+                {
+                    <a class="btn" href="/feeding/log/@Kind?baby=@child.Id">@Words.Name(children, child)</a>
+                }
+            </div>
+        }
         @if (Kind == "reaction")
         {
             <PhoneFirst />
         }
         <section><LogForm Kind="@Kind" Posted="posted" Errors="errors" Medicine="Medicine" After="@(Kind == "reaction" && After == "meal")" OnSave="SaveAsync" /></section>
     </div>
+}
+else if (nobodys is not null)
+{
+    @* Never seen: SaveAsync goes on from it. An address to go to is only given from a form that's there. *@
+    <form method="post" @formname="@nobodys" @onsubmit="SaveAsync"></form>
 }
 
 @code {
@@ -25,24 +43,46 @@
     [SupplyParameterFromQuery] private string? Time { get; set; }
     [SupplyParameterFromQuery] private string? After { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    /// <summary>Sent from a page of before forms said whose they are, when there's more than one child.</summary>
+    [SupplyParameterFromQuery] private bool Unsaid { get; set; }
+    private IReadOnlyList<Baby> children = [];
     private Posted? posted;
+    /// <summary>The form that was sent, when it doesn't say whose it is and there are several.</summary>
+    private string? nobodys;
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
 
     protected override async Task OnInitializedAsync()
     {
         if (!Logbook.Kinds.Contains(Kind)) throw new ApiNotFoundException();
         Rights.Need(Kind);
-        posted = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : Book.Fresh(Food, Date, Time, Meal);
+        if (Unsaid) children = await Api.BabiesAsync();
+        var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
+        if (sent is not null && await Api.WhoseAsync() is null) nobodys = sent.Form is { Length: > 0 } form ? form : $"log-{Kind}";
+        else posted = sent ?? Book.Fresh(Food, Date, Time, Meal);
     }
 
     private async Task SaveAsync()
     {
         // Sent later by Foyer's queue, when there was no connection. Only then is the phone's own clock asked when a sleep ended.
-        var later = Context.Request.Headers.ContainsKey("X-Foyer-Change");
+        var later = Later(Context);
+        if (nobodys is not null)
+        {
+            // From before there was a second child. What happened did happen, so a phone keeps it, to be entered again for the right one.
+            Nav.NavigateTo(later ? KeptWith("It doesn't say which child it's for, so it isn't recorded. Enter it again for the right one, then remove this.") : $"/feeding/log/{Kind}?unsaid=true");
+            return;
+        }
+
         var outcome = await Book.SaveAsync(later ? posted!.With("later", "true") : posted!.With("ended", "").With("later", ""), Context.RequestAborted);
+        // It, or something in it, was turned off since. It may have happened, and that may be on again: so the phone keeps it.
+        if (outcome.Said is null && later && (TurnedOff is not null || Kind == "feed" && (posted!.Ticked("vitamin_d") && !On[Switches.VitaminD] || posted.Ticked("formula") && !On[Switches.Formula]) || Kind == "solids" && posted!.Ids("also_for_ids").Any(other => !Uses.Of(other)[Switches.Solids])))
+        {
+            Nav.NavigateTo(KeptWith(string.Join(" ", outcome.Errors.Values)));
+            return;
+        }
+
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
         else if (outcome.Said is null) (posted, errors) = (outcome.Left ?? posted, outcome.Errors);
-        else Nav.NavigateTo(outcome.Next?.Url ?? "/feeding/today");
+        else Nav.NavigateTo(await Api.ToAsync(outcome.Next?.Url ?? "/feeding/today"));
     }
 }

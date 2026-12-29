@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Sleep)]
 internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessionService sleeps, IDbContextFactory<FeedingContext> contexts) : SleepService.SleepServiceBase
 {
     private const string What = "Sleep";

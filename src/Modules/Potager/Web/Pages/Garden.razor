@@ -68,7 +68,7 @@
                 @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
                 @foreach (var g in bed.Growing)
                 {
-                    <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@(then is null ? GardenText.Growing(g, Clock.Today) : string.Join(" · ", new[] { g.FamilyName, GardenText.Count(g.Count) }.Where(t => t.Length > 0)))</small></span><Icon Name="right" /></a>
+                    <a class="li" href="/potager/plantings/@g.PlantingId" data-picks="@(then is null ? $"{g.PlantingId} {bed.Id}" : null)"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@(then is null ? GardenText.Growing(g, Clock.Today) : string.Join(" · ", new[] { g.FamilyName, GardenText.Count(g.Count) }.Where(t => t.Length > 0)))</small></span><Icon Name="right" /></a>
                 }
                 @if (bed.Growing.Count == 0 && bed.Kind != BedKind.Tree)
                 {

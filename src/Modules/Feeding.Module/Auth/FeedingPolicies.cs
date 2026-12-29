@@ -28,7 +28,7 @@ public static class FeedingPolicies
 }
 
 /// <summary>What the person asking may change. The API decides, whatever a page offers.</summary>
-public sealed class Rights(IHttpContextAccessor accessor)
+public sealed class Rights(IHttpContextAccessor accessor, IFeatures features)
 {
     private ClaimsPrincipal? User => accessor.HttpContext?.User;
 
@@ -38,7 +38,8 @@ public sealed class Rights(IHttpContextAccessor accessor)
 
     public bool Baby => User?.May(FeedingPolicies.Baby) == true;
     public bool Lumen => User?.May(FeedingPolicies.Lumen) == true;
-    public bool Camera => User?.May(FeedingPolicies.Camera) == true;
+    /// <summary>With it turned off it's nobody's: neither a page nor a link, and whoever is watching stops.</summary>
+    public bool Camera => features.On(Switches.Camera) && User?.May(FeedingPolicies.Camera) == true;
     public bool Clear => User is { } user && user.IsAdult() && user.May(FeedingPolicies.Clear);
 
     public bool May(string permission) => User?.May(permission) == true;

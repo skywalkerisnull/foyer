@@ -3,7 +3,7 @@
 @* Everything eaten together, to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
 @if (Panel)
 {
-    <h2 tabindex="-1">@Title</h2>
+    <h2 tabindex="-1">@Title</h2><WhosePage Name="true" />
 }
 <Clashed With="Clash" />
 @if (Sitting is not null)
@@ -40,7 +40,7 @@
     <section>
         <h2>Delete it</h2>
         <p class="n">All of it goes: @Words.And([.. Sitting?.Servings.Select(s => s.Name) ?? []]). It can be undone.</p>
-        <form method="post" action="@Here" @formname="delete" @onsubmit="OnDelete" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
+        <form method="post" action="@Here" @formname="delete" @onsubmit="OnDelete" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><div class="btns"><button class="btn danger">Delete</button></div></form>
     </section>
 }
 

@@ -13,7 +13,7 @@ service HarvestService {
     option (google.api.http) = {get: "/v1/harvests"};
   }
 
-  // Records something picked, as the caller. The harvest is saved first. When put_in_pantry is set Mise is then asked, and
+  // Records something picked, as the caller. What was picked inside a spray's days is recorded too, since it's been picked: its spray_warning says so and has to be passed on, and it isn't put in the pantry. The harvest is saved first. When put_in_pantry is set Mise is then asked, and
   // whatever it answers the harvest stays. One picked more than two weeks ago isn't put there: the pantry says what's ready now.
   rpc RecordHarvest(RecordHarvestRequest) returns (RecordHarvestResponse) {
     option (google.api.http) = {
@@ -69,6 +69,8 @@ message Harvest {
   string plant_name = 3;
   // What it was picked from, if that's known.
   string planting_id = 4;
+  // The tree it was picked from (a bed of that kind). Not with a planting_id. Without either, a harvest of a plant that isn't recorded as growing anywhere is held to the sprays of every tree.
+  string tree_id = 16;
   // Output only.
   string bed_name = 5;
   // The bed's area, when there's more than one. Output only.
@@ -84,12 +86,14 @@ message Harvest {
   string picked_by = 10;
   // Whether the caller may delete it. Output only.
   bool may_delete = 11;
-  // Whether it's been put in Mise's pantry. Output only.
+  // Whether it's been put in Mise's pantry, and nothing sprayed since has taken it off. Output only.
   bool in_pantry = 12;
   // Whether it was meant to be, hasn't been, and still could be. Output only.
   bool pantry_waiting = 13;
-  // Whether it was picked lately enough to go there. Output only.
+  // Whether it was picked lately enough to go there, and what it came from hasn't been sprayed so that it can't be picked now. Output only.
   bool for_pantry = 14;
+  // "Picked too early: sprayed yesterday with Copper, 3 days on the label.", or that no days were recorded and the label has to be checked. Empty otherwise. Output only.
+  string spray_warning = 15;
 }
 
 message HarvestTotal {

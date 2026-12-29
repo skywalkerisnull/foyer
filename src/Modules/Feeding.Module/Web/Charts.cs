@@ -113,6 +113,9 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
         ("nursery", "Nursery", "How warm the room is"),
     ];
 
+    /// <summary>Whose, when there are several: another tab may be about another child.</summary>
+    public int? Baby { get; init; }
+
     /// <summary>The kind it's about, for its colour and its icon.</summary>
     public static (string Kind, string Icon) MarkOf(string name) => name switch
     {
@@ -192,5 +195,5 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
 
     /// <summary>Today is said by saying nothing, so that it's still today tomorrow, unless the days were chosen.</summary>
     public string Url(DateOnly today) => $"/feeding/charts/{Name}?range={Range}{(View.Length > 0 ? $"&view={View}" : "")}{(From is { } from ? $"&from={from.ToString(Iso, CultureInfo.InvariantCulture)}" : "")}"
-        + (From is not null || Last < today ? $"&to={Last.ToString(Iso, CultureInfo.InvariantCulture)}" : "") + string.Concat(Off.Select(o => $"&off={o}"));
+        + (From is not null || Last < today ? $"&to={Last.ToString(Iso, CultureInfo.InvariantCulture)}" : "") + string.Concat(Off.Select(o => $"&off={o}")) + (Baby is { } baby ? $"&{CurrentBaby.Field}={baby}" : "");
 }

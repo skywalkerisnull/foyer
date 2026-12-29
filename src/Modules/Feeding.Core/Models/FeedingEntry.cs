@@ -2,9 +2,10 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Feeding.Models;
 
-public class FeedingEntry : IMadeOnce
+public class FeedingEntry : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
     
     [Required]
     public DateTime DateTime { get; set; } = DateTime.UtcNow;
