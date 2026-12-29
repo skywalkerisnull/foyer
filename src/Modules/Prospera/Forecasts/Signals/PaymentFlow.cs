@@ -47,6 +47,16 @@ internal sealed class Records
         var large = some.Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastToSpreadCents).ToList();
         var near = new Dictionary<Guid, Payment>();
         foreach (var said in large.GroupBy(p => (Math.Sign(p.Cents), RecentPayments.Words(p.Text)))) Take(bySaying.GetValueOrDefault(said.Key), said, 2, 3);
+        // One that would count for less may be several smaller ones at once: RecentPayments.IsSeveralAtOnce.
+        foreach (var said in large.GroupBy(p => (Math.Sign(p.Cents), RecentPayments.Words(p.Text))))
+        {
+            var from = said.Min(p => p.On).AddDays(-7 * RecentPayments.WeeksRegular);
+            foreach (var one in bySaying.GetValueOrDefault(said.Key, []))
+            {
+                if (one.On >= from && one.On < before) near.TryAdd(one.Id, one);
+            }
+        }
+
         // Only one far bigger than the rest is held against others on its account: RecentPayments.IsBig, over those the same way. Refunds aren't among the rest.
         var total = some.GroupBy(p => Math.Sign(p.Cents)).ToDictionary(g => g.Key, g => g.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents)));
         foreach (var on in large.Where(p => RecentPayments.IsBig(Math.Abs(p.Cents), total[Math.Sign(p.Cents)], weeks)).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
