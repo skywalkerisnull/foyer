@@ -248,9 +248,10 @@
     // After htmx has gone to the top, which it does for a new page.
     requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
   };
-  // Where the browser opened the answer itself, and nothing else has the focus. Why it was refused comes before the row it was about.
+  // Where the browser opened the answer itself, and nothing else has the focus. Only the server knows that it's one (data-posted), where the
+  // address doesn't say so. Why it was refused comes before the row it was about.
   if (!location.hash && !byItself() && (document.activeElement ?? document.body) === document.body) {
-    const no = says(location.href, NO), wrong = no || !document.querySelector('#main [data-land]') ? firstWrong(no ? NAMED : MARKED) : null;
+    const no = says(location.href, NO) || app().dataset.posted !== undefined, wrong = no || !document.querySelector('#main [data-land]') ? firstWrong(no ? NAMED : MARKED) : null;
     if (wrong) land(wrong);
   }
 

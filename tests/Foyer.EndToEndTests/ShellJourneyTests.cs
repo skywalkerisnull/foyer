@@ -125,7 +125,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.LandsOnAsync("#main details[open] .wrong:not(:empty)");
 
         // And one that its address tells of, which the page opened by itself has too.
-        await page.GotoAsync(new Uri(foyer.Address, "weather/place?problem=That+didn%27t+work").ToString());
+        await page.GotoAsync(new Uri(foyer.Address, "weather/place?error=That+didn%27t+work").ToString());
         await page.LandsOnAsync("#main .note.wrong");
     }
 
