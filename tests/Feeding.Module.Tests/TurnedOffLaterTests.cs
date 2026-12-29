@@ -16,6 +16,34 @@ public class TurnedOffLaterTests(Containers containers)
         return $"{(int)answer.StatusCode} {Uri.UnescapeDataString(answer.Headers.Location?.ToString() ?? "")}";
     }
 
+    /// <summary>A page asks for its pieces side by side. One turned off just then is refused by the API after the page has decided to show it, and the rest of the page is still to be had.</summary>
+    [Theory, InlineData("more"), InlineData("observations"), InlineData("vitamin-d"), InlineData("baby"), InlineData("today"), InlineData("timeline"), InlineData("log/feed"), InlineData("foods"), InlineData("medicines")]
+    public async Task A_page_is_never_lost_to_something_turned_off_while_its_drawn(string page)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true });
+        var browser = await app.SignInAsync("sam");
+        using var over = new CancellationTokenSource();
+        var asking = Enumerable.Range(0, 6).Select(_ => Task.Run(async () =>
+        {
+            List<HttpStatusCode> got = [];
+            while (!over.IsCancellationRequested)
+            {
+                using var answer = await browser.GetAsync("/feeding/" + page, Ct);
+                got.Add(answer.StatusCode);
+            }
+
+            return got;
+        }, Ct)).ToList();
+        for (var turn = 0; turn < 24; turn++)
+            foreach (var one in (string[])[Switches.Medicines, Switches.VitaminD, Switches.Sleep, Switches.Solids, Switches.Measurements, Switches.Events, Switches.Formula]) await app.TurnAsync(one, turn % 2 == 1);
+        await over.CancelAsync();
+        var all = (await Task.WhenAll(asking)).SelectMany(g => g).ToList();
+        // One that's all of what was turned off isn't there while it's off.
+        Assert.True(all.Contains(HttpStatusCode.OK) && all.All(a => a is HttpStatusCode.OK or HttpStatusCode.NotFound), string.Join(", ", all.CountBy(a => a)));
+    }
+
     [Fact]
     public async Task Delete_pressed_after_it_was_turned_off_is_said()
     {
