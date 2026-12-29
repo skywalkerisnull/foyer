@@ -19,7 +19,6 @@ internal sealed class NoWeatherException(string why, bool tooMany = false, Excep
 internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configuration)
 {
     public const string Client = "weather", Agent = "home-weather/1", Credit = "Weather data by Open-Meteo.com", Address = "https://open-meteo.com/";
-    public const int MostBytes = 1 << 20;
     private const int DaysBack = 7, DaysOn = 8;
     private const string OwnKey = "Weather:BaseUrl";
 

@@ -20,7 +20,8 @@ namespace Foyer.Host.Infrastructure;
 /// the person it's for; and only who isn't signed in by address. Each may use a minute's worth at once, as a phone back from being offline does, and gets it back evenly.
 /// Each container that faces the outside counts for itself.
 /// </summary>
-internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet modules, OwnCall own, ModelProof questions, IOptionsMonitor<OpenIdConnectOptions> signIn, TimeProvider clock, ILogger<RequestLimits> log) : IDisposable
+/// <param name="givesBack">False in a test that counts, however slowly it runs: the limiters keep time by themselves and take no clock.</param>
+internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet modules, OwnCall own, ModelProof questions, IOptionsMonitor<OpenIdConnectOptions> signIn, TimeProvider clock, ILogger<RequestLimits> log, bool givesBack = true) : IDisposable
 {
     private const string Group = "How fast requests may come";
     private static readonly Counter<long> TurnedAway = Telemetry.Meter.CreateCounter<long>("foyer.requests.turned_away", description: "Requests refused for coming too fast.");
@@ -39,15 +40,15 @@ internal sealed partial class RequestLimits(SettingsReader settings, ModuleSet m
     /// <summary>Whose, by which limit, and how many: a limit that's changed counts afresh. Those nobody has used for a while are forgotten.</summary>
     internal readonly record struct Counted(Setting<int> By, string Whose, int Most);
 
-    private readonly PartitionedRateLimiter<Counted> counts = PartitionedRateLimiter.Create<Counted, Counted>(c => RateLimitPartition.GetTokenBucketLimiter(c, Bucket));
+    private readonly PartitionedRateLimiter<Counted> counts = PartitionedRateLimiter.Create<Counted, Counted>(c => RateLimitPartition.GetTokenBucketLimiter(c, c => Bucket(c, givesBack)));
     private readonly Lock saying = new();
     private DateTimeOffset said = DateTimeOffset.MinValue;
     private long since;
 
-    private static TokenBucketRateLimiterOptions Bucket(Counted counted)
+    private static TokenBucketRateLimiterOptions Bucket(Counted counted, bool givesBack)
     {
         var each = (counted.Most + 59) / 60;
-        return new() { TokenLimit = counted.Most, TokensPerPeriod = each, ReplenishmentPeriod = TimeSpan.FromSeconds(60.0 * each / counted.Most), QueueLimit = 0 };
+        return new() { TokenLimit = counted.Most, TokensPerPeriod = each, ReplenishmentPeriod = givesBack ? TimeSpan.FromSeconds(60.0 * each / counted.Most) : TimeSpan.FromDays(1), QueueLimit = 0 };
     }
 
     /// <summary>Whether it's the way back from signing in.</summary>

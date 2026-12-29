@@ -37,7 +37,7 @@ internal sealed class AssistantTools(AssistantStore store, ToolSet tools, Module
         if ((await store.GrantsAsync(Http.User, ct)).TryGetValue(part, out var may) && (may || !change)) return "You may already.";
         if (await store.PersonAsync(Http.User, ct) is not { } person) throw new McpException(AssistantCalls.NobodyHere);
         var ask = await store.AskAsync(person, Http.User.FindFirst(Roles.AssistantClaim)!.Value, part, change, null, null, null, ct);
-        return $"Asked. They answer at {AssistantCalls.Link(Http)} within the hour. Once they have, my_access says so. (Question {ask.Id})";
+        return $"Asked. They answer at {AssistantCalls.Link(Http)} {store.Within}. Once they have, my_access says so. (Question {ask.Id})";
     }
 
     [McpServerTool(Name = "find_tools", Title = "Find a tool", ReadOnly = true, OpenWorld = false)]

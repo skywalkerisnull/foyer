@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
@@ -43,6 +44,13 @@ internal static class PartRoutes
             }).RequireAuthorization(Policies.Adult);
             routes.MapGet("/_parts/settings", async (HttpContext http, IEnumerable<IKeepsSettings> all, CancellationToken ct) =>
                 all.FirstOrDefault(s => s.Module == id) is { } keeps ? await keeps.GetAsync(http.User, ct) : []).RequireAuthorization(Policies.Adult);
+            routes.MapPost("/_parts/changes", async (ChangeAsked asked, HttpContext http, IEnumerable<ISaysWhatChanges> all, CancellationToken ct) =>
+            {
+                if (all.FirstOrDefault(s => s.Module == id) is not { } says) return Results.NotFound();
+                var of = await says.GetAsync(asked, http.User, ct);
+                return of is null or { Says.Length: > 0, Link: null, LinkTitle: null } or { Says.Length: > 0, LinkTitle.Length: > 0 } && (of?.Link is not { } link || link.StartsWith($"/{id}/", StringComparison.Ordinal))
+                    ? Results.Ok(new PartsGateway.Said(of)) : throw new InvalidOperationException($"What {id} says of {asked.Setting} has to be a sentence, and a link one of its own pages with words for it.");
+            }).RequireAuthorization(Policies.Adult);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];
@@ -61,6 +69,21 @@ internal static class PartRoutes
         }
     }
 
+    /// <summary>As long as it's set to be now: the handler's own limit can't be changed once it's in use.</summary>
+    internal static async Task InTimeAsync(ISettings settings, Func<CancellationToken, ValueTask> connect, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(settings.Moment(PartSettings.ConnectWait));
+        try
+        {
+            await connect(limit.Token);
+        }
+        catch (OperationCanceledException e) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException("The part's container can't be reached in time.", e);
+        }
+    }
+
     /// <summary>
     /// The parts in other containers: their requests are passed on as they came. This container has already checked who's asking,
     /// and theirs checks again. An address that doesn't answer comes back as 502 or 504, which the error page explains.
@@ -68,13 +91,27 @@ internal static class PartRoutes
     public static void MapPartsElsewhere(this WebApplication app, ModuleSet modules)
     {
         if (modules.Remote.Count == 0) return;
+        var settings = app.Services.GetRequiredService<ISettings>();
         var client = new HttpMessageInvoker(new SocketsHttpHandler
         {
             UseProxy = false,
             AllowAutoRedirect = false,
             AutomaticDecompression = DecompressionMethods.None,
             UseCookies = false,
-            ConnectTimeout = TimeSpan.FromSeconds(2),
+            ConnectCallback = async (to, ct) =>
+            {
+                var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+                try
+                {
+                    await InTimeAsync(settings, limit => socket.ConnectAsync(to.DnsEndPoint, limit), ct);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
         });
         app.Lifetime.ApplicationStopped.Register(client.Dispose);
         var asItCame = new AsItCame(app.Services.GetRequiredService<BuildId>());

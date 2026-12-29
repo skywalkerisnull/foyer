@@ -17,7 +17,6 @@ namespace Foyer.Host.Notifications;
 internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory people, ModuleSet modules, PartsStore parts, IFeatures features, VapidKeys vapid, Notifier notifier, Assistants.AssistantStore assistants, SettingsReader settings, HouseholdSettings house, IConfiguration configuration, TimeProvider clock)
     : NotificationService.NotificationServiceBase
 {
-    public const int MaxDevices = 20;
     private static readonly NotificationKind Test = new("test", "Test", "", GoodFor: TimeSpan.FromMinutes(10));
 
     public override async Task<GetVapidPublicKeyResponse> GetVapidPublicKey(GetVapidPublicKeyRequest request, ServerCallContext context) =>
@@ -39,9 +38,9 @@ internal sealed class NotificationsGrpcService(HomeDbContext db, PersonDirectory
         {
             // The same browser subscribing again is the same device: kept up to date, and the caller's now.
             var device = await db.PushDevices.FirstOrDefaultAsync(d => d.Endpoint == endpoint, ct);
-            if (device?.PersonId != me && await db.PushDevices.CountAsync(d => d.PersonId == me, ct) >= MaxDevices)
+            if (device?.PersonId != me && await db.PushDevices.CountAsync(d => d.PersonId == me, ct) >= settings.Get(ServerSettings.DevicesEach))
             {
-                throw RpcErrors.FailedPrecondition($"That's {MaxDevices} devices already: remove one first.");
+                throw RpcErrors.FailedPrecondition($"That's {settings.Get(ServerSettings.DevicesEach)} devices already: remove one first.");
             }
 
             if (device is null)

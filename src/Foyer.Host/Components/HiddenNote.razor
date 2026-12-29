@@ -1,0 +1,18 @@
+@* Why some of a part's settings aren't here, in one line: the feature they go with is off, and where that's turned on again. *@
+<p class="n">@if (Part is not null) { @($"{Part}: ") }@foreach (var (whom, i) in Of.GroupBy(h => h.Subject).OrderBy(g => g.Key, StringComparer.Ordinal).Select((g, i) => (g, i)))
+{
+    var many = whom.SelectMany(h => h.Settings).Count();
+    @($"{(i > 0 ? " " : "")}{SettingsLook.Isnt(many, whom.Key)} because ")@foreach (var (h, n) in whom.Select((h, n) => (h, n)))
+    {
+        @(n == 0 ? "" : n == whom.Count() - 1 ? " and " : ", ")@if (Link) { <a href="@("/settings#" + Uri.EscapeDataString(h.Feature))">@h.Title</a> } else { @h.Title }
+    }@(whom.Count() == 1 ? " is off." : " are off.")
+}</p>
+
+@code {
+    /// <summary>One part's.</summary>
+    [Parameter, EditorRequired] public IEnumerable<HiddenSettings> Of { get; set; } = [];
+    /// <summary>The part's name, where nothing over it says so.</summary>
+    [Parameter] public string? Part { get; set; }
+    /// <summary>False for a child, who has no such switch.</summary>
+    [Parameter] public bool Link { get; set; } = true;
+}

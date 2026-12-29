@@ -18,6 +18,7 @@ public sealed record SeldomBill(DateOnly Due, string Name, string AccountId, Con
 /// <summary>A year of bills from today: what those that were added come to each month, and the ones that are easily forgotten.</summary>
 public sealed record BillsAhead(IReadOnlyList<(DateOnly Date, long Cents)> Months, IReadOnlyList<SeldomBill> Seldom)
 {
+    /// <summary>A year, so that a yearly bill is among them.</summary>
     private const int MonthsShown = 12;
 
     public static DateOnly Until(DateOnly today) => new DateOnly(today.Year, today.Month, 1).AddMonths(MonthsShown).AddDays(-1);

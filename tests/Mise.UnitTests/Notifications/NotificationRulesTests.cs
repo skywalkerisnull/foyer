@@ -1,3 +1,4 @@
+using Mise.Server.Plans;
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
@@ -21,6 +22,20 @@ public class NotificationRulesTests
         var times = NotificationRules.StartByTimes(At(22, 17, 10), MiseSettings.StartByAhead.Usually());
 
         Assert.Equal([(At(22, 16, 55), true), (At(22, 17, 10), false)], times);
+    }
+
+    /// <summary>A home that changes its time zone has the same reminders: what's been sent isn't sent again, and what hasn't is due by its new clock.</summary>
+    [Theory, InlineData("Australia/Perth"), InlineData("Australia/Sydney"), InlineData("Pacific/Auckland"), InlineData("Europe/London")]
+    public void A_reminder_is_the_same_one_in_whichever_zone_the_home_is(string moved)
+    {
+        var (there, day) = (TimeZoneInfo.FindSystemTimeZoneById(moved), new DateOnly(2026, 12, 22));
+        DateTimeOffset Thaw(TimeZoneInfo zone) => NotificationRules.ThawAt(day, NotificationKinds.Thaw.Lead!, zone);
+        DateTimeOffset Start(TimeZoneInfo zone) => ServeTimes.At(day, new TimeOnly(18, 0), zone).AddMinutes(-50);
+        foreach (var due in new[] { Thaw, Start, z => NotificationRules.NearlyKnownBy(Start(z)) })
+        {
+            Assert.NotEqual(due(Brisbane), due(there));
+            Assert.Equal(NotificationRules.ByTheClock(due(Brisbane), Brisbane), NotificationRules.ByTheClock(due(there), there));
+        }
     }
 
     [Theory]

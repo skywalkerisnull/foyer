@@ -93,7 +93,7 @@
   // Where a link goes. One drawn in a picture has an object for its href, and for its target.
   const to = a => new URL(a.getAttribute('href'), location.href).href;
   const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
-  const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
+  const FRESH = foyer.waits.fresh ?? 30000, AHEAD_AFTER = foyer.waits.ahead ?? 2000, whole = [];
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
   foyer.forgetAhead = () => { ahead = {}; };
@@ -277,7 +277,7 @@
     try { foyer.newest((await foyer.live('/health/live')).response.headers.get('X-Foyer')); } catch { /* js/offline.js deals with being offline */ }
   };
   setInterval(() => update(false), 2000);
-  setInterval(() => { if (Date.now() - looked > 300000) look(); }, 30000);
+  setInterval(() => { if (Date.now() - looked > (foyer.waits.look ?? 300000)) look(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   document.addEventListener('click', e => { if (e.target.closest?.('#update-now')) update(true); });
 

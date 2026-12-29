@@ -90,19 +90,32 @@ internal static class HomeEndpoints
         app.MapPost("/settings/part", ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "part-" + id, () =>
             api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct))).RequireAuthorization(Policies.Adult);
 
-        app.MapPost("/settings/value", async ([FromForm] string id, [FromForm] int? deletes, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        app.MapPost("/settings/value", ([FromForm] string id, [FromForm] int? deletes, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) =>
+            AskedAsync(id, SettingsLook.Posted(form), form, deletes ?? 0, api, modules, () => api.ChooseSettingAsync(id, SettingsLook.Posted(form), SubjectOf(form), ct, deletes ?? 0), ct)).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) =>
+            AskedAsync(id, null, form, 0, api, modules, () => api.ResetSettingAsync(id, form.TryGetValue("seen", out var seen) ? seen.ToString() : null, SubjectOf(form), ct), ct)).RequireAuthorization(Policies.Adult);
+
+        // Where a change does more than it says, a page asks first (SettingDeletes.razor). What it told them comes back with the form, so that they're asked again only if it's something else by then.
+        static async Task<IResult> AskedAsync(string id, string? value, IFormCollection form, int deletes, HomeClient api, ModuleSet modules, Func<Task> act, CancellationToken ct)
         {
-            var toDelete = false;
-            var saved = await SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), async () =>
+            var (subject, asks) = (SubjectOf(form), false);
+            var saved = await SavedAsync(form, SettingsLook.IdOf(id, subject), async () =>
             {
-                // It can't be had back, so a page asks first, with how many.
-                var value = SettingsLook.Posted(form);
-                toDelete = id == Lumen.LumenSettings.TalksKept.Id && (await api.SettingEffectAsync(id, value, ct)).Deletes > (deletes ?? 0);
-                if (!toDelete) await api.ChooseSettingAsync(id, value, SubjectOf(form), ct, deletes ?? 0);
+                if (modules.Settings.Any(s => s.Setting.Id == id && s.Setting.AsksFirst))
+                {
+                    var effect = await api.SettingEffectAsync(id, value, subject, ct);
+                    asks = effect.Deletes > deletes || SettingEffect.Asks(effect.Says, effect.Unchecked, form.TryGetValue("told", out var told) ? told.ToString() : null);
+                }
+
+                if (!asks) await act();
             });
-            return toDelete ? Results.LocalRedirect($"/settings/deletes?id={Uri.EscapeDataString(id)}&value={Uri.EscapeDataString(SettingsLook.Posted(form))}") : saved;
-        }).RequireAuthorization(Policies.Adult);
-        app.MapPost("/settings/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ResetSettingAsync(id, form.TryGetValue("seen", out var seen) ? seen.ToString() : null, SubjectOf(form), ct))).RequireAuthorization(Policies.Adult);
+            if (!asks) return saved;
+            var query = new List<string> { "id=" + Uri.EscapeDataString(id), value is null ? "back=true" : "value=" + Uri.EscapeDataString(value) };
+            if (subject is not null) query.Add("subject=" + Uri.EscapeDataString(subject));
+            if (value is null && form.TryGetValue("seen", out var seen)) query.Add("seen=" + Uri.EscapeDataString(seen.ToString()));
+            return Results.LocalRedirect("/settings/deletes?" + string.Join('&', query));
+        }
+
         app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct))).RequireAuthorization(Policies.Member);
         app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct))).RequireAuthorization(Policies.Member);
 
@@ -254,16 +267,17 @@ internal static class HomeEndpoints
         app.MapGet("/attention/listed", async (HomeClient api, CancellationToken ct) => Results.Json((await api.AttentionAsync(ct)).Items.Select(i => i.Key))).RequireAuthorization(Policies.Member);
 
         // The service worker, with this build and every part's files written in (js/sw.js). It's asked about each time.
-        app.MapGet("/sw.js", async (Assets assets, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
+        app.MapGet("/sw.js", async (Assets assets, ISettings settings, ModuleSet modules, PartsStore store, TimeProvider clock, BuildId build, HttpContext http, CancellationToken ct) =>
         {
             var all = await store.AllAsync(ct);
             http.Response.Headers.CacheControl = "no-cache";
             string[] files = [.. ((string[])["offline.html", "css/foyer.css", "js/htmx.min.js", "js/offline.js", "js/foyer.js", "js/notifications.js", "fonts/atkinson-hyperlegible-next.woff2", "icons/icon-192.png", "icons/favicon-32.png"]).Select(f => $"{Assets.ShellPath}/{f}"), "/manifest.webmanifest"];
             return Results.Text(assets.Read("js/sw.js").Replace("__BUILD__", build.Value, StringComparison.Ordinal)
+                .Replace("__SLOW__", ((int)settings.Get(ServerSettings.SavedPageAfter).TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
                 .Replace("__PARTS__", System.Text.Json.JsonSerializer.Serialize(modules.Known.Where(m => m.Worker is not null && all.TryGetValue(m.Id, out var p) && p.On).Select(m => new
                 {
                     at = assets.Url(m.Worker!), root = $"/{m.Id}/", files = all[m.Id].Files,
-                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= PartRules.Silence,
+                    here = modules.Here.Any(h => h.Info.Id == m.Id) || clock.GetUtcNow() - all[m.Id].SeenAt <= store.Silence,
                 })), StringComparison.Ordinal)
                 .Replace("__FILES__", System.Text.Json.JsonSerializer.Serialize(files), StringComparison.Ordinal), "text/javascript");
         }).AllowAnonymous();

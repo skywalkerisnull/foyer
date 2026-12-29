@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Security.Claims;
 using Foyer.Host.Parts;
+using Foyer.Tests;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Components;
@@ -81,7 +82,7 @@ public sealed class AroundTests
     }
 
     private static ServiceProvider Services() => new ServiceCollection().AddLogging().AddHttpContextAccessor().AddSingleton<Seen>().AddSingleton<IAuthenticationService, Session>()
-        .AddSingleton(new ModuleSet([new Rounded()], new ConfigurationBuilder().Build())).AddSingleton<Around>()
+        .AddSingleton(new ModuleSet([new Rounded()], new ConfigurationBuilder().Build())).AddSingleton<ISettings>(new Chosen()).AddSingleton<Around>()
         .AddScoped(s => new HttpClient(new AccessTokenHandler(s.GetRequiredService<IHttpContextAccessor>()) { InnerHandler = new Echo() }) { BaseAddress = new("http://front") })
         .BuildServiceProvider();
 

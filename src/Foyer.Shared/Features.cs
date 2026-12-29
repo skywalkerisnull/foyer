@@ -11,7 +11,8 @@ namespace Foyer;
 /// <param name="Description">What it is, and what won't be seen without it where that could matter.</param>
 /// <param name="On">Until somebody chooses.</param>
 /// <param name="ForEach">Whether it can also be turned off for one of what the part looks after (<see cref="IFeatureSubjects"/>).</param>
-public sealed record Feature(string Id, string Title, string Description, bool On = true, bool ForEach = false)
+/// <param name="AsksFirst">As <see cref="Setting.AsksFirst"/>.</param>
+public sealed record Feature(string Id, string Title, string Description, bool On = true, bool ForEach = false, bool AsksFirst = false)
 {
     /// <summary>Where the household's answer is in configuration, as any setting's is. Ask <see cref="IFeatures"/> rather than read it.</summary>
     public string Key => "Features:" + Id;
@@ -59,3 +60,25 @@ public sealed class NeedsFeatureAttribute(string feature) : Attribute
 {
     public string Feature { get; } = feature;
 }
+
+/// <summary>
+/// What a part says a change to one of its settings or features would do, before it's made. Registered by the part where it runs, once, when any of them <see cref="Setting.AsksFirst"/>.
+/// Asked only as an adult who can open the part. It's told, never asked for leave: when it doesn't answer in time the page says so, and they may still go on.
+/// </summary>
+public interface ISaysWhatChanges
+{
+    string Module { get; }
+
+    /// <summary>Null when there's nothing to say, and then nobody is asked anything.</summary>
+    Task<WhatChanges?> GetAsync(ChangeAsked change, ClaimsPrincipal user, CancellationToken ct);
+}
+
+/// <param name="Setting">The setting's or feature's id.</param>
+/// <param name="Value">What would be in force, as it's kept: "true" or "false" of a feature. It's never what it is already, and a change that makes no difference isn't asked about.</param>
+/// <param name="Subject">Whom it's for, or null for the home.</param>
+public sealed record ChangeAsked(string Setting, string Value, string? Subject = null);
+
+/// <param name="Says">A sentence: "Nothing will remind you to water Box 1 and Box 3: they have no days set."</param>
+/// <param name="Link">One of the part's own pages, where something can be done about it.</param>
+/// <param name="LinkTitle">What that says: "Set their days".</param>
+public sealed record WhatChanges(string Says, string? Link = null, string? LinkTitle = null);

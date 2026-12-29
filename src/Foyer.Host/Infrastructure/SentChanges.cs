@@ -1,3 +1,4 @@
+using Foyer.Host.Home;
 using Npgsql;
 
 namespace Foyer.Host.Infrastructure;
@@ -7,7 +8,7 @@ namespace Foyer.Host.Infrastructure;
 /// phone sends it again: the second is answered 204 without being done. One that failed is forgotten, so it can be tried again.
 /// It's the container that does the work that remembers, not one that passes it on. Another person's id is nobody's: they hear nothing of it.
 /// </summary>
-internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules, NpgsqlDataSource data)
+internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules, ISettings settings, NpgsqlDataSource data)
 {
     public const string Header = "X-Foyer-Change";
 
@@ -20,8 +21,9 @@ internal sealed class SentChanges(RequestDelegate next, Parts.ModuleSet modules,
             return;
         }
 
-        await using (var keep = Command(data, "WITH old AS (DELETE FROM home.sent_changes WHERE received_at < now() - interval '60 days') INSERT INTO home.sent_changes (id, received_at, sent_by) VALUES ($1, now(), $2) ON CONFLICT DO NOTHING", id, context))
+        await using (var keep = Command(data, "WITH old AS (DELETE FROM home.sent_changes WHERE received_at < now() - make_interval(days => $3)) INSERT INTO home.sent_changes (id, received_at, sent_by) VALUES ($1, now(), $2) ON CONFLICT DO NOTHING", id, context))
         {
+            keep.Parameters.Add(new() { Value = settings.Get(ServerSettings.SentChangesKept) });
             if (await keep.ExecuteNonQueryAsync(context.RequestAborted) == 0)
             {
                 if (await IsTheirsAsync(id, context) == false) await next(context);
