@@ -81,6 +81,7 @@
         else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <PanelLink Query="false" Words="true" Href="/prospera/import">import their files</PanelLink>.</p> }
         else
         {
+            @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" Narrow="narrow!" /></div> }
             var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
             if (flow.Accounts.FirstOrDefault(a => a.AccountId == flow.Followed?.AccountId) is { } own)
             {
@@ -90,18 +91,13 @@
             {
                 <p class="flow-totals"><strong>@MoneyText.Format(into)</strong> came in from outside and <strong>@MoneyText.Format(outOf)</strong> went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/prospera/transactions?category_id=none">Sort them</a></text> }</p>
             }
-            @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" /></div> }
             <h3 class="flow-title">@(flow.Followed is null ? "The way it went" : "Where it led")<Explain Label="What this does and doesn't show">Money in an account is mixed. This shows what moved between accounts and what each paid, not which dollar paid for what.@if (flow.Movements.Any(m => FlowText.IsCardPayment(flow, m))) { <text> What you buy on a card counts as spending once, on the day you buy it. Paying the card only moves money between your accounts.</text> }</Explain></h3>
             <ol class="flow-lines" aria-label="The way the money went">
                 @foreach (var line in route) { <FlowCard Flow="flow" Route="line" /> }
             </ol>
-            @if (picture is not null)
-            {
-                @foreach (var note in picture.Notes) { <p class="chart-notes flow-wide">@note</p> }
-            }
             @foreach (var loop in shown.Loops)
             {
-                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)).<span class="flow-wide"> The picture leaves it out.</span></p>
+                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)). The picture leaves it out.</p>
             }
             @if (flow.Followed is null && flow.QuietAccountIds.Count > 0) { <p class="chart-notes">Nothing moved through @AccountText.List([.. flow.QuietAccountIds.Select(names.AccountName)]).</p> }
         }
@@ -158,7 +154,7 @@
     /// <summary>What of it is drawn: all of it, or what one account is about.</summary>
     private GetFlowResponse shown = null!;
     private HouseholdNames? names;
-    private FlowPicture? picture;
+    private FlowPicture? picture, narrow;
     private IReadOnlyList<FlowRouteLine> route = [];
     private IReadOnlyList<BudgetAccountSuggestion> holding = [];
     private IReadOnlyList<AccountShortfall> shortfalls = [];
@@ -195,7 +191,7 @@
         if (holding.Count > 0) budgets = await Api.ListBudgetsAsync(ct);
         flow = await asking;
         shown = FlowText.Around(flow);
-        picture = FlowPicture.Of(shown);
+        (picture, narrow) = (FlowPicture.Of(shown), FlowPicture.Narrow(shown));
         route = FlowRoute.Of(shown);
         if (IsByCategory)
         {
