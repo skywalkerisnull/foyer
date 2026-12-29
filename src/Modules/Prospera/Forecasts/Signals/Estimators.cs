@@ -30,8 +30,11 @@ internal delegate Estimate? Estimator(Known known);
 internal static class Estimators
 {
     /// <summary>What there is without any of this, on what is settled for it.</summary>
-    public static GoingOn AsItIs(PaymentFlow flow, IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> alike, Weeks weeks) =>
-        flow.IsTransfer ? RecentPayments.Moved(alike, weeks, flow.Since) : RecentPayments.Of(payments, alike, weeks, flow.MoneyOut, flow.Since);
+    public static readonly OrdinaryRule AsItIs = From(RecentPayments.UsualOnceCents);
+
+    /// <summary>The same, with the size from which one can be a one-off.</summary>
+    public static OrdinaryRule From(long leastOnce) => (flow, payments, alike, weeks) =>
+        flow.IsTransfer ? RecentPayments.Moved(alike, weeks, flow.Since, leastOnce) : RecentPayments.Of(payments, alike, weeks, flow.MoneyOut, flow.Since, leastOnce);
 
     public static Estimator Of(Step step, Caution caution, OrdinaryRule ordinary) => known => known.Usual is not { } weeks ? null
         : step == Step.PlainAverage ? new(weeks, Plain(known.In(weeks)), [])
@@ -61,7 +64,7 @@ internal static class Estimators
     {
         // The usual case for one that is alone.
         if (known.Flow.Group is null) return goes;
-        var (cents, once, unsure, seldom, counted) = (0L, new List<long>(), new List<long>(), new List<long>(), new Dictionary<Guid, long>());
+        var (cents, once, unsure, seldom, counted) = (0L, new List<long>(), new List<Payment>(), new List<long>(), new Dictionary<Guid, long>());
         foreach (var part in own)
         {
             var (size, all) = (Math.Abs(part.Cents), known.WholeOf(part));
@@ -75,7 +78,7 @@ internal static class Estimators
 
             var its = all is 0 || all == part.Cents ? counts : Rates.Portion(Math.Sign(all) * counts, part.Cents, Math.Abs(all));
             if (Math.Abs(counts) < Math.Abs(all) && goes.Seldom.Contains(Math.Abs(all))) seldom.Add(size);
-            if (goes.Unsure.Contains(Math.Abs(all))) unsure.Add(size);
+            if (goes.Unsure.Any(p => p.Id == part.Id)) unsure.Add(part);
             cents += counted[part.Id] = its;
         }
 
