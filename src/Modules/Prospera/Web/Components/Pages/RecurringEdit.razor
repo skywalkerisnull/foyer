@@ -19,6 +19,8 @@
     [Parameter] public Guid Id { get; set; }
     /// <summary>A payment of it whose amount it should have from now on.</summary>
     [SupplyParameterFromQuery(Name = "as")] private string? As { get; set; }
+    /// <summary>Whether to begin with "The amount varies" ticked.</summary>
+    [SupplyParameterFromQuery(Name = "varies")] private bool IsVarying { get; set; }
 
     private HouseholdNames? names;
     private RecurringItem? item;
@@ -33,6 +35,7 @@
             ? await RecurringRead.RecogniseAsync(Api, refused, item, moneyOut: true, await RecurringRead.PaidByAsync(Api, item, today, Home.Get(ProsperaSettings.RecurringAhead), ct), ct)
             : await RecurringRead.RecogniseAsync(Api, item, today, Home.Get(ProsperaSettings.RecurringAhead), ct);
         if (Guid.TryParse(As, out var latest) && (await Api.GetTransactionAsync(latest.ToString(), ct)).AmountCents is var cents && Math.Sign(cents) == Math.Sign(item.AmountCents)) item = new(item) { AmountCents = cents };
+        if (IsVarying) item = new(item) { Varies = true };
         names = known;
     }
 }

@@ -178,9 +178,39 @@ public class ItemsBeforeTests
         Assert.Contains(monthly[4].Id, PlanBuilder.LikeItems([Item(RecurringKind.Bill, -2_000_00)], monthly, Usual.Match, id => id == monthly[4].Id));
     }
 
+    /// <summary>
+    /// The same with one shop a week, which no date shows: $67 a week beside a box of $90, or $117 beside one of $150. $54 and $93 a week of it used to be gone. A box that was $80 before is still the item's, and
+    /// so is a monthly bill that came once.
+    /// </summary>
+    [Theory]
+    [InlineData(-90_00, -61_00, 1_17)]
+    [InlineData(-150_00, -108_00, 1_53)]
+    [InlineData(-90_00, -80_00, 0)]
+    public void One_shop_a_week_is_not_a_new_box(long box, long food, long more)
+    {
+        List<Candidate> paid = [.. Enumerable.Range(0, 12).Select(w => new Candidate(Guid.NewGuid(), Everyday, new DateOnly(2026, 10, 5).AddDays((7 * w) + 1), food - (w * more), "ANY WORDS"))];
+
+        Assert.Equal(more == 0 ? 12 : 0, PlanBuilder.AtAnotherAmount([Weekly(box)], paid, new HashSet<Guid>(), new HashSet<(Guid, DateOnly?)>(), new(2026, 12, 27)).Count);
+        Assert.Single(PlanBuilder.AtAnotherAmount([Item(RecurringKind.Bill, -90_00)], [Paid(12, -80_00)], new HashSet<Guid>(), new HashSet<(Guid, DateOnly?)>(), new(2026, 12, 27)));
+    }
+
+    /// <summary>A pay of $2,000 each fortnight, and the item has $2,100. The one due on 1 January came on 27 December, five days early, or nine: that far is another thing.</summary>
+    [Theory]
+    [InlineData(27, 5)]
+    [InlineData(24, 4)]
+    public void A_pay_before_the_holidays_is_the_one_due_after_them(int day, int taken)
+    {
+        var item = Item(RecurringKind.Income, 2_100_00);
+        (item.Frequency, item.FirstDue, item.Amounts[0].From) = (Frequency.Fortnightly, new(2026, 11, 6), new(2026, 11, 6));
+        List<Candidate> paid = [.. new DateOnly[] { new(2026, 11, 6), new(2026, 11, 20), new(2026, 12, 4), new(2026, 12, 18), new(2026, 12, day) }.Select(d => new Candidate(Guid.NewGuid(), Everyday, d, 2_000_00, "ANY WORDS"))];
+
+        Assert.Equal(paid.Take(taken).Select(p => p.Id).Order(), PlanBuilder.AtAnotherAmount([item], paid, new HashSet<Guid>(), new HashSet<(Guid, DateOnly?)>(), new(2026, 12, 27)).Select(f => f.Id).Order());
+    }
+
     /// <summary>A box of $480 that has been $560 the last seven times; or once, which may be an exception; or then $480 again.</summary>
     [Theory]
     [InlineData(7, false, 7)]
+    [InlineData(2, false, 2)]
     [InlineData(1, false, null)]
     [InlineData(7, true, null)]
     public void The_household_is_told_what_an_item_comes_to_now(int times, bool isBack, int? told)
@@ -194,12 +224,23 @@ public class ItemsBeforeTests
 
         Assert.Equal(told, now?.Times);
         if (now is { } said) Assert.Equal(stood[^1], said.Latest);
-        // Once is enough for something monthly.
-        item.Frequency = Frequency.Monthly;
-        Assert.Equal(!isBack, PlanBuilder.NowComesTo(item, stood, paid, new(2026, 12, 28)) is not null);
         // Someone has said what it is from January.
-        item.Amounts.Add(new() { ItemId = item.Id, From = new(2027, 1, 5), AmountCents = -570_00 });
-        Assert.Null(PlanBuilder.NowComesTo(item, stood, paid, new(2027, 1, 5)));
+        item.Amounts.Add(new() { ItemId = item.Id, From = new(2027, 1, 4), AmountCents = -570_00 });
+        Assert.Null(PlanBuilder.NowComesTo(item, stood, paid, new(2027, 1, 4)));
+    }
+
+    /// <summary>Thirteen of $480, and then the item was entered at the new price of $560: nobody is told to go back. Nor of a power bill, which is another amount each time.</summary>
+    [Fact]
+    public void A_new_price_and_a_bill_that_varies_say_nothing()
+    {
+        var item = Item(RecurringKind.Bill, -560_00);
+        var stood = Enumerable.Range(0, 13).Select(w => new DateOnly(2026, 9, 28).AddDays(7 * w)).Select(d => new PlanBuilder.StoodFor(item.Id, d, d, Guid.NewGuid(), -480_00)).ToList();
+        Assert.Null(PlanBuilder.NowComesTo(item, stood, stood.Select(s => s.On), new(2026, 12, 28)));
+
+        item.Amounts[0].From = new(2026, 1, 5);
+        Assert.Equal(13, PlanBuilder.NowComesTo(item, stood, stood.Select(s => s.On), new(2026, 12, 28))?.Times);
+        var power = stood.Select((s, i) => s with { Cents = -400_00 - (i * 7_13) }).ToList();
+        Assert.Null(PlanBuilder.NowComesTo(item, power, power.Select(s => s.On), new(2026, 12, 28)));
     }
 
     /// <summary>When the item's own amount was paid that month, another with its words is besides it.</summary>

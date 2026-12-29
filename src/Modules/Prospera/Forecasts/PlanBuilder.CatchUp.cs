@@ -314,7 +314,8 @@ public sealed partial class PlanBuilder
         var rows = await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= first && t.Date < start && t.TransferId == null && t.TransferAccountId == null && !db.PaymentAnswers.Any(a => a.TransactionId == t.Id))
             .Select(t => new Recurring.Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct);
         var paid = due.Where(d => d.Occurrence.PaidOn is not null).Select(d => (d.Item.Id, d.Occurrence.PaidOn)).ToHashSet();
-        return [.. AtAnotherAmount(its, rows, matched, paid, start.AddDays(-1)).Select(s => (s.Item, s.Due))];
+        // In the averages one may be weeks from its date. That is too far to say that a bill isn't late: a council's other fee is no rates.
+        return [.. AtAnotherAmount(its, rows, matched, paid, start.AddDays(-1)).Where(s => s.On >= s.Due.AddDays(-occurrences.Match.EarliestDays) && s.On <= s.Due.AddDays(occurrences.Match.DaysAfter)).Select(s => (s.Item, s.Due))];
     }
 
     /// <summary>

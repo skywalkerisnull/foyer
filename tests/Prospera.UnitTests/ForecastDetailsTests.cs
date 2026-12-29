@@ -44,6 +44,8 @@ public class ForecastDetailsTests
         Assert.Contains("The last 7 were $560.00; this item says $480.00", html);
         Assert.Contains("href=\"/prospera/recurring/an-item/edit?as=a-payment\"", html);
         Assert.Contains(">Change its amount</a>", html);
+        Assert.Contains("href=\"/prospera/recurring/an-item/edit?varies=true\"", html);
+        Assert.Contains(">It varies</a>", html);
     }
 
     [Fact]

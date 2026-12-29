@@ -9,7 +9,7 @@
         @if (first.HistoryFrom is not null) { <p><strong>@Weekly(first)</strong>, over @DayText.Short(first.HistoryFrom) to @DayText.Short(first.HistoryTo).</p> }
         <p>@first.Message</p>
         @Each(first)
-        <div class="actions"><PanelLink Class="btn btn--primary" Href="@Link(first).Href" Query="@ComesBack(Link(first).Href)">@Link(first).Text</PanelLink></div>
+        <div class="actions"><PanelLink Class="btn btn--primary" Href="@Link(first).Href" Query="@ComesBack(Link(first).Href)">@Link(first).Text</PanelLink>@Varies(first)</div>
     }
     @if (steps.Count > 1)
     {
@@ -171,8 +171,12 @@
                 <small>@gap.Message</small>
                 @Each(gap)
             </div>
-            <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>
+            <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>@Varies(gap)
         </li>;
+
+    /// <summary>The other thing that a new amount can mean.</summary>
+    private RenderFragment Varies(ForecastGap gap) =>
+        @<text>@if (gap.Kind == ForecastGapKind.ItemAmountChanged) { <PanelLink Href="@($"/prospera/recurring/{gap.ItemId}/edit?varies=true")" Query="false">It varies</PanelLink> }</text>;
 
     /// <summary>When each one-off was, how much, and why it is left out, or that nobody can tell yet. Never what it says on the statement.</summary>
     private RenderFragment Each(ForecastGap gap) =>

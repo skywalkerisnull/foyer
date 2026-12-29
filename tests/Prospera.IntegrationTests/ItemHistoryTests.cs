@@ -28,14 +28,12 @@ public class ItemHistoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
 
         // Food at 60 a week, and a cent that is rounded up. With the three payments of 1,900 besides the bill it was 5,700 / 13 more: 498.47.
         Assert.Equal(60_01, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).WeeklyCents);
-        Assert.DoesNotContain(run.Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.IncomeFromHistory or ForecastGapKind.OneOffSpendingLeftOut);
-        // Both say what they come to now, and the forecast goes on with what the items say.
-        var changed = run.Gaps.Where(g => g.Kind == ForecastGapKind.ItemAmountChanged).ToDictionary(g => g.Name);
-        Assert.Equal("The last 3 were $1,900.00; this item says $2,100.00, and the forecast goes on with that.", changed["Any Insurer"].Message);
-        // Every second Friday from 9 January: 2, 16 and 30 October, 13 and 27 November, 11 and 25 December, and any from the days before the weeks that are read with them.
-        Assert.StartsWith("The last ", changed["Any Employer"].Message);
-        Assert.EndsWith("were $2,000.00; this item says $2,240.00, and the forecast goes on with that. If it was someone else's money, add that as recurring income too.", changed["Any Employer"].Message);
-        Assert.Equal(2, changed.Count);
+        Assert.DoesNotContain(run.Gaps, g => g.Kind is ForecastGapKind.IncomeFromHistory or ForecastGapKind.OneOffSpendingLeftOut);
+        // Both were entered at what they are from January, so nobody is told to go back. Seven pays were in the weeks, every second Friday from 2 October to 25 December, and could be someone else's.
+        Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.ItemAmountChanged);
+        var other = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OtherIncomeFromHistory);
+        Assert.Equal(0, other.WeeklyCents);
+        Assert.StartsWith("$14,000.00 that came in these weeks looks like your recurring income at another amount or in another account, so it isn't counted besides it. If it was someone else's money, add that", other.Message);
 
         // A second job's last two pays went to a new bank, and the item still has the old account. They would be 1,800 / 13 = 138.46 a week besides it.
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
@@ -52,9 +50,9 @@ public class ItemHistoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
 
         // It isn't counted besides the item, and is said, since it could be someone else's.
-        var other = Assert.Single(run.Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.IncomeFromHistory);
+        other = Assert.Single(run.Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.IncomeFromHistory);
         Assert.Equal((ForecastGapKind.OtherIncomeFromHistory, 0), (other.Kind, other.WeeklyCents));
-        Assert.StartsWith("$1,800.00 that came in these weeks looks like your recurring income at another amount or in another account, so it isn't counted besides it.", other.Message);
+        Assert.StartsWith("$15,800.00 that came in these weeks looks like your recurring income at another amount or in another account, so it isn't counted besides it.", other.Message);
 
         async Task ItemAsync(string words, RecurringKind kind, long cents, Frequency frequency, Google.Type.Date first) =>
             await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest

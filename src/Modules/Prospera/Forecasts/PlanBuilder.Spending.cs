@@ -677,7 +677,7 @@ public sealed partial class PlanBuilder
             {
                 if (NowComesTo(item, stood[item.Id], times.Where(t => t.Item == item.Id).Select(t => t.On).OfType<DateOnly>(), start) is not { } now) continue;
                 var (was, says) = (Web.MoneyText.Format(Math.Abs(now.Latest.Cents)), Web.MoneyText.Format(Math.Abs(item.AmountNext(start).AmountCents)));
-                gaps.Add(new(ForecastGapKind.ItemAmountChanged, item.Name, $"The last {(now.Times == 1 ? "one was" : $"{now.Times} were")} {was}; this item says {says}, and the forecast goes on with that."
+                gaps.Add(new(ForecastGapKind.ItemAmountChanged, item.Name, $"The last {now.Times} were {was}; this item says {says}, and the forecast goes on with that."
                     + (item.Kind == RecurringKind.Income ? " If it was someone else's money, add that as recurring income too." : ""), item.AccountId, item.Id) { LatestId = now.Latest.Id });
                 told.Add(item.Id);
             }
@@ -922,17 +922,17 @@ public sealed partial class PlanBuilder
         }
     }
 
-    /// <summary>What an item comes to now, when its latest payments were all another amount: the latest of them, and how many in a row were just that. One of something weekly may have been an exception.</summary>
+    /// <summary>What an item comes to now, when its latest payments were all another amount: the latest of them, and how many in a row were just that. One alone may have been an exception, and a bill that varies is hardly ever the same twice.</summary>
     /// <param name="stood">What the item stood for.</param>
     /// <param name="asPlanned">The days it was paid, those of <paramref name="stood"/> included.</param>
     internal static (StoodFor Latest, int Times)? NowComesTo(RecurringItemEntity item, IEnumerable<StoodFor> stood, IEnumerable<DateOnly> asPlanned, DateOnly start)
     {
         var its = stood.OrderByDescending(s => s.On).ThenBy(s => s.Id).ToList();
         if (its.Count == 0 || asPlanned.Any(d => d > its[0].On) || item.AmountNext(start) is not { Varies: false } now || now.AmountCents == its[0].Cents) return null;
-        // Someone has said already what it is from a later date.
-        if (item.Amounts.Count > 1 && now.From > its[0].On) return null;
+        // Someone has said since what it is now.
+        if (now.From > its[0].On) return null;
         var times = its.TakeWhile(s => s.Cents == its[0].Cents).Count();
-        return times > 1 || item.Schedule.PerYear <= 12 ? (its[0], times) : null;
+        return times > 1 ? (its[0], times) : null;
     }
 
     // By the amount in force when it was paid, or on a date it could have been early or late for.
@@ -965,7 +965,7 @@ public sealed partial class PlanBuilder
             var reach = Math.Min(MostAway, 364 / item.Schedule.PerYear / 2);
             var (from, to) = (its.Min(r => r.Row.Date).AddDays(-reach), its.Max(r => r.Row.Date).AddDays(reach));
             List<DateOnly> dues = [.. item.Schedule.BackTo(from).Concat(item.Schedule.Between(from, to)).Where(d => d >= from && d <= to).Distinct().Order()];
-            its = Steady(its, dues, [.. paid[item.Id]], reach);
+            its = Steady(its, dues, [.. paid[item.Id]], reach, IsOften(item));
             var (byDay, days) = (its.ToLookup(r => r.Row.Date.DayNumber), paid[item.Id].ToHashSet());
             foreach (var due in dues)
             {
@@ -974,7 +974,13 @@ public sealed partial class PlanBuilder
             }
         }
 
-        if (last is { } end) pairs.RemoveAll(p => p.Due > end && p.Due.DayNumber - p.Row.Date.DayNumber > MostEarly);
+        if (last is { } end)
+        {
+            // One of an amount that came for a date before too, such as a pay before the holidays, may be earlier than one that is like nothing.
+            var known = pairs.Where(p => p.Due <= end).Select(p => (p.Item.Id, p.Row.AmountCents, p.Row.Date)).ToHashSet().ToLookup(p => (p.Id, p.AmountCents), p => p.Date);
+            pairs.RemoveAll(p => p.Due > end && p.Due.DayNumber - p.Row.Date.DayNumber > (known[(p.Item.Id, p.Row.AmountCents)].Any(d => d != p.Row.Date) ? MostEarlyKnown : MostEarly));
+        }
+
         return OneEach(pairs);
     }
 
@@ -1002,7 +1008,7 @@ public sealed partial class PlanBuilder
             var like = AboutAsMuch(item, rows.Where(r => r.AccountId != item.AccountId && !taken.Contains(r.Id)));
             var until = own.Count == 0 ? DateOnly.MinValue : own.Max();
             var twins = like.Where(r => r.Row.Date <= until).Select(r => r.Row.AccountId).ToHashSet();
-            var may = Steady([.. like.Where(r => !twins.Contains(r.Row.AccountId))], dues, [], match.DaysAfter);
+            var may = Steady([.. like.Where(r => !twins.Contains(r.Row.AccountId))], dues, [], match.DaysAfter, IsOften(item));
             pairs.AddRange(dues.SelectMany(d => may.Where(r => IsFor(r.Row.Date, d)).Select(r => (item, d, r.Row, Math.Abs(r.Row.Date.DayNumber - d.DayNumber), r.Off))));
         }
 
@@ -1021,17 +1027,21 @@ public sealed partial class PlanBuilder
     /// All of them where each date has one at most. With several for one date, such as the week's groceries where a box is delivered too, only those of an amount that keeps coming, to the cent:
     /// on two dates at least, and on three of four between its first and its last.
     /// </summary>
+    /// <param name="always">Whether only those will do even with one for each date.</param>
     /// <param name="paid">When the item was paid as planned: any besides are other things.</param>
-    private static List<(Recurring.Candidate Row, long Off)> Steady(List<(Recurring.Candidate Row, long Off)> some, IReadOnlyList<DateOnly> dues, IReadOnlyCollection<int> paid, int reach)
+    private static List<(Recurring.Candidate Row, long Off)> Steady(List<(Recurring.Candidate Row, long Off)> some, IReadOnlyList<DateOnly> dues, IReadOnlyCollection<int> paid, int reach, bool always)
     {
         if (some.Count == 0 || dues.Count == 0) return [];
         var near = some.Select(r => (It: r, Due: Nearest(r.Row.Date.DayNumber))).ToList();
         var times = near.Select(n => n.Due).Concat(paid.Where(p => Math.Abs(p - dues[Nearest(p)].DayNumber) <= reach).Select(Nearest));
-        if (times.GroupBy(t => t).All(g => g.Count() == 1)) return some;
+        if (!always && times.GroupBy(t => t).All(g => g.Count() == 1)) return some;
         return [.. near.GroupBy(n => n.It.Row.AmountCents).Where(g => g.Select(n => n.Due).Distinct().Order().ToList() is { Count: > 1 } on && 4 * on.Count >= 3 * (on[^1] - on[0] + 1)).SelectMany(g => g.Select(n => n.It))];
 
         int Nearest(int day) => Enumerable.Range(0, dues.Count).MinBy(i => Math.Abs(dues[i].DayNumber - day));
     }
+
+    /// <summary>A bill that comes more often than monthly. With one shop a week, a new box from there can't be told from the food by the dates.</summary>
+    private static bool IsOften(RecurringItemEntity item) => item.Kind == RecurringKind.Bill && item.Schedule.PerYear > 12;
 
     /// <summary>One for each date and one date for each, those nearest to the amount first.</summary>
     private static List<StoodFor> OneEach(List<(RecurringItemEntity Item, DateOnly Due, Recurring.Candidate Row, int Days, long Off)> pairs)
@@ -1050,8 +1060,8 @@ public sealed partial class PlanBuilder
     /// <summary>The furthest from a due date that a payment at another amount can be and still be for it.</summary>
     private const int MostAway = 31;
 
-    /// <summary>How early one can be for a date that is still to come.</summary>
-    private const int MostEarly = 4;
+    /// <summary>How early one can be for a date that is still to come, and how early when its amount came before.</summary>
+    private const int MostEarly = 4, MostEarlyKnown = 7;
 
     /// <summary>The transfers from before a day that are like a recurring one's, by one side. They say nothing of how often another comes.</summary>
     private async Task<HashSet<Guid>> OlderAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly before, CancellationToken ct)
