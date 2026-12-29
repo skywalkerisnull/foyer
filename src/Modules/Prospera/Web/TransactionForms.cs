@@ -183,6 +183,14 @@ internal static class TransactionForms
             return Back(context, ("linked", "true"));
         });
 
+        // The two of what went straight through one account, found from either.
+        app.MapForm("/prospera/transactions/{id}/through/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var isOut = (await api.GetTransactionAsync(id, ct)).AmountCents < 0;
+            await api.SetStraightThroughAsync([isOut ? new() { OutId = id, InId = otherId } : new() { OutId = otherId, InId = id }], ct);
+            return Back(context, ("saved", "1"));
+        });
+
         app.MapForm("/prospera/transactions/undo-lot", Page, async (HttpContext context, [FromForm] string? token, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, ("undone", Number(await api.UndoLinkedLotAsync(token ?? "", ct)))));
 

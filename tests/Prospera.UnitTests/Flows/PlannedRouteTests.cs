@@ -54,6 +54,19 @@ public sealed class PlannedRouteTests
         Assert.All(FlowPicture.Of(flow)!.Bands, b => Assert.Equal(BandLook.Seen, b.Look));
     }
 
+    [Fact]
+    public void What_is_planned_to_come_back_has_a_lane_of_its_own_when_both_ways_are_drawn()
+    {
+        PlannedMovement[] planned = [Move("a", "b", 500_00, OccurrenceState.Paid), Move("b", "a", 200_00, OccurrenceState.Due)];
+        (planned[0].Movement.OneWayCents, planned[1].Movement.OneWayCents) = (300_00, 0);
+        var flow = new GetFlowResponse { Period = FlowPeriod.Month, From = Day(1), To = Day(30), Movements = { planned.Select(p => p.Movement) } };
+
+        var back = Assert.Single(FlowPicture.Of(flow, planned, both: true)!.Bands, b => b.IsBack);
+        Assert.Equal((BandLook.ToCome, "$200.00 back"), (back.Look, back.Label));
+        Assert.StartsWith("Account b to Account a: Planned $200.00 back, 1 transfer, 5 Nov", back.Title, StringComparison.Ordinal);
+        Assert.DoesNotContain(FlowPicture.Of(flow, planned)!.Bands, b => b.IsBack);
+    }
+
     private static PlannedMovement Move(string from, string to, long cents, params OccurrenceState[] states) => new()
     {
         Movement = new() { From = End(from), To = End(to), AmountCents = cents, OneWayCents = cents, Count = states.Length, FirstDate = Day(5), LastDate = Day(5) },

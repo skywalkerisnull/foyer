@@ -189,7 +189,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         bool IsIn(Guid id) => rows[id].Date >= from && rows[id].Date <= to;
     }
 
-    private static FlowAccount ToMessage(AccountFlow flow, FlowDates dates) => new()
+    internal static FlowAccount ToMessage(AccountFlow flow, FlowDates dates) => new()
     {
         AccountId = flow.Account.Id.ToString(), Name = flow.Account.Name, Kind = flow.Account.Kind, StartedCents = flow.StartedCents, InCents = flow.InCents, OutCents = flow.OutCents,
         ChargedCents = flow.ChargedCents, EndedCents = flow.EndedCents, Step = flow.Step,
@@ -197,13 +197,13 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         ClosedOn = flow.Account.ClosedOn is { } closed && closed <= dates.To ? closed.ToProto() : null,
     };
 
-    private static FlowMovement ToMessage(Movement movement) => new()
+    internal static FlowMovement ToMessage(Movement movement) => new()
     {
         From = ToMessage(movement.From), To = ToMessage(movement.To), AmountCents = movement.Cents, Count = movement.Count, FirstDate = movement.First.ToProto(), LastDate = movement.Last.ToProto(),
         OneWayCents = movement.OneWayCents, CategoryId = movement.CategoryId?.ToString() ?? "",
     };
 
-    private static FollowedAccount ToMessage(Guid account, AccountPath path, MoneyFlow flow) => new()
+    internal static FollowedAccount ToMessage(Guid account, AccountPath path, MoneyFlow flow) => new()
     {
         AccountId = account.ToString(),
         AccountIds = { flow.Accounts.Where(a => path.AccountIds.Contains(a.Account.Id)).Select(a => a.Account.Id.ToString()) },
@@ -217,7 +217,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         },
     };
 
-    private static FlowLoop ToMessage(Loop loop) => new() { AmountCents = loop.Cents, AccountIds = { loop.AccountIds.Select(id => id.ToString()) } };
+    internal static FlowLoop ToMessage(Loop loop) => new() { AmountCents = loop.Cents, AccountIds = { loop.AccountIds.Select(id => id.ToString()) } };
 
     private static FlowEnd ToMessage(End end) => new() { Kind = end.Kind, AccountId = end.AccountId?.ToString() ?? "", Name = end.Name };
 }

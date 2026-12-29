@@ -102,6 +102,50 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         ILocator Heading(string dates) => page.GetByRole(AriaRole.Heading, new() { Name = dates });
     }
 
+    /// <summary>What came back is drawn once it is asked for, and the next time too.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Both_ways_shows_what_came_back_and_is_kept(bool phone, bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        var savings = await scene.AddAccountAsync("My savings", AccountKind.Savings, 5_000);
+        await scene.TransferAsync(scene.Everyday, savings, new(2026, 12, 14), 50_000);
+        await scene.TransferAsync(savings, scene.Everyday, new(2026, 12, 21), 20_000);
+        var page = await scene.SignInAsync(javaScript, phone);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow?period=28-days");
+        var picture = page.Locator(phone ? ".flow-narrow > svg" : ".flow-picture > svg");
+        await Assertions.Expect(picture).ToBeVisibleAsync();
+        await Assertions.Expect(picture.Locator(".flow-back")).ToHaveCountAsync(0);
+        await Assertions.Expect(Way("Net")).ToHaveAttributeAsync("aria-current", "true");
+
+        // The words under the picture change it as the switch does.
+        await page.GetByText("The picture leaves out the $200.00 that went round.").GetByRole(AriaRole.Button, new() { Name = "Both ways" }).ClickAsync();
+        await Assertions.Expect(Way("Both ways")).ToHaveAttributeAsync("aria-current", "true");
+        // Of the two drawings only the wide one has links.
+        await Assertions.Expect(picture.Locator(phone ? "g[data-name]" : "a", new() { HasText = "My savings to Everyday: $200.00 back, 1 transfer, 21 Dec" })).ToHaveCountAsync(1);
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "28 Nov to 25 Dec" })).ToBeVisibleAsync();
+        // As high as the choices beside it: a finger's width on a phone, and a control's with a mouse.
+        var height = (await Way("Net").BoundingBoxAsync())!.Height;
+        Assert.Equal((await page.Locator(".switch a", new() { HasText = "What happened" }).BoundingBoxAsync())!.Height, height, 1.0);
+        if (phone) Assert.True(height >= 44, $"It is {height} high.");
+        Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));
+        if (phone) Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooSmall));
+        // Nothing lies over the way to an earlier period.
+        await page.GetByRole(AriaRole.Link, new() { Name = "The 28 days before" }).ClickAsync(new() { Trial = true });
+
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow");
+        await Assertions.Expect(picture.Locator(".flow-back").First).ToBeVisibleAsync();
+        await Way("Net").ClickAsync();
+        await Assertions.Expect(Way("Net")).ToHaveAttributeAsync("aria-current", "true");
+        await Assertions.Expect(picture.Locator(".flow-back")).ToHaveCountAsync(0);
+
+        ILocator Way(string name) => page.Locator("form.switch").GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+    }
+
     /// <summary>The switcher keeps the address of the page it left, and a period that ends today isn't over a week later.</summary>
     [Fact]
     public async Task Coming_back_from_another_part_a_week_on_shows_the_period_that_ends_then()
