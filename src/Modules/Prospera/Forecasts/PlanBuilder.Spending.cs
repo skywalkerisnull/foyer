@@ -325,9 +325,9 @@ public sealed partial class PlanBuilder
         {
             var (main, own) = (budget.Main!.Value, now.Where(l => budget.Scheme.Envelopes.Any(e => e.Id == l.Id)).ToList());
             var weekly = own.Where(l => l.ToAccount is null).Sum(Left);
-            var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Ends) : null;
+            var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Often.Ends) : null;
             if (covered is not null) filled.Moved.UnionWith(covered.Moved);
-            AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
+            AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Often.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
             foreach (var into in own.Where(l => l.ToAccount is not null))
                 AddMissingBetween(Between(into.Id, into.ToAccount!.Value), $"Transfers to {records.Open[into.ToAccount.Value].Name}", main, into.ToAccount.Value, Left(into), records, start, flows, filled);
         }
@@ -519,7 +519,7 @@ public sealed partial class PlanBuilder
         foreach (var (budget, came, went, comes, goes) in its)
         {
             var (weeks, main) = (budget.History!, budget.Main!.Value);
-            var (comesBy, goesBy) = (MissingDays.Of(weeks, CountedIn(comes, 1), balances.Ends), MissingDays.Of(weeks, CountedIn(goes, -1), balances.Ends));
+            var (comesBy, goesBy) = (MissingDays.Of(weeks, CountedIn(comes, 1), balances.Often.Ends), MissingDays.Of(weeks, CountedIn(goes, -1), balances.Often.Ends));
             var (income, spent) = (comes.For(weeks) + comesBy.AddedCents, -goes.For(weeks) + Added(goes, goesBy));
             spentFrom[budget.Scheme.Budget.Id] = [.. went.Select(l => (l.AccountId, l.Date, -l.AmountCents, false))];
             LeaveOut(comes, ForecastGapKind.OneOffIncomeLeftOut, "income");
@@ -532,7 +532,7 @@ public sealed partial class PlanBuilder
             void Missing(Covered of, long average, bool moneyOut, IReadOnlyList<int>? months = null)
             {
                 filled.Moved.UnionWith(of.Moved);
-                var lacks = MissingDays.Lacking(average, of, balances.Old, main, moneyOut);
+                var lacks = MissingDays.Lacking(average, of, balances.Often.Old, main, moneyOut);
                 AddMissing(budget, months is null ? lacks : lacks.ToDictionary(l => l.Key, l => MissingDays.InMonths(l.Value, balances.Old[l.Key], start, months)), moneyOut, start, flows, filled);
             }
 
@@ -726,7 +726,7 @@ public sealed partial class PlanBuilder
             // All there ever were, since one is only a one-off when nothing like it came before.
             var linked = from t in db.Transactions.AsNoTracking().Where(t => t.Date <= last && t.TransferId != null && t.AmountCents < 0)
                          join o in db.Transactions on t.TransferId equals o.TransferId
-                         where o.Id != t.Id
+                         where o.Id != t.Id && o.AccountId != t.AccountId
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
             // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
             var marked = Until(await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct), last).Where(m => !matched.Overlaps(IdsOf(m.Move)) && !recurring.Overlaps(IdsOf(m.Move))).ToList();
@@ -1100,7 +1100,8 @@ public sealed partial class PlanBuilder
     private async Task<IReadOnlyList<(Transactions.Candidate Out, Transactions.Candidate In, bool IsOpen)>> UnlinkedAsync(HashSet<Guid> accounts, CancellationToken ct)
     {
         var apart = occurrences.Match.DaysApart;
-        var free = (await TransferCandidates.FreeAsync(db, apart, ct)).ToDictionary(c => c.Id);
+        // Beside what was zeroed out as gone straight through, what came later counts as what it looks like until someone says: only one side of that would move here.
+        var free = (await TransferCandidates.FreeAsync(db, apart, ct)).Where(c => !c.Passed).ToDictionary(c => c.Id);
         return [.. TransferMatcher.Suggest([.. free.Values], apart).Where(s => accounts.Contains(free[s.InId].AccountId) && !s.Undone)
             .Select(s => (free[s.OutId], free[s.InId], !free[s.OutId].Sorted && !free[s.InId].Sorted))];
     }

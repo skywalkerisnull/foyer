@@ -168,7 +168,7 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         await PayAsync(home, old, 4_000_00);
         await home.SpendAsync(bank, Day(2026, 12, 4), 4_000_00, "Employer");
 
-        // That of the 18th is nowhere, so it is taken to have come.
+        // That of the 18th is nowhere, so it is taken to have come. The one in the new bank is the item's, so it isn't in an average as well.
         Assert.Equal([("Employer", old.Id, 4_000_00)], await FirstDayAsync(home));
 
         await home.SpendAsync(bank, Day(2026, 12, 18), 4_000_00, "Employer");

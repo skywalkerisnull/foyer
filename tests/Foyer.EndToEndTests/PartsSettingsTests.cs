@@ -16,7 +16,7 @@ public class PartsSettingsTests(Services services, Browser browser)
     {
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
         await using var foyer = await Arrangement.StartAsync(services, split: false, ["mise", "potager", "tablinum", "prospera", "feeding"],
-            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule()], null, "--Foyer:RunBy=alex", "--Home:FirstIn=test-parent", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35");
+            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule()], null, ["--Foyer:RunBy=alex", "--Home:FirstIn=test-parent", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35", .. Arrangement.WithLumen]);
         using var api = await foyer.ApiAsync("parent");
         async Task<JsonElement> SaysAsync(HttpResponseMessage answer)
         {
@@ -36,18 +36,43 @@ public class PartsSettingsTests(Services services, Browser browser)
             steps = new[] { "Rub the beef with oil and salt.", "Roast it.", "Rest it, then slice." },
         }, Ct))).GetProperty("id").GetString();
 
-        async Task<IPage> SignInAsync(int width, ColorScheme scheme)
+        // An invented household: two babies, a child who signs in, and some of it changed.
+        foreach (var baby in new[] { "Wren", "Jay" }) await SaysAsync(await api.PostAsJsonAsync("/feeding/v1/babies", new { name = baby, clientId = Guid.NewGuid().ToString("N") }, Ct));
+        await SaysAsync(await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct));
+        foreach (var (id, value) in new[] { ("home.week_starts", "Sunday"), ("mise.weeks_ahead", "4"), ("prospera.leave_out_unusual", "false") }) await SaysAsync(await api.PutAsJsonAsync("/v1/settings/" + id, new { value }, Ct));
+
+        async Task<IPage> SignInAsync(int width, ColorScheme scheme, string who = "alex")
         {
-            var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 } });
+            var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 }, HasTouch = width == 390 });
             context.SetDefaultTimeout(10_000);
             var page = await context.NewPageAsync();
             await page.GotoAsync(foyer.Address.ToString());
-            await page.Locator("input[name=username]").FillAsync("alex");
+            await page.Locator("input[name=username]").FillAsync(who);
             await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
             await Expect(page.Locator("#me")).ToBeVisibleAsync();
             return page;
         }
 
+        // Under a finger: whatever can be pressed is what's there when it's pressed, and is 44 px. A link inside a sentence is as tall as its line.
+        static async Task<IEnumerable<string>> PressedAsync(IPage page, string where) => (await page.EvaluateAsync<string[]>("""
+            () => {
+              const out = [];
+              for (const e of document.querySelectorAll('main :is(a, button, select, summary, input:not([type=hidden]))')) {
+                if (!e.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true })) continue;
+                const it = e.matches('[type=checkbox], [type=radio]') && e.closest('label') || e, name = `${e.tagName} ${e.id || e.textContent.trim().slice(0, 40)}`;
+                it.scrollIntoView({ block: 'center' });
+                const r = it.getBoundingClientRect(), there = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                if (!r.width) continue;
+                const inSentence = e.tagName === 'A' && getComputedStyle(e).display === 'inline' && e.closest('p, small');
+                if (!inSentence && (r.height < 43.5 || r.width < 43.5)) out.push(`${name} is ${Math.round(r.width)}x${Math.round(r.height)}`);
+                if (!inSentence && !(there && (it.contains(there) || there.closest('label')?.control === e))) out.push(`${name} is under ${there?.tagName}.${there?.getAttribute('class')}`);
+              }
+              return out;
+            }
+            """)).Select(w => $"{where}: {w}");
+
+        var wrong = new List<string>();
+        var heights = new List<string>();
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
         {
             var page = await SignInAsync(width, scheme);
@@ -59,19 +84,39 @@ public class PartsSettingsTests(Services services, Browser browser)
                 else await page.ScreenshotAsync(new() { Path = path });
             }
 
-            foreach (var where in new[] { "settings", "running" })
+            foreach (var where in new[] { "settings", "settings/shared", "settings/apps", "settings/apps/mise", "settings/apps/potager", "settings/apps/tablinum", "settings/apps/prospera", "settings/apps/feeding", "running" })
             {
                 await page.GotoAsync(foyer.Address + where);
-                await page.EvaluateAsync("() => document.querySelectorAll('details.more').forEach(d => d.open = true)");
-                await page.SetViewportSizeAsync(width, await page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }"));
-                foreach (var part in new[] { "Parts", "Mise", "Potager", "Tablinum", "Prospera", "Feeding" })
+                var tall = await TallAsync();
+                heights.Add($"{where} at {width}: {tall}");
+                if (width == 390) wrong.AddRange(await PressedAsync(page, where));
+                await page.SetViewportSizeAsync(width, tall);
+                await PictureAsync(where.Replace('/', '-'));
+                if (await page.Locator("details.group").CountAsync() > 0)
                 {
-                    var section = page.Locator("main section").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = part, Exact = true, Level = 2 }) });
-                    if (await section.CountAsync() > 0) await PictureAsync($"{where}-{part}", section.First);
+                    await page.EvaluateAsync("() => document.querySelectorAll('details.group').forEach(d => d.open = true)");
+                    if (width == 390) wrong.AddRange(await PressedAsync(page, where + ", open"));
+                    await page.SetViewportSizeAsync(width, await TallAsync());
+                    await PictureAsync(where.Replace('/', '-') + "-open");
                 }
 
                 await page.SetViewportSizeAsync(width, 844);
             }
+
+            page = await SignInAsync(width, scheme, "child-robin");
+            await page.GotoAsync(foyer.Address + "settings");
+            heights.Add($"a child's settings at {width}: {await TallAsync()}");
+            await page.SetViewportSizeAsync(width, await TallAsync());
+            await PictureAsync("settings-child");
+            await page.SetViewportSizeAsync(width, 844);
+            if (width == 390) wrong.AddRange(await PressedAsync(page, "a child's settings"));
+            await page.Context.CloseAsync();
+            page = await SignInAsync(width, scheme);
+            await page.GotoAsync(foyer.Address + "settings?q=week");
+            await PictureAsync("settings-found");
+            if (width == 390) wrong.AddRange(await PressedAsync(page, "what's found"));
+
+            Task<int> TallAsync() => page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }");
 
             await page.GotoAsync($"{foyer.Address}mise/recipes/{recipe}/prep?kg=2&when=now");
             await PictureAsync("start-sheet");
@@ -84,5 +129,9 @@ public class PartsSettingsTests(Services services, Browser browser)
 
             await page.Context.CloseAsync();
         }
+
+        await File.WriteAllLinesAsync($"{folder}/heights.txt", heights, Ct);
+        await File.WriteAllLinesAsync($"{folder}/pressed.txt", wrong.Distinct(), Ct);
+        Assert.Empty(wrong.Distinct());
     }
 }

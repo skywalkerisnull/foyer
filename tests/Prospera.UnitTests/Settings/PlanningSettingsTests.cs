@@ -147,6 +147,19 @@ public class PlanningSettingsTests
         Assert.Equal(5, PaymentMatch.Of(With(ProsperaSettings.TransferApart, 5)).DaysApart);
     }
 
+    [Fact, Setting("prospera.through_apart")]
+    public void Money_can_stay_as_long_as_chosen_and_be_asked_about_as_gone_straight_through()
+    {
+        ThroughRow[] rows = [new(Guid.NewGuid(), Everyday, new(2026, 12, 1), 13_50, "ALEXANDRA M EXAMPLELifeline", ThroughHold.None), new(Guid.NewGuid(), Everyday, new(2026, 12, 7), -13_50, "ONLINE D7217 Lifeline", ThroughHold.None)];
+        var words = new StraightThroughWords([rows[0].Description]);
+
+        Assert.Empty(Find(ProsperaSettings.ThroughApart.Usually()));
+        // Further apart than usual, so a person says.
+        Assert.Equal(ThroughDoubt.Days, Assert.Single(Find(With(ProsperaSettings.ThroughApart, 7).Get(ProsperaSettings.ThroughApart))).Doubt);
+
+        IReadOnlyList<ThroughPair> Find(int days) => StraightThroughMatcher.Find(rows, words, days, new Dictionary<Guid, DateOnly>());
+    }
+
     private static MarkedSide Out(int day, long cents) => new(Guid.NewGuid(), new DateOnly(2026, 12, day), cents, Everyday, Savings, false);
 
     [Fact, Setting("prospera.transfer_waits")]

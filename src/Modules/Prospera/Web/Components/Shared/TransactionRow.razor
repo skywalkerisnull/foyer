@@ -21,7 +21,7 @@
         }
         else if (IsTransfer)
         {
-            <span class="tx-is"><Icon Name="transfer" /><span>Transfer @(Row.AmountCents < 0 ? "to" : "from") @Names.AccountName(Row.TransferAccountId)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")</span></span>
+            <span class="tx-is"><Icon Name="transfer" /><span>@TransferText.Where(Row.AmountCents, Row.AccountId, Row.TransferAccountId, Names)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")</span></span>
         }
         else
         {
@@ -41,6 +41,7 @@
             }
             @if (Row.ReconciledOn is not null) { <ReconciledMark On="Row.ReconciledOn" /> }
             @if (Row.Note.Length > 0) { <span class="tx-note">@Row.Note</span> }
+            @if (TransferText.MayBe(Row, Names) is { } maybe) { <span class="tr-why">@maybe</span> }
             @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <span>@paid</span> }
         </span>
     </div>

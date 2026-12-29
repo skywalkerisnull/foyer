@@ -207,7 +207,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
 
     public Task<ListTransfersResponse> ListTransfersAsync(ListTransfersRequest request, CancellationToken ct = default) =>
         SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken),
-            ("linked_by", request.LinkedBy switch { TransferLinker.Person => "TRANSFER_LINKER_PERSON", TransferLinker.Prospera => "TRANSFER_LINKER_PROSPERA", _ => "" }))}", null, ct);
+            ("linked_by", request.LinkedBy switch { TransferLinker.Person => "TRANSFER_LINKER_PERSON", TransferLinker.Prospera => "TRANSFER_LINKER_PROSPERA", _ => "" }), ("straight_through", request.StraightThrough ? "true" : ""))}", null, ct);
 
     public async Task<IReadOnlyList<MissingSide>> ListMissingSidesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListMissingSidesResponse>(HttpMethod.Get, "v1/transfers:missing", null, ct)).Missing;
@@ -253,7 +253,15 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public async Task<IReadOnlyList<Transaction>> ListAlikeTransactionsAsync(string transactionId, string? accountId = null, CancellationToken ct = default) =>
         (await SendAsync<ListAlikeTransactionsResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/alike{Query(("account_id", accountId ?? ""))}", null, ct)).Transactions;
 
-    /// <summary>What Prospera linked together lately and can still be undone.</summary>
+    /// <summary>What may have come into an account and gone straight out again, the surest first.</summary>
+    public async Task<IReadOnlyList<StraightThroughPair>> ListStraightThroughAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListStraightThroughResponse>(HttpMethod.Get, "v1/transfers:straightThrough", null, ct)).Pairs;
+
+    /// <summary>Zeroes out what went straight through an account, each pair by the ids of what left and what came in.</summary>
+    public Task<SetStraightThroughResponse> SetStraightThroughAsync(IEnumerable<TransactionPair> pairs, CancellationToken ct = default) =>
+        SendAsync<SetStraightThroughResponse>(HttpMethod.Post, "v1/transfers:setStraightThrough", new SetStraightThroughRequest { Pairs = { pairs } }, ct);
+
+    /// <summary>What was linked together lately and can still be undone.</summary>
     public async Task<ListLinkedLotsResponse> ListLinkedLotsAsync(string pageToken = "", CancellationToken ct = default) =>
         await SendAsync<ListLinkedLotsResponse>(HttpMethod.Get, "v1/transfers:lots?page_token=" + Uri.EscapeDataString(pageToken), null, ct);
 

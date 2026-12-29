@@ -107,6 +107,47 @@
   });
 })();
 
+// What went straight through an account: the button says what it does with what is ticked, and one press ticks all from a sender.
+// TransferText.ZeroOut and ZeroOutChanges say the same without this.
+(function () {
+  'use strict';
+
+  function say(form) {
+    var ticked = Array.from(form.querySelectorAll('input[name="pairs"]:checked')), total = 0, first = null;
+    ticked.forEach(function (input) {
+      total += Number(input.dataset.cents);
+      if (!first || input.dataset.from < first.dataset.from) first = input;
+    });
+    var amount = '$' + (total / 100).toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    form.querySelector('[data-zero-does]').textContent = first
+      ? 'Zero out ' + (ticked.length === 1 ? '1 pair' : ticked.length.toLocaleString('en-AU') + ' pairs') + ', ' + amount : 'Zero out the ticked ones';
+    form.querySelector('[data-zero-changes]').textContent = first ? 'Income and spending since ' + first.dataset.fromSaid + ' go down by that much.' : 'Nothing is ticked.';
+    form.querySelectorAll('[data-tick-all]').forEach(function (button) {
+      var all = !boxes(button).some(function (input) { return !input.checked; });
+      button.name = all ? 'untick' : 'tick';
+      button.querySelector('[data-tick-word]').textContent = all ? 'Untick all' : 'Tick all';
+    });
+  }
+
+  function boxes(button) { return Array.from(button.closest('.tr-sender').querySelectorAll('input[name="pairs"]')); }
+
+  document.addEventListener('change', function (event) {
+    var form = event.target.closest ? event.target.closest('form[data-zero-out]') : null;
+    if (form && event.target.name === 'pairs') say(form);
+  });
+
+  // Before htmx hears of it: this only ticks, and sends nothing.
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-tick-all]') : null;
+    if (!button) return;
+    event.preventDefault();
+    event.stopPropagation();
+    var on = button.name === 'tick';
+    boxes(button).forEach(function (input) { input.checked = on; });
+    say(button.form);
+  }, true);
+})();
+
 // Search. What is typed is kept here in memory only, never in an address or the browser's storage. It fills /prospera/search again when
 // back leads there from a result.
 (function () {

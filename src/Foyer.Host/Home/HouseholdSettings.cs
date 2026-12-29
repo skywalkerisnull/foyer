@@ -11,7 +11,7 @@ internal static class HomeSettings
 
     /// <summary>The home's, and anyone's own. Ask <see cref="IZones"/>: someone who hasn't chosen goes by where their browser is.</summary>
     public static Setting<string> TimeZone { get; } =
-        Setting.Zone("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", "Australia/Brisbane") with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Where home is", Everyday = true };
+        Setting.Zone("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", "Australia/Brisbane") with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Clock and dates", Everyday = true };
 
     /// <summary>How far the calendar's list goes.</summary>
     public static Setting<int> CalendarDays { get; } =

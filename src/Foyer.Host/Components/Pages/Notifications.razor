@@ -59,7 +59,7 @@
             @* Saved as each is changed; the button is for a browser without JavaScript. *@
             <form id="notification-choices" class="choices" method="post" action="/notifications/choices" hx-post="/notifications/choices" hx-trigger="change, submit" hx-target="#choices-said" hx-swap="textContent" hx-sync="this:queue last">
                 <AntiforgeryToken />
-                <p class="n">What you turn off here isn't sent to your phones. It's still on your list, under the bell, unless it says otherwise. For a time each day when nothing is sent, there are <a href="/settings#@YourSettingRow.IdOf(QuietHours.On.Id)">quiet hours</a>.</p>
+                <p class="n">What you turn off here isn't sent to your phones. It's still on your list, under the bell, unless it says otherwise. For a time each day when nothing is sent, there are <a href="@SettingsPlace.At(SettingsPlace.Yours, YourSettingRow.IdOf(QuietHours.On.Id))">quiet hours</a>.</p>
                 @foreach (var part in kinds.GroupBy(k => k.Part))
                 {
                     <section>

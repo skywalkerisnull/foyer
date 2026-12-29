@@ -58,6 +58,20 @@ internal static class FlowText
         return string.Create(CultureInfo.InvariantCulture, $"{movement.Count:N0} {word}{(movement.Count == 1 ? "" : "s")}");
     }
 
+    /// <summary>What went the other way between the same two, such as <c>; $200.00 came back</c>, or nothing.</summary>
+    /// <param name="flow">What the movement is in.</param>
+    /// <param name="movement">What is told.</param>
+    /// <param name="into">Whether it is told among what came into an account, and not what left it.</param>
+    public static string Other(GetFlowResponse flow, FlowMovement movement, bool into)
+    {
+        var cents = flow.Movements.Where(m => Same(m.From, movement.To) && Same(m.To, movement.From) && !Same(m.From, m.To)).Sum(m => m.AmountCents);
+        return cents == 0 ? "" : $"; {MoneyText.Format(cents)} {(into ? "went the other way" : "came back")}";
+
+        // One that paid the account followed is told apart from one it paid.
+        static bool Same(FlowEnd a, FlowEnd b) => a.AccountId == b.AccountId && a.Name == b.Name && KindOf(a) == KindOf(b);
+        static FlowEndKind KindOf(FlowEnd end) => end.Kind == FlowEndKind.OtherAccount ? FlowEndKind.Account : end.Kind;
+    }
+
     /// <summary>Whether it pays a credit card from another account. What it pays for was counted when it was bought.</summary>
     public static bool IsCardPayment(GetFlowResponse flow, FlowMovement movement) =>
         movement.From.Kind is FlowEndKind.Account or FlowEndKind.OtherAccount && movement.To.Kind == FlowEndKind.Account && flow.Accounts.Any(a => a.AccountId == movement.To.AccountId && a.Kind == AccountKind.CreditCard);
@@ -73,10 +87,11 @@ internal static class FlowText
     }
 
     /// <summary>What to say of where the money of the account followed went on to: nothing when it paid no other account.</summary>
-    public static string WentOn(GetFlowResponse flow)
+    /// <param name="both">Whether what came back is drawn too: then nothing is left out that would have to be explained.</param>
+    public static string WentOn(GetFlowResponse flow, bool both = false)
     {
         if (flow.Followed is not { } followed) return "";
-        var back = followed.Movements.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == followed.AccountId && m.To.Kind == FlowEndKind.Account && !followed.AccountIds.Contains(m.To.AccountId)).Select(m => m.To.Name).ToList();
+        List<string> back = both ? [] : followed.Movements.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == followed.AccountId && m.To.Kind == FlowEndKind.Account && !followed.AccountIds.Contains(m.To.AccountId)).Select(m => m.To.Name).ToList();
         var (on, names) = (followed.AccountIds.Count > 1 ? " Where that went to another of your accounts, it is followed on from there" : "", AccountText.List(back));
         return back.Count == 0 ? (on.Length > 0 ? on + "." : "") : on.Length > 0 ? $"{on}, but not into {names}, because as much came back." : $" It isn't followed into {names}, because as much came back.";
     }
