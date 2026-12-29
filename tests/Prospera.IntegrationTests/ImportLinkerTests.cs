@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using System.Text;
 using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
@@ -155,9 +154,11 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
             CREATE TRIGGER cut_off BEFORE UPDATE OF transfer_id ON prospera.transactions FOR EACH ROW EXECUTE FUNCTION public.cut_off();
             """);
         var draft = await StartAsync(card, 2, Second, "Payment thank you 88");
-        using (var answer = await home.PostRawAsync($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version }))
+        // Saved is saved, for the first and for one that is sent again.
+        for (var i = 0; i < 2; i++)
         {
-            Assert.Equal(HttpStatusCode.InternalServerError, answer.StatusCode);
+            var done = await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+            Assert.Equal((ImportState.Confirmed, 1, 0), (done.State, done.Result.Saved, done.LinkedCount));
         }
 
         if (mended) await RunAsync("DROP TRIGGER cut_off ON prospera.transactions; DROP FUNCTION public.cut_off()");
