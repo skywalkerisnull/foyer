@@ -9,7 +9,7 @@ public sealed class HouseholdNames
     private readonly Dictionary<string, Account> accounts;
     private readonly Dictionary<string, Category> categories;
 
-    private HouseholdNames(IReadOnlyList<Account> accounts, IReadOnlyList<Person> people, IReadOnlyList<Category> categories, IReadOnlyList<Budget> budgets)
+    internal HouseholdNames(IReadOnlyList<Account> accounts, IReadOnlyList<Person> people, IReadOnlyList<Category> categories, IReadOnlyList<Budget> budgets)
     {
         (Accounts, People, Categories, Budgets) = (accounts, people, categories, budgets);
         this.accounts = accounts.ToDictionary(a => a.Id);

@@ -74,7 +74,7 @@ internal static class RecentPayments
                 continue;
             }
 
-            var isBig = IsBig(size, total, weeks);
+            var isBig = IsBig(size, total, weeks.Count);
             var dates = Apart([.. bySaying.DatesLike(one), one.On]);
             if (isBig && dates.Count == 1 && !records.Any(r => r.Id != one.Id && IsClose(one, r) && Math.Abs(r.On.DayNumber - one.On.DayNumber) >= DaysApart))
             {
@@ -162,7 +162,7 @@ internal static class RecentPayments
                 counts = its;
                 seldom.Add(one.Cents);
             }
-            else if (IsBig(one.Cents, total, weeks))
+            else if (IsBig(one.Cents, total, weeks.Count))
             {
                 var alike = moves.Where(m => 3 * (Int128)m.Cents >= one.Cents && m.Cents <= 3 * (Int128)one.Cents).ToList();
                 var dates = Apart([.. alike.Select(m => m.On)]);
@@ -199,7 +199,7 @@ internal static class RecentPayments
         var recorded = weeks.To.DayNumber - since.DayNumber + 1;
         if (recorded < LeastDaysOfYear) return counts;
         var from = weeks.To.AddDays(1 - DaysBack);
-        foreach (var big in within.Where(m => IsBig(m.Cents, total, weeks)).OrderByDescending(m => m.Cents).ThenBy(m => m.Id))
+        foreach (var big in within.Where(m => IsBig(m.Cents, total, weeks.Count)).OrderByDescending(m => m.Cents).ThenBy(m => m.Id))
         {
             if (counts.ContainsKey(big.Id)) continue;
             // As below, those from a third to three times as much are alike.
@@ -231,7 +231,7 @@ internal static class RecentPayments
     }
 
     /// <summary>Whether it is $1,000 or more, and more than all the rest comes to in four weeks.</summary>
-    private static bool IsBig(long size, Int128 total, Weeks weeks) => size >= LeastOnceCents && (Int128)size * weeks.Count > (total - size) * RestWeeks;
+    internal static bool IsBig(long size, Int128 total, int weeks) => size >= LeastOnceCents && (Int128)size * weeks > (total - size) * RestWeeks;
 
     private static List<DateOnly> Within(List<DateOnly> dates, Weeks weeks) => [.. dates.Where(d => d >= weeks.From && d <= weeks.To)];
 
