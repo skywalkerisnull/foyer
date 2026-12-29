@@ -36,12 +36,12 @@ internal static class OffsetHistory
     /// <summary>How far an account's own note of its first night can be from the day the loan's row named it.</summary>
     public const int MaxDaysApart = 31;
 
-    /// <param name="named">What the loan's rows say.</param>
+    /// <param name="named">What the loan's rows say, in any order.</param>
     /// <param name="accounts">Every account but the loan.</param>
     public static IReadOnlyList<NotedOffsetTime> Of(IEnumerable<OffsetNote> named, IReadOnlyList<OffsetAccount> accounts)
     {
         var times = new List<NotedOffsetTime>();
-        foreach (var note in named.Where(n => n.Kind == OffsetNoteKind.Named).OrderBy(n => n.On))
+        foreach (var note in named.Where(n => n.Kind == OffsetNoteKind.Named).OrderBy(n => n.On).ThenBy(n => n.LastFour, StringComparer.Ordinal))
         {
             var fits = accounts.Where(a => a.LastFour == note.LastFour).ToList();
             // A card or another loan can end in the same digits, but can't be what the bank means.

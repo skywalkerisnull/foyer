@@ -34,6 +34,14 @@ public sealed class OffsetHistoryTests
     }
 
     [Fact]
+    public void Those_named_on_one_day_come_in_one_order_whatever_order_their_rows_have()
+    {
+        OffsetNote[] named = [Named("7302", D(2030, 3, 6)), Named("7301", D(2030, 3, 6)), Named("7303", D(2030, 3, 5))];
+
+        Assert.All([OffsetHistory.Of(named, []), OffsetHistory.Of(named.Reverse(), [])], times => Assert.Equal(["7303", "7301", "7302"], times.Select(t => t.LastFour)));
+    }
+
+    [Fact]
     public void One_account_is_offered_only_when_no_other_fits()
     {
         var card = new OffsetAccount(Second, "7301", false, false, []);
