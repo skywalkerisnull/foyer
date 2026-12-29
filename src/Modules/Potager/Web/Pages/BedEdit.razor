@@ -2,6 +2,7 @@
 @page "/potager/beds/{Id:guid}/edit"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
@@ -21,8 +22,8 @@
                 </div>
                 <Field Id="size" Label="Size in words" Hint="Only if it isn't measured: a 40 cm pot, three bales long." Error="@Error("size")"><input class="box" id="size" name="Form.Size" value="@Form.Size" maxlength="60" autocomplete="off" aria-describedby="size-hint size-error" /></Field>
                 <Choices T="Sun" Legend="Sun" Name="Form.Sun" Names="GardenText.Suns" Value="Form.Sun" Error="@Error("sun")" />
-                <Holds Name="Form" Label="Holds water underneath (wicking), litres" Hint="Its maker's leaflet will say. Leave it empty if it doesn't." Litres="@Form.Litres" About="@Planters.About(was?.WidthCm ?? 0, was?.LengthCm ?? 0, IsRound)" Guess="Form.Guess" Float="Form.Float" Round="IsRound" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" />
-                <Field Id="water" Label="Water every so many days" Hint="Leave it empty for no reminder. A wicking box is worked out instead." Error="@Error("water_every_days")"><input class="box" type="number" min="1" max="60" inputmode="numeric" id="water" name="Form.Water" value="@Form.Water" aria-describedby="water-hint water-error" /></Field>
+                @if (wicking) { <Holds Name="Form" Label="Holds water underneath (wicking), litres" Hint="Its maker's leaflet will say. Leave it empty if it doesn't." Litres="@Form.Litres" About="@Planters.About(was?.WidthCm ?? 0, was?.LengthCm ?? 0, IsRound)" Guess="Form.Guess" Float="Form.Float" Round="IsRound" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" /> }
+                <Field Id="water" Label="Water every so many days" Hint="@("Leave it empty for no reminder." + (wicking ? " A wicking box is worked out instead." : ""))" Error="@Error("water_every_days")"><input class="box" type="number" min="1" max="60" inputmode="numeric" id="water" name="Form.Water" value="@Form.Water" aria-describedby="water-hint water-error" /></Field>
                 <Field Id="feed" Label="Feed every so many weeks" Hint="Leave it empty for no reminder." Error="@Error("feed_every_weeks")"><input class="box" type="number" min="1" max="52" inputmode="numeric" id="feed" name="Form.Feed" value="@Form.Feed" aria-describedby="feed-hint feed-error" /></Field>
                 <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
                 <input type="hidden" name="Form.Revision" value="@Form.Revision" />
@@ -70,6 +71,7 @@
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
     private string goes = "";
+    private bool wicking => Features.On(Switches.Wicking);
 
     protected override async Task OnInitializedAsync()
     {
@@ -93,7 +95,7 @@
             {
                 Id = Id?.ToString() ?? "", Name = Form.Name ?? "", Kind = Form.Kind, Size = Form.Size ?? "", Sun = Form.Sun, Note = Form.Note ?? "",
                 WidthCm = wide, LengthCm = @long, Revision = Form.Revision ?? "",
-                ReservoirLitres = Numbers.Litres(Form.Litres, Form.Guess, wide, IsRound ? wide : @long, IsRound), HasFloat = Form.Float, WaterEveryDays = Numbers.Read(Form.Water), FeedEveryWeeks = Numbers.Read(Form.Feed),
+                ReservoirLitres = !wicking ? 0 : Numbers.Litres(Form.Litres, Form.Guess, wide, IsRound ? wide : @long, IsRound), HasFloat = wicking && Form.Float, WaterEveryDays = Numbers.Read(Form.Water), FeedEveryWeeks = Numbers.Read(Form.Feed),
             }, Context.RequestAborted);
         }
         catch (ApiValidationException ex)

@@ -1,6 +1,9 @@
 @page "/potager/garden/edit"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@attribute [NeedsFeature(Switches.Map)]
 @inject PotagerClient Api
+@inject IFeatures Features
+@inject ISettings Settings
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>Changing the garden</PageTitle>
@@ -25,10 +28,10 @@
                     <AntiforgeryToken />
                     <input type="hidden" name="New.X" value="@New!.X" /><input type="hidden" name="New.Y" value="@New.Y" /><input type="hidden" name="New.Turn" value="@New.Turn" /><input type="hidden" name="New.Model" value="@New.Model" />
                     @* What Enter presses. *@
-                    <button class="unseen" name="New.Do" value="save" tabindex="-1" aria-hidden="true">Put it on the map</button>
+                    <button class="unseen" name="New.Do" value="save" id="enter" tabindex="-1" aria-hidden="true">Put it on the map</button>
                     @* It stays under the map, whatever's scrolled to below. *@
                     <div class="put-bar">
-                        <div class="sh"><h2>@(kind switch { BedKind.Raised => "A wicking box", BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>
+                        <div class="sh"><h2>@(kind switch { BedKind.Raised => Features.On(Switches.Wicking) ? "A wicking box" : "A raised bed", BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>
                         @if (said is not null) { <p class="wrong" role="alert" data-wrong>@said</p> }
                         <div class="moves turns">
                             @if (isSided) { <TurnButtons Name="New.Do" /> }
@@ -38,7 +41,7 @@
                     <p class="n"><span class="js unsized">Draw it on the map with a finger, or say how big it is.</span><span class="js known-size">Drag it where it goes, or tap there.</span>@if (isSided) { @(" ")<span class="turn-it" data-turned>@(New.Turn == 0 ? "" : $"Turned {New.Turn}°.")</span> }</p>
                     @if (kind is BedKind.Raised)
                     {
-                        <p class="n" id="known">Is it one of WaterUps’? Its size and litres are filled in, to change if you like.</p>
+                        <p class="n" id="known">Is it one of WaterUps’? @(Features.On(Switches.Wicking) ? "Its size and litres are" : "Its size is") filled in, to change if you like.</p>
                         <div class="known" role="group" aria-labelledby="known">@foreach (var p in Planters.Known) { <button class="btn@(p.Key == New.Model ? " on" : "")" name="New.Do" value="@p.Key" id="is-@p.Key" aria-label="WaterUps @p.Name" aria-pressed="@(p.Key == New.Model ? "true" : "false")">@p.Name<small>@Numbers.Metres(p.WidthCm) × @Numbers.Metres(p.LengthCm) m</small></button> }</div>
                     }
                     @if (kind is BedKind.Bed)
@@ -51,7 +54,7 @@
                         <Field Id="wide" Label="@(isSided ? "Wide, m" : "Across, m")" Error="@Error("width_cm")"><input class="box" id="wide" name="New.Wide" value="@New.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
                         @if (isSided) { <div class="field long"><label for="long">Long, m</label><input class="box" id="long" name="New.Long" value="@New.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /><p class="wrong" id="long-error">@Error("length_cm")</p></div> }
                     </div>
-                    @if (kind is BedKind.Raised) { <Holds Name="New" Litres="@New.Litres" About="@Planters.About(Numbers.Size(New.Wide) ?? 0, Numbers.Size(New.Long) ?? 0)" Guess="New.Guess" Float="New.Float" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" /> }
+                    @if (kind is BedKind.Raised && Features.On(Switches.Wicking)) { <Holds Name="New" Litres="@New.Litres" About="@Planters.About(Numbers.Size(New.Wide) ?? 0, Numbers.Size(New.Long) ?? 0)" Guess="New.Guess" Float="New.Float" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" /> }
                     <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="New.Name" value="@New.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
                 </form>
             }
@@ -82,7 +85,7 @@
             {
                 <p class="n">@(placed.Count == 0 ? "Nothing's on the map yet." : "Tap something on the map to move, turn or measure it.")</p>
                 <div class="btns">
-                    @foreach (var (what, name) in Adds) { <a class="btn" href="@AreaPages.Edit(its, "add=" + what)"><Icon Name="plus" />@name</a> }
+                    @foreach (var (what, name) in Adds(Features.On(Switches.Wicking))) { <a class="btn" href="@AreaPages.Edit(its, "add=" + what)"><Icon Name="plus" />@name</a> }
                     <a class="btn" href="/potager/supports/new?area=@area.Id"><Icon Name="plus" />Trellis or fence</a>
                 </div>
                 @if (off.Count > 0)
@@ -132,7 +135,7 @@
         public string? Revision { get; set; }
     }
 
-    private static readonly (string What, string Name)[] Adds = [("bed", "Bed"), ("box", "Wicking box"), ("pot", "Pot"), ("tree", "Tree")];
+    private static (string What, string Name)[] Adds(bool wicking) => [("bed", "Bed"), ("box", wicking ? "Wicking box" : "Raised bed"), ("pot", "Pot"), ("tree", "Tree")];
 
     [SupplyParameterFromQuery(Name = "area")] private string? AreaId { get; set; }
     [SupplyParameterFromQuery] private string? Bed { get; set; }
@@ -187,7 +190,7 @@
     {
         try
         {
-            await Api.PlaceAsync(Form!.Ask(area!), Context.RequestAborted);
+            await Api.PlaceAsync(Form!.Ask(area!, Settings.Get(GardenSettings.MapSteps), Settings.TurnStep()), Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
@@ -241,7 +244,7 @@
     /// <summary>The new one, where it would go: where it's been put, or somewhere clear near the middle.</summary>
     private Bed Drawn()
     {
-        var ((wide, @long), turn) = (Side, New!.Shape == BedShape.Round ? 0 : MapGeometry.SnapTurn(New.Turn));
+        var ((wide, @long), turn) = (Side, New!.Shape == BedShape.Round ? 0 : MapGeometry.Round(New.Turn));
         var (across, down) = MapGeometry.Extent(wide, @long, turn);
         // With a little room around it.
         var clear = Copies.Clear((int)Math.Ceiling(across) + 20, (int)Math.Ceiling(down) + 20, placed.Select(BedSheet.Input.On), area!.WidthCm, area.LengthCm);
@@ -250,7 +253,7 @@
 
     private async Task AddAsync()
     {
-        if (New!.Do is "back" or "on" or "quarter") { New.Turn = MapGeometry.SnapTurn(New.Turn + New.Do switch { "back" => -15, "on" => 15, _ => 90 }); return; }
+        if (New!.Do is "back" or "on" or "quarter") { New.Turn = MapGeometry.Turn(New.Turn, New.Do, Settings.TurnStep()); return; }
         if (Planters.Known.FirstOrDefault(p => p.Key == New.Do) is { } planter)
         {
             (New.Model, New.Shape, New.Wide, New.Long, New.Litres) = (planter.Key, BedShape.Rectangle, Numbers.Metres(planter.WidthCm), Numbers.Metres(planter.LengthCm), Numbers.Box(planter.Litres));
@@ -264,7 +267,7 @@
             id = (await Api.SaveBedAsync(new Bed
             {
                 Name = New.Name ?? "", Kind = New.Kind, Shape = New.Shape, WidthCm = wide, LengthCm = New.Shape == BedShape.Round ? wide : @long,
-                ReservoirLitres = Numbers.Litres(New.Litres, New.Guess, wide, @long, false), HasFloat = New.Float,
+                ReservoirLitres = Features.On(Switches.Wicking) ? Numbers.Litres(New.Litres, New.Guess, wide, @long, false) : 0, HasFloat = New.Float && Features.On(Switches.Wicking),
                 Placement = Drawn().Placement,
             }, Context.RequestAborted)).Id;
         }

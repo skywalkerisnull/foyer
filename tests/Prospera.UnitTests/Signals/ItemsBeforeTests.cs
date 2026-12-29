@@ -318,4 +318,25 @@ public class ItemsBeforeTests
         item.Frequency = Frequency.Monthly;
         if (words == "OTHER INSURER") Assert.Empty(PlanBuilder.LikeItems([item], [before, last], Usual.Match, null, categories));
     }
+
+    /// <summary>One that looks like an item's isn't said to be like nothing, nor to be added again.</summary>
+    [Fact]
+    public void A_one_off_that_looks_like_an_items_is_told_as_that()
+    {
+        Assert.Equal("One payment of $900.00 is far bigger than the rest since 28 September, and nothing like it is in your records, so it isn't repeated in the forecast. If it will come again, add it as a bill.",
+            PlanBuilder.LeftOutText([900_00], [], [], "28 September", "a bill"));
+        const string Theirs = "One payment of $1,700.00 looks like Car insurance, which is in the forecast by itself, so it isn't repeated. If it is that, change the item's words to the payment's.";
+        Assert.Equal(Theirs, PlanBuilder.LeftOutText([], [], [(1_700_00, "Car insurance")], "28 September", "a bill"));
+        Assert.EndsWith("If it will come again, add it as a bill. " + Theirs, PlanBuilder.LeftOutText([], [900_00], [(1_700_00, "Car insurance")], "28 September", "a bill"));
+    }
+
+    [Fact]
+    public void Which_categories_go_by_the_last_year_is_told_with_what_changed_in_them()
+    {
+        Assert.Equal("", PlanBuilder.ByYearText([]));
+        Assert.Equal(". School goes by the last twelve full months instead, as if what ended or began in them had been so all year", PlanBuilder.ByYearText([("School", true)]));
+        Assert.Equal(". Insurance and what has no category go by the last twelve full months instead, as these weeks say too little of a year of them. School goes by the last twelve full months instead, as if what ended or began in them had been so all year",
+            PlanBuilder.ByYearText([("Insurance", false), ("School", true), ("", false)]));
+        Assert.StartsWith(". A, B, C and 2 more go by", PlanBuilder.ByYearText([("A", false), ("B", false), ("C", false), ("D", false), ("E", false)]));
+    }
 }

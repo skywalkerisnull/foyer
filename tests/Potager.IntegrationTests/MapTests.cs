@@ -268,7 +268,7 @@ public partial class MapTests(Services services)
         await using var _ = foyer;
         using var __ = api;
         var bed = await api.BedAsync();
-        Assert.Equal(["width_cm", "placement.x_cm", "placement.turn_deg"], await (await TryPlaceAsync(api, bed, new { widthCm = 9, lengthCm = 100, placement = new { xCm = 901, yCm = 0, turnDeg = 20 } })).RefusedAsync());
+        Assert.Equal(["width_cm", "placement.x_cm", "placement.turn_deg"], await (await TryPlaceAsync(api, bed, new { widthCm = 9, lengthCm = 100, placement = new { xCm = 901, yCm = 0, turnDeg = 360 } })).RefusedAsync());
         await PlaceAsync(api, bed, 800, 100);
         var area = await AreaAsync(api);
         var (its, revision) = ("areas/" + area["id"], (string)area["revision"]!);

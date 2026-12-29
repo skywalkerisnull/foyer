@@ -9,9 +9,6 @@ namespace Potager.Api;
 /// <summary>Where beds are on the map, and the changes to it that can be undone. Every change holds the areas, when it needs them, and then the bed.</summary>
 internal static class MapPlaces
 {
-    private const int Remembered = 20;
-    public static readonly TimeSpan Undoable = TimeSpan.FromDays(1);
-
     /// <summary>The areas as they are until this is saved: none is made smaller or removed meanwhile.</summary>
     public static async Task<IReadOnlyList<AreaEntity>> AreasAsync(PotagerDbContext db, CancellationToken ct) => await db.Areas.FromSql($"SELECT * FROM potager.areas ORDER BY id FOR SHARE").AsNoTracking().ToListAsync(ct);
 
@@ -50,23 +47,24 @@ internal static class MapPlaces
 
         problems.Check(at.XCm >= 0 && at.XCm <= area.WidthCm, "placement.x_cm", $"Its middle has to be on the map: 0 to {Metres(area.WidthCm)} m across.");
         problems.Check(at.YCm >= 0 && at.YCm <= area.LengthCm, "placement.y_cm", $"Its middle has to be on the map: 0 to {Metres(area.LengthCm)} m down.");
-        problems.Check(at.TurnDeg is >= 0 and < 360 && at.TurnDeg % MapGeometry.TurnStep == 0, "placement.turn_deg", "Turn it in steps of 15 degrees.");
+        problems.Check(at.TurnDeg is >= 0 and < 360, "placement.turn_deg", "Between 0 and 359 degrees.");
         return new(kept, wide, @long, area.Id, at.XCm, at.YCm, (short)Math.Clamp(at.TurnDeg, 0, 359));
     }
 
     private static string Metres(int cm) => (cm / 100m).ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>Remembers how a bed was, for whoever changed it. Someone Foyer doesn't know yet can't undo.</summary>
+    /// <param name="together">How many are being added at once: all of them can be undone, however few the home remembers.</param>
     /// <returns>What to undo it by.</returns>
-    public static async Task<string> RememberAsync(PotagerDbContext db, BedEntity bed, DateTimeOffset from, BedPlace was, Guid? who, DateTimeOffset now, CancellationToken ct, bool added = false)
+    public static async Task<string> RememberAsync(PotagerDbContext db, ISettings settings, BedEntity bed, DateTimeOffset from, BedPlace was, Guid? who, DateTimeOffset now, CancellationToken ct, bool added = false, int together = 1)
     {
         if (who is not { } person) return "";
         var move = new MapMoveEntity { Id = Guid.CreateVersion7(), BedId = bed.Id, MovedBy = person, MovedAt = now, Added = added, Before = was, FromRevision = from, MadeRevision = bed.UpdatedAt };
         db.MapMoves.Add(move);
         await db.SaveChangesAsync(ct);
-        var old = now - Undoable;
+        var (old, most) = (now.AddDays(-settings.Get(GardenSettings.MapUndoFor)), settings.Get(GardenSettings.MapUndo));
         await db.MapMoves.Where(m => m.MovedAt < old).ExecuteDeleteAsync(ct);
-        await db.MapMoves.Where(m => m.MovedBy == person && !db.MapMoves.Where(o => o.MovedBy == person).OrderByDescending(o => o.MovedAt).ThenByDescending(o => o.Id).Take(Remembered).Select(o => o.Id).Contains(m.Id)).ExecuteDeleteAsync(ct);
+        await db.MapMoves.Where(m => m.MovedBy == person && !db.MapMoves.Where(o => o.MovedBy == person).OrderByDescending(o => o.MovedAt).ThenByDescending(o => o.Id).Take(Math.Max(most, together)).Select(o => o.Id).Contains(m.Id)).ExecuteDeleteAsync(ct);
         return move.Id.ToString();
     }
 

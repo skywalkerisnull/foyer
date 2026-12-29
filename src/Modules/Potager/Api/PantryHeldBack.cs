@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 /// <summary>Takes "Ready to pick" off what's in Mise's pantry when a spray is in the way of it.</summary>
-public sealed class PantryHeldBack(PotagerDbContext db, GardenClock clock, Sprayings sprayings, MisePantry pantry, ILogger<PantryHeldBack> log)
+public sealed class PantryHeldBack(PotagerDbContext db, GardenClock clock, Sprayings sprayings, MisePantry pantry, ISettings settings, ILogger<PantryHeldBack> log)
 {
     /// <summary>For all of it, however many plants: a phone gives a save eight seconds in all.</summary>
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(4);
@@ -28,7 +28,7 @@ public sealed class PantryHeldBack(PotagerDbContext db, GardenClock clock, Spray
             if (await pantry.StateAsync(user, ct) != Pantry.Ready) return;
             var now = await sprayings.NowAsync(ct);
             // With those that might be put there this moment: they're waited for below.
-            var lately = clock.Today.AddDays(-HarvestRules.PantryDays);
+            var lately = clock.Today.AddDays(-settings.Get(GardenSettings.ToPantryWithin));
             Guid[] plants = [.. (await db.Harvests.AsNoTracking().Where(h => (only == null || h.PlantId == only) && (h.InPantryAt != null || h.PantryWanted || h.PickedOn >= lately)).ToListAsync(ct)).Where(now.Withheld).Select(h => h.PlantId).Distinct().Order()];
             if (plants.Length == 0) return;
 

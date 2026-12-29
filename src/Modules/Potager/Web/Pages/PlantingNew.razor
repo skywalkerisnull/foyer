@@ -1,6 +1,7 @@
 @page "/potager/plantings/new"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 @inject GardenClock Clock
 @inject ISettings Settings
@@ -147,7 +148,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        var (s, g, p, b) = (Features.On(Switches.Seeds) ? Api.SeedsAsync(ct: Context.RequestAborted) : Task.FromResult<IReadOnlyList<SeedPacket>>([]), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
         supports = await Api.SupportsAsync(Context.RequestAborted);
         seeds = await s;
         guide = await g;
@@ -178,7 +179,7 @@
         {
             try
             {
-                planting = await Api.PlantAsync(planting, Context.RequestAborted);
+                planting = await Api.PlantAsync(planting, Context.RequestAborted, Later.Is(Context));
             }
             catch (ApiValidationException ex) when (Later.Is(Context) && planting.Patch is not null && ex.Fields.Keys.All(f => f is "patch" or "id"))
             {
@@ -186,7 +187,7 @@
                 planting.Patch = null;
                 var note = $"{planting.Note}\nWhereabouts in the bed is left out: it didn't fit any more.".Trim();
                 if (note.Length <= 500) planting.Note = note;
-                await Api.PlantAsync(planting, Context.RequestAborted);
+                await Api.PlantAsync(planting, Context.RequestAborted, Later.Is(Context));
             }
         }
         catch (ApiValidationException ex)

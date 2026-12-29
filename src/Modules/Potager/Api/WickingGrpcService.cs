@@ -9,6 +9,7 @@ namespace Potager.Api;
 
 /// <summary>Wicking boxes and the times they were filled.</summary>
 [Authorize(Policy = Policies.Member)]
+[NeedsFeature(Switches.Wicking)]
 public sealed class WickingGrpcService(PotagerDbContext db, Boxes boxes, Gardeners gardeners) : WickingService.WickingServiceBase
 {
     public override async Task<ListBoxesResponse> ListBoxes(ListBoxesRequest request, ServerCallContext context)

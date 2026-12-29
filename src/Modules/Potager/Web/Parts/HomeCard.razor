@@ -1,5 +1,5 @@
 @inject PotagerClient Api
-@inject GardenClock Clock
+@inject ISettings Settings
 @* The garden, on Foyer's Home. *@
 <section>
     <div class="sh"><h2>In the garden</h2><a href="/potager/garden">See it</a></div>
@@ -10,16 +10,18 @@
     }
     else
     {
-        @foreach (var job in jobs.Jobs.Take(3))
+        @foreach (var job in jobs.Jobs.Take(show))
         {
             <div class="li"><span class="grow"><strong>@job.Title</strong><small>@job.Detail</small></span></div>
         }
-        <div class="btns"><a class="btn" href="/potager/jobs">@(jobs.Jobs.Count > 3 ? $"All {jobs.Jobs.Count} jobs" : "Tick them off")</a></div>
+        <div class="btns"><a class="btn" href="/potager/jobs">@(jobs.Jobs.Count > show ? $"All {jobs.Jobs.Count} jobs" : "Tick them off")</a></div>
     }
 </section>
 
 @code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private ListJobsResponse jobs = new();
+    private int show => Settings.Get(GardenSettings.ListsShow, Whom.Asking(Context));
 
     protected override async Task OnInitializedAsync() => jobs = await Api.JobsAsync();
 }
