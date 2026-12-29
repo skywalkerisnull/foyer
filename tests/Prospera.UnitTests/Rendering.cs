@@ -15,7 +15,7 @@ internal static class Rendering
     /// <summary>Its HTML as it is sent.</summary>
     public static async Task<string> RenderRawAsync<T>(Dictionary<string, object?> parameters, Chosen? settings = null) where T : IComponent
     {
-        await using var services = new ServiceCollection().AddSingleton<Foyer.ISettings>(settings ?? new Chosen()).BuildServiceProvider();
+        await using var services = new ServiceCollection().AddSingleton<Foyer.ISettings>(settings ?? new Chosen()).AddSingleton<Prospera.Server.Web.PageState>().BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<T>(ParameterView.FromDictionary(parameters))).ToHtmlString());
         return html.Trim();

@@ -137,6 +137,17 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
 
     // What the contract shows.
 
+    private static HindsightWay ToMessage(JudgedStep step) => new()
+    {
+        Kind = step.Step switch
+        {
+            Signals.Step.PlainAverage => HindsightKind.PlainAverage,
+            Signals.Step.Recent => HindsightKind.SeldomAndLarge,
+            _ => HindsightKind.UsualSizes,
+        },
+        Used = step.IsUsed, Since = step.Since?.ToProto(), WeeklyOffCents = step.WeeklyOffCents,
+    };
+
     internal static RunForecastResponse ToMessage(Ran ran, Guid? person = null, bool byPerson = false)
     {
         var (built, view) = (ran.Built, new ForecastView(ran.Result, person));
@@ -180,12 +191,13 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 {
                     Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
                     HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
+                    OneOffs = { g.OneOffs.Select(o => new ForecastOneOff { Date = o.On.ToProto(), Cents = o.Cents, Category = o.Category, Unusual = o.Why == Signals.LeftOutFor.UnusualForItsFlow }) },
                 }),
                 // Only a run knows when a loan is cleared.
                 view.Warnings.Where(w => w.Kind == WarningKind.EnvelopeFreed).Select(w => new ForecastGap
                 {
                     Kind = ForecastGapKind.EnvelopeFreed, Name = w.Label, AccountId = $"{w.AccountId}", WeeklyCents = w.Cents,
-                    Message = PlanBuilder.Freed(w.Cents, $"{view.Accounts.Single(a => a.Id == w.AccountId).Name} is cleared", w.Date),
+                    Message = built.IsForAssistant ? "" : PlanBuilder.Freed(w.Cents, $"{view.Accounts.Single(a => a.Id == w.AccountId).Name} is cleared", w.Date),
                 }),
             },
             Assumptions = ForecastGrpcService.ToMessage(built.Assumptions),
@@ -193,7 +205,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             {
                 ran.Changes.Where(c => leftOut.ContainsKey(c.Id)).Select(c => new ForecastLeftOut
                 {
-                    ScenarioId = c.ScenarioId.ToString(), ChangeId = c.Id.ToString(), Summary = ChangeMapper.Summary(c, ran.Names), Reason = leftOut[c.Id],
+                    ScenarioId = c.ScenarioId.ToString(), ChangeId = c.Id.ToString(), Summary = built.IsForAssistant ? "" : ChangeMapper.Summary(c, ran.Names), Reason = built.IsForAssistant ? "" : leftOut[c.Id],
                 }),
             },
             ReplacedGrowthRates =
@@ -208,6 +220,8 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             },
             LowestCashCents = lowest?.Cents ?? 0,
             LowestCashOn = lowest?.On.ToProto(),
+            // It is of the household's averages together, and nothing says what a person's part of it is.
+            Hindsight = person is null && built.Judged is { } judged ? new() { Days = judged.Days, Ways = { judged.Steps.Select(ToMessage) } } : null,
         };
         if (byPerson)
         {

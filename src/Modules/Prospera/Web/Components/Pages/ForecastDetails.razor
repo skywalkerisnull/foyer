@@ -10,7 +10,11 @@
         <Shape><ShapeLines Count="6" /></Shape>
         <ChildContent>
             @if (run is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
-            else { <NextSteps Gaps="run.Gaps" Names="names" /> }
+            else
+            {
+                <NextSteps Gaps="run.Gaps" Names="names" />
+                <HowWell Of="run.Hindsight" />
+            }
         </ChildContent>
     </LaterPart>
     @if (waits) { <LaterWords /> }
