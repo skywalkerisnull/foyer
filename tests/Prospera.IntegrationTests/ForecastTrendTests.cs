@@ -60,7 +60,7 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await MoveAsync(home, everyday, savings, new(2026, 11, 18), 5_000_00);
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = "Saving", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = savings.Id, AmountCents = 2_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 5), MatchText = "Moved",
+            Name = "Saving", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = savings.Id, AmountCents = -2_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 5), MatchText = "Moved",
         });
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
 
