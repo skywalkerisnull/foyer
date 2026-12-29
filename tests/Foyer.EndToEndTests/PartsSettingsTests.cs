@@ -16,7 +16,7 @@ public class PartsSettingsTests(Services services, Browser browser)
     {
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
         await using var foyer = await Arrangement.StartAsync(services, split: false, ["mise", "potager", "tablinum", "prospera"],
-            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule()], null, "--Foyer:RunBy=alex", "--Home:FirstIn=alex", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35");
+            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule()], null, "--Foyer:RunBy=alex", "--Home:FirstIn=test-parent", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35");
         using var api = await foyer.ApiAsync("parent");
         async Task<JsonElement> SaysAsync(HttpResponseMessage answer)
         {
