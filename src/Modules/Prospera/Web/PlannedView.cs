@@ -15,7 +15,7 @@ internal static class PlannedView
     /// <summary>The planned movements in the shape the picture draws.</summary>
     public static GetFlowResponse AsFlow(GetFlowResponse flow, HouseholdNames names) => new()
     {
-        Period = flow.Period, From = flow.From, To = flow.Planned.To, Ongoing = flow.Ongoing,
+        Period = flow.Period, From = flow.Planned.From, To = flow.Planned.To, Ongoing = flow.Ongoing,
         Movements = { flow.Planned.Movements.Select(m => m.Movement) },
         Accounts = { names.Accounts.Select(a => new FlowAccount { AccountId = a.Id, Name = a.Name, Kind = a.Kind }) },
     };

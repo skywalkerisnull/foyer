@@ -151,12 +151,14 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .flow-by nav { display: grid; margin-bottom: var(--s-2); padding: var(--s-1); border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-raised); }
 .flow-by nav p { padding: var(--s-2) var(--s-3) var(--s-1); color: var(--c-ink-soft); font-size: var(--fs-s); }
 .flow-by ul { list-style: none; margin: 0; padding: 0; }
-.flow-by a { display: flex; align-items: center; min-height: var(--tap); padding: var(--s-1) var(--s-3); border-radius: var(--r-control); overflow-wrap: anywhere; color: var(--c-ink); font-weight: var(--fw-medium); text-decoration: none; }
-.flow-by a:hover { background: var(--c-sunken); }
-.flow-by a[aria-current] { font-weight: var(--fw-bold); text-decoration: underline; text-decoration-color: var(--c-accent); text-decoration-thickness: 3px; text-underline-offset: 6px; }
+.flow-by nav button { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+.flow-by :is(a, nav button) { display: flex; align-items: center; min-height: var(--tap); padding: var(--s-1) var(--s-3); border-radius: var(--r-control); overflow-wrap: anywhere; color: var(--c-ink); font-weight: var(--fw-medium); text-decoration: none; }
+.flow-by :is(a, nav button):hover { background: var(--c-sunken); }
+.flow-by :is(a, nav button)[aria-current] { font-weight: var(--fw-bold); text-decoration: underline; text-decoration-color: var(--c-accent); text-decoration-thickness: 3px; text-underline-offset: 6px; }
 .flow-note { max-width: 65ch; margin: 0; padding-bottom: var(--s-3); color: var(--c-ink-soft); font-size: var(--fs-s); }
 .flow-step { display: flex; align-items: center; flex: none; margin-right: calc(-1 * var(--s-1)); }
 .flow-step .more { padding-inline: var(--s-2) var(--s-3); }
+.flow-now { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); font-weight: var(--fw-medium); }
 .flow-totals strong { font-weight: var(--fw-bold); white-space: nowrap; }
 .flow-title { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-4); min-height: var(--tap); }
 .flow-line { border-top: 1px solid var(--c-line); }

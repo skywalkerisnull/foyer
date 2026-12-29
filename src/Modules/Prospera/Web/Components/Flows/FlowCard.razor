@@ -59,8 +59,8 @@
     // An account leads to its own figures further on, one that isn't on the way to what it did itself, and the rest to the transactions.
     private string Href(FlowMovement movement, FlowEnd end) => end.Kind switch
     {
-        FlowEndKind.OtherAccount => FlowText.Url(Flow.PayItemId, Flow.Ongoing ? null : Flow.To, account: end.AccountId),
-        FlowEndKind.Account when Flow.Followed?.AccountIds.Contains(end.AccountId) == false => FlowText.Url(Flow.PayItemId, Flow.Ongoing ? null : Flow.To, account: end.AccountId),
+        FlowEndKind.OtherAccount => FlowText.Url(FlowTime.Of(Flow), account: end.AccountId),
+        FlowEndKind.Account when Flow.Followed?.AccountIds.Contains(end.AccountId) == false => FlowText.Url(FlowTime.Of(Flow), account: end.AccountId),
         FlowEndKind.Account => FlowPicture.CardLink(end.AccountId),
         FlowEndKind.ValuedAccount or FlowEndKind.MissingSide or FlowEndKind.OnItsWay => "/prospera/accounts/" + end.AccountId,
         _ => FlowText.Transactions(Flow, Account.AccountId, movement),

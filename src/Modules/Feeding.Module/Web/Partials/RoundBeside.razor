@@ -13,5 +13,9 @@
 @code {
     private Baby? baby;
     private string address = "";
-    protected override async Task OnInitializedAsync() => (baby, address) = (await Api.GetAsync<Baby>("baby", 0, default), await Api.ToAsync("/feeding/baby"));
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Api.NobodysAsync()) return;
+        (baby, address) = (await Api.GetAsync<Baby>("baby", 0, default), await Api.ToAsync("/feeding/baby"));
+    }
 }
