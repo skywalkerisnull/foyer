@@ -30,7 +30,7 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
             await Button(page, "Save").ClickAsync();
             await Expect(page.Locator("#also-for")).ToContainTextAsync("Jay: A reaction to Egg is recorded");
             await visit.LooksRightAsync(Named(name, script, width));
-            await Food(page, "Save it for Jay anyway").CheckAsync();
+            await YesAsync(Food(page, "Save it for Jay anyway"));
             await Button(page, "Save").ClickAsync();
             if (name == "also-for") await Expect(page.Locator("#today")).ToBeVisibleAsync();
             else await Expect(page.Locator(".done")).ToContainTextAsync("Saved for Wren and Jay");

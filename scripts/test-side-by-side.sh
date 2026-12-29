@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # scripts/test-side-by-side.sh PROJECT GROUPS THREADS: runs a built test project as several processes at once, every class in one of them.
-# One process only gets so much done at a time, however many tests it is given. Fails if a group fails or a listed test didn't run.
+# One process only gets so much done at a time, however many tests it is given. Fails if a group fails or a listed test didn't run:
+# then every failed test is said at the end with why, and each group's log is kept.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 project=$1; groups=$2; threads=$3
-name=$(basename "$project"); work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+name=$(basename "$project"); work=$(mktemp -d); code=1; trap '[ $code = 0 ] && rm -rf "$work"' EXIT
 dotnet test "$project" --no-build --nologo --list-tests > "$work/list" || { cat "$work/list"; exit 1; }
 
 # The longest class first, each to the group with least to do. A test counts as 3 seconds, except in the classes measured to take
@@ -23,13 +24,19 @@ listed=$(grep -c "^ *$name\." "$work/list"); shared=$(awk '{ s += $1 } END { pri
 
 pids=(); counts=()
 while read -r count filter; do
-  dotnet test "$project" --no-build --nologo -v q --filter "$filter" -- "xUnit.MaxParallelThreads=$threads" > "$work/${#pids[@]}.log" 2>&1 < /dev/null &
+  dotnet test "$project" --no-build --nologo -v q --logger "console;verbosity=minimal" --filter "$filter" -- "xUnit.MaxParallelThreads=$threads" > "$work/${#pids[@]}.log" 2>&1 < /dev/null &
   pids+=($!); counts+=("$count")
 done < "$work/groups"
 code=0
 for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || code=1
-  cat "$work/$i.log"
+  grep -E "^(Passed|Failed)! " "$work/$i.log" || cat "$work/$i.log"
   grep -Eq "Total: +${counts[$i]}," "$work/$i.log" || { echo "$name: group $((i + 1)) should have run ${counts[$i]} tests"; code=1; }
 done
+if [ $code != 0 ]; then
+  echo; echo "What failed, by group:"
+  # From a test's name to the blank line after its stack. What it wrote besides is in the log.
+  for i in "${!pids[@]}"; do awk -v g="$((i + 1))" '/^  Failed /{ on = 1; print "group " g ":" } /^  Standard Output Messages:|^  (Passed|Skipped) |^(Passed|Failed)! /{ on = 0 } on' "$work/$i.log"; done
+  echo "The logs are kept in $work"
+fi
 exit $code

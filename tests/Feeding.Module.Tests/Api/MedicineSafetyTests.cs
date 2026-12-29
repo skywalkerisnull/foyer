@@ -1,5 +1,7 @@
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests.Web;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Tests.Api;
 
@@ -98,6 +100,35 @@ public class MedicineSafetyTests(Containers containers)
     }
 
     [Fact]
+    public async Task One_moved_too_near_another_is_told_why_not_and_isnt_in_its_own_way()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var id = (await api.PostAsync<Medicine>("medicines", Of("Panadol"))).Id;
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = id, Time = Rest.Ago(9) });
+        var dose = await api.PostAsync<Dose>("doses", new Dose { MedicineId = id, Time = Rest.Ago(2) });
+        var at = $"doses/{dose.Id}?only_if_due=true";
+        // An hour either way is only nearer to itself.
+        dose.Time = Rest.Ago(3);
+        dose = await api.PutAsync<Dose>(at, dose);
+        dose.Time = Rest.Ago(7);
+        Assert.Equal(["only_if_due"], (await api.RefusedAsync(HttpMethod.Put, at, dose)).Keys);
+        var check = await api.GetAsync<GetDoseCheckResponse>($"doses:check?medicine_id={id}&but_id={dose.Id}&time={Uri.EscapeDataString(dose.Time.ToDateTime().ToString("O"))}");
+        Assert.Equal((false, 0), (check.Fine, check.Given));
+        Assert.NotNull(check.NearTime);
+        // It was given then, whatever anyone thinks of it.
+        dose = await api.PutAsync<Dose>($"doses/{dose.Id}", dose);
+        // Too near already, and only its notes are changed.
+        dose.Notes = "Half spat out";
+        dose = await api.PutAsync<Dose>(at, dose);
+        // To another medicine, that has one near.
+        var other = (await api.PostAsync<Medicine>("medicines", Of("Nurofen"))).Id;
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = other, Time = Rest.Ago(6) });
+        dose.MedicineId = other;
+        Assert.Equal(["only_if_due"], (await api.RefusedAsync(HttpMethod.Put, at, dose)).Keys);
+    }
+
+    [Fact]
     public async Task Two_parents_giving_it_at_once_arent_both_told_its_fine()
     {
         await using var app = await FeedingApp.StartAsync(containers);
@@ -190,6 +221,65 @@ public class MedicineSafetyTests(Containers containers)
             panadol.Name = name;
             panadol = await api.PutAsync<Medicine>($"medicines/{panadol.Id}", panadol);
         }
+    }
+
+    /// <summary>The tick is a dose, whichever way the feed, or a nappy changed at it, is put right.</summary>
+    [Fact]
+    public async Task Vitamin_d_on_a_feed_thats_changed_is_asked_about_too()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        var drops = await api.PostAsync<Medicine>("medicines", Of("Vit D drops", 20));
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = drops.Id, Time = Rest.Ago(48) });
+        var feed = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, VitaminD = true, Time = Rest.Ago(2) });
+        var at = $"feeds/{feed.Id}?only_if_due=true";
+        // An hour earlier is only nearer to itself, and its notes are nobody's dose.
+        feed.Time = Rest.Ago(3);
+        feed = await api.PutAsync<Feed>(at, feed);
+        var moved = feed.Clone();
+        moved.Time = Rest.Ago(40);
+        Assert.Equal(["only_if_due"], (await api.RefusedAsync(HttpMethod.Put, at, moved)).Keys);
+        var check = await api.GetAsync<GetDoseCheckResponse>($"doses:check?vitamin_d=true&but_id={feed.Id}&time={Uri.EscapeDataString(Rest.Ago(4).ToDateTime().ToString("O"))}");
+        Assert.True(check.Fine);
+
+        var page = await browser.PageAsync($"/feeding/timeline/feed/{feed.Id}");
+        var then = DateTime.UtcNow.AddHours(-40);
+        (string, string?)[] typed = [("date", $"{then:yyyy-MM-dd}"), ("time", $"{then:HH:mm}")];
+        async Task<string> SaveAsync(string from, string form, params (string, string?)[] more)
+        {
+            using var answer = await browser.SubmitAsync(from, form, more);
+            return await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        }
+
+        static string Sure(string html) => System.Text.RegularExpressions.Regex.Match(html, "name=\"sure\" value=\"([^\"]+)\"").Groups[1].Value;
+        var asked = await SaveAsync(page, "log-feed", typed);
+        Assert.Contains("Vitamin D: There's another dose at", Browsing.Words(asked), StringComparison.Ordinal);
+        Assert.Contains("Nothing has been changed", Browsing.Words(asked), StringComparison.Ordinal);
+        Assert.Equal(feed.Time, (await api.GetAsync<Feed>($"feeds/{feed.Id}")).Time);
+        await SaveAsync(asked, "log-feed", ("sure", Sure(asked)));
+        feed = await api.GetAsync<Feed>($"feeds/{feed.Id}");
+        Assert.InRange((DateTime.UtcNow - feed.Time.ToDateTime()).TotalHours, 39.9, 40.1);
+        // Too near already, and only its notes are changed.
+        feed.Notes = "Sleepy";
+        feed = await api.PutAsync<Feed>(at, feed);
+
+        // Ticked on one that's recorded.
+        var other = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(41) });
+        other.VitaminD = true;
+        Assert.Equal(["only_if_due"], (await api.RefusedAsync(HttpMethod.Put, $"feeds/{other.Id}?only_if_due=true", other)).Keys);
+        other.VitaminD = false;
+        await api.PutAsync<Feed>($"feeds/{other.Id}?only_if_due=true", other);
+
+        // The nappy of a visit moves the feed with it.
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        var both = new Feeding.Models.FeedingEntry { BabyId = 1, DateTime = DateTime.UtcNow.AddHours(-1), IsBF = true, VitaminDAdministered = true, WetNappies = Feeding.Models.NappiesType.S };
+        db.Add(both);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        asked = await SaveAsync(await browser.PageAsync($"/feeding/timeline/nappy/{both.Id}"), "log-nappy", typed);
+        Assert.Contains("Vitamin D: There's another dose at", Browsing.Words(asked), StringComparison.Ordinal);
+        await SaveAsync(asked, "log-nappy", ("sure", Sure(asked)));
+        Assert.InRange((DateTime.UtcNow - (await api.GetAsync<Nappy>($"nappies/{both.Id}")).Time.ToDateTime()).TotalHours, 39.9, 40.1);
     }
 
     [Fact]

@@ -539,7 +539,7 @@ public sealed partial class ImportGrpcService(
     {
         var id = import.Id;
         var rows = await db.Transactions.Where(t => t.ImportId == id).OrderBy(t => t.Id)
-            .Select(t => new { t.Id, t.AmountCents, Sorted = t.CategoryId != null || t.IsSplit, t.IsSplit, Noted = t.Note != "", t.TransferId, t.Version })
+            .Select(t => new { t.Id, t.AmountCents, Sorted = t.CategoryId != null || t.IsSplit, t.IsSplit, Noted = t.Note != "", t.TransferId, t.Version, IsAnswered = db.PaymentAnswers.Any(a => a.TransactionId == t.Id) })
             .ToListAsync(ct);
         var shared = await (
             from r in db.ImportRecognised
@@ -606,6 +606,7 @@ public sealed partial class ImportGrpcService(
             Categorised = going.Count(r => r.Sorted),
             Split = going.Count(r => r.IsSplit),
             Noted = going.Count(r => r.Noted),
+            Answered = going.Count(r => r.IsAnswered),
             Linked = going.Where(r => r.TransferId != null).Select(r => r.TransferId).Distinct().Count(),
             OpeningRestored = restore,
             OpeningStays = moved && !restore,

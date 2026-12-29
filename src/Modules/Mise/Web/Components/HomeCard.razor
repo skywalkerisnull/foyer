@@ -1,6 +1,6 @@
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 @* Tonight, on Foyer's Home: drawn with the shell's own styles, not Mise's. *@
 <section class="dinner">
     <p class="n">@(serve is null ? "Tonight" : $"Tonight · {serve}")</p>
@@ -42,7 +42,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var today = Weeks.Today(Clock, Configuration);
+        var today = Weeks.Today(Clock, Zones);
         var week = Api.GetWeekAsync(Weeks.ToText(today));
         var sessions = await Api.ListCookSessionsAsync();
         // Someone new has a place in the kitchen from here on, so its notifications can find them.

@@ -414,6 +414,14 @@ public class ChildrenTests(Containers containers)
         unsaid["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"DateTime":"2026-12-20T14:30:00Z","IsIF":true,"AmountFormula":"60"}"""));
         Assert.Contains("of another child", (await BringAsync(api, unsaid.ToJsonString(), "&baby_id=1")).Text, StringComparison.Ordinal);
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?baby_id=1&show_deleted=true")).Feeds);
+
+        // Nor is one of the other's that can't be read said to be this one's, or one that was deleted said at all.
+        var broken = JsonNode.Parse(file)!;
+        broken["feedingEntries"]!.AsArray().Add(JsonNode.Parse($$"""{"DateTime":"someday","BabyId":{{second}}}"""));
+        broken["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"DateTime":"someday","BabyId":1,"IsDeleted":true}"""));
+        Assert.DoesNotContain("can't be read", (await BringAsync(api, broken.ToJsonString(), "&baby_id=1")).Text, StringComparison.Ordinal);
+        var wrong = Assert.Single(Google.Protobuf.JsonParser.Default.Parse<ImportRecordsResponse>((await BringAsync(api, broken.ToJsonString(), $"&baby_id={second}")).Text).Problems);
+        Assert.Equal(("Feeds and nappies", "Something in it can't be read"), (wrong.Table, wrong.Reason));
     }
 
     /// <summary>From before there were several children it doesn't say whose it is, but the numbers of its records may.</summary>

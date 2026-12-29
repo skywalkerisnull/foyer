@@ -103,7 +103,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             throw RpcErrors.Precondition("This account has transactions or values before that opening date.");
         }
 
-        var (openedOn, opened) = (account.OpeningDate, account.OpeningBalanceCents);
+        var (openedOn, opened, was) = (account.OpeningDate, account.OpeningBalanceCents, account.Kind);
         Apply(details, account);
         if (account.Source == BalanceSource.Transactions && account.OpeningDate == openedOn && account.OpeningBalanceCents != opened) await MovedOpenings.CorrectedAsync(db, account, opened, ct);
         var fields = FieldChange.Between(before, Describe(account));
@@ -112,7 +112,8 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             // Shares are rows of their own: this moves the account's version when only they changed.
             db.Entry(account).Property(a => a.Name).IsModified = true;
             changes.Record(RecordTypes.Account, id, "changed", fields);
-            if (account.Kind != AccountKind.Offset) await EndOffsetsAsync(id, loans, ct);
+            // An everyday account can be an offset too, so any other change to it leaves that alone.
+            if (account.Kind != was && account.Kind != AccountKind.Offset) await EndOffsetsAsync(id, loans, ct);
             await db.SaveChangesAsync(ct);
         }
 
@@ -121,7 +122,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     }
 
     /// <summary>
-    /// Ends the times that an account is an offset the night before today, when it becomes something else. What it was until then stays, so
+    /// Ends the times that an account is an offset the night before today, when it becomes another kind of account. What it was until then stays, so
     /// old interest is still checked with it.
     /// </summary>
     private async Task EndOffsetsAsync(Guid id, List<Guid> locked, CancellationToken ct)
@@ -206,9 +207,17 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     private async Task<IEnumerable<FieldChange>> MovedOffsetsAsync(Guid id, CancellationToken ct)
     {
         var closed = await db.Changes.Where(c => c.RecordId == id && c.Action == "closed").MaxAsync(c => (long?)c.Id, ct);
-        var moves = await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordId == id && c.Action == "offset_moved" && c.Id > closed).OrderBy(c => c.Id).ToListAsync(ct);
-        return moves.Select(m => new FieldChange("without_offset", null,
-            $"{m.Fields.Single(f => f.Field == "offset_accounts").Old}, now with {m.Fields.Single(f => f.Field == "moved_to").New}"));
+        var moves = await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordId == id && (c.Action == "offset_moved" || c.Action == "offset_returned") && c.Id > closed).OrderBy(c => c.Id).ToListAsync(ct);
+        var gone = new List<(string? Offsets, string? Loan)>();
+        foreach (var move in moves)
+        {
+            var offsets = move.Fields.Single(f => f.Field == "offset_accounts");
+            if (move.Action == "offset_moved") gone.Add((offsets.Old, move.Fields.Single(f => f.Field == "moved_to").New));
+            // It was undone, so the loan has them again.
+            else if (gone.FindLastIndex(g => g.Offsets == offsets.New) is >= 0 and var at) gone.RemoveAt(at);
+        }
+
+        return gone.Select(g => new FieldChange("without_offset", null, $"{g.Offsets}, now with {g.Loan}"));
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]

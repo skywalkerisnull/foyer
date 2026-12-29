@@ -1,10 +1,12 @@
 @page "/prospera/flow"
+@using Prospera.Server.Flows
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Budgets
 @using Prospera.Server.Web.Components.Charts
 @using Prospera.Server.Web.Components.Flows
 @inject ProsperaApiClient Api
 @inject HouseholdClock Clock
+@inject ISettings Settings
 @inject PersonClock Mine
 @if (flow is null || names is null) { return; } @* still loading *@
 <PageHead Title="Money flow" />
@@ -16,11 +18,12 @@
     </EmptyState>
     return;
 }
-<div class="flow-asks">
+@* What the switcher comes back to (js/foyer.js): a time that isn't over, without its dates. *@
+<div class="flow-asks" data-remember="@(FlowTime.ToComeBackTo(flow, asked.Pay, FlowPeriods.PayIn(Context)) is { } again ? Url(again) : null)">
     <nav class="switch" aria-label="Show">
-        <a href="@FlowText.Url(Wanted, At, account: Followed)" aria-current="@(IsPlanned || IsByCategory ? null : "true")">What happened</a>
-        <a href="@FlowText.Url(Wanted, At, categories: true, account: Followed)" aria-current="@(IsByCategory ? "true" : null)">By category</a>
-        <a href="@FlowText.Url(Wanted, At, true, account: Followed)" aria-current="@(IsPlanned ? "true" : null)">Planned</a>
+        <a href="@FlowText.Url(Shown, account: Followed)" aria-current="@(IsPlanned || IsByCategory ? null : "true")">What happened</a>
+        <a href="@FlowText.Url(Shown, categories: true, account: Followed)" aria-current="@(IsByCategory ? "true" : null)">By category</a>
+        <a href="@FlowText.Url(Shown, true, account: Followed)" aria-current="@(IsPlanned ? "true" : null)">Planned</a>
     </nav>
     @* Links in a details, so each opens without scripts too. *@
     <div class="flow-picks">
@@ -29,35 +32,44 @@
         <details class="flow-by" name="flow-by">
             <summary><span>Account: <strong>@(IsFollowing ? names.AccountName(Followed) : "all of them")</strong></span><Icon Name="down" /></summary>
             <nav aria-label="Account">
-                <a href="@FlowText.Url(Wanted, At)" aria-current="@(IsFollowing ? null : "true")">All of them</a>
+                <a href="@FlowText.Url(Shown)" aria-current="@(IsFollowing ? null : "true")">All of them</a>
                 <p id="flow-by-account">Follow one: what came into it, and where that led.</p>
                 <ul aria-labelledby="flow-by-account">
-                    @foreach (var account in Choices) { <li><a href="@FlowText.Url(Wanted, At, account: account.Id)" aria-current="@(account.Id == Followed ? "true" : null)">@account.Name</a></li> }
+                    @foreach (var account in Choices) { <li><a href="@FlowText.Url(Shown, account: account.Id)" aria-current="@(account.Id == Followed ? "true" : null)">@account.Name</a></li> }
                 </ul>
             </nav>
         </details>
     }
-    @if (Pays.Any())
-    {
-        <details class="flow-by" name="flow-by">
-            <summary><span>Period: <strong>@(ByPay ? "from one pay to the next" : "calendar month")</strong></span><Icon Name="down" /></summary>
-            <nav aria-label="Period">
-                <a href="@Url("", At)" aria-current="@(ByPay ? null : "true")">Calendar month</a>
-                <p id="flow-by-pay">From one pay to the next. Which pay?</p>
-                <ul aria-labelledby="flow-by-pay">
-                    @foreach (var pay in Pays) { <li><a href="@Url(pay.ItemId, At)" aria-current="@(pay.ItemId == flow.PayItemId ? "true" : null)">@pay.Name</a></li> }
-                </ul>
-            </nav>
-        </details>
-    }
-    else { <p class="small soft">By calendar month. To see it from one pay to the next, <PanelLink Query="false" Words="true" Href="/prospera/recurring/add?kind=income">add the pay as recurring income</PanelLink>.</p> }
+    <details class="flow-by" name="flow-by">
+        <summary><span>Period: <strong>@(length is null ? "from one pay to the next" : PeriodName)</strong></span><Icon Name="down" /></summary>
+        <nav aria-label="Period">
+            @* What is chosen here is remembered, so it is sent. A pay that has ended is only looked at, so it is a link. *@
+            <form method="post" action="@(FlowForms.Period + Context.Request.QueryString)">
+                <AntiforgeryToken />
+                <input type="hidden" name="date" value="@(flow.Ongoing ? "" : DayText.ForInput(flow.To.ToDay()))" />
+                @foreach (var choice in FlowPeriods.All.SkipLast(1)) { @Choose(choice.Slug, choice.Name, choice == length) }
+                @if (Pays.Any())
+                {
+                    <p id="flow-by-pay">From one pay to the next. Which pay?</p>
+                    <ul aria-labelledby="flow-by-pay">
+                        @foreach (var pay in Pays)
+                        {
+                            <li>@if (pay.Past) { <a href="@Url(new("", pay.ItemId, flow.Ongoing ? null : flow.To.ToDay()))" aria-current="@(pay.ItemId == flow.PayItemId ? "true" : null)">@pay.Name</a> } else { @Choose(pay.ItemId, pay.Name, pay.ItemId == flow.PayItemId) }</li>
+                        }
+                    </ul>
+                }
+                @Choose(FlowPeriods.All[^1].Slug, FlowPeriods.All[^1].Name, FlowPeriods.All[^1] == length)
+            </form>
+            @if (!Pays.Any()) { <p>To see it from one pay to the next, <PanelLink Query="false" Words="true" Href="/prospera/recurring/add?kind=income">add the pay as recurring income</PanelLink>.</p> }
+        </nav>
+    </details>
     </div>
 </div>
 @if (IsFollowing && !IsWhatHappened)
 {
-    <p class="nudge"><Icon Name="flow" /><span>This is every account together.</span><a href="@FlowText.Url(Wanted, At, account: Followed)">See only @names.AccountName(Followed)</a></p>
+    <p class="nudge"><Icon Name="flow" /><span>This is every account together.</span><a href="@FlowText.Url(Shown, account: Followed)">See only @names.AccountName(Followed)</a></p>
 }
-@if (Wanted.Length > 0 && !ByPay)
+@if (asked.Pay.Length > 0 && !ByPay)
 {
     <Notice><p>No pay from that income had arrived by then, so this is the whole month.</p></Notice>
 }
@@ -68,19 +80,20 @@
 <section class="sheet">
     <section class="part" aria-labelledby="flow-heading">
         <div class="part-head flow-head">
-            <h2 id="flow-heading">@(IsWhatHappened && IsFollowing ? names.AccountName(Followed) + ", " : "")@(IsPlanned ? $"Planned for {PlannedPanel.Title(flow)}" : FlowText.Period(flow) + (flow.Ongoing && !ByPay ? ", so far" : ""))</h2>
-            <nav class="flow-step" aria-label="@(ByPay ? "Pay" : "Month")">
-                @if (flow.Earlier is { } earlier) { <a class="round-btn" href="@Url(flow.PayItemId, earlier)"><Icon Name="left" /><span class="visually-hidden">@(ByPay ? "Pay before" : BudgetText.MonthName(earlier.ToDay()))</span></a> }
-                @if (flow.Later is { } later && !IsNow(later)) { <a class="round-btn" href="@Url(flow.PayItemId, later)"><Icon Name="right" /><span class="visually-hidden">@(ByPay ? "Pay after" : BudgetText.MonthName(later.ToDay()))</span></a> }
-                @if (!flow.Ongoing) { <a class="more" href="@Url(flow.PayItemId, null)">@(ByPay ? "Latest pay" : "This month")</a> }
+            <h2 id="flow-heading">@(IsWhatHappened && IsFollowing ? names.AccountName(Followed) + ", " : "")@(IsPlanned ? $"Planned for {PlannedPanel.Title(flow, Clock.Today().Year)}" : FlowText.Period(flow, Clock.Today().Year) + (flow.Ongoing && flow.Period == FlowPeriod.Month ? ", so far" : ""))@if (EndsToday) { <small class="flow-now"><span class="visually-hidden">, </span>@(IsPlanned ? length!.Next : length!.Last)</small> }</h2>
+            <nav class="flow-step" aria-label="@(ByPay ? "Pay" : length!.Period == FlowPeriod.Month ? "Month" : "Earlier and later")">
+                @if (Earlier is { } earlier) { <a class="round-btn" href="@Url(earlier)"><Icon Name="left" /><span class="visually-hidden">@(ByPay ? "Pay before" : length!.Before.Length > 0 ? length.Before : BudgetText.MonthName(earlier.Date!.Value))</span></a> }
+                @if (flow.Later is { } later && !IsNow(later)) { <a class="round-btn" href="@Url(Beside(later.ToDay()))"><Icon Name="right" /><span class="visually-hidden">@(ByPay ? "Pay after" : length!.After.Length > 0 ? length.After : BudgetText.MonthName(later.ToDay()))</span></a> }
+                @if (!flow.Ongoing) { <a class="more" href="@Url(Latest)">@(length is null ? "Latest pay" : IsPlanned && length.Next.Length > 0 ? length.Next : length.Last)</a> }
             </nav>
         </div>
         @if (IsPlanned) { <PlannedPanel Flow="PlannedView.For(flow, Mine)" Names="names" /> }
         else if (IsByCategory) { <CategoryAmounts Flow="flow" Now="byCategory!" Then="before" ThenName="@beforeName" /> }
-        else if (IsFollowing && flow.Followed is null) { <p>Nothing moved through @names.AccountName(Followed) in this time. <a class="tap tap--after" href="@FlowText.Url(Wanted, At)">See every account</a></p> }
+        else if (IsFollowing && flow.Followed is null) { <p>Nothing moved through @names.AccountName(Followed) in this time. <a class="tap tap--after" href="@FlowText.Url(Shown)">See every account</a></p> }
         else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <PanelLink Query="false" Words="true" Href="/prospera/import">import their files</PanelLink>.</p> }
         else
         {
+            @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" Narrow="narrow!" /></div> }
             var (into, outOf, loans, unsortedIn, unsortedOut) = FlowText.Totals(flow);
             if (flow.Accounts.FirstOrDefault(a => a.AccountId == flow.Followed?.AccountId) is { } own)
             {
@@ -90,18 +103,13 @@
             {
                 <p class="flow-totals"><strong>@MoneyText.Format(into)</strong> came in from outside and <strong>@MoneyText.Format(outOf)</strong> went out@(loans > 0 ? $", and {MoneyText.Format(loans)} was repaid on loans" : "").@if (unsortedIn + unsortedOut > 0) { <text> Not sorted yet: @MoneyText.Format(unsortedIn) in and @MoneyText.Format(unsortedOut) out. <a class="tap tap--after" href="/prospera/transactions?category_id=none">Sort them</a></text> }</p>
             }
-            @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" /></div> }
-            <h3 class="flow-title">@(flow.Followed is null ? "The way it went" : "Where it led")<Explain Label="What this does and doesn't show">Money in an account is mixed. This shows what moved between accounts and what each paid, not which dollar paid for what.@if (flow.Movements.Any(m => FlowText.IsCardPayment(flow, m))) { <text> What you buy on a card counts as spending once, on the day you buy it. Paying the card only moves money between your accounts.</text> }</Explain></h3>
+            <h3 class="flow-title">@(flow.Followed is null ? "The way it went" : "Where it led")<Explain Label="What this does and doesn't show">Money in an account is mixed. This shows what moved between accounts and what each paid, not which dollar paid for what. A period can have a monthly pay twice, or not at all: it shows only what moved on its days.@if (flow.Movements.Any(m => FlowText.IsCardPayment(flow, m))) { <text> What you buy on a card counts as spending once, on the day you buy it. Paying the card only moves money between your accounts.</text> }</Explain></h3>
             <ol class="flow-lines" aria-label="The way the money went">
                 @foreach (var line in route) { <FlowCard Flow="flow" Route="line" /> }
             </ol>
-            @if (picture is not null)
-            {
-                @foreach (var note in picture.Notes) { <p class="chart-notes flow-wide">@note</p> }
-            }
             @foreach (var loop in shown.Loops)
             {
-                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)).<span class="flow-wide"> The picture leaves it out.</span></p>
+                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)). The picture leaves it out.</p>
             }
             @if (flow.Followed is null && flow.QuietAccountIds.Count > 0) { <p class="chart-notes">Nothing moved through @AccountText.List([.. flow.QuietAccountIds.Select(names.AccountName)]).</p> }
         }
@@ -143,10 +151,14 @@
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
 
-    /// <summary>The recurring income to go by; empty for a month.</summary>
+    /// <summary>A <see cref="FlowLength"/>'s name; without it, what <see cref="FlowTime.Read"/> says.</summary>
+    [SupplyParameterFromQuery(Name = "period")] private string? Period { get; set; }
+    /// <summary>The recurring income to go by.</summary>
     [SupplyParameterFromQuery(Name = "pay")] private string? Pay { get; set; }
-    /// <summary>A day in the period.</summary>
+    /// <summary>A day in the period, or the last one.</summary>
     [SupplyParameterFromQuery(Name = "date")] private string? Date { get; set; }
+    /// <summary>The day of the month that months to a date end on.</summary>
+    [SupplyParameterFromQuery(Name = "day")] private string? Day { get; set; }
 
     /// <summary>"planned" for the usual route instead of what happened, or "categories" for what it was for.</summary>
     [SupplyParameterFromQuery(Name = "view")] private string? View { get; set; }
@@ -158,7 +170,7 @@
     /// <summary>What of it is drawn: all of it, or what one account is about.</summary>
     private GetFlowResponse shown = null!;
     private HouseholdNames? names;
-    private FlowPicture? picture;
+    private FlowPicture? picture, narrow;
     private IReadOnlyList<FlowRouteLine> route = [];
     private IReadOnlyList<BudgetAccountSuggestion> holding = [];
     private IReadOnlyList<AccountShortfall> shortfalls = [];
@@ -167,44 +179,58 @@
     private GetMoneyInOutResponse? byCategory, before;
     private string beforeName = "";
 
-    private string Wanted => Pay ?? "";
+    /// <summary>What the address asks for.</summary>
+    private FlowTime asked = null!;
+    /// <summary>What is shown; null from one pay to the next.</summary>
+    private FlowLength? length;
+
+    /// <summary>The time shown, for the page's other views. A pay is kept where it had none to show.</summary>
+    private FlowTime Shown => asked.Pay.Length > 0 && !ByPay ? asked with { Date = flow!.Ongoing ? null : flow.To.ToDay() } : FlowTime.Of(flow!);
     private string Followed => Guid.TryParse(Account, out var id) ? id.ToString() : "";
     private bool IsFollowing => Followed.Length > 0;
     private bool IsWhatHappened => !IsPlanned && !IsByCategory;
     /// <summary>Those with transactions of their own that are open, or that something moved through then.</summary>
     private IReadOnlyList<Account> Choices => [.. names!.Accounts.Where(a => a.Source == BalanceSource.Transactions && (!a.OnlyAName || a.Id == Followed) && (a.ClosedOn is null || a.Id == Followed || flow!.Accounts.Any(f => f.AccountId == a.Id)))];
     private bool IsByCategory => View == FlowText.Categories;
-    private string Url(string pay, Google.Type.Date? date) => FlowText.Url(pay, date, IsPlanned, IsByCategory, Followed);
+    private string Url(FlowTime time) => FlowText.Url(time, IsPlanned, IsByCategory, Followed);
     private bool IsPlanned => View == PlannedView.Name;
     private bool ByPay => flow!.Period == FlowPeriod.PayCycle;
     private bool HasCharges => shown!.Accounts.Any(a => a.ChargedCents != 0);
     private IEnumerable<FlowPay> Pays => flow!.Pays.Take(MostPays).Concat(flow.Pays.Skip(MostPays).Where(p => p.ItemId == flow.PayItemId));
 
-    /// <summary>What keeps to the same time when changing between months and pays: the period's last day, or today's own.</summary>
-    private Google.Type.Date? At => flow!.Ongoing ? null : flow.To;
+    private bool EndsToday => flow!.Ongoing && FlowDates.IsUpToADate(flow.Period);
+    /// <summary>In the menu's words. It is a month to today only while it is.</summary>
+    private string PeriodName => length!.Period == FlowPeriod.MonthToDate && !flow!.Ongoing ? "a month to a date" : char.ToLowerInvariant(length.Name[0]) + length.Name[1..];
+
+    private FlowTime Beside(DateOnly date) => FlowTime.Of(flow!) with { Date = date };
+    private FlowTime Latest => FlowTime.Of(flow!) with { Date = FlowDates.IsUpToADate(flow!.Period) ? Clock.Today() : null, Day = 0 };
+    /// <summary>What is planned from today comes after what was planned up to yesterday.</summary>
+    private FlowTime? Earlier => IsPlanned && EndsToday ? FlowTime.Of(flow!) with { Date = Clock.Today().AddDays(-1), Day = 0 } : flow!.Earlier is { } earlier ? Beside(earlier.ToDay()) : null;
+
+    private RenderFragment Choose(string value, string name, bool isShown) => @<button type="submit" name="period" value="@value" aria-current="@(isShown ? "true" : null)">@name</button>;
 
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        var known = DayText.TryParse(Date, out var day) && day.Year >= Fields.EarliestYear;
-        var request = new GetFlowRequest { Period = FlowPeriod.Month, Date = known ? day.ToProto() : null, IncludePlanned = IsPlanned, AccountId = IsWhatHappened ? Followed : "" };
-        if (Guid.TryParse(Wanted, out _)) (request.Period, request.PayItemId) = (FlowPeriod.PayCycle, Wanted);
-        var (loading, asking, offering, covering) = (HouseholdNames.LoadAsync(Api, ct), Api.GetFlowAsync(request, ct), Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
+        var opensOn = FlowPeriods.OpensOn(Settings, Context);
+        asked = FlowTime.Read(Period, Pay, Date, Day, opensOn, FlowPeriods.PayIn(Context));
+        var (loading, asking, offering, covering) = (HouseholdNames.LoadAsync(Api, ct), AskAsync(), Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
         await Task.WhenAll(loading, asking, offering, covering);
         (holding, shortfalls) = (await offering, await covering);
         if (holding.Count > 0) budgets = await Api.ListBudgetsAsync(ct);
         flow = await asking;
+        length = FlowPeriods.Of(flow);
         shown = FlowText.Around(flow);
-        picture = FlowPicture.Of(shown);
+        (picture, narrow) = (FlowPicture.Of(shown), FlowPicture.Narrow(shown));
         route = FlowRoute.Of(shown);
         if (IsByCategory)
         {
             var (now, then) = (Api.GetMoneyInOutAsync(flow.From, flow.To, ct), Task.FromResult<GetMoneyInOutResponse?>(null));
-            // A pay cycle has nothing as long to be held against; a month has the one before.
-            if (flow is { Period: FlowPeriod.Month, Earlier: { } earlier })
+            // A pay cycle has nothing as long to be held against; the rest have the one before.
+            if (flow is { EarlierFrom: { } from, Earlier: { } to })
             {
-                then = LastAsync(earlier.ToDay());
-                beforeName = earlier.ToDay().ToString("MMMM", System.Globalization.CultureInfo.InvariantCulture);
+                then = LastAsync(from, to);
+                beforeName = flow.Period == FlowPeriod.Month ? $"in {BudgetText.MonthName(to.ToDay())}" : $"from {FlowText.Span(from.ToDay(), to.ToDay(), Clock.Today().Year)}";
             }
 
             (byCategory, before) = (await now, await then);
@@ -212,8 +238,30 @@
 
         names = await loading;
 
-        async Task<GetMoneyInOutResponse?> LastAsync(DateOnly end) => await Api.GetMoneyInOutAsync(end.Year, end.Month, ct: ct);
+        async Task<GetFlowResponse> AskAsync()
+        {
+            // The pay last chosen here, which may have ended or gone since. Then it is as if none had been chosen.
+            var isKept = asked.Pay.Length > 0 && !Guid.TryParse(Pay, out _);
+            try
+            {
+                var answer = await Api.GetFlowAsync(Request(), ct);
+                if (!isKept || answer.Pays.Any(p => p.ItemId == asked.Pay && !p.Past)) return answer;
+            }
+            catch (ApiNotFoundException) when (isKept) { }
+
+            asked = new(opensOn.Slug);
+            return await Api.GetFlowAsync(Request(), ct);
+        }
+
+        GetFlowRequest Request()
+        {
+            var request = asked.Ask();
+            (request.IncludePlanned, request.AccountId) = (IsPlanned, IsWhatHappened ? Followed : "");
+            return request;
+        }
+
+        async Task<GetMoneyInOutResponse?> LastAsync(Google.Type.Date from, Google.Type.Date to) => await Api.GetMoneyInOutAsync(from, to, ct);
     }
 
-    private bool IsNow(Google.Type.Date day) => !ByPay && day.ToDay() is var date && date.Year == Clock.Today().Year && date.Month == Clock.Today().Month;
+    private bool IsNow(Google.Type.Date day) => flow!.Period == FlowPeriod.Month && day.ToDay() is var date && date.Year == Clock.Today().Year && date.Month == Clock.Today().Month;
 }

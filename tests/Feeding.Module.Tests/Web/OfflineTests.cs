@@ -81,6 +81,52 @@ public class OfflineTests(Containers containers)
         Assert.Equal(60, (await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).Minutes);
     }
 
+    /// <summary>
+    /// An end that looks like one a late feed gave, and was somebody's own: typed with the feed, or pressed and sent with it. Only times tell them
+    /// apart, so whatever is replaced is said, with what it was.
+    /// </summary>
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Awake_that_takes_the_place_of_another_end_says_what_it_was(bool typed)
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        var (one, other) = (await app.SignInAsync("sam"), await app.SignInAsync("sam"));
+        using var api = await app.ApiAsync();
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(5) });
+        var kept = await other.PageAsync("/feeding/log/sleep");
+        var (first, last, fed) = (Rest.Ago(1), Rest.Ago(0.6), Rest.Ago(1 + (typed ? 2 : 0) / 60.0));
+        if (typed)
+        {
+            await api.PostAsync<Sleep>($"sleeps/{sleep.Id}:end?end_time={first.ToDateTime():yyyy-MM-ddTHH:mm:ssZ}");
+            await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = fed });
+        }
+        else
+        {
+            using (await SendLaterAsync(one, "sleep", "log-end", Guid.NewGuid(), ("ended", $"{first.ToDateTime():O}"))) { }
+            using (await SendLaterAsync(one, "feed", "log-feed", Guid.NewGuid(), ("pressed", $"{fed.ToDateTime():O}"), ("date", $"{fed.ToDateTime():yyyy-MM-dd}"), ("time", $"{fed.ToDateTime():HH:mm}"))) { }
+        }
+
+        var was = (await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime;
+        var (action, fields) = Browsing.Form(kept, "log-end", ("ended", $"{last.ToDateTime():O}"));
+        using var answer = await other.SendAsync(new(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } }, Ct);
+        Assert.Equal(last, (await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime);
+        var told = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(new Uri("http://foyer"), answer.Headers.Location!).Query);
+        Assert.EndsWith($"{last.ToDateTime():HH:mm}. It said {was.ToDateTime():HH:mm} before.", told["said"].ToString(), StringComparison.Ordinal);
+        // It was saved, so it isn't a refusal. And the way to put it back opens that sleep.
+        Assert.False(told.ContainsKey("error"));
+        Assert.Contains($"{last.ToDateTime():HH:mm}", await other.PageAsync(told["to"].ToString()), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Awake_for_one_still_under_way_has_nothing_to_say_it_replaced()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        var browser = await app.SignInAsync("sam");
+        using var api = await app.ApiAsync();
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(5) });
+        using var answer = await SendLaterAsync(browser, "sleep", "log-end", Guid.NewGuid(), ("ended", $"{Rest.Ago(3).ToDateTime():O}"));
+        Assert.DoesNotContain("said=", answer.Headers.Location!.ToString(), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Asleep_sent_much_later_is_measured_from_when_it_was_pressed()
     {

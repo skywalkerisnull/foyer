@@ -139,7 +139,7 @@ internal static class ExportSheets
         var capConfirmed = tables.Count > 0 && tables[0].ConcessionalCapSource?.Standing == FigureStanding.Confirmed;
         foreach (var warning in run.Warnings)
         {
-            var (kind, _, what, details) = WorthALook.Say(new(warning) { Label = Name(warning.AccountId, warning.Label) }, personId.Length > 0, capConfirmed);
+            var (kind, _, what, details) = WorthALook.Say(new(warning) { Label = Name(warning.AccountId, warning.Label) }, personId.Length > 0, capConfirmed, run.Gaps);
             look.AddRow(Day(warning.Date), Cell.Text(kind), Cell.Text(what), Cell.Text(details));
         }
 
@@ -175,6 +175,7 @@ internal static class ExportSheets
         }
 
         foreach (var gap in run.Gaps) assumed.AddRow(Cell.Text(Name(gap.AccountId, gap.Name)), Cell.Text(gap.Message));
+        foreach (var said in run.Answered) assumed.AddRow(Cell.Text(NextSteps.Which(said, names)), Cell.Text(NextSteps.Became(said)));
     }
 
     public static void AddGoals(this Workbook book, IReadOnlyList<GoalProgress> goals, HouseholdNames names, GoalEnvelopes envelopes, DateOnly today)

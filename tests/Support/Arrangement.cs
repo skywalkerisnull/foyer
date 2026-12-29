@@ -109,8 +109,8 @@ public sealed class Arrangement : IAsyncDisposable
         await SettleAsync();
     }
 
-    /// <summary>Longer than a container keeps what it knows of the parts.</summary>
-    public static Task SettleAsync() => Task.Delay(TimeSpan.FromSeconds(1.2));
+    /// <summary>As long as something taken away can still hold in another container, and a little, as a timer may be early.</summary>
+    public static Task SettleAsync() => Task.Delay(Foyer.Host.Parts.PartsStore.LagOf(new Chosen()) + TimeSpan.FromMilliseconds(50));
 
     /// <summary>A browser as far as cookies go, signed in through the provider. "child-robin" is a child, "norole-x" nobody.</summary>
     public async Task<HttpClient> SignInAsync(string username, string from = "/", HttpClient? on = null)

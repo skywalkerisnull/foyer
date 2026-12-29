@@ -140,6 +140,11 @@ public class RecurringApiTests(ProsperaFixture fixture) : IClassFixture<Prospera
         await RefusedAsync("name", r => r.Name = "");
         await RefusedAsync("kind", r => r.Kind = RecurringKind.Unspecified);
         await RefusedAsync("person_id", r => r.PersonId = home.Alex.Id);
+        await RefusedAsync("remind_days", r => r.RemindDays = -3);
+        await RefusedAsync("remind_days", r => r.RemindDays = 29);
+        // Nobody is reminded of money coming in.
+        var income = (await home.AddCategoryAsync(CategoryKind.Income)).Id;
+        await RefusedAsync("remind_days", r => (r.Kind, r.AmountCents, r.CategoryId, r.RemindDays) = (RecurringKind.Income, 8900, income, 3));
         await home.Client.CallRawAsync(HttpMethod.Get, "/prospera/v1/recurring/occurrences?from.year=2026&from.month=1&from.day=1&to.year=2028&to.month=1&to.day=3")
             .AssertRefusedAsync(StatusCode.InvalidArgument);
     }
@@ -205,6 +210,71 @@ public class RecurringApiTests(ProsperaFixture fixture) : IClassFixture<Prospera
         paid = await home.ReadAsync(paid);
         await home.Client.CallAsync<Transaction>(HttpMethod.Patch, $"/prospera/v1/transactions/{paid.Id}", new UpdateTransactionRequest { Version = paid.Version, Description = "Elsewhere" });
         Assert.Equal(OccurrenceState.Late, Assert.Single(await DueAsync(home, item, Day(2026, 12, 1), Day(2026, 12, 31))).State);
+    }
+
+    [Fact]
+    public async Task When_to_remind_people_is_kept_and_cleared()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = Bill(await home.AddAsync(), await home.AddCategoryAsync(), Day(2026, 1, 1));
+        var item = await AddAsync(home, request);
+        Assert.False(item.HasRemindDays);
+
+        // Left out, by whoever changes something else, it stays. -2 is by its size again.
+        foreach (var (days, kept) in new (int?, int?)[] { (28, 28), (0, 0), (-1, -1), (null, -1), (-2, null), (null, null) })
+        {
+            var edit = Edit(item);
+            if (days is { } said) edit.RemindDays = said;
+            item = await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit);
+            Assert.Equal(kept, item.HasRemindDays ? item.RemindDays : null);
+        }
+
+        Assert.Equal([("", "28 days before"), ("28 days before", "On the day"), ("On the day", "Never"), ("Never", "")],
+            (await home.ChangesAsync(item.Id)).Reverse().SelectMany(c => c.Fields).Where(f => f.Field == "remind").Select(f => (f.OldValue, f.NewValue)));
+    }
+
+    /// <summary>What was paid last: of any of its dates, whichever way that is known, and before the first one when nothing has paid any.</summary>
+    [Fact]
+    public async Task Last_time_is_the_latest_payment_or_the_one_before_the_first_date()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (api, ct, opened) = (new ProsperaApiClient(home.Client), TestContext.Current.CancellationToken, home.NewAccount());
+        opened.OpeningDate = Day(2025, 1, 1);
+        var (account, category) = (await home.AddAsync(opened), await home.AddCategoryAsync());
+        var yearly = Bill(account, category, Day(2027, 1, 14), -1240_00);
+        yearly.Frequency = Frequency.Yearly;
+        var item = await AddAsync(home, yearly);
+        // Fifteen days from where the one before would have been, in another account, and coming in.
+        await home.SpendAsync(account, Day(2025, 12, 30), -1240_00, "Internet Co");
+        await home.SpendAsync(await home.AddAsync(), Day(2026, 1, 14), -1240_00, "Internet Co");
+        await home.SpendAsync(account, Day(2026, 1, 14), 1240_00, "Internet Co");
+        Assert.Equal((null, false), await LastAsync());
+
+        // Another bill with the same words, by its amount.
+        await home.SpendAsync(account, Day(2026, 1, 13), -300_00, "Internet Co");
+        Assert.Equal((null, false), await LastAsync());
+        await home.SpendAsync(account, Day(2026, 1, 10), -1100_00, "Internet Co");
+        Assert.Equal((Day(2026, 1, 10), -1100_00L), await PaidAsync());
+        Assert.False((await ReadAsync()).HasPayments);
+
+        // Paid weeks early, which only somebody can say.
+        var early = await home.SpendAsync(account, Day(2026, 12, 20), -1300_00, "By hand");
+        await api.MatchOccurrenceAsync(new() { Id = item.Id, Due = Day(2027, 1, 14), TransactionId = early.Id }, ct);
+        Assert.Equal((Day(2026, 12, 20), -1300_00L), await PaidAsync());
+
+        var savings = await AddAsync(home, new()
+        {
+            Name = "Savings", Kind = RecurringKind.Transfer, AccountId = account.Id, OtherAccountId = (await home.AddAsync(AccountKind.Savings)).Id, AmountCents = -100_00,
+            Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 12), MatchText = "saving",
+        });
+        await home.SpendAsync(account, Day(2026, 12, 12), -100_00, "Saving");
+        savings = (await api.ListRecurringItemsAsync(ct: ct)).Single(i => i.Id == savings.Id);
+        Assert.Equal((true, null, false), (savings.HasPayments, savings.LastPaidOn, savings.HasLastPaidCents));
+
+        async Task<RecurringItem> ReadAsync() => (await api.ListRecurringItemsAsync(ct: ct)).Single(i => i.Id == item.Id);
+        async Task<(Date?, bool)> LastAsync() => await ReadAsync() is var read ? (read.LastPaidOn, read.HasLastPaidCents) : default;
+        async Task<(Date?, long)> PaidAsync() => await ReadAsync() is var read ? (read.LastPaidOn, read.LastPaidCents) : default;
     }
 
     [Fact]

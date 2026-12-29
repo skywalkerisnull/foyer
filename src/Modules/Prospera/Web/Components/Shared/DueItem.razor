@@ -4,7 +4,7 @@
 @* One date something recurring is due, and whether it happened. It opens what paid it; what can be done at once is in its menu. *@
 <li>
     <DateMark Day="Day" />
-    <span class="row-main"><PanelLink Class="row-name" Href="@Address">@Due.Name</PanelLink><span class="row-meta">@About</span></span>
+    <span class="row-main"><PanelLink Class="row-name" Href="@Address">@Due.Name</PanelLink><span class="row-meta">@About@(Awaited && RecurringRead.LastTimeInList(Item) is { } last ? $", {last}" : "")</span></span>
     <span class="row-end">
         <span class="@($"amount {(Cents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(Cents, plus: true)</span>
         @if (Look is { } look) { <span class="@($"badge {look.Css}".TrimEnd())"><Icon Name="@look.Icon" />@look.Words</span> }
@@ -22,7 +22,10 @@
     /// <summary>As <see cref="DueText"/> reads it.</summary>
     [Parameter, EditorRequired] public Occurrence Due { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    /// <summary>What it is a date of, to say what it was last time.</summary>
+    [Parameter] public RecurringItem? Item { get; set; }
 
+    private bool Awaited => Due.State is OccurrenceState.Due or OccurrenceState.Late;
     private DateOnly Day => Due.Due.ToDay();
     private string Address => RecurringForms.OccurrencePage(Due.ItemId, Day);
     private long Cents => Due.HasActualCents ? Due.ActualCents : Due.PlannedCents;

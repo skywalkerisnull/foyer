@@ -37,10 +37,12 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO import_given_ids (transaction_id, import_id, bank_id) SELECT t.id, i.id, 'example' FROM imports i, transactions t LIMIT 1",
         "INSERT INTO import_recognised (import_id, transaction_id) SELECT i.id, t.id FROM imports i, transactions t LIMIT 1",
         "INSERT INTO link_lots (id, at, origin) VALUES (gen_random_uuid(), now(), 'Asked')",
+        "INSERT INTO payment_answers (transaction_id, answer) SELECT id, 'OneOff' FROM transactions LIMIT 1",
         "INSERT INTO movement_words (word, meaning) VALUES ('EXAMPLE', 'Buy')",
         "INSERT INTO share_reports (id, file_name, state, created_by, created_at, entry_count, price_count, security_count, kept_count) VALUES (gen_random_uuid(), 'invented.xls', 'Discarded', gen_random_uuid(), now(), 0, 0, 0, 0)",
         "INSERT INTO share_report_numbers (share_report_id, number_print, key_id) SELECT id, 'example', 999 FROM share_reports LIMIT 1",
         "INSERT INTO share_report_recognised (id, share_report_id, security_id) SELECT gen_random_uuid(), r.id, s.id FROM share_reports r, securities s LIMIT 1",
+        "INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, again, at) SELECT id, gen_random_uuid(), '2027-01-14', 'Early', 'bill:example', false, 0, now() FROM people LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
         "INSERT INTO security_past_codes (security_id, code, until) SELECT id, 'OLD', '2026-01-01' FROM securities LIMIT 1",
@@ -145,7 +147,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
         var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
-        Assert.Equal(["assistant_calls", "sent_forms"], HouseholdVersion.LeftOut);
+        Assert.Equal(["assistant_calls", "bill_reminders", "sent_forms"], HouseholdVersion.LeftOut);
         foreach (var table in HouseholdVersion.LeftOut)
         {
             // It may be one that only a newer version has. It loses a trigger it was given before it was left out.

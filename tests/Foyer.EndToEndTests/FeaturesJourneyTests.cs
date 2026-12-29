@@ -97,6 +97,55 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
     }
 
+    /// <summary>A setting that asks first, and one that's away with its feature. With FOYER_SHOTS set to a folder, both are put there to look at.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_change_says_first_what_it_does_and_a_setting_goes_with_its_feature(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, ["alpha", "chores"], () => [new Alpha(), ChoresPart.Asking((c, _) => Task.FromResult<WhatChanges?>(
+            c.Value == "8" ? new("Nobody has a day off.", "/chores/rota", "Change the rota") : null))], null);
+        var page = await SignInAsync(foyer, script);
+        async Task PicturesAsync(string name)
+        {
+            if (!script || Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
+            foreach (var (width, scheme) in new[] { (1280, ColorScheme.Dark), (1280, ColorScheme.Light), (390, ColorScheme.Dark), (390, ColorScheme.Light) })
+            {
+                await page.SetViewportSizeAsync(width, 844);
+                await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+                await page.EvaluateAsync("document.fonts.ready");
+                await page.ScreenshotAsync(new() { Path = $"{folder}/asks-{name}-{width}{scheme}.png" });
+            }
+        }
+
+        await page.GotoAsync(foyer.Address + "settings");
+        var most = page.Locator("[id='chores.most-value']");
+        await most.FillAsync("8");
+        await page.Locator("[id='chores.most-save']").ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Level = 1 })).ToContainTextAsync("Most jobs");
+        await Expect(page.Locator("main")).ToContainTextAsync("Nobody has a day off. Change the rota");
+        await PicturesAsync("first");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Leave it as it is" }).ClickAsync();
+        await Expect(most).ToHaveValueAsync("3");
+        await most.FillAsync("8");
+        await page.Locator("[id='chores.most-save']").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Change it", Exact = true }).ClickAsync();
+        await Expect(most).ToHaveValueAsync("8");
+
+        await Switch(page, "Rota").ClickAsync();
+        if (!script) await page.GetByRole(AriaRole.Button, new() { Name = "Save rota", Exact = true }).ClickAsync();
+        await Expect(most).ToHaveCountAsync(0);
+        var why = page.Locator("p.n", new() { HasText = "One more setting isn't here because Rota is off." });
+        await why.ScrollIntoViewIfNeededAsync();
+        await PicturesAsync("away");
+        await why.GetByRole(AriaRole.Link, new() { Name = "Rota" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(foyer.Address + "settings#chores.rota");
+        await Switch(page, "Rota").ClickAsync();
+        if (!script) await page.GetByRole(AriaRole.Button, new() { Name = "Save rota", Exact = true }).ClickAsync();
+        await Expect(most).ToHaveValueAsync("8");
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+    }
+
     /// <summary>With FOYER_SHOTS set to a folder, the Settings page is put there to look at: an adult's and a child's, some of it changed, by phone and computer, light and dark.</summary>
     [Fact]
     public async Task What_the_settings_page_looks_like()

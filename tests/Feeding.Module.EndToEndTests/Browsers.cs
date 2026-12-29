@@ -67,6 +67,8 @@ public sealed class Visit : IAsyncDisposable
         await visit.Page.Locator("input[name=username]").FillAsync("sam");
         await visit.Page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
         await Expect(visit.Page.Locator("#today")).ToBeVisibleAsync();
+        // It's there to be seen before the scripts that make its links open a sheet, and count from its times.
+        await visit.Page.WaitForLoadStateAsync();
         visit.Page.Console += (_, m) => { if (m.Type == "error" && !(visit.Failing is { } failing && (m.Location.Contains(failing, StringComparison.Ordinal) || m.Text.Contains($" from {failing},", StringComparison.Ordinal))) && !(visit.Away && (m.Text.Contains("ERR_", StringComparison.Ordinal) || m.Text.StartsWith("Failed to load resource", StringComparison.Ordinal) || m.Text.StartsWith("htmx:sendError", StringComparison.Ordinal) || m.Text.StartsWith("htmx:timeout", StringComparison.Ordinal) || m.Text.StartsWith("htmx:afterRequest", StringComparison.Ordinal)))) visit.problems.Add($"{m.Text} {m.Location}"); };
         return visit;
     }

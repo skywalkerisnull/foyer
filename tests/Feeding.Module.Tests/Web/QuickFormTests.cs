@@ -196,8 +196,11 @@ public class QuickFormTests(Containers containers)
         Assert.DoesNotContain("Still feeding", await browser.PageAsync("/feeding/today"));
         Assert.DoesNotContain("End feed", await browser.PageAsync(at));
 
-        // One nobody timed isn't still going hours later.
-        var old = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(4) });
+        // One nobody timed isn't still going hours later, though it can be ended there for as long as a feed can last.
+        var late = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(4) });
+        Assert.DoesNotContain("Still feeding", await browser.PageAsync("/feeding/today"));
+        Assert.Contains("End feed", await browser.PageAsync($"/feeding/timeline/feed/{late.Id}"));
+        var old = await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(11) });
         Assert.DoesNotContain("End feed", await browser.PageAsync($"/feeding/timeline/feed/{old.Id}"));
     }
 }

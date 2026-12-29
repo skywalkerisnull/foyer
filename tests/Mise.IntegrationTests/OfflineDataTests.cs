@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Net;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -71,6 +72,41 @@ public class OfflineDataTests(MiseFixture fixture)
         Assert.NotEqual(before["/mise/pantry"], after["/mise/pantry"]);
         Assert.Equal(before["/mise/freezer"], after["/mise/freezer"]);
         Assert.Equal(before["/mise/recipes"], after["/mise/recipes"]);
+    }
+
+    [Fact]
+    public async Task Whats_saved_is_made_again_when_the_home_changes_its_time_zone()
+    {
+        var client = await ParentAsync();
+        using var parent = await fixture.ApiClientAsync("parent");
+        async Task<(string Zone, string Today, Dictionary<string, string> Stamps)> DataAsync()
+        {
+            var data = JsonNode.Parse(await client.GetStringAsync("/mise/offline/data", Ct))!;
+            return ((string)data["zone"]!, (string)data["today"]!, data["saves"]!.AsArray().ToDictionary(s => (string)s!["url"]!, s => (string)s!["stamp"]!));
+        }
+
+        async Task MoveAsync(string zone) => (await parent.PutAsJsonAsync("/v1/settings/home.time_zone", new { value = zone }, Ct)).EnsureSuccessStatusCode();
+        var before = await DataAsync();
+        Assert.Equal("Australia/Brisbane", before.Zone);
+        try
+        {
+            // Where it's always the same time as in Brisbane, so it isn't the day that changes them.
+            await MoveAsync("Australia/Lindeman");
+            var after = await DataAsync();
+            Assert.Equal("Australia/Lindeman", after.Zone);
+            Assert.Equal(before.Stamps.Keys.Order(), after.Stamps.Keys.Order());
+            Assert.All(before.Stamps, s => Assert.NotEqual(s.Value, after.Stamps[s.Key]));
+
+            // A day ahead or behind for most of the day: what's asked for is that day's.
+            await MoveAsync("Pacific/Kiritimati");
+            Assert.Equal($"{TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Pacific/Kiritimati")):yyyy-MM-dd}", (await DataAsync()).Today);
+        }
+        finally
+        {
+            await MoveAsync("Australia/Brisbane");
+        }
+
+        Assert.Equal(before.Stamps, (await DataAsync()).Stamps);
     }
 
     [Fact]
