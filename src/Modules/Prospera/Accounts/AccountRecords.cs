@@ -15,6 +15,12 @@ public sealed record AccountRecords(DateOnly? Latest, int DaysAgo, int UsualDays
     /// <summary>Whether something may be missing after the latest transaction.</summary>
     public bool IsOld => DaysAgo > QuietDays && DaysAgo > UsualDays;
 
+    /// <summary>
+    /// Whether the silence can hardly be the account's own, so that something was paid in it that isn't here. A card that is used now and then goes longer than its longest gap so far by chance: after a few
+    /// purchases that says nothing yet.
+    /// </summary>
+    public bool IsMissingSome { get; private init; }
+
     /// <param name="openedOn">The day of the account's opening balance.</param>
     /// <param name="days">Days with transactions, in any order. Those after today, and those too far back, are left out.</param>
     /// <param name="today">The day it is.</param>
@@ -25,9 +31,23 @@ public sealed record AccountRecords(DateOnly? Latest, int DaysAgo, int UsualDays
         if (past.Count == 0) return new(null, today.DayNumber - openedOn.DayNumber, by.Unknown, by.Quiet);
         var latest = past[^1];
         var window = past.Where(d => d.DayNumber >= latest.DayNumber - by.Window).ToList();
-        var usual = window.Count < by.Fewest ? by.Unknown : window.Zip(window.Skip(1), (a, b) => b.DayNumber - a.DayNumber).Max();
-        return new(latest, today.DayNumber - latest.DayNumber, usual, by.Quiet);
+        var gaps = window.Zip(window.Skip(1), (a, b) => b.DayNumber - a.DayNumber).ToList();
+        var usual = window.Count < by.Fewest ? by.Unknown : gaps.Max();
+        var ago = today.DayNumber - latest.DayNumber;
+        return new(latest, ago, usual, by.Quiet) { IsMissingSome = window.Count >= by.Fewest && (IsEven(gaps) || ChanceOf(gaps, ago) <= LeastChance) };
     }
+
+    /// <summary>With less than this it isn't taken for chance.</summary>
+    private const double LeastChance = 0.1;
+
+    /// <summary>Like clockwork, as weekly shopping or a monthly repayment, so that one that didn't come is missed at once.</summary>
+    private static bool IsEven(List<int> gaps) => gaps.Count >= 3 && gaps.Max() <= 2 * gaps.Min();
+
+    /// <summary>
+    /// How likely an account whose payments come by chance is to go so long without one, when so many gaps came to so many days: (sum / (sum + days)) ^ gaps. Two gaps of 28 days in all and then 52 days
+    /// of nothing are 12 in a hundred. Four of 8 days in all and then 17 are 1.
+    /// </summary>
+    private static double ChanceOf(List<int> gaps, int days) => Math.Pow((double)gaps.Sum() / (gaps.Sum() + days), gaps.Count);
 }
 
 /// <summary>What <see cref="AccountRecords"/> goes by, as the household chose.</summary>

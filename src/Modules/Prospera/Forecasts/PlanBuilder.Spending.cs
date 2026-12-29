@@ -324,9 +324,9 @@ public sealed partial class PlanBuilder
         {
             var (main, own) = (budget.Main!.Value, now.Where(l => budget.Scheme.Envelopes.Any(e => e.Id == l.Id)).ToList());
             var weekly = own.Where(l => l.ToAccount is null).Sum(Left);
-            var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Ends) : null;
+            var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Often.Ends) : null;
             if (covered is not null) filled.Moved.UnionWith(covered.Moved);
-            AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
+            AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Often.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
             foreach (var into in own.Where(l => l.ToAccount is not null))
                 AddMissingBetween(Between(into.Id, into.ToAccount!.Value), $"Transfers to {records.Open[into.ToAccount.Value].Name}", main, into.ToAccount.Value, Left(into), records, start, flows, filled);
         }
@@ -517,7 +517,7 @@ public sealed partial class PlanBuilder
         foreach (var (budget, came, went, comes, goes) in its)
         {
             var (weeks, main) = (budget.History!, budget.Main!.Value);
-            var (comesBy, goesBy) = (MissingDays.Of(weeks, CountedIn(comes, 1), balances.Ends), MissingDays.Of(weeks, CountedIn(goes, -1), balances.Ends));
+            var (comesBy, goesBy) = (MissingDays.Of(weeks, CountedIn(comes, 1), balances.Often.Ends), MissingDays.Of(weeks, CountedIn(goes, -1), balances.Often.Ends));
             var (income, spent) = (comes.For(weeks) + comesBy.AddedCents, -goes.For(weeks) + goesBy.AddedCents);
             spentFrom[budget.Scheme.Budget.Id] = [.. went.Select(l => (l.AccountId, l.Date, -l.AmountCents, false))];
             LeaveOut(comes, ForecastGapKind.OneOffIncomeLeftOut, "income");
@@ -526,7 +526,7 @@ public sealed partial class PlanBuilder
             void Missing(Covered of, long average, bool moneyOut)
             {
                 filled.Moved.UnionWith(of.Moved);
-                AddMissing(budget, MissingDays.Lacking(average, of, balances.Old, main, moneyOut), moneyOut, start, flows, filled);
+                AddMissing(budget, MissingDays.Lacking(average, of, balances.Often.Old, main, moneyOut), moneyOut, start, flows, filled);
             }
 
             List<(Guid Account, DateOnly On, long Cents, bool ForAll)> CountedIn(Average of, int sign) =>
