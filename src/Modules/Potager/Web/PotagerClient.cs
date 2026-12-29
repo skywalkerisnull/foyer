@@ -24,6 +24,11 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     /// <param name="planting">What's to climb it, in the same go.</param>
     public Task<Support> AddSupportAsync(Support support, string planting = "", CancellationToken ct = default) => SendAsync<Support>(HttpMethod.Post, $"{V1}supports?planting_id={Id(planting)}", support, ct);
     public Task<Support> SaveSupportAsync(Support support, CancellationToken ct = default) => SendAsync<Support>(HttpMethod.Put, V1 + "supports/" + Id(support.Id), support, ct);
+    public Task<GetSprayOutlookResponse> SprayOutlookAsync(string product = "", CancellationToken ct = default) => SendAsync<GetSprayOutlookResponse>(HttpMethod.Get, $"{V1}spray-outlook?product_id={Id(product)}", null, ct);
+    public async Task<IReadOnlyList<SprayProduct>> SprayProductsAsync(CancellationToken ct = default) => (await SendAsync<ListSprayProductsResponse>(HttpMethod.Get, V1 + "spray-products", null, ct)).Products;
+    public Task<SprayProduct> AddSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Post, V1 + "spray-products", product, ct);
+    public Task<SprayProduct> SaveSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Put, V1 + "spray-products/" + Id(product.Id), product, ct);
+    public Task RemoveSprayProductAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSprayProductResponse>(HttpMethod.Delete, V1 + "spray-products/" + Id(id), null, ct);
     public Task RemoveSupportAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSupportResponse>(HttpMethod.Delete, V1 + "supports/" + Id(id), null, ct);
     public Task RemoveAreaAsync(string id, CancellationToken ct = default) => SendAsync<DeleteAreaResponse>(HttpMethod.Delete, V1 + "areas/" + Id(id), null, ct);
     public Task<PlaceBedResponse> PlaceAsync(PlaceBedRequest place, CancellationToken ct = default) => SendAsync<PlaceBedResponse>(HttpMethod.Post, $"{V1}beds/{Id(place.Id)}:place", place, ct);

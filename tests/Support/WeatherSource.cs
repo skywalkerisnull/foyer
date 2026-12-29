@@ -24,6 +24,12 @@ public sealed class WeatherSource : HttpMessageHandler
     /// <summary>Every hour's gusts, in km/h.</summary>
     public double Gust { get; set; } = 25.6;
 
+    /// <summary>Every hour's wind, in km/h.</summary>
+    public double Wind { get; set; } = 12.3;
+
+    /// <summary>Null: it doesn't give any.</summary>
+    public double? Humidity { get; set; } = 55;
+
     /// <summary>Something that happens while it's thinking.</summary>
     public Func<Task>? Meanwhile { get; set; }
 
@@ -40,14 +46,14 @@ public sealed class WeatherSource : HttpMessageHandler
     {
         const int Hours = 15 * 24;
         var first = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero).AddDays(-7);
-        object Each(double figure) => Enumerable.Repeat(figure, Hours);
+        object Each(double? figure) => Enumerable.Repeat(figure, Hours);
         return JsonSerializer.Serialize(new
         {
             latitude = -30.0, longitude = 150.0, generationtime_ms = 0.2, utc_offset_seconds = 0, timezone = "GMT", timezone_abbreviation = "GMT", elevation = 400.0, hourly_units = new { time = "unixtime" },
             hourly = new Dictionary<string, object>
             {
-                ["time"] = Enumerable.Range(0, Hours).Select(h => first.AddHours(h).ToUnixTimeSeconds()), ["temperature_2m"] = Each(Temperature), ["relative_humidity_2m"] = Each(55), ["dew_point_2m"] = Each(12.1),
-                ["precipitation"] = Each(Rain), ["precipitation_probability"] = Each(20), ["wind_speed_10m"] = Each(12.3), ["wind_gusts_10m"] = Each(Gust), ["wind_direction_10m"] = Each(180), ["cloud_cover"] = Each(40),
+                ["time"] = Enumerable.Range(0, Hours).Select(h => first.AddHours(h).ToUnixTimeSeconds()), ["temperature_2m"] = Each(Temperature), ["relative_humidity_2m"] = Each(Humidity), ["dew_point_2m"] = Each(12.1),
+                ["precipitation"] = Each(Rain), ["precipitation_probability"] = Each(20), ["wind_speed_10m"] = Each(Wind), ["wind_gusts_10m"] = Each(Gust), ["wind_direction_10m"] = Each(180), ["cloud_cover"] = Each(40),
                 ["et0_fao_evapotranspiration"] = Each(0.2), ["soil_temperature_6cm"] = Each(19.4),
             },
         });

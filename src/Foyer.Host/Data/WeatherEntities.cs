@@ -68,6 +68,8 @@ public sealed class WeatherHourEntity
     public decimal? RainMm { get; set; }
     public short? RainChancePct { get; set; }
     public decimal? WindKmh { get; set; }
+    /// <summary>As it was forecast, whatever a sensor measured.</summary>
+    public decimal? ForecastWindKmh { get; set; }
     public decimal? GustKmh { get; set; }
     public short? WindFromDeg { get; set; }
     public short? CloudPct { get; set; }

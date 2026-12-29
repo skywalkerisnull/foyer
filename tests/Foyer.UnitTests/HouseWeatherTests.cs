@@ -161,6 +161,9 @@ public sealed class HouseWeatherTests
     {
         var merged = Assert.Single(HouseRules.Merge([new() { At = Noon, RainMm = 4 }], [new() { At = Noon, RainMm = 0, TemperatureC = 21 }], [new() { At = Noon, TemperatureC = 25, Et0Mm = 0.3m }]));
         Assert.Equal((4m, 21m, 0.3m), (merged.RainMm, merged.TemperatureC, merged.Et0Mm));
+        // The forecast's wind stays beside the sensor's: spraying goes by whichever is stricter.
+        var wind = Assert.Single(HouseRules.Merge([new() { At = Noon, WindKmh = 6 }], [new() { At = Noon, WindKmh = 18, ForecastWindKmh = 18 }]));
+        Assert.Equal((6m, 18m), (wind.WindKmh, wind.ForecastWindKmh));
     }
 
     /// <summary>FAO Irrigation and Drainage Paper 56, example 8: 13.1 mm a day at 20 degrees south on 3 September, read 28 December 2026.</summary>

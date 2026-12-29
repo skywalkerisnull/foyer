@@ -91,6 +91,26 @@
   }
   window.addEventListener('pageshow', event => { if (event.persisted && foyer.offline()) renew(); });
 
+  // Whether to spray goes by the hour, so it's asked again when one has turned, and when the page is come back to. Without a connection an old yes doesn't stand.
+  const seen = new WeakMap();
+  function again(back) {
+    const outlook = document.querySelector('#outlook[data-worked]');
+    if (!outlook) return;
+    if (!seen.has(outlook)) seen.set(outlook, Date.now());
+    if (document.hidden) return;
+    // By how long it's been here, as the device's clock may be wrong.
+    const [then, been, hour] = [+outlook.dataset.worked, Date.now() - seen.get(outlook), 3600000];
+    if (Math.floor(then / hour) === Math.floor((then + been) / hour) && !(back && been > 60000)) return;
+    if (!foyer.offline()) return void location.reload();
+    outlook.querySelector('h2').textContent = "Can't say: this was worked out earlier, and there's no connection.";
+    outlook.querySelector('ul')?.remove();
+    document.getElementById('next')?.remove();
+  }
+  document.addEventListener('visibilitychange', () => again(true));
+  window.addEventListener('pageshow', event => { if (event.persisted) again(true); });
+  foyer.onPage(() => again(false));
+  setInterval(() => again(false), 30000);
+
   foyer.onPage(() => {
     if (!foyer.saved || !location.pathname.startsWith('/potager/')) return;
     renew();
