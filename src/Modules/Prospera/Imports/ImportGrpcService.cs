@@ -25,7 +25,7 @@ namespace Prospera.Server.Imports;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ImportGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
-    PaymentLinker linker, AccountGrpcService accountService, ISettings settings)
+    PaymentLinker linker, AccountGrpcService accountService, ISettings settings, ILogger<ImportGrpcService> logger)
     : ImportService.ImportServiceBase
 {
     private const int MaxColumn = 199;
@@ -305,10 +305,22 @@ public sealed partial class ImportGrpcService(
         return await LinkedAsync(id, ct);
     }
 
+    /// <summary>The import as it is once it is linked. It is saved already, so linking that fails or takes too long is no failure of it: <see cref="ImportLinker"/> does it later.</summary>
     private async Task<ConfirmImportResponse> LinkedAsync(Guid id, CancellationToken ct)
     {
-        await linker.LinkImportAsync(id, ct);
-        return new() { Import = await ToMessageAsync(await db.Imports.AsNoTracking().SingleAsync(i => i.Id == id, ct), ct) };
+        try
+        {
+            await linker.LinkImportAsync(id, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Linking the transfers of import {Import} failed as it was confirmed. It is tried again soon.", id);
+            db.ChangeTracker.Clear();
+        }
+
+        // Gone when everything was cleared meanwhile.
+        var import = await db.Imports.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Import");
+        return new() { Import = await ToMessageAsync(import, ct) };
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
