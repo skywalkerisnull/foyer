@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests.Web;
 
@@ -101,5 +103,139 @@ public class SleepTests(Containers containers)
         Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
         using var woke = await api.PostAsync("/feeding/v1/sleeps/0:end?start_client_id=" + id, null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, woke.StatusCode);
+    }
+
+    /// <summary>With no signal for longer than what counts as just now, it's still what woke them.</summary>
+    [Theory, InlineData("feed"), InlineData("nappy")]
+    public async Task What_a_phone_kept_wakes_them_when_it_was_logged(string kind)
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
+        using var api = await app.ApiAsync();
+        var browser = await app.SignInAsync("sam");
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(3), SaidTime = Rest.Ago(3) });
+        async Task<Sleep> SendAsync(double pressed, double had)
+        {
+            var (page, at) = (await browser.PageAsync($"/feeding/log/{kind}"), DateTime.UtcNow.AddHours(-had));
+            (string, string?)[] typed = [("pressed", $"{DateTime.UtcNow.AddHours(-pressed):O}"), ("date", $"{at:yyyy-MM-dd}"), ("time", $"{at:HH:mm}"), kind == "feed" ? ("formula", "true") : ("wet", "1")];
+            var (action, fields) = Browsing.Form(page, "log-" + kind, typed);
+            using var late = new HttpRequestMessage(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", Rest.NewId() } } };
+            using (await browser.SendAsync(late, TestContext.Current.CancellationToken)) { }
+            return (await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps[0];
+        }
+
+        // Before they fell asleep, and one put in long after it was had.
+        Assert.Null((await SendAsync(4, 4)).EndTime);
+        Assert.Null((await SendAsync(0.5, 2)).EndTime);
+        var ended = (await SendAsync(1, 1)).EndTime;
+        Assert.NotNull(ended);
+        Assert.InRange((DateTime.UtcNow - ended.ToDateTime()).TotalMinutes, 58, 63);
+        // A phone whose clock is behind says it was pressed before it was had: that isn't when they woke.
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.9), SaidTime = Rest.Ago(0.9) });
+        Assert.Null((await SendAsync(0.7, 0.5)).EndTime);
+        Assert.NotNull((await SendAsync(0.5, 0.5)).EndTime);
+        // The next sleep, begun since, isn't ended by one from before it.
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(0.4), SaidTime = Rest.Ago(0.4) });
+        Assert.Null((await SendAsync(0.7, 0.7)).EndTime);
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        // No signal for so long that the sleep is over a day old when it comes, though it was a night's when it was logged.
+        await db.SleepSessions.ExecuteUpdateAsync(s => s.SetProperty(x => x.StartTime, x => x.StartTime.AddHours(-30)).SetProperty(x => x.EndTime, x => x.EndTime == null ? null : x.EndTime.Value.AddHours(-30)), TestContext.Current.CancellationToken);
+        var night = (await SendAsync(20, 20)).EndTime;
+        Assert.NotNull(night);
+        Assert.InRange((DateTime.UtcNow - night.ToDateTime()).TotalHours, 19.9, 20.1);
+        Assert.Equal(kind == "feed" ? 7 : 0, (await api.GetAsync<ListFeedsResponse>("feeds")).Feeds.Count);
+    }
+
+    /// <summary>
+    /// Asleep from the evening, a dream feed logged with no signal, and "Awake now" in the morning on a phone that still says asleep. The feed
+    /// ends the sleep as it arrives, but whoever was there says when they woke.
+    /// </summary>
+    [Theory, InlineData("feeds"), InlineData("nappies")]
+    public async Task Awake_now_stands_over_an_end_that_a_late_feed_gave(string kind)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var night = await StartedAsync(api, 11);
+        await LateAsync(api, kind, 8, 8);
+        await LateAsync(api, kind, 4, 4);
+        Assert.InRange((await OneAsync(api, night.Id)).Minutes, 179, 181);
+        var woke = Rest.Ago(0.5);
+        Assert.Equal(woke, (await EndAsync(api, night.Id, woke)).EndTime);
+        Assert.InRange((await OneAsync(api, night.Id)).Minutes, 629, 631);
+        // Somebody said that, so it stays.
+        Assert.Equal(woke, (await EndAsync(api, night.Id, Rest.Ago(0.2))).EndTime);
+    }
+
+    [Fact]
+    public async Task But_not_over_what_somebody_said_or_into_the_sleep_after_it()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var night = await StartedAsync(api, 11);
+        await LateAsync(api, "feeds", 8, 8);
+        var fixedBy = await OneAsync(api, night.Id);
+        fixedBy.EndTime = Rest.Ago(7.95);
+        fixedBy = await api.PutAsync<Sleep>($"sleeps/{night.Id}", fixedBy);
+        Assert.Equal(fixedBy.EndTime, (await EndAsync(api, night.Id, Rest.Ago(0.5))).EndTime);
+
+        await StartedAsync(api, 5);
+        var second = (await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps.MaxBy(s => s.StartTime.Seconds)!;
+        await LateAsync(api, "feeds", 4, 4);
+        var ended = (await OneAsync(api, second.Id)).EndTime;
+        Assert.NotNull(ended);
+        await StartedAsync(api, 3);
+        Assert.Equal(ended, (await EndAsync(api, second.Id, Rest.Ago(0.5))).EndTime);
+
+        // One logged as it was had was seen to wake them by everybody.
+        var last = (await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps.MaxBy(s => s.StartTime.Seconds)!;
+        await api.PostAsync<Feed>("feeds", new Feed { Breast = true });
+        ended = (await OneAsync(api, last.Id)).EndTime;
+        Assert.NotNull(ended);
+        Assert.Equal(ended, (await EndAsync(api, last.Id, Rest.Ago(0))).EndTime);
+    }
+
+    /// <summary>"Awake now" waits for a start that's being saved, and then sees it: the first sleep doesn't run into it.</summary>
+    [Fact]
+    public async Task Awake_now_and_the_next_sleep_at_the_same_moment_dont_overlap()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var night = await StartedAsync(api, 11);
+        await LateAsync(api, "feeds", 8, 8);
+        var ended = (await OneAsync(api, night.Id)).EndTime;
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        await using var turn = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.sleep'))", TestContext.Current.CancellationToken);
+        var awake = EndAsync(api, night.Id, Rest.Ago(0.5));
+        await Task.WhenAny(awake, Task.Delay(1500, TestContext.Current.CancellationToken));
+        Assert.False(awake.IsCompleted);
+        // As the start whose turn it is saves it.
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(2) });
+        await turn.CommitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(ended, (await awake).EndTime);
+    }
+
+    /// <summary>Had at seven and put in at four past with no signal; meanwhile somebody else said they've been asleep since seven.</summary>
+    [Theory, InlineData("feeds"), InlineData("nappies")]
+    public async Task A_late_feed_leaves_a_sleep_that_began_after_it_was_had(string kind)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var since = Rest.Ago(0.5);
+        var sleep = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = since });
+        await LateAsync(api, kind, 0.5, 0.5 - 4 / 60.0, since);
+        Assert.Null((await OneAsync(api, sleep.Id)).EndTime);
+    }
+
+    private static Task<Sleep> StartedAsync(HttpClient api, double ago) => api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(ago), SaidTime = Rest.Ago(ago) });
+    private static Task<Sleep> OneAsync(HttpClient api, int id) => api.GetAsync<Sleep>($"sleeps/{id}");
+    private static string Url(Google.Protobuf.WellKnownTypes.Timestamp at) => Uri.EscapeDataString(at.ToDateTime().ToString("O"));
+    private static Task<Sleep> EndAsync(HttpClient api, int id, Google.Protobuf.WellKnownTypes.Timestamp at) => api.PostAsync<Sleep>($"sleeps/{id}:end?end_time={Url(at)}");
+
+    /// <summary>One a phone kept: had and logged that many hours ago, and sent now.</summary>
+    private static async Task LateAsync(HttpClient api, string kind, double had, double logged, Google.Protobuf.WellKnownTypes.Timestamp? at = null)
+    {
+        at ??= Rest.Ago(had);
+        if (kind == "feeds") await api.PostAsync<Feed>($"feeds?logged_time={Url(Rest.Ago(logged))}", new Feed { Formula = true, Time = at });
+        else await api.PostAsync<Nappy>($"nappies?logged_time={Url(Rest.Ago(logged))}", new Nappy { Wet = NappySize.Small, Time = at });
     }
 }

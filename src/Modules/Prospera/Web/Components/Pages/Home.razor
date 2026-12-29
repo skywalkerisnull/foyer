@@ -62,7 +62,7 @@ else
             }
         </section>
         <section class="part" aria-labelledby="money">
-            <div class="part-head"><h2 id="money">@BudgetText.MonthName(today) so far</h2><a href="/prospera/flow">Money flow</a></div>
+            <div class="part-head"><h2 id="money">@BudgetText.MonthName(today) so far</h2><a href="@FlowText.Url(new("month"))">Money flow</a></div>
             <dl class="home-month">
                 <div><dt>Money in</dt><dd><PanelLink Href="@MoneyInOut.Address" Query="false" aria-label="@($"Money in, {MoneyText.Format(month.IncomeCents)}, by category")"><Money Cents="month.IncomeCents" /></PanelLink></dd></div>
                 <div><dt>Money out</dt><dd><PanelLink Href="@MoneyInOut.Address" Query="false" aria-label="@($"Money out, {MoneyText.Format(-month.SpendingCents)}, by category")"><Money Cents="-month.SpendingCents" /></PanelLink></dd></div>

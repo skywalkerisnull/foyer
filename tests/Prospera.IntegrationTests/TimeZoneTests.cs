@@ -209,7 +209,7 @@ public class TimeZoneTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixt
         Assert.DoesNotContain("Late", away, StringComparison.Ordinal);
         Assert.Contains("Rent hasn't been seen", Pages.Words(await atHome.ReadPageAsync("/prospera/attention")), StringComparison.Ordinal);
         Assert.DoesNotContain("Rent hasn't been seen", Pages.Words(await behind.ReadPageAsync("/prospera/attention")), StringComparison.Ordinal);
-        var flow = Pages.Words(await behind.ReadPageAsync("/prospera/flow?view=planned"));
+        var flow = Pages.Words(await behind.ReadPageAsync("/prospera/flow?period=month&view=planned"));
         Assert.DoesNotContain("day late", flow, StringComparison.Ordinal);
         Assert.Contains("Due today", flow, StringComparison.Ordinal);
     }

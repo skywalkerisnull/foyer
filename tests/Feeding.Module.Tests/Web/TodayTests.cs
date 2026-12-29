@@ -23,7 +23,7 @@ public class TodayTests(Containers containers)
         await using var _ = app;
         var form = await browser.PageAsync("/feeding/log/feed");
         using var saved = await browser.SubmitAsync(form, "log-feed", ("breast", null), ("formula", "true"), ("formula_ml", "125"), ("notes", "Hungry <b>"), ("date", "2026-01-10"), ("time", "09:30"));
-        Assert.Equal((HttpStatusCode.Redirect, "/feeding/today"), (saved.StatusCode, saved.Headers.Location!.IsAbsoluteUri ? saved.Headers.Location.PathAndQuery : saved.Headers.Location.ToString()));
+        Assert.Equal((HttpStatusCode.Redirect, "/feeding/today?done=logged-feed"), (saved.StatusCode, saved.Headers.Location!.IsAbsoluteUri ? saved.Headers.Location.PathAndQuery : saved.Headers.Location.ToString()));
         var feed = Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds?from=2026-01-01T00:00:00Z&to=2026-02-01T00:00:00Z")).Feeds);
         // Summer time there, though it's asked in any season.
         Assert.Equal((false, 125, "Hungry <b>", Rest.At("2026-01-09T22:30Z")), (feed.Breast, feed.FormulaMl, feed.Notes, feed.Time));

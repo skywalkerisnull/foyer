@@ -80,13 +80,16 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     public async Task<IReadOnlyList<Medicine>> MedicinesAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines", null, ct)).Medicines;
 
     /// <summary><paramref name="onlyIfDue"/> is about its vitamin D, as for a dose.</summary>
-    public Task<Feed> AddAsync(Feed feed, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Feed>(HttpMethod.Post, At + (onlyIfDue ? "feeds?only_if_due=true" : "feeds"), feed, ct);
-    public Task<Nappy> AddAsync(Nappy nappy, CancellationToken ct) => SendAsync<Nappy>(HttpMethod.Post, At + "nappies", nappy, ct);
+    public Task<Feed> AddAsync(Feed feed, CancellationToken ct, bool onlyIfDue = false, DateTime? logged = null) =>
+        SendAsync<Feed>(HttpMethod.Post, $"{At}feeds?only_if_due={(onlyIfDue ? "true" : "false")}{Logged(logged)}", feed, ct);
+    public Task<Nappy> AddAsync(Nappy nappy, CancellationToken ct, DateTime? logged = null) => SendAsync<Nappy>(HttpMethod.Post, $"{At}nappies?{Logged(logged).TrimStart('&')}".TrimEnd('?'), nappy, ct);
+    private static string Logged(DateTime? at) => at is { } t ? "&logged_time=" + Iso(t) : "";
     public Task<Sleep> AddAsync(Sleep sleep, CancellationToken ct) => SendAsync<Sleep>(HttpMethod.Post, At + "sleeps", sleep, ct);
     /// <summary><paramref name="onlyIfDue"/>: refused, for "only_if_due", when it's too soon or over the most.</summary>
     public Task<Dose> AddAsync(Dose dose, CancellationToken ct, bool onlyIfDue = false) => SendAsync<Dose>(HttpMethod.Post, At + (onlyIfDue ? "doses?only_if_due=true" : "doses"), dose, ct);
-    public Task<GetDoseCheckResponse> DoseCheckAsync(int medicine, DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?medicine_id={medicine}{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
-    public Task<GetDoseCheckResponse> VitaminDCheckAsync(DateTime? at, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?vitamin_d=true{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
+    public Task<GetDoseCheckResponse> DoseCheckAsync(int medicine, DateTime? at, CancellationToken ct, int but = 0) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?medicine_id={medicine}{(but > 0 ? $"&but_id={but}" : "")}{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
+    /// <param name="but">The feed it's on already.</param>
+    public Task<GetDoseCheckResponse> VitaminDCheckAsync(DateTime? at, CancellationToken ct, int but = 0) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?vitamin_d=true{(but > 0 ? $"&but_id={but}" : "")}{(at is { } t ? "&time=" + Iso(t) : "")}", null, ct);
     public Task<GetDoseCheckResponse> DoseCheckAsync(Guid client, CancellationToken ct) => SendAsync<GetDoseCheckResponse>(HttpMethod.Get, $"{At}doses:check?client_id={client}", null, ct);
     public Task<Measurement> AddAsync(Measurement measured, CancellationToken ct) => SendAsync<Measurement>(HttpMethod.Post, At + "measurements", measured, ct);
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
@@ -123,6 +126,8 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>The zone decides which day a changed time falls on.</summary>
     public Task ChangeAsync<T>(string kind, int id, T record, string zone, CancellationToken ct) where T : IMessage, new() =>
         PutAsync<T>(One(kind, id) + (kind is "solids" or "meal" or "reaction" ? $"?time_zone={Uri.EscapeDataString(zone)}" : ""), record, ct);
+    /// <summary>A dose, or a feed or nappy with vitamin D, refused under only_if_due when it would be too soon where it's moved to.</summary>
+    public Task ChangeIfDueAsync<T>(string kind, int id, T record, CancellationToken ct) where T : IMessage, new() => PutAsync<T>(One(kind, id) + "?only_if_due=true", record, ct);
     /// <param name="also">Other children to plan it for too.</param>
     /// <param name="yes">What they've reacted to and it's to be planned anyway, as the refusal gave it.</param>
     public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct, IEnumerable<int>? also = null, IEnumerable<string>? yes = null)

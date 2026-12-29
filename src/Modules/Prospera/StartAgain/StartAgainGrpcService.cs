@@ -12,7 +12,7 @@ namespace Prospera.Server.StartAgain;
 
 /// <summary>Clearing all of Prospera and putting it back. <see cref="KeptCopies"/> does the work; this says who may, and when.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson current, KeptCopies copies, TimeProvider clock, ISettings settings, ILogger<StartAgainGrpcService> logger)
+public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson current, KeptCopies copies, TimeProvider clock, ISettings settings, INotifier notifier, ILogger<StartAgainGrpcService> logger)
     : StartAgainService.StartAgainServiceBase
 {
     /// <summary>What has to be typed.</summary>
@@ -80,6 +80,7 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
             if (told != 0 && told != keptDays) throw RpcErrors.Precondition("How long a copy is kept was changed since you opened this page. Nothing was changed. Look at it again first.");
             // Before the work, which takes the caller away with everybody else.
             var (by, person) = (current.SignIn, await current.GetAsync(ct));
+            var notices = await db.BillReminders.Where(r => !r.Over).Select(r => r.Notice).Distinct().ToListAsync(ct);
             var counts = await work();
             var now = clock.GetUtcNow();
             db.StartAgains.Add(new()
@@ -89,6 +90,8 @@ public sealed class StartAgainGrpcService(ProsperaDbContext db, CurrentPerson cu
             });
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
+            // What people were told of bills that aren't here any more.
+            foreach (var notice in notices) await notifier.WithdrawAsync(ProsperaModule.Id, notice, ct: CancellationToken.None);
         }
         catch (ProsperaBusyException)
         {
