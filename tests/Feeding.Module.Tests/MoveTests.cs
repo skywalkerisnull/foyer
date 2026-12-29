@@ -156,10 +156,9 @@ public class MoveTests(Containers containers)
         Assert.Superset(Theirs.ToHashSet(), before.Select(c => c.Split(' ')[0]).ToHashSet());
         await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
         await using var app = await FeedingApp.StartAsync(containers, database);
-        // The child's details and how formula is worked out were two settings, and are the child's own.
-        var settings = "AppSettings ";
-        Assert.Equal(before.Where(c => !c.StartsWith(settings, StringComparison.Ordinal)), (await CountsAsync(database, "feeding")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal) && !c.StartsWith(settings, StringComparison.Ordinal)));
-        Assert.Equal([$"{int.Parse(before.Single(c => c.StartsWith(settings, StringComparison.Ordinal))[settings.Length..], System.Globalization.CultureInfo.InvariantCulture) - 2}"], await ReadAsync(database, "SELECT count(*) FROM feeding.\"AppSettings\""));
+        Assert.Equal(before, (await CountsAsync(database, "feeding")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal)));
+        // The child's details and how formula is worked out were two settings, and are the child's own. What they were is kept where nothing looks.
+        Assert.Equal(["BabyProfile.before", "FormulaSettings.before"], await ReadAsync(database, """SELECT "Key" FROM feeding."AppSettings" WHERE "Key" ~ '^(BabyProfile|FormulaSettings|Medicines)' ORDER BY 1"""));
         foreach (var table in Theirs)
         {
             Assert.Equal([before.Single(c => c.StartsWith(table + " ", StringComparison.Ordinal)).Split(' ')[1]], await ReadAsync(database, $"SELECT count(*) FROM feeding.\"{table}\" WHERE \"BabyId\" = (SELECT \"Id\" FROM feeding.\"Babies\")"));
@@ -197,7 +196,7 @@ public class MoveTests(Containers containers)
         var before = (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal)));
         await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
         Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal))));
-        Assert.Equal([profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile', 'BabyProfile.lost')"""));
+        Assert.Equal([profile, profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile.before', 'BabyProfile.lost')"""));
         Assert.Equal(["||unspecified|2|1"], await ReadAsync(database, TheChild));
         Assert.Equal(["true"], await ReadAsync(database, """SELECT ("FormulaSettings" IS NOT NULL)::text FROM "Babies" """));
     }
@@ -276,52 +275,106 @@ public class MoveTests(Containers containers)
         Assert.Equal(doses, await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
     }
 
-    /// <summary>The database kept two versions in step until 30 December 2026. Taken away, whoever there is keeps all there is, and only the second copy goes.</summary>
-    [Theory, InlineData(1), InlineData(2)]
-    public async Task What_kept_the_version_before_running_goes_and_nothing_else_does(int children)
+    private const string Kept = "20261228190844_KeepTheVersionBefore", Dropped = "20261229213520_DropTheVersionBefore";
+
+    /// <summary>With what kept two versions in step until 30 December 2026, and used since: medicines added, given and stopped, and the details changed.</summary>
+    private async Task<string> KeptInStepAsync()
     {
         var database = await InTheOldShapeAsync("""{"Name":"Invented","Initial":"I","DateOfBirth":"2026-03-04","BirthWeightGrams":3420.5,"BirthHeightCm":51.25,"Sex":"female","Notes":"Eczema"}""");
         await using var db = Open(database);
-        var migrator = db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>();
-        await migrator.MigrateAsync("20261228190844_KeepTheVersionBefore", Ct);
-        // As it's been used since: given and stopped, by the version before and by this one, and the details changed.
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(Kept, Ct);
         await ReadAsync(database, """
             INSERT INTO "Medicines" ("Name", "IntervalHours", "SortOrder", "IsActive", "CreatedAt", "IsDeleted") VALUES ('By it', 4, 0, true, now(), false), ('By it, stopped', 4, 0, false, now(), false);
             UPDATE "MedicinesForBabies" SET "Given" = NOT "Given" WHERE "MedicineId" = 1;
             UPDATE "Babies" SET "Notes" = 'None now', "FormulaSettings" = '{"FeedsPerDay":8}';
             """);
-        if (children == 2)
-            await ReadAsync(database, """
-                INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('Jay', 'unspecified', '', 1, false, now(), false);
-                INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "IntervalHours", "CreatedAt") SELECT 2, "Id", "Id" <> 1, 12, now() FROM "Medicines";
-                UPDATE "MedicinesForBabies" SET "Given" = false WHERE "BabyId" = 1;
-                """);
-
-        // Every row there is, whole, but for the column that goes.
-        async Task<List<string>> AllAsync()
-        {
-            List<string> rows = [];
-            foreach (var table in await TablesAsync(database, "public"))
-                rows.AddRange((await ReadAsync(database, $"SELECT (to_jsonb(t) - 'IsActive')::text FROM \"{table}\" t")).Select(r => table + " " + r).Where(r => !r.StartsWith("__EFMigrationsHistory", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
-            return rows;
-        }
-
-        var before = await AllAsync();
-        Assert.Equal(["7"], await ReadAsync(database, Bridge));
-        await migrator.MigrateAsync("20261229213520_DropTheVersionBefore", Ct);
-        var after = await AllAsync();
-        Assert.Empty(after.Except(before));
-        Assert.Equal(["BabyProfile", "FormulaSettings"], before.Except(after).Select(gone => System.Text.RegularExpressions.Regex.Match(gone, "^AppSettings .*\"Key\": \"(\\w+)\"").Groups[1].Value).Order());
-        Assert.Equal(before.Count - 2, after.Count);
-
-        // No function of ours is left, nor anything that would set one off, nor the column.
-        Assert.Equal(["0"], await ReadAsync(database, Bridge));
-        Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal"));
-        Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE table_name = 'Medicines' AND column_name = 'IsActive'"));
+        return database;
     }
 
-    // Not an extension's.
-    private const string Bridge = "SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')";
+    private static async Task DropAsync(string database)
+    {
+        await using var db = Open(database);
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(Dropped, Ct);
+    }
+
+    /// <summary>Every row there is, whole, but for the column that goes unless it's asked for.</summary>
+    private static async Task<List<string>> AllAsync(string database, bool column = false)
+    {
+        List<string> rows = [];
+        foreach (var table in (await TablesAsync(database, "public")).Where(t => t != "__EFMigrationsHistory"))
+            rows.AddRange((await ReadAsync(database, $"SELECT ({(column ? "to_jsonb(t)" : "to_jsonb(t) - 'IsActive'")})::text FROM \"{table}\" t")).Select(r => table + " " + r).Order(StringComparer.Ordinal));
+        return rows;
+    }
+
+    // None of an extension's functions.
+    private const string Bridge = """
+        SELECT concat_ws(' ', (SELECT count(*) FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')),
+            (SELECT count(*) FROM pg_trigger WHERE NOT tgisinternal), (SELECT count(*) FROM information_schema.columns WHERE table_name = 'Medicines' AND column_name = 'IsActive'))
+        """;
+    private const string Settings = """SELECT "Key" || ' ' || "Value" FROM "AppSettings" WHERE "Key" ~ '^(BabyProfile|FormulaSettings|Medicines)' ORDER BY "Key" """;
+
+    /// <summary>All that's there stays: the two settings under other names, and with several children what the column said, which by then is no child's.</summary>
+    [Theory, InlineData("one in agreement"), InlineData("two who differ"), InlineData("two, one of them deleted"), InlineData("none")]
+    public async Task What_kept_the_version_before_running_goes_and_nothing_else_does(string children)
+    {
+        var database = await KeptInStepAsync();
+        if (children.StartsWith("two", StringComparison.Ordinal))
+            // What's so of the first is stopped, which changes nothing of the other's, and nobody has said of one medicine whether the second has it.
+            await ReadAsync(database, $"""
+                INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('Jay', 'unspecified', '', 1, false, now(), {children.Contains("deleted")});
+                INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "IntervalHours", "CreatedAt") SELECT 2, "Id", "Id" <> 1, 12, now() FROM "Medicines" WHERE "Id" <> 2;
+                UPDATE "MedicinesForBabies" SET "Given" = NOT "Given" WHERE "BabyId" = 1;
+                """);
+        else if (children == "none")
+            await ReadAsync(database, $"""TRUNCATE "Babies" CASCADE""");
+        // The one the medicine is unsaid for is read as not given, and it's off: no difference.
+        else await ReadAsync(database, """DELETE FROM "MedicinesForBabies" WHERE "MedicineId" = (SELECT "Id" FROM "Medicines" WHERE "Name" = 'By it, stopped')""");
+        var (before, settings, medicines) = (await AllAsync(database), await ReadAsync(database, Settings), await ReadAsync(database, """SELECT concat("Id", ' ', "IsActive"::text) FROM "Medicines" ORDER BY "Id" """));
+        Assert.Equal(["7 15 1"], await ReadAsync(database, Bridge));
+        Assert.Equal(["BabyProfile", "FormulaSettings"], settings.Select(s => s.Split(' ')[0]));
+
+        await DropAsync(database);
+        Assert.Equal(["0 0 0"], await ReadAsync(database, Bridge));
+        var after = await ReadAsync(database, Settings);
+        Assert.Equal(settings.Select(s => s.Replace("BabyProfile ", "BabyProfile.before ", StringComparison.Ordinal).Replace("FormulaSettings ", "FormulaSettings.before ", StringComparison.Ordinal)), after.Take(2));
+        Assert.Contains("\"Initial\"", after[0], StringComparison.Ordinal);
+        var column = after.Skip(2).ToList();
+        if (children == "one in agreement") Assert.Empty(column);
+        else
+        {
+            var kept = System.Text.Json.JsonDocument.Parse(Assert.Single(column)["Medicines.IsActive.before ".Length..]).RootElement;
+            Assert.Equal(medicines, kept.EnumerateObject().OrderBy(m => int.Parse(m.Name, System.Globalization.CultureInfo.InvariantCulture)).Select(m => $"{m.Name} {(m.Value.GetBoolean() ? "true" : "false")}"));
+        }
+
+        // Every other row in every table is the same, whole.
+        static IEnumerable<string> Others(List<string> all) => all.Where(r => !System.Text.RegularExpressions.Regex.IsMatch(r, "^AppSettings .*\"Key\": \"(BabyProfile|FormulaSettings|Medicines)"));
+        Assert.Equal(Others(before), Others(await AllAsync(database)));
+    }
+
+    /// <summary>With one child the two are kept the same, so if they weren't, one of them would be wrong and nobody could say which afterwards.</summary>
+    [Theory, InlineData("differs"), InlineData("unsaid")]
+    public async Task If_the_only_childs_medicines_differ_it_stops_with_everything_still_there(string how)
+    {
+        var database = await KeptInStepAsync();
+        // Given, and in step. Taken away a moment later, as the database would put them back in the same breath.
+        await ReadAsync(database, """UPDATE "MedicinesForBabies" SET "Given" = true WHERE "MedicineId" IN (1, 2)""");
+        await ReadAsync(database, how == "differs"
+            ? """ALTER TABLE "MedicinesForBabies" DISABLE TRIGGER given_to_medicine; UPDATE "MedicinesForBabies" SET "Given" = false WHERE "MedicineId" IN (1, 2); ALTER TABLE "MedicinesForBabies" ENABLE TRIGGER given_to_medicine"""
+            : """DELETE FROM "MedicinesForBabies" WHERE "MedicineId" IN (1, 2)""");
+        var before = await AllAsync(database, column: true);
+        var said = await Assert.ThrowsAsync<PostgresException>(() => DropAsync(database));
+        // How many, and neither which nor whose.
+        Assert.Equal("Whether a medicine is given is kept in two places, and they differ for 2. Nothing was changed.", said.MessageText);
+        Assert.Null(said.Detail);
+        Assert.Equal(before, await AllAsync(database, column: true));
+        Assert.Equal(["7 15 1"], await ReadAsync(database, Bridge));
+        Assert.Equal([Kept], await ReadAsync(database, """SELECT max("MigrationId") FROM "__EFMigrationsHistory" """));
+
+        // Put right, it goes on.
+        await ReadAsync(database, """UPDATE "Medicines" m SET "IsActive" = coalesce((SELECT f."Given" FROM "MedicinesForBabies" f WHERE f."MedicineId" = m."Id"), false)""");
+        await DropAsync(database);
+        Assert.Equal(["0 0 0"], await ReadAsync(database, Bridge));
+    }
 
     /// <summary>The app's own services, but for the module's logger.</summary>
     private sealed class Heard(IServiceProvider app) : IServiceProvider, ILogger<FeedingModule>
