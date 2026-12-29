@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
 @attribute [Panel]
 @inherits AccountPanelBase
+@using Prospera.Server.Forecasts
 @using Prospera.Server.Infrastructure
 @using Prospera.Server.Web.Components.Accounts
 @if (Account is null) { return; } @* still loading *@
@@ -13,7 +14,7 @@
             <input type="hidden" name="version" value="@Account.Version" />
             @if (values.Any(v => v.Reconciled)) { <p>Changing the opening balance will stop the reconciled statements agreeing.</p> }
             <AccountFields Account="Account" People="Names.People" Today="Mine.Today" HasEntries="hasEntries" />
-            @if (Account.Kind == AccountKind.Offset) { <p class="small soft">If you change its kind, its loan counts it as an offset up to last night. Nothing else changes.</p> }
+            @foreach (var line in AccountText.OnKindChange(Account.Kind, offsets?.IsLinked(Mine.Today) == true, offsets?.HasHomeLoan == true)) { <p class="small soft">@line</p> }
         </PostForm>
     }
 </PanelPage>
@@ -21,10 +22,12 @@
 @code {
     private IReadOnlyList<RecordedValue> values = [];
     private bool hasEntries;
+    private OffsetTimes? offsets;
 
     protected override async Task LoadAsync(Account account, CancellationToken ct)
     {
         values = await Api.ListValuesAsync(account.Id, ct);
+        if (account.Kind.HoldsCash()) offsets = await OffsetTimes.LoadAsync(Api, account.Id, Names.Accounts, ct);
         hasEntries = values.Count > 0 || await AccountEntries.WhatAsync(Api, account, ct) is not null;
     }
 }

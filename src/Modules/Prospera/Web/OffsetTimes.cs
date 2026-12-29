@@ -28,6 +28,12 @@ internal sealed record OffsetTimes(IReadOnlyList<OffsetTime> Times, IReadOnlyLis
             with.FindAll(l => l.First.ClosedOn is null));
     }
 
+    /// <summary>Whether an open loan has it as an offset now, or will.</summary>
+    public bool IsLinked(DateOnly today) => Times.Any(t => t.Loan.ClosedOn is null && !t.Period.IsOver(today));
+
+    /// <summary>Whether an everyday account can be linked. Other loans seldom have an offset, so only a home loan asks for one.</summary>
+    public bool HasHomeLoan => Open.Any(l => l.Loan.Kind == AccountKind.Mortgage);
+
     /// <summary>The time with a loan that <paramref name="day"/> would begin: where the interest check sends someone. Null when there is none.</summary>
     public OffsetTime? Asked(string? loanId, DateOnly? day) => string.IsNullOrEmpty(loanId) ? null : Times.LastOrDefault(t => t.Loan.Id == loanId && t.Loan.ClosedOn is null && !(t.Period.To?.ToDay() < day));
 }

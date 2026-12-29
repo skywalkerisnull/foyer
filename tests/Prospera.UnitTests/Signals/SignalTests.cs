@@ -147,6 +147,10 @@ public class SignalTests
     [InlineData(2, false)]
     [InlineData(3, true)]
     [InlineData(3, false)]
+    [InlineData(4, true)]
+    [InlineData(4, false)]
+    [InlineData(5, true)]
+    [InlineData(5, false)]
     public void Several_weeks_paid_at_once_are_no_one_off(int times, bool isEarly)
     {
         foreach (var isTransfer in new[] { false, true })
@@ -160,6 +164,7 @@ public class SignalTests
 
             Assert.Empty(said.Unusual);
             Assert.Equal(sign * 500_00, said.For(1));
+            Assert.Equal((said.Goes.Cents, 0), (Now(flow, Step.Recent).Goes.Cents, Now(flow, Step.Recent).Goes.Once.Count));
         }
     }
 

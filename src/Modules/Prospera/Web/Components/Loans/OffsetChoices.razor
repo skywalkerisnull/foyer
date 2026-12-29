@@ -7,7 +7,7 @@
         <p class="hint">What is in these reduces the interest. Tick only the ones linked to this loan. If one stopped, give its last day instead of unticking it.</p>
         @foreach (var offset in Offsets.Concat(Rest))
         {
-            if (Rest.Count > 0 && offset == Rest[0]) { <p class="hint">Your other accounts. Ticking one makes it an offset account.</p> }
+            if (Rest.Count > 0 && offset == Rest[0]) { <p class="hint">Your other accounts. An everyday account stays one when you tick it. A savings account becomes an offset account.</p> }
             var current = OffsetText.Current(Saved, offset.Id, Today);
             <label class="check"><input type="checkbox" name="offset_account_ids" value="@offset.Id" checked="@IsTicked(offset.Id, current)" /> @offset.Name</label>
             <div class="form-grid when-ticked">
@@ -31,15 +31,16 @@
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     /// <summary>The loan's now.</summary>
     [Parameter] public IReadOnlyCollection<OffsetPeriod> Saved { get; set; } = [];
-    /// <summary>Whether the loan is a home loan, or may be. Other loans seldom have an offset, so only offset accounts are offered for them.</summary>
+    /// <summary>Whether the loan is a home loan, or may be. Other loans seldom have an offset, so only offset accounts are offered for them, and what is linked already.</summary>
     [Parameter] public bool ForHome { get; set; } = true;
     [Parameter] public bool WithEnd { get; set; }
     [Parameter] public string? Class { get; set; }
 
-    private List<Account> Offsets => [.. Names.Accounts.Where(a => a.Kind == AccountKind.Offset && (a.ClosedOn is null || OffsetText.Current(Saved, a.Id, Today) is not null))];
+    /// <summary>The offset accounts, and whatever else the loan has as one.</summary>
+    private List<Account> Offsets => [.. Names.Accounts.Where(a => OffsetText.Current(Saved, a.Id, Today) is not null || (a.Kind == AccountKind.Offset && a.ClosedOn is null))];
 
-    /// <summary>The other accounts that could be one: a bank file doesn't say that an account is an offset, so it may be here as an everyday one.</summary>
-    private List<Account> Rest => !ForHome ? [] : [.. Names.Accounts.Where(a => a.Kind != AccountKind.Offset && a.Kind.HoldsCash() && a.ClosedOn is null)];
+    /// <summary>The other accounts that could be one: a bank file doesn't say that an account is an offset, so it may be here as an everyday or savings one.</summary>
+    private List<Account> Rest => !ForHome ? [] : [.. Names.Accounts.Where(a => a.Kind != AccountKind.Offset && a.Kind.HoldsCash() && a.ClosedOn is null && OffsetText.Current(Saved, a.Id, Today) is null)];
 
     /// <summary>Those that are over, and any after the next.</summary>
     private List<OffsetPeriod> Others => [.. Saved.Where(p => OffsetText.Current(Saved, p.AccountId, Today) != p)];

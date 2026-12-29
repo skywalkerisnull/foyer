@@ -12,10 +12,14 @@ internal enum LeftOutFor
 
 internal sealed record LeftOut(Payment Payment, LeftOutFor Why);
 
+/// <param name="Cents">What it counts for, with its sign.</param>
+internal sealed record Answered(Payment Payment, Data.PaymentSaid Said, long Cents);
+
 /// <summary>What is known of one flow.</summary>
 /// <param name="Goes">What counts, over the flow's weeks.</param>
 /// <param name="LeftOut">What of the flow's own weeks doesn't count, oldest first.</param>
-internal sealed record FlowSignal(PaymentFlow Flow, GoingOn Goes, IReadOnlyList<LeftOut> LeftOut)
+/// <param name="Answered">What of the flow's own weeks a person answered about, oldest first.</param>
+internal sealed record FlowSignal(PaymentFlow Flow, GoingOn Goes, IReadOnlyList<LeftOut> LeftOut, IReadOnlyList<Answered>? Answered = null)
 {
     /// <summary>What it comes to over so many weeks, with the sign of its payments.</summary>
     public long For(int weeks) => Forecasting.Rates.Portion(Goes.Cents, weeks, Flow.Weeks.Count);
@@ -42,8 +46,19 @@ internal static class SignalFinder
     /// <param name="records">What the household has paid or been paid besides transfers, of <see cref="RecentPayments.LeastAlikeCents"/> or more: what a payment can be like.</param>
     /// <param name="isOn">Whether the steps are used at all. If not, it is the ordinary rule, and nothing is judged.</param>
     /// <param name="ordinary">The rule that the steps build on. Null is <see cref="Estimators.AsItIs"/>.</param>
-    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null)
+    /// <param name="answers">What people said of payments, by the payment's id. It decides before any of the rules, turned on or off.</param>
+    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null,
+        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null)
     {
+        if (answers is { Count: > 0 })
+        {
+            // What was a one-off is taken away before anything is asked, so it is in no figure and makes nothing else a habit.
+            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records), caution, isOn, ordinary);
+            return found with { Flows = [.. found.Flows.Zip(flows, (signal, flow) => Answer(signal, flow, records, answers))] };
+
+            IReadOnlyList<Payment> Without(IReadOnlyCollection<Payment> some) => [.. some.Where(p => !answers.TryGetValue(p.Id, out var said) || said != Data.PaymentSaid.OneOff)];
+        }
+
         var rule = ordinary ?? Estimators.AsItIs;
         var known = new Records(records);
         var wholes = flows.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
@@ -55,6 +70,37 @@ internal static class SignalFinder
         var past = judged.Select((step, i) => (step, i)).ToDictionary(j => j.step, j => errors.ConvertAll(e => e[j.i]));
         var (used, steps) = isOn ? Choice.Of(stands, past) : (Step.Recent, []);
         return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count);
+    }
+
+    /// <summary>Puts back what will happen again where the rules left it out. What they count already stays as it is.</summary>
+    private static FlowSignal Answer(FlowSignal signal, PaymentFlow flow, IReadOnlyCollection<Payment> records, IReadOnlyDictionary<Guid, Data.PaymentSaid> answers)
+    {
+        var (goes, left, answered) = (signal.Goes, signal.LeftOut, new List<Answered>());
+        foreach (var one in flow.Payments.Where(p => p.On >= flow.Weeks.From && p.On <= flow.Weeks.To && answers.ContainsKey(p.Id)).OrderBy(p => p.On).ThenBy(p => p.Id))
+        {
+            var (said, counts) = (answers[one.Id], goes.Counted.GetValueOrDefault(one.Id));
+            if (said == Data.PaymentSaid.Again && !goes.Counted.ContainsKey(one.Id))
+            {
+                IReadOnlyCollection<Payment> alike = [.. (flow.IsTransfer ? flow.Payments : records).Where(p => !answers.TryGetValue(p.Id, out var other) || other != Data.PaymentSaid.OneOff)];
+                counts = RecentPayments.Again(one, alike, flow.Weeks, flow.Since, flow.IsTransfer);
+                List<long> once = [.. goes.Once];
+                once.Remove(Math.Abs(one.Cents));
+                goes = goes with { Cents = goes.Cents + counts, Once = once, Counted = new Dictionary<Guid, long>(goes.Counted) { [one.Id] = counts } };
+                left = [.. left.Where(l => l.Payment.Id != one.Id)];
+            }
+
+            // Nobody has to look further back to know.
+            if (said == Data.PaymentSaid.Again && goes.Unsure.Contains(Math.Abs(one.Cents)))
+            {
+                List<long> unsure = [.. goes.Unsure];
+                unsure.Remove(Math.Abs(one.Cents));
+                goes = goes with { Unsure = unsure };
+            }
+
+            answered.Add(new(one, said, counts));
+        }
+
+        return signal with { Flow = flow, Goes = goes, LeftOut = left, Answered = answered };
     }
 
     internal static Errors Sum(IEnumerable<Errors> some) => some.Aggregate(new Errors(), (sum, e) => sum + e);
