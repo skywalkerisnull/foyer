@@ -83,7 +83,7 @@ internal sealed record SettingChange(string Setting, From At, Func<Said, Said> T
 internal class SettingRefusedException(string message) : Exception(message);
 
 /// <summary>A change that isn't theirs to make.</summary>
-internal sealed class SettingNotTheirsException(string title) : SettingRefusedException($"{title} isn't yours to change.");
+internal sealed class SettingNotTheirsException(string title) : SettingRefusedException($"{SettingRefusal.Named(title)} isn't yours to change.");
 
 /// <summary>What whoever runs Foyer said of a setting, who last did, and whether it's only being tried.</summary>
 internal sealed record PlatformRow(Said Says, string? ChangedBy, DateTimeOffset? ChangedAt);
@@ -322,7 +322,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     /// <summary>Says something of a setting for all of Foyer, in place of whatever was said.</summary>
     /// <param name="seen">What the page it came from showed as said; null when that doesn't matter.</param>
     public Task SayAsync(Setting setting, Said says, Said? seen, Asker who, CancellationToken ct) =>
-        WriteAsync([new(setting.Id, From.Platform, now => seen is null || seen == now ? says : throw new SettingRefusedException($"{setting.Title} was changed since that page was opened, so nothing was changed. This is how it is now."))], who, ct);
+        WriteAsync([new(setting.Id, From.Platform, now => seen is null || seen == now ? says : throw new SettingRefusedException($"{SettingRefusal.Named(setting)} was changed since that page was opened, so nothing was changed. This is how it is now."))], who, ct);
 
     /// <summary>Keeps a change that was being tried.</summary>
     /// <param name="trial">Which: only a page loaded since that change knows.</param>
@@ -343,8 +343,8 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
             command.Parameters.Add(new() { Value = ServerSettings.SettingsLook.Id });
             command.Parameters.Add(new() { Value = ServerSettings.HeardEverywhere });
             await using var read = await command.ExecuteReaderAsync(ct);
-            if (!await read.ReadAsync(ct) || read.GetGuid(0) != trial) throw new SettingRefusedException($"That change to {setting.Title} is over: it went back, or was changed again. Nothing was kept.");
-            if (read.GetBoolean(1)) throw new SettingRefusedException($"{setting.Title} has only just changed. Look round first, then keep it.");
+            if (!await read.ReadAsync(ct) || read.GetGuid(0) != trial) throw new SettingRefusedException($"That change to {SettingRefusal.Named(setting)} is over: it went back, or was changed again. Nothing was kept.");
+            if (read.GetBoolean(1)) throw new SettingRefusedException($"{SettingRefusal.Named(setting)} has only just changed. Look round first, then keep it.");
         }
 
         await using (var command = new NpgsqlCommand("DELETE FROM home.setting_trials WHERE setting = $1", connection, transaction))
@@ -400,7 +400,7 @@ internal sealed class HouseholdSettings(NpgsqlDataSource data, ModuleSet modules
     {
         // An order as they were shown it, which may name fewer (OrderSeen).
         return WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen || Shown(said.Value) == seen ? said with { Value = null }
-            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting, Shown(said.Value))} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
+            : throw new SettingRefusedException($"{SettingRefusal.Named(setting)} was changed to {SettingWords.Of(setting, Shown(said.Value))} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
 
         string Shown(string value) => setting.Kind == SettingKind.Order ? setting.Read(value) ?? "" : value;
     }

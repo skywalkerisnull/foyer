@@ -4,12 +4,12 @@
 @inject MiseApiClient Api
 
 @* The setting mise.week_starts: choose a day, see what it would do, then change it. Foyer's settings page leads here. *@
-<PageTitle>Week starts on · Mise</PageTitle>
+<PageTitle>Meal plan weeks start on · Mise</PageTitle>
 
 @if (now is not null)
 {
     <div class="week-starts">
-        <PageHeader Title="Week starts on" />
+        <PageHeader Title="Meal plan weeks start on" />
         @if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@(Error.Length > 300 ? Error[..300] : Error)</Alert> }
         @if (Done) { <Alert Tone="AlertTone.Success" id="week-changed">Your weeks start on @now.Starts now.</Alert> }
         <Card>

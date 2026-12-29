@@ -67,6 +67,10 @@
     [SupplyParameterFromQuery] public string? Q { get; set; }
     [SupplyParameterFromQuery] public string? Show { get; set; }
     [SupplyParameterFromQuery] public string? At { get; set; }
+    /// <summary>What was in the boxes of the one that was refused.</summary>
+    [SupplyParameterFromQuery] public string? Typed { get; set; }
+    [SupplyParameterFromQuery] public string? Least { get; set; }
+    [SupplyParameterFromQuery] public string? Most { get; set; }
     private string? Wrong => Error is { Length: > 0 } said ? said[..Math.Min(said.Length, 300)] : null;
     private SettingsView view = SettingsView.All;
     /// <summary>Too long to show at once: each group is closed until it's asked for, but one with something being tried in it.</summary>
@@ -81,7 +85,7 @@
     {
         var ct = Context.RequestAborted;
         zone = await Zones.OfAsync(Context.User, ct);
-        view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page, At = At };
+        view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page, At = At, Typed = Wrong is null ? null : TypedSetting.Of(Typed, Least, Most) };
         var found = await Api.RunningAsync(ct);
         groups = RunningLook.Groups(found.Settings, view, NameOf);
         hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);

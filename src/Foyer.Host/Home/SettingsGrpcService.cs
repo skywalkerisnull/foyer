@@ -46,7 +46,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if ((await settings.RowsAsync(ct)).GetValueOrDefault(setting.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
         if (!request.HasValue) throw RpcErrors.Invalid("value", "Say what it should be.");
         if (SettingRules.Twice(setting, request.Value) is { } twice) throw RpcErrors.Invalid("value", twice);
-        if (OrderSeen.Of(setting, closed).Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        if (OrderSeen.Of(setting, closed).Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", SettingRefusal.Of(OrderSeen.Of(setting, closed), request.Value, reader.Work(setting, Whom.Home).Bounds, request.HasSubject ? From.Subject : From.Household));
         value = OrderSeen.Kept(setting, closed, value, reader.Work(setting, Whom.Home).Value);
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
         features.Check(setting, request.HasSubject ? request.Subject : null);
@@ -64,7 +64,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if (subject is not null) await SubjectAsync(found.Part, setting, subject, context);
         features.Check(setting, subject);
         var value = request.Back ? null : setting.Read(request.Value);
-        if (value is null && !request.Back) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        if (value is null && !request.Back) throw RpcErrors.Invalid("value", SettingRefusal.Of(OrderSeen.Of(setting, closed), request.Value, reader.Work(setting, Whom.Home).Bounds, request.HasSubject ? From.Subject : From.Household));
         var goes = value is null ? 0 : await DeletesAsync(setting, value, ct);
         var effect = await SettingEffect.OfAsync(gateway, context.GetHttpContext().User, found.Part, setting, reader.Change(setting, value, subject), subject, ct);
         return new()
@@ -88,7 +88,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
 
     private async Task SubjectAsync(string part, Foyer.Setting setting, string subject, ServerCallContext context)
     {
-        if (setting.Lowest != SettingLevel.Subject) throw RpcErrors.Invalid("subject", $"{setting.Title} is the same for everyone.");
+        if (setting.Lowest != SettingLevel.Subject) throw RpcErrors.Invalid("subject", $"{SettingRefusal.Named(setting)} is the same for everyone.");
         await gateway.SubjectAsync(context.GetHttpContext().User, part, subject, context.CancellationToken);
     }
 

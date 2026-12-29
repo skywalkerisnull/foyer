@@ -9,7 +9,8 @@ namespace Foyer.Host.Home;
 /// <summary>What someone is looking for among the settings, kept as each is saved.</summary>
 /// <param name="Page">The page it's on: one of Settings', or Running Foyer.</param>
 /// <param name="At">The id on the page of what they came for.</param>
-public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings", string? At = null)
+/// <param name="Typed">What was in the boxes of the one that was refused.</param>
+public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings", string? At = null, TypedSetting? Typed = null)
 {
     public static readonly SettingsView All = new(null, false);
 
@@ -26,6 +27,9 @@ public sealed record SettingsView(string? Search, bool Changed, string Page = "/
         if (Changed) said.Add("show=changed");
         if (At is not null) said.Add("at=" + Uri.EscapeDataString(At));
         if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
+        if (Typed?.Value is { } value) said.Add("typed=" + Uri.EscapeDataString(value));
+        if (Typed?.Least is { } least) said.Add("least=" + Uri.EscapeDataString(least));
+        if (Typed?.Most is { } most) said.Add("most=" + Uri.EscapeDataString(most));
         if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
         if (refused is not null) said.Add("refused=" + Uri.EscapeDataString(refused));
         return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + ((saved ?? refused) is { } at ? "#" + Uri.EscapeDataString(at) : "");

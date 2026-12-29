@@ -96,14 +96,14 @@ internal static class ServerSettings
         "Then it's given up on. One that thinks first may be a while.", TimeSpan.FromSeconds(90), TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(5)));
     public static Setting<TimeSpan> LumenAnswer { get; } = Runs(Models, Setting.Duration("home.lumen_answer", "Lumen:Answer", "Lumen: longest an answer may take", "With everything it looks up on the way.",
         TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(150), TimeSpan.FromMinutes(10)));
-    public static Setting<TimeSpan> ModelAnswer { get; } = Runs(Models, Setting.Duration("home.model_answer", "Lumen:ModelAnswer", "Longest a part waits for a model", "For a whole answer.",
+    public static Setting<TimeSpan> ModelAnswer { get; } = Runs(Models, Setting.Duration("home.model_answer", "Lumen:ModelAnswer", "AI models: longest a part waits for an answer", "For a whole answer.",
         TimeSpan.FromMinutes(3), TimeSpan.FromSeconds(90), TimeSpan.FromMinutes(6)));
     public static Setting<TimeSpan> ModelsListed { get; } = Runs(Models, Setting.Duration("home.models_listed", "Lumen:ModelsListed", "How long the gateway's list of models is used again", "Before it's asked again which it has.",
         TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(2)));
     public static Setting<TimeSpan> NamesWait { get; } = Runs(Models, Setting.Duration("home.lumen_names_wait", "Lumen:NamesWait", "Lumen: how long to wait for the names to hide", "Each part says which. Without them nothing is sent.",
         TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(20)));
-    public static Setting<int> ModelLetters { get; } = Runs(Models, Setting.Number("home.model_letters", "Lumen:ModelLetters", "Longest question a part may ask", "In letters, with what it says about how to answer.", 100_000, 50_000, 200_000), "letters");
-    public static Setting<int> ModelTokens { get; } = Runs(Models, Setting.Number("home.model_tokens", "Lumen:ModelTokens", "Longest answer a part may have", "In tokens, about four letters each.", 16_000, 8000, 32_000), "tokens");
+    public static Setting<int> ModelLetters { get; } = Runs(Models, Setting.Number("home.model_letters", "Lumen:ModelLetters", "AI models: longest question a part may ask", "In letters, with what it says about how to answer.", 100_000, 50_000, 200_000), "letters");
+    public static Setting<int> ModelTokens { get; } = Runs(Models, Setting.Number("home.model_tokens", "Lumen:ModelTokens", "AI models: longest answer a part may have", "In tokens, about four letters each.", 16_000, 8000, 32_000), "tokens");
     public static Setting<int> LumenHistory { get; } = Runs(Models, Setting.Number("home.lumen_history", "Lumen:History", "Lumen: messages sent again", "How far back in a conversation it can see. More costs more.", 20, 10, 40), "messages");
     public static Setting<int> LumenHistoryLetters { get; } = Runs(Models, Setting.Number("home.lumen_history_letters", "Lumen:HistoryLetters", "Lumen: most of a conversation sent again", "In letters. The oldest is left out first.", 30_000, 15_000, 60_000), "letters");
     public static Setting<int> LumenFound { get; } = Runs(Models, Setting.Number("home.lumen_found", "Lumen:Found", "Lumen: most it reads of one thing it looked up", "In letters.", 24_000, 12_000, 48_000), "letters");
@@ -116,13 +116,13 @@ internal static class ServerSettings
 
     public static Setting<TimeSpan> AskLasts { get; } = Runs(Asks, Setting.Duration("home.ask_lasts", "Home:AskLasts", "How long an assistant's question waits", "After that it has to ask again.",
         TimeSpan.FromHours(1), TimeSpan.FromMinutes(30), TimeSpan.FromHours(2)));
-    public static Setting<TimeSpan> YesLasts { get; } = Runs(Asks, Setting.Duration("home.yes_lasts", "Home:YesLasts", "How long a yes to one change holds", "The assistant has to come back for it within this.",
+    public static Setting<TimeSpan> YesLasts { get; } = Runs(Asks, Setting.Duration("home.yes_lasts", "Home:YesLasts", "A yes to an assistant's change holds for", "The assistant has to come back for it within this.",
         TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(30)));
-    public static Setting<int> AsksWaiting { get; } = Runs(Asks, Setting.Number("home.asks_waiting", "Home:AsksWaiting", "Most questions waiting at once", "From one assistant, for one person. Then it can't ask more.", 10, 5, 20), "questions");
+    public static Setting<int> AsksWaiting { get; } = Runs(Asks, Setting.Number("home.asks_waiting", "Home:AsksWaiting", "Questions one assistant may have waiting", "From one assistant, for one person. Then it can't ask more.", 10, 5, 20), "questions");
     public static Setting<int> NoesUntilPause { get; } = Runs(Asks, Setting.Number("home.noes_until_pause", "Home:NoesUntilPause", "How many noes until an assistant has to stop asking", "Within how long it then has to wait.", 3, 2, 6), "times");
     public static Setting<TimeSpan> NoLasts { get; } = Runs(Asks, Setting.Duration("home.no_lasts", "Home:NoLasts", "How long an assistant has to wait after a no", "To ask for the same again, or for anything after several.",
         TimeSpan.FromHours(1), TimeSpan.FromMinutes(30), TimeSpan.FromHours(2)));
-    public static Setting<TimeSpan> BetweenAsks { get; } = Runs(Asks, Setting.Duration("home.between_asks", "Home:BetweenAsks", "Shortest between two notifications of one asking", "What it asks in between is on the Assistants page.",
+    public static Setting<TimeSpan> BetweenAsks { get; } = Runs(Asks, Setting.Duration("home.between_asks", "Home:BetweenAsks", "At least this long between notifications that an assistant is asking", "What it asks in between is on the Assistants page.",
         TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(150), TimeSpan.FromMinutes(10)));
 
     // On phones and computers. Each page says those that have been changed (App.razor), and the service worker's is written into it.
@@ -136,7 +136,7 @@ internal static class ServerSettings
         ("fresh", Script("home.fetched_fresh", "Home:FetchedFresh", "How long a page fetched ahead is good for", "After that it's fetched again when it's opened.", 30, 10, 120)),
         ("look", Script("home.new_build_look", "Home:NewBuildLook", "How often an open page looks for a new version", "It's then loaded again once it's left alone.", 300, 60, 3600)),
         ("form", Script("home.offline_form", "Home:OfflineForm", "How long a form waits before it's kept for later", "Then it's sent once Foyer answers again.", 8, 4, 16)),
-        ("send", Script("home.offline_send", "Home:OfflineSend", "How long to wait when what was kept is sent", "For each thing.", 20, 10, 40)),
+        ("send", Script("home.offline_send", "Home:OfflineSend", "How long to wait when what was done offline is sent", "For each thing.", 20, 10, 40)),
         ("again", Script("home.offline_again", "Home:OfflineAgain", "How often to try to reach Foyer again", "While a page is open and it isn't answering.", 15, 8, 30)),
         ("save", Script("home.offline_save", "Home:OfflineSave", "How often pages are saved for offline", "At most, while Foyer is being used.", 300, 150, 600)),
     ];
@@ -163,7 +163,7 @@ internal static class ServerSettings
         "One that's off or out of reach. Those that are of no use sooner say so themselves.", TimeSpan.FromHours(1), TimeSpan.FromMinutes(5), TimeSpan.FromDays(1)));
 
     /// <summary>More than a week, which is the longest anything is listed and as early as anyone may ask to be told.</summary>
-    public static Setting<int> SentKept { get; } = Runs(Kept, Setting.Number("home.notices_sent_kept", "Home:NoticesSentKept", "How long it's remembered what was sent",
+    public static Setting<int> SentKept { get; } = Runs(Kept, Setting.Number("home.notices_sent_kept", "Home:NoticesSentKept", "How long it's remembered which notifications were sent",
         "So that nobody is told the same thing twice.", 30, 8, 90), "days", Takes.NextRound);
     public static Setting<TimeSpan> HeardBack { get; } = Runs(Kept, Setting.Duration("home.heard_back", "Home:HeardBack", "How long a part is told again what someone did",
         "With one of its notifications, when it can't take it. Then it's never told: made shorter, what has waited longer than that is dropped within minutes, and that can't be undone.", TimeSpan.FromDays(1), TimeSpan.FromHours(1), TimeSpan.FromDays(3)), takes: Takes.NextRound);

@@ -174,6 +174,8 @@
     [SupplyParameterFromQuery] public string? Show { get; set; }
     /// <summary>The id of the row they were sent to.</summary>
     [SupplyParameterFromQuery] public string? At { get; set; }
+    /// <summary>What was in the box of the one that was refused.</summary>
+    [SupplyParameterFromQuery] public string? Typed { get; set; }
     private string page = SettingsPlace.Yours;
     private Part? app;
     private IReadOnlyList<Part> parts = [];
@@ -207,7 +209,7 @@
             return;
         }
 
-        view = SettingsView.Of(Q, Show) with { Page = page, At = At };
+        view = SettingsView.Of(Q, Show) with { Page = page, At = At, Typed = Error is { Length: > 0 } ? TypedSetting.Of(Typed, null, null) : null };
         zone = await Zones.OfAsync(Context.User, ct);
         var yours = await Api.YourSettingsAsync(ct);
         mine = yours.Settings;

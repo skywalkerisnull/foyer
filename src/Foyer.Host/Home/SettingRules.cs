@@ -19,17 +19,19 @@ internal sealed record Said(string? Value = null, int? Least = null, int? Most =
 }
 
 /// <summary>What may be chosen: from the least to the most, or among these.</summary>
-internal sealed record Bounds(int Least, int Most, IReadOnlyList<string>? Choices)
+/// <param name="By">The last level that made it less than the setting itself allows, if any did.</param>
+internal sealed record Bounds(int Least, int Most, IReadOnlyList<string>? Choices, From? By = null)
 {
     public static Bounds Of(Setting setting) => new(setting.Least, setting.Most, setting.Choices?.Select(c => c.Value).ToList());
 
     /// <summary>Tighter by what a level says. What of it reaches outside is cut, and one that leaves nothing is passed over.</summary>
-    public Bounds Narrowed(Setting setting, Said said)
+    public Bounds Narrowed(Setting setting, Said said, From by)
     {
         var tighter = setting.IsFigure ? this with { Least = Math.Max(Least, said.Least ?? Least), Most = Math.Min(Most, said.Most ?? Most) }
             : setting.Kind is SettingKind.Choice or SettingKind.Weekday && said.Choices is not null ? this with { Choices = [.. Choices!.Intersect(said.Choices, StringComparer.Ordinal)] }
             : this;
-        return tighter.Least > tighter.Most || tighter.Choices is { Count: 0 } ? this : tighter;
+        if (tighter.Least > tighter.Most || tighter.Choices is { Count: 0 }) return this;
+        return (tighter.Least, tighter.Most, tighter.Choices?.Count) == (Least, Most, Choices?.Count) ? this : tighter with { By = by };
     }
 
     /// <summary>The value itself, the nearest that's allowed, or null when there's no such thing.</summary>
@@ -109,7 +111,7 @@ internal static class SettingRules
                 continue;
             }
 
-            bounds = bounds.Narrowed(setting, level);
+            bounds = bounds.Narrowed(setting, level, from);
             if ((Holds(setting, from) || FixedAt(from, level)) && setting.Read(level.Value) is { } value) values.Add((from, value));
             if (level.Locked) locked = from;
         }
@@ -140,7 +142,7 @@ internal static class SettingRules
 
     /// <summary>What's wrong with an order that names one twice, which is otherwise read as the first of them: a page that changed what was picked without a word would look broken.</summary>
     public static string? Twice(Setting setting, string value) =>
-        setting.Kind == SettingKind.Order && value.Split(',', StringSplitOptions.TrimEntries).CountBy(v => v).Any(c => c.Value > 1) ? $"{setting.Title}: each may appear only once." : null;
+        setting.Kind == SettingKind.Order && value.Split(',', StringSplitOptions.TrimEntries).CountBy(v => v).Any(c => c.Value > 1) ? $"{SettingRefusal.Named(setting)}: each may appear only once." : null;
 
     /// <summary>Whether they may set it there. An assistant may read settings and never change one.</summary>
     /// <param name="own">For a person's: whether it's their own.</param>
@@ -158,15 +160,15 @@ internal static class SettingRules
     /// <param name="above">What the levels say, that one and those below left out or not.</param>
     public static string? Refusal(Setting setting, From at, string value, IReadOnlyDictionary<From, Said> above)
     {
-        if (setting.Takes == Takes.Converts) return $"{setting.Title} changes what's already recorded, so it's changed where those records are.";
-        if (!Holds(setting, at) && !(Counts(setting, at) && above.TryGetValue(at, out var own) && FixedAt(at, own))) return $"{setting.Title} isn't set there.";
-        if (setting.Read(value) is not { } kept) return $"{setting.Title} can't be that.";
+        if (setting.Takes == Takes.Converts) return $"{SettingRefusal.Named(setting)} changes what's already recorded, so it's changed where those records are.";
+        if (!Holds(setting, at) && !(Counts(setting, at) && above.TryGetValue(at, out var own) && FixedAt(at, own))) return $"{SettingRefusal.Named(setting)} isn't set there.";
         // Only a cap of this level's own, never its lock: whoever locked it may still change it.
         var over = above.Where(a => a.Key < at || a.Key == at).ToDictionary(a => a.Key, a => a.Key == at ? a.Value with { Value = null, Locked = false } : a.Value);
         var there = Work(setting, over);
+        if (setting.Read(value) is not { } kept) return SettingRefusal.Of(setting, value, there.Bounds, at);
         // Off is always theirs to say of what narrows, and on again where it's on above.
-        if (there.Locked is { } by && !(setting.Narrowing && (kept == "false" || there.Value == "true"))) return by >= From.Household ? $"{setting.Title} is fixed for the home." : $"{setting.Title} is fixed by whoever runs Foyer.";
-        if (there.Bounds.Fit(setting, kept) != kept) return $"{setting.Title} can't be that here.";
+        if (there.Locked is { } by && !(setting.Narrowing && (kept == "false" || there.Value == "true"))) return by >= From.Household ? $"{SettingRefusal.Named(setting)} is fixed for the home." : $"{SettingRefusal.Named(setting)} is fixed by whoever runs Foyer.";
+        if (there.Bounds.Fit(setting, kept) != kept) return SettingRefusal.Of(setting, value, there.Bounds, at);
         return null;
     }
 
@@ -174,15 +176,21 @@ internal static class SettingRules
     public static string? Unfit(Setting setting, From at, Said said)
     {
         if (said with { Value = null } is { IsNothing: true }) return null;
-        if ((SettingLevel)((int)at - (int)From.Platform) >= setting.Lowest) return $"{setting.Title} is set nowhere below that, so there's nothing to limit or fix.";
+        if ((SettingLevel)((int)at - (int)From.Platform) >= setting.Lowest) return $"{SettingRefusal.Named(setting)} is set nowhere below that, so there's nothing to limit or fix.";
         if (said.Least is not null || said.Most is not null)
         {
-            if (!setting.IsFigure) return $"{setting.Title} has no least or most.";
+            if (!setting.IsFigure) return $"{SettingRefusal.Named(setting)} has no least or most.";
             var (least, most) = (said.Least ?? setting.Least, said.Most ?? setting.Most);
-            if (least < setting.Least || most > setting.Most || least > most) return $"{setting.Title} can't be limited to that.";
+            if (least < setting.Least || most > setting.Most) return SettingRefusal.Limits(setting);
+            if (least > most) return $"{SettingRefusal.Named(setting)} can't have a least that's more than its most.";
         }
 
-        if (said.Choices is { } only && (setting.Kind is not (SettingKind.Choice or SettingKind.Weekday) || only.Count == 0 || only.Any(c => setting.Choices!.All(known => known.Value != c)))) return $"{setting.Title} can't be limited to that.";
+        if (said.Choices is { } only)
+        {
+            if (setting.Kind is not (SettingKind.Choice or SettingKind.Weekday)) return $"{SettingRefusal.Named(setting)} has no choices to limit it to.";
+            if (only.All(string.IsNullOrEmpty)) return $"{SettingRefusal.Named(setting)} needs at least one choice left.";
+            if (only.Any(c => setting.Choices!.All(known => known.Value != c))) return SettingRefusal.Limits(setting);
+        }
         return null;
     }
 }

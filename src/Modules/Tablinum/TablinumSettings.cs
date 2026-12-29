@@ -27,9 +27,9 @@ public static class TablinumSettings
 
     // What's shown
 
-    public static readonly Setting<int> SearchShows = Homes(Setting.Number("tablinum.search_shows", "Tablinum:SearchShows", "Found in a search", "The most from the house in Foyer's search.", 12, 1, 30)) with { Group = Shown };
+    public static readonly Setting<int> SearchShows = Homes(Setting.Number("tablinum.search_shows", "Tablinum:SearchShows", "House results shown in a search", "The most from the house in Foyer's search.", 12, 1, 30)) with { Group = Shown };
 
-    public static readonly Setting<int> CardShows = Homes(Setting.Number("tablinum.card_shows", "Tablinum:CardShows", "Jobs on Home", "The most that are named. The rest are counted.", 3, 1, 30)) with { Measure = "jobs", Group = Shown };
+    public static readonly Setting<int> CardShows = Homes(Setting.Number("tablinum.card_shows", "Tablinum:CardShows", "House jobs shown on Home", "The most that are named. The rest are counted.", 3, 1, 30)) with { Measure = "jobs", Group = Shown };
 
     // For whoever runs Foyer
 
@@ -42,11 +42,11 @@ public static class TablinumSettings
     public static readonly Setting<int> UploadsAtOnce = Runs(Setting.Number("tablinum.uploads_at_once", "Tablinum:UploadsAtOnce", "Papers let in at once", "The rest wait their turn. Each is held in memory while it's saved, at a few times its size.", 2, 1, 4)) with { Measure = "papers" };
 
     /// <summary>There's none for the most: it would only hide some from whoever asks for them.</summary>
-    public static readonly Setting<int> WorkPage = Runs(Setting.Number("tablinum.work_page", "Tablinum:WorkPage", "Work done in one answer", "When whatever asks doesn't say how many.", 50, 10, 200)) with { Measure = "records" };
+    public static readonly Setting<int> WorkPage = Runs(Setting.Number("tablinum.work_page", "Tablinum:WorkPage", "Records of work in one answer", "When whatever asks doesn't say how many.", 50, 10, 200)) with { Measure = "records" };
 
-    public static readonly Setting<TimeSpan> StillWorth = Runs(Setting.Duration("tablinum.still_worth", "Tablinum:StillWorth", "A reminder is still worth sending for", "After its moment, when Foyer was restarting.", TimeSpan.FromHours(12), TimeSpan.FromHours(1), TimeSpan.FromHours(48))) with { Takes = Takes.NextRound };
+    public static readonly Setting<TimeSpan> StillWorth = Runs(Setting.Duration("tablinum.still_worth", "Tablinum:StillWorth", "A house reminder is still worth sending for", "After its moment, when Foyer was restarting.", TimeSpan.FromHours(12), TimeSpan.FromHours(1), TimeSpan.FromHours(48))) with { Takes = Takes.NextRound };
 
-    public static readonly Setting<TimeSpan> RemindersLook = Runs(Setting.Duration("tablinum.reminders_look", "Tablinum:RemindersLook", "Look for reminders to send every", "One can be this late.", TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10))) with { Takes = Takes.NextRound };
+    public static readonly Setting<TimeSpan> RemindersLook = Runs(Setting.Duration("tablinum.reminders_look", "Tablinum:RemindersLook", "Look for house reminders to send every", "One can be this late.", TimeSpan.FromMinutes(1), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10))) with { Takes = Takes.NextRound };
 
     public static IReadOnlyList<Setting> All { get; } =
     [

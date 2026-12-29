@@ -208,6 +208,10 @@ public sealed partial class SettingsTabsTests(Services services)
 
         var refused = await ConnectionTests.PostAsync(alex, "/settings/value", ("id", "alpha.seats"), ("value", "many"));
         Assert.Matches("^/settings/apps/alpha\\?at=alpha\\.seats&error=", refused.Headers.Location!.ToString());
+        // It says which, and what it can be, and what was typed is there to put right.
+        var (_, page) = await GoAsync(alex, refused.Headers.Location.ToString());
+        Assert.Contains("“Seats” has to be a whole number, from ", page);
+        Assert.Contains("value=\"many\"", page);
     }
 
     [GeneratedRegex("href=\"((?:/settings|/running)(?:[/?#][^\"]*)?)\"")] private static partial Regex Link();

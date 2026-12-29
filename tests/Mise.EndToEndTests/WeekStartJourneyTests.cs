@@ -128,8 +128,8 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var setting = page.Locator("[id='mise.week_starts']");
         if (!await setting.IsVisibleAsync()) await page.Locator("details.group", new() { Has = setting }).Locator("summary").First.ClickAsync();
         await Expect(setting).ToContainTextAsync("Saturday");
-        await setting.GetByRole(AriaRole.Link, new() { Name = "Change week starts on" }).ClickAsync();
-        await Expect(page.Locator("h1")).ToHaveTextAsync("Week starts on");
+        await setting.GetByRole(AriaRole.Link, new() { Name = "Change meal plan weeks start on" }).ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Meal plan weeks start on");
         await Expect(page.Locator("#starts")).ToHaveValueAsync("Saturday");
         await Expect(page.Locator("#week-change")).ToHaveCountAsync(0);
 

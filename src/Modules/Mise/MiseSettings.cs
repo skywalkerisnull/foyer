@@ -16,7 +16,7 @@ public static class MiseSettings
     // Planning meals
 
     /// <summary>Kept beside the plans it's about, and changed only at <see cref="WeekStartPage"/>: read it from <see cref="Plans.WeekRule"/>, never from the settings.</summary>
-    public static readonly Setting<DayOfWeek> WeekStarts = Homes(Setting.Weekday("mise.week_starts", null, "Week starts on", "For the plan and its shopping lists. The lists you have change with it.", DayOfWeek.Saturday)) with { Takes = Takes.Converts, Group = Planning, Everyday = true };
+    public static readonly Setting<DayOfWeek> WeekStarts = Homes(Setting.Weekday("mise.week_starts", null, "Meal plan weeks start on", "For the plan and its shopping lists. The lists you have change with it.", DayOfWeek.Saturday)) with { Takes = Takes.Converts, Group = Planning, Everyday = true };
 
     public const string WeekStartPage = "/mise/week";
 
@@ -36,7 +36,7 @@ public static class MiseSettings
 
     public static readonly Setting<bool> SupperAlways = Homes(Setting.Flag("mise.supper_always", "Mise:SupperAlways", "Always show supper", "Off, supper is on the plan only once something is in it.", on: false)) with { Group = Planning };
 
-    public static readonly Setting<string> NewMealSlot = Own(Setting.Choice("mise.new_meal_slot", "Mise:NewMealSlot", "Meal to start with", "What a meal is planned for when you haven't said which.",
+    public static readonly Setting<string> NewMealSlot = Own(Setting.Choice("mise.new_meal_slot", "Mise:NewMealSlot", "Meal chosen first when planning", "What a meal is planned for when you haven't said which.",
         "dinner", [("breakfast", "Breakfast"), ("lunch", "Lunch"), ("snacks", "Snacks"), ("dinner", "Dinner"), ("supper", "Supper")])) with { Group = Planning };
 
     public static readonly Setting<string> WhichDaysSlots = Homes(Setting.Choice("mise.which_days_slots", "Mise:WhichDaysSlots", "Meals under “Which days?”", "What one meal can be planned for on several days. The one you opened is always there.",
@@ -96,7 +96,7 @@ public static class MiseSettings
 
     public static readonly Setting<int> CooksListed = Homes(Setting.Number("mise.cooks_listed", "Mise:CooksListed", "Keep an unfinished cook listed for", "From when it was started. After that it still opens from its own link.", 24, 1, 72)) with { Measure = "hours", Group = Timers };
 
-    public static readonly Setting<TimeOnly> EatAt = Homes(Setting.TimeOfDay("mise.eat_at", "Mise:EatAt", "Eat at", "What “Eat at a set time” starts at, for a meal with no time of its own.", new(18, 30))) with { Group = Timers, Everyday = true };
+    public static readonly Setting<TimeOnly> EatAt = Homes(Setting.TimeOfDay("mise.eat_at", "Mise:EatAt", "Usual time to eat", "What “Eat at a set time” starts at, for a meal with no time of its own.", new(18, 30))) with { Group = Timers, Everyday = true };
 
     public static readonly Setting<int> OvenHeats = Homes(Setting.Number("mise.oven_heats", "Mise:OvenHeats", "The oven heats up in", "How long before it's needed a cook says to turn it on.", 20, 5, 45)) with { Measure = "minutes", Group = Timers };
 
@@ -116,7 +116,7 @@ public static class MiseSettings
         with { Lowest = SettingLevel.Device, Cookie = "mise-alarm-for", Group = Timers };
 
     /// <summary>There's no silent one: a timer nobody hears is a dinner burnt.</summary>
-    public static readonly Setting<string> ChimeLoud = Everyones(Setting.Choice("mise.chime_loud", "Mise:ChimeLoud", "Timers sound", "Each screen remembers its own.", "usual", [("quiet", "Quiet"), ("usual", "As usual"), ("loud", "Loud")]))
+    public static readonly Setting<string> ChimeLoud = Everyones(Setting.Choice("mise.chime_loud", "Mise:ChimeLoud", "How loud cooking timers sound", "Each screen remembers its own.", "usual", [("quiet", "Quiet"), ("usual", "As usual"), ("loud", "Loud")]))
         with { Lowest = SettingLevel.Device, Cookie = "mise-chime", Group = Timers, Everyday = true };
 
     public static readonly Setting<int> StartByAhead = Own(Setting.Number("mise.start_by_ahead", "Mise:StartByAhead", "Say it's nearly time to start cooking", "This long before a planned meal with a time needs starting. You're told again when it does.", 15, 5, 60))
@@ -148,7 +148,7 @@ public static class MiseSettings
 
     public static readonly Setting<int> SearchPages = Runs(Setting.Number("mise.coles_search_pages", "Mise:ColesSearchPages", "Pages of a product search", "The most that are asked for.", 3, 1, 5)) with { Measure = "pages" };
 
-    public static readonly Setting<int> SearchTries = Runs(Setting.Number("mise.coles_search_tries", "Mise:ColesSearchTries", "More tries at a product search", "When the search fails for a moment.", 2, 0, 3)) with { Measure = "tries" };
+    public static readonly Setting<int> SearchTries = Runs(Setting.Number("mise.coles_search_tries", "Mise:ColesSearchTries", "Times to try a failed product search again", "When the search fails for a moment.", 2, 0, 3)) with { Measure = "tries" };
 
     public static readonly Setting<TimeSpan> SearchWait = Runs(Setting.Duration("mise.coles_search_wait", "Mise:ColesSearchWait", "Wait for a product search", "How long it has to answer each time it's asked.", TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30)));
 
