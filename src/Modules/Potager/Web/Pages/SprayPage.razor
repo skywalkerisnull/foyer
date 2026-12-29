@@ -38,7 +38,7 @@ else if (outlook is not null)
                 @if (Labels.Length > 0) { <p class="n">@Labels</p> }
                 @if (outlook.Reasons.Count > 0) { <ul>@foreach (var reason in outlook.Reasons) { <li>@reason</li> }</ul> }
             </div>
-            <div class="lapsed" style="@Left"><h2>Can't say: this was worked out earlier. <a href="/potager/spray@(product is null ? "" : "?for=" + product.Id)">Load the page again</a>.</h2></div>
+            <div class="lapsed" style="@Left"><h2>Can't say: this was worked out earlier. <a href="/potager/spray@(product is null ? "" : "?for=" + product.Id)">Load the page again</a>.</h2>@if (BeesSaid) { <p><strong>@outlook.Bees</strong></p> }</div>
             @Decides
             @if (outlook.NeedsWeather && Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/weather/place">Choose where the weather comes from</a></div> }
             @if (may)
@@ -129,7 +129,10 @@ else if (outlook is not null)
     private string Labels => product is null ? "" : string.Join(" ", new[] { product.RainFreeHours > 0 ? $"Its label asks for {product.RainFreeHours} hours without rain." : "Check its label for how long it needs without rain.", product.MaxC > 0 ? $"Not above {product.MaxC}°." : "" }.Where(t => t.Length > 0));
 
     /// <summary>Beside every answer.</summary>
-    private RenderFragment Decides => @<text><p><strong>@outlook!.Label</strong></p>@if (outlook.Bees.Length > 0) { <p><strong>@outlook.Bees</strong></p> }</text>;
+    private RenderFragment Decides => @<text><p><strong>@outlook!.Label</strong></p>@if (outlook.Bees.Length > 0 && !BeesSaid) { <p><strong>@outlook.Bees</strong></p> }</text>;
+
+    // A yes for something that harms them has it in the heading, for as long as the heading stands.
+    private bool BeesSaid => product is { BeeWarning: true } && outlook!.Now == Suits.Yes;
 
     protected override async Task OnInitializedAsync()
     {

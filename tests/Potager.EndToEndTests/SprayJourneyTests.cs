@@ -159,6 +159,9 @@ public class SprayJourneyTests(Services services, Browser browser)
         await Expect(page.GetByLabel("Moved here on")).ToBeHiddenAsync();
         await AddAsync("spray-products", new { name = "Copper" });
         await AddAsync("beds", new { name = "Corner tree", kind = "BED_KIND_TREE" });
+        await GoAsync("garden");
+        // A tree with nothing under it has no line between its kind and what's next.
+        await Expect(page.Locator("section").Filter(new() { HasText = "Corner tree" }).Locator("p.n+.li")).ToHaveCSSAsync("border-top-width", "0px");
         await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
     }
 
