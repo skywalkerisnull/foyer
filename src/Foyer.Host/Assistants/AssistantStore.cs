@@ -101,6 +101,9 @@ public sealed class AssistantStore(HomeDbContext db, IDataProtectionProvider key
     public async Task<AssistantAskEntity?> AskedAsync(Guid id, Guid person, string? assistant, CancellationToken ct) =>
         await db.AssistantAsks.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id && a.PersonId == person && (assistant == null || a.Assistant == assistant), ct);
 
+    /// <summary>How long they have to answer, as it's said to whoever asked.</summary>
+    public string Within => "within " + (settings.Get(ServerSettings.AskLasts) == TimeSpan.FromHours(1) ? "the hour" : SettingWords.Of(ServerSettings.AskLasts, settings));
+
     public bool RanOut(AssistantAskEntity ask) => ask.RunsOutAt <= clock.GetUtcNow();
     public string? SaysOf(AssistantAskEntity ask) => words.Open(ask.Says);
 
