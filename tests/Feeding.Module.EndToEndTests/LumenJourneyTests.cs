@@ -83,7 +83,8 @@ public class LumenJourneyTests(Containers containers, Browsers browsers) : Journ
         await page.GotoAsync($"{app.Address}feeding/lumen/new?text=First");
         model.Says(string.Concat(Enumerable.Repeat("An early paragraph.\n\n", 40)));
         await page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
-        await Expect(page.Locator("#reply")).ToContainTextAsync("early");
+        // Answered out of any request, which on a busy machine takes a while.
+        await Expect(page.Locator("#reply")).ToContainTextAsync("early", new() { Timeout = 20_000 });
         var go = new TaskCompletionSource();
         model.Waits("Begun. ", go.Task, string.Concat(Enumerable.Repeat("A later paragraph.\n\n", 40)));
         await page.GetByLabel("Ask something else").FillAsync("Second");

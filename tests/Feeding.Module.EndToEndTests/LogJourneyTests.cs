@@ -138,8 +138,6 @@ public class ElapsedTimeJourneyTests(Containers containers, Browsers browsers) :
         await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         var since = visit.Page.Locator("#today .nt time");
         await Expect(since).ToHaveTextAsync("1h");
-        // The hour is the server's own words, there before the script that counts from it.
-        await visit.Page.WaitForLoadStateAsync();
         await visit.Page.Clock.FastForwardAsync("10:00");
         await Expect(since).ToHaveTextAsync("1h 10m");
     }
