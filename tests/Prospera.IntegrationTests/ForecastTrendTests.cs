@@ -48,6 +48,33 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(everyday.Id, said.AccountId);
     }
 
+    /// <summary>$200 saved each fortnight for two years, and about $1,250 taken out five times, twice of those lately. Over the last year $5,200 went in and $4,900 came out.</summary>
+    [Fact]
+    public async Task Savings_that_grow_go_on_growing_when_two_large_withdrawals_came_lately()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, savings) = (await OpenedAsync(AccountKind.Transaction, 50_000_00), await OpenedAsync(AccountKind.Savings, 20_000_00));
+        for (var on = new DateOnly(2025, 1, 7); on < Today; on = on.AddDays(14)) await MoveAsync(home, everyday, savings, on, 200_00);
+        foreach (var (weeks, cents) in new[] { (61, 1_300_00L), (47, 1_200_00L), (24, 1_300_00L), (12, 1_150_00L), (5, 1_250_00L) }) await MoveAsync(home, savings, everyday, Today.AddDays(-7 * weeks), cents);
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
+
+        var run = await RunAsync(home);
+
+        var balances = BalancesOf(run, savings);
+        // $200 a fortnight less $94.23 a week, and seven of the fortnights fall in the 13 weeks. It was $4,000 a year less.
+        Assert.InRange(balances[^1] - balances[0], 400_00, 1_000_00);
+        Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.OneOffTransferLeftOut);
+        Assert.Contains("are the average of these weeks, except that large withdrawals are counted as often as they came in the last year.", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
+
+        Task<Account> OpenedAsync(AccountKind kind, long opening)
+        {
+            var request = home.NewAccount(kind, opening);
+            request.OpeningDate = Day(2025, 1, 1);
+            return home.AddAsync(request);
+        }
+    }
+
     /// <summary>$2,000 a month is recurring, so a year of it doesn't make $5,000 that moved once a habit.</summary>
     [Fact]
     public async Task A_recurring_transfers_past_does_not_make_a_one_off_a_habit()
