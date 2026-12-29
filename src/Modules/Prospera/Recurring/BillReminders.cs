@@ -10,7 +10,9 @@ namespace Prospera.Server.Recurring;
 /// <summary>The bills as they were found last, and when, so that they're only worked out again once something has changed.</summary>
 internal sealed class ComingBillsMemory
 {
-    public (HouseholdMoment Moment, IReadOnlyList<ComingBill> Bills)? Last { get; set; }
+    public Found? Last { get; set; }
+
+    public sealed record Found(HouseholdMoment Moment, IReadOnlyList<ComingBill> Bills);
 }
 
 /// <summary>
@@ -55,7 +57,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         var now = await moments.NowAsync(ct);
         if (memory.Last is { } last && last.Moment == now) return last.Bills;
         var bills = await coming.FindAsync(ct);
-        memory.Last = (now, bills);
+        memory.Last = new(now, bills);
         return bills;
     }
 

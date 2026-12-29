@@ -62,7 +62,7 @@ internal static partial class ProsperaSettings
     public const string Everyones = "all";
 
     public static readonly Setting<int> BillsFrom = Own(Setting.Number("prospera.bills_from", Section + nameof(BillsFrom), "Remind me of bills from",
-        "You aren't reminded of smaller ones, or of weekly and fortnightly ones, unless the bill itself says so.", 100, 0, 5000)) with { Measure = "dollars", Group = Reminders, Everyday = true };
+        "You aren't reminded of smaller ones, or of weekly and fortnightly ones, unless the bill itself says so.", 100, 0, 5000)) with { Measure = "dollars", Group = Reminders };
 
     public static readonly Setting<int> BillsDays = Own(Setting.Number("prospera.bills_days", Section + nameof(BillsDays), "Remind me before a bill by",
         "None is on the day itself.", 3, 0, 14)) with { Measure = "days", Group = Reminders };
