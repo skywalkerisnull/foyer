@@ -140,7 +140,7 @@ enum NotedOffsetReason {
   // The bank says that less than all of its balance counts, which the terms can't say.
   NOTED_OFFSET_REASON_NOT_WHOLE = 5;
   // It is another loan's offset on some of these nights. That was entered by somebody, so it has to be changed first. A closed loan
-  // that still had it when it closed gives it up instead, from the first night that this one has it.
+  // that still had it when it closed gives it up instead, from the day it closed.
   NOTED_OFFSET_REASON_OTHER_LOAN = 6;
 }
 
@@ -154,7 +154,8 @@ message NotedOffset {
   string last_four = 3;
   // The day the row on the loan named it. This is all that the row proves: not that the account is still an offset today.
   google.type.Date named_on = 4;
-  // The first night that counts: the date in the account's own note when it has one from about then, otherwise named_on.
+  // The first night that counts: the date in the account's own note when it has one from about then, otherwise named_on. The day that a
+  // closed loan which had it until then closed, when that is later.
   google.type.Date from = 5;
   // The last night that counts, when a later note on the account says that it stopped. Not set otherwise.
   google.type.Date to = 6;
@@ -164,6 +165,8 @@ message NotedOffset {
   NotedOffsetReason reason = 8;
   // The periods in the terms that this one would replace, when it differs.
   repeated OffsetPeriod current = 9;
+  // The ids of the closed loans that still have the account on some of these nights. Accepting takes it from them from the first night.
+  repeated string given_up_by = 10;
 }
 
 // How a loan's past charges of interest compare with some terms, by the interest check's own rule.

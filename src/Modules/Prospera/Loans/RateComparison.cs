@@ -13,7 +13,8 @@ internal sealed record ComparedRate(DateOnly From, int? CurrentBp, int NotedBp, 
 /// <summary>A loan's rates beside its bank's notes.</summary>
 /// <param name="Lines">Each date in order.</param>
 /// <param name="Typed">The loan's own, in date order.</param>
-internal sealed record RateComparison(IReadOnlyList<ComparedRate> Lines, IReadOnlyList<EnteredRate> Typed)
+/// <param name="Unsure">The dates for which the bank's notes give more than one rate. An entry from one of them says which it was, so it stays even where it changes nothing.</param>
+internal sealed record RateComparison(IReadOnlyList<ComparedRate> Lines, IReadOnlyList<EnteredRate> Typed, IReadOnlySet<DateOnly> Unsure)
 {
     /// <summary>
     /// The loan's rates with some of the lines accepted. A typed one that differs stays unless its line is among them. Where the loan had the
@@ -25,23 +26,29 @@ internal sealed record RateComparison(IReadOnlyList<ComparedRate> Lines, IReadOn
         List<EnteredRate> typed = [.. Typed.Where(t => !taken.Exists(l => l.Effect == NotedEffect.Differs && l.From == t.From))], bank = [.. taken.Select(l => new EnteredRate(l.From, l.NotedBp))];
         foreach (var had in Lines.Where(l => l.Effect == NotedEffect.Same))
         {
-            if (RateOn(Join(typed, bank), had.From) != had.NotedBp) bank.Add(new(had.From, had.NotedBp));
+            if (RateOn(Join(typed, bank, Unsure), had.From) != had.NotedBp) bank.Add(new(had.From, had.NotedBp));
         }
 
-        return Join(typed, bank);
+        return Join(typed, bank, Unsure);
     }
 
     /// <param name="knownTo">The date of the loan's latest transaction. Notes say nothing of a rate typed from a later date.</param>
     public static RateComparison Of(IEnumerable<EnteredRate> entered, IReadOnlyList<NotedStep> noted, DateOnly knownTo)
     {
         var typed = entered.OrderBy(e => e.From).ToList();
-        var differs = typed.Where(e => Differs(e, noted, knownTo)).ToHashSet();
-        var keeping = Join(typed, [.. noted.Where(n => !n.IsUndecided).Select(n => new EnteredRate(n.From, n.RateBp))]);
+        var unsure = noted.Where(n => n.IsUndecided).Select(n => n.From).ToHashSet();
+        // Whoever entered one of a day's rates from that very day has said which. One from before it only goes on, and says nothing of the day.
+        List<NotedStep> steps = [.. noted.Select(n => n.IsUndecided && typed.FirstOrDefault(t => t.From == n.From) is { RateBp: > 0 } said && n.Allows(said.RateBp)
+            ? n with { RateBp = said.RateBp, Others = [.. n.Rates.Where(r => r != said.RateBp)], IsUndecided = false } : n)];
+        var differs = typed.Where(e => Differs(e, steps, knownTo)).ToHashSet();
+        var keeping = Join(typed, [.. steps.Where(n => !n.IsUndecided).Select(n => new EnteredRate(n.From, n.RateBp))], unsure);
 
-        var lines = noted.SelectMany(LinesOf).ToList();
-        lines.AddRange(typed.Where(t => noted.All(n => n.From != t.From) && (differs.Contains(t) || !keeping.Contains(t)))
-            .Select(t => new ComparedRate(t.From, t.RateBp, NotedOn(noted, t.From)!.RateBp, differs.Contains(t) ? NotedEffect.Differs : NotedEffect.Joined, [], false, false)));
-        return new([.. lines.OrderBy(l => l.From)], typed);
+        var lines = steps.SelectMany(LinesOf).ToList();
+        var between = typed.Where(t => steps.TrueForAll(n => n.From != t.From)).ToList();
+        lines.AddRange(between.Where(t => !keeping.Contains(t)).Select(t => new ComparedRate(t.From, t.RateBp, t.RateBp, NotedEffect.Joined, [], false, false)));
+        // After a day that may have either of two, each of them that this isn't.
+        lines.AddRange(between.Where(differs.Contains).SelectMany(t => NotedOn(steps, t.From)!.Rates.Where(r => r != t.RateBp).Select(r => new ComparedRate(t.From, t.RateBp, r, NotedEffect.Differs, [], false, false))));
+        return new([.. lines.OrderBy(l => l.From)], typed, unsure);
 
         IEnumerable<ComparedRate> LinesOf(NotedStep step)
         {
@@ -53,19 +60,14 @@ internal sealed record RateComparison(IReadOnlyList<ComparedRate> Lines, IReadOn
                 return [new(step.From, now, step.RateBp, effect, step.Others, step.ByThen, false)];
             }
 
-            // Whoever has one of them has said which.
-            int[] rates = [step.RateBp, .. step.Others];
-            return rates.Where(r => now is not { } has || !step.Allows(has) || r == has)
-                .Select(r => new ComparedRate(step.From, now, r, r == now ? NotedEffect.Same : isTyped ? NotedEffect.Differs : NotedEffect.Added, [.. rates.Where(other => other != r)], step.ByThen, r != now));
+            return step.Rates.Select(r => new ComparedRate(step.From, now, r, isTyped ? NotedEffect.Differs : NotedEffect.Added, [.. step.Rates.Where(other => other != r)], step.ByThen, true));
         }
     }
 
     private static bool Differs(EnteredRate typed, IReadOnlyList<NotedStep> noted, DateOnly knownTo)
     {
-        if (NotedOn(noted, typed.From) is not { } then || then.Allows(typed.RateBp)) return false;
+        if (NotedOn(noted, typed.From) is not { } then || (!then.IsUndecided && then.RateBp == typed.RateBp)) return false;
         if (then.From == typed.From) return true;
-        // It is neither of two, and there is no one rate to hold it against.
-        if (then.IsUndecided) return false;
         // The bank confirmed this rate later without saying since when, so the typed date may well be the one it began.
         if (noted.FirstOrDefault(n => n.From > typed.From) is { ByThen: true } next && next.Allows(typed.RateBp)) return false;
         return typed.From <= knownTo;
@@ -73,15 +75,15 @@ internal sealed record RateComparison(IReadOnlyList<ComparedRate> Lines, IReadOn
 
     /// <summary>
     /// Both in date order, a typed one before a noted one of the same date. Of two in a row with the same rate the later goes, unless both
-    /// were typed: those are as somebody wanted them.
+    /// were typed: those are as somebody wanted them. So is one from a date that the bank's notes are unsure of.
     /// </summary>
-    private static List<EnteredRate> Join(IReadOnlyList<EnteredRate> typed, IReadOnlyList<EnteredRate> noted)
+    private static List<EnteredRate> Join(IReadOnlyList<EnteredRate> typed, IReadOnlyList<EnteredRate> noted, IReadOnlySet<DateOnly> unsure)
     {
-        var all = typed.Select(t => (Rate: t, IsTyped: true)).Concat(noted.Where(n => typed.All(t => t.From != n.From)).Select(n => (Rate: n, IsTyped: false)));
+        var all = typed.Select(t => (Rate: t, IsTyped: true)).Concat(noted.Where(n => typed.All(t => t.From != n.From)).Select(n => (Rate: n, IsTyped: unsure.Contains(n.From))));
         var joined = new List<(EnteredRate Rate, bool IsTyped)>();
         foreach (var one in all.OrderBy(a => a.Rate.From))
         {
-            if (joined.Count > 0 && joined[^1].Rate.RateBp == one.Rate.RateBp && !(joined[^1].IsTyped && one.IsTyped)) continue;
+            if (joined.Count > 0 && joined[^1].Rate.RateBp == one.Rate.RateBp && !unsure.Contains(one.Rate.From) && !(joined[^1].IsTyped && one.IsTyped)) continue;
             joined.Add(one);
         }
 

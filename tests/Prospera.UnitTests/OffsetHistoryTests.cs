@@ -122,6 +122,27 @@ public sealed class OffsetHistoryTests
         Assert.Equal(NotedEffect.Added, Compare([], Noted(D(2030, 3, 6)), Nights(First, null, D(2030, 3, 5))).Effect);
     }
 
+    [Fact]
+    public void A_closed_loan_keeps_its_nights_and_gives_up_the_rest()
+    {
+        var (old, closed) = (Guid.NewGuid(), D(2030, 3, 14));
+
+        var one = With([], Noted(D(2030, 3, 6)), null);
+        Assert.Equal((NotedEffect.Added, Nights(First, closed)), (one.Effect, one.Taken));
+        Assert.Equal([old], one.GivenUpBy);
+        // Afterwards it is the same, and nothing is given up any more.
+        one = With([Nights(First, closed)], Noted(D(2030, 3, 6)), D(2030, 3, 13));
+        Assert.Equal(NotedEffect.Same, one.Effect);
+        Assert.Empty(one.GivenUpBy);
+        // Named after it closed, it begins when it was named.
+        Assert.Equal(D(2030, 4, 2), With([], Noted(D(2030, 4, 2)), null).Taken.From);
+        // All of it is from before the old one closed.
+        Assert.Equal(NotedOffsetReason.OtherLoan, With([], Noted(D(2030, 3, 6), D(2030, 3, 12)), null).Reason);
+
+        ComparedOffset With(OffsetNights[] entered, NotedOffsetTime noted, DateOnly? to) =>
+            Assert.Single(OffsetComparison.Of(entered, [noted], [], Opened, [new(old, Nights(First, D(2030, 1, 20), to), closed)]).Lines);
+    }
+
     /// <summary>
     /// Nine rates and five offsets from different days, one of which came from an earlier loan, one that stopped and one that was added ten
     /// months later. Each of the 19 charges is a plain sum over its nights: what was owed less what was in offset when the day closed, times

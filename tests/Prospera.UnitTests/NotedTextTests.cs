@@ -23,6 +23,7 @@ public sealed class NotedTextTests
             },
             Result = new() { Rates = { Step(new(2030, 2, 3), 535), Step(new(2030, 6, 9), 485), Step(new(2031, 1, 7), 510) } },
         };
+        foreach (var (i, rate) in noted.Rates.Take(3).Index()) rate.Line = i + 1;
 
         Assert.Equal(("5.35% already by 3 Feb 2030", "Now 5.1%"), NotedText.Line(noted.Rates[0]));
         Assert.Equal("Your bank's notes give this loan 3 rates you don't have.", NotedText.Offer(noted, Names.AccountName, Today));
@@ -153,6 +154,54 @@ public sealed class NotedTextTests
             "The bank also names 2 offset accounts that can't be offered, so the interest check may not agree.",
         ], NotedText.Besides(noted, Names.AccountName));
         Assert.Equal((2, 2), (NotedText.BesideRates(noted).Count(), NotedText.BesideOffsets(noted, Names.AccountName).Count()));
+    }
+
+    [Fact]
+    public void What_is_ticked_is_not_said_to_be_left_out()
+    {
+        var noted = new NotedTerms
+        {
+            HasTerms = true, Lines = { 1 },
+            Rates =
+            {
+                Line(new(2030, 2, 3), 510, 535, NotedEffect.Added), Line(new(2030, 4, 1), 460, 535, NotedEffect.Differs), Line(new(2030, 6, 9), 510, 475, NotedEffect.Added, other: 485),
+                Line(new(2030, 6, 9), 510, 485, NotedEffect.Added, other: 475), Line(new(2030, 8, 1), 625, 475, NotedEffect.Differs), Line(new(2030, 8, 1), 625, 485, NotedEffect.Differs),
+            },
+            Offsets = { Offset("b", NotedEffect.Differs) },
+        };
+        foreach (var (i, rate) in noted.Rates.Index()) (rate.Line, rate.Undecided) = (i + 1, i is 2 or 3);
+        noted.Offsets[0].Line = 7;
+
+        // Two rates for one entry are one that differs.
+        Assert.Equal("Not ticked: 2 rates and 1 offset account that differ from what you entered and a day that the bank gives two rates for.", Said(1));
+        Assert.Equal("Not ticked: 1 rate and 1 offset account that differ from what you entered and a day that the bank gives two rates for.", Said(1, 2));
+        Assert.Equal("Not ticked: 1 rate that differs from what you entered.", Said(1, 2, 4, 7));
+        Assert.Null(Said(1, 2, 4, 6, 7));
+
+        noted.Rates.Remove(noted.Rates[0]);
+        foreach (var one in noted.Rates.Where(r => r.Undecided).ToList()) noted.Rates.Remove(one);
+        noted.Offsets.Clear();
+        Assert.EndsWith("Your bank's notes give 4.75% or 4.85% on 1 Aug 2030, where you have 6.25%.", NotedText.Offer(noted, Names.AccountName, Today), StringComparison.Ordinal);
+
+        string? Said(params int[] lines)
+        {
+            noted.Lines.Clear();
+            noted.Lines.Add(lines);
+            return NotedText.Besides(noted, Names.AccountName).SingleOrDefault();
+        }
+    }
+
+    [Fact]
+    public void A_closed_loan_that_gives_an_account_up_is_named_while_that_is_ticked()
+    {
+        var names = new HouseholdNames([.. Names.Accounts, new() { Id = "c", Name = "Old loan", Kind = AccountKind.Mortgage }], [], [], []);
+        var noted = new NotedTerms { HasTerms = true, Lines = { 1 }, Offsets = { Offset("a", NotedEffect.Added) }, Result = new() };
+        (noted.Offsets[0].Line, noted.Offsets[0].From) = (1, new DateOnly(2031, 3, 20).ToProto());
+        noted.Offsets[0].GivenUpBy.Add("c");
+
+        Assert.EndsWith(" Old loan, which is closed, gives up Pay account from 20 Mar 2031.", NotedText.Effect(noted, names, Today), StringComparison.Ordinal);
+        noted.Lines.Clear();
+        Assert.DoesNotContain("Old loan", NotedText.Effect(noted, names, Today), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -7,8 +7,11 @@ namespace Prospera.Server.Loans;
 /// <param name="IsUndecided">The rows that disagree are from one day, so nothing says which came last: the order of a file's rows isn't kept.</param>
 internal sealed record NotedStep(DateOnly From, int RateBp, IReadOnlyList<int> Others, bool ByThen, bool IsUndecided)
 {
+    /// <summary>Each that may hold from then: only one, unless it is undecided.</summary>
+    public IReadOnlyList<int> Rates => IsUndecided ? [RateBp, .. Others] : [RateBp];
+
     /// <summary>Whether the bank may charge this rate from then.</summary>
-    public bool Allows(int rateBp) => RateBp == rateBp || (IsUndecided && Others.Contains(rateBp));
+    public bool Allows(int rateBp) => Rates.Contains(rateBp);
 }
 
 /// <summary>A loan's rates over time, worked out from its bank's notes.</summary>

@@ -51,7 +51,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         /// <summary>Changes when a line would do something else, or has another number.</summary>
         public string Offer => Count == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(';', [
             .. Rates.Lines.Where(l => l.Effect != NotedEffect.Same).Select(l => string.Create(CultureInfo.InvariantCulture, $"{l.From:yyyyMMdd}:{l.NotedBp}:{(int)l.Effect}")),
-            .. OffsetLines.Select(l => $"{RecordedOffsets.Write([l.Taken])}:{(int)l.Effect}")]))))[..32];
+            .. OffsetLines.Select(l => $"{RecordedOffsets.Write([l.Taken])}:{(int)l.Effect}:{string.Join(',', l.GivenUpBy)}")]))))[..32];
 
         /// <summary>The loan's rates and offsets with these lines accepted.</summary>
         public (IReadOnlyList<EnteredRate> Rates, IReadOnlyList<OffsetNights> Offsets) Taking(IReadOnlyCollection<int> lines) =>
@@ -237,9 +237,11 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
     /// <summary>All that the notes give now, whether it was taken or not: none of it is offered again.</summary>
     private static IReadOnlyList<FieldChange> Answered(Look look) =>
     [
-        new(RecordedRates.BankField, null, RecordedRates.Write(look.Noted.Select(n => new EnteredRate(n.From, n.RateBp)))),
+        new(RecordedRates.BankField, null, RecordedRates.Write(look.Noted.SelectMany(RatesOf))),
         new(RecordedOffsets.BankField, null, RecordedOffsets.Write(look.Offsets.Lines.Where(l => l.Noted.Account is not null).Select(l => AsNoted(l.Noted)).Distinct())),
     ];
+
+    private static IEnumerable<EnteredRate> RatesOf(NotedStep step) => step.Rates.Order().Select(r => new EnteredRate(step.From, r));
 
     private static HeldOffset HeldOf(AccountOffsetEntity offset) => new(offset.LoanId, new(offset.OffsetId, offset.From, offset.To));
 
@@ -274,9 +276,11 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         var nameable = accounts.ConvertAll(a => new OffsetAccount(a.Id, string.IsNullOrEmpty(a.LastFour) ? null : a.LastFour, a.ClosedOn is not null, a.Kind.HoldsCash(), offsetNotes.GetValueOrDefault(a.Id, [])));
         var latest = await db.Transactions.Where(t => ids.Contains(t.AccountId)).GroupBy(t => t.AccountId).Select(g => new { g.Key, Date = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key, g => g.Date, ct);
         var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().Where(t => ids.Contains(t.AccountId) && t.Kind == TermsKind.Loan).ToDictionaryAsync(t => t.AccountId, ct);
-        // A closed loan gives up what it still has, as when an offset is linked by hand.
+        // A closed loan gives up what it still has, as when an offset is linked by hand. What it had to its last night is told apart too: after that the account was free.
         var closed = accounts.ToDictionary(a => a.Id, a => a.ClosedOn);
-        var held = (await db.AccountOffsets.AsNoTracking().ToListAsync(ct)).FindAll(o => !o.StillHeldBy(closed.GetValueOrDefault(o.LoanId))).ConvertAll(HeldOf);
+        var held = (await db.AccountOffsets.AsNoTracking().ToListAsync(ct)).ConvertAll(HeldOf);
+        var closing = held.Where(h => closed.GetValueOrDefault(h.Loan) is { } on && !(h.Time.To < on.AddDays(-1))).Select(h => new ClosingOffset(h.Loan, h.Time, closed[h.Loan]!.Value)).ToList();
+        held.RemoveAll(h => closing.Exists(c => c.Loan == h.Loan && c.Time == h.Time));
         var told = (await db.Changes.AsNoTracking().Include(c => c.Fields)
             .Where(c => c.RecordType == RecordTypes.Account && ids.Contains(c.RecordId)
                 && c.Fields.Any(f => f.Field == RecordedRates.Field || f.Field == "offset_accounts" || f.Field == RecordedRates.BankField || f.Field == RecordedOffsets.BankField))
@@ -288,7 +292,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
             var stored = terms.GetValueOrDefault(loan.Id);
             var rates = RateComparison.Of((stored?.RateSteps ?? []).Select(s => new EnteredRate(s.From, s.RateBp)), noted, latest.GetValueOrDefault(loan.Id));
             var named = OffsetHistory.Of(offsetNotes.GetValueOrDefault(loan.Id, []), nameable.FindAll(a => a.Id != loan.Id));
-            var offsets = OffsetComparison.Of((stored?.Offsets ?? []).Select(o => new OffsetNights(o.OffsetId, o.From, o.To)), named, held.FindAll(h => h.Loan != loan.Id).ConvertAll(h => h.Time), loan.OpeningDate);
+            var offsets = OffsetComparison.Of((stored?.Offsets ?? []).Select(o => new OffsetNights(o.OffsetId, o.From, o.To)), named, held.FindAll(h => h.Loan != loan.Id).ConvertAll(h => h.Time), loan.OpeningDate, closing.FindAll(c => c.Loan != loan.Id));
             return new Look(loan, stored, noted, rates, offsets, StateOf(loan, noted, rates, offsets, told[loan.Id]), UndoOf(rates.Typed, offsets.Typed, told[loan.Id], nameable));
         })];
     }
@@ -300,9 +304,10 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         var times = offsets.Lines.Where(l => l.Effect is NotedEffect.Added or NotedEffect.Differs).Select(l => AsNoted(l.Noted)).ToList();
         if (loan.ClosedOn is not null || steps.Count + times.Count == 0) return NotedTermsState.Unspecified;
         var fields = told.SelectMany(c => c.Fields).ToList();
-        var knownRates = fields.Where(f => f.Field == RecordedRates.BankField).SelectMany(f => RecordedRates.Read(f.New) ?? []).ToHashSet();
+        // All that a day may have had, so a later note that says which of two it was is news.
+        var knownRates = fields.Where(f => f.Field == RecordedRates.BankField).SelectMany(f => (RecordedRates.Read(f.New) ?? []).GroupBy(r => r.From)).Select(RecordedRates.Write).ToHashSet();
         var knownTimes = fields.Where(f => f.Field == RecordedOffsets.BankField).SelectMany(f => RecordedOffsets.Read(f.New) ?? []).ToHashSet();
-        return steps.Any(n => !knownRates.Contains(new(n.From, n.RateBp))) || times.Any(t => !knownTimes.Contains(t)) ? NotedTermsState.Offered : NotedTermsState.Dismissed;
+        return steps.Any(n => !knownRates.Contains(RecordedRates.Write(RatesOf(n)))) || times.Any(t => !knownTimes.Contains(t)) ? NotedTermsState.Offered : NotedTermsState.Dismissed;
     }
 
     /// <summary>What there was before the last change to the rates or offsets, if that accepted the bank's and both are still just as it left them.</summary>
@@ -366,7 +371,8 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
                 look.Offsets.Lines.Select(l => new NotedOffset
                 {
                     Line = Number(look.OffsetLines, l) is > 0 and var at ? look.RateLines.Count + at : 0, AccountId = $"{l.Noted.Account}", LastFour = l.Noted.LastFour, NamedOn = l.Noted.NamedOn.ToProto(),
-                    From = l.Noted.From.ToProto(), To = l.Noted.To.ToProto(), Effect = l.Effect, Reason = l.Reason, Current = { ToMessages(l.Current) },
+                    From = (l.Effect == NotedEffect.Same ? l.Noted.From : l.Taken.From ?? l.Noted.From).ToProto(), To = l.Noted.To.ToProto(), Effect = l.Effect, Reason = l.Reason, Current = { ToMessages(l.Current) },
+                    GivenUpBy = { l.GivenUpBy.Select(old => old.ToString()) },
                 }),
             },
             NotedNowBp = look.Noted.LastOrDefault(n => n.From <= clock.Today()) is { IsUndecided: false } last ? last.RateBp : 0,

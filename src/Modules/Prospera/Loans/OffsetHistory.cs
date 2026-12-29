@@ -14,6 +14,9 @@ internal readonly record struct OffsetNights(Guid Account, DateOnly? From, DateO
 /// <summary>A time that a loan has an offset.</summary>
 internal readonly record struct HeldOffset(Guid Loan, OffsetNights Time);
 
+/// <summary>A time that a closed loan has up to its last night at least, and gives up from the day it closed.</summary>
+internal readonly record struct ClosingOffset(Guid Loan, OffsetNights Time, DateOnly ClosedOn);
+
 /// <summary>An account that a loan's row may name.</summary>
 /// <param name="HoldsCash">Whether it is of a kind that can be an offset.</param>
 /// <param name="Notes">What its own rows say.</param>
@@ -28,7 +31,8 @@ internal sealed record NotedOffsetTime(Guid? Account, string LastFour, DateOnly 
 /// <summary>One of them beside the loan's own.</summary>
 /// <param name="Current">Those of the loan's that it would replace.</param>
 /// <param name="Taken">The time the loan has once it is accepted.</param>
-internal sealed record ComparedOffset(NotedOffsetTime Noted, NotedEffect Effect, NotedOffsetReason Reason, IReadOnlyList<OffsetNights> Current, OffsetNights Taken);
+/// <param name="GivenUpBy">The closed loans that still have the account then, and give it up.</param>
+internal sealed record ComparedOffset(NotedOffsetTime Noted, NotedEffect Effect, NotedOffsetReason Reason, IReadOnlyList<OffsetNights> Current, OffsetNights Taken, IReadOnlyList<Guid> GivenUpBy);
 
 /// <summary>When accounts were a loan's offsets, worked out from the bank's notes on it and on them.</summary>
 internal static class OffsetHistory
@@ -84,23 +88,27 @@ internal sealed record OffsetComparison(IReadOnlyList<ComparedOffset> Lines, IRe
     public static IReadOnlyList<OffsetNights> InOrder(IEnumerable<OffsetNights> times) => [.. times.OrderBy(t => t.Account).ThenBy(t => t.From ?? DateOnly.MinValue)];
 
     /// <param name="entered">The loan's own. Any of them may have been typed, so each counts as if it was.</param>
-    /// <param name="elsewhere">Those of every other loan, but for what a closed one gives up, as after a refinance.</param>
+    /// <param name="elsewhere">Those of every other loan, but for those in <paramref name="closing"/>.</param>
     /// <param name="opened">The loan's first day. Nothing before it is charged, so an earlier first night is the same as this.</param>
-    public static OffsetComparison Of(IEnumerable<OffsetNights> entered, IReadOnlyList<NotedOffsetTime> noted, IReadOnlyCollection<OffsetNights> elsewhere, DateOnly opened)
+    /// <param name="closing">What closed loans give up, as after a refinance. The nights before they closed stay theirs.</param>
+    public static OffsetComparison Of(IEnumerable<OffsetNights> entered, IReadOnlyList<NotedOffsetTime> noted, IReadOnlyCollection<OffsetNights> elsewhere, DateOnly opened, IReadOnlyCollection<ClosingOffset>? closing = null)
     {
         var typed = InOrder(entered);
         return new([.. noted.Select(Compare)], typed);
 
         ComparedOffset Compare(NotedOffsetTime one)
         {
-            if (one.Account is not { } account || one.Reason != NotedOffsetReason.Unspecified) return new(one, NotedEffect.NotOffered, one.Reason, [], default);
+            if (one.Account is not { } account || one.Reason != NotedOffsetReason.Unspecified) return new(one, NotedEffect.NotOffered, one.Reason, [], default, []);
             var time = new OffsetNights(account, one.From, one.To);
+            var before = (closing ?? []).Where(c => c.Time.Account == account && c.Time.Days.Overlaps(time.Days)).ToList();
+            if (before.Count > 0 && before.Max(c => c.ClosedOn) is var closed && closed > one.From) time = time with { From = closed };
+            if (time.To < time.From) return new(one, NotedEffect.NotOffered, NotedOffsetReason.OtherLoan, [], default, []);
             var current = typed.Where(t => t.Account == account && t.Days.Overlaps(time.Days)).ToList();
             // The bank's rows only say that it began. An end that somebody entered is what they know beside that.
             if (time.To is null && current.Count > 0 && current[^1].To is { } ended) time = time with { To = ended };
-            if (current is [var same] && Begins(same) == Begins(time) && same.To == time.To) return new(one, NotedEffect.Same, default, [], same);
-            if (elsewhere.Any(e => e.Account == account && e.Days.Overlaps(time.Days))) return new(one, NotedEffect.NotOffered, NotedOffsetReason.OtherLoan, [], default);
-            return new(one, current.Count == 0 ? NotedEffect.Added : NotedEffect.Differs, default, current, time);
+            if (current is [var same] && Begins(same) == Begins(time) && same.To == time.To) return new(one, NotedEffect.Same, default, [], same, []);
+            if (elsewhere.Any(e => e.Account == account && e.Days.Overlaps(time.Days))) return new(one, NotedEffect.NotOffered, NotedOffsetReason.OtherLoan, [], default, []);
+            return new(one, current.Count == 0 ? NotedEffect.Added : NotedEffect.Differs, default, current, time, [.. before.Where(c => c.Time.Days.Overlaps(time.Days)).Select(c => c.Loan).Distinct()]);
         }
 
         DateOnly Begins(OffsetNights time) => time.From is { } from && from > opened ? from : opened;

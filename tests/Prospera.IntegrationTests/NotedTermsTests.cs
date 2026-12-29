@@ -456,13 +456,22 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
     [Fact]
     public async Task An_offset_that_a_closed_loan_still_has_is_taken_over_and_given_back()
     {
-        var saver = await AddOffsetAsync(AccountKind.Offset, "Rainy day", "7302", opening: 5_000_00);
-        var request = home.NewAccount(AccountKind.Mortgage);
+        var saver = await AddOffsetAsync(AccountKind.Offset, "Rainy day", "7302", opening: 4_000_000);
+        var request = home.NewAccount(AccountKind.Mortgage, -50_000_000);
         (request.Name, request.Source) = ("Old loan", BalanceSource.Transactions);
         var old = await home.AddAsync(request);
-        await EnterAsync(home, old, everyday, 0, Typed);
+        // $82.1918 a night until 14 March, then $75.6164, and the last 19 nights on the day it closed.
+        foreach (var (day, cents) in new[] { (Day(2026, 2, 1), 254_795), (Day(2026, 3, 1), 230_137), (Day(2026, 4, 1), 242_959), (Day(2026, 5, 1), 226_849), (Day(2026, 6, 1), 234_411), (Day(2026, 7, 1), 226_849), (Day(2026, 8, 1), 234_411), (Day(2026, 8, 20), 143_671) })
+        {
+            await home.SpendAsync(old, day, -cents, "Interest charged");
+            await home.SpendAsync(old, day, cents, "Repayment");
+        }
+
+        await home.SpendAsync(old, Day(2026, 8, 20), 50_000_000, "Paid out");
+        await home.SpendAsync(saver, Day(2026, 12, 2), 1_00, "Interest paid");
+        await EnterAsync(home, old, everyday, 0, (Day(2026, 1, 1), 600));
         var terms = await home.GetAsync<AccountTerms>(OldTerms());
-        terms.Loan.OffsetPeriods = new() { Periods = { Since(saver, 2, 1) } };
+        terms.Loan.OffsetPeriods = new() { Periods = { Since(saver, 3, 14) } };
         await home.PutAsync<AccountTerms>(OldTerms(), new SetAccountTermsRequest { Version = terms.Version, Loan = terms.Loan });
         await ImportAsync(home, loan, "2026-08-12,0.00,ACCOUNT #99-000-7302 ADDED AS OFFSET ACCOUNT\n");
         await EnterAsync(home, loan, everyday, 0, Typed);
@@ -472,24 +481,33 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
         await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:close", new CloseAccountRequest { Version = (await home.AccountAsync(old.Id)).Version, ClosedOn = Day(2026, 8, 20) });
         var seen = await ReadAsync();
         Assert.Equal((NotedEffect.Added, 1), (Assert.Single(seen.Offsets).Effect, await OfferedAsync()));
+        // It has the nights before it closed, though the bank named the account on the new loan sooner.
+        Assert.Equal((old.Id, Day(2026, 8, 20)), (Assert.Single(seen.Offsets[0].GivenUpBy), seen.Offsets[0].From));
+        Assert.Contains("Old loan, which is closed, gives up Rainy day from 20 Aug 2026.", Pages.Words(await browser.ReadPageAsync(Page)), StringComparison.Ordinal);
+        var before = await OldChargesAsync();
+        Assert.Equal((8, 8), (before.Count, before.Count(c => c.State is InterestChargeState.Right or InterestChargeState.Timing)));
 
         var used = await UseAsync(seen);
 
-        Assert.Equal([Since(saver, 8, 12)], await OffsetsAsync());
-        var kept = Since(saver, 2, 1);
-        kept.To = Day(2026, 8, 11);
+        Assert.Equal([Since(saver, 8, 20)], await OffsetsAsync());
+        Assert.Equal(before, await OldChargesAsync());
+        Assert.Equal(NotedTermsState.Unspecified, (await ReadAsync()).State);
+        var kept = Since(saver, 3, 14);
+        kept.To = Day(2026, 8, 19);
         Assert.Equal([kept], await OldOffsetsAsync());
 
         await UndoAsync(used);
 
         Assert.Empty(await OffsetsAsync());
-        Assert.Equal([Since(saver, 2, 1)], await OldOffsetsAsync());
+        Assert.Equal([Since(saver, 3, 14)], await OldOffsetsAsync());
+        Assert.Equal(before, await OldChargesAsync());
         Assert.Contains("gave the offset account Rainy day back to Old loan, which is closed, from Home loan", Pages.Words(await browser.ReadPageAsync($"/prospera/changes?record_id={old.Id}")), StringComparison.Ordinal);
         // Reopened, it has all that it had, so nothing is said to be missing.
         await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = (await home.AccountAsync(old.Id)).Version });
         Assert.DoesNotContain("without its offset account", await browser.ReadPageAsync($"/prospera/changes?record_id={old.Id}"), StringComparison.Ordinal);
 
         string OldTerms() => $"/prospera/v1/accounts/{old.Id}/terms";
+        async Task<List<InterestCharge>> OldChargesAsync() => [.. (await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{old.Id}/interestCheck")).Charges];
         async Task<OffsetPeriod[]> OldOffsetsAsync() => [.. (await home.GetAsync<AccountTerms>(OldTerms())).Loan.OffsetPeriods.Periods];
     }
 
@@ -509,6 +527,28 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
 
         Assert.Equal([(Day(2026, 1, 1), 535), (Day(2026, 6, 1), 485)], await RatesAsync());
         Assert.Equal(NotedTermsState.Unspecified, (await ReadAsync()).State);
+    }
+
+    [Theory]
+    [InlineData("4.75%")]
+    [InlineData("4.85%")]
+    public async Task A_later_note_that_says_which_of_two_rates_it_was_is_offered_again(string later)
+    {
+        await ImportAsync(home, loan, "2026-05-20,0.00,PLEASE NOTE FROM 01 Jun 2026 YOUR DEBIT INT RATE IS 4.85%\n2026-05-20,0.00,PLEASE NOTE FROM 01 Jun 2026 YOUR DEBIT INT RATE IS 4.75%\n");
+        await EnterAsync(home, loan, everyday, 0, (Day(2026, 1, 1), 535));
+        var seen = await ReadAsync();
+        await DismissAsync(seen);
+        seen = await ReadAsync();
+        Assert.Equal(NotedTermsState.Dismissed, seen.State);
+        // What is asked of a dismissed offer is answered where it is shown.
+        var form = Pages.FormRequest(await browser.ReadPageAsync(Page), $"{Page}/bank-notes/use");
+        form.RequestUri = new($"{Page}/bank-notes/look", UriKind.Relative);
+        using var looked = await browser.SendAsync(form, TestContext.Current.CancellationToken);
+        Assert.EndsWith("#forecast", looked.Headers.Location!.ToString(), StringComparison.Ordinal);
+
+        await ImportAsync(home, loan, $"2026-05-25,0.00,PLEASE NOTE FROM 01 Jun 2026 YOUR DEBIT INT RATE IS {later}\n");
+
+        Assert.Equal(NotedTermsState.Offered, (await ReadAsync()).State);
     }
 
     /// <summary>Savings aren't in a budget, and neither is the offset account that they become.</summary>

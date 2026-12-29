@@ -11,6 +11,7 @@
         <PostForm Action="@($"{Address}/bank-notes/use")" Submit="Use what is ticked">
             <input type="hidden" name="version" value="@Noted.Version" />
             <input type="hidden" name="offer" value="@Noted.Offer" />
+            @if (Noted.State == NotedTermsState.Dismissed) { <input type="hidden" name="at" value="@LoanForms.TermsPart" /> }
             <details class="data-table" open="@(IsChosen || Noted.Lines.Count == 0)">
                 <summary>Choose what to use<Icon Name="down" /></summary>
                 <p class="small soft">These come from the $0 rows your bank puts on this loan and its offset accounts.</p>

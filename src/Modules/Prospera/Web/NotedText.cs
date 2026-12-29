@@ -32,7 +32,7 @@ internal static class NotedText
 
         if (HasAdded(noted)) return $"Your bank's notes give this loan {Added(noted)} you don't have{named}.";
         return string.Join(" ", [
-            .. Rates(noted, NotedEffect.Differs).Where(d => !d.Undecided).Select(d => $"Your bank's notes give {RateText.Format(d.NotedBp)} {(d.ByThen ? "already by" : "on")} {DayText.Short(d.From)}, where you have {RateText.Format(d.CurrentBp)}."),
+            .. Rates(noted, NotedEffect.Differs).Where(d => !d.Undecided).GroupBy(d => d.From).Select(g => $"Your bank's notes give {string.Join(" or ", g.Select(d => RateText.Format(d.NotedBp)))} {(g.First().ByThen ? "already by" : "on")} {DayText.Short(g.Key)}, where you have {RateText.Format(g.First().CurrentBp)}."),
             .. Offsets(noted, NotedEffect.Differs).Select(o => $"Your bank's notes have {OffsetText.Named(name(o.AccountId), Period(o), today)} as its offset. You have it {Entered(o, today)}."),
             .. Undecided(noted),
         ]);
@@ -46,10 +46,11 @@ internal static class NotedText
         // With nothing missing, those that differ are what the offer itself is about.
         else if (HasAdded(noted))
         {
-            var (rates, offsets) = (Rates(noted, NotedEffect.Differs).Count(r => !r.Undecided), Offsets(noted, NotedEffect.Differs).Count);
+            var (rates, offsets) = (LeftOut(r => r is { Effect: NotedEffect.Differs, Undecided: false }), Offsets(noted, NotedEffect.Differs).Count(o => !noted.Lines.Contains(o.Line)));
+            var days = LeftOut(r => r.Undecided);
             List<string> without = [];
             if (rates + offsets > 0) without.Add($"{What(rates, offsets)} that {(rates + offsets == 1 ? "differs" : "differ")} from what you entered");
-            if (undecided.Count > 0) without.Add($"{(undecided.Count == 1 ? "a day" : $"{undecided.Count} days")} that the bank gives two rates for");
+            if (days > 0) without.Add($"{(days == 1 ? "a day" : $"{days} days")} that the bank gives two rates for");
             if (without.Count > 0) yield return $"Not ticked: {AccountText.List(without)}.";
         }
 
@@ -59,14 +60,18 @@ internal static class NotedText
         var isMissed = !(noted.Result?.Interest is { } interest && interest.Agreeing > 0 && interest.Agreeing == interest.Charges - interest.Unknown);
         if (left.Count > 1) yield return $"The bank also names {left.Count} offset accounts that can't be offered{(isMissed ? ", so the interest check may not agree" : "")}.";
         else yield return isMissed ? $"{left[0]} Without it, the interest check may not agree." : left[0];
+
+        // Of two rates for one day at most one can be ticked, and then the day is seen to.
+        int LeftOut(Func<NotedRate, bool> which) => noted.Rates.Where(which).GroupBy(r => r.From).Count(day => !day.Any(r => noted.Lines.Contains(r.Line)));
     }
 
     /// <summary>Beside the rates to tick: an entry that goes, as long as the lines that make it needless are ticked, and two notes that disagree.</summary>
     public static IEnumerable<string> BesideRates(NotedTerms noted)
     {
-        foreach (var gone in Rates(noted, NotedEffect.Joined).Where(r => noted.Result.Rates.All(left => !left.From.Equals(r.From))))
+        foreach (var gone in Rates(noted, NotedEffect.Joined).Where(r => noted.Result.Rates.All(left => !left.From.Equals(r.From))
+            && !noted.Rates.Any(other => other.Effect == NotedEffect.Differs && other.From.Equals(r.From) && noted.Lines.Contains(other.Line))))
         {
-            var bank = noted.Rates.LastOrDefault(r => r.Effect == NotedEffect.Added && r.NotedBp == gone.NotedBp && r.From.ToDay() < gone.From.ToDay());
+            var bank = noted.Rates.LastOrDefault(r => r.Effect == NotedEffect.Added && noted.Lines.Contains(r.Line) && r.NotedBp == gone.NotedBp && r.From.ToDay() < gone.From.ToDay());
             yield return $"Your {RateText.Format(gone.NotedBp)} from {DayText.Short(gone.From)} is the bank's {(bank is null ? "from an earlier date" : From(bank))}, so that entry goes.";
         }
 
@@ -94,7 +99,7 @@ internal static class NotedText
         _ => $"The bank also names {name(one.AccountId)}, which isn't an everyday, savings or offset account, so it isn't offered.",
     })];
 
-    /// <summary>What the forecast and the interest check go by once the chosen lines are accepted, how the past charges compare, and which accounts change kind.</summary>
+    /// <summary>What the forecast and the interest check go by once the chosen lines are accepted, how the past charges compare, which accounts change kind, and which a closed loan gives up.</summary>
     public static string Effect(NotedTerms noted, HouseholdNames names, DateOnly today)
     {
         if (noted.Lines.Count == 0) return "Nothing is ticked, so nothing would change.";
@@ -102,7 +107,8 @@ internal static class NotedText
         var by = $"With {(noted.Lines.Count == 1 ? "it" : "these")}, the forecast and the interest check go by {(rate is null ? "" : $"{RateText.Format(rate.RateBp)} now and ")}{(offsets == 0 ? "no offset account" : What(0, offsets))}";
         List<string> becoming = [.. noted.Result.Offsets.Where(o => !o.IsOver(today)).Select(o => names.Accounts.FirstOrDefault(a => a.Id == o.AccountId)).Where(a => a?.Kind == AccountKind.Savings).Select(a => a!.Name).Distinct()];
         var kinds = becoming.Count == 0 ? "" : $" {AccountText.List(becoming)} {(becoming.Count == 1 ? "becomes an offset account" : "become offset accounts")}.";
-        return $"{by}{(noted.Result.Interest is { } interest ? $", and {Agree(interest)}" : "")}.{kinds}";
+        var givenUp = noted.Offsets.Where(o => noted.Lines.Contains(o.Line)).SelectMany(o => o.GivenUpBy.Select(old => $" {names.AccountName(old)}, which is closed, gives up {names.AccountName(o.AccountId)} from {DayText.Short(o.From)}.")).Distinct();
+        return $"{by}{(noted.Result.Interest is { } interest ? $", and {Agree(interest)}" : "")}.{kinds}{string.Concat(givenUp)}";
     }
 
     /// <summary>What a finished import says of them.</summary>

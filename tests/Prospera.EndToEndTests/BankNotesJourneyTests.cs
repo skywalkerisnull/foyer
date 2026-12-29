@@ -65,10 +65,19 @@ public sealed class BankNotesJourneyTests(E2eFixture fixture)
         await Assertions.Expect(facts.GetByRole(AriaRole.Link, new() { Name = "Holidays" })).ToHaveCountAsync(0);
         await NothingSidewaysAsync();
 
-        // It was answered, so it isn't offered again.
-        await page.GotoAsync(loan);
-        await Assertions.Expect(facts).ToContainTextAsync("5.84% a year");
-        await Assertions.Expect(page.GetByText("Choose what to use")).ToHaveCountAsync(0);
+        // It was answered, so it isn't offered again, but it can still be used from where the page says it is.
+        await notes.GetByRole(AriaRole.Link, new() { Name = "What it goes by" }).ClickAsync();
+        var kept = page.Locator("#forecast");
+        await kept.GetByText("What it goes by").ClickAsync();
+        await kept.GetByText("Choose what to use").ClickAsync();
+        await kept.GetByRole(AriaRole.Checkbox, new() { Name = "Pay account" }).UncheckAsync();
+        await kept.GetByRole(AriaRole.Button, new() { Name = "Work it out for these" }).ClickAsync();
+        await Assertions.Expect(kept).ToContainTextAsync("go by 5.11% now and 1 offset account, and 10 of 11 past charges agree.");
+        await Assertions.Expect(kept.GetByRole(AriaRole.Checkbox, new() { Name = "Pay account" })).Not.ToBeCheckedAsync();
+        await NothingSidewaysAsync();
+        await kept.GetByRole(AriaRole.Button, new() { Name = "Use what is ticked" }).ClickAsync();
+        await Assertions.Expect(notes).ToContainTextAsync("1 rate and 1 offset account added from your bank's notes: Holidays.");
+        await Assertions.Expect(facts).ToContainTextAsync("5.11% a year");
 
         Task<Transaction> AddAsync(Account account, DateOnly day, long cents, string text) =>
             scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(day), AmountCents = cents, Description = text });

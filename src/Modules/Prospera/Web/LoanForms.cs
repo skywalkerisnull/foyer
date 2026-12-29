@@ -10,6 +10,9 @@ internal static class LoanForms
 {
     private const string AccountPage = "/prospera/accounts/{id:guid}";
 
+    /// <summary>The part of an account's page with its terms, where an offer is once it is dismissed.</summary>
+    public const string TermsPart = "forecast";
+
     /// <summary>The lines of an offer that are ticked.</summary>
     private static IEnumerable<int> Ticked(IFormCollection form) =>
         form["lines"].Select(l => int.TryParse(l, NumberStyles.None, CultureInfo.InvariantCulture, out var line) ? line : 0).Where(l => l > 0);
@@ -64,9 +67,9 @@ internal static class LoanForms
             return Results.Redirect($"/prospera/accounts/{id}?notes=used");
         });
 
-        // Only asks: the page says what the ticked lines come to.
-        app.MapForm("/prospera/accounts/{id:guid}/bank-notes/look", AccountPage, (Guid id, [FromForm] string? offer, IFormCollection form) =>
-            Results.Redirect($"/prospera/accounts/{id}?offer={Uri.EscapeDataString(offer ?? "")}&lines={string.Join('.', Ticked(form))}#bank-notes"));
+        // Only asks: the page says what the ticked lines come to, there where they were ticked. Once dismissed, that is with the terms.
+        app.MapForm("/prospera/accounts/{id:guid}/bank-notes/look", AccountPage, (Guid id, [FromForm] string? offer, [FromForm] string? at, IFormCollection form) =>
+            Results.Redirect($"/prospera/accounts/{id}?offer={Uri.EscapeDataString(offer ?? "")}&lines={string.Join('.', Ticked(form))}#{(at == TermsPart ? TermsPart : "bank-notes")}"));
 
         app.MapForm("/prospera/accounts/{id:guid}/bank-notes/undo", AccountPage, async (Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
         {

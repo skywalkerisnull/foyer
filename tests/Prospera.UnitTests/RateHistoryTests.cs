@@ -79,9 +79,15 @@ public sealed class RateHistoryTests
         var found = Compare(early, notes);
         Assert.Equal([(475, NotedEffect.Added, true), (485, NotedEffect.Added, true), (510, NotedEffect.Added, false)], found.Lines.Skip(1).Select(l => (l.NotedBp, l.Effect, l.IsUndecided)));
         Assert.Equal([.. early, Rate(D(2030, 6, 9), 485), Rate(D(2031, 1, 7), 510)], found.Taking([found.Lines[2], found.Lines[3]]));
-        // Whoever has either of them has said which, and one that is neither differs from both.
+        // Whoever entered either of them from that day has said which, and one that is neither differs from both.
         Assert.All([475, 485], bp => Assert.False(Compare([.. early, Rate(D(2030, 6, 9), bp), Rate(D(2031, 1, 7), 510)], notes).HasOffer()));
         Assert.Equal([475, 485], Compare([.. early, Rate(D(2030, 6, 9), 480), Rate(D(2031, 1, 7), 510)], notes).Lines.Where(l => l.Effect == NotedEffect.Differs).Select(l => l.NotedBp));
+        // One from before the day only goes on, so it says nothing of it. Chosen, it stays as an entry, which is the answer.
+        EnteredRate[] before = [Rate(D(2030, 2, 3), 475)];
+        found = Compare(before, notes[1..3]);
+        Assert.Equal([(475, NotedEffect.Added, true), (485, NotedEffect.Added, true)], found.Lines.Select(l => (l.NotedBp, l.Effect, l.IsUndecided)));
+        Assert.Equal([.. before, Rate(D(2030, 6, 9), 475)], found.Taking([found.Lines[0]]));
+        Assert.False(Compare([.. found.Taking([found.Lines[0]])], notes[1..3]).HasOffer());
         // The bank went back to the rate from before them.
         Assert.Equal(535, RateHistory.Of([.. notes[..3], Change(D(2031, 1, 7), 535)])[2].RateBp);
     }
@@ -134,6 +140,35 @@ public sealed class RateHistoryTests
         Assert.Equal(found.Typed, found.Keeping());
     }
 
+    [Fact]
+    public void A_rate_typed_after_an_undecided_day_is_held_against_both()
+    {
+        RateNote[] notes = [Change(D(2030, 6, 9), 485, D(2030, 6, 1)), Change(D(2030, 6, 9), 475, D(2030, 6, 1))];
+        var (first, late) = (Rate(D(2030, 1, 1), 535), D(2030, 8, 2));
+
+        Assert.Equal([475, 485], Later(first, Rate(late, 625)));
+        // One of the two is wrong only if the day has the other.
+        Assert.Equal([485], Later(first, Rate(late, 475)));
+        // Once the day is known, there is one rate to hold it against.
+        Assert.Equal([485], Later(first, Rate(D(2030, 6, 9), 485), Rate(late, 625)));
+        Assert.Empty(Later(first, Rate(D(2030, 6, 9), 485), Rate(late, 485)));
+
+        var found = Compare([first, Rate(late, 625)], notes);
+        Assert.Equal([first, Rate(D(2030, 6, 9), 485)], found.Taking(found.Lines.Where(l => l.NotedBp == 485)));
+
+        int[] Later(params EnteredRate[] typed) => [.. Compare(typed, notes).Lines.Where(l => l.From == late && l.Effect == NotedEffect.Differs).Select(l => l.NotedBp)];
+    }
+
+    [Fact]
+    public void An_entry_that_goes_is_named_by_its_own_rate_after_an_undecided_day()
+    {
+        RateNote[] notes = [Change(D(2030, 2, 3), 485), Change(D(2030, 6, 9), 485, D(2030, 6, 1)), Change(D(2030, 6, 9), 475, D(2030, 6, 1))];
+
+        var gone = Assert.Single(Compare([Rate(D(2029, 1, 1), 535), Rate(D(2030, 8, 2), 485)], notes).Lines, l => l.Effect == NotedEffect.Joined);
+
+        Assert.Equal((D(2030, 8, 2), 485), (gone.From, gone.NotedBp));
+    }
+
     /// <summary>
     /// Invented loans with up to six typed rates and up to seven notes. With every line the loan's rate is the bank's on each day from its first
     /// note to the last transaction, and nothing is left to offer. Without those that differ, each day has the latest of what was typed and what was added.
@@ -148,19 +183,24 @@ public sealed class RateHistoryTests
             // Few days and rates, so that they often meet.
             EnteredRate[] typed = [.. Days(random.Next(7)).Select(day => Rate(day, RandomBp()))];
             RateNote[] notes = [.. Days(random.Next(1, 8)).Select(day => Change(day, RandomBp()))];
+            // What the bank did on some of the days, beside which a second row of the same day says something else.
+            RateNote[] rows = [.. notes, .. notes.Where(_ => random.Next(4) == 0).Select(n => n with { RateBp = RandomBp() })];
+            // Whoever entered one of the two from that very day is right.
+            notes = [.. notes.Select(n => rows.Where(r => r.From == n.From && typed.Contains(Rate(r.From, r.RateBp))).FirstOrDefault(n))];
             var knownTo = first.AddDays(random.Next(30, 60));
-            var found = RateComparison.Of(typed, RateHistory.Of(notes), knownTo);
-            var told = $"typed {string.Join(", ", typed)}; notes {string.Join<RateNote>(", ", notes)}; known to {knownTo}";
+            var found = RateComparison.Of(typed, RateHistory.Of(rows), knownTo);
+            var told = $"typed {string.Join(", ", typed)}; notes {string.Join<RateNote>(", ", rows)}; known to {knownTo}";
 
-            var all = found.Replacing();
+            // Of the lines for one day, the one that is right.
+            var all = found.Taking(found.Lines.Where(l => l.Effect is NotedEffect.Added or NotedEffect.Differs && l.NotedBp == notes.Last(n => n.From <= l.From).RateBp));
             // A rate typed for later than the records say nothing against the bank's.
             var last = typed.Where(t => t.From > knownTo).Select(t => t.From.AddDays(-1)).Append(first.AddDays(70)).Min();
             for (var day = notes[0].From; day <= last; day = day.AddDays(1)) Assert.True(On(all, day) == notes.Last(n => n.From <= day).RateBp, $"{day}: {told}; all {string.Join(", ", all)}");
-            Assert.False(RateComparison.Of(all, RateHistory.Of(notes), knownTo).HasOffer(), told);
+            Assert.False(RateComparison.Of(all, RateHistory.Of(rows), knownTo).HasOffer(), told);
 
-            var some = found.Lines.Where(l => l.Effect == NotedEffect.Added && random.Next(3) > 0).ToList();
+            var some = found.Lines.Where(l => l.Effect == NotedEffect.Added && random.Next(3) > 0).GroupBy(l => l.From).Select(day => day.ElementAt(random.Next(day.Count()))).ToList();
             var kept = found.Taking(some);
-            EnteredRate[] expected = [.. typed.Concat(some.Select(l => Rate(l.From, l.NotedBp))).OrderBy(r => r.From)];
+            EnteredRate[] expected = [.. typed.Concat(some.Concat(found.Lines.Where(l => l.Effect == NotedEffect.Same)).Select(l => Rate(l.From, l.NotedBp))).OrderBy(r => r.From)];
             for (var day = first; day <= first.AddDays(70); day = day.AddDays(1)) Assert.True(On(kept, day) == On(expected, day), $"{day}: {told}; kept {string.Join(", ", kept)}");
         }
 
