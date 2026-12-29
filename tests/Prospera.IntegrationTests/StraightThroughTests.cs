@@ -282,8 +282,10 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         using var home = await CreateAsync(fixture);
         var (own, joint) = (await home.AddAsync(), await home.AddAsync());
         var (words, sent) = byPerson ? (Thanks, Dentist) : (Came, Sent);
+        // Each case has its own words: they name a place only while they went to one account, and the tests share a database.
+        var way = byPerson ? "To joint for Thanks" : "To joint for Lifeline";
         // One such transfer that a person confirmed.
-        var taught = await home.SpendAsync(own, Day(2026, 5, 3), -NewAmount(), "To joint from me");
+        var taught = await home.SpendAsync(own, Day(2026, 5, 3), -NewAmount(), way);
         var arrived = await home.SpendAsync(joint, Day(2026, 5, 3), -taught.AmountCents, words);
         await LinkAsync(home, taught.Id, arrived.Id);
         var cents = NewAmount();
@@ -291,7 +293,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         if (byPerson) await SetAsync(home, pair);
         Assert.Equal((true, byPerson ? TransferLinker.Person : TransferLinker.Prospera), ((await home.ReadAsync(pair.In)).StraightThrough, (await home.ReadAsync(pair.In)).LinkedBy));
 
-        var paid = await home.SpendAsync(own, Day(2026, 6, 3), -cents, "To joint from me");
+        var paid = await home.SpendAsync(own, Day(2026, 6, 3), -cents, way);
 
         var read = await home.ReadAsync(pair.In);
         if (byPerson)

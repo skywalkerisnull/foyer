@@ -38,7 +38,7 @@ public class PermissionTests(Services services)
         DeleteEntry DeleteGoal DeleteMove DeletePerson DeletePrice DeleteRecurringItem DeleteRule DeleteScenario DeleteSecurity DeleteSplit DeleteTransaction DeleteValue DiscardImport
         DiscardReconciliation DismissNotedTerms DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers LinkLearntTransfers UndoLinkedLot UndoNotedTerms UseNotedTerms MarkTransferToAccount MatchOccurrence MoveChange MoveGoal
         MoveMoney MoveRule RecordPrice RecordPrices RecordSplit RecordValue RemoveChange RenamePerson ReopenAccount ResetAssumptions RestoreCategory RestoreEnvelope SetAccountTerms SetAssumptions
-        SetBudgetAccount SetCsvMapping SetEnvelopeAmount SetFor SetImportAccount SetPayDetail SetPaymentAnswer SetPersonTax SetRentalDetail SetSharing SetUsualFor SettlePurchases SkipOccurrence SplitTransaction
+        SetBudgetAccount SetCsvMapping SetEnvelopeAmount SetFor SetImportAccount SetPayDetail SetPaymentAnswer SetPersonTax SetRentalDetail SetSharing SetStraightThrough SetUsualFor SettlePurchases SkipOccurrence SplitTransaction
         StartImport StartReconciliation TickTransactions UndoImport UndoReconciliation UndoSettling UnlinkPerson UnlinkTransfer UnsplitTransaction UpdateAccount UpdateBudget UpdateCategory
         UpdateChange UpdateEntry UpdateEnvelope UpdateGoal UpdateReconciliation UpdateRecurringItem UpdateRule UpdateScenario UpdateSecurity UpdateTransaction
         """;
@@ -46,6 +46,7 @@ public class PermissionTests(Services services)
     private static readonly string[] FreeForms =
     [
         "/prospera/accounts/group", "/prospera/choose/link", "/prospera/flow/period", "/prospera/forecast/people", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/search/show",
+        "/prospera/transfers/tick-all",
     ];
 
     private static HashSet<string> Listed(string names) => [.. names.Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];

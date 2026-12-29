@@ -70,7 +70,8 @@ public sealed partial class TransactionGrpcService
                 && t.AmountCents == -row.AmountCents && (t.AccountId != row.AccountId || (here && t.TransferAccountId == null)) && (guessed || awaited == null || t.AccountId == awaited)
                 && t.Date >= from && t.Date <= to && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
             .ToListAsync(ct);
-        var nearest = found.OrderBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
+        // A transfer between two accounts is the likelier, however near one on this account is.
+        var nearest = found.OrderBy(t => t.AccountId == row.AccountId).ThenBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
         return new() { Transactions = { await ToMessagesAsync(nearest, ct) } };
     }
 

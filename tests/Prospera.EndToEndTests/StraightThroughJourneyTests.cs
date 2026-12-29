@@ -26,6 +26,7 @@ public sealed class StraightThroughJourneyTests(E2eFixture fixture)
         await Assertions.Expect(part.GetByRole(AriaRole.Button, new() { Name = "Untick all from ALEXANDRA M EXAMPLE" })).ToBeVisibleAsync();
         foreach (var box in await part.GetByRole(AriaRole.Checkbox).AllAsync()) await Assertions.Expect(box).ToBeCheckedAsync();
         await Assertions.Expect(part).ToContainTextAsync(javaScript ? "Zero out 2 pairs, $105.28" : "Ticked at first: 2 pairs, $105.28");
+        await TapsAsync(part, part.Locator("label.check", new() { Has = page.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("Dentist") }) }));
         await part.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("Swimming") }).UncheckAsync();
         await part.GetByRole(AriaRole.Button, new() { Name = javaScript ? "Zero out 1 pair, $41.37" : "Zero out the ticked ones" }).ClickAsync();
 
@@ -61,6 +62,22 @@ public sealed class StraightThroughJourneyTests(E2eFixture fixture)
 
         await Assertions.Expect(page.GetByText("2 transfers confirmed.")).ToBeVisibleAsync();
         await Assertions.Expect(page.Locator("#unsure")).ToHaveCountAsync(0);
+    }
+
+    /// <summary>Everything pressed here is as big as a finger, and a tick is pressed right to its corners: the row's link lies over the whole row, and must lie under it.</summary>
+    private static async Task TapsAsync(ILocator part, ILocator tick)
+    {
+        foreach (var pressed in new[] { await part.Locator("label.check").AllAsync(), await part.GetByRole(AriaRole.Button).AllAsync() }.SelectMany(p => p))
+        {
+            if (!await pressed.IsVisibleAsync()) continue;
+            var size = (await pressed.BoundingBoxAsync())!;
+            Assert.True(size.Width >= 44 && size.Height >= 44, $"{size.Width} by {size.Height}: {await pressed.EvaluateAsync<string>("e => e.outerHTML")}");
+        }
+        var box = (await tick.BoundingBoxAsync())!;
+        await tick.ClickAsync(new() { Position = new() { X = 2, Y = 2 } });
+        await Assertions.Expect(tick.GetByRole(AriaRole.Checkbox)).Not.ToBeCheckedAsync();
+        await tick.ClickAsync(new() { Position = new() { X = box.Width - 2, Y = box.Height - 2 } });
+        await Assertions.Expect(tick.GetByRole(AriaRole.Checkbox)).ToBeCheckedAsync();
     }
 
     private static async Task<(Transaction Came, Transaction Sent)> ThroughAsync(Scene scene, int day, long cents, string came, string sent) =>

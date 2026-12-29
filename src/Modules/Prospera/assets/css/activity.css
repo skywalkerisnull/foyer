@@ -133,7 +133,7 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .rows.tr-straight > li { align-items: start; column-gap: var(--s-2); }
 .rows.tr-straight > li:has(> .check) { grid-template-columns: auto minmax(0, 1fr) auto; }
 @media (max-width: 40rem) { [data-zero-out] .part-head { flex-wrap: wrap; } [data-zero-out] .part-head h2 { flex: 1 1 100%; } }   /* the sentence, then the button */
-.tr-straight .check { position: relative; min-width: var(--tap); margin-block: -.4rem; }   /* above the row's link, and as wide as a finger */
+.tr-straight .check { position: relative; z-index: 1; min-width: var(--tap); margin-block: -.4rem; }   /* above the row's link, and as wide as a finger */
 .tr-sender-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); min-height: var(--tap); margin-top: var(--s-3); }
 .tr-sender-head h3 { margin: 0; font-size: var(--fs-row); overflow-wrap: anywhere; }
 .tr-still { display: none; }   /* without scripts nothing follows the ticks */

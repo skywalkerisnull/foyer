@@ -86,8 +86,8 @@ service TransactionService {
   }
 
   // Lists what could be the other half of a transaction: the opposite amount in another open account, at
-  // most 45 days away, not a transfer already. Nearest first, at most 50. LinkTransfer links the right one.
-  // Those in its own account, if that holds cash, may be what went straight through it: SetStraightThrough pairs them.
+  // most 45 days away, not a transfer already. Nearest first, at most 50 in all. LinkTransfer links the right one.
+  // After them those in its own account, if that holds cash, which may be what went straight through it: SetStraightThrough pairs them.
   // FAILED_PRECONDITION when the transaction is a transfer already or on a closed account.
   rpc ListOtherHalves(ListOtherHalvesRequest) returns (ListOtherHalvesResponse) {
     option (google.api.http) = {get: "/v1/transactions/{transaction_id}/otherHalves"};
@@ -640,7 +640,7 @@ message ListOtherHalvesRequest {
 
 // What could be the other half of a transaction.
 message ListOtherHalvesResponse {
-  // The transactions, nearest in date first.
+  // The transactions, nearest in date first: those in other accounts, then those in its own.
   repeated Transaction transactions = 1;
 }
 
