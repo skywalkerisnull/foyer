@@ -875,7 +875,14 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-bar--out > span { background: transparent; box-shadow: inset 0 0 0 1px var(--c-ink); }
 @media (max-width: 47.99rem) { .flow-sums tr:not(.flow-sum) > * { padding-block: 0 var(--s-2); } .flow-sums tr:not(.flow-sum) td { line-height: var(--tap); } .flow-sums tr:not(.flow-sum) small { margin-top: calc(-1 * var(--s-2)); } }
 @media (min-width: 48rem) { .flow-wide { display: block; } span.flow-wide { display: inline; } }
-/* From left to right only where the whole of it has room (FlowPicture.ShownFrom), so that its letters are never drawn smaller. */
+/* From left to right only where the whole of it has room (FlowPicture.ShownFrom), so that its letters are never drawn smaller. With no ways back it is so from 44rem on, and scrolls in its card before its letters are under 11px (Least). */
+@container (min-width: 44rem) { .flow-from-44 { display: block; } .flow-from-44 + .flow-narrow { display: none; } }
+.flow-from-44 { overflow-x: auto; }
+.chart .flow-least-58 > svg { min-width: 58rem; }
+.chart .flow-least-72 > svg { min-width: 72rem; }
+.chart .flow-least-90 > svg { min-width: 90rem; }
+.chart .flow-least-112 > svg { min-width: 112rem; }
+.chart .flow-least-144 > svg { min-width: 144rem; }
 @container (min-width: 60rem) { .flow-from-60 { display: block; } .flow-from-60 + .flow-narrow { display: none; } }
 @container (min-width: 64rem) { .flow-from-64 { display: block; } .flow-from-64 + .flow-narrow { display: none; } }
 @container (min-width: 68rem) { .flow-from-68 { display: block; } .flow-from-68 + .flow-narrow { display: none; } }

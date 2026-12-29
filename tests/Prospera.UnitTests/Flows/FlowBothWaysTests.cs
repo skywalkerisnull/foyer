@@ -74,11 +74,21 @@ public sealed partial class FlowBothWaysTests
     {
         var (backs, circles, gathered, followedBack, said) = (0, 0, 0, 0, 0);
         var fourInARow = 0;
+        var netInARow = new int[20];
         for (var seed = 1; seed <= 200; seed++)
         {
             var home = InventedFlow.Any(seed, out var follow);
             foreach (var flow in new[] { home.Flow(), FlowText.Around(home.Flow(follow)) })
             {
+                // Net is from left to right wherever there are 44rem, and up to three in a row fit a card of 58 whole.
+                if (FlowPicture.Of(flow) is { } net)
+                {
+                    Assert.True(net is { ShownFrom: 44, Least: { } least } && least * 16 / net.Width * 12 >= 11, $"With seed {seed}, net is {net.Width:0} wide.");
+                    var inNet = net.Nodes.Where(n => n.Side == FlowSide.Box).ToList();
+                    if (inNet.Select(n => n.X).Distinct().Count() <= 3) Assert.True(net.Least == 58, $"With seed {seed}, net is {net.Width:0} wide.");
+                    netInARow[inNet.Select(n => n.X).Distinct().Count()]++;
+                }
+
                 foreach (var narrow in new[] { false, true })
                 {
                     try
@@ -108,6 +118,7 @@ public sealed partial class FlowBothWaysTests
         }
 
         // The rule was tried on every shape it is about.
+        Assert.True(netInARow[3] > 10 && netInARow[4] > 5, string.Join(", ", netInARow));
         Assert.True(fourInARow > 10, $"{fourInARow}");
         Assert.All([backs, circles, gathered, followedBack, said], n => Assert.True(n > 50, $"{backs}, {circles}, {gathered}, {followedBack}, {said}"));
     }
@@ -153,12 +164,23 @@ public sealed partial class FlowBothWaysTests
     private static void CanBeRead(FlowPicture picture, bool narrow)
     {
         // However much went round, it is no taller than what twelve accounts and their endings take.
-        Assert.InRange(picture.Height, 1, narrow ? 2_200 : 2_000);
-        if (narrow) Assert.Equal(FlowPicture.NarrowWidth, picture.Width);
+        Assert.InRange(picture.Height, 1, narrow ? 2_400 : 2_000);
+        if (narrow)
+        {
+            Assert.Equal(FlowPicture.NarrowWidth, picture.Width);
+            // At 360 across it is shown 297 wide, and its letters are 13 high.
+            Assert.True(297 / picture.Width * 13 >= 12);
+        }
         else
         {
-            // The least of its letters is 12 high, and it is only shown where it isn't drawn smaller. One that no page has room for is never shown.
-            if (picture.ShownFrom is { } from) Assert.True(from * 16 / picture.Width * 12 >= 12, $"Its letters are {from * 16 / picture.Width * 12:0.0} high.");
+            // The least of its letters is 12 high. With ways back it is only shown where it isn't drawn smaller, and one that no page has room for never is.
+            // With none it is shown wherever there are 44rem, as it always was, and its letters are 11 high at least.
+            if (!picture.Bands.Any(b => b.IsBack))
+            {
+                Assert.Equal(44, picture.ShownFrom);
+                Assert.True(Math.Max(44, picture.Least!.Value) * 16 / picture.Width * 12 >= 11, $"Its letters are {picture.Least * 16 / picture.Width * 12:0.0} high.");
+            }
+            else if (picture.ShownFrom is { } from) Assert.True(from * 16 / picture.Width * 12 >= 12, $"Its letters are {from * 16 / picture.Width * 12:0.0} high.");
             else Assert.True(picture.Width > FlowPicture.Widest);
             foreach (var box in picture.Nodes.Where(n => n.Side == FlowSide.Box)) Assert.All(box.Amounts.Where(a => a.Contains('$', StringComparison.Ordinal)), a => Assert.True(9 + (a.Length * 7) <= box.Width + 9, $"{a} is wider than {box.Name}."));
         }
@@ -251,6 +273,21 @@ public sealed partial class FlowBothWaysTests
         var everyday = picture.Nodes.Single(n => n.Name == "Everyday");
         Assert.Equal((FlowSide.Source, "$1,080.00", "$1,000.00 went back"), (everyday.Side, everyday.Amounts[0], everyday.Amounts[1]));
         Assert.Equal("My savings to Everyday", picture.Bands.Single(b => b.IsBack).Name);
+    }
+
+    [Fact]
+    public void A_box_that_sends_back_to_two_says_how_much_to_each()
+    {
+        var home = InventedFlow.Small();
+        home.Move("My savings", "Joint account", 50_00, 25);
+        home.Move("Joint account", "My savings", 70_00, 24);
+
+        Assert.Equal(["In $1,150.00", "$1,000.00 back", "$50.00 back"], Savings());
+        home.Move("Rewards card", "My savings", 90_00, 24);
+        home.Move("My savings", "Rewards card", 30_00, 25);
+        Assert.Equal(["In $1,240.00", "$1,080.00 back"], Savings());
+
+        IReadOnlyList<string> Savings() => FlowPicture.Narrow(home.Flow(), both: true)!.Nodes.Single(n => n.Name == "My savings").Amounts;
     }
 
     [Fact]
@@ -351,6 +388,7 @@ public sealed partial class FlowBothWaysTests
         while (!File.Exists(Path.Combine(folder!.FullName, "src/Modules/Prospera/assets/css/app.css"))) folder = folder.Parent;
         var css = File.ReadAllText(Path.Combine(folder.FullName, "src/Modules/Prospera/assets/css/app.css"));
         Assert.All(FlowPicture.ShownFroms, n => Assert.Contains($"@container (min-width: {n}rem) {{ .flow-from-{n} {{ display: block; }} .flow-from-{n} + .flow-narrow {{ display: none; }} }}", css));
+        Assert.All(FlowPicture.Leasts, n => Assert.Contains($".chart .flow-least-{n} > svg {{ min-width: {n}rem; }}", css));
         Assert.Equal(FlowPicture.Widest, FlowPicture.ShownFroms[^1] * 16);
     }
 

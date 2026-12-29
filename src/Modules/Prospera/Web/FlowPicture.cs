@@ -58,18 +58,27 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
     /// <summary>More places than these for money to end are drawn as one.</summary>
     public const int MostSpending = 7, MostKept = 9, MostSources = 7;
 
-    /// <summary>How wide the narrow one is drawn, which is about what a phone shows it at.</summary>
-    public const double NarrowWidth = 340;
+    /// <summary>How wide the narrow one is drawn: about what a phone shows it at, and at 360 across, where that is 297, its letters are 12 high.</summary>
+    public const double NarrowWidth = 320;
 
     /// <summary>
-    /// The widest that is drawn from left to right, which is what a page 1280 across has room for. It is only shown where all of its width is, so no letter
-    /// of it is smaller than it was drawn: otherwise the narrow one is shown.
+    /// The widest that is drawn from left to right with ways back in it, which is what a page 1280 across has room for. It is only shown where all of its
+    /// width is, so no letter of it is smaller than it was drawn: otherwise the narrow one is shown.
     /// </summary>
     public const double Widest = 1136;
 
+    /// <summary>The same with none, which is shown from 44rem on. It is drawn no smaller than <see cref="Least"/>, and scrolls inside its card where that has no room.</summary>
+    public const double WidestNet = 1012;
+
     /// <summary>How much room it is shown from, in rem, one of those app.css has as <c>.flow-from-60</c>; null when it is wider than any page has room for.</summary>
-    public int? ShownFrom => ShownFroms.Cast<int?>().FirstOrDefault(r => Width <= r * 16);
-    public static readonly IReadOnlyList<int> ShownFroms = [60, 64, 68, 71];
+    public int? ShownFrom => HasWaysBack ? ShownFroms.Skip(1).Cast<int?>().FirstOrDefault(r => Width <= r * 16) : ShownFroms[0];
+    public static readonly IReadOnlyList<int> ShownFroms = [44, 60, 64, 68, 71];
+
+    /// <summary>With no ways back, how wide it is drawn at least, in rem: so that its letters, 12 high, are never under 11. As <c>.flow-least-58</c> in app.css.</summary>
+    public int? Least => HasWaysBack ? null : Leasts.Cast<int?>().FirstOrDefault(r => r * 16 * 12 >= Width * 11) ?? Leasts[^1];
+    public static readonly IReadOnlyList<int> Leasts = [58, 72, 90, 112, 144];
+
+    private bool HasWaysBack => Bands.Any(b => b.IsBack);
 
     private const double NameWidth = 124, BarWidth = 8, BoxWidth = 126, EndWidth = 156, GapLeast = 82, GapPlanned = 118, GapMost = 190, Wide = 950;
     private const double Tall = 330, LineHeight = 15, SlotLeast = 17, Between = 14, Thinnest = 2, Filled = 8, StubLength = 16;
@@ -146,7 +155,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         foreach (var fit in Enum.GetValues<Fit>())
         {
             picture = Of(flow, planned, Roomy, narrow: false, both, fit: fit);
-            if (picture is null || picture.Width <= Widest) break;
+            if (picture is null || picture.Width <= (picture.HasWaysBack ? Widest : WidestNet)) break;
         }
 
         return picture;
@@ -230,7 +239,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         {
             var gaps = Enumerable.Range(0, last).Select(GapAfter).ToList();
             // One less, so that a sum that isn't whole is never over it.
-            var spare = isTight ? Math.Clamp((Widest - 1 - nameWidth - (2 * BarWidth) - endWidth - (boxes * boxWidth) - gaps.Sum()) / gaps.Count, 0, GapMost) : 0;
+            var spare = isTight ? Math.Clamp(((flows.Any(f => f.IsBack) ? Widest : WidestNet) - 1 - nameWidth - (2 * BarWidth) - endWidth - (boxes * boxWidth) - gaps.Sum()) / gaps.Count, 0, GapMost) : 0;
             for (var i = 1; i <= last; i++) lefts.Add(lefts[^1] + WidthOf(i - 1) + gaps[i - 1] + spare);
         }
 
@@ -464,7 +473,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             if (!both || into == 0) return [into > 0 ? $"In {MoneyText.Format(into)}" : $"Out {MoneyText.Format(outOf)}"];
             // There is no room beside a band for its amount, so what goes back is said by the box it leaves.
             var goesBack = GoesBack(node);
-            return [$"In {MoneyText.Format(into)}", .. goesBack == outOf ? Array.Empty<string>() : [$"Out {MoneyText.Format(outOf)}"], .. goesBack == 0 ? Array.Empty<string>() : [$"{MoneyText.Format(goesBack)} back"]];
+            return [$"In {MoneyText.Format(into)}", .. goesBack == outOf ? Array.Empty<string>() : [$"Out {MoneyText.Format(outOf)}"], .. BackFrom(node)];
         }
 
         // As the table under the picture has it: both ways, with what was given back.
@@ -474,11 +483,17 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         string[] Amounts(Node node)
         {
             if (!isTight || node.Side != FlowSide.Box) return Every(node);
-            var goesBack = fit == Fit.Closest ? GoesBack(node) : 0;
-            return [.. Change(node.End) == 0 ? Every(node)[..2] : Every(node), .. goesBack == 0 ? Array.Empty<string>() : [$"{MoneyText.Format(goesBack)} back"]];
+            return [.. Change(node.End) == 0 ? Every(node)[..2] : Every(node), .. fit == Fit.Closest ? BackFrom(node) : []];
         }
 
         long GoesBack(Node box) => flows.Where(f => f.IsBack && f.From == box.End).Sum(f => f.Cents);
+
+        // What goes back from a box to one other or two, each on its own line, the most first; to more, all of it.
+        IEnumerable<string> BackFrom(Node box)
+        {
+            var each = flows.Where(f => f.IsBack && f.From == box.End).Select(f => f.Cents).OrderDescending().ToList();
+            return (each.Count > 2 ? [each.Sum()] : each).Select(c => $"{MoneyText.Format(c)} back");
+        }
 
         string[] Every(Node node)
         {
