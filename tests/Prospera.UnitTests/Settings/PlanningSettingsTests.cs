@@ -157,7 +157,7 @@ public class PlanningSettingsTests
         // Further apart than usual, so a person says.
         Assert.Equal(ThroughDoubt.Days, Assert.Single(Find(With(ProsperaSettings.ThroughApart, 7).Get(ProsperaSettings.ThroughApart))).Doubt);
 
-        IReadOnlyList<ThroughPair> Find(int days) => StraightThroughMatcher.Find(rows, words, days);
+        IReadOnlyList<ThroughPair> Find(int days) => StraightThroughMatcher.Find(rows, words, days, new Dictionary<Guid, DateOnly>());
     }
 
     private static MarkedSide Out(int day, long cents) => new(Guid.NewGuid(), new DateOnly(2026, 12, day), cents, Everyday, Savings, false);

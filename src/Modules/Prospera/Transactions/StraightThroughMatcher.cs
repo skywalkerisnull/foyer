@@ -45,11 +45,13 @@ internal enum ThroughDoubt
 
 /// <summary>Money that came into an account and the same amount that left it.</summary>
 /// <param name="Reason">What makes it certain, in words to show; empty when it isn't.</param>
-internal sealed record ThroughPair(Guid OutId, Guid InId, ThroughDoubt Doubt, string Reason = "")
+/// <param name="FitsWell">Whether it starts ticked though it isn't certain.</param>
+/// <param name="Sender">Who sent it, as the bank writes the name; empty when that isn't known.</param>
+internal sealed record ThroughPair(Guid OutId, Guid InId, ThroughDoubt Doubt, string Reason = "", bool FitsWell = false, string Sender = "")
 {
     public bool IsCertain => Doubt == ThroughDoubt.None;
     /// <summary>Whether it starts ticked where a person is asked about many at once.</summary>
-    public bool IsLikely => Doubt is ThroughDoubt.None or ThroughDoubt.NoOtherSign or ThroughDoubt.DayBefore;
+    public bool IsLikely => IsCertain || FitsWell;
 }
 
 /// <summary>
@@ -58,10 +60,14 @@ internal sealed record ThroughPair(Guid OutId, Guid InId, ThroughDoubt Doubt, st
 /// </summary>
 internal static class StraightThroughMatcher
 {
+    /// <summary>How many days of records there must be after one without shared words before it starts ticked: by then a monthly payment has come again.</summary>
+    public const int DaysToTell = 35;
+
     /// <summary>The pairs to make or ask about, each transaction in one at most: the certain ones first, then the likeliest.</summary>
     /// <param name="rows">Everything on the accounts, whatever it is by now.</param>
     /// <param name="daysApart">How far apart the two may be, as the home chose. Further than usual is only asked.</param>
-    public static IReadOnlyList<ThroughPair> Find(IReadOnlyList<ThroughRow> rows, StraightThroughWords words, int daysApart)
+    /// <param name="newest">The last day of each account's records.</param>
+    public static IReadOnlyList<ThroughPair> Find(IReadOnlyList<ThroughRow> rows, StraightThroughWords words, int daysApart, IReadOnlyDictionary<Guid, DateOnly> newest)
     {
         var usual = TransferRules.Usually.DaysApart;
         var byId = rows.ToDictionary(r => r.Id);
@@ -80,7 +86,7 @@ internal static class StraightThroughMatcher
                 // A shop's money back: it came after, or says the same as what was paid.
                 if (how == Leaving.Unclear && (days < 0 || SaysTheSame(arrived, left))) continue;
                 var (doubt, reason) = Judge(arrived, left, days, how);
-                found.Add((new(left.Id, arrived.Id, doubt, reason), Math.Abs(days)));
+                found.Add((new(left.Id, arrived.Id, doubt, reason, doubt == ThroughDoubt.NoOtherSign && FitsWell(arrived, left), words.SenderOf(arrived.Description) ?? ""), Math.Abs(days)));
             }
         }
 
@@ -88,6 +94,12 @@ internal static class StraightThroughMatcher
         var inOrder = found.OrderBy(f => f.Pair.Doubt).ThenByDescending(f => IsShared(f.Pair)).ThenBy(f => f.Days).ThenBy(f => f.Pair.OutId).ThenBy(f => f.Pair.InId).Select(f => f.Pair).ToList();
         var byIds = inOrder.ToDictionary(p => (p.OutId, p.InId));
         return [.. TransferMatcher.Most([.. inOrder.Select(p => new Suggestion(p.OutId, p.InId, p.IsCertain))]).Select(s => byIds[(s.OutId, s.InId)]).OrderBy(p => p.Doubt)];
+
+        // Without knowing where the name ends, the name itself would look like something that is said.
+        // Nothing but the amount says it, so nothing else may explain that: money that is shared out comes in whole dollars, for a pot or for nothing that is said, or comes again.
+        bool FitsWell(ThroughRow arrived, ThroughRow left) => words.Shared(arrived.Description, left.Description) is not null
+            || (left.Date == arrived.Date && arrived.AmountCents % 100 != 0 && words.SenderOf(arrived.Description) is not null && words.SaysWhatFor(arrived.Description) && words.SaysWhatFor(left.Description)
+                && newest.TryGetValue(arrived.AccountId, out var last) && last.DayNumber - arrived.Date.DayNumber >= DaysToTell);
 
         (ThroughDoubt Doubt, string Reason) Judge(ThroughRow arrived, ThroughRow left, int days, Leaving how)
         {

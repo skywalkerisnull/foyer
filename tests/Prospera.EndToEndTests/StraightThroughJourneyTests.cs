@@ -20,9 +20,14 @@ public sealed class StraightThroughJourneyTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transfers");
         var part = page.Locator("#straight");
         await Assertions.Expect(part).ToContainTextAsync("2 payments came in and went straight out again.");
+        // Nothing but the amount says it, and the records end too soon to tell.
+        foreach (var box in await part.GetByRole(AriaRole.Checkbox).AllAsync()) await Assertions.Expect(box).Not.ToBeCheckedAsync();
+        await part.GetByRole(AriaRole.Button, new() { Name = "Tick all from ALEXANDRA M EXAMPLE" }).ClickAsync();
+        await Assertions.Expect(part.GetByRole(AriaRole.Button, new() { Name = "Untick all from ALEXANDRA M EXAMPLE" })).ToBeVisibleAsync();
         foreach (var box in await part.GetByRole(AriaRole.Checkbox).AllAsync()) await Assertions.Expect(box).ToBeCheckedAsync();
-        await part.GetByRole(AriaRole.Checkbox).First.UncheckAsync();
-        await part.GetByRole(AriaRole.Button, new() { Name = "Zero out the ticked ones" }).ClickAsync();
+        await Assertions.Expect(part).ToContainTextAsync(javaScript ? "Zero out 2 pairs, $105.28" : "Ticked at first: 2 pairs, $105.28");
+        await part.GetByRole(AriaRole.Checkbox, new() { NameRegex = new("Swimming") }).UncheckAsync();
+        await part.GetByRole(AriaRole.Button, new() { Name = javaScript ? "Zero out 1 pair, $41.37" : "Zero out the ticked ones" }).ClickAsync();
 
         // The one left is still there, and stays unticked.
         await Assertions.Expect(page.GetByText("1 pair zeroed out.")).ToBeVisibleAsync();

@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Google.Protobuf;
 using Prospera.Contracts.V1;
 using Prospera.Server.Web;
@@ -14,7 +15,7 @@ public sealed class StraightThroughPageTests
         new() { Id = Guid.NewGuid().ToString(), AccountId = account, Date = new() { Year = 2026, Month = 12, Day = day }, AmountCents = cents, Description = text, Imported = true };
 
     private static StraightThroughPair Pair(int came, int left, long cents, string arrived, string sent, StraightThroughDoubt doubt, bool likely, string reason = "") =>
-        new() { Incoming = Row(Joint, came, cents, arrived), Outgoing = Row(Joint, left, -cents, sent), Doubt = doubt, Likely = likely, Reason = reason };
+        new() { Incoming = Row(Joint, came, cents, arrived), Outgoing = Row(Joint, left, -cents, sent), Doubt = doubt, Likely = likely, Reason = reason, Sender = arrived.StartsWith("ALEXANDRA M EXAMPLE", StringComparison.Ordinal) ? "ALEXANDRA M EXAMPLE" : "" };
 
     private static Task<string> DrawAsync(string look, IEnumerable<StraightThroughPair> pairs, IEnumerable<TransferSuggestion>? suggested = null, bool mayChange = true, string query = "") =>
         AnswerPagesTests.DrawAsync<Prospera.Server.Web.Components.Pages.Transfers>("/prospera/transfers", look, mayChange: mayChange, also: new Dictionary<string, IMessage>
@@ -36,11 +37,12 @@ public sealed class StraightThroughPageTests
     private static readonly StraightThroughPair[] Asked =
     [
         Pair(3, 3, 13_50, "ALEXANDRA M EXAMPLELifeline", "ONLINE D7217 Lifeline EXAMPLE S", StraightThroughDoubt.None, true, "both say Lifeline"),
-        Pair(9, 9, 42_00, "ALEXANDRA M EXAMPLEThanks", "ONLINE D7217 Dentist EXAMPLE S", StraightThroughDoubt.NoOtherSign, true),
-        Pair(14, 15, 128_40, "ALEXANDRA M EXAMPLE", "ONLINE D7220 Swimming term four and the uniform", StraightThroughDoubt.NoOtherSign, true),
+        Pair(9, 9, 42_35, "ALEXANDRA M EXAMPLEKids", "ONLINE D7217 Dentist EXAMPLE S", StraightThroughDoubt.NoOtherSign, true),
+        Pair(14, 15, 128_40, "ALEXANDRA M EXAMPLE", "ONLINE D7220 Swimming term four and the uniform", StraightThroughDoubt.NoOtherSign, false),
         Pair(1, 1, 250_00, "ALEXANDRA M EXAMPLEHousekeeping", "ONLINE D7201 Savings", StraightThroughDoubt.Repeats, false),
-        Pair(12, 11, 18_00, "ALEXANDRA M EXAMPLELunch", "ONLINE D7215 Lunch order", StraightThroughDoubt.DayBefore, true),
+        Pair(12, 11, 18_00, "ALEXANDRA M EXAMPLELunch", "ONLINE D7215 Lunch order", StraightThroughDoubt.DayBefore, false),
         Pair(6, 6, 75_00, "ALEXANDRA M EXAMPLETickets", "ONLINE D7208 Tickets", StraightThroughDoubt.Several, false),
+        Pair(16, 16, 31_80, "SAM T INVENTED", "ONLINE D7222 Racquets", StraightThroughDoubt.NoOtherSign, false),
     ];
 
     [Fact]
@@ -48,8 +50,13 @@ public sealed class StraightThroughPageTests
     {
         var html = await DrawAsync("through", Asked);
 
-        Assert.Contains("6 payments came in and went straight out again.", html, StringComparison.Ordinal);
-        Assert.Contains("Zero out the ticked ones", html, StringComparison.Ordinal);
+        Assert.Contains("7 payments came in and went straight out again.", html, StringComparison.Ordinal);
+        // With scripts the button says what is ticked; without, it can't follow the ticks, so the sentence says it of those ticked at first.
+        Assert.Contains(">Zero out 2 pairs, $55.85</span>", html, StringComparison.Ordinal);
+        Assert.Contains(">Income and spending since 3 Dec 2026 go down by that much.</span>", html, StringComparison.Ordinal);
+        Assert.Contains(">Zero out the ticked ones</span>", html, StringComparison.Ordinal);
+        Assert.Contains("Ticked at first: 2 pairs, $55.85.", html, StringComparison.Ordinal);
+        Assert.Contains("You can undo it. Categories that Prospera gave them by itself come off.", html, StringComparison.Ordinal);
         foreach (var pair in Asked)
         {
             var box = html[html.LastIndexOf("<input", html.IndexOf($"{pair.Outgoing.Id}:{pair.Incoming.Id}", StringComparison.Ordinal), StringComparison.Ordinal)..];
@@ -57,6 +64,14 @@ public sealed class StraightThroughPageTests
         }
 
         foreach (var why in new[] { "Both say Lifeline", "The same amount, the same day", "The same amount, the next day", "The same amount comes or goes on other days too", "It left the day before", "Another one fits too" }) Assert.Contains(why, html, StringComparison.Ordinal);
+        // Both days, whatever the words, and what went out is in the tick's spoken label.
+        Assert.Contains("In 14 Dec 2026, Joint everyday", html, StringComparison.Ordinal);
+        Assert.Contains("Out 15 Dec 2026: ", html, StringComparison.Ordinal);
+        Assert.Contains("aria-label=\"$13.50, out on 3 Dec 2026: ONLINE D7217 Lifeline EXAMPLE S. In on 3 Dec 2026: ALEXANDRA M EXAMPLELifeline\"", html, StringComparison.Ordinal);
+        // One sender has several, and the other only one, which has its own tick.
+        Assert.Contains("<h3>No name given</h3>", html, StringComparison.Ordinal);
+        Assert.Single(Regex.Matches(html, "data-tick-all"));
+        Assert.Matches("formaction=\"/prospera/transfers/tick-all\" name=\"tick\" value=\"ALEXANDRA M EXAMPLE\"", html);
         // Where the bank runs the name into what was written, a narrow screen breaks there.
         Assert.Contains("ALEXANDRA M EXAMPLE<wbr", html, StringComparison.Ordinal);
         Assert.Contains("Housekeeping", html, StringComparison.Ordinal);
@@ -70,9 +85,10 @@ public sealed class StraightThroughPageTests
 
         Assert.Contains("1 payment came in and went straight out again.", await DrawAsync("through-one", [Asked[0], undone]), StringComparison.Ordinal);
         Assert.Contains("You undid these before", await DrawAsync("through-undone", [undone]), StringComparison.Ordinal);
+        Assert.DoesNotContain("data-tick-all", await DrawAsync("through-undone", [undone, undone.Clone()]), StringComparison.Ordinal);
         var html = await DrawAsync("through-looking", Asked, mayChange: false);
         Assert.DoesNotContain("type=\"checkbox\"", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("the ticked ones</button>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("the ticked ones", html, StringComparison.Ordinal);
     }
 
     [Fact]

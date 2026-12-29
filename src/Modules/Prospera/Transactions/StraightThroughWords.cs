@@ -36,7 +36,7 @@ internal sealed partial class StraightThroughWords
         "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY", "TODAY", "YESTERDAY", "TOMORROW", "DAILY", "WEEK", "WEEKS", "WEEKLY", "WEEKEND", "FORTNIGHT", "FORTNIGHTLY", "MONTH", "MONTHS",
         "MONTHLY", "QUARTER", "QUARTERLY", "YEAR", "YEARLY", "ANNUAL", "TERM", "SUMMER", "AUTUMN", "WINTER", "SPRING",
         "INVOICE", "INVOICES", "BILL", "BILLS", "RECEIPT", "ORDER", "NUMBER", "CUSTOMER", "CLIENT", "STATEMENT", "BALANCE", "AMOUNT", "MONEY", "CASH", "FUND", "FUNDS", "BUDGET", "ALLOWANCE", "SHARE", "HALF", "SPLIT",
-        "CONTRIBUTION", "CONTRIBUTIONS", "CONTRIB", "SAVING", "SAVINGS", "SAVER", "HOLIDAY", "HOLIDAYS", "VACATION", "TRAVEL", "GROCERY", "GROCERIES", "SHOPPING", "FOOD", "HOUSE", "HOUSEHOLD", "HOUSEKEEPING", "HOME",
+        "CONTRIBUTION", "CONTRIBUTIONS", "CONTRIB", "SAVING", "SAVINGS", "SAVER", "HOLIDAY", "HOLIDAYS", "VACATION", "TRAVEL", "GROCERY", "GROCERIES", "SHOPPING", "FOOD", "HOUSE", "HOUSEHOLD", "HOUSEKEEPING", "KITTY", "POT", "HOME",
         "FAMILY", "JOINT", "EVERYDAY", "SPENDING", "EXPENSE", "EXPENSES", "RENT", "MORTGAGE", "LOAN", "REPAYMENT", "REPAYMENTS", "REIMBURSE", "REIMBURSEMENT", "SCHOOL", "KIDS", "CHILDREN", "PRESENT", "PRESENTS", "GIFT",
         "GIFTS", "BIRTHDAY", "CHRISTMAS", "EASTER", "THANKS", "THANK", "YOU", "THANKYOU", "PLEASE", "EXTRA", "EMERGENCY", "REGULAR", "SCHEDULED", "RECURRING", "AUTOMATIC",
     ];
@@ -80,6 +80,16 @@ internal sealed partial class StraightThroughWords
         // The words can be run together, or one of them be cut: what is left has to say something.
         var telling = SaysLittle.Where(w => w.Length >= 4).OrderByDescending(w => w.Length).ThenBy(w => w, StringComparer.Ordinal).Aggregate(best, (left, w) => left.Replace(w, "", StringComparison.Ordinal));
         return telling.Length >= SharedLetters && !SaysLittle.Any(w => w.Contains(telling, StringComparison.Ordinal)) ? best : null;
+    }
+
+    /// <summary>Whether it says what for. "Holiday savings" or "Thanks" doesn't, nor does the sender's name alone: it can be a home sharing out what it has.</summary>
+    public bool SaysWhatFor(string description)
+    {
+        var (plain, sender) = (WithoutBank(description), SenderOf(description));
+        // The bank runs the name and the words together, and a name can be a word as well.
+        if (sender is not null && plain.StartsWith(sender, StringComparison.OrdinalIgnoreCase)) plain = plain[sender.Length..];
+        var said = Words().Matches(RunTogether().Replace(plain, " ").ToUpperInvariant()).Select(m => m.Value).Where(w => w.Length > 1 && !SaysNothing.Contains(w)).ToList();
+        return said.Count > 0 && !said.Exists(SaysLittle.Contains);
     }
 
     /// <summary>Whether somebody sent it or a card bought something.</summary>

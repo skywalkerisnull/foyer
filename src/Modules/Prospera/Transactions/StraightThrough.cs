@@ -83,11 +83,12 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
         var words = new StraightThroughWords(await db.Transactions.Where(t => on.Contains(t.AccountId) && t.AmountCents > 0).Select(t => t.Description).Distinct().ToListAsync(ct));
         var taken = await TakenAsync(rows, words, ct);
         var regular = await RegularAsync(ct);
+        var newest = await db.Transactions.Where(t => on.Contains(t.AccountId)).GroupBy(t => t.AccountId).Select(g => new { g.Key, Last = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key, g => g.Last, ct);
         return StraightThroughMatcher.Find(
             [.. rows.Select(t => new ThroughRow(t.Id, t.AccountId, t.Date, t.AmountCents, t.Description,
                 taken.Contains(t.Id) ? ThroughHold.Taken : t.LinkedBy == LinkSource.Undone ? ThroughHold.Undone : ThroughHold.None,
                 t.AmountCents > 0 && IsRegular(regular, t)))],
-            words, daysApart);
+            words, daysApart, newest);
     }
 
     /// <summary>Those that are something else already, or that someone has said something about.</summary>

@@ -8,6 +8,7 @@ using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using static Prospera.IntegrationTests.Household;
@@ -108,7 +109,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
         var asked = await AskedAsync(home, joint);
         Assert.Equal(3, asked.Count);
-        Assert.All(asked, p => Assert.Equal((StraightThroughDoubt.NoOtherSign, true), (p.Doubt, p.Likely)));
+        Assert.All(asked, p => Assert.Equal((StraightThroughDoubt.NoOtherSign, false), (p.Doubt, p.Likely)));
 
         var answer = await SetAsync(home, one, two);
         Assert.Equal((2, 0), (answer.Lot.Count, answer.LeftCount));
@@ -344,7 +345,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task A_confirmed_sender_without_shared_words_is_asked_and_starts_ticked()
+    public async Task Without_shared_words_it_is_asked_and_starts_ticked_once_a_month_of_records_has_no_other()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
@@ -354,8 +355,44 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         var import = await ImportAsync(home, joint, (3, cents, "ALEXANDRA M EXAMPLETennis"), (3, -cents, "ONLINE D7217 Racquets"));
 
         Assert.Equal(0, import.StraightThroughCount);
-        var asked = Assert.Single(await AskedAsync(home, joint));
-        Assert.Equal((cents, StraightThroughDoubt.NoOtherSign, true), (asked.Incoming.AmountCents, asked.Doubt, asked.Likely));
+        await IsAskedAsync(ticked: false);
+        await home.SpendAsync(joint, Day(2026, 7, 8), -4_20);
+        await IsAskedAsync(ticked: true);
+
+        async Task IsAskedAsync(bool ticked)
+        {
+            var asked = Assert.Single(await AskedAsync(home, joint));
+            Assert.Equal((cents, StraightThroughDoubt.NoOtherSign, ticked, "ALEXANDRA M EXAMPLE"), (asked.Incoming.AmountCents, asked.Doubt, asked.Likely, asked.Sender));
+        }
+    }
+
+    /// <summary>Without a script, a press on "Tick all" is a post. It shows the page with them ticked, and nothing is zeroed out, wherever it was sent.</summary>
+    [Theory]
+    [InlineData("tick-all")]
+    [InlineData("zero-out")]
+    public async Task Tick_all_only_shows_them_ticked(string to)
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var joint = await home.AddAsync();
+        await ThroughAsync(home, joint, NewAmount(), Thanks, Dentist, day: 1);
+        await ThroughAsync(home, joint, NewAmount(), Thanks, "ONLINE D7220 Swimming", day: 9);
+        var subject = ProsperaFixture.NewSubject();
+        using (var api = await fixture.ApiClientAsync(factory, ProsperaRoles.Member, subject)) await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = subject });
+        using var browser = await ProsperaFixture.PageClientAsync(factory, subject);
+        var page = await browser.ReadPageAsync("/prospera/transfers");
+        Assert.Equal(0, Ticked(page));
+        var token = Regex.Match(page, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+
+        using var answer = await browser.PostAsync($"/prospera/transfers/{to}", new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = token, ["chosen"] = "true", ["tick"] = "ALEXANDRA M EXAMPLE" }), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, answer.StatusCode);
+        var shown = await answer.Content.ReadAsStringAsync(Ct);
+        Assert.Equal(2, Ticked(shown));
+        Assert.Contains("Untick all", shown, StringComparison.Ordinal);
+        Assert.Equal(2, (await AskedAsync(home, joint)).Count);
+
+        static int Ticked(string html) => Regex.Matches(html, "<input[^>]*name=\"pairs\"[^>]*>").Count(m => m.Value.Contains(" checked", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -486,7 +523,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task What_left_the_day_before_is_asked_about_and_starts_ticked()
+    public async Task What_left_the_day_before_is_asked_about_and_starts_unticked()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
@@ -495,7 +532,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await home.SpendAsync(joint, Day(2026, 6, 3), cents, Came);
 
         var asked = Assert.Single(await AskedAsync(home, joint));
-        Assert.Equal((StraightThroughDoubt.DayBefore, true), (asked.Doubt, asked.Likely));
+        Assert.Equal((StraightThroughDoubt.DayBefore, false), (asked.Doubt, asked.Likely));
     }
 
     /// <summary>One rule leaves the two out everywhere, and undoing puts them back. What is left of income after spending, and every balance, are the same throughout.</summary>

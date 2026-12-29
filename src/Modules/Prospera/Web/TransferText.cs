@@ -62,6 +62,30 @@ internal static partial class TransferText
         };
     }
 
+    /// <summary>Over those whose sender the bank's words don't show, and over those that somebody undid.</summary>
+    public const string NoSender = "No name given", UndoneBefore = "You undid these before";
+
+    /// <summary>"Zero out 19 pairs, $2,340.00": what the button does with what is ticked. js/app.js says the same as the ticks change.</summary>
+    public static string ZeroOut(IReadOnlyCollection<StraightThroughPair> ticked) =>
+        ticked.Count == 0 ? ZeroOutTicked : $"Zero out {Ticked(ticked)}";
+
+    public const string ZeroOutTicked = "Zero out the ticked ones";
+
+    /// <summary>What that changes: "Income and spending since 3 Mar 2026 go down by that much."</summary>
+    public static string ZeroOutChanges(IReadOnlyCollection<StraightThroughPair> ticked) =>
+        ticked.Count == 0 ? NothingTicked : $"Income and spending since {DayText.Short(ticked.Min(From))} go down by that much.";
+
+    public const string NothingTicked = "Nothing is ticked.";
+
+    /// <summary>The same where nothing on the page follows the ticks, so it is said of those ticked at first.</summary>
+    public static string ZeroOutAtFirst(IReadOnlyCollection<StraightThroughPair> ticked) =>
+        ticked.Count == 0 ? "Nothing is ticked at first." : $"Ticked at first: {Ticked(ticked)}. {ZeroOutChanges(ticked)}";
+
+    private static string Ticked(IReadOnlyCollection<StraightThroughPair> ticked) => $"{(ticked.Count == 1 ? "1 pair" : FormattableString.Invariant($"{ticked.Count:N0} pairs"))}, {MoneyText.Format(ticked.Sum(p => p.Incoming.AmountCents))}";
+
+    /// <summary>The first day whose figures zeroing it out changes.</summary>
+    public static DateOnly From(StraightThroughPair pair) => pair.Incoming.Date.ToDay() is var came && pair.Outgoing.Date.ToDay() is var left && left < came ? left : came;
+
     /// <summary>Money sent to or from an account whose own records don't have it, as every page says it.</summary>
     public const string NotInRecords = "not in its records yet";
 

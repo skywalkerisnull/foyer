@@ -741,10 +741,13 @@ message StraightThroughPair {
   Transaction incoming = 2;
   // What there is to doubt; none when Prospera is certain, and would have paired them had they just come.
   StraightThroughDoubt doubt = 3;
-  // Whether it is likely enough to be offered as a yes.
+  // Whether to start it ticked where several are offered: both say the same, or nothing explains the amount otherwise. That is so when it left the same day,
+  // isn't in whole dollars, both say what for and not only which pot of money or "thanks", and 35 days of records after it have no other.
   bool likely = 4;
   // What makes it certain, in words to show; empty when it isn't.
   string reason = 5;
+  // Who sent it, as the bank writes the name; empty when that can't be told.
+  string sender = 6;
 }
 
 // Why a pair is asked about.
@@ -755,7 +758,7 @@ enum StraightThroughDoubt {
   STRAIGHT_THROUGH_DOUBT_NONE = 1;
   // Only the amount and the days say it: the words have nothing in common that says something.
   STRAIGHT_THROUGH_DOUBT_NO_OTHER_SIGN = 2;
-  // It left the day before it came in, as when somebody is paid back, and nothing else speaks against it.
+  // It left the day before it came in, as when somebody is paid back.
   STRAIGHT_THROUGH_DOUBT_DAY_BEFORE = 3;
   // The same amount came in or went out on another day too, as a regular contribution does.
   STRAIGHT_THROUGH_DOUBT_REPEATS = 4;

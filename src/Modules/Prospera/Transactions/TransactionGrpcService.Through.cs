@@ -36,7 +36,7 @@ public sealed partial class TransactionGrpcService
             {
                 pairs.Where(p => messages.ContainsKey(p.OutId.ToString()) && messages.ContainsKey(p.InId.ToString())).Select(p => new StraightThroughPair
                 {
-                    Outgoing = messages[p.OutId.ToString()], Incoming = messages[p.InId.ToString()], Likely = p.IsLikely, Reason = p.Reason,
+                    Outgoing = messages[p.OutId.ToString()], Incoming = messages[p.InId.ToString()], Likely = p.IsLikely, Reason = p.Reason, Sender = p.Sender,
                     Doubt = p.Doubt switch
                     {
                         ThroughDoubt.None => StraightThroughDoubt.None,

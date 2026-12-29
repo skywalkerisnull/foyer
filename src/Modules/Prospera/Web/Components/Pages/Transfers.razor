@@ -91,13 +91,37 @@ else
         @if (asked.Show.Length == 0 && straight.Count > 0)
         {
             <section class="part" id="straight">
-                <form method="post" action="@ZeroOut" hx-post="@ZeroOut" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                <form method="post" action="@ZeroOut" hx-post="@ZeroOut" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button" autocomplete="off" data-zero-out>
                     <AntiforgeryToken />
+                    <input type="hidden" name="chosen" value="true" />
                     <div class="part-head">
-                        <h2>@(WentCount > 0 ? TransferText.WentStraightOut(WentCount) + "." : "You undid these before")<Explain Label="What zeroing them out does">Both stay in the account's list, and neither counts as income or spending. Nothing about the balance changes. Those not ticked stay here. Give one a category and it isn't asked about any more.</Explain></h2>
-                        @if (State.MayChange) { <button class="btn btn--primary" type="submit">@(straight.Count == 1 ? "Zero it out" : "Zero out the ticked ones")</button> }
+                        <h2>@(WentCount > 0 ? TransferText.WentStraightOut(WentCount) + "." : TransferText.UndoneBefore)<Explain Label="What zeroing them out does">Both stay in the account's list, and neither counts as income or spending. Nothing about the balance changes. Those not ticked stay here. Give one a category and it isn't asked about any more.</Explain></h2>
+                        @if (State.MayChange)
+                        {
+                            <button class="btn btn--primary" type="submit" aria-describedby="zero-out-changes"><span class="tr-follows" data-zero-does>@TransferText.ZeroOut(ticked)</span><span class="tr-still">@TransferText.ZeroOutTicked</span></button>
+                        }
                     </div>
-                    <ul class="rows tr-straight">@foreach (var pair in straight.Take(TransfersAsked.Most)) { @Straight(pair) }</ul>
+                    @if (State.MayChange)
+                    {
+                        <p class="part-note" id="zero-out-changes"><span class="tr-follows" data-zero-changes role="status">@TransferText.ZeroOutChanges(ticked)</span><span class="tr-still">@TransferText.ZeroOutAtFirst(ticked)</span> You can undo it. Categories that Prospera gave them by itself come off.</p>
+                    }
+                    @foreach (var (sender, pairs) in senders)
+                    {
+                        <div class="tr-sender" role="group" aria-label="@sender.Name">
+                            @if (sender.Name != TransferText.UndoneBefore || WentCount > 0)
+                            {
+                                <div class="tr-sender-head">
+                                    <h3>@sender.Name</h3>
+                                    @if (State.MayChange && sender.Tick is { } tick && pairs.Count > 1)
+                                    {
+                                        var all = pairs.All(ticked.Contains);
+                                        <button class="btn btn--quiet" type="submit" formaction="@TickAll" name="@(all ? "untick" : "tick")" value="@tick" data-tick-all><span data-tick-word>@(all ? "Untick all" : "Tick all")</span><span class="visually-hidden"> from @sender.Name</span></button>
+                                    }
+                                </div>
+                            }
+                            <ul class="rows tr-straight">@foreach (var pair in pairs) { @Straight(pair) }</ul>
+                        </div>
+                    }
                     @if (straight.Count > TransfersAsked.Most) { <p class="part-note">And @(straight.Count - TransfersAsked.Most) more. They show as you deal with these.</p> }
                 </form>
             </section>
@@ -270,6 +294,9 @@ else
     private IReadOnlyList<StraightThroughPair> straight = [];
     /// <summary>What did.</summary>
     private ListTransfersResponse passed = new();
+    /// <summary>Those of them listed, by who sent them, and those ticked. <c>Tick</c> is what the button sends that ticks all of one's; none for what was undone, which is ticked one at a time.</summary>
+    private IReadOnlyList<((string Name, string? Tick) Sender, IReadOnlyList<StraightThroughPair> Pairs)> senders = [];
+    private HashSet<StraightThroughPair> ticked = [];
     private int WentCount => straight.Count(p => p.Doubt != StraightThroughDoubt.Undone);
     /// <summary>What can be linked from what people confirmed, for each pair of accounts.</summary>
     private IReadOnlyList<LearntRoute> sure = [];
@@ -292,6 +319,7 @@ else
     private string ConfirmAll => "/prospera/transfers/link-clear" + Context.Request.QueryString;
 
     private string ZeroOut => "/prospera/transfers/zero-out" + Context.Request.QueryString;
+    private string TickAll => "/prospera/transfers/tick-all" + Context.Request.QueryString;
     private string LinkSure => "/prospera/transfers/link-sure" + Context.Request.QueryString;
     private string UndoLot => "/prospera/transfers/undo-lot" + Context.Request.QueryString;
     private string MarkSure => "/prospera/transfers/mark-sure" + Context.Request.QueryString;
@@ -343,6 +371,7 @@ else
         var lately = asked is { Show: TransfersAsked.Linked or TransfersAsked.Through, PageToken.Length: 0 } ? LotsAsync(ct) : Task.FromResult(new ListLinkedLotsResponse());
         await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning, lately, passing, asking);
         (passed, straight) = (await passing, await asking);
+        Tick();
         (lots, olderLots) = (await lately) is var found ? (found.Lots, found.NextPageToken) : default;
         sure = await learning;
         joined = await joining;
@@ -382,6 +411,31 @@ else
         }
     }
 
+    /// <summary>Which are ticked: what was sent, when the page is shown again from that, with all of one sender's when that was asked for. Else the likely ones, but not those just left when others were zeroed out.</summary>
+    private void Tick()
+    {
+        var listed = straight.Take(TransfersAsked.Most).ToList();
+        senders = [.. listed.GroupBy(p => p.Doubt == StraightThroughDoubt.Undone ? (Name: TransferText.UndoneBefore, Tick: (string?)null) : (Name: p.Sender.Length > 0 ? p.Sender : TransferText.NoSender, Tick: p.Sender))
+            .OrderBy(g => g.Key.Tick is null).Select(g => (g.Key, (IReadOnlyList<StraightThroughPair>)[.. g]))];
+        var sent = State.Refused?.Values ?? (Context.Request.HasFormContentType ? Context.Request.Form : null);
+        if (sent?.ContainsKey("chosen") != true)
+        {
+            ticked = [.. listed.Where(p => p.Likely && Aside is null)];
+            return;
+        }
+
+        var chosen = sent["pairs"].OfType<string>().ToHashSet();
+        ticked = [.. listed.Where(p => chosen.Contains(Named(p)))];
+        foreach (var (sender, pairs) in senders.Where(s => s.Sender.Tick is not null))
+        {
+            if (sent.TryGetValue("tick", out var tick) && tick == sender.Tick) ticked.UnionWith(pairs);
+            if (sent.TryGetValue("untick", out var untick) && untick == sender.Tick) ticked.ExceptWith(pairs);
+        }
+    }
+
+    /// <summary>What a tick sends.</summary>
+    private static string Named(StraightThroughPair pair) => $"{pair.Outgoing.Id}:{pair.Incoming.Id}";
+
     private static Transaction RowOf(Transfer transfer) => (transfer.Outgoing ?? transfer.Incoming)!;
     private static Google.Type.Date DateOf(Transfer transfer) => RowOf(transfer).Date;
 
@@ -403,16 +457,17 @@ else
     /// <summary>A menu's name, which no other on the page may have: two transfers can be alike in every word.</summary>
     private string Unique(string label) => (menus[label] = menus.GetValueOrDefault(label) + 1) is > 1 and var nth ? $"{label}, {nth}" : label;
 
-    /// <summary>One that may have gone straight through. The row opens what came in; the likely ones are ticked, but not those just left when others were zeroed out.</summary>
+    /// <summary>One that may have gone straight through. The row opens what came in.</summary>
     private RenderFragment Straight(StraightThroughPair pair) =>
         @<li>
             @if (State.MayChange)
             {
-                <label class="check"><input type="checkbox" name="pairs" value="@($"{pair.Outgoing.Id}:{pair.Incoming.Id}")" checked="@(pair.Likely && Aside is null)" aria-label="@Unique($"{MoneyText.Format(pair.Incoming.AmountCents)} on {DayText.Short(pair.Incoming.Date)}, {pair.Incoming.Description}")" /></label>
+                <label class="check"><input type="checkbox" name="pairs" value="@Named(pair)" checked="@ticked.Contains(pair)" data-cents="@pair.Incoming.AmountCents" data-from="@DayText.ForInput(TransferText.From(pair))" data-from-said="@DayText.Short(TransferText.From(pair))" aria-label="@Unique($"{MoneyText.Format(pair.Incoming.AmountCents)}, out on {DayText.Short(pair.Outgoing.Date)}: {pair.Outgoing.Description}. In on {DayText.Short(pair.Incoming.Date)}: {pair.Incoming.Description}")" /></label>
             }
             <div class="row-main">
                 <PanelLink Href="@($"/prospera/transactions/{pair.Incoming.Id}")" Query="false" Class="row-name">@Broken(pair.Incoming.Description)</PanelLink>
-                <span class="row-meta">@DayText.Short(pair.Incoming.Date), @names!.AccountName(pair.Incoming.AccountId). Out: @Broken(pair.Outgoing.Description)</span>
+                <span class="row-meta">In @DayText.Short(pair.Incoming.Date), @names!.AccountName(pair.Incoming.AccountId)</span>
+                <span class="row-meta">Out @DayText.Short(pair.Outgoing.Date): @Broken(pair.Outgoing.Description)</span>
                 <span class="row-meta tr-why">@TransferText.Why(pair)</span>
             </div>
             <span class="amount"><Money Cents="pair.Incoming.AmountCents" /></span>

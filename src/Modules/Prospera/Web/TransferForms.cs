@@ -28,8 +28,13 @@ internal static class TransferForms
         app.MapForm("/prospera/transfers/mark-sure", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, lot: await api.LinkLearntTransfersAsync(oneSide: true, ct)));
 
-        app.MapForm("/prospera/transfers/zero-out", Page, async (HttpContext context, [FromForm] string[]? pairs, ProsperaApiClient api, CancellationToken ct) =>
+        // Ticks all from one sender where no script does. Only the page again, so nothing is zeroed out.
+        app.MapForm("/prospera/transfers/tick-all", Page, (HttpContext _) => FormEndpoints.ShowPage(), changes: false);
+
+        app.MapForm("/prospera/transfers/zero-out", Page, async (HttpContext context, IFormCollection form, [FromForm] string[]? pairs, ProsperaApiClient api, CancellationToken ct) =>
         {
+            // From the button that ticks, whichever address it was sent to.
+            if (form.ContainsKey("tick") || form.ContainsKey("untick")) return FormEndpoints.ShowPage();
             // Each tick is what left and what came in.
             var chosen = (pairs ?? []).Select(p => p.Split(':')).Where(p => p.Length == 2).Select(p => new TransactionPair { OutId = p[0], InId = p[1] }).ToList();
             if (chosen.Count == 0) throw new ApiValidationException("Tick at least one.", new Dictionary<string, string>());

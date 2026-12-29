@@ -45,7 +45,7 @@ public sealed class StraightThroughHouseholdsTests
                 foreach (var back in StraightThroughMatcher.CameAgain(here, made)) made.Remove(back);
                 var held = made.SelectMany(p => new[] { p.OutId, p.InId }).ToHashSet();
                 var isFresh = fresh.Select(r => r.Id).ToHashSet();
-                var asked = StraightThroughMatcher.Find([.. here.Select(r => held.Contains(r.Id) ? r with { Hold = ThroughHold.Taken } : r)], new(here.Where(r => r.AmountCents > 0).Select(r => r.Description)), 3)
+                var asked = StraightThroughMatcher.Find([.. here.Select(r => held.Contains(r.Id) ? r with { Hold = ThroughHold.Taken } : r)], new(here.Where(r => r.AmountCents > 0).Select(r => r.Description)), 3, Until(here))
                     .Where(p => isFresh.Contains(p.OutId) || isFresh.Contains(p.InId)).ToList();
                 var found = asked.Where(p => p.IsCertain).ToList();
                 // Those that a person sees after this import.
@@ -71,6 +71,48 @@ public sealed class StraightThroughHouseholdsTests
         // Finding nothing would be right too, and of no use.
         Assert.True(right * 10 > there * 3, $"Only {right} of {there} were found.");
     }
+
+    /// <summary>As it starts, with nothing done by itself and nobody answering: whoever looks after any import finds nothing ticked that didn't go straight through. In words that no list has, a new contribution put by the same day can be: that isn't none, so it is counted.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Nothing_that_was_spent_earned_or_saved_starts_ticked(bool putBy, bool ownWords)
+    {
+        var (wrong, ticks, there, asked, unticked) = (new Dictionary<(Guid, Guid), string>(), new HashSet<(Guid, Guid)>(), 0, 0, 0);
+        for (var seed = 0; seed < Households; seed++)
+        {
+            var all = Household(new Random(51_000 + seed), putBy, ownWords);
+            var real = all.ToDictionary(r => r.Row.Id);
+            there += all.Count(r => r.Through > 0) / 2;
+            IReadOnlyList<ThroughPair> pairs = [];
+            for (var week = 1; week <= Weeks; week++)
+            {
+                var here = all.Where(r => r.Row.Date < Start.AddDays(7 * week)).Select(r => r.Row).ToList();
+                pairs = StraightThroughMatcher.Find(here, new(here.Where(r => r.AmountCents > 0).Select(r => r.Description)), 3, Until(here));
+                foreach (var pair in pairs.Where(p => p.IsLikely))
+                {
+                    ticks.Add((pair.OutId, pair.InId));
+                    if (!IsRight(pair)) wrong.TryAdd((pair.OutId, pair.InId), $"{real[pair.InId].Kind} + {real[pair.OutId].Kind}{(pair.IsCertain ? ", same words" : "")}: week {week}, {real[pair.InId].Row.AmountCents} \"{real[pair.InId].Row.Description}\" and \"{real[pair.OutId].Row.Description}\"");
+                }
+            }
+
+            asked += pairs.Count(IsRight);
+            unticked += pairs.Count(p => IsRight(p) && !p.IsLikely);
+
+            bool IsRight(ThroughPair p) => real[p.OutId].Through > 0 && real[p.OutId].Through == real[p.InId].Through;
+        }
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"{Households} households, put by {putBy}, own words {ownWords}: {wrong.Count} of {ticks.Count} ticks wrong in any week. At the end {asked} of {there} real ones are asked about, {unticked} of them unticked ({100.0 * unticked / asked:0} in 100).");
+        foreach (var kind in wrong.Values.CountBy(w => w[..w.IndexOf(':', StringComparison.Ordinal)])) TestContext.Current.TestOutputHelper?.WriteLine($"  {kind.Value} {kind.Key}");
+        Assert.All(wrong.Values, w => Assert.StartsWith("contribution + put by", w, StringComparison.Ordinal));
+        Assert.True(wrong.Count * 100 <= (ownWords ? 2 * ticks.Count : 0), $"{wrong.Count} wrong, such as: {string.Join("; ", wrong.Values.Take(9))}");
+        Assert.True(unticked * 2 < asked, $"{unticked} of {asked} are left to tick.");
+    }
+
+    /// <summary>The last day of the records.</summary>
+    private static Dictionary<Guid, DateOnly> Until(IReadOnlyList<ThroughRow> rows) => rows.GroupBy(r => r.AccountId).ToDictionary(g => g.Key, g => g.Max(r => r.Date));
 
     private static List<Real> Household(Random random, bool putBy, bool ownWords)
     {
