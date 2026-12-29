@@ -53,6 +53,34 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         return page;
     }
 
+    [Fact]
+    public async Task A_refused_form_goes_to_the_first_thing_wrong()
+    {
+        await using var foyer = await StartAsync();
+        var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = Landing.Width, Height = Landing.Height }, HasTouch = true });
+        await page.GotoAsync(new Uri(foyer.Address, "/potager/beds/new").ToString());
+        await page.Locator("#name").FillAsync("Back fence");
+        await page.Locator("#water").FillAsync("99");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#water-error")).Not.ToBeEmptyAsync();
+        await page.LandsOnAsync("#water");
+
+        // A setting, in a group that's closed until it's asked for: why it was refused, with the group open under it. The same when the browser loads that page itself.
+        await page.GotoAsync(new Uri(foyer.Address, "/settings/apps/potager").ToString());
+        var row = page.Locator("[id='potager.sow_soon']");
+        await Expect(row).ToBeHiddenAsync();
+        await page.Locator("details.group").Filter(new() { Has = row }).Locator("summary").ClickAsync();
+        await row.Locator("input[type=number]").EvaluateAsync("box => box.removeAttribute('max')");
+        await row.Locator("input[type=number]").FillAsync("500");
+        await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        for (var loaded = 0; loaded < 2; loaded++)
+        {
+            await page.LandsOnAsync("#main .note.wrong");
+            await Expect(row).ToBeVisibleAsync();
+            if (loaded == 0) await page.ReloadAsync();
+        }
+    }
+
     private static string Day(int fromToday) => DateTime.UtcNow.AddHours(10).AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private static ILocator Button(IPage page, string name) => page.GetByRole(AriaRole.Button, new() { Name = name });
     private static ILocator Link(IPage page, string name) => page.Locator("main").GetByRole(AriaRole.Link, new() { Name = name });

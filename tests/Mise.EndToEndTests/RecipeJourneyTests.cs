@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
 
@@ -196,5 +197,26 @@ public class RecipeJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/plan/{PlanUi.WeekOf(day)}/day/{day}");
         await Expect(PlanUi.DayPanel(page).Locator(".entry", new() { HasTextString = title })).ToHaveCountAsync(1);
         await PlanUi.RemoveAsync(page, fixture.BaseUrl, day, title);
+    }
+
+    [Fact]
+    public async Task A_refused_recipe_goes_to_the_first_thing_wrong()
+    {
+        var page = await fixture.SignInAsync("aubrey", width: Landing.Width, height: Landing.Height);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
+        await page.FillAsync("#title", Unique("Refused"));
+        await page.FillAsync("#servings", "4");
+        await page.FillAsync("#ingredients", "1 egg");
+        await StepsUi.FillAsync(page, "Boil it.");
+        await page.FillAsync("#source", "ftp://example.org/egg");
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await Expect(page.Locator("#source-error")).ToBeVisibleAsync();
+        await page.LandsOnAsync("#source");
+
+        // A step's is about the steps, and comes before the line above the whole form.
+        await page.FillAsync("#source", "");
+        await page.EvaluateAsync("() => document.getElementById('step-1').value = 'Stir. '.repeat(700)");
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await page.LandsOnAsync("#steps-editor [data-about]");
     }
 }

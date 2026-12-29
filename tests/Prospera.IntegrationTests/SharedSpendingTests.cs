@@ -410,18 +410,21 @@ public partial class SharedSpendingTests(ProsperaFixture fixture) : IClassFixtur
     }
 
     /// <summary>A payment that paid back what was owed, to a card that was closed since. It is known by the joint account's side alone, as it is when the card's own files end sooner.</summary>
-    [Theory]
-    [InlineData(1)]
-    [InlineData(22)]
-    public async Task The_forecast_answers_when_a_card_that_was_paid_back_is_closed(int day)
+    [Fact]
+    public async Task The_forecast_answers_when_a_card_that_was_paid_back_is_closed()
     {
         await using var month = await MonthAsync();
-        var paid = await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, day), -60_00, "Card payment");
+        var paid = await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, 1), -60_00, "Card payment");
+        // In the week that isn't over: it only says that the joint account's records go on, so that the payment's week is among those averaged.
+        await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, 21), -1_00, "Bank fee");
         await month.Api.MarkTransferToAccountAsync(new() { TransactionId = paid.Id, AccountId = month.AlexCard.Id }, Ct);
         await month.TurnOnAsync();
         Assert.NotEmpty((await month.Api.RunForecastAsync(new() { Years = 1 }, Ct)).Points);
 
+        // One can only be closed with nothing owed.
         var card = await month.Api.GetAccountAsync(month.AlexCard.Id, Ct);
+        await month.Home.SpendAsync(card, Day(2026, 12, 23), -card.BalanceCents, "Balance settled");
+        card = await month.Api.GetAccountAsync(card.Id, Ct);
         await month.Api.CloseAccountAsync(new() { Id = card.Id, ClosedOn = Day(2026, 12, 24), Version = card.Version }, Ct);
 
         var run = await month.Api.RunForecastAsync(new() { Years = 1 }, Ct);
