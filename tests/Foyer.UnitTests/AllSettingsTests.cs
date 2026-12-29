@@ -53,7 +53,7 @@ public sealed partial class AllSettingsTests
     [InlineData("home.offline_send", "offline"), InlineData("home.notices_sent_kept", "notifications"), InlineData("mise.week_starts", "Meal plan"), InlineData("mise.chime_loud", "cooking"), InlineData("mise.new_meal_slot", "planning")]
     [InlineData("potager.rotation_rest", "plant"), InlineData("potager.planting_day", "planted"), InlineData("potager.spray_waits", "spray"), InlineData("potager.look_again", "harvest"), InlineData("potager.sow_soon", "sow")]
     [InlineData("prospera.bills_whose", "bills"), InlineData("prospera.match_amount", "bill"), InlineData("prospera.settle_older", "card"), InlineData("prospera.settle_after", "card"), InlineData("prospera.index_day", "prices")]
-    [InlineData("prospera.what_if_rate", "What if"), InlineData("prospera.what_if_deposit", "What if"), InlineData("prospera.changes_shown", "Past changes"), InlineData("prospera.old_valuation", "Values")]
+    [InlineData("prospera.what_if_rate", "What if"), InlineData("prospera.what_if_deposit", "What if"), InlineData("prospera.changes_shown", "Past changes"), InlineData("prospera.likely_range", "money at hand"), InlineData("prospera.old_valuation", "Values")]
     [InlineData("tablinum.search_shows", "House"), InlineData("tablinum.card_shows", "House"), InlineData("tablinum.still_worth", "house"), InlineData("tablinum.reminders_look", "house")]
     public void A_title_says_by_itself_what_its_about(string id, string about) => Assert.Contains(about, Real.Settings.Single(s => s.Setting.Id == id).Setting.Title, StringComparison.Ordinal);
 

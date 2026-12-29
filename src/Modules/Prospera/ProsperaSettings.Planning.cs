@@ -114,7 +114,7 @@ internal static partial class ProsperaSettings
     public static readonly Setting<string> EachPerson = Screens(Setting.Choice("prospera.each_person", Section + nameof(EachPerson), "Show each person in graphs",
         "Whether the forecast's graphs show each person as well as the household. Changing it on Forecast changes it for that screen.", Off, [(Off, "The household only"), (On, "Each person too")])) with { Cookie = "prospera.each-person", Group = Forecasts };
 
-    public static readonly Setting<string> LikelyRange = Screens(Setting.Choice("prospera.likely_range", Section + nameof(LikelyRange), "Show the likely range",
+    public static readonly Setting<string> LikelyRange = Screens(Setting.Choice("prospera.likely_range", Section + nameof(LikelyRange), "Show the likely range of money at hand",
         "Between which amounts your money at hand is likely to be, going by your own past. Changing it on Forecast changes it for that screen.", On, [(On, "Yes"), (Off, "No")])) with { Cookie = "prospera.likely-range", Group = Forecasts };
 
     // No is the rule there was before: a payment of OneOffSize or more that is far bigger than all the rest is still left out.
