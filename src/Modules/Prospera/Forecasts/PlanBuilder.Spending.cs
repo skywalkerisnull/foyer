@@ -528,22 +528,22 @@ public sealed partial class PlanBuilder
         async Task AddTransfersAsync()
         {
             var began = await db.Transactions.GroupBy(t => t.AccountId).Select(g => new { g.Key, First = g.Min(t => t.Date) }).ToDictionaryAsync(g => g.Key, g => g.First, ct);
-            var recurring = await OlderAsync(every, first, ct);
+            var recurring = await LikeRecurringAsync(every, last, ct);
             // All there ever were, since one is only a one-off when nothing like it came before.
             var linked = from t in db.Transactions.AsNoTracking().Where(t => t.Date <= last && t.TransferId != null && t.AmountCents < 0)
                          join o in db.Transactions on t.TransferId equals o.TransferId
                          where o.Id != t.Id
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
             // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
-            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct)).Where(m => m.On <= last && !matched.Overlaps(IdsOf(m)) && !recurring.Overlaps(IdsOf(m))).ToList();
+            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct)).Where(m => m.On <= last && !matched.Overlaps(IdsOf(m))).ToList();
             var chosen = await db.Transactions.Where(t => (t.TransferId != null || t.TransferAccountId != null) && (t.ForBudgetId != null || t.SettledFor != null))
                 .Select(t => new { t.Id, For = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId }).ToDictionaryAsync(t => t.Id, t => t.For, ct);
-            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId) && !recurring.Contains(m.Id) && !recurring.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId])))
-                .Concat(marked.Select(m => (Date: m.On, m.Cents, Ends: Whose(m.From, m.To, m.On, IdsOf(m)))))
-                .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, [])))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To)).Where(m => Has(m.From) && Has(m.To)).ToList();
+            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId]), Planned: recurring.Contains(m.Id) || recurring.Contains(m.OtherId)))
+                .Concat(marked.Select(m => (Date: m.On, m.Cents, Ends: Whose(m.From, m.To, m.On, IdsOf(m)), Planned: recurring.Overlaps(IdsOf(m)))))
+                .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, []), Planned: false))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To, m.Planned)).Where(m => Has(m.From) && Has(m.To)).ToList();
             // What those paid back is taken off apart, since one can have reached accounts of several budgets.
             var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => IdsOf(m).Contains(c.Crossing.Id) && sharing.BudgetByAccount.GetValueOrDefault(m.To) == c.Crossing.To).Take(1)
-                .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.From), To: At(m.To)))).ToList();
+                .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.From), To: At(m.To), Planned: false))).ToList();
             // Money from outside the budgets for a card goes to the budget it is for, which pays its own purchases here, or to whoever's money paid it for that one.
             (Guid From, Guid To) Whose(Guid from, Guid to, DateOnly on, IEnumerable<Guid> ids)
             {
@@ -565,7 +565,7 @@ public sealed partial class PlanBuilder
             var planned = every.Where(i => i.OtherAccountId is { } other && Has(i.AccountId) && Has(other) && i.Schedule.NextAfter(start.AddDays(-1)) is not null)
                 .Select(i => (Item: i, From: At(TermRepayments.From(i, start)), To: At(TermRepayments.To(i, start)!.Value))).ToLookup(i => Pair(i.From, i.To));
 
-            foreach (var pair in moves.Select(m => (m.Date, m.Cents, From: At(m.From), To: At(m.To))).Concat(back).Where(m => m.From != m.To).GroupBy(m => Pair(m.From, m.To)).OrderBy(p => p.Key))
+            foreach (var pair in moves.Select(m => (m.Date, m.Cents, From: At(m.From), To: At(m.To), m.Planned)).Concat(back).Where(m => m.From != m.To).GroupBy(m => Pair(m.From, m.To)).OrderBy(p => p.Key))
             {
                 var (one, two) = pair.Key;
                 if (byLoan.ContainsKey(one) || byLoan.ContainsKey(two))
@@ -586,20 +586,26 @@ public sealed partial class PlanBuilder
                 var net = RecentPayments.NetMoved(forward.Goes.Cents, backward.Goes.Cents, TheirsFor(one), TheirsFor(two));
                 (List<Payment> Each, GoingOn Goes) Moved(Guid from)
                 {
+                    var own = new HashSet<Guid>();
                     // What one paid back comes off that one, or it would be left when the transfer is left out.
                     var all = pair.Where(m => m.From == from).GroupBy(m => m.Date).SelectMany(day =>
                     {
-                        var (sums, less) = (day.Where(m => m.Cents > 0).Select(m => m.Cents).OrderDescending().ToList(), -day.Where(m => m.Cents < 0).Sum(m => m.Cents));
+                        var (sums, less) = (day.Where(m => m.Cents > 0).Select(m => (m.Cents, m.Planned)).OrderByDescending(m => m.Cents).ToList(), -day.Where(m => m.Cents < 0).Sum(m => m.Cents));
                         for (var i = 0; i < sums.Count && less > 0; i++)
                         {
-                            var off = Math.Min(less, sums[i]);
-                            (sums[i], less) = (sums[i] - off, less - off);
+                            var off = Math.Min(less, sums[i].Cents);
+                            (sums[i], less) = ((sums[i].Cents - off, sums[i].Planned), less - off);
                         }
 
-                        return sums.Where(c => c > 0).Concat(less > 0 ? [-less] : []).Select(c => new Payment(Guid.NewGuid(), from, day.Key, c, ""));
+                        return sums.Where(m => m.Cents > 0).Concat(less > 0 ? [(-less, false)] : []).Select(m =>
+                        {
+                            var one = new Payment(Guid.NewGuid(), from, day.Key, m.Cents, "");
+                            if (m.Planned) own.Add(one.Id);
+                            return one;
+                        });
                     }).ToList();
                     var recently = all.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
-                    return (recently, isWhole ? new(recently.Sum(m => m.Cents), [], [], recently.ToDictionary(m => m.Id, m => m.Cents), []) : RecentPayments.Moved(all, weeks, both));
+                    return (recently, isWhole ? new(recently.Sum(m => m.Cents), [], [], recently.ToDictionary(m => m.Id, m => m.Cents), []) : RecentPayments.Moved(all, weeks, both, own));
                 }
 
                 long TheirsFor(Guid from) => planned[pair.Key].Where(p => p.From == from).Sum(p => TheirsIn(p.Item, weeks,
@@ -707,13 +713,13 @@ public sealed partial class PlanBuilder
     private static bool Like(RecurringItemEntity item, Recurring.Candidate row, PaymentMatch match) =>
         new[] { -match.DaysAfter, 0, match.DaysBefore }.Any(days => OccurrenceMatcher.Recognises(RecurringOccurrences.ToDue(item, row.Date.AddDays(days)), row, match));
 
-    /// <summary>The transfers from before a day that are like a recurring one's, by one side. They say nothing of how often another comes.</summary>
-    private async Task<HashSet<Guid>> OlderAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly before, CancellationToken ct)
+    /// <summary>The transfers up to a day that are like a recurring one's, by one side, its first date being past or to come. They say nothing of how often another comes.</summary>
+    private async Task<HashSet<Guid>> LikeRecurringAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly last, CancellationToken ct)
     {
         var transfers = items.Where(i => i.Kind == RecurringKind.Transfer).ToLookup(i => i.AccountId);
         if (transfers.Count == 0) return [];
         var accounts = transfers.Select(t => t.Key).ToList();
-        var rows = await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date < before && (t.TransferId != null || t.TransferAccountId != null))
+        var rows = await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date <= last && (t.TransferId != null || t.TransferAccountId != null))
             .Select(t => new Recurring.Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct);
         return [.. rows.Where(r => transfers[r.AccountId].Any(i => Like(i, r, occurrences.Match))).Select(r => r.Id)];
     }

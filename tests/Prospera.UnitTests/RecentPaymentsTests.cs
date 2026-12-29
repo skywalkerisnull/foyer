@@ -89,6 +89,23 @@ public class RecentPaymentsTests
 
     private static GoingOn Moved(params IEnumerable<(DateOnly On, long Cents)> moves) => RecentPayments.Moved([.. moves.Where(m => m.On <= Recent.To).Select(m => Paid(m.On, m.Cents, ""))], Recent, Long);
 
+    /// <summary>$2,000 a month is entered as recurring from next month on, so nothing has matched it yet. It is no reason to take $5,000 that moved once for a habit.</summary>
+    [Fact]
+    public void What_is_like_a_recurring_transfer_says_nothing_of_another()
+    {
+        Payment[] months = [.. Enumerable.Range(1, 12).Select(m => Paid(new(2026, m, 5), 2_000_00, ""))];
+        var once = Paid(new(2026, 11, 18), 5_000_00, "");
+
+        var moved = RecentPayments.Moved([.. months, once], Recent, new(2025, 10, 1), months.Select(m => m.Id).ToHashSet());
+
+        Assert.Equal([5_000_00], moved.Once);
+        // They count in full, and the recurring transfer takes them off.
+        Assert.Equal(months.Count(m => m.On >= Recent.From && m.On <= Recent.To) * 2_000_00, moved.Cents);
+        Assert.DoesNotContain(once.Id, moved.Counted.Keys);
+        // Nor is the first of a recurring one taken for a one-off.
+        Assert.Empty(RecentPayments.Moved([once], Recent, new(2025, 10, 1), new HashSet<Guid> { once.Id }).Once);
+    }
+
     /// <summary>What an average of these weeks makes of transfers one way, by the week, and what they really come to.</summary>
     [Fact]
     public void Someone_who_saves_steadily_goes_on_saving_after_a_large_withdrawal()

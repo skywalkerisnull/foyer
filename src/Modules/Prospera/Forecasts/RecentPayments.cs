@@ -130,7 +130,8 @@ internal static class RecentPayments
     /// </summary>
     /// <param name="moves">All there ever were. A transfer has no words to go by, so those from a third to three times as much are alike.</param>
     /// <param name="since">When both accounts have records from. For the first two months a monthly transfer has come once, so one counts, and that is said.</param>
-    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks, DateOnly since)
+    /// <param name="planned">Which of them are like a recurring transfer's. They count in full, for the caller to take off, and nothing is judged by them.</param>
+    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks, DateOnly since, IReadOnlySet<Guid>? planned = null)
     {
         var within = moves.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
         var total = within.Aggregate((Int128)0, (sum, m) => sum + m.Cents);
@@ -140,9 +141,9 @@ internal static class RecentPayments
         foreach (var one in within)
         {
             var counts = one.Cents;
-            if (IsBig(one.Cents, total, weeks))
+            if (planned?.Contains(one.Id) != true && IsBig(one.Cents, total, weeks))
             {
-                var alike = moves.Where(m => 3 * (Int128)m.Cents >= one.Cents && m.Cents <= 3 * (Int128)one.Cents).ToList();
+                var alike = moves.Where(m => planned?.Contains(m.Id) != true && 3 * (Int128)m.Cents >= one.Cents && m.Cents <= 3 * (Int128)one.Cents).ToList();
                 var dates = Apart([.. alike.Select(m => m.On)]);
                 if (dates.Count == 1)
                 {

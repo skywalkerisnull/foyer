@@ -41,8 +41,8 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
 
         var balances = BalancesOf(run, savings);
         Assert.All(balances.Zip(balances.Skip(1)), b => Assert.True(b.Second >= b.First, $"{b.Second} after {b.First}"));
-        // 26 fortnights of $100, give or take one at either end.
-        Assert.InRange(balances[^1] - balances[0], 2_300_00, 2_800_00);
+        // Six or seven fortnights fall in the 13 weeks, and the year has 52 or 53 of the weeks they are averaged over.
+        Assert.InRange(balances[^1] - balances[0], 2_300_00, 2_860_00);
         var said = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OneOffTransferLeftOut);
         Assert.Contains("$3,000.00", said.Message);
         Assert.Equal(everyday.Id, said.AccountId);
@@ -71,14 +71,14 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(12 * 2_000_00, BalancesOf(run, savings) is var balances ? balances[^1] - balances[0] : 0);
     }
 
-    /// <summary>$5,000 paid off a loan without terms, once. Both sides have it, so nothing is gained from nowhere.</summary>
+    /// <summary>$5,000 paid off a loan without terms, once. Both sides have it, so nothing is gained from nowhere. The loan is large enough not to be cleared in the year.</summary>
     [Fact]
     public async Task A_one_off_to_a_loan_without_terms_is_on_both_sides_or_neither()
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
-        var everyday = await home.AddAsync(opening: 50_000_00);
-        var request = home.NewAccount(AccountKind.CarLoan, -30_000_00);
+        var everyday = await home.AddAsync(opening: 90_000_00);
+        var request = home.NewAccount(AccountKind.CarLoan, -60_000_00);
         request.Source = BalanceSource.Transactions;
         var loan = await home.AddAsync(request);
         for (var on = new DateOnly(2026, 1, 9); on < Today; on = on.AddDays(14)) await MoveAsync(home, everyday, loan, on, 100_00);
