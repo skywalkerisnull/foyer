@@ -98,6 +98,26 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
     }
 
     [Fact]
+    public async Task A_card_that_is_a_month_old_lacks_its_own_spending_and_no_other()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, card) = (await OpenAsync(home, "Everyday", 20_000_00), await OpenAsync(home, "Card", kind: AccountKind.CreditCard));
+        await WeeklyAsync(home, everyday, -300_00, Yesterday, 13);
+        await WeeklyAsync(home, card, -350_00, Ended, 9);
+
+        var run = await RunAsync(home);
+
+        // 300 + 350 a week. With the card's empty weeks counted it was (3,900 + 3,150) / 13 = 542.31.
+        var spending = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal(650_00, spending.WeeklyCents);
+        Assert.Contains("Card's records end on 29 November 2026, so its weeks after that aren't counted.", spending.Message);
+        // Four weeks of the card's 350, on the account that all of the budget's money is counted on.
+        Assert.Equal([("Usual spending since the last file", everyday.Id, -1_400_00)], await FirstDayAsync(home));
+        Assert.Equal(card.Id, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OldRecords).AccountId);
+    }
+
+    [Fact]
     public async Task A_transfer_that_one_account_shows_is_in_the_other_and_in_the_average_once()
     {
         await using var host = fixture.OnNewDatabase(Today);

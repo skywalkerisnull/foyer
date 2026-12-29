@@ -501,7 +501,7 @@ public sealed partial class PlanBuilder
         {
             var (weeks, main) = (budget.History!, budget.Main!.Value);
             var (comesBy, goesBy) = (MissingDays.Of(weeks, CountedIn(comes, 1), balances.Ends), MissingDays.Of(weeks, CountedIn(goes, -1), balances.Ends));
-            var (income, spent) = (comes.For(weeks), -goes.For(weeks));
+            var (income, spent) = (comes.For(weeks) + comesBy.AddedCents, -goes.For(weeks) + goesBy.AddedCents);
             spentFrom[budget.Scheme.Budget.Id] = [.. went.Select(l => (l.AccountId, l.Date, -l.AmountCents))];
             LeaveOut(comes, ForecastGapKind.OneOffIncomeLeftOut, "income");
             LeaveOut(goes, ForecastGapKind.OneOffSpendingLeftOut, "a bill");
@@ -513,6 +513,9 @@ public sealed partial class PlanBuilder
 
             List<(Guid Account, DateOnly On, long Cents)> CountedIn(Average of, int sign) =>
                 [.. of.Flows.SelectMany(f => f.Flow.Payments.Where(p => p.On >= weeks.From && p.On <= weeks.To).Select(p => (p.Account, p.On, Cents: sign * f.Goes.Counted.GetValueOrDefault(p.Id)))).Where(p => p.Cents != 0)];
+
+            // Their weeks without records aren't weeks without money.
+            string Ends(Covered of) => string.Concat(of.Stretched.Select(a => $"{open[a].Name}'s records end on {Date(balances.Ends[a])}, so its weeks after that aren't counted. "));
 
             void LeaveOut(Average of, ForecastGapKind kind, string recurring)
             {
@@ -558,7 +561,7 @@ public sealed partial class PlanBuilder
                         0 => "",
                         1 => "One payment that looks like a transfer to your own account is taken as one, so it isn't in this. Check it under Transfers. ",
                         _ => $"{taken} payments that look like transfers to your own accounts are taken as that, so they aren't in this. Check them under Transfers. ",
-                    } + Unsure(goes) + "Set up envelopes to use your own plan instead.",
+                    } + Ends(goesBy) + Unsure(goes) + "Set up envelopes to use your own plan instead.",
                     main, WeeklyCents: average, Over: weeks, TransferSuggestions: twice + taken));
             }
 
@@ -575,7 +578,7 @@ public sealed partial class PlanBuilder
                     spending.Add(new(budget.Scheme.Budget.Id, "Spending outside the envelopes", main, average));
                     Missing(goesBy, average, moneyOut: true);
                     gaps.Add(new(ForecastGapKind.SpendingOutsideEnvelopes, budget.Name,
-                        "This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. " + Unsure(goes) + "Give the categories an envelope to use your own plan instead.",
+                        "This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. " + Ends(goesBy) + Unsure(goes) + "Give the categories an envelope to use your own plan instead.",
                         main, WeeklyCents: average, Over: weeks));
                 }
 
@@ -604,13 +607,13 @@ public sealed partial class PlanBuilder
                 var guessed = theirs == 0 ? "" : $"{Web.MoneyText.Format(theirs)} that came in these weeks looks like your recurring income under other words, so it isn't counted besides it. If it was someone else's money, add that as recurring income too. ";
                 if (other == 0)
                 {
-                    gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name, (guessed + Unsure(comes)).TrimEnd(), main));
+                    gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name, (guessed + Ends(comesBy) + Unsure(comes)).TrimEnd(), main));
                     continue;
                 }
 
                 gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name,
                     "This comes in besides the recurring income, such as what someone pays in from an account that isn't here. It is the average of these weeks, rising with inflation. "
-                    + guessed + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
+                    + guessed + Ends(comesBy) + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
                     main, WeeklyCents: other, Over: weeks));
                 continue;
             }
@@ -619,7 +622,7 @@ public sealed partial class PlanBuilder
             flows.Add(new(budget.Scheme.Budget.Id, "Recent income", FlowKind.Income, main, null, earned, weekly, Indexation.Wages));
             Missing(comesBy, earned, moneyOut: false);
             gaps.Add(new(ForecastGapKind.IncomeFromHistory, budget.Name,
-                "Income is the average of these weeks, taken to be after tax and to rise with wages. " + Unsure(comes) + "Add each regular pay, with its amount before tax, so that tax and super can be worked out.",
+                "Income is the average of these weeks, taken to be after tax and to rise with wages. " + Ends(comesBy) + Unsure(comes) + "Add each regular pay, with its amount before tax, so that tax and super can be worked out.",
                 main, WeeklyCents: earned, Over: weeks));
         }
 
@@ -751,6 +754,11 @@ public sealed partial class PlanBuilder
                 LeftOut(forward, one, two);
                 LeftOut(backward, two, one);
                 var (from, to) = net >= 0 ? (one, two) : (two, one);
+                // Where one account's records go on they show what moved, so only weeks that neither has are left out.
+                var ends = new[] { one, two }.Where(open.ContainsKey).Select(a => balances.Ends.TryGetValue(a, out var end) ? end : weeks.To).DefaultIfEmpty(weeks.To).Max();
+                var full = MissingDays.Full(weeks, ends);
+                var isShort = full < weeks.Count && full >= MissingDays.LeastWeeks;
+                if (isShort) net = Rates.Portion(net, weeks.Count, full);
                 var average = weeks.Average(Math.Abs(net), moneyOut: true);
                 // An envelope that covers it has it in its own amount.
                 if (budgets.FirstOrDefault(b => b.HasEnvelopes && b.Main == from && b.Scheme.OfTransfer(to, false, start) is { Kind: LineKind.Envelope }) is { } covering)
@@ -777,7 +785,7 @@ public sealed partial class PlanBuilder
                 flows.Add(kept);
                 AddMissingBetween(flow.Id, flow.Name, from, to, average, balances, start, flows, filled);
                 gaps.Add(new(ForecastGapKind.TransfersFromHistory, open[to].Name,
-                    $"Transfers from {open[from].Name}{(planned[(one, two)].Any() ? " besides the recurring ones" : "")} are the average of these weeks{ByYear()}. They stay the same while spending and pay grow. {Early([.. forward.Unsure, .. backward.Unsure])}Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks));
+                    $"Transfers from {open[from].Name}{(planned[(one, two)].Any() ? " besides the recurring ones" : "")} are the average of these weeks{ByYear()}. They stay the same while spending and pay grow. {(isShort ? $"No records of them go past {Date(ends)}, so the weeks after that aren't counted. " : "")}{Early([.. forward.Unsure, .. backward.Unsure])}Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks));
             }
 
             static string Early(IReadOnlyList<long> unsure) => unsure.Count == 0 ? "" : $"{Web.MoneyText.Format(unsure.Sum())} of it moved in the first two months of the records, too soon to tell a one-off from a regular transfer, so it is taken to go on. ";
