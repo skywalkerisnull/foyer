@@ -73,7 +73,9 @@ public class BillTellingsTests
     public void One_with_a_payment_that_may_be_its_own_is_asked_about_and_never_said_to_be_due()
     {
         var paid = new LastPayment(Guid.NewGuid(), new(2026, 12, 27), -1240_00);
-        Assert.Equal([null, BillTelling.Asked, BillTelling.Asked, BillTelling.Asked, null], new[] { 22, 18, 3, 0, -1 }.Select(d => Before(d, Bill(perhaps: paid))));
+        Assert.Equal([null, BillTelling.Asked, BillTelling.Asked, BillTelling.AskedLast, BillTelling.AskedLast, null], new[] { 22, 18, 4, 3, 0, -1 }.Select(d => Before(d, Bill(perhaps: paid))));
+        // One that is told of once is asked about once.
+        Assert.Equal([null, BillTelling.AskedLast], new[] { 4, 3 }.Select(d => Before(d, Bill(200_00, perhaps: paid))));
         // Nor is it asked of one they wouldn't have been told of.
         Assert.Null(Before(3, Bill(perhaps: paid, remind: -1)));
     }
@@ -183,6 +185,10 @@ public class BillWordsTests
         var paid = Bill(last: 1180_00, perhaps: new(Guid.NewGuid(), new(2026, 12, 27), -1240_00));
 
         Assert.Equal(("Car insurance: was this it, on 27 December?", "$1,240.00 was paid then. Open it to mark the one due around 14 January as paid."), Told(paid));
+        // Left at that, it's due unless that was it.
+        var left = paid with { WasAsked = true };
+        Assert.Equal(("Car insurance is due around 14 January", "Unless the payment on 27 December was for it."), Told(left));
+        Assert.Equal("2 bills are coming up", BillWords.Several([left, left], _ => Due.AddDays(-3)).Title);
         Assert.Equal(("2 bills are coming up", "Car insurance around 14 January, may be paid already; Rates around 14 January, $1,240.00."), BillWords.Several([paid, Bill(name: "Rates")], _ => Due.AddDays(-5)));
         Assert.Equal("2 bills may be paid already", BillWords.Several([paid, paid], _ => Due.AddDays(-5)).Title);
     }

@@ -9,6 +9,8 @@ public enum BillTelling
     Last,
     /// <summary>Not that it's due: a payment may have been for it, and they are asked whether it was.</summary>
     Asked,
+    /// <summary>The same shortly before. Whoever was asked already, and left it, is told that the bill is due unless that payment was for it: silence mustn't lose a real one.</summary>
+    AskedLast,
 }
 
 /// <summary>What someone wants to be told of, and when. Amounts are in cents.</summary>
@@ -43,7 +45,7 @@ public static class BillTellings
     {
         if (bill.Due < today || DaysBefore(bill, choices) is not var (early, last)) return null;
         var left = bill.Due.DayNumber - today.DayNumber;
-        if (left <= early && bill.Perhaps is not null) return BillTelling.Asked;
+        if (left <= early && bill.Perhaps is not null) return left <= last ? BillTelling.AskedLast : BillTelling.Asked;
         return left <= last ? BillTelling.Last : left <= early ? BillTelling.Early : null;
     }
 

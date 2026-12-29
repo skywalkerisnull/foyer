@@ -274,15 +274,63 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
         Assert.Equal(("ZQINSURE: was this it, on 27 December?", $"/prospera/recurring/{item.Id}/2027-01-14?was={paid.Id}", "2027-01-14 Asked"), (Latest.Title, Latest.Path, Latest.Occasion));
         Assert.Single(withdrawn);
         Assert.Single(await ListedAsync());
-        // Nothing is linked by it, and it's asked once.
+        // Nothing is linked by it.
         Assert.Equal(OccurrenceState.Due, await StateAsync(item));
-        At("2027-01-11T00:00:00Z");
         Assert.Equal(0, await RoundAsync());
 
         await api.MatchOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue, TransactionId = paid.Id }, Ct);
         Assert.Equal(0, await RoundAsync());
         Assert.Empty(await ListedAsync());
+        At("2027-01-11T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
         NothingLogged("ZQINSURE", "1,240.17");
+    }
+
+    [Fact]
+    public async Task Asked_and_left_at_that_it_is_said_once_more_shortly_before()
+    {
+        var item = await BillAsync("Insurance", Day(2027, 1, 14), 1240_00);
+        var paid = await home.SpendAsync(account, Day(2026, 12, 24), -1240_00, "Insurance");
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal(("Insurance: was this it, on 24 December?", "2027-01-14 Asked"), (Latest.Title, Latest.Occasion));
+        At("2027-01-10T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
+
+        At("2027-01-11T00:00:00Z");
+        // A stop just then has it said in the same words.
+        await Assert.ThrowsAsync<OperationCanceledException>(() => RoundAsync(Stop.Before));
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal(("Insurance is due around 14 January", "Unless the payment on 24 December was for it.", $"/prospera/recurring/{item.Id}/2027-01-14?was={paid.Id}", "2027-01-14 AskedLast"),
+            (Latest.Title, Latest.Body, Latest.Path, Latest.Occasion));
+        // In place of the question.
+        Assert.Single(await ListedAsync());
+
+        foreach (var day in new[] { 11, 12, 14 })
+        {
+            At($"2027-01-{day}T01:00:00Z");
+            Assert.Equal(0, await RoundAsync());
+        }
+
+        await api.MatchOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue, TransactionId = paid.Id }, Ct);
+        Assert.Equal(0, await RoundAsync());
+        Assert.Empty(await ListedAsync());
+    }
+
+    [Fact]
+    public async Task Asked_first_shortly_before_nothing_more_is_said()
+    {
+        At("2027-01-11T00:00:00Z");
+        await BillAsync("Insurance", Day(2027, 1, 14), 1240_00);
+        await home.SpendAsync(account, Day(2027, 1, 5), -1240_00, "Insurance");
+
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal("Insurance: was this it, on 5 January?", Latest.Title);
+
+        foreach (var day in new[] { 12, 14 })
+        {
+            At($"2027-01-{day}T00:00:00Z");
+            Assert.Equal(0, await RoundAsync());
+        }
     }
 
     [Fact]
