@@ -94,8 +94,8 @@ public class ItemHistoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         await home.PutAsync<PaymentAnswer>($"/prospera/v1/transactions/{paid[^2].Id}/answer", new SetPaymentAnswerRequest { TransactionId = paid[^2].Id, Kind = PaymentAnswerKind.Again });
         run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
 
-        // It counts as they said: 560 of 13 weeks more, 43.08.
+        // It counts as they said. Those like it are the item's, so it is once in the 50 full weeks there are records of: 560 x 13 / 50 = 145.60 over the 13 weeks, 11.20 a week.
         Assert.StartsWith("The last 2 were $560.00", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.ItemAmountChanged).Message);
-        Assert.Equal(103_08, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).WeeklyCents);
+        Assert.Equal(71_20, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).WeeklyCents);
     }
 }
