@@ -420,7 +420,8 @@ public class ChildrenTests(Containers containers)
         broken["feedingEntries"]!.AsArray().Add(JsonNode.Parse($$"""{"DateTime":"someday","BabyId":{{second}}}"""));
         broken["feedingEntries"]!.AsArray().Add(JsonNode.Parse("""{"DateTime":"someday","BabyId":1,"IsDeleted":true}"""));
         Assert.DoesNotContain("can't be read", (await BringAsync(api, broken.ToJsonString(), "&baby_id=1")).Text, StringComparison.Ordinal);
-        Assert.Contains("1 of the feeds and nappies, with something that can't be read", (await BringAsync(api, broken.ToJsonString(), $"&baby_id={second}")).Text, StringComparison.Ordinal);
+        var wrong = Assert.Single(Google.Protobuf.JsonParser.Default.Parse<ImportRecordsResponse>((await BringAsync(api, broken.ToJsonString(), $"&baby_id={second}")).Text).Problems);
+        Assert.Equal(("Feeds and nappies", "Something in it can't be read"), (wrong.Table, wrong.Reason));
     }
 
     /// <summary>From before there were several children it doesn't say whose it is, but the numbers of its records may.</summary>
