@@ -3,7 +3,6 @@ using System.Net.Http.Json;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
-using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -16,6 +15,9 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Task<RunForecastResponse> RunAsync(Household home) => home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+
+    private static Task<CompareScenariosResponse> CompareAsync(HttpClient client, CompareScenariosRequest request) =>
+        client.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare", request);
 
     private static long Weekly(RunForecastResponse run, ForecastGapKind kind) => run.Gaps.Where(g => g.Kind == kind).Sum(g => g.WeeklyCents);
 
@@ -110,9 +112,10 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         await home.SpendAsync(everyday, Day(2026, 11, 18), sign * 2_900_00, "Any Agent");
         // The records go to the last day of the weeks.
         await home.SpendAsync(everyday, Day(2026, 12, 27), -sign);
+        var category = await home.AddCategoryAsync(kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending);
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = "Any", Kind = kind, AccountId = everyday.Id, AmountCents = sign * 2_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 5), MatchText = "Any Agent",
+            Name = "Any", Kind = kind, AccountId = everyday.Id, CategoryId = category.Id, AmountCents = sign * 2_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 5), MatchText = "Any Agent",
         });
 
         var run = await RunAsync(home);
@@ -138,7 +141,7 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         using var assistant = await scene.AssistantAsync(fixture);
 
         var own = await RunAsync(scene.Home);
-        var told = (await new ProsperaApiClient(assistant).CompareScenariosAsync(new() { Years = 1 }, Ct)).Baseline.Forecast;
+        var told = (await CompareAsync(assistant, new() { Years = 1 })).Baseline.Forecast;
 
         ForecastGapKind[] once = [ForecastGapKind.OneOffSpendingLeftOut, ForecastGapKind.OneOffIncomeLeftOut, ForecastGapKind.OneOffTransferLeftOut];
         foreach (var kind in once)
@@ -167,8 +170,8 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         using var assistant = await scene.AssistantAsync(fixture);
         var request = new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id } } } };
 
-        var own = Assert.Single(Assert.Single((await new ProsperaApiClient(scene.Home.Client).CompareScenariosAsync(request, Ct)).Combinations).Forecast.LeftOut);
-        var told = Assert.Single(Assert.Single((await new ProsperaApiClient(assistant).CompareScenariosAsync(request, Ct)).Combinations).Forecast.LeftOut);
+        var own = Assert.Single(Assert.Single((await CompareAsync(scene.Home.Client, request)).Combinations).Forecast.LeftOut);
+        var told = Assert.Single(Assert.Single((await CompareAsync(assistant, request)).Combinations).Forecast.LeftOut);
 
         Assert.True(own.Summary.Length > 0 && own.Reason.Length > 0);
         Assert.Equal((own.ScenarioId, own.ChangeId, "", ""), (told.ScenarioId, told.ChangeId, told.Summary, told.Reason));
