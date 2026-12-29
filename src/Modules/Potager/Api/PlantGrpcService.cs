@@ -9,7 +9,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, GardenConditions conditions) : PlantService.PlantServiceBase
+public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, GardenConditions conditions, IFeatures features) : PlantService.PlantServiceBase
 {
     /// <summary>How many are said to suit a bed.</summary>
     private const int Suggested = 3;
@@ -43,7 +43,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         if (season.Home is { } home) (response.Credit, response.CreditUrl) = (home.Credit, home.CreditUrl);
         response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, everything[b.Id].Where(p => p.FinishedOn is null), areas, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
         var space = asked is null ? null : response.Free.FirstOrDefault()?.Patch;
-        var seed = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
+        var seed = (!features.On(Switches.Seeds) ? [] : await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
         foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, today) != Freshness.Old)))
         {
             if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { } window || season.For(p.Plant) is not { } advised) continue;

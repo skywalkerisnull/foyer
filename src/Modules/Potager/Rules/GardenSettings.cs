@@ -27,7 +27,7 @@ public static class GardenSettings
     public const string Off = "off", Today = "today", Midwinter = "midwinter";
 
     public static readonly Setting<string> ShadeDay = Setting.Choice("potager.shade_day", Section + nameof(ShadeDay), "Shade on the map", "Where what's climbing throws its shadow at midday. It's longest on the shortest day.", Today,
-        [(Off, "Not shown"), (Today, "As it is today"), (Midwinter, "At midwinter")]) with { Group = Supports, Needs = PotagerPolicies.Plan };
+        [(Off, "Not shown"), (Today, "As it is today"), (Midwinter, "At midwinter")]) with { Group = Supports, Needs = PotagerPolicies.Plan, Feature = Switches.Map };
 
     /// <summary>Ours, and not a source's: ties and stakes differ, and so do gardens.</summary>
     public static readonly Setting<int> WindKmh = Setting.Number("potager.wind_kmh", Section + nameof(WindKmh), "Wind is strong from, in km/h",
@@ -38,18 +38,18 @@ public static class GardenSettings
 
     /// <summary>Never more than the sources in docs/potager/spraying.md say.</summary>
     public static readonly Setting<int> SprayWind = Setting.Number("potager.spray_wind", Section + nameof(SprayWind), "The most wind to spray in, in km/h",
-        "By the forecast. Departments of agriculture say no more than 15.", SprayRules.WindMost, 8, SprayRules.WindMost) with { Group = Spraying, Needs = PotagerPolicies.Spray };
+        "By the forecast. Departments of agriculture say no more than 15.", SprayRules.WindMost, 8, SprayRules.WindMost) with { Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
     /// <summary>Ours: no figure for gusts was found.</summary>
     public static readonly Setting<int> SprayGust = Setting.Number("potager.spray_gust", Section + nameof(SprayGust), "The strongest gusts to spray in, in km/h",
-        "By the forecast. This is Foyer's own number: go lower if the garden is open or neighbours are close.", 20, 15, 30) with { Group = Spraying, Needs = PotagerPolicies.Spray };
+        "By the forecast. This is Foyer's own number: go lower if the garden is open or neighbours are close.", 20, 15, 30) with { Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
     /// <summary>Ours: the longest that was read on a home garden's label.</summary>
     public static readonly Setting<int> SprayRainFree = Setting.Number("potager.spray_rain_free", Section + nameof(SprayRainFree), "Hours without rain after spraying",
-        "For when the label doesn't say. This is Foyer's own number.", 24, 6, 48) with { Group = Spraying, Needs = PotagerPolicies.Spray };
+        "For when the label doesn't say. This is Foyer's own number.", 24, 6, 48) with { Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
     public static readonly Setting<int> SprayAgain = Setting.Number("potager.spray_again", Section + nameof(SprayAgain), "How soon to be reminded to spray again, in days",
-        "Before the label allows it, for what has days before spraying again. It's in Jobs, and never a notification.", 2, 0, 7) with { Group = Spraying, Needs = PotagerPolicies.Spray };
+        "Before the label allows it, for what has days before spraying again. It's in Jobs, and never a notification.", 2, 0, 7) with { Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
     public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead, SprayWind, SprayGust, SprayRainFree, SprayAgain];
 }

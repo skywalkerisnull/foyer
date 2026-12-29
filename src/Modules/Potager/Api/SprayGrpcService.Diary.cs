@@ -42,6 +42,8 @@ public sealed partial class SprayGrpcService
         var note = problems.Text(said.Note, "note", 500);
         problems.Throw();
         if (await db.Sprays.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is { } before) return await AgainAsync(before, said, note, context);
+        // Refused, it would hide a warning: someone did spray (docs/adr/0012).
+        if (!request.Waited && !features.On(Switches.Spraying)) throw Rpc.Off(Switches.Spraying);
 
         // The product, then the beds: whatever's being planted in one either is seen here, or waits and finds this.
         await using var held = await db.Database.BeginTransactionAsync(ct);
@@ -121,6 +123,7 @@ public sealed partial class SprayGrpcService
     }
 
     [Authorize(Policy = PotagerPolicies.Spray)]
+    [NeedsFeature(Switches.Spraying)]
     public override async Task<AskForSprayWindowResponse> AskForSprayWindow(AskForSprayWindowRequest request, ServerCallContext context)
     {
         var (ct, who) = (context.CancellationToken, Subject(context.User()));

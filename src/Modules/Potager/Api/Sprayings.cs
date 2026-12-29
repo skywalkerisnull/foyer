@@ -45,7 +45,7 @@ public sealed record SpraysNow(DateOnly Today, ILookup<Guid, Sprayed> ByPlanting
     }
 }
 
-public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings settings)
+public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings settings, IFeatures features)
 {
     public int Ahead => settings.Get(GardenSettings.SprayAgain);
 
@@ -77,6 +77,7 @@ public sealed class Sprayings(PotagerDbContext db, GardenClock clock, ISettings 
     /// <summary>The latest spray of each product on each thing still growing, when its label says how long to leave before another.</summary>
     internal async Task<IReadOnlyList<SprayToRepeat>> ToRepeatAsync(SpraysNow now, AreaNames areas, CancellationToken ct)
     {
+        if (!features.On(Switches.Spraying)) return [];
         var every = await db.SprayProducts.AsNoTracking().Where(p => p.ReapplyDays != null && !p.PutAway).ToDictionaryAsync(p => p.Id, p => p.ReapplyDays!.Value, ct);
         if (every.Count == 0) return [];
         Guid[] sprayed = [.. now.ByPlanting.Select(p => p.Key)], trees = [.. now.Trees.Keys];

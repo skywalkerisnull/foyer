@@ -1,6 +1,7 @@
 @page "/potager/plantings/new"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 @inject GardenClock Clock
 @inject ISettings Settings
@@ -147,7 +148,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var (s, g, p, b) = (Api.SeedsAsync(ct: Context.RequestAborted), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
+        var (s, g, p, b) = (Features.On(Switches.Seeds) ? Api.SeedsAsync(ct: Context.RequestAborted) : Task.FromResult<IReadOnlyList<SeedPacket>>([]), Api.GuideAsync(ct: Context.RequestAborted), Api.PlantsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
         supports = await Api.SupportsAsync(Context.RequestAborted);
         seeds = await s;
         guide = await g;

@@ -9,7 +9,7 @@ namespace Potager.Notifications;
 public sealed class SprayNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, SprayWeather weather, ISettings settings)
 {
     /// <summary>On, and at any hour, as it's only ever for someone who has asked and is waiting.</summary>
-    public static NotificationKind Kind { get; } = new("spray", "A good time to spray", "Only when you've pressed \"Tell me when\" on the Spray page.", GoodFor: TimeSpan.FromHours(3), ListedFor: TimeSpan.FromHours(18)) { AnyHour = true };
+    public static NotificationKind Kind { get; } = new("spray", "A good time to spray", "Only when you've pressed \"Tell me when\" on the Spray page.", GoodFor: TimeSpan.FromHours(3), Feature: Switches.Spraying, ListedFor: TimeSpan.FromHours(18)) { AnyHour = true };
 
     public static readonly TimeSpan WaitsFor = TimeSpan.FromDays(14);
 

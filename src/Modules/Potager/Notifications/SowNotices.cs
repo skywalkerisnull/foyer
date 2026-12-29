@@ -10,7 +10,7 @@ namespace Potager.Notifications;
 /// Once a week, on the day the home chose, tells whoever wants to know what has come up to sow or plant since they were last told: from the family's list, and whatever there's good seed for. Each is named once
 /// when it can go in, once in its last weeks, and once each time it's to be sown again.
 /// </summary>
-public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, GardenConditions conditions, ISettings settings)
+public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, GardenConditions conditions, ISettings settings, IFeatures features)
 {
     public static NotificationKind Kind { get; } = new("plant", "Time to plant", "What can go in now, once a week, when there's something new.", Lead: new(0, new TimeOnly(8, 0)), GoodFor: TimeSpan.FromHours(12));
 
@@ -21,7 +21,7 @@ public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenCl
         var (now, today, day) = (clock.Now, clock.Today, settings.Get(GardenSettings.PlantingDay));
         var due = (await notifier.ListenersAsync(PotagerModule.Id, Kind, ct)).Where(to => (to.Lead ?? Kind.Lead!) is var lead && today.AddDays(lead.DaysBefore).DayOfWeek == day && GardenClock.At(today, lead.Time, clock.Zone) is var at && at <= now && now - at <= Kind.GoodFor).ToList();
         if (due.Count == 0) return 0;
-        var (plants, ticked) = await TodaysJobs.ToSowAsync(db, await conditions.NowAsync(ct), seedsToo: true, ct);
+        var (plants, ticked) = await TodaysJobs.ToSowAsync(db, await conditions.NowAsync(ct), seedsToo: features.On(Switches.Seeds), ct);
         var jobs = JobRules.Due([], plants, [], ticked, today);
         if (jobs.Count == 0) return 0;
         // Long past its season: nothing's said of it again.

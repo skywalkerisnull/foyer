@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings, IFeatures features) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
@@ -27,6 +27,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var bed = new BedEntity { Id = Guid.CreateVersion7(), AddedOn = clock.Today };
         var problems = new Problems();
         Say(bed, said, problems);
+        problems.Check(said.Placement is null || features.On(Switches.Map), "placement", Switches.Says(Switches.Map));
         var round = said.Shape == BedShape.Unspecified && said.Kind is BedKind.Pot or BedKind.Tree;
         bed.Place = MapPlaces.Read(problems, "", bed.Place with { Shape = (short)(round ? BedShape.Round : BedShape.Rectangle) }, said.Shape, said.WidthCm, said.LengthCm, said.Placement, said.Placement is null ? [] : await MapPlaces.AreasAsync(db, ct));
         problems.Throw();
@@ -117,7 +118,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
     /// <summary>It may be named among the boxes to fill. The others are still in "Needs a look".</summary>
     private Task WithdrawAsync() => notifier.WithdrawAsync(PotagerModule.Id, Notifications.FillNotices.About, ct: CancellationToken.None);
 
-    private static void Say(BedEntity bed, Bed said, Problems problems)
+    private void Say(BedEntity bed, Bed said, Problems problems)
     {
         (bed.Name, bed.NameKey) = problems.Name(said.Name, "Give it a name.");
         problems.Check(Enum.IsDefined(said.Kind), "kind", "Choose a bed, a raised bed, a pot or a tree.");
@@ -128,6 +129,14 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         bed.Note = problems.Text(said.Note, "note", 500);
         bed.WaterEveryDays = problems.Number(said.WaterEveryDays, "water_every_days", 60);
         bed.FeedEveryWeeks = problems.Number(said.FeedEveryWeeks, "feed_every_weeks", 52);
+        if (!features.On(Switches.Wicking))
+        {
+            // What it holds is kept for when it's on again, and nothing new is taken.
+            problems.Check(said.ReservoirLitres == 0 || said.ReservoirLitres == bed.ReservoirLitres, "reservoir_litres", Switches.Says(Switches.Wicking));
+            if (said.Kind == BedKind.Tree) (bed.ReservoirLitres, bed.HasFloat) = (null, false);
+            return;
+        }
+
         problems.Check(said.ReservoirLitres is 0 or (>= 5 and <= 2000), "reservoir_litres", "Between 5 and 2,000 litres, or leave it empty.");
         problems.Check(said.ReservoirLitres == 0 || said.Kind != BedKind.Tree, "reservoir_litres", "A tree doesn't hold water underneath.");
         bed.ReservoirLitres = said.ReservoirLitres is >= 5 and <= 2000 ? (short)said.ReservoirLitres : null;

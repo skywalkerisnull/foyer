@@ -1,6 +1,7 @@
 @page "/potager/supports/new"
 @page "/potager/supports/{Id:guid}"
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
@@ -21,7 +22,7 @@
         }
         @if (may)
         {
-            @if (area is not null)
+            @if (area is not null && map)
             {
                 @if (errors.ContainsKey(NoLine)) { <p class="wrong" role="alert" data-no-line>@Error(NoLine)</p> }
                 <div class="maps by-itself"><GardenMap Area="area" Several="areas.Count > 1" Beds="[.. beds.Where(b => b.Placement?.AreaId == area.Id)]" Supports="all" Chosen="@(support?.Id)" Draw="Drawn" /><div class="btns js" data-unlines hidden><button type="button" class="btn" data-unline>Undo</button></div></div>
@@ -37,7 +38,7 @@
                     <Field Id="where" Label="Where" Error="@(Error("bed_id") ?? Error("area_id"))">
                         <select class="box" id="where" name="Form.Where" aria-describedby="where-error">
                             <option value="">Choose a bed</option>
-                            @foreach (var a in areas) { <option value="area:@a.Id" selected="@(Form.Where == "area:" + a.Id)">Standing by itself@(areas.Count > 1 ? $" in {a.Name}" : "")</option> }
+                            @foreach (var a in areas.Where(a => map || Form.WasWhere == "area:" + a.Id)) { <option value="area:@a.Id" selected="@(Form.Where == "area:" + a.Id)">Standing by itself@(areas.Count > 1 ? $" in {a.Name}" : "")</option> }
                             @foreach (var b in beds.Where(b => b.Kind != BedKind.Tree)) { <option value="@b.Id" selected="@(Form.Where == b.Id)">@JobRules.In(b.Name, b.AreaName)</option> }
                         </select>
                     </Field>
@@ -47,7 +48,7 @@
                         </Field>
                     </div>
                     <div class="by-itself">
-                        <p class="n"><span class="js">Draw it on the map with a finger, from one end to the other. A finger on an end moves that end. Or say</span><span class="no-js">Say</span> where its ends are, from the map's top left corner.</p>
+                        <p class="n">@if (map) { <span class="js">Draw it on the map with a finger, from one end to the other. A finger on an end moves that end. Or say</span><span class="no-js">Say</span> } else { @("Say") } where its ends are, from the @(map ? "map" : "area")'s top left corner.</p>
                         <div class="numbers">
                             <Field Id="x1" Label="One end, across, m" Error="@Error("x1_cm")"><input class="box" id="x1" name="Form.X1" value="@Form.X1" inputmode="decimal" autocomplete="off" aria-describedby="x1-error" /></Field>
                             <Field Id="y1" Label="Down, m"><input class="box" id="y1" name="Form.Y1" value="@Form.Y1" inputmode="decimal" autocomplete="off" /></Field>
@@ -116,6 +117,7 @@
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private string title = "Something to climb";
     private bool may;
+    private bool map => Features.On(Switches.Map);
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
     private bool Stands => Form!.Where?.StartsWith(ByItself, StringComparison.Ordinal) == true;

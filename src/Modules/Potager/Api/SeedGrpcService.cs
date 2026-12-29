@@ -9,6 +9,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
+[NeedsFeature(Switches.Seeds)]
 public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, GardenConditions conditions) : SeedService.SeedServiceBase
 {
     private const int Most = 40;

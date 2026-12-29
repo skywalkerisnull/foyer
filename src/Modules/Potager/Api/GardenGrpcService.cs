@@ -101,6 +101,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<CreateAreaResponse> CreateArea(CreateAreaRequest request, ServerCallContext context)
     {
         var area = new AreaEntity { Id = Guid.CreateVersion7(), AddedAt = clock.Now };
@@ -111,6 +112,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<UpdateAreaResponse> UpdateArea(UpdateAreaRequest request, ServerCallContext context)
     {
         var (said, ct) = (request.Area ?? new(), context.CancellationToken);
@@ -128,6 +130,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<DeleteAreaResponse> DeleteArea(DeleteAreaRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -156,6 +159,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<PlaceBedResponse> PlaceBed(PlaceBedRequest request, ServerCallContext context)
     {
         var (id, ct) = (Rpc.Id(request.Id, "Bed"), context.CancellationToken);
@@ -180,6 +184,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<UndoMoveResponse> UndoMove(UndoMoveRequest request, ServerCallContext context)
     {
         var (id, ct) = (Rpc.Id(request.Id, "Move"), context.CancellationToken);

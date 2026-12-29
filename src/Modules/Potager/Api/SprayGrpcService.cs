@@ -10,9 +10,10 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, INotifier notifier) : SprayService.SprayServiceBase
+public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, INotifier notifier, IFeatures features) : SprayService.SprayServiceBase
 {
 
+    [NeedsFeature(Switches.Spraying)]
     public override async Task<GetSprayOutlookResponse> GetSprayOutlook(GetSprayOutlookRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -110,6 +111,7 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         new() { Products = { (await db.SprayProducts.AsNoTracking().OrderBy(p => p.PutAway).ThenBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };
 
     [Authorize(Policy = PotagerPolicies.Spray)]
+    [NeedsFeature(Switches.Spraying)]
     public override async Task<CreateSprayProductResponse> CreateSprayProduct(CreateSprayProductRequest request, ServerCallContext context)
     {
         var product = new SprayProductEntity { Id = Guid.CreateVersion7() };

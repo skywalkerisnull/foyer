@@ -12,7 +12,7 @@ namespace Potager.Notifications;
 /// </summary>
 public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Boxes boxes)
 {
-    public static NotificationKind Kind { get; } = new("fill", "A wicking box needs filling", "When we think it's low, and again if it's probably empty.", Lead: new(0, new TimeOnly(7, 0)), GoodFor: TimeSpan.FromHours(12));
+    public static NotificationKind Kind { get; } = new("fill", "A wicking box needs filling", "When we think it's low, and again if it's probably empty.", Lead: new(0, new TimeOnly(7, 0)), GoodFor: TimeSpan.FromHours(12), Feature: Switches.Wicking);
 
     /// <summary>What boxes to fill are, all of them together, to Foyer: in "Needs a look" and in what people are told.</summary>
     public const string About = "boxes";

@@ -2,11 +2,12 @@
 @page "/potager/garden/{AreaId:guid}"
 @using System.Globalization
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject GardenClock Clock
 <PageTitle>Garden</PageTitle>
 @if (now is not null)
 {
-    <div class="wrap @(area is null ? "narrow" : "garden")">
+    <div class="wrap @(area is null ? "narrow" : "garden")" data-put-right="@(Features.On(Switches.Spraying) ? null : "")">
         <div class="head">
             <h1>Garden</h1>
             @if (area is not null && may && then is null) { <a class="btn" href="@AreaPages.Edit(its)" data-online="Changing the garden needs a connection.">Edit</a> }
@@ -37,6 +38,11 @@
             <section class="empty">
                 <h2>No beds yet</h2>
                 @if (!may) { <p>Whoever looks after the garden can add some.</p> }
+                else if (!map)
+                {
+                    <p>Add the places things grow: a bed, a pot, or a tree. Then say what's in each.</p>
+                    <div class="btns"><a class="btn p" href="/potager/beds/new">Add a bed, pot or tree</a></div>
+                }
                 else if (area is null)
                 {
                     <p>Draw the garden from above, to scale: its beds, pots and trees. Then say what's in each.</p>
@@ -53,7 +59,7 @@
         {
             <div class="btns"><a class="btn p" href="/potager/plantings/new"><Icon Name="plus" />Plant something</a><a class="btn" href="/potager/beds/new">Add a bed, pot or tree</a></div>
         }
-        @if (area is null && may && then is null && now.Beds.Count > 0)
+        @if (map && area is null && may && then is null && now.Beds.Count > 0)
         {
             <section><h2>See it from above</h2><p>Draw the garden to scale: its beds, pots and trees, and what's in each.</p><div class="btns"><a class="btn" href="/potager/garden/setup" data-online="Changing the garden needs a connection.">Draw the garden</a></div></section>
         }
@@ -62,7 +68,7 @@
         {
             <section id="bed-@bed.Id" data-bed="@bed.Id">
                 <div class="sh"><h2><a href="/potager/beds/@bed.Id">@bed.Name</a></h2></div>
-                <p class="n">@GardenText.Bed(bed)</p>
+                <p class="n">@(map ? GardenText.Bed(bed) : GardenText.Among(bed))</p>
                 @if (bed.Water is { Known: true } water) { <p class="n">@GardenText.Level(water, Clock.Today) It's an estimate.</p> }
                 @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
                 @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
@@ -130,26 +136,27 @@
     /// <summary>What's on this map, and what isn't on any.</summary>
     private IReadOnlyList<Bed> here = [];
     private IReadOnlyList<Planting> past = [];
-    private bool may;
+    private bool may, map;
 
     private string Here => area is null ? "/potager/garden" : AreaPages.View(area, its is not null);
     private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     protected override async Task OnInitializedAsync()
     {
-        may = Context.User.May(PotagerPolicies.Plan);
+        (may, map) = (Context.User.May(PotagerPolicies.Plan), Features.On(Switches.Map));
         // An address with a day that isn't one, or hasn't come, is today's.
         then = GardenText.Day(On ?? "") is { Year: >= 2000 } day && day < Clock.Today ? day : null;
         var season = GardenSeason.Of(Clock.Today);
         seasons = [(season.Name, ""), .. Enumerable.Range(1, 3).Select(back => season.From.AddMonths(1 - 3 * back).AddDays(14)).Select(middle => (GardenSeason.Of(middle).Name, Iso(middle)))];
         var all = then is null ? Api.PlantingsAsync(ct: Context.RequestAborted) : null;
         var shade = Enum.TryParse<ShadeDay>(ShadeOf, true, out var said) && Enum.IsDefined(said) ? said : ShadeDay.Unspecified;
+        if (!map) shade = ShadeDay.Off;
         var found = await Api.GardenOnAsync(then is { } that ? Iso(that) : "", Context.RequestAborted, shade);
         if (all is not null) past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(8)];
-        area = AreaPages.Shown(Context, found.Areas, AreaId?.ToString());
-        its = found.Areas.Count > 1 ? area!.Id : null;
-        if (AreaId is not null) AreaPages.Remember(Context, its, Clock.Now);
-        here = [.. found.Beds.Where(b => b.Placement is null || b.Placement.AreaId == area?.Id)];
+        area = map ? AreaPages.Shown(Context, found.Areas, AreaId?.ToString()) : null;
+        its = area is not null && found.Areas.Count > 1 ? area.Id : null;
+        if (AreaId is not null && map) AreaPages.Remember(Context, its, Clock.Now);
+        here = [.. found.Beds.Where(b => area is null || b.Placement is null || b.Placement.AreaId == area.Id)];
         climbing = [.. found.Supports.Where(s => s.AreaId.Length == 0 || area is null || s.AreaId == area.Id)];
         now = found;
     }

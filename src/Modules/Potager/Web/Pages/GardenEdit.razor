@@ -1,6 +1,8 @@
 @page "/potager/garden/edit"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@attribute [NeedsFeature(Switches.Map)]
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>Changing the garden</PageTitle>
@@ -51,7 +53,7 @@
                         <Field Id="wide" Label="@(isSided ? "Wide, m" : "Across, m")" Error="@Error("width_cm")"><input class="box" id="wide" name="New.Wide" value="@New.Wide" inputmode="decimal" autocomplete="off" aria-describedby="wide-error" /></Field>
                         @if (isSided) { <div class="field long"><label for="long">Long, m</label><input class="box" id="long" name="New.Long" value="@New.Long" inputmode="decimal" autocomplete="off" aria-describedby="long-error" /><p class="wrong" id="long-error">@Error("length_cm")</p></div> }
                     </div>
-                    @if (kind is BedKind.Raised) { <Holds Name="New" Litres="@New.Litres" About="@Planters.About(Numbers.Size(New.Wide) ?? 0, Numbers.Size(New.Long) ?? 0)" Guess="New.Guess" Float="New.Float" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" /> }
+                    @if (kind is BedKind.Raised && Features.On(Switches.Wicking)) { <Holds Name="New" Litres="@New.Litres" About="@Planters.About(Numbers.Size(New.Wide) ?? 0, Numbers.Size(New.Long) ?? 0)" Guess="New.Guess" Float="New.Float" Error="@Error("reservoir_litres")" FloatError="@Error("has_float")" /> }
                     <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="New.Name" value="@New.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
                 </form>
             }
@@ -264,7 +266,7 @@
             id = (await Api.SaveBedAsync(new Bed
             {
                 Name = New.Name ?? "", Kind = New.Kind, Shape = New.Shape, WidthCm = wide, LengthCm = New.Shape == BedShape.Round ? wide : @long,
-                ReservoirLitres = Numbers.Litres(New.Litres, New.Guess, wide, @long, false), HasFloat = New.Float,
+                ReservoirLitres = Features.On(Switches.Wicking) ? Numbers.Litres(New.Litres, New.Guess, wide, @long, false) : 0, HasFloat = New.Float && Features.On(Switches.Wicking),
                 Placement = Drawn().Placement,
             }, Context.RequestAborted)).Id;
         }

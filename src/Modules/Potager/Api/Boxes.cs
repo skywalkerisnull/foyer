@@ -21,7 +21,7 @@ internal sealed record BoxNow(BedEntity Bed, IReadOnlyList<FillEntity> Since, Le
 internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas, HomePeople Everyone);
 
 /// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
-public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people)
+public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people, IFeatures features)
 {
     // The furthest any forecast goes.
     private const int Forecast = 16;
@@ -30,7 +30,8 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
 
     internal async Task<BoxesNow> NowAsync(CancellationToken ct, Guid? only = null)
     {
-        var beds = await db.Beds.AsNoTracking().Where(b => b.ReservoirLitres != null && (only == null || b.Id == only)).ToListAsync(ct);
+        // Turned off, there are none, and each is watered as any other bed is.
+        var beds = !features.On(Switches.Wicking) ? [] : await db.Beds.AsNoTracking().Where(b => b.ReservoirLitres != null && (only == null || b.Id == only)).ToListAsync(ct);
         Guid[] ids = [.. beds.Select(b => b.Id)];
         var since = await SinceAsync(ids, ct);
         var today = clock.Today;

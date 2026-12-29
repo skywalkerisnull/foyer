@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports, Sprayings sprayings, PantryHeldBack heldBack) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports, Sprayings sprayings, PantryHeldBack heldBack, IFeatures features) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -107,6 +107,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     public override async Task<FinishPlantingResponse> FinishPlanting(FinishPlantingRequest request, ServerCallContext context)
     {
         var planting = await FindAsync(request.Id, context.CancellationToken);
+        if (request.SaveSeed && !features.On(Switches.Seeds)) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
         // Pressed twice, or by two people: the first said it.
         if (planting.FinishedOn is not null && !request.SaveSeed) return new() { Planting = await AnswerAsync(planting, context.CancellationToken) };
         var problems = new Problems();

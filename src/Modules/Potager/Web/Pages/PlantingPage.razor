@@ -1,5 +1,6 @@
 @page "/potager/plantings/{Id:guid}"
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>@(planting?.PlantName ?? "Planting")</PageTitle>
@@ -10,7 +11,7 @@
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
         @if (already) { <p class="wrong" role="alert">It's already finished.@(string.IsNullOrWhiteSpace(Finish?.Note) ? "" : " What you wrote is in the note below: save to keep it.")@(Finish?.Seed == true ? " The seed you kept is in the seed box." : "")</p> }
         <section data-picks="@(planting.FinishedOn.Length == 0 ? $"{planting.Id} {planting.BedId}" : null)">
-            @if (planting.NoPicking.Length > 0) { <p class="marked"><Icon Name="spray" />@planting.NoPicking</p> }
+            @if (planting.NoPicking.Length > 0) { <p class="marked"><Icon Name="spray" />@planting.NoPicking</p>@if (!Features.On(Switches.Spraying)) { <p><a href="/potager/spray">What was sprayed</a></p> } }
             <p>@string.Join(" · ", new[] { GardenText.In(planting), GardenText.Count(planting.Count), GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
             @foreach (var warning in planting.Warnings) { <p class="marked">@warning</p> }
             @if (may && planting.NeedsSupport) { <div class="btns"><a class="btn" href="/potager/supports/new?bed=@planting.BedId&planting=@planting.Id">Add something to climb</a></div> }
@@ -21,7 +22,7 @@
             @if (planting.ReadyOn.Length > 0) { <div class="li"><span class="grow">Expected ready</span><strong>@GardenText.Day(planting.ReadyOn, Clock.Today)</strong></div> }
             @if (planting.FinishedOn.Length > 0) { <div class="li"><span class="grow">Finished</span><strong>@GardenText.Day(planting.FinishedOn, Clock.Today)</strong></div> }
             @if (planting.CameUp != CameUp.Unspecified) { <div class="li"><span class="grow">Its seed</span><strong>@GardenText.Of(GardenText.CameUps, planting.CameUp)</strong></div> }
-            @if (planting.PacketId.Length > 0) { <a class="li" href="/potager/seeds/@planting.PacketId"><span class="grow">Its packet</span><Icon Name="right" /></a> }
+            @if (planting.PacketId.Length > 0 && Features.On(Switches.Seeds)) { <a class="li" href="/potager/seeds/@planting.PacketId"><span class="grow">Its packet</span><Icon Name="right" /></a> }
             @if (planting.Outcome != Outcome.Unspecified) { <div class="li"><span class="grow">How it went</span><strong>@GardenText.Of(GardenText.Outcomes, planting.Outcome)</strong></div> }
             @if (planting.Note.Length > 0) { <p>@planting.Note</p> }
             @if (planting.FinishedOn.Length == 0 && Context.User.May(PotagerPolicies.Harvests))
@@ -40,7 +41,8 @@
                     <Choices T="Outcome" Legend="How it went" Name="Finish.Outcome" Names="GardenText.Outcomes" Value="@(Finish?.Outcome ?? Outcome.Unspecified)" Required="true" Error="@Error("outcome")" />
                     <Field Id="finished" Label="When" Error="@Error("finished_on")"><input class="box" type="date" id="finished" name="Finish.On" value="@(Finish?.On ?? Today)" required max="@Today" aria-describedby="finished-error" /></Field>
                     <Field Id="learnt" Label="Anything to remember for next time" Error="@Error("finish_note")"><input class="box" id="learnt" name="Finish.Note" value="@Finish?.Note" maxlength="300" autocomplete="off" aria-describedby="learnt-error" /></Field>
-                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Finish.Seed" value="true" checked="@(Finish?.Seed ?? false)" />Kept seed from it</label></div>
+                    @if (Error("save_seed") is { } off) { <p class="wrong" role="alert">@off</p> }
+                    @if (Features.On(Switches.Seeds)) { <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Finish.Seed" value="true" checked="@(Finish?.Seed ?? false)" />Kept seed from it</label></div> }
                     <div class="btns"><button class="btn">Finish</button></div>
                 </form>
             </section>

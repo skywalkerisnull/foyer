@@ -9,7 +9,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier, Sprayings sprayings) : HarvestService.HarvestServiceBase
+public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier, Sprayings sprayings, IFeatures features) : HarvestService.HarvestServiceBase
 {
     public override async Task<ListHarvestsResponse> ListHarvests(ListHarvestsRequest request, ServerCallContext context)
     {
@@ -35,6 +35,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     {
         var (said, user, ct) = (request.Harvest ?? new(), context.User(), context.CancellationToken);
         if (request.SaveSeed && !user.May(PotagerPolicies.Plan)) throw new RpcException(new Status(StatusCode.PermissionDenied, "The seed box is changed by whoever looks after the garden."));
+        if (request.SaveSeed && !features.On(Switches.Seeds)) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
         var problems = new Problems();
         var planting = Guid.TryParse(said.PlantingId, out var plantingId) ? await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == plantingId, ct) : null;
         problems.Check(said.PlantingId.Length == 0 || planting is not null, "planting_id", "It's been removed. Choose another.");

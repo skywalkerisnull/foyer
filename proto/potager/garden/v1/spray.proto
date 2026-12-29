@@ -271,6 +271,8 @@ message RecordSprayRequest {
   bool label_doesnt_say = 2;
   // It waited on a phone: beds and plantings removed since are passed over, though not what was moved out of them before, and the note says so. With nothing left it's refused.
   bool pass_over_removed = 3;
+  // It was recorded on a phone that may not have heard that spraying is off, so it's taken though it is: a refusal would hide its warning.
+  bool waited = 4;
 }
 
 message RecordSprayResponse {
