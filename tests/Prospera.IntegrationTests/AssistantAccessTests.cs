@@ -169,11 +169,20 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await using var scene = await AssistantScene.CreateAsync(fixture);
         await scene.BothAllowAsync();
         using var assistant = await scene.AssistantAsync(fixture);
+        foreach (var change in new ScenarioChange[]
+        {
+            new() { ChangePay = new() { PayId = scene.Pay.Id, From = Household.Day(2027, 3, 1), GrossYearlyCents = 14_000_000 } },
+            new() { AddPay = new() { Name = "Weekend job", PersonId = scene.Home.Alex.Id, AccountId = scene.Everyday.Id, GrossYearlyCents = 1_000_000, NetPerPayCents = 30_000, Frequency = Frequency.Fortnightly, First = Household.Day(2027, 3, 5) } },
+        })
+        {
+            await scene.Home.PostAsync<Scenario>($"/prospera/v1/scenarios/{scene.Raise.Id}/changes", new AddChangeRequest { Change = change });
+        }
+
         var whole = (await scene.Home.GetAsync<ListScenariosResponse>("/prospera/v1/scenarios")).Scenarios;
 
         var told = (await assistant.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios;
 
-        Assert.Contains(whole, s => s.Changes.Any(c => c.ChangePay?.HasGrossYearlyCents == true || c.AddPay is not null));
+        Assert.Equal([14_000_000, 1_000_000], whole.Single(s => s.Id == scene.Raise.Id).Changes.Skip(1).Select(c => c.ChangePay?.GrossYearlyCents ?? c.AddPay.GrossYearlyCents));
         Assert.Equal(whole.Select(s => (s.Id, s.Name)), told.Select(s => (s.Id, s.Name)));
         Assert.Equal(whole.SelectMany(s => s.Changes).Select(c => (c.Id, c.ChangeCase)), told.SelectMany(s => s.Changes).Select(c => (c.Id, c.ChangeCase)));
         Assert.All(told, s => Assert.Equal(("", "", 0u), (s.Note, s.CreatedByPersonId, s.Version)));
