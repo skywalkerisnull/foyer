@@ -82,7 +82,9 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         async Task LinkAsync(Account account)
         {
             await home.PutAsync<SetBudgetAccountResponse>($"/prospera/v1/budgets/accounts/{account.Id}", new SetBudgetAccountRequest { InBudget = false });
-            var loan = await home.AddAsync(AccountKind.Mortgage, opening: -300_000_00);
+            var request = home.NewAccount(AccountKind.Mortgage, -300_000_00);
+            request.Source = BalanceSource.Transactions;
+            var loan = await home.AddAsync(request);
             await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
             {
                 Loan = new()

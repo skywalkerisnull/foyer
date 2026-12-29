@@ -531,7 +531,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         var bare = await AddAsync(AccountKind.Transaction, "Joint savings pot", 0);
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = "Into the pot", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = bare.Id, AmountCents = 500_00, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 11), MatchText = "POT",
+            Name = "Into the pot", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = bare.Id, AmountCents = -500_00, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 11), MatchText = "POT",
         });
         LoanTerms Terms(params OffsetPeriod[] offsets)
         {
@@ -547,7 +547,8 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         await SetAsync(loan, Terms(Time(bare, Day(2026, 12, 5))));
 
         var after = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
-        Assert.InRange(after.Points[^1].BalancesCents[after.Accounts.Index().Single(a => a.Item.Id == bare.Id).Index], 25_000_00, 27_000_00);
+        // A year from 5 December goes to the end of that month, which is 56 Fridays from 11 December 2026 to 31 December 2027.
+        Assert.Equal(56 * 500_00, after.Points[^1].BalancesCents[after.Accounts.Index().Single(a => a.Item.Id == bare.Id).Index]);
         Assert.True((await OwedAsync())[^1] > owed[^1], "Less interest leaves less owed.");
         // One that was an offset only until last night is only a name again.
         await SetAsync(loan, Terms(Time(bare, Day(2026, 3, 1), Day(2026, 12, 4))));
@@ -597,14 +598,16 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.All(settled, y => Assert.Equal(bank.Id, y.SettledAccountId));
     }
 
-    /// <summary>No loan is repaid from an account here, so it is an everyday one that a what-if starts with.</summary>
+    /// <summary>The account the loan was repaid from is closed, so it is an everyday one that a what-if starts with.</summary>
     [Fact]
     public async Task A_what_if_still_pays_from_a_linked_everyday_account()
     {
         var spare = await AddAsync(AccountKind.Transaction, "Spare", 50_00);
         var terms = Loan([Time(everyday, Day(2026, 12, 1))]);
-        terms.PaidFromAccountId = "";
+        var closing = await AddAsync(AccountKind.Transaction, "Old account", 0);
+        terms.PaidFromAccountId = closing.Id;
         await SetAsync(loan, terms);
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{closing.Id}:close", new CloseAccountRequest { Version = closing.Version, ClosedOn = Day(2026, 12, 4) });
 
         var page = await browser.ReadPageAsync("/prospera/whatif/new?start=car");
 
@@ -662,7 +665,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         await home.SpendAsync(everyday, Day(2026, 12, 4), -1);
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = "Power", Kind = RecurringKind.Bill, AccountId = everyday.Id, AmountCents = 211_40, Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 18), MatchText = "Power",
+            Name = "Power", Kind = RecurringKind.Bill, AccountId = everyday.Id, AmountCents = -211_40, Frequency = Frequency.Monthly, FirstDue = Day(2026, 12, 18), MatchText = "Power",
             CategoryId = (await home.AddCategoryAsync()).Id,
         });
         // What is repaid is fixed, so that less interest is only less owed.
@@ -695,7 +698,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         {
             var budget = (await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets.Single(b => b.PersonId == home.Alex.Id);
             return (budget, await home.GetAsync<SafeToSpend>($"/prospera/v1/budgets/{budget.Id}/safeToSpend"), await home.GetAsync<ListAccountShortfallsResponse>("/prospera/v1/budgets/accounts:shortfalls"),
-                await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 2 }));
+                await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 5 }));
         }
 
         static int IndexOf(RunForecastResponse run, Account account) => run.Accounts.Index().Single(a => a.Item.Id == account.Id).Index;
