@@ -14,7 +14,6 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
 {
     private const long First = 91_00, Second = 92_00;
 
-    private readonly SetClock clock = new("2026-12-28T02:00:00Z");
     private ProsperaFactory host = null!;
     private Household home = null!;
     private Account joint = null!, card = null!;
@@ -24,7 +23,7 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
     /// <summary>One card payment that a person linked, so that the next like it links by itself.</summary>
     public async ValueTask InitializeAsync()
     {
-        host = fixture.OnNewDatabase(now: clock);
+        host = fixture.OnNewDatabase();
         home = await CreateAsync(fixture, host);
         (joint, card) = (await home.AddAsync(home.NewJointAccount()), await home.AddAsync(AccountKind.CreditCard));
         await ImportAsync(joint, 1, -First, "Transfer to Visa 1234");
@@ -125,12 +124,11 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
     {
         var id = await CutOffAsync(mended: false);
         var waits = new List<double>();
-        while (await DueAsync() is { } due)
+        for (var i = 0; i < 20 && await DueAsync() is not null; i++)
         {
-            var before = clock.GetUtcNow();
-            clock.Now = due > before ? due : before;
+            await RunAsync("UPDATE prospera.imports SET link_due = now() - interval '1 second' WHERE link_due IS NOT NULL");
             await ImportLinker.RoundAsync(host.Services, Ct);
-            if (await DueAsync() is { } next) waits.Add((next - clock.Now).TotalMinutes);
+            if (await DueAsync() is { } next) waits.Add(Math.Round((next - DateTimeOffset.UtcNow).TotalMinutes));
             // Not before its time.
             var tries = await TriesAsync();
             await ImportLinker.RoundAsync(host.Services, Ct);
