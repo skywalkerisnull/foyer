@@ -741,8 +741,8 @@ message StraightThroughPair {
   Transaction incoming = 2;
   // What there is to doubt; none when Prospera is certain, and would have paired them had they just come.
   StraightThroughDoubt doubt = 3;
-  // Whether to start it ticked where several are offered: both say the same, or nothing explains the amount otherwise. That is so when it left the same day,
-  // isn't in whole dollars, both say what for and not only which pot of money or "thanks", and 35 days of records after it have no other.
+  // Whether to start it ticked where several are offered. There are 35 days of records after it without another, and both say the same or nothing explains
+  // the amount otherwise: it left the same day, isn't in whole dollars, and both say what for and not only which pot of money or "thanks".
   bool likely = 4;
   // What makes it certain, in words to show; empty when it isn't.
   string reason = 5;

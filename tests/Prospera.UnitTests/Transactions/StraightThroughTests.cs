@@ -21,7 +21,7 @@ public class StraightThroughTests
     {
         var (arrived, left) = (Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline EXAMPLE S"));
 
-        Assert.Equal([new ThroughPair(left.Id, arrived.Id, ThroughDoubt.None, "both say Lifeline", Sender: Sender)], Find([left, arrived]));
+        Assert.Equal([new ThroughPair(left.Id, arrived.Id, ThroughDoubt.None, "both say Lifeline", FitsWell: true, Sender)], Find([left, arrived]));
     }
 
     [Theory]
@@ -74,6 +74,17 @@ public class StraightThroughTests
         var pair = Assert.Single(Find([Row(0, cents, Sender + wrote), Row(days, -cents, "ONLINE D7217 " + left)], after: after));
 
         Assert.Equal((ThroughDoubt.NoOtherSign, false, ticked, wrote.Length > 0 ? Sender : ""), (pair.Doubt, pair.IsCertain, pair.IsLikely, pair.Sender));
+    }
+
+    /// <summary>The first of a new contribution can have the same words on both sides too.</summary>
+    [Theory]
+    [InlineData(35, false)]
+    [InlineData(36, true)]
+    public void With_shared_words_it_starts_ticked_once_the_records_go_on_for_35_days(int after, bool ticked)
+    {
+        var pair = Assert.Single(Find([Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(1, -13_50, "ONLINE D7217 Lifeline")], after: after));
+
+        Assert.Equal((true, ticked), (pair.IsCertain, pair.IsLikely));
     }
 
     [Fact]

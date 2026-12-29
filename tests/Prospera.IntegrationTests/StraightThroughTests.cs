@@ -308,6 +308,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await UnlinkAsync(home, paid);
         await IsOrdinaryAsync(home, pair.In);
         // It was no transfer, so it may have gone straight through after all: asked, and never by itself.
+        await home.SpendAsync(joint, Day(2026, 7, 8), -4_20);
         var asked = Assert.Single(await AskedAsync(home, joint), p => p.Incoming.Id == pair.In.Id);
         Assert.Equal((pair.Out.Id, StraightThroughDoubt.NoOtherSign, true), (asked.Outgoing.Id, asked.Doubt, asked.Likely));
     }
@@ -397,7 +398,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
     [Fact]
     [Setting("prospera.pair_straight_through")]
-    public async Task To_begin_with_it_does_nothing_by_itself_and_asks_ticked()
+    public async Task To_begin_with_it_does_nothing_by_itself_and_asks()
     {
         await using var factory = fixture.OnNewDatabase();
         using var home = await CreateAsync(fixture, factory);
@@ -408,7 +409,10 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
         Assert.Equal(0, import.StraightThroughCount);
         var asked = Assert.Single(await AskedAsync(home, joint));
-        Assert.Equal((StraightThroughDoubt.None, true, "both say Lifeline"), (asked.Doubt, asked.Likely, asked.Reason));
+        Assert.Equal((StraightThroughDoubt.None, false, "both say Lifeline"), (asked.Doubt, asked.Likely, asked.Reason));
+        // Ticked only once the records go on for long enough to tell.
+        await home.SpendAsync(joint, Day(2026, 7, 8), -4_20);
+        Assert.True(Assert.Single(await AskedAsync(home, joint)).Likely);
         await SetAsync(home, (asked.Incoming, asked.Outgoing));
         Assert.True((await home.ReadAsync(asked.Incoming)).StraightThrough);
     }

@@ -72,13 +72,13 @@ public sealed class StraightThroughHouseholdsTests
         Assert.True(right * 10 > there * 3, $"Only {right} of {there} were found.");
     }
 
-    /// <summary>As it starts, with nothing done by itself and nobody answering: whoever looks after any import finds nothing ticked that didn't go straight through. In words that no list has, a new contribution put by the same day can be: that isn't none, so it is counted.</summary>
+    /// <summary>As it starts, with nothing done by itself and nobody answering: whoever looks after any import finds nothing ticked that didn't go straight through. In words that no list has, a new contribution put by the same day can be, where it comes every four months: no more than were counted.</summary>
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    [InlineData(true, true)]
-    public void Nothing_that_was_spent_earned_or_saved_starts_ticked(bool putBy, bool ownWords)
+    [InlineData(false, false, 0)]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 5)]
+    [InlineData(true, true, 18)]
+    public void Nothing_that_was_spent_earned_or_saved_starts_ticked(bool putBy, bool ownWords, int most)
     {
         var (wrong, ticks, there, asked, unticked) = (new Dictionary<(Guid, Guid), string>(), new HashSet<(Guid, Guid)>(), 0, 0, 0);
         for (var seed = 0; seed < Households; seed++)
@@ -107,8 +107,8 @@ public sealed class StraightThroughHouseholdsTests
         TestContext.Current.TestOutputHelper?.WriteLine($"{Households} households, put by {putBy}, own words {ownWords}: {wrong.Count} of {ticks.Count} ticks wrong in any week. At the end {asked} of {there} real ones are asked about, {unticked} of them unticked ({100.0 * unticked / asked:0} in 100).");
         foreach (var kind in wrong.Values.CountBy(w => w[..w.IndexOf(':', StringComparison.Ordinal)])) TestContext.Current.TestOutputHelper?.WriteLine($"  {kind.Value} {kind.Key}");
         Assert.All(wrong.Values, w => Assert.StartsWith("contribution + put by", w, StringComparison.Ordinal));
-        Assert.True(wrong.Count * 100 <= (ownWords ? 2 * ticks.Count : 0), $"{wrong.Count} wrong, such as: {string.Join("; ", wrong.Values.Take(9))}");
-        Assert.True(unticked * 2 < asked, $"{unticked} of {asked} are left to tick.");
+        Assert.True(wrong.Count <= most, $"{wrong.Count} wrong, such as: {string.Join("; ", wrong.Values.Take(9))}");
+        Assert.True(unticked * 100 <= asked * 41, $"{unticked} of {asked} are left to tick.");
     }
 
     /// <summary>The last day of the records.</summary>
