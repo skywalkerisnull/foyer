@@ -230,4 +230,14 @@ public class JourneyTests(Services services, Browser browser)
             }
         }
     }
+
+    [Fact]
+    public async Task A_refused_form_goes_to_the_first_thing_wrong()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["tablinum"], () => [new TablinumModule()], null);
+        var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = Landing.Width, Height = Landing.Height }, HasTouch = true });
+        await page.GotoAsync(new Uri(foyer.Address, "tablinum/things/new").ToString());
+        await Press(page.Locator("#main"), "Save").ClickAsync();
+        await page.LandsOnAsync("#form-name");
+    }
 }

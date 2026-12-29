@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests;
 using Feeding.Module.Tests.Api;
@@ -29,6 +30,19 @@ public abstract class Journey(Containers containers, Browsers browsers)
 
 public class LogFeedJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
 {
+    [Fact]
+    public async Task A_refused_form_goes_to_the_first_thing_wrong()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await Visit.StartAsync(Browsers, app, true, Landing.Width, false);
+        var page = visit.Page;
+        await page.SetViewportSizeAsync(Landing.Width, Landing.Height);
+        await page.GotoAsync(app.Address + "feeding/medicines/new");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#name-error")).Not.ToBeEmptyAsync();
+        await page.LandsOnAsync("#name");
+    }
+
     [Theory, MemberData(nameof(Ways))]
     public async Task Logging_a_feed(bool script, int width, bool dark)
     {

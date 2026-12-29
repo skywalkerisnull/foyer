@@ -47,6 +47,32 @@ public class ShellJourneyTests(Services services, Browser browser)
         return page;
     }
 
+    /// <summary>One form of each part has the same test; what each lands on is found here, in the shell (js/foyer.js).</summary>
+    [Fact]
+    public async Task A_refused_form_goes_to_the_first_thing_wrong()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false);
+        var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = Landing.Width, Height = Landing.Height }, HasTouch = true });
+        await page.GotoAsync(new Uri(foyer.Address, "people/new").ToString());
+        await page.Locator("#name").FillAsync("Sam");
+        await page.Locator("#born").FillAsync("soon");
+        await page.Locator("#main").GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#born-error")).Not.ToBeEmptyAsync();
+        await page.LandsOnAsync("#born");
+        // Of two, the first.
+        await page.Locator("#name").FillAsync("");
+        await page.Locator("#main").GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Expect(page.Locator("#name-error")).Not.ToBeEmptyAsync();
+        await page.LandsOnAsync("#name");
+
+        // An answer that the browser opened itself, and one about no field.
+        await page.GotoAsync(new Uri(foyer.Address, "notifications?problem=That+didn%27t+work").ToString());
+        await page.LandsOnAsync("#main .note.wrong");
+        // Nothing wrong: the page, from the top.
+        await page.GotoAsync(new Uri(foyer.Address, "people/new").ToString());
+        await Expect(page.Locator("#main [tabindex='-1']:focus, #main input:focus")).ToHaveCountAsync(0);
+    }
+
     private static ILocator Area(IPage page, string name) => page.Locator("#switcher nav a").Filter(new() { HasText = name });
 
     private static async Task SwitchAsync(IPage page, string name)

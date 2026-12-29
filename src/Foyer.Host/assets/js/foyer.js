@@ -188,6 +188,38 @@
   let stay = null;
   document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.dataset.stay || e.submitter?.id || stay; });
 
+  // A form that comes back refused: the first thing wrong. What names a field comes before a line about the whole form, which stands
+  // above them all. Never a tick or a button, which a second press of Save with Space would press; nor an alarm going off, which has a name.
+  const NAMED = '#main :is([aria-invalid]:not([aria-invalid=false],[type=checkbox],[type=radio],button), .wrong:not([role=alert]), .field__error)';
+  const seen = el => el.closest('details:not([open])') || el.checkVisibility();
+  const worded = el => el.matches('[aria-invalid]') || el.textContent.trim() !== '';
+  const firstWrong = (named = NAMED) => {
+    const first = all => [...document.querySelectorAll(all)].find(el => worded(el) && seen(el));
+    const wrong = first(named) || (named === NAMED && first('#main [role=alert]:not([aria-labelledby])'));
+    // Some fields only name their message.
+    const box = wrong?.id && document.querySelector(`#main :is(input:not([type=checkbox],[type=radio]), select, textarea)[aria-describedby~="${CSS.escape(wrong.id)}"]`);
+    return box && seen(box) ? box : wrong;
+  };
+  // Where the answer to a form is another page, its address says that it was refused.
+  const saysNo = url => [...new URL(url, location.href).searchParams.keys()].some(k => /error$|^(problem|wrong|refused|kept|gone|changed|said|unsaid|unfinished)$/i.test(k));
+  const isRefused = ({ requestConfig, xhr }) => {
+    if (!requestConfig || requestConfig.verb === 'get') return false;
+    const path = url => new URL(url, location.href).pathname;
+    return !xhr?.responseURL || path(xhr.responseURL) === path(requestConfig.path) || saysNo(xhr.responseURL);
+  };
+  const land = el => {
+    for (let folded; (folded = el.closest('details:not([open])'));) folded.open = true;
+    if (el.tabIndex < 0) el.tabIndex = -1;
+    el.focus({ preventScroll: true });
+    // After htmx has gone to the top, which it does for a new page.
+    requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
+  };
+  // Where the browser opened the answer itself, and neither the page nor its address says where to look.
+  if (!location.hash && !document.querySelector('#main :is([autofocus], [data-land])') && (document.activeElement ?? document.body) === document.body) {
+    const wrong = saysNo(location.href) ? firstWrong() : firstWrong('#main [aria-invalid]:not([aria-invalid=false],[type=checkbox],[type=radio],button)');
+    if (wrong) land(wrong);
+  }
+
   // The same for a form's answer, which htmx swaps in.
   const isPage = e => e.detail.target?.id === 'app' || e.detail.elt?.id === 'app';
   document.addEventListener('htmx:afterSwap', e => { if (e.detail.boosted && isPage(e)) arrived(); });
@@ -196,15 +228,10 @@
     document.dispatchEvent(new CustomEvent('foyer:page'));
     // Or where the page says to look: htmx is never told what came after an address's #.
     // Why it was refused comes before where they were: that could be a long way from it.
-    const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]');
+    const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]')
+      || (isRefused(e.detail) && (document.querySelector('#main [autofocus]') || firstWrong()));
     stay = null;
-    const folded = back?.closest('details:not([open])');
-    if (folded) folded.open = true;
-    if (back) {
-      back.focus({ preventScroll: true });
-      // After htmx has gone to the top, which it does for a new page.
-      requestAnimationFrame(() => back.scrollIntoView({ block: 'center' }));
-    } else document.getElementById('main')?.focus({ preventScroll: true });
+    if (back) land(back); else document.getElementById('main')?.focus({ preventScroll: true });
   });
 
   // ---- What fails ----
