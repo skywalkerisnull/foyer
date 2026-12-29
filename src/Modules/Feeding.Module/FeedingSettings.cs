@@ -41,7 +41,7 @@ public static class FeedingSettings
         "Only what a new feed's box has in it until you change it. It isn't advice on how much to give.", 60, 10, 300)) with { Measure = "mL", Group = Logging, Feature = Module.Switches.Feeds };
 
     public static readonly Setting<int> FormulaStarts = EachChilds(Setting.Number("feeding.formula_starts", "Feeding:FormulaStarts", "Formula box starts at",
-        "Only what a new feed's box has in it until you change it. It isn't advice on how much to give, and the formula guide doesn't go by it.", 110, 10, 300)) with { Measure = "mL", Group = Logging, Feature = Module.Switches.Formula };
+        "Only what a new feed's box has in it until you change it. It isn't advice on how much to give.", 110, 10, 300)) with { Measure = "mL", Group = Logging, Feature = Module.Switches.Formula };
 
     public static readonly Setting<string> AmountStep = Homes(Setting.Choice("feeding.amount_step", "Feeding:AmountStep", "More and less milk go by", "Each press of the buttons beside an amount of milk.", "10",
         [("5", "5 mL"), ("10", "10 mL"), ("20", "20 mL"), ("30", "30 mL")])) with { Group = Logging, Feature = Module.Switches.Feeds };

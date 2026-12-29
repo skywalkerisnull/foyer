@@ -238,7 +238,7 @@ public class FeedingSettingsTests(Containers containers)
         for (var n = 0; n < 5; n++)
             await api.PutAsync<PlannedMeal>("plans", new PlannedMeal { Date = $"{tomorrow.AddDays(n):yyyy-MM-dd}", MealOfDay = MealOfDay.Lunch, Items = { new PlannedItem { FoodId = pear } } });
         await using var five = await FeedingApp.StartAsync(containers, usual.Database, "--Feeding:PlannedShown=5");
-        int Planned(string page) => Regex.Count(Between(page, "Next planned</h3>", "</section>"), "Pear");
+        int Planned(string page) => Regex.Count(Between(page, "Next planned</h3>", "New lately</h3>"), "Pear");
         Assert.Equal((3, 5), (Planned(await (await usual.SignInAsync("sam")).PageAsync("/feeding/today")), Planned(await (await five.SignInAsync("sam")).PageAsync("/feeding/today"))));
 
         static string Lately(string words) => words[words.IndexOf("New lately", StringComparison.Ordinal)..];

@@ -34,7 +34,7 @@ message VitaminDFeed {
 }
 
 message GetVitaminDResponse {
-  // The last 30 days, oldest first. The last is today.
+  // The last 30 days, or as many as the home chose, oldest first. The last is today.
   repeated VitaminDDay days = 1;
   int32 days_given = 2;
   // Up to today, or up to yesterday while it hasn't been given today.
@@ -46,6 +46,6 @@ message GetVitaminDResponse {
   repeated int32 medicine_ids = 6;
   // The household's others of that name, while nobody has said whether this child has them.
   repeated int32 unsaid_medicine_ids = 7;
-  // The feeds it was ticked with on those days, newest first. They count towards when it may next be given, whatever is turned off.
+  // The feeds it was ticked with on those days, and for as long as Medicines lists doses when that is longer, newest first. They count towards when it may next be given, whatever is turned off.
   repeated VitaminDFeed feeds = 8;
 }

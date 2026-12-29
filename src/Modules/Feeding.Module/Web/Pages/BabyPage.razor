@@ -11,11 +11,7 @@
 {
     <div class="wrap narrow fd">
         <div class="head"><Up /><h1>@(baby.Name.Length > 0 ? baby.Name : "The baby")</h1><WhosePage /></div>
-        @if (Done == "feature-not")
-        {
-            <div class="done" role="status"><Icon Name="bell" /><span>That wasn't changed. Try again.</span></div>
-        }
-        else if (Done is "saved" or "feature")
+        @if (Done is "saved" or "feature")
         {
             <div class="done" role="status"><Icon Name="check" /><span>Saved</span></div>
         }
@@ -50,7 +46,7 @@
         }
         @if (Context.User.IsAdult())
         {
-            <FeatureSwitches Baby="baby.Id" />
+            <FeatureSwitches Baby="baby.Id" Refused="@(Done == "feature-not" ? Refused ?? "" : null)" />
         }
     </div>
 }
@@ -58,6 +54,7 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Done { get; set; }
+    [SupplyParameterFromQuery] private string? Refused { get; set; }
     private Baby? baby;
     private Posted? fields;
     private Clash? clash;
