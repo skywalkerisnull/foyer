@@ -2,11 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Foyer;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Potager.Rules;
 
 namespace Potager.IntegrationTests;
 
@@ -151,9 +153,16 @@ public partial class PantryLinkTests(Services services)
     private Task<Arrangement> StartAsync(bool split, Heard? heard = null) => Arrangement.StartAsync(services, split, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], s =>
     {
         Arrangement.NoRounds(s);
-        s.AddHttpClient(nameof(Links.MisePantry)).ConfigureHttpClient(c => c.Timeout = TimeSpan.FromSeconds(30));
+        var theirs = s.Last(d => d.ServiceType == typeof(ISettings)).ImplementationFactory!;
+        s.AddSingleton<ISettings>(sp => new Patient((ISettings)theirs(sp)));
         if (heard is not null) s.AddSingleton<ILoggerProvider>(heard);
     }, "--Logging:LogLevel:Default=Warning");
+
+    /// <summary>As the home has them, but for a wait longer than anyone may choose.</summary>
+    private sealed class Patient(ISettings settings) : ISettings
+    {
+        public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Id == GardenSettings.PantryWait.Id ? (T)(object)TimeSpan.FromSeconds(30) : settings.Get(setting, whom);
+    }
 
     private sealed class Heard : ILoggerProvider, ILogger
     {
