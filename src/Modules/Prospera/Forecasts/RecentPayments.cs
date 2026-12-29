@@ -10,20 +10,24 @@ internal sealed record Payment(Guid Id, Guid Account, DateOnly On, long Cents, s
 /// <param name="Once">The sizes of those that aren't likely to come again, which aren't in it.</param>
 /// <param name="Seldom">The sizes of those that are in it for less than they were, since ones like them came further apart than these weeks show.</param>
 /// <param name="Counted">What each payment is in it for, with its sign; without the one-offs.</param>
+/// <param name="Ended">The sizes of those that came regularly and then stopped, which aren't in it.</param>
 /// <param name="Unsure">The sizes of those that would be one-offs if the records went back far enough to tell. They are in it.</param>
-internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted, IReadOnlyList<long> Seldom);
+internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted, IReadOnlyList<long> Seldom, IReadOnlyList<long> Ended);
 
 /// <summary>
 /// Works out what recent weeks say of the weeks to come. An average would repeat a car bought once for ever, and count last month's yearly
 /// bonus four times a year. So a payment of <see cref="LeastToSpreadCents"/> or more counts for as often as ones like it came, and a
-/// far bigger one that nothing is like doesn't count.
+/// far bigger one that nothing is like doesn't count. What comes regularly counts at the rate it comes, from when it began, and not at all once it has stopped.
 /// </summary>
 internal static class RecentPayments
 {
     public const long LeastOnceCents = 1_000_00, LeastToSpreadCents = 200_00;
 
-    /// <summary>How long before the weeks the records must begin for a payment to be called a one-off: a quarter, or a quarterly bill would be one.</summary>
-    public const int DaysBefore = 91;
+    /// <summary>How long the records must be for a payment to be called a one-off: two quarters, or a quarterly bill would be one.</summary>
+    public const int DaysToTell = 2 * 91;
+
+    /// <summary>How long something regular must be missing, at least, to have stopped: longer than a holiday, or a bank file a few weeks behind.</summary>
+    private const int DaysGone = 42;
 
     /// <summary>The smallest payment that any of these could be like.</summary>
     public const long LeastAlikeCents = LeastToSpreadCents * 2 / 3;
@@ -39,12 +43,13 @@ internal static class RecentPayments
     /// <param name="records">What the household has paid or been paid besides transfers and what recurring items stand for, of <see cref="LeastAlikeCents"/> or more.</param>
     /// <param name="moneyOut">Which sign the payments have.</param>
     /// <param name="since">When their records begin.</param>
-    public static GoingOn Of(IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> records, Weeks weeks, bool moneyOut, DateOnly since)
+    /// <param name="latest">The last day each account has anything on. One whose file wasn't imported lately hasn't stopped being paid.</param>
+    public static GoingOn Of(IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> records, Weeks weeks, bool moneyOut, DateOnly since, IReadOnlyDictionary<Guid, DateOnly>? latest = null)
     {
         var way = payments.Where(p => p.Cents < 0 == moneyOut).ToList();
         var total = way.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
-        var isLong = since <= weeks.From.AddDays(-DaysBefore);
-        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
+        var isLong = since <= weeks.To.AddDays(1 - DaysToTell);
+        var (cents, once, unsure, seldom, ended) = (0L, new List<long>(), new List<long>(), new List<long>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
         var bySaying = new Sayings(records);
         foreach (var one in payments)
@@ -64,11 +69,17 @@ internal static class RecentPayments
                 if (isLong) continue;
             }
 
+            if (HasEnded(dates, weeks, latest?.GetValueOrDefault(one.Account, weeks.To) ?? weeks.To))
+            {
+                ended.Add(size);
+                continue;
+            }
+
             cents += counted[one.Id] = Spread(one.Cents, dates, weeks);
             if (IsSeldom(dates, weeks)) seldom.Add(size);
         }
 
-        return new(cents, once, unsure, counted, seldom);
+        return new(cents, once, unsure, counted, seldom, ended);
     }
 
     /// <summary>
@@ -104,7 +115,7 @@ internal static class RecentPayments
 
     /// <summary>
     /// What a payment comes to over the weeks, by how often ones like it came. A yearly one that fell in 13 weeks counts for a quarter of
-    /// itself. Seven fortnightly ones in 13 weeks count as the six and a half that there are on average.
+    /// itself. Seven fortnightly ones in 13 weeks count as the six and a half that there are on average, and so would four that began halfway.
     /// </summary>
     private static long Spread(long cents, List<DateOnly> dates, Weeks weeks)
     {
@@ -115,10 +126,27 @@ internal static class RecentPayments
         var (own, times) = (within[^1].DayNumber - within[0].DayNumber, within.Count - 1);
         // Over the time between all of them.
         if (IsSeldom(dates, weeks)) return Rates.Portion(cents, (long)days * (dates.Count - 1), (long)span * within.Count);
-        if (within.Count < 4) return cents;
-        // One that began or ended in these weeks is left as it is.
-        return IsRegular(within) && Math.Abs(days * times - own * within.Count) <= own ? Rates.Portion(cents, (long)days * times, (long)own * within.Count) : cents;
+        return within.Count >= 4 && IsRegular(within) ? Rates.Portion(cents, (long)days * times, (long)own * within.Count) : cents;
     }
+
+    /// <summary>Whether they came regularly in the weeks, and then not for twice as long as they were apart.</summary>
+    private static bool HasEnded(List<DateOnly> dates, Weeks weeks, DateOnly latest)
+    {
+        var within = Within(dates, weeks);
+        if (within.Count < 4 || !IsRegular(within)) return false;
+        var gone = (latest < weeks.To ? latest : weeks.To).DayNumber - within[^1].DayNumber;
+        return gone > DaysGone && gone * (within.Count - 1) > 2 * (within[^1].DayNumber - within[0].DayNumber);
+    }
+
+    /// <summary>
+    /// What moved one way between two accounts, as far as it goes on. Savings that a big one-off was taken from would otherwise fall for ever. It is left out
+    /// however short the records are: nobody has less money for it, and it is said.
+    /// </summary>
+    /// <param name="moves">All there ever were, with no words, so that they are alike by their size.</param>
+    /// <param name="latest">The last day that both accounts have records for.</param>
+    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks, DateOnly latest) =>
+        Of([.. moves.Where(m => m.On >= weeks.From && m.On <= weeks.To)], [.. moves.Where(m => m.Cents >= LeastAlikeCents)], weeks, moneyOut: false, DateOnly.MinValue,
+            moves.Select(m => m.Account).Distinct().ToDictionary(a => a, _ => latest));
 
     private static List<DateOnly> Within(List<DateOnly> dates, Weeks weeks) => [.. dates.Where(d => d >= weeks.From && d <= weeks.To)];
 

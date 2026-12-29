@@ -82,9 +82,73 @@ public class RecentPaymentsTests
 
         Assert.Equal(7, pays.Length);
         Assert.InRange(Of(false, Long, pays).Cents, 12_999_00, 13_001_00);
-        // Weekly ones are as many as there are, and so are those that ended.
+        // Weekly ones are as many as there are.
         Assert.Equal(13 * 500_00, Of(false, Long, [.. Every(7, new(2026, 9, 30)).Select(d => Paid(d, 500_00, "Any Employer"))]).Cents);
-        Assert.Equal(5 * 500_00, Of(false, Long, [.. Every(7, new(2026, 9, 30)).Take(5).Select(d => Paid(d, 500_00, "Any Employer"))]).Cents);
+    }
+
+    [Fact]
+    public void What_stopped_does_not_go_on_and_what_began_goes_on_in_full()
+    {
+        var stopped = Every(7, new(2026, 9, 30)).Take(5).Select(d => Paid(d, 500_00, "Old Employer")).ToArray();
+        var began = Every(7, new(2026, 11, 25)).Select(d => Paid(d, 800_00, "New Employer")).ToArray();
+
+        var came = Of(false, Long, [.. stopped, .. began]);
+
+        Assert.Equal((13 * 800_00, 5), (came.Cents, came.Ended.Count));
+        // Its file only goes to the start of November, so nobody can say that it stopped.
+        var behind = RecentPayments.Of(stopped, stopped, Recent, false, Long, new Dictionary<Guid, DateOnly> { [Everyday] = new(2026, 11, 2) });
+        Assert.Equal((13 * 500_00, 0), (behind.Cents, behind.Ended.Count));
+    }
+
+    private static Weeks Last(int weeks) => new(Start.AddDays(-7 * weeks), Start.AddDays(-1));
+
+    private static GoingOn Moved(Weeks weeks, params IEnumerable<(DateOnly On, long Cents)> moves) =>
+        RecentPayments.Moved([.. moves.Where(m => m.On < Start).Select(m => Paid(m.On, m.Cents, ""))], weeks, Start.AddDays(-1));
+
+    /// <summary>$200 saved each week, and $6,000 taken out four weeks ago: over 13 weeks alone that would take $260 a week from the savings for ever.</summary>
+    [Theory]
+    [InlineData(6)]
+    [InlineData(13)]
+    [InlineData(20)]
+    [InlineData(52)]
+    public void Someone_who_saves_steadily_goes_on_saving_after_a_large_withdrawal(int count)
+    {
+        var weeks = Last(count);
+        var into = Moved(weeks, Every(7, weeks.From.AddDays(2)).Select(d => (d, 200_00L)));
+        var from = Moved(weeks, (Start.AddDays(-28), 6_000_00));
+
+        Assert.Equal([6_000_00], from.Once);
+        Assert.Equal(200_00, weeks.Average(RecentPayments.NetMoved(into.Cents, from.Cents, 0, 0), moneyOut: true));
+    }
+
+    /// <summary>$1,500 every quarter is seldom, not once, however long the weeks are.</summary>
+    [Theory]
+    [InlineData(13)]
+    [InlineData(26)]
+    [InlineData(52)]
+    [InlineData(104)]
+    public void Saving_every_quarter_goes_on(int count)
+    {
+        var weeks = Last(count);
+        var into = Moved(weeks, Enumerable.Range(0, 9).Select(i => (Start.AddDays(-20 - (91 * i)), 1_500_00L)));
+
+        Assert.Empty(into.Once);
+        Assert.InRange(weeks.Average(into.Cents, moneyOut: true), 110_00, 120_00);
+    }
+
+    /// <summary>Records of 6, 20 and 60 weeks, where the home learns from 52: each is divided by the weeks there are.</summary>
+    [Theory]
+    [InlineData(6, 6)]
+    [InlineData(20, 20)]
+    [InlineData(60, 52)]
+    public void Fewer_weeks_than_chosen_are_divided_by_what_there_is(int recorded, int used)
+    {
+        var weeks = Weeks.Of(Start.AddDays(-7 * recorded), Start.AddDays(-1), Start, 52)!;
+        // One far bigger in the first week isn't what a week comes to.
+        var into = Moved(weeks, [.. Every(7, Start.AddDays((-7 * recorded) + 2)).Select(d => (d, 200_00L)), (weeks.From.AddDays(1), 9_000_00)]);
+
+        Assert.Equal(used, weeks.Count);
+        Assert.Equal((200_00, 1), (weeks.Average(into.Cents, moneyOut: true), into.Once.Count));
     }
 
     /// <summary>What someone calls it now, or a pay that rose, is still that pay: the recurring income has it already.</summary>

@@ -19,18 +19,19 @@ namespace Prospera.Server.Forecasts;
 /// </summary>
 internal sealed record Weeks(DateOnly From, DateOnly To)
 {
-    public const int Most = 13;
+    /// <summary>What says which account is used most lately.</summary>
+    public const int Lately = 13;
 
     public int Count => (To.DayNumber - From.DayNumber + 1) / 7;
 
     /// <summary>
-    /// The last full weeks there are records for, thirteen at most. A week that the latest transaction is in may still be
+    /// The last full weeks there are records for, as many as the home chose at most. A week that the latest transaction is in may still be
     /// missing some, so the weeks end before it unless that is its Sunday. Null when there isn't one.
     /// </summary>
-    public static Weeks? Of(DateOnly recordsBegin, DateOnly latest, DateOnly start)
+    public static Weeks? Of(DateOnly recordsBegin, DateOnly latest, DateOnly start, int most)
     {
         var end = BudgetCalendar.WeekStart(latest < start ? latest.AddDays(1) : start, DayOfWeek.Monday);
-        var (first, began) = (end.AddDays(-7 * Most), BudgetCalendar.WeekStart(recordsBegin.AddDays(6), DayOfWeek.Monday));
+        var (first, began) = (end.AddDays(-7 * most), BudgetCalendar.WeekStart(recordsBegin.AddDays(6), DayOfWeek.Monday));
         if (began > first) first = began;
         return first < end ? new(first, end.AddDays(-1)) : null;
     }
@@ -42,6 +43,9 @@ internal sealed record Weeks(DateOnly From, DateOnly To)
 /// <summary>What the forecast takes week-to-week spending from: envelopes, or recent transactions where there are none.</summary>
 public sealed partial class PlanBuilder
 {
+    /// <summary>How many weeks at most the averages are of.</summary>
+    private int LearnFrom => int.Parse(home.Get(ProsperaSettings.ForecastLearns), System.Globalization.CultureInfo.InvariantCulture);
+
     /// <param name="Main">The everyday account it spends from: the one with the most transactions lately, which can be an offset that is in the budget. Null when it has no cash account.</param>
     /// <param name="HasEnvelopes">Whether any envelope is running or still to start.</param>
     /// <param name="History">The weeks its averages are of; null when there isn't a full one.</param>
@@ -57,7 +61,7 @@ public sealed partial class PlanBuilder
         var accounts = (await budgetLines.AccountsAsync(ct)).Where(a => open.ContainsKey(a.Key)).ToLookup(a => a.Value, a => a.Key);
         var stored = await db.Budgets.AsNoTracking().ToDictionaryAsync(b => b.Id, ct);
         var names = await db.People.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.DisplayName, ct);
-        var since = start.AddDays(-7 * Weeks.Most);
+        var since = start.AddDays(-7 * Weeks.Lately);
         var used = await db.Transactions.Where(t => t.Date < start).GroupBy(t => t.AccountId)
             .Select(g => new { g.Key, First = g.Min(t => t.Date), Latest = g.Max(t => t.Date), Lately = g.Count(t => t.Date >= since) }).ToDictionaryAsync(g => g.Key, ct);
         var budgets = new List<SpendingBudget>();
@@ -68,7 +72,7 @@ public sealed partial class PlanBuilder
             var main = own.Where(id => open[id].Kind.HoldsCash()).OrderBy(id => IsEveryday(open[id].Kind) ? 0 : 1)
                 .ThenByDescending(id => used.GetValueOrDefault(id)?.Lately ?? 0).ThenBy(id => id).Select(id => (Guid?)id).FirstOrDefault();
             var active = own.Where(used.ContainsKey).ToList();
-            var history = active.Count == 0 ? null : Weeks.Of(active.Min(id => open[id].OpeningDate), active.Max(id => used[id].Latest), start);
+            var history = active.Count == 0 ? null : Weeks.Of(active.Min(id => open[id].OpeningDate), active.Max(id => used[id].Latest), start, LearnFrom);
             budgets.Add(new(own.Key == BudgetEntity.JointId ? "Joint" : names[own.Key], scheme, [.. own], main, scheme.Envelopes.Any(e => !(e.ArchivedFrom <= start)), history, active.Count == 0 ? null : active.Min(id => used[id].First)));
         }
 
@@ -89,7 +93,7 @@ public sealed partial class PlanBuilder
         var found = new Dictionary<Guid, PaidDown>();
         if (loans.Count == 0 || await db.Transactions.Where(t => t.Date < start).MaxAsync(t => (DateOnly?)t.Date, ct) is not { } imported) return found;
         var ids = loans.Select(l => l.Id).ToList();
-        var since = start.AddDays(-2 * 7 * Weeks.Most);
+        var since = start.AddDays(-7 * (LearnFrom + Weeks.Lately));
         var rows = (await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date >= since && t.Date < start)
             .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId);
         foreach (var loan in loans)
@@ -99,7 +103,7 @@ public sealed partial class PlanBuilder
             if (!rows[loan.Id].Any() || balance >= 0) continue;
             // Most loans have nothing for weeks at a time, so a quiet month doesn't mean that some are missing.
             var latest = rows[loan.Id].Max(t => t.Date).AddDays(31);
-            if (Weeks.Of(open[loan.Id].OpeningDate, latest < imported ? latest : imported, start) is not { } weeks) continue;
+            if (Weeks.Of(open[loan.Id].OpeningDate, latest < imported ? latest : imported, start, LearnFrom) is not { } weeks) continue;
             var own = rows[loan.Id].Where(t => t.Date >= weeks.From && t.Date <= weeks.To).Select(t => t.AmountCents).ToList();
             var repaid = own.Where(c => c > 0).Sum();
             if (repaid == 0 || -own.Min() > repaid) continue;
@@ -354,6 +358,13 @@ public sealed partial class PlanBuilder
                            from c in sorted.DefaultIfEmpty()
                            select new HistoryLine(l.TransactionId, l.AccountId, l.Date, l.AmountCents, l.CategoryId, l.ForBudgetId, (CategoryKind?)c!.Kind, c!.Name, t.MatchText)).ToListAsync(ct);
         lines.RemoveAll(l => matched.Contains(l.TransactionId));
+        // Before a pay rose it was the same pay, which the recurring one has at what it is now.
+        var firsts = (await db.Transactions.AsNoTracking().Where(t => t.Date >= first && t.Date <= last && matched.Contains(t.Id))
+            .Select(t => new Payment(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct))
+            .GroupBy(p => (p.Account, Way: Math.Sign(p.Cents), Words: RecentPayments.Words(p.Text))).ToDictionary(g => g.Key, g => g.MinBy(p => p.On)!);
+        lines.RemoveAll(l => firsts.TryGetValue((l.AccountId, Math.Sign(l.AmountCents), RecentPayments.Words(l.MatchText)), out var began) && l.Date < began.On
+            && RecentPayments.HasSameWords(new(l.TransactionId, l.AccountId, l.Date, l.AmountCents, l.MatchText), began));
+        var latest = await db.Transactions.Where(t => t.Date <= last).GroupBy(t => t.AccountId).Select(g => new { g.Key, Latest = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key, g => g.Latest, ct);
         var weekly = new Schedule(Forecasting.Frequency.Weekly, OnMonday(start));
         var suggested = await UnlinkedAsync([.. open.Keys], ct);
         // Someone who said whom a payment was for, or gave it a category, has said that it was spent or earned.
@@ -393,7 +404,7 @@ public sealed partial class PlanBuilder
 
             // The lines of a split payment are one payment.
             GoingOn GoOn(IEnumerable<HistoryLine> of, bool moneyOut) => RecentPayments.Of([.. of.GroupBy(l => l.TransactionId).Select(g => new Payment(g.Key, g.First().AccountId, g.First().Date, g.Sum(l => l.AmountCents), g.First().MatchText))],
-                records, weeks, moneyOut, budget.Since ?? weeks.From);
+                records, weeks, moneyOut, budget.Since ?? weeks.From, latest);
         }).ToList();
 
         foreach (var (budget, came, went, comes, goes) in its)
@@ -416,7 +427,8 @@ public sealed partial class PlanBuilder
             string Unsure(GoingOn of) => (of.Seldom.Count == 0 ? "" : (of.Seldom.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Seldom[0])} counts for less than it was, as nothing like it came" : $"{of.Seldom.Count} payments, {Web.MoneyText.Format(of.Seldom.Sum())} in all, count for less than they were, as nothing like them came")
                 + " for a long time before: they go by how often they came. If one comes regularly now, add it as a recurring item. ")
                 + (of.Unsure.Count == 0 ? "" : (of.Unsure.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Unsure[0])} in it is" : $"{of.Unsure.Count} payments in it, {Web.MoneyText.Format(of.Unsure.Sum())} in all, are")
-                + $" far bigger than the rest. The records don't go back far enough to tell whether {(of.Unsure.Count == 1 ? "it was a one-off, so it is" : "they were one-offs, so they are")} taken to go on: import older files to be sure. ");
+                + $" far bigger than the rest. The records don't go back far enough to tell whether {(of.Unsure.Count == 1 ? "it was a one-off, so it is" : "they were one-offs, so they are")} taken to go on: import older files to be sure. ")
+                + (of.Ended.Count == 0 ? "" : $"{of.Ended.Count} payments, {Web.MoneyText.Format(of.Ended.Sum())} in all, came regularly and then stopped, so they aren't in it. ");
 
             if (!budget.HasEnvelopes)
             {
@@ -527,17 +539,18 @@ public sealed partial class PlanBuilder
 
         async Task AddTransfersAsync()
         {
-            var linked = from t in recent.Where(t => t.TransferId != null && t.AmountCents < 0)
+            // All there ever were, since one is only a one-off when nothing like it came before.
+            var linked = from t in db.Transactions.AsNoTracking().Where(t => t.Date <= last && t.TransferId != null && t.AmountCents < 0)
                          join o in db.Transactions on t.TransferId equals o.TransferId
                          where o.Id != t.Id
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
             // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
-            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct)).Where(m => m.On >= first && m.On <= last && !matched.Overlaps(IdsOf(m))).ToList();
-            var chosen = await db.Transactions.Where(t => t.Date >= first && (t.TransferId != null || t.TransferAccountId != null) && (t.ForBudgetId != null || t.SettledFor != null))
+            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct)).Where(m => m.On <= last && !matched.Overlaps(IdsOf(m))).ToList();
+            var chosen = await db.Transactions.Where(t => (t.TransferId != null || t.TransferAccountId != null) && (t.ForBudgetId != null || t.SettledFor != null))
                 .Select(t => new { t.Id, For = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId }).ToDictionaryAsync(t => t.Id, t => t.For, ct);
             var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId])))
                 .Concat(marked.Select(m => (Date: m.On, m.Cents, Ends: Whose(m.From, m.To, m.On, IdsOf(m)))))
-                .Concat(pairs.Where(p => p.Out.Date >= first && p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, [])))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To)).Where(m => Has(m.From) && Has(m.To)).ToList();
+                .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, [])))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To)).Where(m => Has(m.From) && Has(m.To)).ToList();
             // What those paid back is taken off apart, since one can have reached accounts of several budgets.
             var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => IdsOf(m).Contains(c.Crossing.Id) && sharing.BudgetByAccount.GetValueOrDefault(m.To) == c.Crossing.To).Take(1)
                 .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.From), To: At(m.To)))).ToList();
@@ -576,10 +589,17 @@ public sealed partial class PlanBuilder
                 var budget = known.FirstOrDefault(b => b.Main == one || b.Main == two);
                 if (budget is null) continue;
                 var weeks = budget.History!;
-                var within = pair.Where(m => m.Date >= weeks.From && m.Date <= weeks.To).ToList();
-                var net = RecentPayments.NetMoved(Moved(one), Moved(two), TheirsFor(one), TheirsFor(two));
-                long Moved(Guid from) => within.Where(m => m.From == from).Sum(m => m.Cents);
-                long TheirsFor(Guid from) => planned[pair.Key].Where(p => p.From == from).Sum(p => TheirsIn(p.Item, weeks, [.. within.Where(m => m.From == from && m.Cents > 0).Select(m => (m.Date, m.Cents, m.Cents))]));
+                var both = new[] { one, two }.Where(latest.ContainsKey).Select(a => latest[a]).DefaultIfEmpty(weeks.To).Min();
+                var (forward, backward) = (Moved(one), Moved(two));
+                var net = RecentPayments.NetMoved(forward.Goes.Cents, backward.Goes.Cents, TheirsFor(one), TheirsFor(two));
+                (List<(DateOnly On, long Cents, long Counted)> Each, GoingOn Goes) Moved(Guid from)
+                {
+                    var all = pair.Where(m => m.From == from).Select(m => new Payment(Guid.NewGuid(), from, m.Date, m.Cents, "")).ToList();
+                    var goes = RecentPayments.Moved(all, weeks, both);
+                    return ([.. all.Where(m => m.Cents > 0 && m.On >= weeks.From && m.On <= weeks.To).Select(m => (m.On, m.Cents, goes.Counted.GetValueOrDefault(m.Id)))], goes);
+                }
+
+                long TheirsFor(Guid from) => planned[pair.Key].Where(p => p.From == from).Sum(p => TheirsIn(p.Item, weeks, (from == one ? forward : backward).Each));
                 var (from, to) = net >= 0 ? (one, two) : (two, one);
                 var average = weeks.Average(Math.Abs(net), moneyOut: true);
                 // An envelope that covers it has it in its own amount.
@@ -588,6 +608,9 @@ public sealed partial class PlanBuilder
                     covered[(covering.Scheme.Budget.Id, to)] = average;
                     continue;
                 }
+
+                LeftOut(forward.Goes, one, two);
+                LeftOut(backward.Goes, two, one);
 
                 if (outside.ContainsKey(from) || outside.ContainsKey(to))
                 {
@@ -606,6 +629,18 @@ public sealed partial class PlanBuilder
                 flows.Add(kept);
                 gaps.Add(new(ForecastGapKind.TransfersFromHistory, open[to].Name,
                     $"Transfers from {open[from].Name}{(planned[pair.Key].Any() ? " besides the recurring ones" : "")} are the average of these weeks. They stay the same while spending and pay grow. Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks));
+            }
+
+            void LeftOut(GoingOn goes, Guid from, Guid to)
+            {
+                if (goes.Once.Count + goes.Ended.Count == 0) return;
+                var (source, target) = (NameOf(from), NameOf(to));
+                var (all, isOne) = (Web.MoneyText.Format(goes.Once.Sum()), goes.Once.Count == 1);
+                gaps.Add(new(ForecastGapKind.OneOffTransferLeftOut, target,
+                    (goes.Once.Count == 0 ? "" : isOne ? $"{all} moved from {source} to {target} once. " : $"{goes.Once.Count} transfers from {source} to {target}, {all} in all, were each unlike any other. ")
+                    + (goes.Ended.Count == 0 ? "" : $"{goes.Ended.Count} transfers from {source} to {target} came regularly and then stopped. ")
+                    + $"The forecast doesn't repeat {(goes.Once.Count + goes.Ended.Count == 1 ? "it. If it" : "them. If one")} will come again, add it as a recurring transfer.", open.ContainsKey(to) ? to : from));
+                string NameOf(Guid account) => open.TryGetValue(account, out var here) ? here.Name : outside[account];
             }
 
             // The terms and the recurring transfers repay a loan. What else was paid into it by hand is only told, since nothing says that it goes on.
