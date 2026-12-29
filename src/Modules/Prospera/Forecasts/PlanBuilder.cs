@@ -246,7 +246,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             new PlanAssumptions(RisesOn(home), assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         // An assistant has better figures for it, and neither what was left out nor why.
-        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind) && g.Kind != ForecastGapKind.LevelChanged).Select(g => g.OneOffs.Count == 0 ? g : g with { OneOffs = [] })]);
+        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. ForAssistant(gaps)]);
         return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged);
     }
 

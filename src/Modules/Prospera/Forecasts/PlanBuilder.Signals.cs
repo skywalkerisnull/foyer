@@ -92,11 +92,28 @@ public sealed partial class PlanBuilder
         }, account, WeeklyCents: change.ToWeeklyCents, Over: signal.Over) { Before = (change.On, change.FromWeeklyCents) });
     }
 
-    /// <summary>The payments from before the recent weeks that are like a recurring item's. Those in them are told by <see cref="RecurringAsync"/>, a day at a time.</summary>
-    private HashSet<Guid> LikeItems(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<HistoryLine> older)
+    /// <summary>
+    /// The payments from before the recent weeks that recurring items stand for, whenever the items begin. As <see cref="RecurringAsync"/> has it for those in the weeks, an item
+    /// stands for one a day: another alike on that day is other money then too.
+    /// </summary>
+    internal static HashSet<Guid> LikeItems(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<Candidate> older, PaymentMatch match)
     {
-        var (match, byAccount) = (occurrences.Match, items.ToLookup(i => i.AccountId));
-        return [.. older.GroupBy(l => l.TransactionId).Where(t => t.First() is var one && byAccount[one.AccountId].Any(i => one.MatchText.Contains(i.MatchText, StringComparison.Ordinal)
-            && Like(i, new(one.TransactionId, one.AccountId, one.Date, t.Sum(l => l.AmountCents), one.MatchText), match))).Select(t => t.Key)];
+        var (taken, had, byAccount) = (new HashSet<Guid>(), new HashSet<(Guid Item, DateOnly On)>(), items.OrderBy(i => i.Id).ToLookup(i => i.AccountId));
+        foreach (var row in older.OrderBy(r => r.Date).ThenBy(r => r.Id))
+        {
+            foreach (var item in byAccount[row.AccountId])
+            {
+                if (!row.MatchText.Contains(item.MatchText, StringComparison.Ordinal) || had.Contains((item.Id, row.Date)) || !Like(item, row, match)) continue;
+                had.Add((item.Id, row.Date));
+                taken.Add(row.Id);
+                break;
+            }
+        }
+
+        return taken;
     }
+
+    /// <summary>What an assistant is told of the gaps: neither what is about tax, nor what was left out, what changed or why (ADR-0004). That something was left out it may know, not what.</summary>
+    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind) && g.Kind != ForecastGapKind.LevelChanged)
+        .Select(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut or ForecastGapKind.OneOffTransferLeftOut ? g with { Message = "", OneOffs = [] } : g)];
 }

@@ -372,7 +372,11 @@ public sealed partial class PlanBuilder
         var earning = accounts.Where(a => a.Terms is SavingsTerms terms && (terms.BonusBp > 0 || terms.BaseRates.Any(r => r.RateBp > 0))).Select(a => a.Id).ToHashSet();
         var dividends = accounts.Select(a => a.Terms is GrowthTerms { IncomeYieldBp: > 0, IncomePaidTo: { } into } ? into : (Guid?)null).OfType<Guid>().ToHashSet();
         lines.RemoveAll(PaysItself);
-        var usual = LikeItems(every, older);
+        var records = await RecordsAsync(matched, paired, start, ct);
+        // Those in the recent weeks are told already. What a bill or pay stood for before them says nothing of whether something else ever came before, even when the item only begins later.
+        var usual = !isOn ? [] : LikeItems(every, [.. older.GroupBy(l => l.TransactionId).Select(t => new Recurring.Candidate(t.Key, t.First().AccountId, t.First().Date, t.Sum(l => l.AmountCents), t.First().MatchText))
+            .Concat(records.Where(r => r.On < first).Select(r => new Recurring.Candidate(r.Id, r.Account, r.On, r.Cents, r.Text))).DistinctBy(c => c.Id)], match);
+        if (usual.Count > 0) records = [.. records.Where(r => !usual.Contains(r.Id))];
         older.RemoveAll(l => usual.Contains(l.TransactionId) || paired.Contains(l.TransactionId) || PaysItself(l));
         bool PaysItself(HistoryLine l) => l.AmountCents > 0 && (l.Kind is null or CategoryKind.Income) && ((earning.Contains(l.AccountId) && Says(l.Category, l.MatchText, "Interest"))
             || (dividends.Contains(l.AccountId) && Says(l.Category, l.MatchText, "Dividend", "Distribution")) || (taxed && IsTaxRefund(l.Category, l.MatchText)));
@@ -381,7 +385,6 @@ public sealed partial class PlanBuilder
         var alike = loose.Select(s => s.Out.Id).ToHashSet();
 
         TellOutside();
-        var records = await RecordsAsync(matched, paired, start, ct);
 
         // A purchase is the spending of the budget it was for, so a payment that only pays that back is left out of the transfers.
         var sharing = known[0].Scheme.Sharing;
@@ -765,7 +768,7 @@ public sealed partial class PlanBuilder
     }
 
     // By the amount in force when it was paid, or on a date it could have been early or late for.
-    private static bool Like(RecurringItemEntity item, Recurring.Candidate row, PaymentMatch match) =>
+    internal static bool Like(RecurringItemEntity item, Recurring.Candidate row, PaymentMatch match) =>
         new[] { -match.DaysAfter, 0, match.DaysBefore }.Any(days => OccurrenceMatcher.Recognises(RecurringOccurrences.ToDue(item, row.Date.AddDays(days)), row, match));
 
     /// <summary>The transfers from before a day that are like a recurring one's, by one side. They say nothing of how often another comes.</summary>

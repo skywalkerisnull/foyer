@@ -29,22 +29,32 @@ internal static class UsualSizes
     {
         if (known.Last(WeeksOfSizes) is not { } year || year.Count < LeastWeeks) return [];
         var some = known.In(year);
+        var (total, count) = ((Int128)0, 0);
+        foreach (var p in some)
+        {
+            if (p.Cents < 0 == known.Flow.MoneyOut) (total, count) = (total + Math.Abs(p.Cents), count + 1);
+        }
+
+        if (count < LeastPayments) return [];
+        // Few are large enough to matter, and often none is, so what is usual is only worked out for those.
+        var large = known.In(weeks).Where(IsLarge).ToList();
+        if (large.Count == 0) return [];
         var sizes = some.Where(p => p.Cents < 0 == known.Flow.MoneyOut).Select(p => Math.Abs(p.Cents)).Order().ToArray();
-        if (sizes.Length < LeastPayments) return [];
         var middle = Middle(sizes);
         var spread = Spread(sizes, middle);
-        var total = sizes.Aggregate((Int128)0, (sum, s) => sum + s);
         // Ten-thousandths of a cent, for the 1.4826 that makes the spread of ordinary payments what is usually called one.
         var limit = ((Int128)middle * 10_000) + (Int128.Max((Int128)spread * 14_826, (Int128)middle * 2_500) * (int)caution / 10);
-        return [.. known.In(weeks).Where(p =>
+        return [.. large.Where(p => (Int128)Math.Abs(p.Cents) * 10_000 > limit && !known.HasLike(p))];
+
+        bool IsLarge(Payment p)
         {
             // What a transfer paid back is taken off it, whatever it comes to.
             if (known.Flow.IsTransfer && p.Cents < 0) return false;
             var size = Math.Abs(p.Cents);
             // A refund isn't among the sizes, so what it is worth is held against all of them.
             var rest = total - (p.Cents < 0 == known.Flow.MoneyOut ? size : 0);
-            return size >= RecentPayments.LeastToSpreadCents && (Int128)size * 10_000 > limit && (Int128)size * year.Count * (int)Caution.Usual >= rest * LeastWeeksWorth * (int)caution && !known.HasLike(p);
-        })];
+            return size >= RecentPayments.LeastToSpreadCents && (Int128)size * year.Count * (int)Caution.Usual >= rest * LeastWeeksWorth * (int)caution;
+        }
     }
 
     /// <summary>The middle one, or halfway between the two there are.</summary>

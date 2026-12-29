@@ -155,6 +155,36 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Equal(0, Weekly(await RunAsync(home), ForecastGapKind.OtherIncomeFromHistory));
     }
 
+    /// <summary>$2,000 a month to the agent, entered as a bill from January, and $2,900 to them once in November. The months before say nothing of that one.</summary>
+    [Fact]
+    public Task A_bill_that_only_begins_later_does_not_make_a_one_off_a_habit() =>
+        OneBesidesAsync(RecurringKind.Bill, -1, ForecastGapKind.OneOffSpendingLeftOut, ForecastGapKind.SpendingFromHistory);
+
+    /// <summary>The same for a pay and a bonus.</summary>
+    [Fact]
+    public Task A_pay_that_only_begins_later_does_not_make_a_bonus_a_habit() =>
+        OneBesidesAsync(RecurringKind.Income, 1, ForecastGapKind.OneOffIncomeLeftOut, ForecastGapKind.OtherIncomeFromHistory);
+
+    private async Task OneBesidesAsync(RecurringKind kind, int sign, ForecastGapKind leftOut, ForecastGapKind average)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await OpenAsync(home);
+        for (var month = 1; month <= 12; month++) await home.SpendAsync(everyday, Day(2026, month, 5), sign * 2_000_00, "Any Agent");
+        await home.SpendAsync(everyday, Day(2026, 11, 18), sign * 2_900_00, "Any Agent");
+        // The records go to the last day of the weeks.
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -sign);
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Any", Kind = kind, AccountId = everyday.Id, AmountCents = sign * 2_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 5), MatchText = "Any Agent",
+        });
+
+        var run = await RunAsync(home);
+
+        Assert.Equal((2_900_00, Day(2026, 11, 18)), Assert.Single(Assert.Single(run.Gaps, g => g.Kind == leftOut).OneOffs) is var one ? (one.Cents, one.Date) : default);
+        Assert.InRange(Weekly(run, average), 0, 1);
+    }
+
     /// <summary>The figures are as good as anyone's, and nothing says what was left out, what changed or how well it would have done (ADR-0004).</summary>
     [Fact]
     public async Task An_assistant_has_the_better_figures_and_none_of_the_reasons()
@@ -163,6 +193,11 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var everyday = await OpenAsync(scene.Home);
         for (var week = 51; week >= 0; week--) await scene.Home.SpendAsync(everyday, On(AssistantScene.Today.AddDays((-7 * week) - 6)), week < 5 ? -600_00 : -500_00, "Any Agent");
         await scene.Home.SpendAsync(everyday, On(AssistantScene.Today.AddDays(-20)), -30_000_00, "Any Motors");
+        // Each kind of one-off there is.
+        await scene.Home.SpendAsync(everyday, On(AssistantScene.Today.AddDays(-22)), 40_000_00, "Any Sale");
+        var savings = await OpenAsync(scene.Home, AccountKind.Savings, 1_000_00);
+        for (var month = 1; month <= 10; month++) await MoveAsync(scene.Home, everyday, savings, Day(2026, month, 5), 100_00);
+        await MoveAsync(scene.Home, everyday, savings, On(AssistantScene.Today.AddDays(-24)), 9_000_00);
         await scene.BothAllowAsync();
         using var assistant = await scene.AssistantAsync(fixture);
 
@@ -170,7 +205,15 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         var told = (await new ProsperaApiClient(assistant).CompareScenariosAsync(new() { Years = 1 }, Ct)).Baseline.Forecast;
 
         Assert.Contains(own.Gaps, g => g.Kind == ForecastGapKind.LevelChanged);
-        Assert.NotEmpty(Assert.Single(own.Gaps, g => g.Kind == ForecastGapKind.OneOffSpendingLeftOut).OneOffs);
+        ForecastGapKind[] once = [ForecastGapKind.OneOffSpendingLeftOut, ForecastGapKind.OneOffIncomeLeftOut, ForecastGapKind.OneOffTransferLeftOut];
+        foreach (var kind in once)
+        {
+            var said = Assert.Single(own.Gaps, g => g.Kind == kind);
+            Assert.NotEmpty(said.OneOffs);
+            Assert.NotEqual("", said.Message);
+            Assert.Equal("", Assert.Single(told.Gaps, g => g.Kind == kind).Message);
+        }
+
         Assert.Equal(own.Points[^1].NetWorthCents, told.Points[^1].NetWorthCents);
         Assert.DoesNotContain(told.Gaps, g => g.Kind == ForecastGapKind.LevelChanged || g.OneOffs.Count > 0);
         Assert.Null(told.Hindsight);

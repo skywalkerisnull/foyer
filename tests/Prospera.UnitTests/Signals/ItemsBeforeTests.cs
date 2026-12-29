@@ -1,0 +1,65 @@
+using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
+using Prospera.Server.Recurring;
+using Frequency = Prospera.Forecasting.Frequency;
+
+namespace Prospera.UnitTests.Signals;
+
+/// <summary>Which past payments a recurring item stands for, and what an assistant hears of the rest.</summary>
+public class ItemsBeforeTests
+{
+    private static readonly Guid Everyday = Guid.NewGuid(), Savings = Guid.NewGuid();
+
+    /// <summary>Entered now, and first due in January.</summary>
+    private static RecurringItemEntity Item(RecurringKind kind, long cents)
+    {
+        var (id, from) = (Guid.NewGuid(), new DateOnly(2027, 1, 5));
+        return new()
+        {
+            Id = id, Name = "Any", MatchText = "ANY WORDS", Kind = kind, AccountId = Everyday, OtherAccountId = kind == RecurringKind.Transfer ? Savings : null, Frequency = Frequency.Monthly, FirstDue = from,
+            Account = new() { Name = "Everyday", Institution = "" }, OtherAccount = kind == RecurringKind.Transfer ? new() { Name = "Savings", Institution = "" } : null,
+            Amounts = [new() { ItemId = id, From = from, AmountCents = cents }],
+        };
+    }
+
+    private static Candidate Paid(int month, long cents) => new(Guid.NewGuid(), Everyday, new(2026, month, 5), cents, "ANY WORDS 123");
+
+    /// <summary>A transfer out of the account is less than zero, as its payments are. One that is more than zero comes in, and none of these paid it.</summary>
+    [Theory]
+    [InlineData(RecurringKind.Bill, -2_000_00, -2_000_00, true)]
+    [InlineData(RecurringKind.Income, 2_000_00, 2_000_00, true)]
+    [InlineData(RecurringKind.Transfer, -2_000_00, -2_000_00, true)]
+    [InlineData(RecurringKind.Transfer, 2_000_00, -2_000_00, false)]
+    public void An_item_that_only_begins_later_stands_for_its_past_payments(RecurringKind kind, long cents, long paid, bool isTaken)
+    {
+        List<Candidate> monthly = [.. Enumerable.Range(1, 12).Select(m => Paid(m, paid))];
+        var other = Paid(11, paid * 29 / 20) with { Date = new(2026, 11, 18) };
+
+        Assert.Equal(isTaken ? monthly.Select(m => m.Id).Order() : [], PlanBuilder.LikeItems([Item(kind, cents)], [other, .. monthly], Usual.Match).Order());
+        Assert.All(monthly, m => Assert.Equal(isTaken, PlanBuilder.Like(Item(kind, cents), m, Usual.Match)));
+    }
+
+    /// <summary>Two people's rents on one day and one item: the second is other money, before the recent weeks as in them, or it would seem to have begun with them.</summary>
+    [Fact]
+    public void Of_two_alike_on_one_day_an_item_stands_for_one()
+    {
+        List<Candidate> twice = [.. Enumerable.Range(1, 8).SelectMany(m => new[] { Paid(m, -2_000_00), Paid(m, -2_000_00) })];
+
+        Assert.Equal(8, PlanBuilder.LikeItems([Item(RecurringKind.Bill, -2_000_00)], twice, Usual.Match).Count);
+        Assert.Equal(16, PlanBuilder.LikeItems([Item(RecurringKind.Bill, -2_000_00), Item(RecurringKind.Bill, -2_000_00)], twice, Usual.Match).Count);
+    }
+
+    [Fact]
+    public void An_assistant_hears_that_something_was_left_out_and_neither_what_nor_why()
+    {
+        ForecastGapKind[] once = [ForecastGapKind.OneOffSpendingLeftOut, ForecastGapKind.OneOffIncomeLeftOut, ForecastGapKind.OneOffTransferLeftOut];
+        var other = new Gap(ForecastGapKind.SpendingFromHistory, "Joint", "The average of these weeks.");
+
+        var told = PlanBuilder.ForAssistant([.. once.Select(k => new Gap(k, "Joint", "$900.00 is far more than usual.") { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel")] }), new(ForecastGapKind.LevelChanged, "Rent", "It rose."), other]);
+
+        Assert.Equal([.. once, other.Kind], told.Select(g => g.Kind));
+        Assert.All(told.SkipLast(1), g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));
+        Assert.Equal(other, told[^1]);
+    }
+}
