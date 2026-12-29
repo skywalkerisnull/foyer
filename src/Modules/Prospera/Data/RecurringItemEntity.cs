@@ -12,6 +12,9 @@ public sealed class RecurringItemEntity
     public const int NameMax = 100;
     public const int TextMax = 200;
     public const int ZoneMax = 64;
+    /// <summary>For <see cref="RemindDays"/>: nobody is reminded of it.</summary>
+    public const short NeverRemind = -1;
+    public const short RemindDaysMax = 28;
 
     public Guid Id { get; set; }
     public required string Name { get; set; }
@@ -37,6 +40,8 @@ public sealed class RecurringItemEntity
     public required string MatchText { get; set; }
     /// <summary>The zone its dates are in, by name, when a person said so. It decides only the words about a due date; null when they go by whoever is looking.</summary>
     public string? TimeZone { get; set; }
+    /// <summary>How many days before a bill is due everyone is reminded of it, or <see cref="NeverRemind"/>; null when that goes by its amount.</summary>
+    public short? RemindDays { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 
@@ -91,6 +96,7 @@ internal sealed class RecurringItemConfiguration : IEntityTypeConfiguration<Recu
             t.HasCheckConstraint("ck_recurring_items_match_text", "match_text <> ''");
             t.HasCheckConstraint("ck_recurring_items_recur", "frequency <> 'Once'");
             t.HasCheckConstraint("ck_recurring_items_last_due", "last_due >= first_due");
+            t.HasCheckConstraint("ck_recurring_items_remind", "remind_days BETWEEN -1 AND 28");
         });
         e.HasKey(i => i.Id);
         e.Property(i => i.Id).HasColumnName("id").ValueGeneratedNever();
@@ -105,6 +111,7 @@ internal sealed class RecurringItemConfiguration : IEntityTypeConfiguration<Recu
         e.Property(i => i.LastDue).HasColumnName("last_due");
         e.Property(i => i.MatchText).HasColumnName("match_text").HasMaxLength(RecurringItemEntity.TextMax);
         e.Property(i => i.TimeZone).HasColumnName("time_zone").HasMaxLength(RecurringItemEntity.ZoneMax);
+        e.Property(i => i.RemindDays).HasColumnName("remind_days");
         e.Property(i => i.Version).IsRowVersion();
         e.Ignore(i => i.Schedule);
         e.HasOne(i => i.Account).WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Restrict);

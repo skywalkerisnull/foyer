@@ -19,11 +19,11 @@ internal static class RecurringForms
         {
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(null, api, ct);
             var added = "";
-            await typed.SaveAsync(async () => added = (await api.CreateRecurringItemAsync(new()
+            await typed.SaveAsync(async () => added = (await api.CreateRecurringItemAsync(typed.Reminding(new CreateRecurringItemRequest()
             {
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText, TimeZone = typed.TimeZone,
-            }, ct)).Id);
+            }), ct)).Id);
             if (context.Request.IsFromPanel() && await api.ListRecurringItemsAsync(ct: ct) is var all && all.FirstOrDefault(i => i.Id == added) is { } item
                 && await RecurringRead.RecogniseAsync(api, item, clock.Today(), home.Get(ProsperaSettings.RecurringAhead), ct) is { IsDoubtful: true })
             {
@@ -39,13 +39,13 @@ internal static class RecurringForms
         {
             var item = (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
             var typed = await new RecurringInput(context.Request.Form).ReadAsync(item, api, ct);
-            await typed.SaveAsync(() => api.UpdateRecurringItemAsync(new()
+            await typed.SaveAsync(() => api.UpdateRecurringItemAsync(typed.Reminding(new UpdateRecurringItemRequest()
             {
                 Id = id, Version = version,
                 Name = typed.Name, Kind = typed.Kind, AccountId = typed.AccountId, OtherAccountId = typed.OtherAccountId, CategoryId = typed.CategoryId, PersonId = typed.PersonId,
                 AmountCents = typed.AmountCents, Varies = typed.Varies, Frequency = typed.Frequency, FirstDue = typed.FirstDue, LastDue = typed.LastDue, MatchText = typed.MatchText, TimeZone = typed.TimeZone,
                 AmountFrom = typed.AmountFrom,
-            }, ct));
+            }), ct));
             return Back(context, "saved");
         });
 
@@ -55,13 +55,15 @@ internal static class RecurringForms
             var item = (await api.ListRecurringItemsAsync(includeEnded: true, ct)).FirstOrDefault(i => i.Id == id) ?? throw new ApiNotFoundException();
             var change = item.Coming().FirstOrDefault(a => DayText.ForInput(a.From.ToDay()) == from) ?? throw new ApiNotFoundException();
             var before = item.Amounts[item.Amounts.IndexOf(change) - 1];
-            await api.UpdateRecurringItemAsync(new()
+            var request = new UpdateRecurringItemRequest
             {
                 Id = id, Version = version,
                 Name = item.Name, Kind = item.Kind, AccountId = item.AccountId, OtherAccountId = item.OtherAccountId, CategoryId = item.CategoryId, PersonId = item.PersonId,
                 AmountCents = before.AmountCents, Varies = before.Varies, Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, TimeZone = item.TimeZone,
                 AmountFrom = change.From,
-            }, ct);
+            };
+            if (item.HasRemindDays) request.RemindDays = item.RemindDays;
+            await api.UpdateRecurringItemAsync(request, ct);
             return Stay(context, "kept", Item(id));
         });
 
@@ -153,6 +155,16 @@ internal static class RecurringForms
         return day;
     }
 
+    /// <summary>What can be chosen of when to remind people of a bill, by how many days; empty for by its size.</summary>
+    public static IReadOnlyList<(string Days, string Words)> RemindChoices(RecurringItem? item) =>
+    [
+        ("", "By its size"), ("-1", "Never"),
+        .. new[] { 0, 1, 3, 7, 14, 21, 28 }.Concat(item is { HasRemindDays: true, RemindDays: > 0 } ? [item.RemindDays] : []).Distinct().Order().Select(d => (d.ToString(CultureInfo.InvariantCulture), RemindWords(d))),
+    ];
+
+    /// <summary>"3 days before".</summary>
+    public static string RemindWords(int days) => days switch { < 0 => "Never", 0 => "On the day", 1 => "1 day before", 7 => "A week before", _ => $"{days} days before" };
+
     /// <summary>To the page under the panel, which says what was done in words over it; without scripts the page says so itself.</summary>
     private static IResult Back(HttpContext context, string done, params (string Name, string Value)[] more)
     {
@@ -199,7 +211,8 @@ internal sealed class RecurringInput(IFormCollection form)
             Typed("name"), kind, received ? to : from, received ? from : to, Typed("category_id"), Typed("person_id"),
             kind == RecurringKind.Income || received ? cents : -cents, Typed("varies") == "true",
             saved is not null && !form.ContainsKey("frequency") ? saved.Frequency : Enum.TryParse<Frequency>(Typed("frequency"), out var frequency) ? frequency : default,
-            first, last, Typed("match_text"), saved is not null && !form.ContainsKey("time_zone") ? saved.TimeZone : Typed("time_zone"), since, received);
+            first, last, Typed("match_text"), saved is not null && !form.ContainsKey("time_zone") ? saved.TimeZone : Typed("time_zone"), since, received,
+            !form.ContainsKey("remind_days") ? saved is { HasRemindDays: true } ? saved.RemindDays : null : int.TryParse(Typed("remind_days"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var days) ? days : null);
 
         async Task<bool> HasTransactionsAsync(string id) => (await api.ListAccountsAsync(includeClosed: true, ct)).Any(a => a.Id == id && a.Source == BalanceSource.Transactions);
     }
@@ -217,8 +230,22 @@ internal sealed class RecurringInput(IFormCollection form)
     /// <param name="Received">The accounts were swapped, so errors about them are too.</param>
     internal sealed record Read(
         string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents, bool Varies,
-        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, string TimeZone, Google.Type.Date? AmountFrom, bool Received)
+        Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, string TimeZone, Google.Type.Date? AmountFrom, bool Received,
+        int? RemindDays)
     {
+        /// <summary>With what was said about reminders, which is left unset to go by the bill's size.</summary>
+        public CreateRecurringItemRequest Reminding(CreateRecurringItemRequest request)
+        {
+            if (RemindDays is { } days) request.RemindDays = days;
+            return request;
+        }
+
+        public UpdateRecurringItemRequest Reminding(UpdateRecurringItemRequest request)
+        {
+            if (RemindDays is { } days) request.RemindDays = days;
+            return request;
+        }
+
         public async Task SaveAsync(Func<Task> save)
         {
             try

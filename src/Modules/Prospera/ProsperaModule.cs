@@ -51,7 +51,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Stylesheets: [.. ((string[])["tokens", "app", "home", "budget", "accounts", "plan", "activity", "setup"]).Select(n => $"{Files}css/{n}.css")],
         // In this order: a panel's links are its own before pages.js looks at them.
         Scripts: [.. ((string[])["app", "panel", "pages", "charts", "drop"]).Select(n => $"{Files}js/{n}.js")],
-        OwnStyles: true, Permissions: ProsperaPolicies.Permissions, KeepsNothing: true, Settings: ProsperaSettings.All);
+        OwnStyles: true, Permissions: ProsperaPolicies.Permissions, KeepsNothing: true, Settings: ProsperaSettings.All, Notifications: [BillReminders.Kind]);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(ProsperaModule).Assembly, "assets");
 
@@ -83,6 +83,10 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<HouseholdReading>();
         services.AddScoped<GoalGrpcService>(); // asked by the memory, in a scope of its own
         services.AddScoped<RecurringSuggestions>();
+        services.AddScoped<ComingBills>();
+        services.AddSingleton<ComingBillsMemory>();
+        services.AddScoped<BillReminders>();
+        services.AddHostedService<BillReminderWorker>();
         // Adding a loan calls on all three, in one transaction.
         services.AddScoped<AccountGrpcService>();
         services.AddScoped<TransactionGrpcService>(); // reconciling adds through it

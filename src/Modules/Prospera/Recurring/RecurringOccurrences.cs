@@ -9,6 +9,13 @@ namespace Prospera.Server.Recurring;
 /// <summary>An occurrence with the item it is of, whose accounts are loaded.</summary>
 public sealed record ItemOccurrence(RecurringItemEntity Item, DueOccurrence Occurrence);
 
+/// <summary>When a bill or an income was last paid, and what it came to from its account's side.</summary>
+public sealed record LastPayment(Guid TransactionId, DateOnly On, long Cents);
+
+/// <param name="Paid">The items something has paid.</param>
+/// <param name="Last">The latest payment of each, before its first date too; none for a transfer.</param>
+public sealed record PastPayments(IReadOnlySet<Guid> Paid, IReadOnlyDictionary<Guid, LastPayment> Last);
+
 /// <summary>What is due in a period and what became of it, from the stored items, transactions and corrections.</summary>
 public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock clock, HomeChoices home)
 {
@@ -61,14 +68,60 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
         [.. (await BetweenAsync(from, to, ct, by)).Select(o => o with { Occurrence = o.Occurrence.Ahead ?? o.Occurrence })];
 
     /// <summary>The items something has paid, of those first due on a date or later. What is due in the next days may have been paid already.</summary>
-    public async Task<IReadOnlySet<Guid>> PaidAsync(DateOnly firstDue, CancellationToken ct)
+    public async Task<IReadOnlySet<Guid>> PaidAsync(DateOnly firstDue, CancellationToken ct) => await PaidAsync(await PaymentsSinceAsync(firstDue, ct), ct);
+
+    /// <summary>The same, from the payments found already.</summary>
+    private async Task<IReadOnlySet<Guid>> PaidAsync(IReadOnlyList<ItemOccurrence> payments, CancellationToken ct)
     {
         // A transaction chosen by hand may be for any date.
         var paid = (await db.RecurringExceptions.Where(x => x.Kind == ExceptionKind.PaidBy).Select(x => x.ItemId).ToListAsync(ct)).ToHashSet();
-        var until = clock.Today().AddDays(Match.EarliestDays);
-        if (firstDue <= until) paid.UnionWith((await EnteredBetweenAsync(firstDue, until, ct)).Where(o => o.Occurrence.State == OccurrenceState.Paid).Select(o => o.Item.Id));
+        paid.UnionWith(payments.Select(o => o.Item.Id));
         return paid;
     }
+
+    private async Task<IReadOnlyList<ItemOccurrence>> PaymentsSinceAsync(DateOnly firstDue, CancellationToken ct)
+    {
+        var until = clock.Today().AddDays(Match.EarliestDays);
+        return firstDue > until ? [] : [.. (await EnteredBetweenAsync(firstDue, until, ct)).Where(o => o.Occurrence.State == OccurrenceState.Paid)];
+    }
+
+    /// <summary>What was paid of some items, whose accounts are loaded: which have been at all, and the latest payment of each.</summary>
+    public async Task<PastPayments> PastAsync(IReadOnlyList<RecurringItemEntity> items, CancellationToken ct)
+    {
+        if (items.Count == 0) return new(new HashSet<Guid>(), new Dictionary<Guid, LastPayment>());
+        var payments = await PaymentsSinceAsync(items.Min(i => i.FirstDue), ct);
+        var last = payments.Where(o => o.Item.Kind != RecurringKind.Transfer).GroupBy(o => o.Item.Id).ToDictionary(g => g.Key, g =>
+        {
+            var latest = g.MaxBy(o => o.Occurrence.PaidOn)!.Occurrence;
+            return new LastPayment(latest.TransactionId!.Value, latest.PaidOn!.Value, latest.ActualCents!.Value);
+        });
+        foreach (var item in items.Where(i => i.Kind != RecurringKind.Transfer && !last.ContainsKey(i.Id)))
+        {
+            if (await BeforeFirstAsync(item, ct) is { } earlier) last[item.Id] = earlier;
+        }
+
+        return new(await PaidAsync(payments, ct), last);
+    }
+
+    /// <summary>
+    /// What seems to have paid an item on the date before its first: one just added from what was found, or typed in when the next one was near, has only that to go by. Whatever the amount,
+    /// but one like it goes first, as two bills can have the same words.
+    /// </summary>
+    private async Task<LastPayment?> BeforeFirstAsync(RecurringItemEntity item, CancellationToken ct)
+    {
+        if (item.FirstDue.Year < 3) return null;
+        var schedule = item.Schedule;
+        var before = schedule.BackTo(item.FirstDue.AddMonths(-13)).First();
+        var near = Math.Min(MostDaysNear, 365 / schedule.PerYear / 4);
+        var (from, to, planned) = (before.AddDays(-near), before.AddDays(near), item.AmountOn(item.FirstDue).AmountCents);
+        var (moneyOut, text, account, today) = (planned < 0, item.MatchText, item.AccountId, clock.Today());
+        var found = await db.Transactions.Where(t => t.AccountId == account && t.Date >= from && t.Date <= to && t.Date <= today && t.AmountCents < 0 == moneyOut && t.MatchText.Contains(text))
+            .Select(t => new LastPayment(t.Id, t.Date, t.AmountCents)).ToListAsync(ct);
+        return found.OrderBy(t => Math.Abs(t.Cents - planned) * 2 > Math.Abs(planned)).ThenBy(t => Math.Abs(t.On.DayNumber - before.DayNumber)).ThenBy(t => Math.Abs(t.Cents - planned)).ThenBy(t => t.TransactionId)
+            .FirstOrDefault();
+    }
+
+    private const int MostDaysNear = 14;
 
     /// <summary>The dates nobody waits for any more, by item: those paid or skipped, from as far back as something can be late.</summary>
     public async Task<IReadOnlySet<(Guid ItemId, DateOnly Due)>> SettledAsync(CancellationToken ct)

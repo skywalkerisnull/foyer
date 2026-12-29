@@ -58,6 +58,27 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> FoundAmount = Homes(Setting.Number("prospera.recurring_found", Section + nameof(FoundAmount), "Suggest a bill when amounts are within",
         "Payments that come regularly are suggested as a bill when their amounts are this alike. Higher suggests more, such as weekly shopping.", 25, 20, 50)) with { Measure = "%", Group = Recurring };
 
+    /// <summary>Of <see cref="BillsWhose"/>.</summary>
+    public const string Everyones = "all";
+
+    public static readonly Setting<int> BillsFrom = Own(Setting.Number("prospera.bills_from", Section + nameof(BillsFrom), "Remind me of bills from",
+        "You aren't reminded of smaller ones, or of weekly and fortnightly ones, unless the bill itself says so.", 100, 0, 5000)) with { Measure = "dollars", Group = Reminders, Everyday = true };
+
+    public static readonly Setting<int> BillsDays = Own(Setting.Number("prospera.bills_days", Section + nameof(BillsDays), "Remind me before a bill by",
+        "None is on the day itself.", 3, 0, 14)) with { Measure = "days", Group = Reminders };
+
+    public static readonly Setting<int> BillsBigFrom = Own(Setting.Number("prospera.bills_big_from", Section + nameof(BillsBigFrom), "A big bill is from",
+        "You're reminded of a big bill twice: well ahead, and again shortly before.", 500, 0, 20_000)) with { Measure = "dollars", Group = Reminders };
+
+    // Foyer remembers for thirty days what it sent.
+    public static readonly Setting<int> BillsBigDays = Own(Setting.Number("prospera.bills_big_days", Section + nameof(BillsBigDays), "Remind me before a big bill by",
+        "A monthly one is never said more than 14 days ahead.", 21, 0, Data.RecurringItemEntity.RemindDaysMax)) with { Measure = "days", Group = Reminders };
+
+    public static readonly Setting<TimeOnly> BillsAt = Own(Setting.TimeOfDay("prospera.bills_at", Section + nameof(BillsAt), "Bill reminders come at", "By the time where you are.", new(8, 0), most: new(22, 0))) with { Group = Reminders };
+
+    public static readonly Setting<string> BillsWhose = Own(Setting.Choice("prospera.bills_whose", Section + nameof(BillsWhose), "Remind me of",
+        "Whose bills, by the account that pays them.", Mine, [(Mine, "Mine and joint ones"), (Everyones, "Everyone's")])) with { Group = Reminders };
+
     public static readonly Setting<int> TransferApart = Homes(Setting.Number("prospera.transfer_apart", Section + nameof(TransferApart), "The two sides of a transfer can be apart by",
         "How far apart the two banks can date one transfer. More days suggest more, and those further apart than usual are confirmed one at a time. " + Alone, 3, 2, 6)) with { Measure = "days", Group = Transfers };
 
@@ -128,6 +149,7 @@ internal static partial class ProsperaSettings
     private static IReadOnlyList<Setting> Planning =>
     [
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
+        BillsFrom, BillsDays, BillsBigFrom, BillsBigDays, BillsAt, BillsWhose,
         TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
         Horizons, FirstGraph, EachPerson, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,

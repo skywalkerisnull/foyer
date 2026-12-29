@@ -23,6 +23,8 @@ internal static class HouseholdVersion
     [
         // The log of what AI assistants asked for: a row for every call, those for a forecast too.
         "assistant_calls",
+        // Whom Prospera has reminded of which bill: written by its rounds, and nothing anyone sees goes by it.
+        "bill_reminders",
         // Which forms were sent: two writes for each, besides what the form itself changes.
         "sent_forms",
     ];

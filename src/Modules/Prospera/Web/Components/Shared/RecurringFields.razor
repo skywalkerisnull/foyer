@@ -1,3 +1,4 @@
+@using System.Globalization
 @* What there is to say about a recurring item, in a PostForm. Its kind is settled before the form opens. *@
 <div class="form-grid">
     <Field Name="name" Label="Name" Value="@Name" autocomplete="off" />
@@ -49,6 +50,12 @@
 <label class="check"><input type="checkbox" name="varies" value="true" checked="@Varies" /> The amount varies</label>
 <details class="fold" open="@HasMore">
     <summary>More options</summary>
+    @if (Kind == RecurringKind.Bill)
+    {
+        <Field Name="remind_days" Label="Remind us" Hint="By its size goes by what each of you chose in Settings." Value="@(Item is { HasRemindDays: true } ? Item.RemindDays.ToString(CultureInfo.InvariantCulture) : "")" Context="f">
+            <select class="select" @attributes="f.Attributes">@foreach (var (days, words) in RecurringForms.RemindChoices(Item)) { <option value="@days" selected="@(days == (f.Value ?? ""))">@words</option> }</select>
+        </Field>
+    }
     <Field Name="time_zone" Label="Time zone" Hint="For something due where the date is another one than at home. It changes when this reads as due or late, and no figure." Value="@Item?.TimeZone" Context="f">
         <select class="select" @attributes="f.Attributes">
             <option value="">None, it goes by where you are</option>
@@ -83,7 +90,7 @@
     /// <summary>Something has paid it, so when it is due and its accounts stay as they are.</summary>
     private bool Paid => !Adding && Item is { HasPayments: true };
     /// <summary>Something in there is set, or was refused.</summary>
-    private bool HasMore => Item is { TimeZone.Length: > 0 } || Form.Refused is { } refused && (refused.Errors.ContainsKey("time_zone") || refused.Values.TryGetValue("time_zone", out var zone) && zone.ToString().Length > 0);
+    private bool HasMore => Item is { TimeZone.Length: > 0 } or { HasRemindDays: true } || Form.Refused is { } refused && (refused.Errors.ContainsKey("time_zone") || refused.Values.TryGetValue("time_zone", out var zone) && zone.ToString().Length > 0 || refused.Values.TryGetValue("remind_days", out var remind) && remind.ToString().Length > 0);
     private string AccountLabel => IsTransfer ? "From" : Kind == RecurringKind.Income ? "Paid into" : "Paid from";
     private string Name => Item?.Name ?? "";
     // An item that money comes into is kept from the account that gets it.

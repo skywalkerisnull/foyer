@@ -45,6 +45,7 @@
     <nav class="switch" aria-label="What to show">
         <a href="@Address(Who, null)" aria-current="@(view == Showing.Days ? "true" : null)">7 days</a>
         <a href="@Address(Who, "weeks")" aria-current="@(view == Showing.Weeks ? "true" : null)">@SpanText.Short(ahead)</a>
+        <a href="@Address(Who, "year")" aria-current="@(view == Showing.Year ? "true" : null)">Year</a>
         <a href="@Address(Who, "all")" aria-current="@(view == Showing.All ? "true" : null)">Everything</a>
     </nav>
     @if (names.People.Count > 1)
@@ -56,7 +57,8 @@
         </nav>
     }
 </div>
-@if (view != Showing.All)
+@if (year is not null) { <div class="sheet"><BillsYear Ahead="year" MayChange="State.MayChange" /></div> }
+else if (view != Showing.All)
 {
     <section class="sheet" aria-labelledby="due">
         <div class="part">
@@ -109,7 +111,7 @@ else
 }
 
 @code {
-    private enum Showing { Days, Weeks, All }
+    private enum Showing { Days, Weeks, Year, All }
 
     private const string Joint = "joint";
     /// <summary>How long something paid or skipped stays in the longer list.</summary>
@@ -119,7 +121,7 @@ else
 
     /// <summary>A person's id, or <c>joint</c>; empty for everyone.</summary>
     [SupplyParameterFromQuery(Name = "who")] private string? Who { get; set; }
-    /// <summary><c>weeks</c> for what is due in <see cref="ProsperaSettings.RecurringAhead"/>, <c>all</c> for everything set up; otherwise the next 7 days.</summary>
+    /// <summary><c>weeks</c> for what is due in <see cref="ProsperaSettings.RecurringAhead"/>, <c>year</c> for the bills of a year, <c>all</c> for everything set up; otherwise the next 7 days.</summary>
     [SupplyParameterFromQuery(Name = "show")] private string? Show { get; set; }
     /// <summary>What was just done.</summary>
     [SupplyParameterFromQuery(Name = "done")] private string? Done { get; set; }
@@ -135,6 +137,7 @@ else
     private List<RecurringItem> current = [], ended = [];
     private List<Occurrence> due = [], missed = [];
     private int suggestions;
+    private BillsAhead? year;
     private RecurringItem? added;
     /// <summary>What the one just added is recognised by.</summary>
     private Recognition? by;
@@ -163,7 +166,7 @@ else
 
         var ct = Context.RequestAborted;
         today = Clock.Today();
-        view = Show switch { "weeks" => Showing.Weeks, "all" => Showing.All, _ => Showing.Days };
+        view = Show switch { "weeks" => Showing.Weeks, "year" => Showing.Year, "all" => Showing.All, _ => Showing.Days };
         ahead = Home.Get(ProsperaSettings.RecurringAhead);
         var (loading, all, dates, found) = (HouseholdNames.LoadAsync(Api, ct), Api.ListRecurringItemsAsync(includeEnded: true, ct), RecurringRead.DatesAsync(Api, today, ahead, ct), Api.ListRecurringSuggestionsAsync(ct));
         await Task.WhenAll(loading, all, dates, found);
@@ -172,6 +175,12 @@ else
         suggestions = State.MayChange ? (await found).Count : 0;
         current = [.. items.Where(i => i.NextDue is not null && IsShown(i.AccountId, i.OtherAccountId, known))];
         ended = [.. items.Where(i => i.NextDue is null && IsShown(i.AccountId, i.OtherAccountId, known))];
+
+        if (view == Showing.Year)
+        {
+            var due = await Api.ListOccurrencesAsync(new() { From = today.ToProto(), To = BillsAhead.Until(today).ToProto() }, ct);
+            year = BillsAhead.Of(today, due.Where(o => IsShown(o.AccountId, o.OtherAccountId, known)), items, (await found).Where(s => IsShown(s.AccountId, s.OtherAccountId, known)));
+        }
 
         var shown = (await dates).Where(o => IsShown(o.AccountId, o.OtherAccountId, known)).Select(o => o.For(Mine)).ToList();
         missed = [.. shown.Where(o => o.State == OccurrenceState.Missed).Reverse()];

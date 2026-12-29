@@ -25,14 +25,14 @@ public sealed class RecurringGrpcService(
         var (today, ct) = (clock.Today(), context.CancellationToken);
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var items = await occurrences.ItemsAsync(ct);
-        var paid = items.Count == 0 ? new HashSet<Guid>() : await occurrences.PaidAsync(items.Min(i => i.FirstDue), ct);
+        var past = await occurrences.PastAsync(items, ct);
         var settled = await occurrences.SettledAsync(ct);
         return new()
         {
             Items =
             {
                 items.Where(i => request.IncludeEnded || !(i.LastDue < today))
-                    .OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).Select(i => ToMessage(i, paid.Contains(i.Id), occurrences.NextUnpaid(i, settled))),
+                    .OrderBy(i => i.Kind).ThenBy(i => i.Name, StringComparer.OrdinalIgnoreCase).ThenBy(i => i.Id).Select(i => ToMessage(i, past, occurrences.NextUnpaid(i, settled))),
             },
         };
     }
@@ -79,7 +79,7 @@ public sealed class RecurringGrpcService(
         var item = new RecurringItemEntity { Id = Guid.CreateVersion7(), Name = "", MatchText = "" };
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
-            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText, request.TimeZone), locked: false, ct);
+            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText, request.TimeZone, request.HasRemindDays ? request.RemindDays : null), locked: false, ct);
         item.Amounts.Add(new() { ItemId = item.Id, From = item.FirstDue, AmountCents = request.AmountCents, Varies = request.Varies });
         db.RecurringItems.Add(item);
         changes.Record(RecordTypes.Recurring, item.Id, "created", FieldChange.Between([], Describe(item, item.Amounts[0])));
@@ -104,7 +104,7 @@ public sealed class RecurringGrpcService(
         var (before, text) = (Describe(item), item.MatchText);
         await ApplyAsync(item, new(
             request.Name, request.Kind, request.AccountId, request.OtherAccountId, request.CategoryId, request.PersonId, request.AmountCents,
-            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText, request.TimeZone), paid, ct);
+            request.Varies, request.Frequency, request.FirstDue, request.LastDue, request.MatchText, request.TimeZone, request.HasRemindDays ? request.RemindDays : null), paid, ct);
         // An amount can be from a date that has stopped being due, when the dates changed after it was set.
         if (from is { } asked && item.Amounts.All(a => a.From != asked) && item.Schedule.CountBetween(asked, asked) == 0) throw RpcErrors.Invalid("amount_from", "Choose a date it is due.");
         // Without a date it is from the first one that is still waited for, because a payment made keeps its amount.
@@ -329,7 +329,7 @@ public sealed class RecurringGrpcService(
     /// <summary>What a create or update asks for, as it came.</summary>
     private sealed record Asked(
         string Name, RecurringKind Kind, string AccountId, string OtherAccountId, string CategoryId, string PersonId, long AmountCents,
-        bool Varies, Contracts.V1.Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, string TimeZone);
+        bool Varies, Contracts.V1.Frequency Frequency, Google.Type.Date? FirstDue, Google.Type.Date? LastDue, string MatchText, string TimeZone, int? RemindDays);
 
     /// <summary>
     /// Checks everything asked for, then puts it in the item. What the item already refers to may be closed or archived since;
@@ -398,7 +398,11 @@ public sealed class RecurringGrpcService(
         // One it already has stays, should a newer list of zones leave it out.
         if (zone.Length > 0 && zone != item.TimeZone && !Foyer.Setting.TimeZones.Contains(zone)) read.Wrong("time_zone", "There is no such time zone. Choose one from the list.");
 
+        if (asked.RemindDays is not (null or (>= RecurringItemEntity.NeverRemind and <= RecurringItemEntity.RemindDaysMax))) read.Wrong("remind_days", $"Choose at most {RecurringItemEntity.RemindDaysMax} days.");
+        else if (asked.RemindDays is not null && kind != RecurringKind.Bill) read.Wrong("remind_days", "Only a bill has reminders.");
+
         read.ThrowIfInvalid();
+        item.RemindDays = (short?)asked.RemindDays;
         (item.Name, item.Kind, item.MatchText, item.TimeZone) = (name, kind, text, zone.Length > 0 ? zone : null);
         (item.AccountId, item.Account, item.OtherAccountId, item.OtherAccount) = (account!.Id, account, other?.Id, other);
         (item.CategoryId, item.Category, item.PersonId, item.Person) = (category?.Id, category, person?.Id, person);
@@ -433,15 +437,16 @@ public sealed class RecurringGrpcService(
         RecordedField.Date("last_due", item.LastDue),
         new("match_text", item.MatchText),
         new("time_zone", item.TimeZone),
+        new("remind", item.RemindDays switch { null => null, RecurringItemEntity.NeverRemind => "Never", 0 => "On the day", 1 => "1 day before", { } days => $"{days} days before" }),
     ];
 
     private async Task<RecurringItem> ToMessageAsync(RecurringItemEntity item, CancellationToken ct) =>
-        ToMessage(item, (await occurrences.PaidAsync(item.FirstDue, ct)).Contains(item.Id), occurrences.NextUnpaid(item, await occurrences.SettledAsync(ct)));
+        ToMessage(item, await occurrences.PastAsync([item], ct), occurrences.NextUnpaid(item, await occurrences.SettledAsync(ct)));
 
-    private RecurringItem ToMessage(RecurringItemEntity item, bool paid, DateOnly? unpaid)
+    private RecurringItem ToMessage(RecurringItemEntity item, PastPayments past, DateOnly? unpaid)
     {
         var (schedule, amount) = (item.Schedule, item.AmountOn(unpaid ?? clock.Today()));
-        return new()
+        var message = new RecurringItem
         {
             Id = item.Id.ToString(),
             Name = item.Name,
@@ -460,10 +465,13 @@ public sealed class RecurringGrpcService(
             WeeklyCents = BudgetCalendar.WeeklyEquivalent(Math.Abs(amount.AmountCents), schedule.PerYear, amount.AmountCents < 0),
             Version = item.Version,
             Amounts = { item.Amounts.OrderBy(a => a.From).Select(a => new RecurringAmount { From = a.From.ToProto(), AmountCents = a.AmountCents, Varies = a.Varies }) },
-            HasPayments = paid,
+            HasPayments = past.Paid.Contains(item.Id),
             NextUnpaid = unpaid.ToProto(),
             TimeZone = item.TimeZone ?? "",
         };
+        if (item.RemindDays is { } days) message.RemindDays = days;
+        if (past.Last.GetValueOrDefault(item.Id) is { } last) (message.LastPaidOn, message.LastPaidCents) = (last.On.ToProto(), last.Cents);
+        return message;
     }
 
     private static RecurringSuggestion ToMessage(FoundSuggestion found)
