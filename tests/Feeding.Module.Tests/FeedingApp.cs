@@ -114,6 +114,17 @@ public sealed class FeedingApp : IAsyncDisposable
         }
     }
 
+    /// <summary>Sets one of Feeding's settings to be the home's, one child's, or <paramref name="own"/>: "test-parent"'s, who the API's adult is. As they do in Foyer's settings, and waits until every server here has heard.</summary>
+    public async Task SetAsync(string setting, string value, int? child = null, bool own = false)
+    {
+        using var adult = await ApiAsync();
+        object said = child is null ? new { value } : new { value, subject = $"{child}" };
+        using var answer = await adult.PutAsync((own ? "/v1/people/me/settings/" : "/v1/settings/") + setting, new StringContent(JsonSerializer.Serialize(said), System.Text.Encoding.UTF8, "application/json"));
+        if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"{setting}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
+        // Each server looks for changes about once a second.
+        if (this.own is not null) await Task.Delay(3000);
+    }
+
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };
 
     /// <summary>An API client whose role comes from the scope asked for: "parent" or "child".</summary>

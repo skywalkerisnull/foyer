@@ -1,17 +1,17 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
+using Foyer;
 using Google.Protobuf.WellKnownTypes;
-using Microsoft.Extensions.Configuration;
 
 namespace Feeding.Module.Web;
 
 /// <summary>The clock on the family's wall: Foyer's own setting for where home is.</summary>
-public sealed class Household(IConfiguration configuration, TimeProvider clock)
+public sealed class Household(IZones zones, Ways ways, TimeProvider clock)
 {
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-AU");
 
-    /// <summary>Asked for each time: it can be changed in Foyer's settings, and holds from then. .NET keeps the zones it has read.</summary>
-    public TimeZoneInfo Zone => TimeZoneInfo.FindSystemTimeZoneById(configuration["Home:TimeZone"] ?? "Australia/Brisbane");
+    /// <summary>Asked for each time: it can be changed in Foyer's settings, and holds from then.</summary>
+    public TimeZoneInfo Zone => zones.Home;
     public DateTime Now => LocalTimes.ToLocal(clock.GetUtcNow().UtcDateTime, Zone);
     public DateTime UtcNow => clock.GetUtcNow().UtcDateTime;
     public DateOnly Today => DateOnly.FromDateTime(Now);
@@ -48,8 +48,8 @@ public sealed class Household(IConfiguration configuration, TimeProvider clock)
     /// <summary>To the end of the minute: "in 5m" is never too soon.</summary>
     public int MinutesUntil(Timestamp at) => Math.Max(0, (int)Math.Ceiling((at.ToDateTimeOffset() - clock.GetUtcNow()).TotalMinutes));
 
-    /// <summary>Whether a breastfeed nobody has said the length of may still be going: after three hours it was only never timed.</summary>
-    public bool StillGoing(Timestamp began) => began.ToDateTimeOffset() <= clock.GetUtcNow() && MinutesSince(began) < 180;
+    /// <summary>Whether a breastfeed nobody has said the length of may still be going: after a while it was only never timed.</summary>
+    public bool StillGoing(Timestamp began, int? baby) => began.ToDateTimeOffset() <= clock.GetUtcNow() && MinutesSince(began) < ways.Of(FeedingSettings.StillFeeding, baby);
 
     /// <summary>Why a dose is, or would be, wrong.</summary>
     public string Against(GetDoseCheckResponse check) => string.Join(" ", new[]

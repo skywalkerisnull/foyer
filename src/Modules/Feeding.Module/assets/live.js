@@ -21,7 +21,7 @@
       const was = old.querySelector(`button[formaction="${now.getAttribute('formaction')}"]`);
       if (!was || was.value === now.value) continue;
       now.setAttribute('aria-disabled', 'true');
-      setTimeout(() => now.removeAttribute('aria-disabled'), 800);
+      setTimeout(() => now.removeAttribute('aria-disabled'), window.feedingWait('rest'));
     }
     old.replaceWith(fresh);
     document.dispatchEvent(new CustomEvent('feeding:swapped', { detail: { old, fresh, focused } }));
@@ -150,7 +150,8 @@
 
   listen();
   refresh();
-  setInterval(() => { refresh(); lastFeed(); states(); }, 30000);
+  const again = () => setTimeout(() => { again(); refresh(); lastFeed(); states(); }, window.feedingWait('refresh'));
+  again();
   // There's room for the row now, as when a phone is turned.
   window.addEventListener('resize', () => { listen(); lastFeed(); });
   document.addEventListener('foyer:back', states);

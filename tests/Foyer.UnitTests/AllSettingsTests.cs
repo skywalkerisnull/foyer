@@ -232,12 +232,9 @@ public sealed partial class AllSettingsTests
 
     /// <summary>
     /// Reads of a declared key that don't go through the reader, from before there was one. Configuration has the home's value for them (<see cref="LiveSettings"/>), so they're right for as long as nobody may
-    /// differ from the home. Each goes as its part is gone over; none may be added.
+    /// differ from the home. They've all gone; none may be added.
     /// </summary>
-    private static readonly string[] Before =
-    [
-        "src/Modules/Feeding.Module/Web/Household.cs",
-    ];
+    private static readonly string[] Before = [];
 
     [Fact]
     public void Nothing_new_reads_a_setting_round_the_reader()

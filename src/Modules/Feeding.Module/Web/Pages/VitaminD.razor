@@ -3,6 +3,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
+@inject IWeeks Weeks
 @inject Rights Rights
 <PageTitle>Vitamin D</PageTitle>
 @if (answer is not null)
@@ -16,13 +17,13 @@
                 <div><dt>Share of days</dt><dd><b>@Math.Round(100.0 * answer.DaysGiven / answer.Days.Count, MidpointRounding.AwayFromZero)%</b></dd></div>
                 <div><dt>Without a gap</dt><dd><b>@Words.Count(answer.DaysInARow, "day", "days") in a row</b></dd></div>
             </dl>
-            <div class="days names" aria-hidden="true">@foreach (var name in "MTWTFSS")
-            {<span>@name</span> }</div>
+            <div class="days names" aria-hidden="true">@for (var n = 0; n < 7; n++)
+            {<span>@(((DayOfWeek)(((int)starts + n) % 7)).ToString()[0])</span> }</div>
             <ol class="days">
                 @foreach (var day in answer.Days)
                 {
                     var date = DateOnly.ParseExact(day.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
-                    <li class="@(day.Given ? "yes" : null)" style="@(day == answer.Days[0] ? $"grid-column-start:{((int)date.DayOfWeek + 6) % 7 + 1}" : null)"><span aria-hidden="true">@date.Day</span>
+                    <li class="@(day.Given ? "yes" : null)" style="@(day == answer.Days[0] ? $"grid-column-start:{((int)date.DayOfWeek - (int)starts + 7) % 7 + 1}" : null)"><span aria-hidden="true">@date.Day</span>
                         @if (day.Given)
                         {
                             <Icon Name="check" />
@@ -66,6 +67,7 @@
 
 @code {
     private GetVitaminDResponse? answer;
+    private DayOfWeek starts;
     private IReadOnlyList<Medicine> medicines = [];
     private string version = "";
     private string name = "";
@@ -73,7 +75,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        version = Live.Version;
+        (version, starts) = (Live.Version, Weeks.Home);
         name = await Api.NameAsync() is { Length: > 0 } called ? called : "this child";
         answer = await Api.VitaminDAsync(Home.Zone.Id, default);
         if (answer.MedicineIds.Count > 0 && On[Switches.Medicines]) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];

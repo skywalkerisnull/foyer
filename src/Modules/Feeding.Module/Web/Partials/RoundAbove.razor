@@ -2,9 +2,10 @@
 @inject Household Home
 @inject Rights Rights
 @inject Uses Uses
+@inject Ways Ways
 @* The row over each of Feeding's pages, as today's app has it: any of six is one tap away. On a phone that's all there's room for. Drawn apart from the page (IHasAround). *@
 @* The time here too: not every page under it says what it is, and a device may have it wrong (feeding.js). *@
-<div class="fd round" data-now="@Home.ServerTime" data-baby="@baby">
+<div class="fd round" data-now="@Home.ServerTime" data-baby="@baby" data-waits="@Ways.Waits">
     @* Not even empty when it's nobody's: the page would ask for it, and be given whoever was looked at last (live.js). *@
     @if (asked && !nobodys)
     {
@@ -43,7 +44,7 @@
         }
 
         var on = Uses.Of(baby);
-        six = [.. Marks.ToLog.Where(k => on.Kind(k.Kind)).Take(6)];
+        six = [.. Ways.ToLog.Where(k => on.Kind(k.Kind)).Take(6)];
         left = left > began.Elapsed ? left - began.Elapsed : TimeSpan.Zero;
         asked = true;
     }

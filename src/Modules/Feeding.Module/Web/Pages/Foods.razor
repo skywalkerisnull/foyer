@@ -179,7 +179,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        (version, at) = (Live.Version, FoodsAt.Of(Context.Request.Query));
+        (version, at) = (Live.Version, FoodsAt.Of(Context.Request.Query, Ways));
         if (Done?.Split('-') is ["deleted", ("food" or "recipe") and var kind, var id] && int.TryParse(id, out var was)) (said, undo) = (kind == "food" ? "Food deleted" : "Meal deleted", (kind, was));
         else said = Done switch { "saved" => "Saved", "restored" => "Restored", "taken" => "There's another called that now. Rename it, then restore this one.", _ => null };
         kinds = await Api.FoodKindsAsync(Context.RequestAborted);

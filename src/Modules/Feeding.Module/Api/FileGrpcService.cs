@@ -16,10 +16,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member), NoFeature("Taking records out has everything, whatever is off. Bringing them in looks at what they are.")]
-internal sealed class FileGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : FileService.FileServiceBase
+internal sealed class FileGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features, Ways ways) : FileService.FileServiceBase
 {
-    public const int Most = 25 * 1024 * 1024;
-
     public override async Task<HttpBody> GetExport(GetExportRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -123,7 +121,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var problems = new Problems();
         var file = request.File?.Data.ToByteArray() ?? [];
         var (_, zone) = Span.Read("", "", request.TimeZone, problems);
-        problems.Unless(file.Length <= Most, "file", "That file is over 25 MB.");
+        problems.Unless(file.Length <= ways.Get(FeedingSettings.FileSize), "file", ways.FileTooBig);
         problems.ThrowIfAny();
         var sheets = Sheets(file, ref zone);
         await using var db = await contexts.CreateDbContextAsync(ct);

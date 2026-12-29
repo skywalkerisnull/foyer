@@ -59,7 +59,7 @@ else if (nobodys is not null)
         if (Unsaid) children = await Api.BabiesAsync();
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         if (sent is not null && await Api.WhoseAsync() is null) nobodys = sent.Form is { Length: > 0 } form ? form : $"log-{Kind}";
-        else posted = sent ?? Book.Fresh(Food, Date, Time, Meal);
+        else posted = sent ?? await Book.FreshAsync(Food, Date, Time, Meal);
     }
 
     private async Task SaveAsync()

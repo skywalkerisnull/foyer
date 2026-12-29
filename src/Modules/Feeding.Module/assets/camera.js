@@ -2,7 +2,7 @@
 // the network drops for a moment, is asked for again until it moves.
 (() => {
   'use strict';
-  const STUCK = 6000, UNSURE = 2500, LOOK = 2000, LONGEST = 15000, STILL = 30000;
+  const UNSURE = 2500, LOOK = 2000, LONGEST = 15000, STILL = 30000;
   let stop = null;
 
   const watch = box => {
@@ -86,7 +86,7 @@
       if (video.srcObject && video.currentTime !== at && at !== -1) { moved = Date.now(); wait = 0; seen = true; at = video.currentTime; live(); return; }
       if (at === -1 && video.srcObject) at = video.currentTime;
       const stuck = Date.now() - moved;
-      if (stuck > STUCK) { wait = wait || 1000; again(); } else if (stuck > UNSURE && seen) say('Lost the picture. Trying again.');
+      if (stuck > window.feedingWait('stuck')) { wait = wait || 1000; again(); } else if (stuck > UNSURE && seen) say('Lost the picture. Trying again.');
     }, LOOK);
 
     // The gateway ends a picture Foyer hasn't heard about for a while, as when they may no longer see it.

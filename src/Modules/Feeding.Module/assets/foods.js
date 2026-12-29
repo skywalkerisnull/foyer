@@ -179,7 +179,9 @@
       field.hidden = false;
       // Come back to, it's as it was left, but for the box that says so.
       const by = field.querySelector('select');
-      if (by && all.dataset.order) by.value = all.dataset.order;
+      if (by && all.dataset.order !== undefined) by.value = all.dataset.order;
+      // Or as whoever it is has it open.
+      else if (by?.value) order(all, by.value);
       asked(all);
       tray(all);
       if (field.querySelector('input').value || field.querySelector('[data-only][aria-pressed=true]')?.dataset.only) find(all);

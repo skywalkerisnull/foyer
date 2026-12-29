@@ -49,6 +49,7 @@ public sealed class Uses(IFeatures features, FeedingClient api)
 public abstract class FeedingPage : ComponentBase
 {
     [Inject] private Uses Asked { get; set; } = null!;
+    [Inject] protected Ways Ways { get; private set; } = null!;
     [CascadingParameter] private HttpContext Http { get; set; } = null!;
 
     /// <summary>What's on for the child this page is about.</summary>

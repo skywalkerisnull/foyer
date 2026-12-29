@@ -150,7 +150,7 @@
     {
         version = Live.Version;
         name = await Api.NameAsync();
-        at = ChartAt.Of(Name, Range, View, To, Home.Today, From, Off);
+        at = ChartAt.Of(Name, Range, View, To, Home.Today, From, Off, Ways.Mine(FeedingSettings.ChartDays));
         if (at is null)
         {
             Nav.NotFound();

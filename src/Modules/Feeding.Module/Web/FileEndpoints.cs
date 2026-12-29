@@ -29,7 +29,7 @@ internal static class FileEndpoints
                 return Results.LocalRedirect(await api.ToAsync($"/feeding/files?kind={Uri.EscapeDataString(kind ?? "")}&first={Uri.EscapeDataString(first ?? "")}&last={Uri.EscapeDataString(last ?? "")}&wrong={(e.Fields.ContainsKey("kind") ? "kind" : "days")}"));
             }
         }).WithMetadata(new NoFeatureAttribute("A person's files have everything."));
-        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, Household home, IMemoryCache held, HttpContext http, CancellationToken ct) =>
+        routes.MapPost("/files/bring", async ([FromForm] IFormCollection form, FeedingClient api, Household home, IMemoryCache held, Ways ways, HttpContext http, CancellationToken ct) =>
         {
             var key = Key(http.User);
             if (!held.TryGetValue(key, out (string Id, byte[] Data) file) || file.Id != form["ready"].ToString()) return Results.LocalRedirect(await api.ToAsync("/feeding/files?wrong=gone") + "#file");
@@ -37,7 +37,7 @@ internal static class FileEndpoints
             {
                 var brought = await api.ImportAsync(file.Data, save: true, home.Zone.Id, ct);
                 held.Remove(key);
-                var told = brought.ProblemCount > 0 ? "&told=" + Tell(held, http.User, brought) : "";
+                var told = brought.ProblemCount > 0 ? "&told=" + Tell(held, http.User, brought, ways.Get(FeedingSettings.FileHeld)) : "";
                 return Results.LocalRedirect(await api.ToAsync($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}{told}"));
             }
             catch (ApiValidationException)
@@ -45,9 +45,9 @@ internal static class FileEndpoints
                 return Results.LocalRedirect(await api.ToAsync("/feeding/files?wrong=file") + "#file");
             }
         }).WithMetadata(new NoFeatureAttribute("The API looks at what's in it."));
-        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? from, string? to, ChartMaker maker, FeedingClient api, Household home, HttpContext http, CancellationToken ct) =>
+        routes.MapGet("/charts/{name}/figures", async (string name, string? range, string? view, string? from, string? to, ChartMaker maker, FeedingClient api, Household home, Ways ways, HttpContext http, CancellationToken ct) =>
         {
-            if (ChartAt.Of(name, range, view, to, home.Today, from) is not { } at) return Results.NotFound();
+            if (ChartAt.Of(name, range, view, to, home.Today, from, opens: ways.Mine(FeedingSettings.ChartDays)) is not { } at) return Results.NotFound();
             var chart = await maker.MakeAsync(at, ct);
             var child = await api.NameAsync();
             // Said in the file as well, whose name may be changed or lost.
@@ -57,19 +57,19 @@ internal static class FileEndpoints
         }).WithMetadata(new ByChartAttribute());
     }
 
-    /// <summary>Held for ten minutes, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>
-    public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file)
+    /// <summary>Held for a while, for whoever sent it, so that it needn't be chosen twice. One each: the next takes its place.</summary>
+    public static string Hold(IMemoryCache held, ClaimsPrincipal person, byte[] file, TimeSpan howLong)
     {
         var id = Guid.NewGuid().ToString("N");
-        held.Set(Key(person), (id, file), TimeSpan.FromMinutes(10));
+        held.Set(Key(person), (id, file), howLong);
         return id;
     }
 
     /// <summary>Which rows weren't brought in, held as long, to be said on the page that follows.</summary>
-    private static string Tell(IMemoryCache held, ClaimsPrincipal person, ImportRecordsResponse brought)
+    private static string Tell(IMemoryCache held, ClaimsPrincipal person, ImportRecordsResponse brought, TimeSpan howLong)
     {
         var id = Guid.NewGuid().ToString("N");
-        held.Set((Key(person), "told"), (id, brought), TimeSpan.FromMinutes(10));
+        held.Set((Key(person), "told"), (id, brought), howLong);
         return id;
     }
 

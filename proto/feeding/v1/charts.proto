@@ -25,7 +25,7 @@ service ChartService {
     option (google.api.http) = {get: "/v1/charts/growth"};
   }
 
-  // Solid food by week, from Monday.
+  // Solid food by week, from the day the home's weeks start on.
   rpc ListSolidsWeeks(ListSolidsWeeksRequest) returns (ListSolidsWeeksResponse) {
     option (google.api.http) = {get: "/v1/charts/solids"};
   }
@@ -61,7 +61,7 @@ message ChartDay {
   // The middle one of the times since the feed before, for the day's feeds. Unset without two feeds.
   optional int32 usual_gap_minutes = 11;
   int32 sleeps = 12;
-  // A sleep belongs to the day it ended, and to the night if it began from 18:00 to before 06:00. One under way counts up to now.
+  // A sleep belongs to the day it ended, and to the night if it began in the child's own night, usually from 18:00 to before 06:00. One under way counts up to now.
   int32 night_minutes = 13;
   int32 day_minutes = 14;
   int32 longest_sleep_minutes = 15;
@@ -176,7 +176,7 @@ message ListSolidsWeeksRequest {
 }
 
 message SolidsWeek {
-  // Its Monday.
+  // Its first day.
   string date = 1;
   // Different foods.
   int32 foods = 2;

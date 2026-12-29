@@ -17,8 +17,8 @@
       if (t.textContent !== words) t.textContent = words;
     }
     lengths();
-    // After three hours it was only never timed, as Household.StillGoing has it.
-    for (const link of document.querySelectorAll('.fd [data-going]')) link.hidden = Date.now() - ahead - Date.parse(link.querySelector('time').dateTime) >= 3 * 3600000;
+    // After a while it was only never timed, as Household.StillGoing has it. The link says how many minutes.
+    for (const link of document.querySelectorAll('.fd [data-going]')) link.hidden = Date.now() - ahead - Date.parse(link.querySelector('time').dateTime) >= (link.dataset.going || 180) * 60000;
     for (const one of document.querySelectorAll('.fd [data-of]')) {
       const hours = (Date.now() - ahead - Date.parse(one.dataset.of)) / 3600000, band = hours >= one.dataset.red ? 'red' : hours >= one.dataset.amber ? 'amber' : '';
       if ((one.dataset.band ?? '') === band) continue;
@@ -166,7 +166,8 @@
     for (const when of document.querySelectorAll('.fd .when[data-zone]')) {
       if (when.nextElementSibling?.matches('.moves')) continue;
       const row = Object.assign(document.createElement('div'), { className: 'moves' });
-      for (const [by, says, named] of [[-15, '\u221215m', '15 minutes earlier'], [-5, '\u22125m', '5 minutes earlier'], [0, 'Now', 'Now'], [5, '+5m', '5 minutes later'], [15, '+15m', '15 minutes later']]) {
+      const steps = (when.dataset.moves ?? '5,15').split(',').map(Number), long = by => by === 1 ? '1 minute' : `${by} minutes`;
+      for (const [by, says, named] of [...steps.map(by => [-by, `\u2212${by}m`, `${long(by)} earlier`]).reverse(), [0, 'Now', 'Now'], ...steps.map(by => [by, `+${by}m`, `${long(by)} later`])]) {
         const press = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: says });
         press.dataset.move = by;
         press.setAttribute('aria-label', named);
@@ -301,10 +302,11 @@
   // Which meal it is by the time, lit as the time is moved, until someone says otherwise. The server goes by the same hours.
   const mealtime = () => {
     for (const auto of document.querySelectorAll('.fd form [name=meal_by_time]')) {
-      const meals = [...auto.form.querySelectorAll('[name=meal_of_day]')], none = meals.find(one => one.value === '0'), hour = Number(auto.form.elements.time?.value.slice(0, 2) || NaN);
+      const meals = [...auto.form.querySelectorAll('[name=meal_of_day]')], none = meals.find(one => one.value === '0'), [hours, minutes] = (auto.form.elements.time?.value || 'none').split(':').map(Number), at = hours * 60 + minutes;
       if (none.checked) auto.value = 'true';
-      if (auto.value !== 'true' || Number.isNaN(hour)) continue;
-      const by = hour < 10 ? '1' : hour < 14 ? '2' : hour < 17 ? '4' : '3';
+      if (auto.value !== 'true' || Number.isNaN(at)) continue;
+      // Breakfast, lunch, a snack, or else dinner.
+      const [breakfast, lunch, snack] = (auto.dataset.ends ?? '600,840,1020').split(',').map(Number), by = at < breakfast ? '1' : at < lunch ? '2' : at < snack ? '4' : '3';
       none.closest('label').hidden = true;
       for (const one of meals) one.checked = one.value === by;
     }
@@ -421,7 +423,7 @@
       if (now.dataset.typed || now.contains(document.activeElement) && document.activeElement.matches('input, select, textarea')) return;
       now.replaceWith(next);
       // Its button isn't the one a finger on its way down was for.
-      for (const press of next.querySelectorAll('.btn.p')) { press.setAttribute('aria-disabled', 'true'); setTimeout(() => press.removeAttribute('aria-disabled'), 800); }
+      for (const press of next.querySelectorAll('.btn.p')) { press.setAttribute('aria-disabled', 'true'); setTimeout(() => press.removeAttribute('aria-disabled'), window.feedingWait('rest')); }
       window.htmx?.process(next);
       came();
       clocks();
@@ -442,7 +444,7 @@
     }
   };
   document.addEventListener('click', event => {
-    if (!asks(event.target) || performance.now() - seen.get(event.target) > 800) return;
+    if (!asks(event.target) || performance.now() - seen.get(event.target) > window.feedingWait('rest')) return;
     event.preventDefault();
     // It took the focus all the same, and the next Space with it.
     event.target.form?.querySelector('[data-land]')?.focus({ preventScroll: true });
@@ -470,5 +472,6 @@
     }
   });
   document.addEventListener('visibilitychange', tick);
-  setInterval(tick, 15000);
+  const again = () => setTimeout(() => { again(); tick(); }, window.feedingWait('ages'));
+  again();
 })();
