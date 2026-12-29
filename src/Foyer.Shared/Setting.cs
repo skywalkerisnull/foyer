@@ -66,6 +66,12 @@ public record Setting(string Id, string? Key, string Title, string Description, 
     /// <summary>One that holds even when Foyer is started without what's been chosen: what we'd have fixed could do harm where this home is.</summary>
     public bool HoldsAlways { get; init; }
 
+    /// <summary>The feature of its part's it's no use without. While that's off for the home nothing lists it and nobody changes it; off for one subject, that one's isn't there. What was chosen stays, and holds.</summary>
+    public string? Feature { get; init; }
+
+    /// <summary>Its part may have something to say of a change before the home or a subject makes it: <see cref="ISaysWhatChanges"/>.</summary>
+    public bool AsksFirst { get; init; }
+
     /// <summary>What a number counts, as it's said after it: "days", or "a minute". With one of them the "s" goes.</summary>
     public string Measure { get; init; } = "";
 
@@ -174,6 +180,8 @@ public record Setting(string Id, string? Key, string Title, string Description, 
         : Lowest == SettingLevel.Device && string.IsNullOrEmpty(Cookie) ? "is a device's, so it names its cookie"
         : Risky && Lowest != SettingLevel.Platform ? "is tried before it's kept, so it's whoever runs Foyer's alone"
         : Risky && Takes is (Takes.Restart or Takes.Converts) ? "is tried before it's kept, so it has to be in use at once"
+        : Risky && Feature is not null ? "is tried before it's kept, so no feature can take it away meanwhile"
+        : AsksFirst && Lowest > SettingLevel.Subject ? "asks what it changes, so it's the home's or a subject's"
         : NoneIsOff && !(IsFigure && Least == 0) ? "is off at nought, so it's a figure that may be that"
         : Least > Most ? "has a least that's more than its most"
         : Kind == SettingKind.TimeOfDay && (Least < 0 || Most > LastMinute) ? "is a time outside a day"

@@ -12,7 +12,7 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HomeDbContext db, Npgsql.NpgsqlDataSource data, TimeProvider clock, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HouseholdFeatures features, HomeDbContext db, Npgsql.NpgsqlDataSource data, TimeProvider clock, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     /// <summary>The parts closed to whoever is asking, once <see cref="InstalledAsync"/> has looked.</summary>
     private IReadOnlySet<string> closed = new HashSet<string>();
@@ -20,9 +20,9 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     public override async Task<ListSettingsResponse> ListSettings(ListSettingsRequest request, ServerCallContext context)
     {
         var rows = await settings.RowsAsync(context.CancellationToken);
-        var (installed, who) = (await InstalledAsync(context), await WhoAsync(context));
+        var ((installed, hidden), who) = (features.Sort((await InstalledAsync(context)).Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null)), await WhoAsync(context));
         var each = await EachAsync(installed, context);
-        var response = new ListSettingsResponse { Settings = { installed.Where(s => rows.GetValueOrDefault(s.Setting.Id)?.Usual is not null).Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id), who, each)) } };
+        var response = new ListSettingsResponse { Settings = { installed.Select(s => ToContract(s.Part, s.Setting, rows.GetValueOrDefault(s.Setting.Id), who, each)) }, Hidden = { hidden, HiddenOfEach(installed, each) } };
         // What a part keeps itself is what the part says it is.
         var own = installed.Where(s => s.Setting.Takes == Takes.Converts).ToDictionary(s => s.Setting.Id, s => s.Part, StringComparer.Ordinal);
         var kept = await gateway.KeptAsync(context.GetHttpContext().User, [.. own.Values.Distinct(StringComparer.Ordinal)], context.CancellationToken);
@@ -49,6 +49,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         if (OrderSeen.Of(setting, closed).Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
         value = OrderSeen.Kept(setting, closed, value, reader.Work(setting, Whom.Home).Value);
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
+        features.Check(setting, request.HasSubject ? request.Subject : null);
         var who = await WhoAsync(context);
         // Whether it's theirs to change is said first, and by what changes it.
         if (SettingRules.MaySet(setting, From.Household, who) && await DeletesAsync(setting, value, ct) is var goes && goes > request.Deletes) throw RpcErrors.FailedPrecondition(LumenKeeping.Warns(goes));
@@ -57,10 +58,20 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
 
     public override async Task<GetSettingEffectResponse> GetSettingEffect(GetSettingEffectRequest request, ServerCallContext context)
     {
-        if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting }) throw RpcErrors.NotFound("Setting");
-        if (setting.Read(request.Value) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
-        var goes = await DeletesAsync(setting, value, context.CancellationToken);
-        return new() { Deletes = goes, What = goes == 0 ? "" : LumenKeeping.What(goes), DeletesAt = goes == 0 ? null : Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(clock.GetUtcNow() + LumenKeeping.Grace) };
+        var ct = context.CancellationToken;
+        if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
+        var subject = request.HasSubject ? request.Subject : null;
+        if (subject is not null) await SubjectAsync(found.Part, setting, subject, context);
+        features.Check(setting, subject);
+        // Put back, a subject's is the household's, and the household's is what's under it.
+        if ((request.Back ? reader.Work(setting, subject is null ? Whom.Platform : Whom.Home).Value : setting.Read(request.Value)) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        var goes = request.Back ? 0 : await DeletesAsync(setting, value, ct);
+        var effect = await SettingEffect.OfAsync(gateway, context.GetHttpContext().User, found.Part, setting, value, reader.Work(setting, subject is null ? Whom.Home : Whom.For(subject)).Value, subject, ct);
+        return new()
+        {
+            Deletes = goes, What = goes == 0 ? "" : LumenKeeping.What(goes), DeletesAt = goes == 0 ? null : Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(clock.GetUtcNow() + LumenKeeping.Grace),
+            Says = effect.Says, Link = effect.Link, LinkTitle = effect.LinkTitle, Unchecked = effect.Unchecked,
+        };
     }
 
     private Task<int> DeletesAsync(Foyer.Setting setting, string value, CancellationToken ct) =>
@@ -70,6 +81,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     {
         if ((await InstalledAsync(context)).FirstOrDefault(s => s.Setting.Id == request.Id) is not { Setting: { } setting } found) throw RpcErrors.NotFound("Setting");
         if (request.HasSubject) await SubjectAsync(found.Part, setting, request.Subject, context);
+        features.Check(setting, request.HasSubject ? request.Subject : null);
         var who = await WhoAsync(context);
         return new() { Setting = await ChangeAsync(found.Part, setting, ct => settings.PutBackAsync(OrderSeen.Of(setting, closed), request.HasChosen ? request.Chosen : null, who, ct, request.HasSubject ? request.Subject : null), who, context) };
     }
@@ -85,6 +97,16 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     {
         public static readonly Each Unknown = new(new Dictionary<string, PartsGateway.Subjects?>(), new Dictionary<(string, string), SubjectRow>());
     }
+
+    /// <summary>What isn't there for one of what a part looks after, when the feature is on for the rest.</summary>
+    private IEnumerable<HiddenSettings> HiddenOfEach(IReadOnlyList<(string Part, Foyer.Setting Setting)> shown, Each each) =>
+        from s in shown
+        where s.Setting.Feature is not null && s.Setting.Lowest == SettingLevel.Subject
+        from one in each.Parts.GetValueOrDefault(s.Part)?.Of ?? []
+        let off = features.Hides(s.Setting, one.Id)
+        where off is not null
+        group s.Setting.Title by (s.Part, s.Setting.Feature, off, one.Id, one.Name) into g
+        select new HiddenSettings { Part = g.Key.Part, Feature = g.Key.Feature, Title = g.Key.off, Subject = g.Key.Name, Settings = { g } };
 
     private async Task<Each> EachAsync(IReadOnlyList<(string Part, Foyer.Setting Setting)> which, ServerCallContext context)
     {
@@ -180,6 +202,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         (contract.Noun, contract.SubjectsUnavailable) = (all?.Noun ?? "", all is null);
         foreach (var s in all?.Of ?? [])
         {
+            if (features.Hides(setting, s.Id) is not null) continue;
             var (choice, theirs) = (each.Chosen.GetValueOrDefault((setting.Id, s.Id)), reader.Work(setting, Whom.For(s.Id)));
             // Of what's fixed for everyone, what can be turned off still may be for one.
             var one = new SettingSubject { Id = s.Id, Name = s.Name, Value = theirs.Value, ChangedBy = choice?.ChangedBy ?? "", ChangedAt = choice?.ChangedAt?.ToTimestamp(), YoursToChange = may && (setting.Narrowing || theirs.Locked is null) && Offered(theirs.Value) };

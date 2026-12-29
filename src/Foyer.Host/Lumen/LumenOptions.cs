@@ -64,7 +64,7 @@ internal static class LumenSettings
     /// </summary>
     public static Setting<string> TalksKept { get; } =
         Setting.Choice("home.lumen_talks_kept", null, "Lumen: conversations kept", "How long after the last question. Then they're deleted, everyone's, but none until a week after this is changed. Each person can delete their own at any time.", Forever,
-            [(Forever, "Until they're deleted"), ("730", "2 years"), ("365", "A year"), ("180", "6 months"), ("90", "3 months"), ("30", "30 days")]) with { Takes = Takes.NextRound, Group = "Lumen" };
+            [(Forever, "Until they're deleted"), ("730", "2 years"), ("365", "A year"), ("180", "6 months"), ("90", "3 months"), ("30", "30 days")]) with { Takes = Takes.NextRound, Group = "Lumen", AsksFirst = true };
 
     public static Setting<bool> On { get; } = Setting.Flag("home.lumen", OnKey, "AI models", "Off, nothing is sent to any model, whatever is on in the parts, and Lumen answers nobody. Conversations are kept.", on: false);
     public static Setting<int> Rounds { get; } = Setting.Number("home.lumen_rounds", "Lumen:Rounds", "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12) with { Measure = "times", Highest = SettingLevel.Platform };

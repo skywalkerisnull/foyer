@@ -43,6 +43,13 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     internal async Task<IReadOnlyDictionary<string, KeptByPart>> KeptAsync(ClaimsPrincipal user, IReadOnlyCollection<string> of, CancellationToken ct) => of.Count == 0 ? new Dictionary<string, KeptByPart>()
         : (await AskAsync(user, "_parts/settings", (r, c) => r.Content.ReadFromJsonAsync<List<KeptByPart>>(c), ct, only: Only(of))).SelectMany(p => p.Answer ?? []).ToDictionary(k => k.Id, StringComparer.Ordinal);
 
+    /// <summary>What a part says a change would do. Null when it couldn't be asked.</summary>
+    internal async Task<Said?> ChangesAsync(ClaimsPrincipal user, string part, ChangeAsked change, CancellationToken ct) =>
+        (await AskAsync(user, "_parts/changes", (r, c) => r.Content.ReadFromJsonAsync<Said>(c), ct, change, p => p.Id == part)).FirstOrDefault()?.Answer;
+
+    /// <param name="Of">Null when it has nothing to say.</param>
+    internal sealed record Said(WhatChanges? Of);
+
     /// <summary>Goes on only if there's such a subject, as far as they may know.</summary>
     internal async Task SubjectAsync(ClaimsPrincipal user, string part, string subject, CancellationToken ct)
     {
@@ -58,7 +65,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
     /// <summary>Posted, so what someone looks for is in no address and no log.</summary>
     internal sealed record Words(string? Q);
 
-    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, Words? words = null, Func<ModuleInfo, bool>? only = null) where T : class
+    private async Task<IReadOnlyList<FromPart<T>>> AskAsync<T>(ClaimsPrincipal user, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, CancellationToken ct, object? words = null, Func<ModuleInfo, bool>? only = null) where T : class
     {
         var asked = new List<Task<FromPart<T>>>();
         // For an assistant, only the parts it has been let look in.
@@ -75,7 +82,7 @@ public sealed class PartsGateway(HttpClient http, ModuleSet modules, PartsStore 
         return await Task.WhenAll(asked);
     }
 
-    private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, Words? words, CancellationToken ct) where T : class
+    private async Task<FromPart<T>> AskOneAsync<T>(ModuleInfo part, string what, Func<HttpResponseMessage, CancellationToken, Task<T?>> read, object? words, CancellationToken ct) where T : class
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(settings.AnswerWithin());

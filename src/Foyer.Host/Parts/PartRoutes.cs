@@ -44,6 +44,13 @@ internal static class PartRoutes
             }).RequireAuthorization(Policies.Adult);
             routes.MapGet("/_parts/settings", async (HttpContext http, IEnumerable<IKeepsSettings> all, CancellationToken ct) =>
                 all.FirstOrDefault(s => s.Module == id) is { } keeps ? await keeps.GetAsync(http.User, ct) : []).RequireAuthorization(Policies.Adult);
+            routes.MapPost("/_parts/changes", async (ChangeAsked asked, HttpContext http, IEnumerable<ISaysWhatChanges> all, CancellationToken ct) =>
+            {
+                if (all.FirstOrDefault(s => s.Module == id) is not { } says) return Results.NotFound();
+                var of = await says.GetAsync(asked, http.User, ct);
+                return of is null or { Says.Length: > 0, Link: null, LinkTitle: null } or { Says.Length: > 0, LinkTitle.Length: > 0 } && (of?.Link is not { } link || link.StartsWith($"/{id}/", StringComparison.Ordinal))
+                    ? Results.Ok(new PartsGateway.Said(of)) : throw new InvalidOperationException($"What {id} says of {asked.Setting} has to be a sentence, and a link one of its own pages with words for it.");
+            }).RequireAuthorization(Policies.Adult);
             routes.MapPost("/_parts/search", async (PartsGateway.Words asked, HttpContext http, IEnumerable<ISearch> all, CancellationToken ct) =>
             {
                 if (all.FirstOrDefault(s => s.Module == id) is not { } search || string.IsNullOrWhiteSpace(asked.Q)) return [];

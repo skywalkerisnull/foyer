@@ -103,7 +103,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        weeks = (await Api.YourSettingsAsync(Context.RequestAborted)).FirstOrDefault(s => s.Id == HouseWeeks.Setting.Id);
+        weeks = (await Api.YourSettingsAsync(Context.RequestAborted)).Settings.FirstOrDefault(s => s.Id == HouseWeeks.Setting.Id);
         mine = await Api.CalendarsAsync(Context.RequestAborted);
     }
 

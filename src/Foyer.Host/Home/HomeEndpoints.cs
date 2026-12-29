@@ -90,19 +90,32 @@ internal static class HomeEndpoints
         app.MapPost("/settings/part", ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "part-" + id, () =>
             api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct))).RequireAuthorization(Policies.Adult);
 
-        app.MapPost("/settings/value", async ([FromForm] string id, [FromForm] int? deletes, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        app.MapPost("/settings/value", ([FromForm] string id, [FromForm] int? deletes, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) =>
+            AskedAsync(id, SettingsLook.Posted(form), form, deletes ?? 0, api, modules, () => api.ChooseSettingAsync(id, SettingsLook.Posted(form), SubjectOf(form), ct, deletes ?? 0), ct)).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) =>
+            AskedAsync(id, null, form, 0, api, modules, () => api.ResetSettingAsync(id, form.TryGetValue("seen", out var seen) ? seen.ToString() : null, SubjectOf(form), ct), ct)).RequireAuthorization(Policies.Adult);
+
+        // Where a change does more than it says, a page asks first (SettingDeletes.razor). What it told them comes back with the form, so that they're asked again only if it's something else by then.
+        static async Task<IResult> AskedAsync(string id, string? value, IFormCollection form, int deletes, HomeClient api, ModuleSet modules, Func<Task> act, CancellationToken ct)
         {
-            var toDelete = false;
-            var saved = await SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), async () =>
+            var (subject, asks) = (SubjectOf(form), false);
+            var saved = await SavedAsync(form, SettingsLook.IdOf(id, subject), async () =>
             {
-                // It can't be had back, so a page asks first, with how many.
-                var value = SettingsLook.Posted(form);
-                toDelete = id == Lumen.LumenSettings.TalksKept.Id && (await api.SettingEffectAsync(id, value, ct)).Deletes > (deletes ?? 0);
-                if (!toDelete) await api.ChooseSettingAsync(id, value, SubjectOf(form), ct, deletes ?? 0);
+                if (modules.Settings.Any(s => s.Setting.Id == id && s.Setting.AsksFirst))
+                {
+                    var effect = await api.SettingEffectAsync(id, value, subject, ct);
+                    asks = effect.Deletes > deletes || SettingEffect.Asks(effect.Says, effect.Unchecked, form.TryGetValue("told", out var told) ? told.ToString() : null);
+                }
+
+                if (!asks) await act();
             });
-            return toDelete ? Results.LocalRedirect($"/settings/deletes?id={Uri.EscapeDataString(id)}&value={Uri.EscapeDataString(SettingsLook.Posted(form))}") : saved;
-        }).RequireAuthorization(Policies.Adult);
-        app.MapPost("/settings/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ResetSettingAsync(id, form.TryGetValue("seen", out var seen) ? seen.ToString() : null, SubjectOf(form), ct))).RequireAuthorization(Policies.Adult);
+            if (!asks) return saved;
+            var query = new List<string> { "id=" + Uri.EscapeDataString(id), value is null ? "back=true" : "value=" + Uri.EscapeDataString(value) };
+            if (subject is not null) query.Add("subject=" + Uri.EscapeDataString(subject));
+            if (value is null && form.TryGetValue("seen", out var seen)) query.Add("seen=" + Uri.EscapeDataString(seen.ToString()));
+            return Results.LocalRedirect("/settings/deletes?" + string.Join('&', query));
+        }
+
         app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct))).RequireAuthorization(Policies.Member);
         app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct))).RequireAuthorization(Policies.Member);
 
