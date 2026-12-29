@@ -1,7 +1,8 @@
 /* The garden's own: its map (docs/adr/0016). The rest is Foyer's look. A length "in points" inside the map is multiplied by --u, the centimetres to one. */
 .garden>.head,#garden-edit>.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.garden>.head h1,#garden-edit>.head h1{flex:1}.weather{flex-basis:100%}.weather .stale{color:var(--warn)}
 /* A row or a tick has its name on one line and each small thing under it on its own. */
-.pick>.grow>strong,.li>.grow>small,.pick>.grow>small{display:block}.pick:has(small){padding:12px 0;border-top:1px solid var(--line)}.pick:first-of-type{border-top:0}.field .pick{display:flex;margin-bottom:0}.narrow>.col{display:grid;gap:16px}
+.pick>.grow>strong,.li>.grow>small,.pick>.grow>small{display:block}/* Ticks in a list are parted by a line, all of them if any says more than its name. */
+:has(>.pick small)>.pick{padding:12px 0;border-top:1px solid var(--line)}.pick:first-of-type{border-top:0}.field .pick{display:flex;margin-bottom:0}.narrow>.col{display:grid;gap:16px}
 .numbers{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.marked{display:flex;align-items:center;gap:8px;font-weight:640;margin-top:6px}
 .areas{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;scrollbar-width:none}.areas a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;font-weight:640;color:var(--ink);text-decoration:none;box-shadow:inset 0 0 0 1.5px var(--strong)}.areas [aria-current]{background:var(--ink);color:var(--on-ink)}
 .about .btns{margin-top:8px}

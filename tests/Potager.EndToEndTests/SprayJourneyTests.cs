@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Foyer.EndToEndTests;
 using Foyer.Tests;
 using Microsoft.Playwright;
+using Potager.Tests;
 using static Microsoft.Playwright.Assertions;
 
 namespace Potager.EndToEndTests;
@@ -162,7 +163,56 @@ public class SprayJourneyTests(Services services, Browser browser)
         await GoAsync("garden");
         // A tree with nothing under it has no line between its kind and what's next.
         await Expect(page.Locator("section").Filter(new() { HasText = "Corner tree" }).Locator("p.n+.li")).ToHaveCSSAsync("border-top-width", "0px");
+        // Every bed after the first is parted from the one before, whether or not anything grows in it.
+        await GoAsync("spray/new");
+        await Expect(page.Locator("label:has([name=beds])")).ToHaveCountAsync(3);
+        Assert.Equal(["0px", "1px", "1px"], await page.Locator("label:has([name=beds])").EvaluateAllAsync<string[]>("rows => rows.map(r => getComputedStyle(r).borderTopWidth)"));
         await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
+    }
+
+    /// <summary>Ripe by its dates, but only its label knows; and Mise, not answering, was told it was ready.</summary>
+    [Fact]
+    public async Task With_no_days_known_it_says_to_check_the_label_and_that_mise_may_still_list_it()
+    {
+        await using var mise = await Pantry.StartAsync();
+        await using var foyer = await Arrangement.StartAsync(services, false, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false", $"--Self:FrontUrl={mise.Url}/");
+        using var api = await foyer.ApiAsync("parent");
+        async Task<JsonNode> AddAsync(string path, object body)
+        {
+            using var answer = await api.PostAsJsonAsync("/potager/v1/" + path, body, Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.IsSuccessStatusCode, said);
+            return JsonNode.Parse(said)!;
+        }
+
+        static string Day(int fromToday) => DateTime.UtcNow.AddHours(10).AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var area = (string)(await AddAsync("areas", new { name = "Garden", widthCm = 900, lengthCm = 600 }))["id"]!;
+        var bed = (string)(await AddAsync("beds", new { name = "Back bed", widthCm = 240, lengthCm = 120, placement = new { areaId = area, xCm = 200, yCm = 150 } }))["id"]!;
+        var plant = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == "Tomatoes")!["id"]!;
+        var tomatoes = (string)(await AddAsync("plantings", new { plantId = plant, bedId = bed, startedOn = Day(-60), readyOn = Day(-9) }))["id"]!;
+        // Some time ago, so that they're due to be picked again.
+        await AddAsync("harvests", new { harvest = new { plantingId = tomatoes, amount = 500, unit = "HARVEST_UNIT_GRAM", pickedOn = Day(-8) }, putInPantry = true });
+        Assert.True(mise.Ready("Tomatoes"));
+        mise.Down = true;
+        var product = (string)(await AddAsync("spray-products", new { name = "Shed oil" }))["id"]!;
+        var spray = (string)(await AddAsync("sprays", new { spray = new { productId = product, bedIds = new[] { bed } }, labelDoesntSay = true }))["spray"]!["id"]!;
+
+        var context = await browser.Chromium.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        string[] paths = ["", "potager/jobs", "potager/garden", "potager/spray?recorded=" + spray];
+        foreach (var path in paths)
+        {
+            await page.GotoAsync(new Uri(foyer.Address, "/" + path).ToString());
+            await Expect(page.Locator("main")).ToContainTextAsync(path.StartsWith("potager/spray", StringComparison.Ordinal) ? "Mise may still list tomatoes as ready in the garden." : "heck the label");
+            await Expect(page.Locator("main")).Not.ToContainTextAsync("Ready to pick");
+        }
+
+        await EachFitsAsync(foyer, context, "label", paths);
     }
 
     /// <summary>An answer goes by the hour: a page left open asks again, and without a connection its yes doesn't stand.</summary>
