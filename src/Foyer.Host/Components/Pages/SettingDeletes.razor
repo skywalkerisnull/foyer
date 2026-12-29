@@ -15,7 +15,7 @@
             else if (setting.Id == LumenSettings.TalksKept.Id) { <p>That deletes nothing now.</p> }
             else if (!effect.Unchecked && effect.Says.Length == 0) { <p>That changes nothing else now.</p> }
             @if (effect.Unchecked) { <p>@SettingEffect.NotChecked You can change it all the same.</p> }
-            @if (effect.Says.Length > 0) { <p>@effect.Says @if (effect.Link.Length > 0) { <a href="@effect.Link">@effect.LinkTitle</a> }</p> }
+            @if (effect.Says.Length > 0) { <p>@effect.Says @if (effect.Link.Length > 0) { @(" ")<a href="@effect.Link">@effect.LinkTitle</a> }</p> }
             <form method="post" action="@(Back ? "/settings/reset" : "/settings/value")">
                 <AntiforgeryToken />
                 <input type="hidden" name="id" value="@setting.Id" /><input type="hidden" name="told" value="@effect.Says" />

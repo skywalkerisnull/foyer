@@ -23,7 +23,7 @@
     /// <param name="typed">With capitals as people type them, rather than all capitals.</param>
     public static string NameOf(RecurringSuggestion suggestion, HouseholdNames names, bool typed = false)
     {
-        if (suggestion.Kind != RecurringKind.Transfer) return typed ? CultureInfo.InvariantCulture.TextInfo.ToTitleCase(suggestion.MatchText.ToLowerInvariant()) : suggestion.MatchText;
+        if (suggestion.Kind != RecurringKind.Transfer) return typed ? Prospera.Server.Recurring.BillWords.NameOf(suggestion.MatchText) : suggestion.MatchText;
         var (from, to) = suggestion.AmountCents < 0 ? (suggestion.AccountId, suggestion.OtherAccountId) : (suggestion.OtherAccountId, suggestion.AccountId);
         return $"{names.AccountName(from)} to {names.AccountName(to)}";
     }

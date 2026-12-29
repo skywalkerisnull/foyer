@@ -261,8 +261,44 @@ public class ChildsMedicinesTests(Containers containers)
         bad["babies"]!.AsArray().Single(b => (int)b!["Id"]! == second)!["ClientId"] = (await last.GetAsync<Baby>("baby")).ClientId;
         await ChildrenTests.SecondAsync(last, "Spare");
         await last.PostAsync<Medicine>("medicines?baby_id=2", Of("Panadol"));
-        Assert.Contains("1 medicine with limits that can't be right", (await BringAsync(last, bad.ToJsonString(), 1)).LeftOut);
+        Assert.Equal("Medicines given: Its limits can't be right", Problem(await BringAsync(last, bad.ToJsonString(), 1)));
         Assert.False(Assert.Single((await last.GetAsync<ListMedicinesResponse>("medicines?baby_id=1")).Medicines).ForBaby.Said);
+    }
+
+    private static string Problem(ImportRecordsResponse brought) => Assert.Single(brought.Problems) is var p ? $"{p.Table}: {p.Reason}" : "";
+
+    /// <summary>What's wrong with one medicine doesn't keep the feeds out, or the other medicines.</summary>
+    [Theory]
+    [InlineData("a word for a number", "Medicines given 1: Something in it can't be read")]
+    [InlineData("a medicine that can't be read", "Medicines 1: Something in it can't be read|Medicines given 1: Which medicine it is can't be told")]
+    [InlineData("a number used twice", "Medicines given 1: Which medicine it is can't be told")]
+    [InlineData("no such medicine", "Medicines given 1: Which medicine it is can't be told")]
+    [InlineData("nothing at all", "Medicines given 1: Something in it can't be read")]
+    public async Task One_bad_medicine_doesnt_keep_the_file_out(string how, string said)
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var second = await ChildrenTests.SecondAsync(api);
+        foreach (var name in (string[])["Panadol", "Iron"]) await api.PostAsync<Medicine>($"medicines?baby_id={second}", Of(name));
+        var file = JsonNode.Parse("""
+            {"feedingEntries":[{"DateTime":"2026-12-01T10:00:00Z","IsBF":true}],
+             "medicines":[{"Id":7,"Name":"Panadol","IntervalHours":4},{"Id":8,"Name":"Iron","IntervalHours":24}],
+             "medicinesForBabies":[{"Id":1,"MedicineId":7,"Given":true},{"Id":2,"MedicineId":8,"Given":true}]}
+            """)!;
+        var (medicines, given) = (file["medicines"]!.AsArray(), file["medicinesForBabies"]!.AsArray());
+        switch (how)
+        {
+            case "a word for a number": given[0]!["MaxDosesPerPeriod"] = "four"; break;
+            case "a medicine that can't be read": medicines[0]!["IntervalHours"] = "four"; break;
+            case "a number used twice": medicines.Add(JsonNode.Parse("""{"Id":7,"Name":"Nurofen","IntervalHours":6}""")); break;
+            case "no such medicine": given[0]!["MedicineId"] = 70; break;
+            default: given[0] = null; break;
+        }
+
+        var brought = await BringAsync(api, file.ToJsonString(), 1);
+        Assert.Equal([("Feeds and nappies", 1), ("Medicines given", 1)], brought.Kinds.Select(k => (k.Name, k.Added)));
+        Assert.Equal(said.Split('|'), brought.Problems.Select(p => $"{p.Table} {p.Row}: {p.Reason}"));
+        Assert.Equal(["Iron"], (await api.GetAsync<ListMedicinesResponse>("medicines?baby_id=1")).Medicines.Where(m => m.ForBaby.Said).Select(m => m.Name));
     }
 
     private static async Task<ImportRecordsResponse> BringAsync(HttpClient api, string file, int baby)

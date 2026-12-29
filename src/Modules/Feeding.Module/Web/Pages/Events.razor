@@ -11,7 +11,7 @@
         <div class="head side"><Up /><div><h1>Events</h1><WhosePage /></div>
             @if (Rights.Log)
             {
-                <a class="btn p" href="@Api.To("/feeding/log/event")"><Icon Name="plus" />Log an event</a>
+                <LogLink Kind="event" Class="btn p"><Icon Name="plus" />Log an event</LogLink>
             }
         </div>
         <Said Done="@Done" Back="@Here" />
@@ -28,7 +28,7 @@
             }
             @foreach (var day in Shown.GroupBy(e => DateOnly.FromDateTime(Home.Local(e.Time))))
             {
-                <section><div class="sh"><h2>@(Home.Day(day.Key) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today")</h2></div>
+                <section><div class="sh"><h2>@day.Key.ToString("dddd d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))</h2></div>
                     @foreach (var e in day)
                     {
                         var (called, icon, colour) = Marks.Of(e.Category);

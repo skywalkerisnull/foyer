@@ -9,7 +9,7 @@ namespace Prospera.Server;
 /// </summary>
 internal static partial class ProsperaSettings
 {
-    private const string Budgets = "Budgets", Recurring = "Bills and income", Forecasts = "Forecasts and What if", Transfers = "Transfers", Importing = "Importing", Accounts = "Accounts and shares", Lists = "Lists", Assistants = "Assistants",
+    private const string Budgets = "Budgets", Recurring = "Bills and income", Reminders = "Bill reminders", Forecasts = "Forecasts and What if", Transfers = "Transfers", Importing = "Importing", Accounts = "Accounts and shares", Lists = "Lists", Assistants = "Assistants",
         Running = "Limits";
 
     // Made when it's first asked for: the parts of a class in several files are begun in no order one can go by.

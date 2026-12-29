@@ -13,7 +13,7 @@
             <p class="state"><Icon Name="@(answer.Days[^1].Given ? "check" : "bell")" /><strong>@(answer.Days[^1].Given ? "Given today" : "Not given yet today")@(How.Length > 0 ? $", {How}" : "")</strong></p>
             <dl class="sums three" style="@Marks.Colour("dose")">
                 <div><dt>Given</dt><dd><b>@answer.DaysGiven of @answer.Days.Count days</b></dd></div>
-                <div><dt>Share of days</dt><dd><b>@(100 * answer.DaysGiven / answer.Days.Count)%</b></dd></div>
+                <div><dt>Share of days</dt><dd><b>@Math.Round(100.0 * answer.DaysGiven / answer.Days.Count, MidpointRounding.AwayFromZero)%</b></dd></div>
                 <div><dt>Without a gap</dt><dd><b>@Words.Count(answer.DaysInARow, "day", "days") in a row</b></dd></div>
             </dl>
             <div class="days names" aria-hidden="true">@foreach (var name in "MTWTFSS")

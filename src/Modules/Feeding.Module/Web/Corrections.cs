@@ -28,7 +28,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             ("less", "food" or "meal") => ("Saved, with less in it", ($"{Sittings.Kind}-{kind}", gone)),
             _ => (null, null),
         }
-        : (done switch { "saved" => "Saved", "restored" => "Restored", _ => null }, null);
+        : (done switch { "saved" => "Saved", "restored" => "Restored", { } logged when logged.StartsWith("logged-", StringComparison.Ordinal) && Kinds.Contains(logged[7..]) => $"{Marks.NameOf(logged[7..])} recorded", _ => null }, null);
 
     public Task<Open> OpenAsync(string kind, int id, CancellationToken ct) => kind switch
     {
@@ -114,7 +114,11 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
             seen(mine, Forms.Seen(p["seen"]));
             try
             {
-                await api.ChangeAsync(kind, id, mine, home.Zone.Id, ct);
+                if (mine is Dose or Feed or Nappy)
+                {
+                    if (await MoveAsync(kind, id, mine, p, ct) is { } asked) return new(false, p, asked);
+                }
+                else await api.ChangeAsync(kind, id, mine, home.Zone.Id, ct);
                 return new(true, p, Logbook.NoErrors);
             }
             catch (ApiChangedException)
@@ -141,6 +145,32 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         catch (ApiValidationException e)
         {
             return new(false, p, Named(e));
+        }
+    }
+
+    /// <summary>A dose moved, or of another medicine, is asked about as a new one is (<see cref="Logbook"/>), and so is vitamin D on a feed: null once it's changed.</summary>
+    private async Task<Dictionary<string, string>?> MoveAsync<T>(string kind, int id, T record, Posted p, CancellationToken ct) where T : IMessage, new()
+    {
+        try
+        {
+            await api.ChangeIfDueAsync(kind, id, record, ct);
+            return null;
+        }
+        catch (ApiValidationException e) when (e.Fields.ContainsKey("only_if_due"))
+        {
+            var (what, against) = record switch
+            {
+                Dose d => ($"{d.MedicineId}", await api.DoseCheckAsync(d.MedicineId, d.Time?.ToDateTime(), ct, but: id)),
+                Feed f => ("vitamin-d", await api.VitaminDCheckAsync(f.Time?.ToDateTime(), ct, but: id)),
+                Nappy n => ("vitamin-d", await api.VitaminDCheckAsync(n.Time?.ToDateTime(), ct, but: id)),
+                _ => throw new InvalidOperationException($"A {kind} isn't given."),
+            };
+            var sure = $"{what} {p["date"]} {p["time"]} {against.NearTime?.Seconds} {against.Given}";
+            // No longer so, unless another has been given since: that isn't what anybody said yes to.
+            if (against.Fine) await api.ChangeIfDueAsync(kind, id, record, ct);
+            else if (p["sure"] != sure) return new() { ["sure"] = home.Against(against), ["sure_of"] = sure };
+            else await api.ChangeAsync(kind, id, record, home.Zone.Id, ct);
+            return null;
         }
     }
 

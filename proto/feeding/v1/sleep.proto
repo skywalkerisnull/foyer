@@ -40,7 +40,8 @@ service SleepService {
     };
   }
 
-  // Ends a sleep now. One that has already ended is left as it is.
+  // Ends a sleep now. One that has already ended is left as it is, unless a later end_time is given and its end seems to have come
+  // only from a feed or nappy sent late: then replaced_end_time says what it was.
   rpc EndSleep(EndSleepRequest) returns (EndSleepResponse) {
     option (google.api.http) = {
       post: "/v1/sleeps/{id}:end"
@@ -83,6 +84,8 @@ message Sleep {
   string client_id = 6;
   // Read only.
   bool deleted = 7;
+  // Read only, and only in EndSleep's answer: the end it had until now, when this one took its place.
+  google.protobuf.Timestamp replaced_end_time = 8;
 }
 
 message ListSleepsRequest {

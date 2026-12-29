@@ -44,7 +44,7 @@ public class GlanceTests(Containers containers)
         await api.PostAsync<Reaction>("reactions?time_zone=Australia/Brisbane", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id } });
         await api.PostAsync<Event>("events", new Event { Title = "First laugh", Category = EventCategory.Milestone, Time = On(3, 9) });
         var words = Browsing.Words(await browser.PageAsync("/feeding/more"));
-        foreach (var said in (string[])["Wren 4 months old", "Medicines 1 being given, of 2", "Vitamin D Given today", "Reactions 1 in the last 30 days", "Formula guide About 105 mL a feed, from a weight 40 days ago",
+        foreach (var said in (string[])["Wren 4 months, ", "Medicines 1 being given, of 2", "Vitamin D Given today", "Reactions 1 in the last 30 days", "Formula guide About 105 mL a feed, from a weight 40 days ago",
             "Observations 1 measurement and 1 dose in 90 days", "Events 1 recorded, the last ", "Plan Nothing planned", ", asleep now"]) Assert.Contains(said, words);
         // One that a reaction is recorded to is never said to be due.
         Assert.DoesNotContain(" due", words);
@@ -285,7 +285,7 @@ public class GlanceTests(Containers containers)
         Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
     }
 
-    /// <summary>Its rules, notes and doses are folded away in each, and Add is the first thing there is to press.</summary>
+    /// <summary>Its rule is beside its name. Its notes and doses are folded away in each, and Add is the first thing there is to press.</summary>
     [Fact]
     public async Task The_medicines_are_a_short_list_with_add_at_the_top()
     {
@@ -295,7 +295,8 @@ public class GlanceTests(Containers containers)
         var page = await browser.PageAsync("/feeding/medicines");
         Assert.InRange(page.IndexOf("href=\"/feeding/medicines/new\"", StringComparison.Ordinal), 1, page.IndexOf("id=\"live-medicines\"", StringComparison.Ordinal));
         var folded = Regex.Match(page, $"<details[^>]*id=\"given-{made.Id}\".*?</details>", RegexOptions.Singleline).Value;
-        foreach (var said in (string[])["At least 4h apart, at most 4 in 24h", "3 mL", "Not given in 14 days"])
+        Assert.Contains("Panadol At least 4h apart, at most 4 in 24h", Browsing.Words(page.Replace(folded, "", StringComparison.Ordinal)));
+        foreach (var said in (string[])["3 mL", "Not given in 14 days"])
         {
             Assert.Contains(said, Browsing.Words(folded));
             Assert.DoesNotContain(said, Browsing.Words(page.Replace(folded, "", StringComparison.Ordinal)));

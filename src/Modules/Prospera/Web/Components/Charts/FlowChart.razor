@@ -1,24 +1,12 @@
 @using System.Globalization
-@* Money running from where it came in, through the accounts, to where it ended: <FlowChart Picture="…" Period="December 2026" />.
-   app.css shows it where there is room. The accounts' own figures are always on the page, so this is hidden from a screen reader
-   and its links are left out of the keyboard's way. Each band and box says what it is in a <title>, as "A to B: $1.00, 1 transfer". *@
+@* Money running from where it came in, through the accounts, to where it ended: <FlowChart Picture="…" Narrow="…" />.
+   Drawn twice, and app.css picks one by the chart's own width: from left to right where there is room, and on a phone from top to
+   bottom. The accounts' own figures are always on the page, so this is hidden from a screen reader and the wide one's links are left
+   out of the keyboard's way. Each band and box of the wide one says what it is in a <title>, as "A to B: $1.00, 1 transfer". The
+   narrow one has no links: js/charts.js shows the same words on a touch. *@
 <div class="flow-picture">
-    <p class="legend" aria-hidden="true">
-        @foreach (var (kind, words) in Kinds)
-        {
-            <span class="key"><svg viewBox="0 0 26 12"><path class="@($"flow-band {Class(kind)}")" d="M0 6H26" stroke-width="12" />@if (kind != BandKind.Between) { <path d="M0 6H26" stroke="@Pattern(kind)" stroke-width="12" /> }</svg>@words</span>
-        }
-        @foreach (var (look, words) in Outlines.Where(o => Picture.Bands.Any(b => b.Look == o.Look)))
-        {
-            <span class="key"><svg viewBox="0 0 26 12"><path class="@($"flow-band flow-between{Open(look)}")" d="M1 1H25V11H1Z" /></svg>@words</span>
-        }
-    </p>
     <svg viewBox="@($"0 0 {At(Picture.Width)} {At(Picture.Height)}")" width="@At(Picture.Width)" aria-hidden="true">
-        <defs>
-            <pattern id="flow-in" class="flow-in" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" /></pattern>
-            <pattern id="flow-out" class="flow-out" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V7" /></pattern>
-            <pattern id="flow-balance" class="flow-balance" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><path d="M0 0V4" /></pattern>
-        </defs>
+        @Patterns("")
         @foreach (var band in Picture.Bands.OrderByDescending(b => b.Thickness))
         {
             @if (band.Href is null) { <g>@Draw(band)</g> }
@@ -35,47 +23,123 @@
             <g><text class="flow-amount" x="@At(band.LabelX)" y="@At(band.LabelY + 4)">@band.Label</text></g>
         }
     </svg>
+    @Under(Picture, "")
+</div>
+<div class="flow-narrow">
+    <svg viewBox="@($"0 0 {At(Narrow.Width)} {At(Narrow.Height)}")" aria-hidden="true">
+        @Patterns(Small)
+        @* Where a finger finds a thin band, under them all, so that what is seen there is what it touches. *@
+        @foreach (var (index, band) in Thickest)
+        {
+            <g data-flow="@index"><title>@band.Title</title><path class="flow-reach" d="@band.Path" stroke-width="@At(Math.Max(24, band.IsFilled ? 0 : band.Thickness))" /></g>
+        }
+        @foreach (var (index, band) in Thickest)
+        {
+            <g data-flow="@index" data-name="@band.Name" data-told="@band.Told"><title>@band.Title</title>@Seen(band, Small)</g>
+        }
+        @foreach (var (index, node) in Narrow.Nodes.Index())
+        {
+            <g data-flow="@(Narrow.Bands.Count + index)" data-name="@node.Name" data-told="@string.Join('\n', node.Told)">@DrawNarrow(node)</g>
+        }
+    </svg>
+    @Under(Narrow, Small)
 </div>
 
 @code {
     private static readonly (BandKind Kind, string Words)[] Kinds =
         [(BandKind.In, "Came in"), (BandKind.Between, "Between your accounts"), (BandKind.Out, "Went out"), (BandKind.Balance, "Left in the account, or drawn from its balance")];
 
+    /// <summary>After the ids of the narrow one's patterns: of the two drawings one is hidden, and so are its patterns.</summary>
+    private const string Small = "-narrow";
+
+    /// <summary>For where there is room.</summary>
     [Parameter, EditorRequired] public FlowPicture Picture { get; set; } = null!;
+    /// <summary>For a phone, by <see cref="FlowPicture.Narrow"/>.</summary>
+    [Parameter, EditorRequired] public FlowPicture Narrow { get; set; } = null!;
 
     /// <summary>A planned band that nothing has paid is an outline.</summary>
     private static readonly (BandLook Look, string Words)[] Outlines = [(BandLook.ToCome, "Still to come"), (BandLook.NotSeen, "Due and not seen")];
 
+    private IEnumerable<(int Index, FlowBand Item)> Thickest => Narrow.Bands.Index().OrderByDescending(b => b.Item.Thickness);
+
     private static string Open(BandLook look) => look == BandLook.NotSeen ? " flow-band--open flow-band--missing" : " flow-band--open";
     private static string At(double place) => place.ToString("0.#", CultureInfo.InvariantCulture);
     private static string Class(BandKind kind) => kind switch { BandKind.In => "flow-in", BandKind.Between => "flow-between", BandKind.Out => "flow-out", _ => "flow-balance" };
-    private static string Pattern(BandKind kind) => $"url(#{Class(kind)})";
+    private static string Pattern(BandKind kind, string which) => $"url(#{Class(kind)}{which})";
+
+    private static RenderFragment Patterns(string which) =>
+        @<defs>
+            <pattern id="@("flow-in" + which)" class="flow-in" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.1" /></pattern>
+            <pattern id="@("flow-out" + which)" class="flow-out" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V7" /></pattern>
+            <pattern id="@("flow-balance" + which)" class="flow-balance" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)"><path d="M0 0V4" /></pattern>
+        </defs>;
+
+    // What the bands are, and what isn't drawn.
+    private static RenderFragment Under(FlowPicture picture, string which) =>
+        @<div class="flow-under">
+            <p class="legend" aria-hidden="true">
+                @foreach (var (kind, words) in Kinds.Where(k => picture.Bands.Any(b => b.Kind == k.Kind)))
+                {
+                    <span class="key"><svg viewBox="0 0 26 12"><path class="@($"flow-band {Class(kind)}")" d="M0 6H26" stroke-width="12" />@if (kind != BandKind.Between) { <path d="M0 6H26" stroke="@Pattern(kind, which)" stroke-width="12" /> }</svg>@words</span>
+                }
+                @foreach (var (look, words) in Outlines.Where(o => picture.Bands.Any(b => b.Look == o.Look)))
+                {
+                    <span class="key"><svg viewBox="0 0 26 12"><path class="@($"flow-band flow-between{Open(look)}")" d="M1 1H25V11H1Z" /></svg>@words</span>
+                }
+            </p>
+            @foreach (var note in picture.Notes) { <p class="chart-notes">@note</p> }
+        </div>;
 
     // The wide one is invisible: a thin band is easier to point at.
     private static RenderFragment Draw(FlowBand band) =>
         @<g>
             <title>@band.Title</title>
+            @if (band.Look != BandLook.Seen || !band.IsFilled) { <path class="flow-reach" d="@band.Path" stroke-width="@At(band.Look != BandLook.Seen ? 12 : Math.Max(12, band.Thickness))" /> }
+            @Seen(band, "")
+        </g>;
+
+    private static RenderFragment Seen(FlowBand band, string which) =>
+        @<g>
             @if (band.Look != BandLook.Seen)
             {
-                <path class="flow-reach" d="@band.Path" stroke-width="12" />
                 <path class="@($"flow-band {Class(band.Kind)}{Open(band.Look)}")" d="@band.Path" />
             }
             else if (band.IsFilled)
             {
                 <path class="@($"flow-band flow-band--filled {Class(band.Kind)}")" d="@band.Path" />
-                @if (band.Kind != BandKind.Between) { <path fill="@Pattern(band.Kind)" d="@band.Path" /> }
+                @if (band.Kind != BandKind.Between) { <path fill="@Pattern(band.Kind, which)" d="@band.Path" /> }
             }
             else
             {
-                <path class="flow-reach" d="@band.Path" stroke-width="@At(Math.Max(12, band.Thickness))" />
                 <path class="@($"flow-band {Class(band.Kind)}")" d="@band.Path" stroke-width="@At(band.Thickness)" />
-                @if (band.Kind != BandKind.Between) { <path class="flow-pattern" d="@band.Path" stroke="@Pattern(band.Kind)" stroke-width="@At(band.Thickness)" /> }
+                @if (band.Kind != BandKind.Between) { <path class="flow-pattern" d="@band.Path" stroke="@Pattern(band.Kind, which)" stroke-width="@At(band.Thickness)" /> }
             }
         </g>;
 
+    // Its words are in the middle. Where money comes from has its mark under them, and where it ended over them, so that the bands meet it.
+    private static RenderFragment DrawNarrow(FlowNode node)
+    {
+        var words = WordsOf(node);
+        var middle = node.X + (node.Width / 2);
+        var top = node.Side switch { FlowSide.Box => node.Y + ((node.Height - (words.Count * 15)) / 2) + 11, FlowSide.Source => node.Y + node.Height - (words.Count * 15) + 1, _ => node.Y + 21 };
+        return
+            @<g>
+                <title>@node.Title</title>
+                @if (node.Side == FlowSide.Box) { <rect class="flow-box" x="@At(node.X)" y="@At(node.Y)" width="@At(node.Width)" height="@At(node.Height)" rx="4" /> }
+                else
+                {
+                    <rect class="@($"flow-end {Class(node.Kind)}")" x="@At(node.X)" y="@At(node.Side == FlowSide.Source ? node.Y + node.Height - 6 : node.Y)" width="@At(node.Width)" height="6" rx="1" />
+                    <rect class="flow-reach-box" x="@At(node.X)" y="@At(node.Y)" width="@At(node.Width)" height="@At(node.Height)" />
+                }
+                @foreach (var (line, index) in words.Select((w, i) => (w, i))) { <g><text class="@line.Class" x="@At(middle)" y="@At(top + (index * 15))" text-anchor="middle">@line.Text</text></g> }
+            </g>;
+    }
+
+    private static List<(string Text, string Class)> WordsOf(FlowNode node) => [.. node.Lines.Select(l => (l, "flow-name")), .. node.Amounts.Select(a => (a, "flow-sum"))];
+
     private static RenderFragment Draw(FlowNode node)
     {
-        var words = node.Lines.Select(l => (Text: l, Class: "flow-name")).Concat(node.Amounts.Select(a => (Text: a, Class: "flow-sum"))).ToList();
+        var words = WordsOf(node);
         var top = node.Y + ((node.Height - (words.Count * 15)) / 2) + 11;
         var left = node.Side switch { FlowSide.Source => 0, FlowSide.Box => node.X + 9, _ => node.X + node.Width + 7 };
         return
