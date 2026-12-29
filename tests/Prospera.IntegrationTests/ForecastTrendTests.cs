@@ -49,12 +49,16 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
     }
 
     /// <summary>$200 saved each fortnight for two years, and about $1,250 taken out five times, twice of those lately. Over the last year $5,200 went in and $4,900 came out.</summary>
-    [Fact]
-    public async Task Savings_that_grow_go_on_growing_when_two_large_withdrawals_came_lately()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Savings_that_grow_go_on_growing_when_two_large_withdrawals_came_lately(bool linked)
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
-        var (everyday, savings) = (await OpenedAsync(AccountKind.Transaction, 50_000_00), await OpenedAsync(AccountKind.Savings, 20_000_00));
+        var (everyday, savings) = (await OpenedAsync(AccountKind.Transaction, 50_000_00), await OpenedAsync(linked ? AccountKind.Transaction : AccountKind.Savings, 20_000_00));
+        // An everyday account that is a loan's offset is still no savings account, so what leaves it isn't called withdrawals.
+        if (linked) await LinkAsync(savings);
         for (var on = new DateOnly(2025, 1, 7); on < Today; on = on.AddDays(14)) await MoveAsync(home, everyday, savings, on, 200_00);
         foreach (var (weeks, cents) in new[] { (61, 1_300_00L), (47, 1_200_00L), (24, 1_300_00L), (12, 1_150_00L), (5, 1_250_00L) }) await MoveAsync(home, savings, everyday, Today.AddDays(-7 * weeks), cents);
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
@@ -65,13 +69,30 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         // $200 a fortnight less $94.23 a week, and seven of the fortnights fall in the 13 weeks. It was $4,000 a year less.
         Assert.InRange(balances[^1] - balances[0], 400_00, 1_000_00);
         Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.OneOffTransferLeftOut);
-        Assert.Contains("are the average of these weeks, except that large withdrawals are counted as often as they came in the last year.", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
+        Assert.Contains($"are the average of these weeks, except that large {(linked ? "transfers" : "withdrawals")} are counted as often as they came in the last year.", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
 
         Task<Account> OpenedAsync(AccountKind kind, long opening)
         {
             var request = home.NewAccount(kind, opening);
             request.OpeningDate = Day(2025, 1, 1);
             return home.AddAsync(request);
+        }
+
+        // It is out of the budget, as a savings account is.
+        async Task LinkAsync(Account account)
+        {
+            await home.PutAsync<SetBudgetAccountResponse>($"/prospera/v1/budgets/accounts/{account.Id}", new SetBudgetAccountRequest { InBudget = false });
+            var request = home.NewAccount(AccountKind.Mortgage, -300_000_00);
+            request.Source = BalanceSource.Transactions;
+            var loan = await home.AddAsync(request);
+            await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{loan.Id}/terms", new SetAccountTermsRequest
+            {
+                Loan = new()
+                {
+                    Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 600 } }, RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Day(2050, 1, 1), RepaymentFrequency = Frequency.Monthly,
+                    FirstRepayment = Day(2027, 1, 1), PaidFromAccountId = everyday.Id, OffsetPeriods = new() { Periods = { new OffsetPeriod { AccountId = account.Id, From = Day(2026, 12, 1) } } },
+                },
+            });
         }
     }
 

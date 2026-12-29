@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229032757_BillReminders";
+    public override string LastMigrationId => "20261229064457_PaymentAnswers";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1489,6 +1489,32 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("pay_details", t =>
                     {
                         t.HasCheckConstraint("ck_pay_details_amounts", "gross_yearly_cents > 0 AND net_per_pay_cents >= 0 AND sacrifice_per_pay_cents >= 0");
+                    });
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.PaymentAnswerEntity", b =>
+            {
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transaction_id");
+
+                b.Property<string>("Answer")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("answer");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("TransactionId");
+
+                b.ToTable("payment_answers", t =>
+                    {
+                        t.HasCheckConstraint("ck_payment_answers_answer", "answer IN ('OneOff', 'Again')");
                     });
             });
 
@@ -3211,6 +3237,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("SuperAccountId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.PaymentAnswerEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.PaymentAnswerEntity", "TransactionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.PersonTaxEntity", b =>

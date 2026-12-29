@@ -12,7 +12,7 @@
             @if (run is null) { <Notice Tone="Notice.NoticeTone.Error"><p>@refused</p></Notice> }
             else
             {
-                <NextSteps Gaps="run.Gaps" Names="names" />
+                <NextSteps Gaps="run.Gaps" Names="names" Answered="run.Answered" />
                 <HowWell Of="run.Hindsight" />
             }
         </ChildContent>

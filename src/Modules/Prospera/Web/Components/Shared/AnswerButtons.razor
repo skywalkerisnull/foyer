@@ -1,0 +1,42 @@
+@inject PageState State
+@* Whether a payment will happen again: the two answers as buttons, or the one that was given with a way to take it back. *@
+@if (Kind is PaymentAnswerKind.OneOff or PaymentAnswerKind.Again)
+{
+    @if (Words) { <span>@Said(Kind)</span> }
+    @if (Can) { @Button(Undo, "Undo", $"Undo {Said(Kind).ToLowerInvariant()}: {About}") }
+}
+else if (Can)
+{
+    @if (!OnlyAgain) { @Button(OneOff, "One-off", $"One-off: {About}") }
+    @Button(Again, "Will happen again", $"Will happen again: {About}")
+}
+
+@code {
+    private const string OneOff = "one-off", Again = "again", Undo = "undo";
+
+    /// <summary>What each answer's address ends with, as there is one form for each. Unspecified for anything else, which the API refuses.</summary>
+    public static PaymentAnswerKind KindOf(string answer) =>
+        answer switch { OneOff => PaymentAnswerKind.OneOff, Again => PaymentAnswerKind.Again, Undo => PaymentAnswerKind.None, _ => PaymentAnswerKind.Unspecified };
+
+    /// <summary>The forms' address, without a query, but for its last part (<see cref="KindOf"/>).</summary>
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter] public PaymentAnswerKind Kind { get; set; }
+    [Parameter] public uint Version { get; set; }
+    /// <summary>What a button is read out with, since several say the same: "$900.00 on 1 December 2026".</summary>
+    [Parameter, EditorRequired] public string About { get; set; } = "";
+    /// <summary>It is left out already.</summary>
+    [Parameter] public bool OnlyAgain { get; set; }
+    /// <summary>Whether it says what was answered, where nothing beside it does.</summary>
+    [Parameter] public bool Words { get; set; } = true;
+    /// <summary>Whether another side has an answer of its own, which holds once this is taken back.</summary>
+    [Parameter] public bool OtherHolds { get; set; }
+    /// <summary>Whether the answer can be changed.</summary>
+    [Parameter] public bool Can { get; set; } = true;
+
+    public static string Said(PaymentAnswerKind kind) => kind == PaymentAnswerKind.OneOff ? "One-off" : "Will happen again";
+
+    private RenderFragment Button(string answer, string label, string says) =>
+        @<PostButton Action="@($"{Action}/{answer}")" Label="@label" Says="@says" Said="@(answer != Undo ? "Saved" : OtherHolds ? "Taken back. The other side's answer now holds." : "Taken back")">
+            <input type="hidden" name="version" value="@Version" />
+        </PostButton>;
+}

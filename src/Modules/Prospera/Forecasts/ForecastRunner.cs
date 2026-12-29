@@ -191,7 +191,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 {
                     Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
                     HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
-                    OneOffs = { g.OneOffs.Select(o => new ForecastOneOff { Date = o.On.ToProto(), Cents = o.Cents, Category = o.Category, Unusual = o.Why == Signals.LeftOutFor.UnusualForItsFlow }) },
+                    OneOffs = { g.OneOffs.Select(o => new ForecastOneOff { Date = o.On.ToProto(), Cents = o.Cents, Category = o.Category, Unusual = o.Why == Signals.LeftOutFor.UnusualForItsFlow, TransactionId = o.Id.ToString() }) },
                 }),
                 // Only a run knows when a loan is cleared.
                 view.Warnings.Where(w => w.Kind == WarningKind.EnvelopeFreed).Select(w => new ForecastGap
@@ -217,6 +217,14 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             {
                 ran.Result.Spending.Where(s => ran.Result.Plan.Spending.Any(l => l.Id == s.Id && shown.Contains(l.Account)))
                     .Select(s => new ForecastSpending { Id = s.Id.ToString(), Name = s.Name, WeeklyCents = s.WeeklyCents, IntoAccountsCents = s.IntoAccountsCents, WholeCents = s.WholeCents }),
+            },
+            Answered =
+            {
+                (built.Answered ?? []).Where(a => person is null).Select(a => new ForecastAnswered
+                {
+                    TransactionId = a.Id.ToString(), Date = a.On.ToProto(), Cents = a.Cents, MoneyIn = a.IsMoneyIn, Category = a.Category, FromAccountId = $"{a.From}", ToAccountId = $"{a.To}",
+                    Kind = Transactions.TransactionGrpcService.ToProto(a.Said), Version = a.Version, WeeklyCents = a.WeeklyCents, OtherAnswered = a.IsOtherAnswered,
+                }),
             },
             LowestCashCents = lowest?.Cents ?? 0,
             LowestCashOn = lowest?.On.ToProto(),
