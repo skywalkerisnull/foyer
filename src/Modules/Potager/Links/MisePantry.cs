@@ -20,12 +20,18 @@ public sealed record PantryItem([property: JsonPropertyName("id")] string? Id, [
 /// The garden's one link to Mise: what's been picked, put in its pantry. Mise is asked through its API as the person, and only when it's there for them. The
 /// harvest is always saved before this is called, and nothing here can undo it.
 /// </summary>
-public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry> log)
+public sealed class MisePantry(HttpClient client, IParts parts, ISettings settings, ILogger<MisePantry> log)
 {
     private const string Mise = "mise", Items = "mise/v1/pantry-items", Garden = "PANTRY_LOCATION_GARDEN";
 
-    /// <summary>For each call, so a page waits twice this at most.</summary>
-    public static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
+    // Made for each request, so a change is used at once. The wait is for each call: a page waits twice this at most.
+    private readonly HttpClient http = Waiting(client, settings.Get(Rules.GardenSettings.PantryWait, Whom.Platform));
+
+    private static HttpClient Waiting(HttpClient client, TimeSpan limit)
+    {
+        client.Timeout = limit;
+        return client;
+    }
 
     private sealed record List([property: JsonPropertyName("items")] List<PantryItem>? Items);
 

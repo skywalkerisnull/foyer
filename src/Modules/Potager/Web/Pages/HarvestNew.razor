@@ -1,6 +1,8 @@
 @page "/potager/harvests/new"
 @attribute [Authorize(Policy = PotagerPolicies.Harvests)]
 @inject PotagerClient Api
+@inject IFeatures Features
+@inject ISettings Settings
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>Record a harvest</PageTitle>
@@ -34,16 +36,17 @@
                 }
                 @if (sprays.NoPicking.Count > 0)
                 {
-                    <div class="note"><p><strong>Not to be picked yet</strong></p>@foreach (var held in sprays.NoPicking) { <p>@held.Name: @held.Says</p> }<p>If it's been picked already, record it: it's marked, and not put in the pantry.</p></div>
+                    <div class="note"><p><strong>Not to be picked yet</strong></p>@foreach (var held in sprays.NoPicking) { <p>@held.Name: @held.Says</p> }<p>If it's been picked already, record it: it's marked, and not put in the pantry.</p>@if (!Features.On(Switches.Spraying)) { <p><a href="/potager/spray">What was sprayed</a></p> }</div>
                 }
                 <Field Id="amount" Label="How much" Error="@Error("amount")"><input class="box" id="amount" name="Form.Amount" value="@Form.Amount" inputmode="decimal" autocomplete="off" required pattern="[0-9.,\s]*[1-9][0-9.,\s]*" title="A number, more than nothing" aria-invalid="@(Error("amount") is null ? null : "true")" aria-describedby="amount-error" /></Field>
                 <Choices T="HarvestUnit" Legend="In" Name="Form.Unit" Names="GardenText.Units" Value="Form.Unit" Error="@Error("unit")" />
                 <Field Id="on" Label="When" Error="@Error("picked_on")"><input class="box" type="date" id="on" name="Form.On" value="@Form.On" required max="@Today" aria-describedby="on-error" /></Field>
                 <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
-                @if (Context.User.May(PotagerPolicies.Plan)) { <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Seed" value="true" checked="@Form.Seed" />Kept seed from it</label></div> }
+                @if (Error("save_seed") is { } off) { <p class="wrong" role="alert">@off</p> }
+                @if (Context.User.May(PotagerPolicies.Plan) && Features.On(Switches.Seeds)) { <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Seed" value="true" checked="@Form.Seed" />Kept seed from it</label></div> }
                 @if (pantry == Pantry.Ready)
                 {
-                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked in the last two weeks.</p></div>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked @HarvestRules.Lately(Settings.Get(GardenSettings.ToPantryWithin)).</p></div>
                 }
                 else if (pantry == Pantry.NotAnswering)
                 {
@@ -105,7 +108,7 @@
             saved = await Api.RecordAsync(new Harvest
             {
                 Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", TreeId = Form.Tree ?? "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
-            }, Form.InPantry, Form.Seed, Context.RequestAborted);
+            }, Form.InPantry, Form.Seed, Context.RequestAborted, waited: Later.Is(Context));
         }
         catch (ApiValidationException ex)
         {
@@ -116,6 +119,6 @@
             return;
         }
 
-        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry) + (saved.Harvest.SprayWarning.Length > 0 ? "&early=" + saved.Harvest.Id : ""));
+        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry) + (saved.Harvest.SprayWarning.Length > 0 ? "&early=" + saved.Harvest.Id : "") + (saved.SeedSays.Length > 0 ? "&seed=kept" : ""));
     }
 }

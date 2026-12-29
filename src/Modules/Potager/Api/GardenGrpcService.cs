@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The garden's map (docs/adr/0016).</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings) : GardenService.GardenServiceBase
+public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings, ISettings settings) : GardenService.GardenServiceBase
 {
     private const string Moved = "Someone moved this while you had it open.";
 
@@ -47,7 +47,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         if (await supports.WindAsync(ct) is { Length: > 0 } wind) response.Notes.Add(wind);
         if (await gardeners.WhoAsync(context.User(), ct) is { } who)
         {
-            var since = now - MapPlaces.Undoable;
+            var since = now.AddDays(-settings.Get(GardenSettings.MapUndoFor));
             response.LastMove = await db.MapMoves.AsNoTracking().Where(m => m.MovedBy == who && m.MovedAt >= since && m.Bed!.UpdatedAt == m.MadeRevision).OrderByDescending(m => m.MovedAt).ThenByDescending(m => m.Id)
                 .Select(m => new Move { Id = m.Id.ToString(), BedId = m.BedId.ToString(), BedName = m.Bed!.Name }).FirstOrDefaultAsync(ct);
         }
@@ -101,6 +101,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<CreateAreaResponse> CreateArea(CreateAreaRequest request, ServerCallContext context)
     {
         var area = new AreaEntity { Id = Guid.CreateVersion7(), AddedAt = clock.Now };
@@ -111,6 +112,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<UpdateAreaResponse> UpdateArea(UpdateAreaRequest request, ServerCallContext context)
     {
         var (said, ct) = (request.Area ?? new(), context.CancellationToken);
@@ -128,6 +130,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<DeleteAreaResponse> DeleteArea(DeleteAreaRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -156,6 +159,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<PlaceBedResponse> PlaceBed(PlaceBedRequest request, ServerCallContext context)
     {
         var (id, ct) = (Rpc.Id(request.Id, "Bed"), context.CancellationToken);
@@ -171,7 +175,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         {
             var (was, before) = (bed.Place, bed.UpdatedAt);
             (bed.Place, bed.UpdatedAt) = (place, MapPlaces.After(before, clock.Now));
-            move = await MapPlaces.RememberAsync(db, bed, before, was, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct);
+            move = await MapPlaces.RememberAsync(db, settings, bed, before, was, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct);
             await db.SaveChangesAsync(ct);
             await held.CommitAsync(ct);
         }
@@ -180,6 +184,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
+    [NeedsFeature(Switches.Map)]
     public override async Task<UndoMoveResponse> UndoMove(UndoMoveRequest request, ServerCallContext context)
     {
         var (id, ct) = (Rpc.Id(request.Id, "Move"), context.CancellationToken);

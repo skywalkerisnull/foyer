@@ -101,9 +101,4 @@ public class GardenConditionsTests
     {
         public Task<HomeWeather?> GetAsync(DateOnly first, DateOnly last, CancellationToken ct = default) => throw new InvalidOperationException();
     }
-
-    private sealed class Chosen((Setting Setting, object Value)[] chosen) : ISettings
-    {
-        public T Get<T>(Setting<T> setting, Whom whom = default) => chosen.Where(c => c.Setting.Id == setting.Id).Select(c => (T)c.Value).DefaultIfEmpty(setting.Of(setting.Usual)).First();
-    }
 }

@@ -51,6 +51,8 @@ public sealed class FillEntity
     /// <summary>What the estimate had left just before.</summary>
     public decimal? ExpectedLeft { get; set; }
     public Guid? FilledBy { get; set; }
+    /// <summary>Wicking boxes were turned off for some of the time since. It was watered by hand then, if at all, so nothing is learned from what's found next.</summary>
+    public bool Unwatched { get; set; }
     /// <summary>When it was first seen to need filling after this, and when it was first probably empty. They stay put while the estimate wavers a little, so what someone cleared isn't back each time.</summary>
     public DateTimeOffset? LowFrom { get; set; }
     public DateTimeOffset? EmptyFrom { get; set; }

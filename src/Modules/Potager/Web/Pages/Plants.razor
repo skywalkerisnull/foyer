@@ -1,10 +1,11 @@
 @page "/potager/plants"
 @inject PotagerClient Api
+@inject IFeatures Features
 <PageTitle>Plants</PageTitle>
 @if (guide is not null)
 {
     <div class="wrap two">
-        <div class="head"><h1>Plants</h1><a class="btn" href="/potager/seeds">Seeds</a></div>
+        <div class="head"><h1>Plants</h1>@if (seeds) { <a class="btn" href="/potager/seeds">Seeds</a> }</div>
         <div class="col">
             @if (may && guide.MonthsToChange > 0)
             {
@@ -16,7 +17,7 @@
             }
             <section>
                 <h2>Start now</h2>
-                <p class="n">What you have seed for comes first, then your own list.@(guide.Says.Length > 0 ? " " + guide.Says : "")</p>
+                <p class="n">@(seeds ? "What you have seed for comes first, then your own list." : "Your own list comes first.")@(guide.Says.Length > 0 ? " " + guide.Says : "")</p>
                 @foreach (var plant in now) { @Row(plant) }
                 @if (now.Length == 0) { <p>Nothing we know of. Add a plant, or give one its months.</p> }
             </section>
@@ -69,6 +70,7 @@
     private IReadOnlyList<SeedToBuy> toBuy = [];
     private PlantNow[] now = [], soon = [], wait = [];
     private bool may;
+    private bool seeds => Features.On(Switches.Seeds);
 
     private static string Seed(SeedPacket p) => (p.Variety.Length > 0 ? p.Variety : GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()) + p.Age switch { SeedAge.Old => " (probably too old)", SeedAge.UseThisSeason => " (use this season)", _ => "" };
 
@@ -93,7 +95,7 @@
     protected override async Task OnInitializedAsync()
     {
         may = Context.User.May(PotagerPolicies.Plan);
-        var (all, buy) = (Api.PlantsAsync(Context.RequestAborted), Api.SeedsToBuyAsync(Context.RequestAborted));
+        var (all, buy) = (Api.PlantsAsync(Context.RequestAborted), seeds ? Api.SeedsToBuyAsync(Context.RequestAborted) : Task.FromResult<IReadOnlyList<SeedToBuy>>([]));
         var today = await Api.GuideAsync(ct: Context.RequestAborted);
         plants = await all;
         toBuy = await buy;
