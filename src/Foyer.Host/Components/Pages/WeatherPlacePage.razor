@@ -86,8 +86,9 @@
             </section>
             <section>
                 <h2>Where the weather comes from</h2>
-                @if (place.Trouble.Length > 0) { <p class="wrong" role="alert">@place.Trouble</p> }
-                @if (house.Trouble.Length > 0 && house.Trouble != place.Trouble) { <p class="wrong">@house.Trouble</p> }
+                @* data-standing: how things are, and not why a form was refused (js/foyer.js). *@
+                @if (place.Trouble.Length > 0) { <p class="wrong" role="alert" data-standing>@place.Trouble</p> }
+                @if (house.Trouble.Length > 0 && house.Trouble != place.Trouble) { <p class="wrong" data-standing>@house.Trouble</p> }
                 @if (place.Missing.Count > 0) { <p class="n">The forecast in use doesn't give @string.Join(", ", place.Missing). Whatever needs that says it can't tell.</p> }
                 @if (!house.Connected) { <p class="n">It can come from your own Home Assistant, and then nothing need leave the house. <a href="/connections">Connect it</a></p> }
                 <form method="post" action="/weather/place" @onsubmit="SourceAsync" @formname="source" novalidate>

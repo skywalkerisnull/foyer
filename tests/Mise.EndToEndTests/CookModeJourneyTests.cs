@@ -61,6 +61,31 @@ public class CookModeJourneyTests(E2eFixture fixture)
         if (focusId is not null) await page.WaitForFunctionAsync("id => document.activeElement && document.activeElement.id === id", focusId);
     }
 
+    /// <summary>These load the shell's script but have none of its frame (#app), so whatever the script reads from that must do without it: what stops
+    /// it halfway takes with it the words about a tap that failed, and the reload for a new build.</summary>
+    [Fact]
+    public async Task The_shells_script_runs_to_its_end_on_pages_without_its_frame()
+    {
+        var page = await OpenAsync(await StartAsync(), "?step=1", javaScript: true);
+        List<string> problems = [];
+        page.PageError += (_, e) => problems.Add(e);
+        await page.ReloadAsync();
+        await Expect(page.Locator("#app")).ToHaveCountAsync(0);
+        await page.RouteAsync("**/steps/1/claim", route => route.FulfillAsync(new() { Status = 500, Headers = new Dictionary<string, string> { ["X-Foyer"] = "test" } }));
+        await Phone(page).Locator("#claim-1").ClickAsync();
+        await Expect(page.Locator("#said")).ToContainTextAsync("That didn't save.");
+        Assert.Empty(problems);
+
+        foreach (var saved in new[] { "/_foyer/offline.html", "/mise/cook/offline" })
+        {
+            await page.GotoAsync(fixture.BaseUrl + saved);
+            await Expect(page.Locator("#app")).ToHaveCountAsync(0);
+            // One of the last things it sets.
+            await page.WaitForFunctionAsync("() => typeof window.foyer?.newest === 'function'");
+            Assert.Empty(problems);
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
