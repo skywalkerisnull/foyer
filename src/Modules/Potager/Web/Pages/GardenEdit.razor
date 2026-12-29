@@ -28,7 +28,7 @@
                     <AntiforgeryToken />
                     <input type="hidden" name="New.X" value="@New!.X" /><input type="hidden" name="New.Y" value="@New.Y" /><input type="hidden" name="New.Turn" value="@New.Turn" /><input type="hidden" name="New.Model" value="@New.Model" />
                     @* What Enter presses. *@
-                    <button class="unseen" name="New.Do" value="save" tabindex="-1" aria-hidden="true">Put it on the map</button>
+                    <button class="unseen" name="New.Do" value="save" id="enter" tabindex="-1" aria-hidden="true">Put it on the map</button>
                     @* It stays under the map, whatever's scrolled to below. *@
                     <div class="put-bar">
                         <div class="sh"><h2>@(kind switch { BedKind.Raised => Features.On(Switches.Wicking) ? "A wicking box" : "A raised bed", BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>

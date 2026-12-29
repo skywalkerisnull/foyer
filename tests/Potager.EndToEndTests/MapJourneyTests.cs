@@ -414,6 +414,32 @@ public partial class MapJourneyTests(Services services, Browser browser)
         Assert.Empty(phone.Problems);
     }
 
+    /// <summary>On a slow connection the form for a new one is still being drawn again, with a known planter's size, while they go on with it.</summary>
+    [Fact]
+    public async Task What_is_ticked_typed_and_pressed_while_the_form_is_drawn_again_isnt_lost()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        await phone.GoAsync("garden/edit?add=box");
+        var (asked, answer) = (new TaskCompletionSource(), new TaskCompletionSource());
+        await page.RouteAsync("**/potager/garden/edit*", async route =>
+        {
+            if (route.Request.Method == "POST" && asked.TrySetResult()) await answer.Task;
+            await route.ContinueAsync();
+        });
+        await Button(page, "WaterUps Square Planter").ClickAsync();
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await page.GetByLabel("It has a float that shows its level").CheckAsync();
+        await page.GetByLabel("Name", new() { Exact = true }).FillAsync("By the door");
+        await Button(page, "Put it on the map").ClickAsync();
+        answer.SetResult();
+
+        await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("By the door");
+        var bed = (await phone.Api.GetFromJsonAsync<JsonNode>("/potager/v1/garden", Ct))!["beds"]!.AsArray().Single(b => (string)b!["name"]! == "By the door")!;
+        Assert.Equal((47, 18, true), ((int)bed["widthCm"]!, (int)bed["reservoirLitres"]!, (bool)bed["hasFloat"]!));
+        Assert.Empty(phone.Problems);
+    }
+
     /// <summary>The steps are chosen in Settings, and the map goes by them. With SHOTS, the garden's settings and the map are kept to look at.</summary>
     [Fact]
     public async Task The_map_goes_by_the_steps_chosen_in_settings()

@@ -185,7 +185,7 @@
     const press = target.closest('form[data-place] button, form[data-add] button');
     if (press && STEPS[press.value]) { stop(); step(...STEPS[press.value]); return; }
     // Anything else waits for what's still being sent, so it isn't lost and Undo is of that.
-    const other = target.closest('#garden-edit a[href], header a[href], nav a[href], #undo, #off, #garden-edit .more button, #garden-edit .to button');
+    const other = target.closest('#garden-edit a[href], header a[href], nav a[href], #undo, #off, #garden-edit .more button, #garden-edit .to button, form[data-add] button');
     if (other && (timer || sending)) {
       stop();
       if (timer && other.id === 'undo') { putBack(); return; }
@@ -496,7 +496,7 @@
     mine.elements['Form.Turn'].dataset.was = theirs.elements['Form.Turn'].value;
   }
 
-  document.addEventListener('htmx:beforeRequest', event => { if (event.detail.elt?.matches?.('#garden-edit form')) [sending, asked] = [true, event.detail.xhr]; });
+  document.addEventListener('htmx:beforeRequest', event => { if (event.detail.elt?.matches?.('#garden-edit form')) { [sending, asked] = [true, event.detail.xhr]; typed.clear(); } });
   // After the shell's, which says whether it's an answer at all.
   document.addEventListener('htmx:beforeSwap', event => {
     const { detail } = event;
@@ -523,7 +523,18 @@
     if (!event.detail.successful) putBack();
     else if (resend) { resend = false; setTimeout(send); }
   });
-  document.addEventListener('htmx:afterSettle', () => { setup(); go(); });
+  // What was ticked or typed about a new one while its form was being drawn again goes in the one that came.
+  const typed = new Map();
+  function retype() {
+    if (sending || !typed.size) return;
+    for (const [name, now] of typed) {
+      const its = adding()?.elements[name];
+      if (its) its[typeof now === 'boolean' ? 'checked' : 'value'] = now;
+    }
+    typed.clear();
+    guess();
+  }
+  document.addEventListener('htmx:afterSettle', () => { retype(); setup(); go(); });
   // What was tapped while something was still being sent.
   function go() {
     if (!after || sending || timer || again) return;
@@ -544,6 +555,7 @@
     if (/\.(Wide|Long)$/.test(event.target.name)) guess();
     if (event.target.form?.matches('[data-line]')) lined();
     if (!map?.edit) return;
+    if (sending && event.target.form === adding()) typed.set(event.target.name, event.target.type === 'checkbox' ? event.target.checked : event.target.value);
     if (event.target.form === form()) draw(place()); else if (event.target.form === adding()) drawNew();
   });
   addEventListener('submit', event => {
