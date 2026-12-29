@@ -45,7 +45,7 @@ public class PermissionTests(Services services)
 
     private static readonly string[] FreeForms =
     [
-        "/prospera/accounts/group", "/prospera/choose/link", "/prospera/forecast/people", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/search/show",
+        "/prospera/accounts/group", "/prospera/choose/link", "/prospera/flow/period", "/prospera/forecast/people", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/search/show",
     ];
 
     private static HashSet<string> Listed(string names) => [.. names.Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];

@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
 [CopiesFit(true, because: "an older copy has no answers, and a payment without one is one that the forecast's rules decide about")]
-public partial class _20261229054951_PaymentAnswers : Migration
+public partial class _20261229064457_PaymentAnswers : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

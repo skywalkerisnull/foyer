@@ -1,4 +1,4 @@
-@* What came in and went out in a period, by category, the most first. Beside each, what the month before had. *@
+@* What came in and went out in a period, by category, the most first. Beside each, what the time before had. *@
 @foreach (var (title, rows, total, last, loose, lastLoose) in new[]
 {
     ("Money out", Rows(Now.Spending, Then?.Spending, -1), -Now.SpendingCents, -(Then?.SpendingCents ?? 0), -Now.UncategorisedOutCents, -(Then?.UncategorisedOutCents ?? 0)),
@@ -16,13 +16,13 @@
                     <div class="row-main"><a class="row-name" href="@Address(row.Id)">@row.Name</a></div>
                     <span class="row-end"><span class="amount"><Money Cents="row.Now" /></span></span>
                     <span class="bar bar--thin" aria-hidden="true"><span class="bar-fill" style="width:@Width(row.Now, largest)"></span></span>
-                    @if (Then is not null) { <span class="row-meta cat-then"><Money Cents="row.Then" /> in @ThenName</span> }
+                    @if (Then is not null) { <span class="row-meta cat-then"><Money Cents="row.Then" /> @ThenName</span> }
                 </li>
             }
             @if (loose != 0 || lastLoose != 0)
             {
                 <li>
-                    <div class="row-main"><a class="row-name" href="@Address(TransactionFilter.NoCategory)">Not counted: no category</a>@if (Then is not null) { <span class="row-meta"><Money Cents="lastLoose" /> in @ThenName</span> }</div>
+                    <div class="row-main"><a class="row-name" href="@Address(TransactionFilter.NoCategory)">Not counted: no category</a>@if (Then is not null) { <span class="row-meta"><Money Cents="lastLoose" /> @ThenName</span> }</div>
                     <span class="amount"><Money Cents="loose" /></span>
                 </li>
             }
@@ -35,14 +35,15 @@
     /// <summary>The period, for the links.</summary>
     [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
     [Parameter, EditorRequired] public GetMoneyInOutResponse Now { get; set; } = null!;
-    /// <summary>The month before; null for a pay cycle.</summary>
+    /// <summary>The time before, as long; null for a pay cycle.</summary>
     [Parameter] public GetMoneyInOutResponse? Then { get; set; }
+    /// <summary>When that was, as it follows an amount: <c>in November</c>, or <c>from 21 Oct to 24 Nov</c>.</summary>
     [Parameter] public string ThenName { get; set; } = "";
 
     private sealed record Row(string Id, string Name, long Now, long Then);
 
     /// <param name="now">This period's, the most first.</param>
-    /// <param name="then">What only the month before had comes after.</param>
+    /// <param name="then">What only the time before had comes after.</param>
     /// <param name="sign">-1 shows money out as a plain amount; a refund larger than the spending is then below zero.</param>
     private static List<Row> Rows(IReadOnlyList<CategoryAmount> now, IReadOnlyList<CategoryAmount>? then, int sign)
     {
@@ -52,7 +53,7 @@
         long AmountOf(IReadOnlyList<CategoryAmount> all, string id) => sign * (all.FirstOrDefault(c => c.CategoryId == id)?.AmountCents ?? 0);
     }
 
-    private RenderFragment? Before(long cents) => Then is null ? null : @<span class="row-meta"> <Money Cents="cents" /> in @ThenName</span>;
+    private RenderFragment? Before(long cents) => Then is null ? null : @<span class="row-meta"> <Money Cents="cents" /> @ThenName</span>;
 
     private string Address(string category) => new TransactionFilter
     {

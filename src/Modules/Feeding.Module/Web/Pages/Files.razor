@@ -12,6 +12,10 @@
     @if (Added is { } added)
     {
         <div class="done" role="status"><Icon Name="check" /><span>@added brought in</span></div>
+        @if (FileEndpoints.Told(Held, Context.User, Told) is { } before)
+        {
+            @Wrongs(before, "weren't brought in")
+        }
     }
     @if (Cleared is { } cleared)
     {
@@ -56,7 +60,7 @@
                 <p class="n">A workbook with a sheet for each.</p>
                 <div class="btns"><button class="btn" name="all" value="Workbook">Download for Excel</button></div>
                 <h3>Everything</h3>
-                <p class="n">All that's recorded@(several ? " of every child" : "") in one JSON file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
+                <p class="n">All that's recorded@(several ? " of every child" : "") in one JSON file, to keep. Only feeds, nappies, measurements, sleeps and events can be brought in again, so it isn't a backup of the rest. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
                 <div class="btns"><button class="btn" name="all" value="Everything">Download everything</button></div>
             </form>
         </section>
@@ -76,17 +80,7 @@
                 {
                     <p class="state"><Icon Name="bell" />@warning</p>
                 }
-                @if (found.ProblemCount > 0)
-                {
-                    <h3>@Words.Count(found.ProblemCount, "row", "rows") can't be brought in</h3>
-                    <ul class="rows-wrong">
-                        @foreach (var problem in found.Problems)
-                        {
-                            <li><strong>@problem.Table, row @problem.Row:</strong> @problem.Reason.</li>
-                        }
-                    </ul>
-                    <p class="n">@(found.ProblemCount > found.Problems.Count ? $"These are the first {found.Problems.Count}. " : "")Correct the file and bring it in again: what's here by then isn't doubled.</p>
-                }
+                @Wrongs(found, "can't be brought in")
                 @if (found.LeftOut.Count > 0)
                 {
                     <p class="n">Also in the file, and not brought in: @Words.And(found.LeftOut).</p>
@@ -99,7 +93,10 @@
                 }
                 else
                 {
-                    <p>There's nothing new in it.</p>
+                    @if (found.ProblemCount == 0 || found.Kinds.Any(k => k.AlreadyThere > 0))
+                    {
+                        <p>There's nothing @(found.ProblemCount > 0 ? "else " : "")new in it.</p>
+                    }
                     <div class="btns"><a class="btn" href="@Api.To("/feeding/files")">Choose another</a></div>
                 }
             }
@@ -152,6 +149,7 @@
     [SupplyParameterFromQuery] private string? Last { get; set; }
     [SupplyParameterFromQuery] private string? Wrong { get; set; }
     [SupplyParameterFromQuery] private int? Added { get; set; }
+    [SupplyParameterFromQuery] private string? Told { get; set; }
     [SupplyParameterFromQuery] private int? Cleared { get; set; }
     [SupplyParameterFromQuery] private int? Days { get; set; }
     /// <summary>How many, and today is one of them. None is all of them.</summary>
@@ -164,6 +162,20 @@
     private string? ready;
     private bool several;
     private string? wrong;
+
+    private static RenderFragment Wrongs(ImportRecordsResponse of, string how) => @<text>
+        @if (of.ProblemCount > 0)
+        {
+            <h3>@Words.Count(of.ProblemCount, "row", "rows") @how</h3>
+            <ul class="rows-wrong">
+                @foreach (var problem in of.Problems)
+                {
+                    <li><strong>@problem.Table, row @problem.Row:</strong> @problem.Reason.</li>
+                }
+            </ul>
+            <p class="n">@(of.ProblemCount > of.Problems.Count ? $"These are the first {of.Problems.Count}. " : "")Correct the file and bring it in again: what's here by then isn't doubled.</p>
+        }
+    </text>;
 
     protected override async Task OnInitializedAsync()
     {

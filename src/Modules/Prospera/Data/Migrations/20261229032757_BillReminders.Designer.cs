@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261229054951_PaymentAnswers")]
-partial class _20261229054951_PaymentAnswers
+[Migration("20261229032757_BillReminders")]
+partial class _20261229032757_BillReminders
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -487,6 +487,48 @@ partial class _20261229054951_PaymentAnswers
                 b.HasIndex("CategoryId");
 
                 b.ToTable("bank_categories");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.BillReminderEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<Guid>("What")
+                    .HasColumnType("uuid")
+                    .HasColumnName("what");
+
+                b.Property<DateOnly>("Due")
+                    .HasColumnType("date")
+                    .HasColumnName("due");
+
+                b.Property<string>("Telling")
+                    .HasMaxLength(10)
+                    .HasColumnType("character varying(10)")
+                    .HasColumnName("telling");
+
+                b.Property<int>("Again")
+                    .HasColumnType("integer")
+                    .HasColumnName("again");
+
+                b.Property<DateTimeOffset?>("At")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("at");
+
+                b.Property<string>("Notice")
+                    .IsRequired()
+                    .HasMaxLength(80)
+                    .HasColumnType("character varying(80)")
+                    .HasColumnName("notice");
+
+                b.Property<bool>("Over")
+                    .HasColumnType("boolean")
+                    .HasColumnName("over");
+
+                b.HasKey("PersonId", "What", "Due", "Telling");
+
+                b.ToTable("bill_reminders");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>
@@ -1448,32 +1490,6 @@ partial class _20261229054951_PaymentAnswers
                     });
             });
 
-        modelBuilder.Entity("Prospera.Server.Data.PaymentAnswerEntity", b =>
-            {
-                b.Property<Guid>("TransactionId")
-                    .HasColumnType("uuid")
-                    .HasColumnName("transaction_id");
-
-                b.Property<string>("Answer")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)")
-                    .HasColumnName("answer");
-
-                b.Property<uint>("Version")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("xid")
-                    .HasColumnName("xmin");
-
-                b.HasKey("TransactionId");
-
-                b.ToTable("payment_answers", t =>
-                    {
-                        t.HasCheckConstraint("ck_payment_answers_answer", "answer IN ('OneOff', 'Again')");
-                    });
-            });
-
         modelBuilder.Entity("Prospera.Server.Data.PersonEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1752,6 +1768,10 @@ partial class _20261229054951_PaymentAnswers
                     .HasColumnType("uuid")
                     .HasColumnName("person_id");
 
+                b.Property<short?>("RemindDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("remind_days");
+
                 b.Property<string>("TimeZone")
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
@@ -1780,6 +1800,8 @@ partial class _20261229054951_PaymentAnswers
                         t.HasCheckConstraint("ck_recurring_items_match_text", "match_text <> ''");
 
                         t.HasCheckConstraint("ck_recurring_items_recur", "frequency <> 'Once'");
+
+                        t.HasCheckConstraint("ck_recurring_items_remind", "remind_days BETWEEN -1 AND 28");
 
                         t.HasCheckConstraint("ck_recurring_items_transfer_has_other_account", "(kind = 'Transfer') = (other_account_id IS NOT NULL) AND (kind = 'Transfer') = (category_id IS NULL)");
 
@@ -2890,6 +2912,15 @@ partial class _20261229054951_PaymentAnswers
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.BillReminderEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.BudgetAccountEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -3178,15 +3209,6 @@ partial class _20261229054951_PaymentAnswers
                     .WithMany()
                     .HasForeignKey("SuperAccountId")
                     .OnDelete(DeleteBehavior.Restrict);
-            });
-
-        modelBuilder.Entity("Prospera.Server.Data.PaymentAnswerEntity", b =>
-            {
-                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
-                    .WithOne()
-                    .HasForeignKey("Prospera.Server.Data.PaymentAnswerEntity", "TransactionId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
             });
 
         modelBuilder.Entity("Prospera.Server.Data.PersonTaxEntity", b =>

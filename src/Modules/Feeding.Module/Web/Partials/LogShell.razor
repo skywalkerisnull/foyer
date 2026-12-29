@@ -11,6 +11,11 @@
     {
         <input type="hidden" name="client_id" value="@(Of.Posted.Form == Name ? Of.Posted["client_id"] : Guid.NewGuid().ToString())" />
     }
+    @if (!Of.Editing && Name is ("log-feed" or "log-nappy"))
+    {
+        @* When Save was pressed, if the phone keeps it (assets/waits.js): one logged as it was had wakes them. *@
+        <input type="hidden" name="pressed" value="" />
+    }
     @if (Of.Posted.Form == Name && (Of.Error("") ?? Of.Error("baby_id")) is { } wrong)
     {
         <p class="wrong" role="alert">@wrong</p>

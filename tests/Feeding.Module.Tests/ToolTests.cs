@@ -6,6 +6,8 @@ using Feeding.Contracts.V1;
 using Feeding.Module.Tests.Api;
 using Foyer;
 using Google.Protobuf.Reflection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 
@@ -513,7 +515,7 @@ public class ToolTests(Containers containers)
     [Fact]
     public async Task A_dose_or_a_feed_goes_by_whether_that_child_has_the_medicine()
     {
-        await using var app = await FeedingApp.StartAsync(containers);
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Home:TimeZone=UTC");
         await using var helper = await ConnectAsync(app);
         using var api = await app.ApiAsync();
         var home = await AlsoForTests.HomeAsync(api);
@@ -535,7 +537,28 @@ public class ToolTests(Containers containers)
         (asked, _) = await helper.AskAsync("log_feed", new { breastMinutes = 5, vitaminD = true, child = "Jay" });
         Assert.StartsWith("For “Jay”: Record a feed with vitamin D", asked, StringComparison.Ordinal);
         Assert.Contains("it needs 20h", asked, StringComparison.Ordinal);
-        await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true, child = "Wren" });
+        static string When(double ago) => DateTime.UtcNow.AddHours(-ago).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        var hers = (int)(await helper.ReadAsync("log_feed", new { breastMinutes = 5, vitaminD = true, child = "Wren" }))!["id"]!;
+        // Moved, or ticked later, it's as much a dose. Anything else about the feed changes without being asked.
+        await helper.ReadAsync("change_feed", new { id = hers, breastMinutes = 6, child = "Wren" });
+        var before = (int)(await helper.ReadAsync("log_feed", new { breastMinutes = 5, time = When(3), child = "Wren" }))!["id"]!;
+        (asked, _) = await helper.AskAsync("change_feed", new { id = before, vitaminD = true, child = "Wren" });
+        Assert.StartsWith("For “Wren”: Change a feed to one with vitamin D", asked, StringComparison.Ordinal);
+        Assert.Contains("it needs 20h", asked, StringComparison.Ordinal);
+
+        // The nappy of a visit moves its feed.
+        int both;
+        await using (var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken))
+        {
+            var visit = new Feeding.Models.FeedingEntry { BabyId = 1, DateTime = DateTime.UtcNow.AddHours(-60), IsBF = true, VitaminDAdministered = true, WetNappies = Feeding.Models.NappiesType.S };
+            db.Add(visit);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+            both = visit.Id;
+        }
+
+        await helper.ReadAsync("change_nappy", new { id = both, wet = "Large", child = "Wren" });
+        (asked, _) = await helper.AskAsync("change_nappy", new { id = both, time = When(2), child = "Wren" });
+        Assert.StartsWith("For “Wren”: Change a nappy to one with vitamin D", asked, StringComparison.Ordinal);
     }
 
     /// <summary>A food is every child's, though it was logged for one.</summary>

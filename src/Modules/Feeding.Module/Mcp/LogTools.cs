@@ -47,7 +47,8 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [NeedsFeature(Switches.Feeds)]
     [Rpc("GetFeed", "UpdateFeed", "ListBabies")]
     [McpServerTool(Name = "change_feed", Title = "Change a feed", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Changes a feed. Only what's given changes.")]
+    [AsksFirst(Says = nameof(SaysChangeFeed))]
+    [Description("Changes a feed. Vitamin D ticked now, or moved with it, asks first when that's too soon for the medicine of that name. Only what's given changes.")]
     public async Task<string> ChangeFeed([Description(Id)] int id, int? breastMinutes = null, int? ebmMl = null, int? formulaMl = null, bool? breast = null, bool? ebm = null, bool? formula = null, bool? vitaminD = null,
         [Description(Attached)] string? attachment = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
@@ -67,6 +68,22 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
             if (formula == false) f.ClearFormulaMl();
             Fill(f, breastMinutes, ebmMl, formulaMl, attachment, notes);
         }, ct));
+    }
+
+    [Rpc("GetFeed", "GetDoseCheck", "ListBabies")]
+    private async Task<string?> SaysChangeFeed(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child")));
+        var feed = await api.GetAsync<Feed>("feed", Telling.Held<int>(call, "id"), ct);
+        var time = tell.At(Telling.HeldOr<string>(call, "time")) ?? feed.Time;
+        if (!(Telling.HeldOr<bool?>(call, "vitaminD") ?? feed.VitaminD) || (feed.VitaminD && time.Equals(feed.Time))) return null;
+        return await SaysVitaminDAsync("feed", feed.Id, time, ct);
+    }
+
+    private async Task<string?> SaysVitaminDAsync(string what, int id, Google.Protobuf.WellKnownTypes.Timestamp time, CancellationToken ct)
+    {
+        var check = await api.VitaminDCheckAsync(time.ToDateTime(), ct, but: id);
+        return check.Fine ? null : tell.Say($"Change a {what} to one with vitamin D, given at {tell.Said(time)}. {tell.Against(check)}");
     }
 
     private static void Fill(Feed f, int? breastMinutes, int? ebmMl, int? formulaMl, string? attachment, string? notes)
@@ -94,7 +111,8 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [NeedsFeature(Switches.Nappies)]
     [Rpc("GetNappy", "UpdateNappy", "ListBabies")]
     [McpServerTool(Name = "change_nappy", Title = "Change a nappy", Destructive = true, Idempotent = true, OpenWorld = false)]
-    [Description("Changes a nappy. Only what's given changes.")]
+    [AsksFirst(Says = nameof(SaysChangeNappy))]
+    [Description("Changes a nappy. One changed at a feed moves the feed too, and asks first when vitamin D given with it would then be too soon. Only what's given changes.")]
     public async Task<string> ChangeNappy([Description(Id)] int id, Size? wet = null, Size? dirty = null, Stool? stool = null, Colour? colour = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));
@@ -108,6 +126,15 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
             if (colour is { } c) n.Colour = (NappyColour)(int)c;
             n.Notes = notes ?? n.Notes;
         }, ct));
+    }
+
+    [Rpc("GetNappy", "GetDoseCheck", "ListBabies")]
+    private async Task<string?> SaysChangeNappy(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child")));
+        if (tell.At(Telling.HeldOr<string>(call, "time")) is not { } time) return null;
+        var nappy = await api.GetAsync<Nappy>("nappy", Telling.Held<int>(call, "id"), ct);
+        return !nappy.VitaminD || time.Equals(nappy.Time) ? null : await SaysVitaminDAsync("nappy", nappy.Id, time, ct);
     }
 
     [NeedsFeature(Switches.Sleep)]
@@ -199,7 +226,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         return tell.Of(await tell.ChangeAsync<Dose>("dose", id, d => (d.MedicineId, d.Notes, d.Time) = (medicineId ?? d.MedicineId, notes ?? d.Notes, tell.At(time) ?? d.Time), ct));
     }
 
-    [Rpc("GetDose", "GetMedicine", "ListBabies")]
+    [Rpc("GetDose", "GetDoseCheck", "ListBabies")]
     private async Task<string?> SaysChangeDose(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
     {
         using var whose = tell.Only(await tell.ChildAsync(Telling.HeldOr<string>(call, "child")));
@@ -207,9 +234,10 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
         var time = tell.At(Telling.HeldOr<string>(call, "time")) ?? dose.Time;
         var medicine = Telling.HeldOr<int?>(call, "medicineId") ?? dose.MedicineId;
         if (time.Equals(dose.Time) && medicine == dose.MedicineId) return null;
-        var to = medicine == dose.MedicineId ? null : await api.GetAsync<Medicine>("medicine", medicine, ct);
-        var (name, unsaid) = (to?.Name ?? dose.MedicineName, to is { ForBaby.Said: false });
-        return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(name)}, given {tell.Said(time)}.{(unsaid ? " Nobody has said this child has it." : "")}");
+        var check = await api.DoseCheckAsync(medicine, time.ToDateTime(), ct, but: dose.Id);
+        // It's known already that they were given this one.
+        if (medicine == dose.MedicineId) check.Unsaid = false;
+        return tell.Say($"Change the dose of {AsksFirstAttribute.Named(dose.MedicineName)} given {tell.Said(dose.Time)} to {AsksFirstAttribute.Named(check.Medicine?.Name ?? dose.MedicineName)}, given {tell.Said(time)}. {tell.Against(check)}".TrimEnd());
     }
 
     [NeedsFeature(Switches.Measurements)]
