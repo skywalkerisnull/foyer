@@ -53,10 +53,10 @@ internal static class MissingDays
 
         return new(by, stretched, moved, added);
 
-        // Whether the others have had more since then, by half of what this one had or more. Those that are old too say nothing of it.
+        // Whether the others have had more since then, by half of what this one had or more. Those that are old too say nothing of it, even when they end a few days later.
         bool HasMoved(Guid account, long own, DateOnly last, int full)
         {
-            var others = counted.Where(c => c.Account != account && !(ends.TryGetValue(c.Account, out var its) && Full(weeks, its) < weeks.Count)).ToList();
+            var others = counted.Where(c => c.Account != account && !ends.ContainsKey(c.Account)).ToList();
             var (before, after, rest) = ((Int128)others.Where(c => c.On <= last).Sum(c => c.Cents), (Int128)others.Where(c => c.On > last).Sum(c => c.Cents), weeks.Count - full);
             return 2 * ((after * full) - (before * rest)) >= (Int128)own * rest;
         }

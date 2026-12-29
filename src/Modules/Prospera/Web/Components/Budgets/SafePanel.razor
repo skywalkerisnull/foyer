@@ -140,7 +140,7 @@ else
         {
             <Notice Tone="Notice.NoticeTone.Warn">
                 <p><strong>This may be wrong.</strong> @string.Join(' ', old.Select(a => a.LatestTransaction is null
-                    ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))@(SafeText.IsBesideForecast(Safe) ? " The forecast fills in the days since, and this doesn't." : "")</p>
+                    ? $"{Names.AccountName(a.AccountId)} has no transactions yet." : $"The latest transaction in {Names.AccountName(a.AccountId)} is {today.DayNumber - a.LatestTransaction.ToDay().DayNumber} days old."))@(SafeText.IsBesideForecast(Safe) ? " The forecast fills in what it can of the days since, and this doesn't." : "")</p>
                 @if (Safe.Awaited.Count == 0) { <PanelLink Class="btn" Query="false" Href="/prospera/import">Import</PanelLink> }
             </Notice>
         }

@@ -58,6 +58,34 @@ public class MissingDaysTests
         Assert.Equal(comesTo, covered.ByAccount.GetValueOrDefault(Card));
     }
 
+    /// <summary>
+    /// All files are eight weeks old, the card's from a few days before everyday's, whose week after that was a dear one. Nothing says that either took over from the other.
+    /// </summary>
+    [Fact]
+    public void Accounts_that_are_all_old_take_over_from_none()
+    {
+        var ends = new Dictionary<Guid, DateOnly> { [Everyday] = Weeks.From.AddDays((7 * 5) + 5), [Card] = Weeks.From.AddDays((7 * 5) - 2) };
+        // The card has four full weeks, everyday five, and $900 in the fifth.
+        var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 4), .. Weekly(Everyday, 900_00, 4, 5), .. Weekly(Card, 350_00, 0, 4)], ends);
+
+        Assert.Empty(covered.Moved);
+        // 2,100 x 13 / 5 and 1,400 x 13 / 4.
+        Assert.Equal((5_460_00L, 4_550_00L), (covered.ByAccount[Everyday], covered.ByAccount[Card]));
+        // Eight weeks of the card's 350, in 770 a week.
+        Assert.Equal(2_800_00, MissingDays.Lacking(770_00, covered, new Dictionary<Guid, int> { [Everyday] = 51, [Card] = 56 }, Everyday, moneyOut: true)[Card]);
+    }
+
+    /// <summary>The card's file is a month old, so the $1,400 that paid it since has no other side and counts as spending: it stands for what the card bought.</summary>
+    [Fact]
+    public void A_card_payment_that_is_not_marked_stands_for_what_the_card_bought()
+    {
+        var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 13), (Everyday, Weeks.From.AddDays(80), 1_400_00, false), .. Weekly(Card, 350_00, 0, 9)], new Dictionary<Guid, DateOnly> { [Card] = CardEnds });
+
+        Assert.Equal([Card], covered.Moved);
+        Assert.Equal((5_300_00L, 3_150_00L, 0L), (covered.ByAccount[Everyday], covered.ByAccount[Card], covered.AddedCents));
+        Assert.Empty(MissingDays.Lacking(650_00, covered, new Dictionary<Guid, int> { [Card] = 28 }, Everyday, moneyOut: true));
+    }
+
     /// <summary>Two weeks are too few to stretch, and enough to see that the others took over.</summary>
     [Fact]
     public void One_that_stopped_long_ago_is_taken_over_too()
