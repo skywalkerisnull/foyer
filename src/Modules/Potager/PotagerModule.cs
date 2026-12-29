@@ -16,7 +16,7 @@ public sealed class PotagerModule : IModule, IHasCard
 
     public ModuleInfo Info { get; } = new(Id, "Potager", "Garden", "potager", "light-dark(#9ccc4f,#a8d65c)",
         [
-            new("/potager/garden", "Garden", "potager", ["/potager/beds", "/potager/plantings"]),
+            new("/potager/garden", "Garden", "potager", ["/potager/beds", "/potager/plantings", "/potager/supports"]),
             new("/potager/jobs", "Jobs", "check", Badge: "/potager/_parts/jobs"),
             new("/potager/plants", "Plants", "book", ["/potager/seeds"]),
             new("/potager/harvests", "Harvests", "box"),
@@ -27,7 +27,7 @@ public sealed class PotagerModule : IModule, IHasCard
 
     public Type Card => typeof(Web.Parts.HomeCard);
 
-    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools), typeof(MapTools), typeof(BoxTools)];
+    public IReadOnlyList<Type> Tools => [typeof(GardenTools), typeof(SeedTools), typeof(MapTools), typeof(SupportTools), typeof(BoxTools)];
     public string ToolsGuide => GardenTools.Guide;
 
     public void AddClient(IServiceCollection services, IConfiguration configuration) => services.AddFoyerApiClient<PotagerClient>(configuration);
@@ -40,6 +40,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<Boxes>();
         services.AddScoped<GardenConditions>();
         services.AddScoped<Frosts>();
+        services.AddScoped<Supports>();
         services.AddScoped<ReadyNotices>();
         services.AddScoped<FillNotices>();
         services.AddScoped<FrostNotices>();
@@ -59,6 +60,7 @@ public sealed class PotagerModule : IModule, IHasCard
         routes.MapGrpcService<PlantGrpcService>();
         routes.MapGrpcService<PlantingGrpcService>();
         routes.MapGrpcService<SeedGrpcService>();
+        routes.MapGrpcService<SupportGrpcService>();
         routes.MapGrpcService<JobGrpcService>();
         routes.MapGrpcService<WickingGrpcService>();
         routes.MapGrpcService<HarvestGrpcService>();

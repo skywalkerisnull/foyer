@@ -409,6 +409,7 @@ public sealed class SettingsCascadeTests(Services services)
         SettingKind.TimeZone => "Australia/Perth",
         SettingKind.TimeOfDay => s.Usual == "18:30" ? "18:45" : "18:30",
         SettingKind.Text => "Something else",
+        SettingKind.Order => string.Join(',', s.Usual.Split(',').Reverse()),
         _ => (int.Parse(s.Usual, CultureInfo.InvariantCulture) is var n && n < s.Most ? n + 1 : n - 1).ToString(CultureInfo.InvariantCulture),
     };
 
@@ -466,6 +467,7 @@ public sealed class SettingsCascadeTests(Services services)
                     SettingKind.TimeZone => most ? "Pacific/Kiritimati" : "Pacific/Pago_Pago",
                     SettingKind.TimeOfDay => most ? "23:59" : "00:00",
                     SettingKind.Text => most ? new('x', s.Most) : "",
+                    SettingKind.Order => most ? string.Join(',', s.Usual.Split(',').Reverse()) : s.Usual,
                     _ => (most ? s.Most : s.Least).ToString(CultureInfo.InvariantCulture),
                 };
             }

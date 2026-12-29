@@ -193,6 +193,8 @@ internal static class ChangeText
                 return new(from.NewValue is null || !from.HasNewValue ? "turned shared spending off" : from.HasOldValue ? $"changed when shared spending starts to {Show("start_week", from.NewValue)}" : $"turned shared spending on from {Show("start_week", from.NewValue)}", []);
             case "owed" when fields.TryGetValue("owed_opening_cents", out var owed):
                 return new($"changed what {Value(fields, "by") ?? "the household"} owed {Value(fields, "name")} when shared spending started from {Show("amount_cents", owed.OldValue)} to {Show("amount_cents", owed.NewValue)}", []);
+            case "week_starts" when fields.TryGetValue("week_starts", out var day):
+                return new($"changed the day budget weeks start on from {day.OldValue} to {day.NewValue}", []);
             case "usual_for":
                 return UsualFor(Value(fields, "name") ?? "a category", fields);
         }

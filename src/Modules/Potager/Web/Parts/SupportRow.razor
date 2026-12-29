@@ -1,0 +1,6 @@
+<a class="li" href="/potager/supports/@Its.Id"><span class="grow"><strong>@Its.Called</strong><small>@GardenText.Support(Its)</small>@if (Shade.Length > 0) { <small>@Shade</small> }</span><Icon Name="right" /></a>
+
+@code {
+    [Parameter, EditorRequired] public Support Its { get; set; } = new();
+    [Parameter] public string Shade { get; set; } = "";
+}

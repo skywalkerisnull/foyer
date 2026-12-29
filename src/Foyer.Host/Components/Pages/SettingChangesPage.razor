@@ -14,7 +14,7 @@
             <ol class="changes">
                 @foreach (var c in changes)
                 {
-                    <li class="li"><span class="grow"><strong>@NameOf(c.Part): @c.Title@(c.Subject.Length > 0 ? $", for {c.Subject}" : "")</strong><small>From @Usual(c.Was) to @Usual(c.Became)@(c.ChangedBy.Length > 0 ? $", by {c.ChangedBy}" : ""), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, h:mm tt", SettingsLook.Au)</small></span></li>
+                    <li class="li"><span class="grow"><strong>@NameOf(c.Part): @c.Title@(c.Subject.Length > 0 ? $", for {c.Subject}" : "")</strong><small>From @Usual(c.Was) to @Usual(c.Became)@(c.ChangedBy.Length > 0 ? $", by {c.ChangedBy}" : ""), @TimeZoneInfo.ConvertTime(c.At.ToDateTimeOffset(), zone).ToString("d MMMM yyyy, " + Wording.Time, SettingsLook.Au)</small></span></li>
                 }
             </ol>
             @if (changes.Count >= SettingChanges.Most) { <p class="n">These are the newest @SettingChanges.Most.</p> }

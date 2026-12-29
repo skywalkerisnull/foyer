@@ -73,3 +73,12 @@ internal sealed class ShellDates(ProsperaApiClient api, HouseholdClock home, Per
         return became is null ? kind : $"{kind} · {became}";
     }
 }
+
+/// <summary>Which day budget weeks start on, for Foyer's settings page: it's kept with the budgets, and changed on a page of Prospera's own.</summary>
+internal sealed class ShellSettings(ProsperaApiClient api) : IKeepsSettings
+{
+    public string Module => ProsperaModule.Id;
+
+    public async Task<IReadOnlyList<KeptByPart>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => ShellAsker.MayBeTold(user) && await api.GetWeekStartAsync(ct) is var now
+        ? [new(ProsperaSettings.WeekStarts.Id, now.Starts.ToDay().ToString(), BudgetForms.WeekStartsPage, now.ChangeTime?.ToDateTimeOffset())] : [];
+}

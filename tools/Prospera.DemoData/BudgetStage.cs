@@ -62,7 +62,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
         Current = "starting the budgets";
         foreach (var budget in plan.Budgets.Values.Where(b => HistoryStage.FromDate(b.StartWeek) > plan.StartWeek))
         {
-            await api.PutAsync<Budget>($"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Id = budget.Id, Version = budget.Version, StartWeek = HistoryStage.ToDate(plan.StartWeek) }, ct);
+            await api.PutAsync<Budget>($"/prospera/v1/budgets/{budget.Id}", new UpdateBudgetRequest { Id = budget.Id, Version = budget.Version, WeekNumber = budget.WeekNumber, StartWeek = HistoryStage.ToDate(plan.StartWeek) }, ct);
         }
 
         Finished($"3 budgets start no later than {plan.StartWeek:yyyy-MM-dd}");
@@ -80,6 +80,7 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
                 WeeklyCents = envelope.WeeklyCents,
                 OpeningCents = envelope.OpeningCents,
                 StartWeek = HistoryStage.ToDate(plan.StartWeek),
+                WeekNumber = plan.Budgets[design.Budget].WeekNumber,
                 CategoryIds = { envelope.CategoryIds },
                 AccountIds = { envelope.AccountIds },
             }, ct)).Id;
@@ -132,7 +133,9 @@ internal sealed class BudgetStage(Ready ready, TextWriter output)
 
         // Asking for the budgets makes them, as opening the budget page does, so it comes after every other check.
         var budgets = await FindBudgetsAsync(accounts, ct);
-        var start = today.AddDays(-7 * WeeksBefore - ((int)today.DayOfWeek + 6) % 7);
+        // Monday until the home chooses another: the contract's days are .NET's, but for Sunday, which is 7.
+        var starts = budgets[Joint].WeekStarts is var day and not Google.Type.DayOfWeek.Unspecified ? (int)day % 7 : 1;
+        var start = today.AddDays(-7 * WeeksBefore - ((int)today.DayOfWeek - starts + 7) % 7);
 
         var spent = new Dictionary<AccountKey, IReadOnlyList<Transaction>>();
         foreach (var (key, budget) in budgets) spent[key] = await TransactionsAsync(api, budget.AccountIds, today.AddMonths(-14), ct);

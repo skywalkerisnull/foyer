@@ -225,6 +225,8 @@ message Growing {
   int32 count = 7;
   // "Tomato family". Empty when nobody has said.
   string family_name = 8;
+  // It climbs, and has nothing to climb yet. Only said by GetGarden for today and GetBed.
+  bool needs_support = 9;
 }
 
 message ListBedsRequest {}

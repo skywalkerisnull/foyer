@@ -35,12 +35,17 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
 
     public async Task<IReadOnlyList<Contracts.Home.V1.Setting>> SettingsAsync(CancellationToken ct = default) => (await SendAsync<ListSettingsResponse>(HttpMethod.Get, "v1/settings", null, ct)).Settings;
     /// <param name="subject">One of what its part looks after, or null for the household.</param>
-    public Task ChooseSettingAsync(string id, string value, string? subject = null, CancellationToken ct = default)
+    /// <param name="deletes">How many things they were told it would delete.</param>
+    public Task ChooseSettingAsync(string id, string value, string? subject = null, CancellationToken ct = default, int deletes = 0)
     {
-        var change = new UpdateSettingRequest { Value = value };
+        var change = new UpdateSettingRequest { Value = value, Deletes = deletes };
         if (subject is not null) change.Subject = subject;
         return SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), change, ct);
     }
+
+    /// <summary>What a change would delete.</summary>
+    public Task<GetSettingEffectResponse> SettingEffectAsync(string id, string value, CancellationToken ct = default) =>
+        SendAsync<GetSettingEffectResponse>(HttpMethod.Get, $"v1/settings/{Uri.EscapeDataString(id)}/effect?value={Uri.EscapeDataString(value)}", null, ct);
 
     /// <summary>What the household chose, or what was chosen for one subject, taken back.</summary>
     /// <param name="chosen">What it was seen to be, so that a newer choice isn't taken back unseen.</param>

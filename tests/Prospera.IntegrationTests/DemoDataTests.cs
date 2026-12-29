@@ -81,6 +81,19 @@ public sealed class DemoDataTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
+    public async Task Loads_into_a_home_whose_weeks_start_on_another_day()
+    {
+        await SignInOnceAsync();
+        await api.CallAsync<WeekStart>(HttpMethod.Put, "/prospera/v1/budget-week", new ChangeWeekStartRequest { Starts = Google.Type.DayOfWeek.Sunday });
+
+        Assert.True(await LoadAsync() == 0, output.ToString());
+
+        var budgets = (await GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets;
+        Assert.All(budgets, b => Assert.Equal((DayOfWeek.Sunday, 1u), (new DateOnly(b.StartWeek.Year, b.StartWeek.Month, b.StartWeek.Day).DayOfWeek, b.WeekNumber)));
+        Assert.NotEmpty((await GetAsync<ListEnvelopesResponse>($"/prospera/v1/budgets/{budgets[0].Id}/envelopes")).Envelopes);
+    }
+
+    [Fact]
     public async Task Uses_both_people_when_there_are_two()
     {
         await SignInOnceAsync();

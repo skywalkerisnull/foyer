@@ -10,7 +10,7 @@ namespace Potager.Notifications;
 public sealed class FrostNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Frosts frosts)
 {
     /// <summary>In the afternoon: there's light to do it by.</summary>
-    public static NotificationKind Kind { get; } = new("frost", "Frost tonight", "When one's likely and something growing would be harmed.", Lead: new(0, new TimeOnly(16, 0)), GoodFor: TimeSpan.FromHours(6));
+    public static NotificationKind Kind { get; } = new("frost", "Frost tonight", "When one's likely and something growing would be harmed.", Lead: new(0, new TimeOnly(16, 0)), GoodFor: TimeSpan.FromHours(6)) { AnyHour = true };
 
     /// <summary>To Foyer: in "Needs a look" and in what people are told. Each night is another occasion.</summary>
     public const string About = "frost";

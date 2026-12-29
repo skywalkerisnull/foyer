@@ -222,7 +222,6 @@ public sealed class SearchGrpcService(ProsperaDbContext db, AccountBalances bala
     {
         var envelopes = await db.Envelopes.AsNoTracking().Where(e => e.ArchivedFrom == null || e.ArchivedFrom > today).Include(e => e.Amounts).ToListAsync(ct);
         var budgets = await db.Budgets.AsNoTracking().ToDictionaryAsync(b => b.Id, b => b.PersonId, ct);
-        var week = BudgetCalendar.WeekStart(today);
         return Group(SearchKind.Envelope, envelopes.Select(envelope =>
         {
             var person = budgets.GetValueOrDefault(envelope.BudgetId);
@@ -231,7 +230,7 @@ public sealed class SearchGrpcService(ProsperaDbContext db, AccountBalances bala
 
             var hit = new SearchHit { Id = envelope.Id.ToString(), Name = envelope.Name, Joint = person is null };
             if (person is { } owner) hit.PersonIds.Add(owner.ToString());
-            var amount = envelope.Amounts.Where(a => a.FromWeek <= week).MaxBy(a => a.FromWeek) ?? envelope.Amounts.MinBy(a => a.FromWeek);
+            var amount = envelope.Amounts.Where(a => a.FromWeek <= today).MaxBy(a => a.FromWeek) ?? envelope.Amounts.MinBy(a => a.FromWeek);
             if (amount is not null) hit.AmountCents = amount.WeeklyCents;
             return new Found(rank, envelope.Name, hit);
         }).OfType<Found>());

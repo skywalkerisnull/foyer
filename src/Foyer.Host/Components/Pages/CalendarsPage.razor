@@ -58,7 +58,7 @@
                 <div class="field">
                     <label for="web-sharing">What the family sees</label>
                     <select class="box" id="web-sharing" name="sharing">
-                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)">@name</option> }
+                        @foreach (var (value, name) in Choices.Where(c => c.Item1 != CalendarSharing.None)) { <option value="@((int)value)" selected="@(value == CalendarSharing.Busy)">@name</option> }
                     </select>
                 </div>
                 <div class="btns"><button class="btn p">Add</button></div>

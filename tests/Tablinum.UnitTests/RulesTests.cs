@@ -62,6 +62,18 @@ public class RulesTests
     [InlineData("lots", null)]
     public void Money_as_typed(string typed, int? cents) => Assert.Equal(cents, Text.Cents(typed));
 
+    /// <summary>The sign is the home's. It can be typed whichever it is, and no amount changes.</summary>
+    [Fact]
+    [Setting("home.currency_sign")]
+    public void Money_has_the_homes_sign()
+    {
+        using var words = Foyer.Wording.For(new Chosen().With(Foyer.HouseSettings.Currency, "£"), default);
+        Assert.Equal("£1,149.05", Text.Money(114905));
+        Assert.Equal(24000, Text.Cents("£240"));
+        Assert.Equal(24000, Text.Cents("€ 240"));
+        Assert.Null(Text.Cents("£"));
+    }
+
     [Fact]
     public void Said_plainly()
     {

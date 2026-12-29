@@ -28,6 +28,15 @@
                 </div>
             }
         </section>
+        @if (supports.Count > 0 || (may && bed.Kind != BedKind.Tree))
+        {
+            <section>
+                <h2>To climb</h2>
+                @foreach (var s in supports) { <SupportRow Its="s" /> }
+                @if (supports.Count == 0) { <p>Nothing here to climb.</p> }
+                @if (may) { <div class="btns"><a class="btn" href="/potager/supports/new?bed=@bed.Id">Add a trellis or the like</a></div> }
+            </section>
+        }
         @if (found.Before.Count > 0)
         {
             <section>
@@ -62,11 +71,13 @@
     private static string Month(string day) => Rotation.Month(GardenText.Day(day)!.Value);
     private bool may, mayFill;
     private IReadOnlyList<Fill> fills = [];
+    private IReadOnlyList<Support> supports = [];
 
     protected override async Task OnInitializedAsync()
     {
         (may, mayFill) = (Context.User.May(PotagerPolicies.Plan), Context.User.May(PotagerPolicies.Jobs));
         found = await Api.BedAsync(Id.ToString(), Context.RequestAborted);
+        supports = [.. (await Api.SupportsAsync(Context.RequestAborted)).Where(s => s.BedId == found.Bed.Id)];
         bed = found.Bed;
         if (bed.Water is not null) fills = await Api.FillsAsync(bed.Id, Context.RequestAborted);
     }

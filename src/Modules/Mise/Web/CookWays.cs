@@ -31,6 +31,7 @@ public sealed record CookWays
     /// <summary>For <c>js/cook-calc.js</c> and <c>js/cook-sound.js</c>, which have no figures of their own but these.</summary>
     public JsonObject ToJson() => new()
     {
+        ["clock"] = Wording.Is24Hours ? 24 : 12,
         ["eatAt"] = Plans.ServeTimes.ToText(EatAt),
         ["ovenHeats"] = Heats.Oven,
         ["airFryerHeats"] = Heats.AirFryer,
