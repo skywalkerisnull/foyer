@@ -166,6 +166,10 @@ message Plant {
   // Which state of it this is, as a planting's: an update that sends an older one is refused, with a violation of this field. Empty on an update means
   // whatever is there.
   string revision = 20;
+  // It needs something to climb. Absent when nobody has said. Left out of an update, it stays as it is.
+  optional bool climbs = 21;
+  // How tall it grows, 1 to 2000. Zero when it isn't known. Left out of an update, it stays as it is.
+  optional int32 height_cm = 22;
 }
 
 message ListPlantsRequest {}
@@ -238,6 +242,8 @@ message BedSuits {
   string bed_id = 1;
   // Three at most, those there's seed for first.
   repeated string plant_names = 2;
+  // Those of them that climb, where the bed has nothing free for them to.
+  repeated string need_support = 3;
 }
 
 message ListClimateMonthsRequest {}

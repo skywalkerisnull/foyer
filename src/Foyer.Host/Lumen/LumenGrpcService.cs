@@ -16,7 +16,7 @@ namespace Foyer.Host.Lumen;
 
 /// <summary>Conversations with Lumen, each its owner's alone. No tool names these methods, so no assistant can call them.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, IConfiguration configuration, IZones zones, TimeProvider clock) : LumenService.LumenServiceBase
+internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, IConfiguration configuration, ISettings settings, IZones zones, TimeProvider clock) : LumenService.LumenServiceBase
 {
     private const int LongestQuestion = 2000;
 
@@ -187,7 +187,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
                 .SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null), ct) == 0) return;
             if (instead is { } key)
             {
-                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = draft.Arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow().AddDays(1) });
+                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = draft.Arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow() + settings.Get(LumenSettings.DraftLife) });
                 await db.SaveChangesAsync(ct);
             }
 

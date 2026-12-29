@@ -14,7 +14,7 @@ namespace Foyer.Host.Lumen;
 /// Writes one answer: gives the model the question and the tools at hand, does the looking it asks for, and so on until it answers. A tool that would change
 /// something isn't run, whatever the model says or was told by something it read: it becomes a draft.
 /// </summary>
-internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts parts, ModelChoices choices, ToolSet tools, IReadOnlyList<IModule> catalogue, IConfiguration configuration, IZones zones, HomeDbContext db, TimeProvider clock, IHttpContextAccessor accessor)
+internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts parts, ModelChoices choices, ToolSet tools, IReadOnlyList<IModule> catalogue, IConfiguration configuration, ISettings settings, IZones zones, HomeDbContext db, TimeProvider clock, IHttpContextAccessor accessor)
 {
     public const string FindTools = "find_tools", Search = "search_foyer", Waiting = "needs_a_look";
     private const int MostHistory = 20, MostHistoryLetters = 30_000, MostFound = 24_000, MostTools = 100, MostAtOnce = 8, MostDrafts = 10;
@@ -134,7 +134,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             var (says, wrong, _) = await calls.SaysAsync(facts, tool, filled, words, ct);
             if (says is null) return wrong;
             suggested.Add((facts.Name, same.ToJsonString(Plain)));
-            drafts.Add(new() { Id = Guid.CreateVersion7(), Place = (short)drafts.Count, Part = facts.Part, Tool = facts.Name, Arguments = filled.ToJsonString(Plain), Lookups = JsonSerializer.Serialize(words.Used, Plain), Says = says, RunsOutAt = clock.GetUtcNow().AddDays(1) });
+            drafts.Add(new() { Id = Guid.CreateVersion7(), Place = (short)drafts.Count, Part = facts.Part, Tool = facts.Name, Arguments = filled.ToJsonString(Plain), Lookups = JsonSerializer.Serialize(words.Used, Plain), Says = says, RunsOutAt = clock.GetUtcNow() + settings.Get(LumenSettings.DraftLife) });
             await calls.HeldAsync(live.Person, facts, ct);
             return "Not done: it's a draft under your answer now, for them to press or not. Don't make this call again.";
         }
@@ -149,7 +149,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         $"You may look in: {string.Join(", ", open.Select(p => $"{p.Name} ({p.About}; {p.Id})"))}. {(here is null ? "They asked from Home." : $"They asked from {here.Name}.")}",
         .. leftOut.Length > 0 ? (string[])[$"You can't look in {string.Join(", ", leftOut)} here: an adult has agreed to their records going to another company's model, and not to yours. If they ask about something there, say just that, and that Settings says which."] : [],
         .. forgotten ? (string[])["Some of what was said earlier in this conversation can't be given to you. If they mean something you don't have, say so."] : [],
-        .. open.SelectMany(p => (string?[])[catalogue.First(m => m.Info.Id == p.Id).ToolsGuide, Of(p).LumenGuide]).OfType<string>(),
+        .. open.SelectMany(p => (string?[])[catalogue.First(m => m.Info.Id == p.Id).ToolsGuide, Of(p).LumenGuide]).OfType<string>().Select(t => HouseSettings.WithEmergency(t, settings)),
     ]).Select(t => t.Trim()));
 
     /// <summary>The conversation up to this question, without what can't go (<see cref="Outgoing.Covers"/>), the oldest left out when it's long. What came of a draft is said, or the model would think it still waiting.</summary>

@@ -138,24 +138,71 @@ public class EnvelopeLedgerTests
     {
         (DateOnly, long)[] bills = [(new(2027, 1, 12), 8900), (new(2027, 1, 14), 215000)];
 
-        Assert.Equal((36441, new DateOnly(2027, 1, 14)), EnvelopeLedger.Shortfall(156892, _ => 10189, Today, bills));
-        Assert.Null(EnvelopeLedger.Shortfall(156892, _ => 25000, Today, bills));
-        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 0, Today, []));
+        Assert.Equal((36441, new DateOnly(2027, 1, 14)), EnvelopeLedger.Shortfall(156892, _ => 10189, Today, DayOfWeek.Monday, bills));
+        Assert.Null(EnvelopeLedger.Shortfall(156892, _ => 25000, Today, DayOfWeek.Monday, bills));
+        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 0, Today, DayOfWeek.Monday, []));
     }
 
     [Fact]
     public void Shortfall_counts_mondays_after_today_up_to_the_due_date()
     {
         // From Friday 25 December: none to Sunday the 27th, one to Monday the 28th.
-        Assert.Equal((100, new DateOnly(2026, 12, 27)), EnvelopeLedger.Shortfall(0, _ => 100, Today, [(new(2026, 12, 27), 100)]));
-        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 100, Today, [(new(2026, 12, 28), 100)]));
+        Assert.Equal((100, new DateOnly(2026, 12, 27)), EnvelopeLedger.Shortfall(0, _ => 100, Today, DayOfWeek.Monday, [(new(2026, 12, 27), 100)]));
+        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 100, Today, DayOfWeek.Monday, [(new(2026, 12, 28), 100)]));
         // Today is a Monday: its amount is already in what is left.
-        Assert.Equal((100, new DateOnly(2026, 12, 28)), EnvelopeLedger.Shortfall(0, _ => 100, new(2026, 12, 28), [(new(2026, 12, 28), 100)]));
+        Assert.Equal((100, new DateOnly(2026, 12, 28)), EnvelopeLedger.Shortfall(0, _ => 100, new(2026, 12, 28), DayOfWeek.Monday, [(new(2026, 12, 28), 100)]));
         // Late: due before today, and still owed.
-        Assert.Equal((40, new DateOnly(2026, 12, 20)), EnvelopeLedger.Shortfall(60, _ => 100, Today, [(new(2026, 12, 20), 100)]));
+        Assert.Equal((40, new DateOnly(2026, 12, 20)), EnvelopeLedger.Shortfall(60, _ => 100, Today, DayOfWeek.Monday, [(new(2026, 12, 20), 100)]));
     }
 
     [Fact]
     public void Bills_due_on_one_day_are_needed_together() =>
-        Assert.Equal((150, new DateOnly(2026, 12, 26)), EnvelopeLedger.Shortfall(50, _ => 0, Today, [(new(2026, 12, 26), 100), (new(2026, 12, 26), 100)]));
+        Assert.Equal((150, new DateOnly(2026, 12, 26)), EnvelopeLedger.Shortfall(50, _ => 0, Today, DayOfWeek.Monday, [(new(2026, 12, 26), 100), (new(2026, 12, 26), 100)]));
+
+    [Fact]
+    public void Shortfall_counts_a_weeks_amount_on_the_day_weeks_start_on()
+    {
+        // Weeks start on Sunday: one to Sunday the 27th.
+        Assert.Null(EnvelopeLedger.Shortfall(0, _ => 100, Today, DayOfWeek.Sunday, [(new(2026, 12, 27), 100)]));
+        Assert.Equal((100, new DateOnly(2026, 12, 26)), EnvelopeLedger.Shortfall(0, _ => 100, Today, DayOfWeek.Sunday, [(new(2026, 12, 26), 100)]));
+    }
+
+    /// <summary>
+    /// The rule that lets the home choose another day at any time: nothing an envelope held at the end of any day has anything to do with where weeks are cut, and each week goes on from
+    /// what the one before it left, for every day there is.
+    /// </summary>
+    [Fact, Setting("prospera.week_starts")]
+    public void Wherever_weeks_are_cut_what_is_held_on_each_day_is_the_same()
+    {
+        // Amounts from a Monday, a Thursday, the Monday inside that week, and a Saturday; it stops on a Tuesday.
+        var e = EatingOut with
+        {
+            OpeningCents = 1234, ArchivedFrom = new(2026, 12, 22), Amounts = [(Start, 9000), (new(2026, 11, 19), 10189), (new(2026, 11, 23), 777), (new(2026, 12, 12), 12001)],
+            Moves = [(new(2026, 11, 25), 5000), (new(2026, 12, 13), -100)],
+        };
+        var last = new DateOnly(2026, 12, 31);
+        foreach (var starts in Enum.GetValues<DayOfWeek>())
+        {
+            var before = e.OpeningCents;
+            for (var week = BudgetCalendar.WeekStart(Start, starts); week <= last; week = week.AddDays(7))
+            {
+                var figures = Week(e, week, last);
+                Assert.Equal(before, figures.CarriedInCents);
+                Assert.Equal(EnvelopeLedger.Recorded(e, week.AddDays(6)), figures.LeftCents);
+                Assert.Equal(EnvelopeLedger.AmountOfWeek(e, week), figures.BudgetCents);
+                before = figures.LeftCents;
+            }
+        }
+    }
+
+    [Fact]
+    public void A_week_that_an_amount_begins_inside_has_some_days_of_each()
+    {
+        // $70 a week to Wednesday the 23rd, and $140 from Thursday the 24th. The week is Monday's.
+        var e = new EnvelopeInput(Start, 0, [(Start, 70_00), (new(2026, 12, 24), 140_00)], [], [], null);
+        Assert.Equal(3 * 10_00 + 4 * 20_00, EnvelopeLedger.AmountOfWeek(e, new(2026, 12, 21)));
+        Assert.Equal(140_00, EnvelopeLedger.AmountOfWeek(e, new(2026, 12, 24)));
+        // One that starts then has its own days alone.
+        Assert.Equal(4 * 10_00, EnvelopeLedger.AmountOfWeek(new(new(2026, 12, 24), 0, [(new(2026, 12, 24), 70_00)], [], [], null), new(2026, 12, 21)));
+    }
 }

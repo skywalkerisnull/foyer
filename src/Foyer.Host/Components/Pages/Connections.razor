@@ -81,7 +81,7 @@
 
     private string How(Connection c)
     {
-        var worked = c.WorkedAt is null ? "" : TimeZoneInfo.ConvertTime(c.WorkedAt.ToDateTimeOffset(), zone).ToString("h:mm tt, d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+        var worked = c.WorkedAt is null ? "" : TimeZoneInfo.ConvertTime(c.WorkedAt.ToDateTimeOffset(), zone).ToString(Wording.Time + ", d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
         return c.State switch
         {
             ConnectionState.Working => $"Working. Last used {worked}",

@@ -63,13 +63,15 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         response.Advice.Clear();
         response.Advice.AddRange(ordered);
         PlantEntity[] ready = [.. from now in ordered where now.Advice == Advice.Now && (!now.Started || now.SowAgain) join p in plants on now.Plant.Id equals p.Plant.Id.ToString() select p.Plant];
+        // Those with something to climb that has nothing on it yet.
+        var climbable = await db.Supports.Where(s => s.BedId != null && !db.Plantings.Any(p => p.SupportId == s.Id && p.FinishedOn == null)).Select(s => s.BedId!.Value).ToHashSetAsync(ct);
         foreach (var bed in beds.Where(b => b.WidthCm is null ? free.Any(f => f.Id == b.Id) : response.Free.Any(f => f.BedId == b.Id.ToString())))
         {
             var room = response.Free.FirstOrDefault(f => f.BedId == bed.Id.ToString())?.Patch;
             Plot? plot = room is null ? null : new Plot(room.XCm, room.YCm, room.WidthCm, room.LengthCm);
             Grown[] before = Rotation.In((BedKind)bed.Kind) ? [.. BedPlots.Grown(everything[bed.Id])] : [];
-            var suits = ready.Where(p => (room is null || p.SpacingFromCm is not { } apart || apart <= Math.Min(room.WidthCm, room.LengthCm)) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).Select(p => p.Name).ToList();
-            if (suits.Count > 0) response.Suits.Add(new BedSuits { BedId = bed.Id.ToString(), PlantNames = { suits } });
+            var suits = ready.Where(p => (room is null || p.SpacingFromCm is not { } apart || apart <= Math.Min(room.WidthCm, room.LengthCm)) && Rotation.Before((Family)p.Family, today, plot, before, season.Rest) is null).Take(Suggested).ToList();
+            if (suits.Count > 0) response.Suits.Add(new BedSuits { BedId = bed.Id.ToString(), PlantNames = { suits.Select(p => p.Name) }, NeedSupport = { suits.Where(p => p.Climbs == true && !climbable.Contains(bed.Id)).Select(p => p.Name) } });
         }
 
         response.MonthsToChange = plants.Count(p => Changes(p.Plant, months) is { Own: false });
@@ -259,6 +261,9 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         plant.Frost = (short)said.Frost;
         plant.SowEveryDays = problems.Number(said.SowEveryDays, "sow_every_days", 365);
         plant.MinSoilC = problems.Number(said.MinSoilC, "min_soil_c", 40);
+        // Said nothing of, as by a page opened before there were any, they're as they were.
+        if (said.HasClimbs) plant.Climbs = said.Climbs;
+        if (said.HasHeightCm) plant.HeightCm = problems.Number(said.HeightCm, "height_cm", 2000);
         plant.Note = problems.Text(said.Note, "note", LongestNote);
         plant.Source = problems.Text(said.Source, "source", LongestSource);
         problems.Throw();
@@ -274,12 +279,14 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
     {
         var window = SowingWindow.Of(p.SowFrom, p.SowTo);
         var whose = p.Key is null ? null : PlantMonths.Of(window, (Climate?)p.MonthsFor, months.Of[p.Key], months.Home);
-        return new()
+        var plant = new Plant
         {
             Id = p.Id.ToString(), Name = p.Name, Chosen = p.Chosen, Start = (Start)p.Start, SowFrom = p.SowFrom ?? 0, SowTo = p.SowTo ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
             SpacingFromCm = p.SpacingFromCm ?? 0, SpacingToCm = p.SpacingToCm ?? 0, Note = p.Note, Source = p.Source, SeedKeepsYears = p.SeedKeepsYears ?? 0, Family = (Family)p.Family,
-            Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0, Revision = Revisions.Of(p.UpdatedAt),
+            Frost = (Frost)p.Frost, SowEveryDays = p.SowEveryDays ?? 0, MinSoilC = p.MinSoilC ?? 0, HeightCm = p.HeightCm ?? 0, Revision = Revisions.Of(p.UpdatedAt),
             MonthsFor = window is null ? "" : PlantMonths.Name(whose), MonthsSays = PlantMonths.Unchecked(window, whose, months.Of[p.Key ?? ""]),
         };
+        if (p.Climbs is { } climbs) plant.Climbs = climbs;
+        return plant;
     }
 }

@@ -23,8 +23,9 @@
     act = null;
     if (!el) { map = null; return; }
     const frame = $('.frame', el), svg = $('svg', frame), ground = $('.ground rect', svg);
-    map = { el, frame, svg, edit: el.dataset.map === 'edit', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
-    map.beds = [...svg.querySelectorAll('.b')].map(b => { const { x, y, wide, high } = b.dataset, words = $('.words', b); return { el: b, words, x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', b)) }; });
+    map = { el, frame, svg, edit: el.dataset.map === 'edit', line: el.dataset.map === 'line', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
+    const names = svg.querySelectorAll('.names');
+    map.beds = [...svg.querySelectorAll('.b')].map((b, i) => { const { x, y, wide, high } = b.dataset, words = $('.words', names[i]); return { el: b, words, names: names[i], x: +x, y: +y, wide: +wide, high: +high, long: words.dataset.letters * 7.5, over: Boolean($('.over', names[i])) }; });
     el.classList.add('live');
     frame.scrollTo(0, 0);
     frame.addEventListener('dragstart', event => event.preventDefault());
@@ -33,6 +34,7 @@
     const was = views[map.key];
     Object.assign(map, was ?? { x: map.w / 2, y: map.l / 2, u: Infinity });
     fit();
+    if (map.line) noted();
     if (!map.edit) return;
     const bed = place();
     if (bed && !seen(bed)) { [map.x, map.y] = [bed.x, bed.y]; show(); }
@@ -54,14 +56,16 @@
     map.svg.setAttribute('viewBox', [map.x - w * u / 2, map.y - h * u / 2, w * u, h * u].map(round).join(' '));
     map.svg.style.setProperty('--u', u);
     // All of it's showing, so there's nothing to pan and a finger scrolls the page. While changing, the page stays still.
-    map.el.classList.toggle('whole', !map.edit && !map.near);
+    map.el.classList.toggle('whole', !map.edit && !map.line && !map.near);
     // A name that would lie over its neighbours waits until it's looked at closer, and its number is there meanwhile. How small a bed looks decides how much is drawn in it.
     for (const bed of map.beds) {
-      const { classList, style } = bed.el, least = Math.min(bed.wide, bed.high) / u;
+      const { style } = bed.names, least = Math.min(bed.wide, bed.high) / u;
       bed.words.classList.toggle('tight', bed.long * u > bed.wide * 1.5 || piled(bed, u));
       bed.words.classList.toggle('low', 56 * u > bed.high);
-      classList.toggle('small', least < SMALL);
-      classList.toggle('tiny', least < TINY);
+      for (const { classList } of [bed.el, bed.names]) {
+        classList.toggle('small', least < SMALL);
+        classList.toggle('tiny', least < TINY);
+      }
       style.setProperty('--hw', bed.wide / 2 / u);
       style.setProperty('--hh', bed.high / 2 / u);
     }
@@ -126,7 +130,7 @@
     down.set(event.pointerId, { x: event.x, y: event.y, x0: event.x, y0: event.y, moved: false });
     if (down.size === 2) { act?.stop?.(); act = pinch(); swallow = true; return; }
     if (down.size > 2) return;
-    act = (map.edit && changing(event)) || pan(event);
+    act = (map.edit && changing(event)) || (map.line && lining(event)) || pan(event);
   }, true);
   addEventListener('pointermove', event => {
     const finger = down.get(event.pointerId);
@@ -168,7 +172,7 @@
     if (!map) return;
     const larger = map.el.contains(target) && target.closest('[data-zoom]');
     if (larger) { stop(); zoom(larger.dataset.zoom === 'in' ? 1.6 : 1 / 1.6); return; }
-    if (event.detail > 0 && event.pointerType !== 'mouse' && target.closest('.b, .near') && closer(event)) { stop(); return; }
+    if (event.detail > 0 && event.pointerType !== 'mouse' && target.closest('.b, .names, .near') && closer(event)) { stop(); return; }
     // Bare ground: the form is told which spot. A key has none, and the form offers what's clear.
     const bare = !map.edit && event.detail > 0 && target.closest('a.bare');
     if (bare) {
@@ -240,7 +244,8 @@
     hold.setAttribute('transform', transform);
     outline($('.shape', its), bed);
     $('.plots', its)?.setAttribute('transform', `translate(${-bed.w / 2} ${-bed.l / 2})`);
-    if ($('.at', its)) $('.at', its).style.transform = scaled(bed.x, bed.y);
+    const name = map.beds.find(b => b.el === its)?.names;
+    if (name) $('.at', name).style.transform = scaled(bed.x, bed.y);
     hold.classList.toggle('round', bed.round);
     $('.turn', hold).style.transform = scaled(0, -bed.l / 2);
     $('.size', hold).style.transform = scaled(bed.w / 2, bed.l / 2);
@@ -329,6 +334,63 @@
       if (map.beds.every(o => Math.abs(o.x - x) >= (o.wide + wide) / 2 || Math.abs(o.y - y) >= (o.high + high) / 2)) [best, least] = [[x, y], far];
     }
     return best;
+  }
+
+  // Something to climb, from one end to the other. Once it's drawn, a finger on one of its ends moves that, and anywhere else moves the map.
+  const line = () => $('form[data-line]')?.elements, ENDS = ['X1', 'Y1', 'X2', 'Y2'], ends = () => ENDS.map(name => cm(line()['Form.' + name]));
+  function lining(event) {
+    if (!line()) return null;
+    const were = ENDS.map(name => line()['Form.' + name].value), said = line()['Form.Where'].value, now = ends(), spot = at(event);
+    const known = !now.includes(null) && said === 'area:' + map.el.dataset.area, far = [0, 2].map(i => known ? Math.hypot(now[i] - spot[0], now[i + 1] - spot[1]) : Infinity), end = Math.min(...far) < 24 * map.u ? far.indexOf(Math.min(...far)) : -1;
+    if (known && end < 0) return null;
+    // What's been typed since the last drag is a step of its own.
+    noted();
+    const held = end < 0 ? null : now.slice(2 - 2 * end, 4 - 2 * end), put = ([x, y]) => [clamp(snap(x), 0, map.w), clamp(snap(y), 0, map.l)];
+    const fillIn = values => { ENDS.forEach((name, i) => { line()['Form.' + name].value = values[i]; }); lined(); };
+    return {
+      stop() { line()['Form.Where'].value = said; fillIn(were); },
+      done: noted,
+      move(finger) {
+        const to = put(at(finger)), from = held ?? put(spot);
+        line()['Form.Where'].value = 'area:' + map.el.dataset.area;
+        fillIn((end === 0 ? [...to, ...from] : [...from, ...to]).map(metres));
+      },
+    };
+  }
+  /** Where the line is now, and where it was before, if that's changed: for Undo. */
+  function noted() {
+    if (!line()) return;
+    const now = [line()['Form.Where'].value, ...ENDS.map(name => line()['Form.' + name].value)];
+    if (map.lineIs && String(map.lineIs.slice(1)) !== String(now.slice(1))) (map.lines ??= []).push(map.lineIs);
+    map.lineIs = now;
+    undoing();
+  }
+  const undoing = () => { const undo = $('[data-unlines]'); if (undo) undo.hidden = !map?.lines?.length; };
+  addEventListener('change', event => { if (map?.line && event.target.form === $('form[data-line]')) noted(); });
+  addEventListener('click', event => {
+    if (!event.target.closest?.('[data-unline]') || !map?.line || !line()) return;
+    noted();
+    if (!map.lines?.length) return;
+    const [said, ...were] = map.lineIs = map.lines.pop();
+    line()['Form.Where'].value = said;
+    ENDS.forEach((name, i) => { line()['Form.' + name].value = were[i]; });
+    lined();
+    undoing();
+  });
+  function lined() {
+    const its = map?.line && $('[data-drawn]', map.svg), [x1, y1, x2, y2] = its ? ends() : [];
+    if (!its) return;
+    its.style.display = [x1, y1, x2, y2].includes(null) ? 'none' : '';
+    if (its.style.display) return;
+    // Its room stays, or the map would move under the finger.
+    const said = $('[data-no-line]');
+    if (said) said.style.visibility = 'hidden';
+    // As Web/Parts/GardenMap.Drawn has it.
+    const first = its.firstElementChild, tent = x1 === x2 && y1 === y2, d = `M${x1} ${y1}L${x2} ${y2}`;
+    first.setAttribute('class', tent ? 'tent' : '');
+    first.style.transform = tent ? scaled(x1, y1) : '';
+    first.innerHTML = tent ? '<path d="M0 -11L10 8H-10z"/>' : `<path class="edge" d="${d}"/><path class="ln" d="${d}"/>`;
+    its.querySelectorAll('.end').forEach((el, i) => { el.style.transform = i === 0 ? scaled(x1, y1) : scaled(x2, y2); });
   }
 
   // Presses run together: one change is sent once they stop.
@@ -478,6 +540,7 @@
   }
   document.addEventListener('input', event => {
     if (/\.(Wide|Long)$/.test(event.target.name)) guess();
+    if (event.target.form?.matches('[data-line]')) lined();
     if (!map?.edit) return;
     if (event.target.form === form()) draw(place()); else if (event.target.form === adding()) drawNew();
   });

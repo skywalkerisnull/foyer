@@ -13,9 +13,11 @@ internal sealed class MapTools(PotagerClient api)
 {
     private static string Of(IMessage message) => JsonFormatter.Default.Format(message);
 
+    public enum ShadeOn { Off = 1, Today, Midwinter }
+
     [Rpc("GetGarden")]
-    [McpServerTool(Name = "get_garden_map", Title = "The garden's map", ReadOnly = true, OpenWorld = false), Description("The garden's areas with their sizes and which way each faces, every bed with where it is on the map and what it needs today, the weather in a line, and the change last_move that undo_map_change would undo. All in centimetres from its area's top left corner.")]
-    public async Task<string> Map([Description("A day before today, YYYY-MM-DD, for what was in the ground then. Leave out for today.")] string? on = null, CancellationToken ct = default) => Of(await api.GardenOnAsync(on ?? "", ct));
+    [McpServerTool(Name = "get_garden_map", Title = "The garden's map", ReadOnly = true, OpenWorld = false), Description("The garden's areas with their sizes and which way each faces, every bed with where it is on the map and what it needs today, what there is to climb and the shade it throws at midday, the weather in a line, and the change last_move that undo_map_change would undo. All in centimetres from its area's top left corner.")]
+    public async Task<string> Map([Description("A day before today, YYYY-MM-DD, for what was in the ground then. Leave out for today.")] string? on = null, [Description("Which day's shade. Leave out for the home's own choice.")] ShadeOn? shade = null, CancellationToken ct = default) => Of(await api.GardenOnAsync(on ?? "", ct, (ShadeDay)(shade ?? 0)));
 
     [Rpc("CreateArea")]
     [McpServerTool(Name = "add_area", Title = "Add an area", Destructive = false, OpenWorld = false), Description("Adds an area of the garden with a map of its own: a back yard, a patio. One is all most gardens need. Never guess a size.")]

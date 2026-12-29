@@ -128,7 +128,7 @@ public sealed partial class GoalGrpcService
             // What there is at the end of that day.
             var then = course.Ahead.LastOrDefault(p => p.Date <= by, (Date: today, Cents: now)).Cents;
             progress.ShortCents = Math.Max(0, line.Goal - then);
-            progress.ExtraWeeklyCents = course.Envelope is { } its ? EnvelopePlan.ExtraWeekly(its.Input, progress.ShortCents, today, by) : GoalLine.ExtraWeekly(progress.ShortCents, today, by);
+            progress.ExtraWeeklyCents = course.Envelope is { } its ? EnvelopePlan.ExtraWeekly(its.Input, progress.ShortCents, today, by, its.Starts) : GoalLine.ExtraWeekly(progress.ShortCents, today, by);
             progress.Status = progress.ShortCents > 0 ? GoalStatus.Behind : there ? GoalStatus.Reached : GoalStatus.OnTrack;
         }
 
@@ -171,14 +171,15 @@ public sealed partial class GoalGrpcService
     private async Task<IReadOnlyDictionary<Guid, Course>> EnvelopeCoursesAsync(IReadOnlyCollection<Guid> ids, DateOnly today, CancellationToken ct)
     {
         var first = await db.Envelopes.Where(e => ids.Contains(e.Id)).MinAsync(e => (DateOnly?)e.StartWeek, ct);
+        var starts = (await weekRule.ReadAsync(ct)).Starts;
         var (ends, until) = (MonthEndsBefore(today, first).ToList(), today.AddYears(GoalLine.YearsAhead).AddMonths(1));
-        return (await budgets.CoursesAsync(ids, [.. ends, EnvelopePlan.PaceFrom(today)], until, ct)).ToDictionary(c => c.Key, c =>
+        return (await budgets.CoursesAsync(ids, [.. ends, EnvelopePlan.PaceFrom(today, starts)], until, ct)).ToDictionary(c => c.Key, c =>
         {
             var (envelope, input) = (c.Value, c.Value.Input);
             var past = ends.Where(end => end >= input.StartWeek && !(input.ArchivedFrom <= end)).Select(end => (end, EnvelopeLedger.Recorded(input, end))).ToList();
             if (!(input.ArchivedFrom <= today)) past.Add((today, envelope.LeftCents));
             return new Course(
-                past, input.StartWeek <= today ? EnvelopePlan.Gained(input, envelope.LeftCents, today) : (0, 0), 0, EnvelopePlan.Steps(input, envelope.PlannedCents, today, until, envelope.Bills), envelope);
+                past, input.StartWeek <= today ? EnvelopePlan.Gained(input, envelope.LeftCents, today, starts) : (0, 0), 0, EnvelopePlan.Steps(input, envelope.PlannedCents, today, starts, until, envelope.Bills), envelope);
         });
     }
 

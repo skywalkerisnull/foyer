@@ -16,7 +16,7 @@ internal static class SettingChanges
     public const int Most = 100;
 
     /// <summary>What an adult may see the changes of, by id, and what each is called. A recipient's are by the part before it.</summary>
-    internal sealed record Seen(IReadOnlyDictionary<string, (string Part, string Title)> Of, IReadOnlyList<string> Open);
+    internal sealed record Seen(IReadOnlyDictionary<string, (string Part, string Title)> Of, IReadOnlyList<string> Open, IReadOnlySet<string> Closed);
 
     /// <param name="closed">The parts that aren't open to them. That one is there and on is no secret: the page lists it.</param>
     /// <param name="settings">The settings they'd be shown.</param>
@@ -29,7 +29,7 @@ internal static class SettingChanges
         seen[ModelChoices.RowOf(ModelChoices.Home)] = (ModuleSet.Home, "Which model answers");
         foreach (var part in open) seen[ModelChoices.RowOf(part.Id)] = (part.Id, "Which model answers");
         foreach (var use in modules.ModelUses.Where(u => open.Any(p => p.Id == ModuleSet.PartOf(u)))) seen[ModelChoices.RowOf(use.Id)] = (ModuleSet.PartOf(use), $"Which model answers: {use.Title}");
-        return new(seen, [.. open.Select(p => p.Id)]);
+        return new(seen, [.. open.Select(p => p.Id)], closed);
     }
 
     /// <param name="id">One's alone, or empty for them all.</param>
@@ -52,9 +52,12 @@ internal static class SettingChanges
             // The words an adult agreed to are kept with the yes, not in its id.
             var agreed = !seen.Of.TryGetValue(row, out var known);
             var (part, title) = agreed ? (row.Split(':')[1], "May send to " + (became ?? was)!.Split('\n')[0]) : known;
+            var (before, after) = (Words(modules, models, seen.Closed, row, was), Words(modules, models, seen.Closed, row, became));
+            // All that moved is closed to them.
+            if (!agreed && row == ModuleSet.OrderId && before == after) continue;
             changes.Add(new()
             {
-                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : Words(modules, models, row, was), Became = agreed ? was is not null && became is not null ? "yes, with more uses" : YesOrNo(became) : Words(modules, models, row, became),
+                Id = row, Part = part, Title = title, Subject = read.GetString(1), Was = agreed ? YesOrNo(was) : before, Became = agreed ? was is not null && became is not null ? "yes, with more uses" : YesOrNo(became) : after,
                 ChangedBy = read.IsDBNull(4) ? "" : read.GetString(4), At = Timestamp.FromDateTimeOffset(read.GetFieldValue<DateTimeOffset>(5)),
             });
         }
@@ -89,8 +92,8 @@ internal static class SettingChanges
 
     private static string YesOrNo(string? value) => value is null ? "no" : "yes";
 
-    private static string Words(ModuleSet modules, ModelChoices models, string id, string? value) =>
-        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting, value)
+    private static string Words(ModuleSet modules, ModelChoices models, IReadOnlySet<string> closed, string id, string? value) =>
+        value is null ? "" : modules.Settings.FirstOrDefault(s => s.Setting.Id == id).Setting is { } setting ? SettingWords.Of(setting, OrderSeen.Value(setting, closed, value))
         // One that's no longer offered has only the name the gateway knew it by.
         : ModelChoices.IsOne(id) ? models.Offered.FirstOrDefault(m => m.Alias == value)?.Title is { Length: > 0 } title ? title : value : value;
 }

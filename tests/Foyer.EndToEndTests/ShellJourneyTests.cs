@@ -313,6 +313,9 @@ public class ShellJourneyTests(Services services, Browser browser)
         Assert.DoesNotContain("none.ics", page.Url);
 
         await page.GetByLabel("Its address").FillAsync("webcal://calendars.example/school.ics");
+        // Only that somebody's busy, unless whoever adds it says the family may see more.
+        await Expect(page.Locator("#web-sharing option:checked")).ToHaveTextAsync("Only when I'm busy");
+        await page.Locator("#web-sharing").SelectOptionAsync("Everything");
         await page.GetByRole(AriaRole.Button, new() { Name = "Add", Exact = true }).ClickAsync();
         await Expect(page.GetByText("Added.")).ToBeInViewportAsync();
         await page.GotoAsync(foyer.Address + "calendar?view=list");
@@ -340,6 +343,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "settings");
         var specials = page.GetByRole(AriaRole.Switch, new() { Name = "Specials" });
         // The button is only for a browser that needs it.
+        await page.Locator("details.more > summary").ClickAsync();
         await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(await page.Locator(script ? ".part:not(.now)" : ".part").CountAsync());
         await specials.ClickAsync();
         await SaveAsync("alpha.specials");
@@ -392,7 +396,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("main")).ToContainTextAsync("Robin");
         await page.GotoAsync(foyer.Address + "settings");
         await page.GetByRole(AriaRole.Switch, new() { Name = "Alpha on" }).UncheckAsync();
-        await page.Locator("form.part", new() { HasText = "Alpha" }).GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await page.Locator("#part-alpha").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Alpha" })).ToHaveCountAsync(0);
         await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Sign out" }).ClickAsync();

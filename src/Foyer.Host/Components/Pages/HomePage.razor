@@ -4,6 +4,7 @@
 @inject ModuleSet Modules
 @inject TimeProvider Clock
 @inject IZones Zones
+@inject ISettings Settings
 <PageTitle>Foyer</PageTitle>
 @if (cards is not null)
 {
@@ -53,14 +54,14 @@
         attention = await Api.AttentionAsync(Context.RequestAborted);
         if (kept)
         {
-            var left = attention.Items.Where(i => !Modules.Known.First(p => p.Id == i.Part).KeepsNothing).ToList();
+            var left = attention.Items.Where(i => Modules.Known.FirstOrDefault(p => p.Id == i.Part) is { KeepsNothing: false }).ToList();
             attention = new() { Items = { left } };
         }
 
         toCheck = Context.User.IsAdult() ? SignInsToCheck.For(await Api.PeopleAsync(Context.RequestAborted)) : [];
         merges = Context.User.IsAdult() ? await Api.MergesToAnswerAsync(Context.RequestAborted) : [];
         asks = await Api.AssistantAsksAsync(Context.RequestAborted);
-        cards = await asked;
+        cards = [.. Modules.InOrder(await asked, c => c.Part.Id, Settings, Whom.Person(Context.User))];
     }
 
     private RenderFragment Cards(bool wide) => @<text>

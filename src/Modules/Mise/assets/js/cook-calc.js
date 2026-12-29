@@ -9,7 +9,7 @@
 
   var MINUTE = 60000;
   // The home's own (settings), from /mise/offline/data. These are for a copy saved before it had them.
-  var ways = { eatAt: '18:30', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED' };
+  var ways = { clock: 12, eatAt: '18:30', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED' };
   var DONENESS = {
     DONENESS_RARE: 'Rare', DONENESS_MEDIUM_RARE: 'Medium rare', DONENESS_MEDIUM: 'Medium', DONENESS_MEDIUM_WELL: 'Medium well',
     DONENESS_WELL_DONE: 'Well done',
@@ -332,6 +332,7 @@
   }
   function clock(ms) {
     var t = local(ms);
+    if (ways.clock === 24) return String(t.hour).padStart(2, '0') + ':' + String(t.minute).padStart(2, '0');
     return (t.hour % 12 || 12) + ':' + String(t.minute).padStart(2, '0') + (t.hour < 12 ? ' am' : ' pm');
   }
   function addDays(date, days) { return new Date(Date.parse(date + 'T00:00:00Z') + days * 86400000).toISOString().slice(0, 10); }

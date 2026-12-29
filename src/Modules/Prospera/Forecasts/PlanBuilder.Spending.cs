@@ -13,7 +13,10 @@ using SavingsTerms = Prospera.Forecasting.SavingsTerms;
 
 namespace Prospera.Server.Forecasts;
 
-/// <summary>Whole weeks, from a Monday to a Sunday.</summary>
+/// <summary>
+/// Whole weeks, from a Monday to a Sunday whatever day the home's own weeks start on: only averages are taken of them, and a forecast isn't another one for
+/// where the budget cuts its weeks.
+/// </summary>
 internal sealed record Weeks(DateOnly From, DateOnly To)
 {
     public const int Most = 13;
@@ -26,8 +29,8 @@ internal sealed record Weeks(DateOnly From, DateOnly To)
     /// </summary>
     public static Weeks? Of(DateOnly recordsBegin, DateOnly latest, DateOnly start)
     {
-        var end = BudgetCalendar.WeekStart(latest < start ? latest.AddDays(1) : start);
-        var (first, began) = (end.AddDays(-7 * Most), BudgetCalendar.WeekStart(recordsBegin.AddDays(6)));
+        var end = BudgetCalendar.WeekStart(latest < start ? latest.AddDays(1) : start, DayOfWeek.Monday);
+        var (first, began) = (end.AddDays(-7 * Most), BudgetCalendar.WeekStart(recordsBegin.AddDays(6), DayOfWeek.Monday));
         if (began > first) first = began;
         return first < end ? new(first, end.AddDays(-1)) : null;
     }
@@ -60,7 +63,7 @@ public sealed partial class PlanBuilder
         var budgets = new List<SpendingBudget>();
         foreach (var own in accounts.OrderBy(a => a.Key))
         {
-            var budget = stored.GetValueOrDefault(own.Key) ?? new() { Id = own.Key, StartWeek = BudgetCalendar.WeekStart(start) };
+            var budget = stored.GetValueOrDefault(own.Key) ?? new() { Id = own.Key, StartWeek = BudgetCalendar.WeekStart(start, DayOfWeek.Monday) };
             var scheme = await budgetLines.SchemeAsync(budget, ct);
             var main = own.Where(id => open[id].Kind.HoldsCash()).OrderBy(id => IsEveryday(open[id].Kind) ? 0 : 1)
                 .ThenByDescending(id => used.GetValueOrDefault(id)?.Lately ?? 0).ThenBy(id => id).Select(id => (Guid?)id).FirstOrDefault();
@@ -138,7 +141,7 @@ public sealed partial class PlanBuilder
         string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Web.MoneyText.Format(weekly)} a week is freed once {why} in {on:MMMM yyyy}, so it isn't spent from then on. Give it another job in the budget if you will spend it.");
 
     /// <summary>The first Monday from a day on, that day included.</summary>
-    private static DateOnly OnMonday(DateOnly day) => BudgetCalendar.WeekStart(day.AddDays(6));
+    private static DateOnly OnMonday(DateOnly day) => BudgetCalendar.WeekStart(day.AddDays(6), DayOfWeek.Monday);
 
     private static Schedule Until(Schedule schedule, DateOnly? last) => last is { } end && !(schedule.Last <= end) ? schedule with { Last = end } : schedule;
 

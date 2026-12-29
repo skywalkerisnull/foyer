@@ -81,7 +81,7 @@
         </div>;
 
     /// <summary>What would do well in a bed with room.</summary>
-    private RenderFragment? Suits(string bed) => guide!.Suits.FirstOrDefault(s => s.BedId == bed) is { } suits ? @<small>Suits @JobRules.List([.. suits.PlantNames.Select(name => JobRules.Name(name))])</small> : null;
+    private RenderFragment? Suits(string bed) => guide!.Suits.FirstOrDefault(s => s.BedId == bed) is { } suits ? @<small>Suits @JobRules.List([.. suits.PlantNames.Select(name => JobRules.Name(name) + (suits.NeedSupport.Contains(name) ? " (needs something to climb)" : ""))])</small> : null;
 
     private static string Also(PlantNow now) => string.Join(" · ", new[]
     {

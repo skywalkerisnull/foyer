@@ -22,7 +22,7 @@ internal static class DayText
     public static string Time(DateTime time) => $"{Short(DateOnly.FromDateTime(time))}, {Hour(time)}";
 
     /// <summary><c>8:14 pm</c>.</summary>
-    public static string Hour(DateTime time) => time.ToString("h:mm ", CultureInfo.InvariantCulture) + (time.Hour < 12 ? "am" : "pm");
+    public static string Hour(DateTime time) => time.ToString(Wording.Time, CultureInfo.InvariantCulture).ToLowerInvariant();
 
     /// <summary>For a heading over that day's rows: <c>Friday 25 December</c>, with the year when it isn't this one.</summary>
     public static string Heading(DateOnly day, DateOnly today) =>

@@ -12,6 +12,8 @@
         <section>
             <p>@string.Join(" · ", new[] { GardenText.In(planting), GardenText.Count(planting.Count), GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
             @foreach (var warning in planting.Warnings) { <p class="marked">@warning</p> }
+            @if (may && planting.NeedsSupport) { <div class="btns"><a class="btn" href="/potager/supports/new?bed=@planting.BedId&planting=@planting.Id">Add something to climb</a></div> }
+            @if (planting.SupportId.Length > 0) { <a class="li" href="/potager/supports/@planting.SupportId"><span class="grow">Climbs<small>@planting.SupportName</small></span><Icon Name="right" /></a> }
             @if (planting.Patch is { } patch) { <div class="li"><span class="grow">Its place</span><strong>@Upper(planting.Where), @GardenText.Sides(patch.WidthCm, patch.LengthCm)</strong></div> }
             @if (SetOut() is { Length: > 0 } set) { <div class="li"><span class="grow">Set out</span><strong>@set</strong></div> }
             <div class="li"><span class="grow">Went in</span><strong>@GardenText.Day(planting.StartedOn, Clock.Today)</strong></div>
@@ -58,6 +60,7 @@
                     <input type="hidden" name="Form.WasReady" value="@Form.WasReady" />
                     <input type="hidden" name="Form.WasFinished" value="@Form.WasFinished" />
                     <input type="hidden" name="Form.WasSet" value="@Form.WasSet" />
+                    <input type="hidden" name="Form.WasSupport" value="@Form.WasSupport" />
                     <input type="hidden" name="Form.WasNote" value="@Form.WasNote" />
                     @if (planting.PacketId.Length > 0)
                     {
@@ -70,6 +73,7 @@
                             <WhereOptions Beds="beds" Free="free" Its="planting" Chosen="@Form.Bed" />
                         </select>
                     </Field>
+                    @if (supports.Count > 0 && (planting.SupportId.Length > 0 || climbs)) { <ClimbsOn Name="Form.Support" Supports="supports" Chosen="@Form.Support" Error="@Error("support_id")" /> }
                     <Field Id="count" Label="How many plants" Error="@Error("count")"><input class="box" type="number" min="1" inputmode="numeric" id="count" name="Form.Count" value="@Form.Count" aria-describedby="count-error" /></Field>
                     <PlaceBoxes X="@Form.X" Y="@Form.Y" Wide="@Form.Wide" Long="@Form.Long" Layout="Form.Layout" Apart="@Form.Apart" Rows="@Form.Rows" Error="Error" />
                     <Field Id="started" Label="When it went in" Error="@Error("started_on")"><input class="box" type="date" id="started" name="Form.Started" value="@Form.Started" required max="@Today" aria-describedby="started-error" /></Field>
@@ -109,6 +113,8 @@
         public string? WasReady { get; set; }
         public string? WasFinished { get; set; }
         public string? WasNote { get; set; }
+        public string? Support { get; set; }
+        public string? WasSupport { get; set; }
         public string? X { get; set; }
         public string? Y { get; set; }
         public string? Wide { get; set; }
@@ -138,7 +144,8 @@
     private IReadOnlyList<Bed> beds = [];
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private IReadOnlyList<FreeSpace> free = [];
-    private bool may, already;
+    private IReadOnlyList<Support> supports = [];
+    private bool may, already, climbs;
     private string then = "/potager/garden";
     private static readonly (CameUp Value, string Name)[] CameUps = [(CameUp.Unspecified, "Not said"), .. GardenText.CameUps];
 
@@ -161,7 +168,9 @@
     private async Task<Planting> FindAsync()
     {
         if (may) (beds, free) = (await Api.BedsAsync(Context.RequestAborted), (await Api.GuideAsync(ct: Context.RequestAborted)).Free);
-        return (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        var found = (await Api.PlantingsAsync(ct: Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        if (may && (supports = await Api.SupportsAsync(Context.RequestAborted)).Count > 0) climbs = (await Api.PlantsAsync(Context.RequestAborted)).Any(p => p.Id == found.PlantId && p is { HasClimbs: true, Climbs: true });
+        return found;
     }
 
     private static string Upper(string words) => words.Length == 0 ? "" : char.ToUpperInvariant(words[0]) + words[1..];
@@ -182,7 +191,7 @@
     private static Input Said(Planting p, string bed) => new()
     {
         Revision = p.Revision, CameUp = p.CameUp, WasCameUp = p.CameUp, Variety = p.Variety, WasVariety = p.Variety, Bed = bed, Started = p.StartedOn, Ready = p.ReadyOn, Finished = p.FinishedOn, Note = p.Note,
-        WasBed = bed, WasStarted = p.StartedOn, WasReady = p.ReadyOn, WasFinished = p.FinishedOn, WasNote = p.Note,
+        WasBed = bed, WasStarted = p.StartedOn, WasReady = p.ReadyOn, WasFinished = p.FinishedOn, WasNote = p.Note, Support = p.SupportId, WasSupport = p.SupportId,
     };
 
     /// <summary>What they changed stays, and the rest is the planting as it is now, so saving again undoes nobody.</summary>
@@ -193,6 +202,7 @@
         static string? Keep(string? typed, string? was, string? now) => (typed ?? "") == (was ?? "") ? now : typed;
         now.CameUp = typed.CameUp == typed.WasCameUp ? now.CameUp : typed.CameUp;
         now.Variety = Keep(typed.Variety, typed.WasVariety, now.Variety);
+        now.Support = Keep(typed.Support, typed.WasSupport, now.Support);
         now.Bed = Keep(typed.Bed, typed.WasBed, now.Bed);
         now.Started = Keep(typed.Started, typed.WasStarted, now.Started);
         now.Ready = Keep(typed.Ready, typed.WasReady, now.Ready);
@@ -206,7 +216,7 @@
     private Task SaveAsync() => TryAsync(() => Api.SavePlantingAsync(new Planting
     {
         Id = planting!.Id, PlantId = planting.PlantId, BedId = Places.BedOf(Form!.Bed), Patch = PlaceBoxes.Read(Form.X, Form.Y, Form.Wide, Form.Long) ?? Places.Read(Form.Bed, beds), Layout = Form.Layout, SpacingCm = Numbers.Read(Form.Apart), RowSpacingCm = Numbers.Read(Form.Rows), Count = Numbers.Read(Form.Count), StartedOn = Form.Started ?? "", Start = planting.Start, ReadyOn = Form.Ready ?? "", FinishedOn = Form.Finished ?? "", Outcome = planting.Outcome, CameUp = Form.CameUp, Variety = Form.Variety ?? "", Note = Form.Note ?? "", Revision = Form.Revision ?? "",
-    }, Context.RequestAborted), "note");
+    }.With(supports.Count > 0 && (planting.SupportId.Length > 0 || climbs) ? Form.Support ?? "" : null), Context.RequestAborted), "note");
 
     private async Task FinishAsync()
     {

@@ -552,7 +552,7 @@ public class MiseSettingsTests
     public void What_the_scripts_are_told_is_what_was_chosen()
     {
         var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well"), null);
-        Assert.Equal("""{"eatAt":"17:45","ovenHeats":12,"airFryerHeats":0,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual"}""", ways.ToJson().ToJsonString());
+        Assert.Equal("""{"clock":12,"eatAt":"17:45","ovenHeats":12,"airFryerHeats":0,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual"}""", ways.ToJson().ToJsonString());
     }
 
     [Fact]

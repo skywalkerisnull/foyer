@@ -398,6 +398,16 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public async Task<IReadOnlyList<Budget>> ListBudgetsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListBudgetsResponse>(HttpMethod.Get, "v1/budgets", null, ct)).Budgets;
 
+    /// <summary>Which day weeks start on, and when that was chosen.</summary>
+    public Task<WeekStart> GetWeekStartAsync(CancellationToken ct = default) => SendAsync<WeekStart>(HttpMethod.Get, "v1/budget-week", null, ct);
+
+    /// <summary>What another day would do to each budget's week.</summary>
+    public Task<PreviewWeekStartResponse> PreviewWeekStartAsync(Google.Type.DayOfWeek starts, CancellationToken ct = default) =>
+        SendAsync<PreviewWeekStartResponse>(HttpMethod.Get, $"v1/budget-week:preview?starts={(int)starts}", null, ct);
+
+    public Task<WeekStart> ChangeWeekStartAsync(ChangeWeekStartRequest request, CancellationToken ct = default) =>
+        SendAsync<WeekStart>(HttpMethod.Put, "v1/budget-week", request, ct);
+
     public Task<Budget> UpdateBudgetAsync(UpdateBudgetRequest request, CancellationToken ct = default) =>
         SendAsync<Budget>(HttpMethod.Put, $"v1/budgets/{Uri.EscapeDataString(request.Id)}", request, ct);
 
@@ -491,8 +501,8 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<Envelope> UpdateEnvelopeAsync(UpdateEnvelopeRequest request, CancellationToken ct = default) =>
         SendAsync<Envelope>(HttpMethod.Put, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}", request, ct);
 
-    public Task<Envelope> SetEnvelopeAmountAsync(SetEnvelopeAmountRequest request, CancellationToken ct = default) =>
-        SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:setAmount", request, ct);
+    public Task<SetEnvelopeAmountResponse> SetEnvelopeAmountAsync(SetEnvelopeAmountRequest request, CancellationToken ct = default) =>
+        SendAsync<SetEnvelopeAmountResponse>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:setAmount", request, ct);
 
     public Task<Envelope> ArchiveEnvelopeAsync(ArchiveEnvelopeRequest request, CancellationToken ct = default) =>
         SendAsync<Envelope>(HttpMethod.Post, $"v1/envelopes/{Uri.EscapeDataString(request.Id)}:archive", request, ct);

@@ -9,7 +9,7 @@
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
     @* What js/foyer.js swaps for the next page's. *@
-    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Inside ? me.DeviceZone : null)">
+    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{theme}:{Wording.Is24Hours}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Inside ? me.DeviceZone : null)">
         <header>
             @if (areas.Count == 1)
             {
@@ -67,9 +67,9 @@
                     </details>
                     <form class="themes" method="post" action="/theme" hx-boost="false">
                         <AntiforgeryToken />
-                        @foreach (var (value, name) in new[] { ("", "Auto"), ("light", "Light"), ("dark", "Dark") })
+                        @foreach (var (value, name) in new[] { ("auto", "Auto"), ("light", "Light"), ("dark", "Dark") })
                         {
-                            <button name="theme" value="@value" aria-pressed="@((Context.Request.Cookies[HomeEndpoints.ThemeCookie] ?? "") == value ? "true" : "false")">@name</button>
+                            <button name="theme" value="@value" aria-pressed="@(theme == value ? "true" : "false")">@name</button>
                         }
                     </form>
                     <form method="post" action="/signout" hx-boost="false"><AntiforgeryToken /><button class="row"><Icon Name="out" /><span>Sign out</span></button></form>
@@ -109,7 +109,7 @@
             }
             @if (Reader.Ignoring && Context.User.IsAdult())
             {
-                <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual.</p>
+                <p class="notice" role="status">Foyer was started without what's been chosen on its settings pages. It's all kept, and it's back when Foyer is started as usual. The emergency number is still @Reader.Get(HouseSettings.Emergency).</p>
             }
             <p id="offline-bar" class="notice" role="status" hidden></p>
             <div id="sync-bar" class="notice" hidden></div>
@@ -142,6 +142,7 @@
     private Area here = null!;
     private Tab? current;
     private Me me = null!;
+    private string theme = "";
     private bool lumen;
     private MarkupString? above, beside;
     private IReadOnlyList<Under> under = [];
@@ -160,6 +161,8 @@
     {
         var open = await Shell.AreasAsync();
         me = await Shell.MeAsync();
+        // Changed, js/foyer.js loads the page whole: it's on <html>.
+        theme = Reader.Get(HouseSettings.Theme, Whom.Asking(Context));
         var path = Failed ?? Context.Request.Path;
         here = open.FirstOrDefault(a => path.StartsWithSegments("/" + a.Info.Id)) ?? open[0];
         // The longest that matches: a page deeper in belongs to the tab it's under.
