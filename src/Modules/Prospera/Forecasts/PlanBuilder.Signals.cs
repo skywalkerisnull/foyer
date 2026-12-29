@@ -47,7 +47,7 @@ public sealed partial class PlanBuilder
     private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To, Guid Id)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
 
     /// <summary>How many categories the details name with what their dearest month was before.</summary>
-    private const int MostDearTold = 3;
+    private const int MostDearTold = 3, MostByYearTold = 3;
 
     /// <summary>What a budget earns or spends, or what moves one way between two accounts, by its flows.</summary>
     private sealed record Average(IReadOnlyList<Signals.FlowSignal> Flows)
@@ -113,13 +113,14 @@ public sealed partial class PlanBuilder
     /// <param name="answeredBy">The answer for each payment. It can be on another of the transactions that are one transfer, and then that one is told, or taking it back would do nothing.</param>
     /// <param name="answeredTwice">The payments that several of their transactions have an answer for, each its own.</param>
     internal static IReadOnlyList<AnsweredPayment> AnsweredIn(IEnumerable<(Signals.FlowSignal Signal, (Guid One, Guid Two)? Pair)> signals, IReadOnlyDictionary<Guid, PaymentAnswerEntity> answeredBy, IReadOnlySet<Guid>? answeredTwice = null) =>
-        [.. signals.SelectMany(s => (s.Signal.Answered ?? []).Select(p => (p, s.Signal.Flow, s.Pair))).GroupBy(a => answeredBy[a.p.Payment.Id].TransactionId).Select(g =>
+        [.. signals.SelectMany(s => (s.Signal.Answered ?? []).Select(p => (p, s.Signal.Flow, s.Pair, IsByYear: s.Signal.Season?.IsByLastYear(s.Signal.Goes, s.Signal.Flow.Weeks.Count) == true))).GroupBy(a => answeredBy[a.p.Payment.Id].TransactionId).Select(g =>
         {
-            var (one, _, pair) = g.OrderBy(a => a.p.Payment.On).First();
+            var (one, _, pair, _) = g.OrderBy(a => a.p.Payment.On).First();
             var (names, cents, its) = (g.Select(a => a.Flow.Name).Distinct().ToList(), g.Sum(a => a.p.Payment.Cents), answeredBy[one.Payment.Id]);
             Guid? to = pair is not { } ends ? null : ends.One == one.Payment.Account ? ends.Two : ends.One;
             return new AnsweredPayment(g.Key, one.Payment.On, Math.Abs(cents), pair is null && cents > 0, names is [var name] ? name : "", pair is null ? null : one.Payment.Account, to, one.Said, its.Version,
-                g.Sum(a => a.Flow.Weeks.Average(Math.Abs(a.p.Cents), moneyOut: true)), g.Any(a => answeredTwice?.Contains(a.p.Payment.Id) == true));
+                // Where the last twelve months say what a year comes to, it is in it once, whatever it counts for in these weeks.
+                g.Sum(a => a.IsByYear ? a.p.Cents == 0 ? 0 : (Math.Abs(a.p.Payment.Cents) + 51) / 52 : a.Flow.Weeks.Average(Math.Abs(a.p.Cents), moneyOut: true)), g.Any(a => answeredTwice?.Contains(a.p.Payment.Id) == true));
         }).OrderBy(a => a.On).ThenBy(a => a.Id)];
 
     internal static Signals.Caution CautionOf(HomeChoices home) => Enum.Parse<Signals.Caution>(home.Get(ProsperaSettings.UnusualCaution));
@@ -131,7 +132,9 @@ public sealed partial class PlanBuilder
     /// stands for one a day: another alike on that day is other money then too.
     /// </summary>
     /// <param name="isAnswered">Whether someone answered about one. It isn't guessed at then.</param>
-    internal static HashSet<Guid> LikeItems(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<Candidate> older, PaymentMatch match, Func<Guid, bool>? isAnswered = null)
+    /// <param name="categories">The category of each payment that has just one, for <see cref="InItsCategory"/>.</param>
+    internal static HashSet<Guid> LikeItems(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<Candidate> older, PaymentMatch match, Func<Guid, bool>? isAnswered = null,
+        IReadOnlyDictionary<Guid, Guid>? categories = null)
     {
         var (taken, had, byAccount) = (new HashSet<Guid>(), new HashSet<(Guid Item, DateOnly On)>(), items.OrderBy(i => i.Id).ToLookup(i => i.AccountId));
         foreach (var row in older.OrderBy(r => r.Date).ThenBy(r => r.Id))
@@ -146,7 +149,9 @@ public sealed partial class PlanBuilder
         }
 
         var days = had.Select(h => (h.Item, On: (DateOnly?)h.On)).ToHashSet();
-        if (older.Count > 0) StandFor(items, [.. older.Where(r => isAnswered?.Invoke(r.Id) != true)], taken, days, older.Max(r => r.Date), match);
+        List<Candidate> open = [.. older.Where(r => isAnswered?.Invoke(r.Id) != true)];
+        if (older.Count > 0) StandFor(items, open, taken, days, older.Max(r => r.Date), match);
+        if (categories is not null) taken.UnionWith(InItsCategory(items, open, taken, days, categories).Select(s => s.Id));
         return taken;
     }
 

@@ -127,6 +127,69 @@ public class SeasonTests
         }
     }
 
+    /// <summary>
+    /// $300 a week of childcare until the end of September, or lessons that began in October, and a school fee of $3,000 each 5 February. What is said is the fee and what goes on. The last twelve months
+    /// said $13,463 when the childcare had ended.
+    /// </summary>
+    [Theory]
+    [InlineData("ended", 300, 3_000)]
+    [InlineData("began", 150, 10_800)]
+    [InlineData("began", 60, 6_120)]
+    [InlineData("goes on", 60, 6_120)]
+    public void What_ended_or_began_within_the_year_is_known_beside_a_yearly_fee(string how, int weekly, int year)
+    {
+        var turn = new DateOnly(2026, 10, 1);
+        foreach (var today in new[] { Today, Today.AddDays(14), Today.AddDays(70), Today.AddDays(140), Today.AddDays(196) })
+        {
+            var paid = Enumerable.Range(1, today.DayNumber - today.AddYears(-2).DayNumber).Select(i => today.AddDays(-i)).SelectMany(on => new[]
+            {
+                on.DayOfWeek == DayOfWeek.Monday && (how == "goes on" || on < turn == (how == "ended")) ? Paid(on, -weekly * 100, "Any Care") : null,
+                on is { Month: 2, Day: 5 } ? Paid(on, -3_000_00, "Any School") : null,
+            }).OfType<Payment>().ToList();
+            var flow = new PaymentFlow("any", true, paid, new(today.AddDays(-91), today.AddDays(-1)), today.AddYears(-2));
+
+            var found = Find(flow);
+
+            // Once most of the last year is without the childcare, the two years are too unlike to say what a month is like, and it goes by the recent weeks as without any of this.
+            if (how == "ended" && today > Today.AddDays(28))
+            {
+                Assert.Null(found.Season);
+                continue;
+            }
+
+            // The first months of a new level can have a Monday more or less than their part, so it is within a tenth.
+            Assert.InRange(-found.For(52), year * 90L, year * 110L);
+            // The fee is in its month, and the rest in all of them.
+            var month = 3_000 + (how == "ended" ? 0 : weekly * 29 / 7);
+            Assert.InRange(-found.In(new(new(2028, 2, 1), new(2028, 2, 29))), month * 88L, month * 112L);
+        }
+    }
+
+    /// <summary>When an account's file is old, the days since aren't days of nothing. A large payment in the last month alone isn't a new level either.</summary>
+    [Fact]
+    public void An_old_file_and_one_large_payment_are_no_turn()
+    {
+        var gone = Daily(2, on => (on < Today.AddDays(-60) ? 20_00 : 0) + (on is { Month: 3, Day: 28 } ? 1_900_00 : 0));
+
+        Assert.True(Find(Out(gone)).Season!.HasTurned);
+        Assert.False(Find(Out(gone) with { Ended = new Dictionary<Guid, DateOnly> { [Everyday] = Today.AddDays(-61) } }).Season!.HasTurned);
+        Assert.True(Find(Out(gone) with { Ended = new Dictionary<Guid, DateOnly> { [Card] = Today.AddDays(-61) } }).Season!.HasTurned);
+        // Like one two years before, so it isn't left out.
+        var again = Daily(2, on => 20_00 + (on is { Month: 3, Day: 28 } ? 1_900_00 : 0) + (on == Today.AddDays(-9) || on == Today.AddDays(-300) ? 900_00 : 0));
+        Assert.False(Find(Out(again)).Season!.HasTurned);
+    }
+
+    /// <summary>What is cheap or dear at this time of each year hasn't ended or begun.</summary>
+    [Fact]
+    public void The_time_of_year_is_no_turn()
+    {
+        Assert.All(Enumerable.Range(0, 12), month =>
+        {
+            var found = Find(Out(Daily(2, on => (on.Month + month) % 12 < 3 ? 10_00 : 20_00)));
+            Assert.False(found.Season?.HasTurned == true);
+        });
+    }
+
     /// <summary>The card's records begin nine months ago. What it paid before isn't here, and would make the early months cheap.</summary>
     [Fact]
     public void An_account_that_opened_later_is_not_months_of_nothing()
@@ -179,6 +242,19 @@ public class SeasonTests
         Assert.Null(found.Season);
         Assert.Equal(-910_00, found.For(13));
         Assert.NotNull(Find(flow, answers: gifts.ToDictionary(g => g.Id, _ => PaymentSaid.Again)).Season);
+    }
+
+    /// <summary>$1,900 each 28 March, said in April to happen again: a year has it once, $36.54 a week. A thirteenth of it, $146.16, is what the recent weeks alone would have said.</summary>
+    [Fact]
+    public void A_yearly_bill_that_will_happen_again_is_told_as_what_a_week_of_the_year_has_of_it()
+    {
+        var today = new DateOnly(2027, 4, 5);
+        var bills = new[] { 2025, 2026, 2027 }.Select(y => Paid(new(y, 3, 28), -1_900_00, "Any Insurer")).ToList();
+        var answers = new Dictionary<Guid, PaymentAnswerEntity> { [bills[2].Id] = new() { TransactionId = bills[2].Id, Answer = PaymentSaid.Again } };
+        var found = SignalFinder.Find([new("any", true, bills, new(today.AddDays(-91), today.AddDays(-1)), new(2025, 1, 6))], bills, answers: answers.ToDictionary(a => a.Key, a => a.Value.Answer)).Flows[0];
+
+        Assert.True(found.Season!.IsByLastYear(found.Goes, 13));
+        Assert.Equal(36_54, Assert.Single(PlanBuilder.AnsweredIn([(found, null)], answers)).WeeklyCents);
     }
 
     [Fact]
