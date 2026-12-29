@@ -295,7 +295,7 @@ public sealed class SettingsCascadeTests(Services services)
         // Somebody chose something newer than the page showed: it stays, and the page says so.
         (await parent.PutAsJsonAsync("/v1/settings/alpha.style", new { value = "curry" }, Ct)).EnsureSuccessStatusCode();
         Assert.Contains("wasn't put back", WebUtility.HtmlDecode(await PostAsync(alex, "/settings/reset", ("id", "alpha.style"), ("seen", "roast"))));
-        Assert.Contains("name=\"seen\" value=\"curry\"", await alex.GetStringAsync("/settings/apps/chores", Ct));
+        Assert.Contains("name=\"seen\" value=\"curry\"", await alex.GetStringAsync("/settings/apps/alpha", Ct));
         // Again, and there's nothing to put back.
         (await parent.PostAsJsonAsync("/v1/settings/alpha.seats:reset", new { }, Ct)).EnsureSuccessStatusCode();
         await PostAsync(alex, "/settings/value", ("id", Rota), ("subject", "1"), ("value", "false"));
@@ -331,7 +331,8 @@ public sealed class SettingsCascadeTests(Services services)
     {
         await using var foyer = await StartAsync(split: false);
         using var robin = await foyer.SignInAsync("child-robin");
-        var page = await robin.GetStringAsync("/settings/apps/chores", Ct);
+        Assert.Equal(HttpStatusCode.Redirect, (await robin.GetAsync("/settings/apps/chores", Ct)).StatusCode);
+        var page = await robin.GetStringAsync("/settings", Ct);
         Assert.Contains("yours-home.week_starts-value", page);
         foreach (var no in new[] { "/settings/value", "/settings/part", "alpha.seats", "/settings/changes", "<h2>Parts" }) Assert.DoesNotContain(no, page);
         Assert.Contains("You: Sunday.", await PostAsync(robin, "/settings/yours", ("id", "home.week_starts"), ("value", "Sunday")));

@@ -166,10 +166,10 @@ public sealed partial class SettingsTabsTests
         Assert.Empty(Groups(await PageAsync("/settings")));
         var own = Own("beta", "s3");
         own.Chosen = "5";
-        api.Says["/v1/people/me/settings"] = new ListYourSettingsResponse { Settings = { Own("home", "week"), Own("alpha", "seats"), own, Enumerable.Range(4, 17).Select(n => Own("beta", "s" + n)) } };
-        Assert.Equal([("", "Alpha, for you", "1"), ("", "Beta, for you", "18, 1 changed")], Groups(await PageAsync("/settings")));
+        api.Says["/v1/people/me/settings"] = new ListYourSettingsResponse { Settings = { new YourSetting(Own("home", "week")) { Group = "Clock and dates" }, Own("alpha", "seats"), own, Enumerable.Range(4, 17).Select(n => Own("beta", "s" + n)) } };
+        Assert.Equal([("", "Clock and dates", "1"), ("", "Alpha, for you", "1"), ("", "Beta, for you", "18, 1 changed")], Groups(await PageAsync("/settings")));
         foreach (var (at, saved) in new[] { ("yours-of-beta", (string?)null), ("yours-beta.s9", null), (null!, "yours-beta.s9") })
-            Assert.Equal([("", "Alpha, for you", "1"), (" open", "Beta, for you", "18, 1 changed")], Groups(await PageAsync("/settings", at: at, saved: saved)));
+            Assert.Equal([("", "Clock and dates", "1"), ("", "Alpha, for you", "1"), (" open", "Beta, for you", "18, 1 changed")], Groups(await PageAsync("/settings", at: at, saved: saved)));
     }
 
     [Fact]
@@ -293,6 +293,9 @@ public sealed partial class SettingsTabsTests
         var theirs = modules.Settings.First(s => !SettingRules.Holds(s.Setting, From.Household) && Host.Notifications.NotificationSettings.KindOf(s.Setting.Id) is null).Setting.Id;
         Assert.Null(SettingsPlace.Of(theirs, modules, adult: true, runs: false));
         Assert.Equal(("/running", theirs), SettingsPlace.Of(theirs, modules, adult: true, runs: true));
+        // An app's page says that it hasn't one. Where they're sent doesn't.
+        Assert.Equal(("/settings/apps/alpha", "alpha.nothing"), SettingsPlace.Of("alpha.nothing", modules, adult: true, runs: false));
+        Assert.Equal(("/settings", "yours-alpha.nothing"), SettingsPlace.Of("alpha.nothing", modules, adult: false, runs: false));
     }
 
     /// <summary>Nothing in Foyer or its parts goes by a row of the one long page there used to be.</summary>
@@ -315,5 +318,5 @@ public sealed partial class SettingsTabsTests
 
     [GeneratedRegex("<a href=\"([^\"]+)\"(?: aria-current=\"[a-z]+\")?>(?:Yours|Shared|Apps|Running Foyer)</a>")] private static partial Regex TabLink();
     [GeneratedRegex("<form class=\"li part[^\"]*\" id=\"([^\"]+)\"")] private static partial Regex Form();
-    [GeneratedRegex("<details class=\"group\"(?: id=\"[^\"]*\")?(?: tabindex=\"-1\" data-land)?( open)?><summary><span class=\"grow\">([^<]*)</span><small>([^<]*)</small>")] private static partial Regex Section();
+    [GeneratedRegex("<details class=\"group\"(?: id=\"[^\"]*\")?(?: tabindex=\"-1\" data-land)?( open)?><summary><span class=\"grow\">([^<]*)(?:<small>[^<]*</small>)?</span>(?:<small>([^<]*)</small>)?")] private static partial Regex Section();
 }

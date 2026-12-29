@@ -37,40 +37,27 @@
         else if (page == SettingsPlace.Yours)
         {
             <section>
-                <h2>Yours</h2>
+                <h2 class="unseen">Yours</h2>
                 <p class="n">What’s only for you. Nobody else’s changes with it.</p>
                 @foreach (var p in pages) { <a class="li" href="@p.Address"><span class="grow"><strong>@p.Title</strong><small>@p.About</small></span><Icon Name="right" /></a> }
-                @foreach (var s in mine.Where(s => s.Part == ModuleSet.Home)) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" /> }
-                @if (hiddenMine.Contains(ModuleSet.Home)) { <HiddenNote Of="hiddenMine[ModuleSet.Home]" Link="adult" /> }
-            </section>
-            @foreach (var part in InOrder(mine.Select(s => s.Part).Concat(hiddenMine.Select(h => h.Key)).Where(p => p != ModuleSet.Home).Distinct()))
-            {
-                var id = SettingsPlace.OwnOf(part);
-                var own = mine.Where(s => s.Part == part).ToList();
-                RenderFragment rows = @<text>
-                    @foreach (var s in own) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" /> }
-                    @if (hiddenMine.Contains(part)) { <HiddenNote Of="hiddenMine[part]" Link="adult" /> }
-                </text>;
-                @if (mine.Count > SettingsLook.Most)
-                {
-                    <details class="group" id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)" open="@(Lands(id) || own.Any(s => YourSettingRow.IdOf(s.Id) is var row && (row == At || row == Saved)))">
-                        <summary><span class="grow">@NameOf(part), for you</span><small>@SettingsLook.Count(own)</small></summary>
-                        @rows
-                    </details>
-                }
+                @{ var many = mine.Count > SettingsLook.Few; var ours = mine.Where(s => s.Part == ModuleSet.Home).ToList(); }
+                @if (!many) { @Mine(ours) }
                 else
                 {
-                    <section id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)">
-                        <h2>@NameOf(part), for you</h2>
-                        @rows
-                    </section>
+                    @foreach (var (name, under) in SettingsLook.Named(ours, s => s.Group))
+                    {
+                        <Fold Name="@name" Says="@SettingsLook.Says(name, under)" Count="@SettingsLook.Count(under)" Open="@Opens(under)">@Mine(under)</Fold>
+                    }
                 }
-            }
+                @if (hiddenMine.Contains(ModuleSet.Home)) { <HiddenNote Of="hiddenMine[ModuleSet.Home]" Link="adult" /> }
+                @if (many) { foreach (var part in ownParts) { @Of(part, true) } }
+            </section>
+            @if (!many) { foreach (var part in ownParts) { @Of(part, false) } }
         }
         else if (page == SettingsPlace.Apps)
         {
             <section>
-                <h2>Apps</h2>
+                <h2 class="unseen">Apps</h2>
                 @foreach (var p in parts)
                 {
                     <form class="li part now one-app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@Lands("part-" + p.Id)" method="post" action="/settings/part">
@@ -124,21 +111,17 @@
                 }
                 @if (its.On && laid.Open.Count + laid.Sections.Count + laid.Used.Count == 0 && !hidden.Contains(its.Id)) { <p class="n">There's nothing to set here.</p> }
             </section>
-            @if (its.On) { @Laying(its.Id) }
+            @if (its.On && laid.Open.Count + laid.Sections.Count + laid.Used.Count + hidden[its.Id].Count() > 0) { <section>@Laying(its.Id)</section> }
         }
         else
         {
             <section>
-                <h2>Shared</h2>
+                <h2 class="unseen">Shared</h2>
                 <p class="n">What every app goes by.</p>
+                @Laying(ModuleSet.Home)
+                <a class="li" id="@SettingsPlace.Weather" data-land="@Lands(SettingsPlace.Weather)" href="/weather/place"><span class="grow"><strong>Where home is</strong><small>Said roughly, for the forecast the apps use.</small></span><Icon Name="right" /></a>
+                <a class="li" href="/weather"><span class="grow"><strong>The weather</strong></span><Icon Name="right" /></a>
             </section>
-            @if (!laid.Long) { @Laying(ModuleSet.Home) }
-            <section id="weather" tabindex="@(Lands(SettingsPlace.Weather) ? -1 : null)" data-land="@Lands(SettingsPlace.Weather)">
-                <h2>Weather</h2>
-                <p>Say roughly where home is, and Foyer keeps the forecast for the apps that use it.</p>
-                <div class="btns"><a class="btn" href="/weather/place">Where home is</a><a class="btn" href="/weather">The weather</a></div>
-            </section>
-            @if (laid.Long) { @Laying(ModuleSet.Home) }
             @if (models is not null) { <ModelSettings Of="models" View="view" Saved="@Saved" /> }
         }
     </div>
@@ -147,36 +130,30 @@
 @code {
     /// <summary>One page's settings, of an app or of Foyer itself.</summary>
     private RenderFragment Laying(string part) => @<text>
-        @if (laid.Open.Count > 0 || !laid.Long && hidden.Contains(part))
-        {
-            <section>
-                @foreach (var (name, under) in SettingsLook.Under(laid.Open, s => laid.Long ? "" : s.Group))
-                {
-                    if (name.Length > 0) { <h3>@name</h3> }
-                    foreach (var s in under) { @Row(s) }
-                }
-                @if (!laid.Long && laid.Used.Count == 0 && hidden.Contains(part)) { @Hidden(part) }
-            </section>
-        }
+        @foreach (var s in laid.Open) { @Row(s) }
         @foreach (var (name, under) in laid.Sections)
         {
-            <details class="group" open="@Opens(under)">
-                <summary><span class="grow">@name</span><small>@SettingsLook.Count(under)</small></summary>
-                @foreach (var s in under) { @Row(s) }
-            </details>
+            <Fold Name="@name" Says="@SettingsLook.Says(name, under)" Count="@SettingsLook.Count(under)" Open="@Opens(under)">@foreach (var s in under) { @Row(s) }</Fold>
         }
-        @if (laid.Used.Count > 0 || laid.Long && hidden.Contains(part))
+        @if (laid.Used.Count > 0)
         {
-            <section>
-                @if (laid.Long && laid.Used.Count > 0)
-                {
-                    <details class="group" open="@Opens(laid.Used)"><summary><span class="grow">What's used in @NameOf(part)</span><small>@SettingsLook.Count(laid.Used)</small></summary>@Used</details>
-                }
-                else if (laid.Used.Count > 0) { <h3>What's used in @NameOf(part)</h3> @Used }
-                @if (hidden.Contains(part)) { @Hidden(part) }
-            </section>
+            @if (laid.Long) { <Fold Name="@($"What's used in {NameOf(part)}")" Count="@SettingsLook.Count(laid.Used)" Open="@Opens(laid.Used)">@Used</Fold> }
+            else { <h3>What's used in @NameOf(part)</h3> @Used }
         }
+        @if (hidden.Contains(part)) { @Hidden(part) }
     </text>;
+
+    /// <summary>Someone's own for one app: closed in a long list, or under its name.</summary>
+    private RenderFragment Of(string part, bool closed)
+    {
+        var (id, own) = (SettingsPlace.OwnOf(part), mine.Where(s => s.Part == part).ToList());
+        RenderFragment rows = @<text>@Mine(own) @if (hiddenMine.Contains(part)) { <HiddenNote Of="hiddenMine[part]" Link="adult" /> }</text>;
+        return closed ? @<Fold Name="@($"{NameOf(part)}, for you")" Id="@id" Lands="Lands(id)" Says="@SettingsLook.Says("", own)" Count="@SettingsLook.Count(own)" Open="@(Lands(id) || Opens(own))">@rows</Fold>
+            : @<section id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)"><h2>@NameOf(part), for you</h2>@rows</section>;
+    }
+
+    private RenderFragment Mine(IEnumerable<YourSetting> settings) => @<text>@foreach (var s in settings) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" /> }</text>;
+    private IEnumerable<string> ownParts => InOrder(mine.Select(s => s.Part).Concat(hiddenMine.Select(h => h.Key)).Where(p => p != ModuleSet.Home).Distinct());
 
     private RenderFragment Used => @<text>
         @foreach (var s in laid.Used) { @Row(s) }
@@ -213,7 +190,7 @@
     private HashSet<string> homes = [];
     private IReadOnlyList<YourSetting> mine = [];
     private IReadOnlyList<Contracts.Home.V1.Setting> all = [];
-    private SettingsLook.Laid laid = SettingsLook.Lay([]);
+    private SettingsLook.Laid laid = SettingsLook.Lay([], false);
     /// <summary>What goes with a feature that's off, by part.</summary>
     private ILookup<string, HiddenSettings> hidden = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part), hiddenMine = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part);
     private ListModelsResponse? models;
@@ -272,7 +249,7 @@
         app = parts.FirstOrDefault(p => p.Id == App);
         var its = app?.Id ?? ModuleSet.Home;
         hidden = SettingsLook.Hidden(said.Hidden.Where(h => !off.Contains(h.Part) && (!view.IsAll || h.Part == its)), view, NameOf);
-        laid = SettingsLook.Lay(all.Where(s => s.Part == its));
+        laid = SettingsLook.Lay(all.Where(s => s.Part == its), mostUsed: its != ModuleSet.Home);
         if (parts.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", ct)).PersonId;
         changed += all.Count(SettingsLook.IsChanged);
         if (!view.IsAll) found.AddRange(SettingsLook.Find(all, view, NameOf));
@@ -298,6 +275,7 @@
     private static IEnumerable<string> IdsOf(Contracts.Home.V1.Setting s) => s.Subjects.Select(o => SettingsLook.IdOf(s.Id, o.Id)).Prepend(s.Id);
     private bool Lands(string id) => At == id;
     private bool Opens(IEnumerable<Contracts.Home.V1.Setting> settings) => settings.SelectMany(IdsOf).Any(id => id == At || id == Saved);
+    private bool Opens(IEnumerable<YourSetting> settings) => settings.Select(s => YourSettingRow.IdOf(s.Id)).Any(id => id == At || id == Saved);
     private bool IsChanged(Part p) => SettingsLook.IsChanged(p, Modules.Known.First(m => m.Id == p.Id));
     private IEnumerable<string> InOrder(IEnumerable<string> which) => which.OrderBy(p => Modules.Known.Select(m => m.Id).ToList().IndexOf(p));
 

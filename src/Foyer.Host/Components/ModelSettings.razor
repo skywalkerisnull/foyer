@@ -1,7 +1,6 @@
 @* Which model answers for each thing a part uses one for, and who may receive what that sends (ADR-0013). Nothing is ticked but what an adult ticked, and each tick is for one part and one recipient by name. *@
 @using ModelUse = Foyer.Contracts.Home.V1.ModelUse
-<section id="models" class="models" tabindex="@(View.At == "models" ? -1 : null)" data-land="@(View.At == "models")">
-    <h2>AI models</h2>
+<section class="models"><Fold Name="AI models" Id="@SettingsPlace.Models" Lands="@(View.At == SettingsPlace.Models)" Open="@(stopped.Count > 0 || SettingsPlace.IsOfModels(View.At) || SettingsPlace.IsOfModels(Saved))" Says="@Set">
     @if (Saved == "models") { <p role="status">Saved.</p> }
     <p class="n">Whoever runs Foyer lists the models, and who receives what's sent to each. Each part is asked about by itself, and may send to nobody until it's turned on here. One yes covers everything that part uses models for, and no other part. If a model comes to belong to somebody the part may not send to, what used it stops.</p>
     @if (!Of.On) { <p class="note">AI models are off, under Foyer's settings above, so nothing is sent whatever is on here.</p> }
@@ -62,7 +61,7 @@
         @if (part.LeftOut.Count > 0) { <p class="n">Asked from @part.Name, Lumen can't look in @NotIn(part.LeftOut).</p> }
     }
     @if (Of.NotReady.Count > 0) { <p class="n">Lumen can't look in @Listed(Of.NotReady) at all yet: @(Of.NotReady.Count == 1 ? "it gives" : "they give") it nothing to look with.</p> }
-</section>
+</Fold></section>
 
 @code {
     [Parameter, EditorRequired] public ListModelsResponse Of { get; set; } = null!;
@@ -70,6 +69,7 @@
     /// <summary>The id on the page of what was just saved.</summary>
     [Parameter] public string? Saved { get; set; }
     private List<(PartModels Part, ModelUse Use)> stopped = [];
+    private string Set => !Of.On ? "Off" : Of.Parts.Count(p => p.Recipients.Any(r => r.Agreed)) switch { 0 => "No app may send anything", 1 => "1 app may send", var n => $"{n} apps may send" };
 
     protected override void OnParametersSet() =>
         stopped = [.. Of.Parts.SelectMany(p => p.Uses.Select(u => (p, u))).Where(x => x.u.SentTo.Length > 0 && x.p.Recipients.Any(r => r.Agreed) && !x.p.Recipients.Any(r => r.Agreed && r.SentTo == x.u.SentTo))];

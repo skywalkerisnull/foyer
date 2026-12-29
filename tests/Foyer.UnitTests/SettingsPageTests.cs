@@ -259,21 +259,33 @@ public sealed partial class SettingsPageTests
     [Fact]
     public void A_long_page_has_its_groups_closed_and_a_short_one_has_none()
     {
-        List<Contract> few = [.. Enumerable.Range(1, 16).Select(n => One("mise", n, everyday: n == 3))];
-        var laid = SettingsLook.Lay(few);
-        Assert.Equal((16, 0, false), (laid.Open.Count, laid.Sections.Count, laid.Long));
+        List<Contract> few = [.. Enumerable.Range(1, 8).Select(n => One("mise", n, everyday: n == 3))];
+        var laid = SettingsLook.Lay(few, true);
+        Assert.Equal((8, 0, false), (laid.Open.Count, laid.Sections.Count, laid.Long));
 
-        var many = few.Append(One("mise", 17, chosen: true)).ToList();
-        foreach (var s in many.Skip(8)) s.Group = "Shopping";
+        var many = few.Append(One("mise", 9, chosen: true)).ToList();
+        foreach (var s in many.Skip(5)) s.Group = "Shopping";
         many[0].Group = "Cooking";
-        laid = SettingsLook.Lay(many);
-        Assert.Equal((true, "mise.s3"), (laid.Long, laid.Open.Single().Id));
-        Assert.Equal([("Other settings", "6"), ("Cooking", "1"), ("Shopping", "9, 1 changed")], laid.Sections.Select(s => (s.Name, SettingsLook.Count(s.Settings))));
+        laid = SettingsLook.Lay(many, true);
+        Assert.Equal((true, 0), (laid.Long, laid.Open.Count));
+        Assert.Equal("mise.s3", laid.Sections[0].Settings.Single().Id);
+        // Foyer's own have groups enough.
+        Assert.Equal(["Cooking", "Shopping", "Other settings"], SettingsLook.Lay(many, false).Sections.Select(s => s.Name));
+        Assert.Equal([("Used most", "1"), ("Cooking", "1"), ("Shopping", "4, 1 changed"), ("Other settings", "3")], laid.Sections.Select(s => (s.Name, SettingsLook.Count(s.Settings))));
         // None is lost, and none is there twice.
         Assert.Equal(many.Select(s => s.Id).Order(), laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Select(s => s.Id).Order());
         // All of one kind: a section to open, and nothing beside it, would only be in the way.
-        Assert.False(SettingsLook.Lay([.. Enumerable.Range(1, 20).Select(n => One("mise", n))]).Long);
+        Assert.False(SettingsLook.Lay([.. Enumerable.Range(1, 20).Select(n => One("mise", n))], true).Long);
     }
+
+    [Theory]
+    [InlineData("Quiet hours", "Quiet hours=off,Quiet from=9:00 pm", "Off")]
+    [InlineData("Quiet hours", "Quiet hours=on,Quiet from=9:00 pm,Quiet until=7:00 am", "On · Quiet from: 9:00 pm")]
+    [InlineData("Clock and dates", "Weeks start on=Monday,Clock=12 hours", "Weeks start on: Monday · Clock: 12 hours")]
+    [InlineData("Calendar", "Days in the list=,Hours=48", "Hours: 48")]
+    [InlineData("Calendar", "Days in the list=", "")]
+    public void A_closed_group_says_how_its_set(string group, string settings, string says) =>
+        Assert.Equal(says, SettingsLook.Says(group, settings.Split(',').Select(s => s.Split('=')).Select(s => (s[0], s[1]))));
 
     [Theory]
     [InlineData("SEATS", 1)]
@@ -315,10 +327,10 @@ public sealed partial class SettingsPageTests
     [Fact]
     public void Features_are_with_their_parts_settings_after_the_rest()
     {
-        var laid = SettingsLook.Lay([Rota("true"), .. Enumerable.Range(1, 12).Select(n => One("mise", n))]);
-        Assert.Equal((12, 1, false), (laid.Open.Count, laid.Used.Count, laid.Long));
+        var laid = SettingsLook.Lay([Rota("true"), .. Enumerable.Range(1, 5).Select(n => One("mise", n))], true);
+        Assert.Equal((5, 1, false), (laid.Open.Count, laid.Used.Count, laid.Long));
         // A row for each child counts: it's as tall.
-        Assert.True(SettingsLook.Lay([Rota("true", null, null, null), Rota("true", null, null, null), .. Enumerable.Range(1, 12).Select(n => One("mise", n))]).Long);
+        Assert.True(SettingsLook.Lay([Rota("true", null, null, null), Rota("true", null, null, null), .. Enumerable.Range(1, 5).Select(n => One("mise", n))], true).Long);
     }
 
     [Fact]

@@ -386,7 +386,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             await Expect(specials).ToBeFocusedAsync();
             // A list by keyboard changes at each key: nothing is saved until it's said.
-            await page.GotoAsync(foyer.Address + "settings/shared");
+            await page.GotoAsync(foyer.Address + "settings/at/home.time_zone");
             await page.GetByLabel("Time zone", new() { Exact = true }).FocusAsync();
             await page.Keyboard.PressAsync("ArrowDown");
             await page.Keyboard.PressAsync("ArrowDown");

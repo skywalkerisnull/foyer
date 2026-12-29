@@ -300,6 +300,8 @@ message YourSetting {
   bool locked = 12;
   // What a number counts, as it's said after it: "days", or "a minute". Often empty.
   string measure = 13;
+  // What it's listed under among its part's own. Often empty.
+  string group = 14;
 }
 
 message ListYourSettingsRequest {}

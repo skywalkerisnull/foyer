@@ -7,16 +7,15 @@
 @if (all is not null)
 {
     <div class="wrap narrow settings-page">
-        <div class="head"><h1>Running Foyer</h1><p class="n">What holds for everyone who uses it. What the home decides is under Shared and Apps.</p></div>
+        <div class="head"><h1>Running Foyer</h1></div>
         @if (Wrong is not null && !shown.Contains(Refused ?? "")) { <p class="note wrong" role="alert" tabindex="-1">@Wrong</p> }
         @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
         <SettingsTop Page="@RunningLook.Page" View="view">
-            <nav class="btns" aria-label="What was changed">
-                @if (!view.IsAll) { <a class="btn" href="/running">All of these</a> }
-                <a class="btn" href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed here (@all.Settings.Count(RunningLook.IsChanged))</a>
-                <a class="btn" href="/running/changes">Past changes</a>
-            </nav>
+            @if (!view.IsAll) { <a href="/running">All of these</a> }
+            <a href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed here (@all.Settings.Count(RunningLook.IsChanged))</a>
+            <a href="/running/changes">Past changes</a>
         </SettingsTop>
+        <p class="n over">What holds for everyone who uses Foyer. What the home decides is under Shared and Apps.</p>
         @if (all.Settings.Where(s => s.Trial is not null).ToList() is { Count: > 0 } tried)
         {
             <section>
@@ -36,20 +35,12 @@
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var (name, under) in closed ? RunningLook.Closed(group.Settings) : SettingsLook.Under(group.Settings, s => s.Group))
+                @if (!closed) { @Rows(group.Settings) }
+                else
                 {
-                    RenderFragment rows = @<text>@foreach (var s in under) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }</text>;
-                    if (closed)
+                    @foreach (var (name, under) in SettingsLook.Named(group.Settings, s => s.Group))
                     {
-                        <details class="group" open="@under.Any(s => s.Trial is not null || s.Id == At || s.Id == Saved || s.Id == Refused)">
-                            <summary><span class="grow">@(name)</span><small>@SettingsLook.Count(under.Count, under.Count(RunningLook.IsChanged))</small></summary>
-                            @rows
-                        </details>
-                    }
-                    else
-                    {
-                        if (name.Length > 0) { <h3>@name</h3> }
-                        @rows
+                        <Fold Name="@name" Count="@SettingsLook.Count(under.Count, under.Count(RunningLook.IsChanged))" Open="@under.Any(s => s.Trial is not null || s.Id == At || s.Id == Saved || s.Id == Refused)">@Rows(under)</Fold>
                     }
                 }
                 @if (hidden.Contains(group.Part)) { <HiddenNote Of="hidden[group.Part]" /> }
@@ -67,6 +58,8 @@
 }
 
 @code {
+    private RenderFragment Rows(IEnumerable<RunningSetting> settings) => @<text>@foreach (var s in settings) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all!.Ignoring" /> }</text>;
+
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Error { get; set; }
     [SupplyParameterFromQuery] public string? Saved { get; set; }
@@ -93,7 +86,7 @@
         groups = RunningLook.Groups(found.Settings, view, NameOf);
         hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);
         groups = [.. groups, .. hidden.Where(h => groups.All(g => g.Part != h.Key)).Select(h => new RunningLook.Group(h.Key, []))];
-        closed = view.IsAll && found.Settings.Count > SettingsLook.Most;
+        closed = view.IsAll && found.Settings.Count > SettingsLook.Few;
         shown = [.. groups.SelectMany(g => g.Settings).Select(s => s.Id)];
         all = found;
     }

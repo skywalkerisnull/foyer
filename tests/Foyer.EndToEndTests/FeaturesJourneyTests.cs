@@ -174,7 +174,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         }
 
         var chose = await SignInAsync(foyer, script: true, "child-robin");
-        await chose.GotoAsync(foyer.Address + "settings");
+        await chose.GotoAsync(foyer.Address + "settings/at/home.week_starts");
         await chose.GetByLabel("Weeks start on, for you", new() { Exact = true }).SelectOptionAsync("Sunday");
         await chose.GetByRole(AriaRole.Button, new() { Name = "Save weeks start on, for you" }).ClickAsync();
         await Expect(chose.Locator("main")).ToContainTextAsync("You: Sunday.");

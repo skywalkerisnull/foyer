@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Foyer.Chores;
 using Foyer.StandIns;
@@ -84,6 +85,89 @@ public sealed partial class SettingsTabsTests(Services services)
         Assert.Equal(HttpStatusCode.Redirect, asked.StatusCode);
         Assert.DoesNotContain("/settings/apps", asked.Headers.Location!.ToString().Split('?')[0]);
     }
+
+    /// <summary>
+    /// An app that isn't open to them, is off, or isn't installed: whatever answers about a setting says the same of one there is as of one there never was,
+    /// but for what they typed themselves.
+    /// </summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Nothing_says_what_an_app_has_to_whoever_it_isnt_open_to(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), new Beta(), new ChoresPart { Info = new ChoresPart().Info with { StartsClosed = true, Settings = [ChoresPart.Most with { AsksFirst = false }] } }], null, "--Home:FirstIn=alex");
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        using var gran = await foyer.SignInAsync("gran");
+        using var robin = await foyer.SignInAsync("child-robin");
+        var me = (await api.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().First(p => p.GetProperty("name").GetString() == "alex").GetProperty("id").GetString()!;
+        await PostAsync(alex, "/people/" + me, "/people/access", [("id", me), ("shown", "chores"), ("on", "chores")]);
+        await Arrangement.SettleAsync();
+
+        string[] theirs = [ChoresPart.Rota, ChoresPart.Rota + "-1", "chores.most", "chores.turn.on", "chores.turn.nothing"];
+        // What's looked for, and what was changed: the same before anything of it was, and after.
+        string[] lists = ["/settings", "/settings?show=changed", "/settings/changes", "/settings/shared", "/settings?q=rota", "/settings?q=most+jobs", "/settings?q=stars", "/settings/apps/chores"];
+        var before = new Dictionary<(HttpClient, string), string>();
+        foreach (var who in new[] { gran, robin }) foreach (var list in lists) before[(who, list)] = await ReadAsync(who, list);
+        Assert.Contains("Saved.", await PostAsync(alex, "/settings/apps/chores", "/settings/value", [("id", "chores.most"), ("value", "5")]));
+        await Arrangement.SettleAsync();
+        Assert.Contains("Most jobs", await ReadAsync(alex, "/settings?show=changed"));
+        foreach (var (asked, was) in before)
+        {
+            var (who, list) = asked;
+            Assert.Equal(was, await ReadAsync(who, list));
+            foreach (var name in new[] { "Most jobs", "Stars", ">Rota" }) Assert.DoesNotContain(name, was);
+        }
+
+        foreach (var who in new[] { gran, robin }) await SameAsync(who, theirs, "chores.nothing");
+        // Off, for the one who was in it too.
+        (await alex.GetAsync("/settings", Ct)).EnsureSuccessStatusCode();
+        await PostAsync(alex, "/settings/apps", "/settings/part", [("id", "chores"), ("on", "false")]);
+        await Arrangement.SettleAsync();
+        foreach (var who in new[] { alex, gran, robin }) await SameAsync(who, theirs, "chores.nothing");
+        Assert.DoesNotContain("Most jobs", await ReadAsync(alex, "/settings?q=most+jobs"));
+        Assert.DoesNotContain("Most jobs", await ReadAsync(alex, "/settings?show=changed"));
+        // And one this installation hasn't got is as one nobody ever made.
+        string[] others = [.. new Beta().Info.Switches?.Select(s => s.Id) ?? [], .. new Beta().Info.Settings?.Select(s => s.Id) ?? [], "beta.anything"];
+        foreach (var who in new[] { alex, gran, robin }) await SameAsync(who, others, "gone.nothing");
+
+        async Task SameAsync(HttpClient who, string[] ids, string never)
+        {
+            foreach (var id in ids)
+            {
+                foreach (var ask in new[] { "/settings/at/{0}", "/settings/apps/{1}?at={0}", "/settings/apps/{1}?saved={0}", "/settings?at={0}", "/settings/shared?at={0}", "/settings/shared?saved={0}", "/settings?q={0}", "/settings?show=changed&at={0}" })
+                {
+                    Assert.Equal(await AskedAsync(who, ask, never), await AskedAsync(who, ask, id));
+                }
+
+                foreach (var to in new[] { "/settings/value", "/settings/reset", "/settings/feature", "/settings/yours", "/settings/yours/reset" })
+                {
+                    Assert.Equal((await PostAsync(who, "/settings", to, [("id", never), ("value", "false")])).Replace(never, "it", StringComparison.Ordinal), (await PostAsync(who, "/settings", to, [("id", id), ("value", "false")])).Replace(id, "it", StringComparison.Ordinal));
+                }
+            }
+        }
+
+        static async Task<string> AskedAsync(HttpClient who, string ask, string id)
+        {
+            var (at, page) = await GoAsync(who, string.Format(System.Globalization.CultureInfo.InvariantCulture, ask, id, id.Split('.')[0]));
+            return at.Replace(id, "it", StringComparison.Ordinal) + Plain(page).Replace(id, "it", StringComparison.Ordinal);
+        }
+
+        static async Task<string> ReadAsync(HttpClient who, string path) => Plain((await GoAsync(who, path)).Page);
+
+        static async Task<string> PostAsync(HttpClient who, string from, string to, (string, string)[] fields)
+        {
+            var token = Token().Match((await GoAsync(who, from)).Page).Groups[1].Value;
+            var answer = await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
+            if (answer.Headers.Location is not { } next) return $"{(int)answer.StatusCode}";
+            var (at, page) = await GoAsync(who, next.ToString());
+            return at + Plain(page);
+        }
+
+        // A form's token is another each time.
+        static string Plain(string page) => Token().Replace(page, "");
+    }
+
+    [GeneratedRegex("name=\"__RequestVerificationToken\" value=\"([^\"]+)\"")]
+    private static partial Regex Token();
 
     /// <summary>To those who don't run Foyer its page answers as it did, and nothing on it or Settings says there is one.</summary>
     [Fact]

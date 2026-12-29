@@ -56,7 +56,13 @@ public sealed partial class AllSettingsTests
             var (theirs, runs) = (SettingsPlace.Of(setting.Id, Real, adult: true, runs: false), SettingsPlace.Of(setting.Id, Real, adult: true, runs: true));
             if (NotificationSettings.KindOf(setting.Id) is not null) Assert.Equal("/notifications", theirs?.Page);
             else if (SettingRules.Holds(setting, From.Household)) Assert.Equal((part == ModuleSet.Home ? "/settings/shared" : "/settings/apps/" + part, setting.Id), theirs);
-            else Assert.Equal((null, ("/running", setting.Id)), (theirs, runs));
+            else
+            {
+                Assert.Equal(("/running", setting.Id), runs);
+                // As one there never was.
+                Assert.Equal(SettingsPlace.Of(part + ".nothing", Real, adult: true, runs: false)?.Page, theirs?.Page);
+                Assert.NotEqual("/running", theirs?.Page);
+            }
         }
     }
 

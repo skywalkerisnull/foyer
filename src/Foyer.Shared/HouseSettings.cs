@@ -8,7 +8,7 @@ public static class HouseSettings
     /// <summary>How times are written, on every page and in what's sent to a phone. Feeding's own has 24 hours whatever this says.</summary>
     public static Setting<string> Clock { get; } =
         Setting.Choice("home.clock", "Home:Clock", "Clock", "How times are shown. Feeding has its own.", "12", [("12", "12 hours, 5:30 pm"), ("24", "24 hours, 17:30")])
-            with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "How it looks", Everyday = true };
+            with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Clock and dates", Everyday = true };
 
     /// <summary>Only what's said beside an amount the home typed itself. A shop's price or a bank's figure has a currency of its own.</summary>
     public static Setting<string> Currency { get; } =

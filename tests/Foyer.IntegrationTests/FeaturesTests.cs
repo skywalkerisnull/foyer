@@ -335,7 +335,8 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Equal($"/settings/apps/chores?saved={Rota}#{Rota}", await TickAsync(alex, Rota, true));
         var (there, not) = (await TickAsync(alex, Rota, true, "1"), await TickAsync(alex, Rota, true, "9"));
         Assert.Contains("isn%27t%20open%20to%20you", there);
-        Assert.Equal(there, not);
+        // But for the row they named themselves.
+        Assert.Equal(there, not.Replace($"{Rota}-9", $"{Rota}-1", StringComparison.Ordinal));
         var subjects = (await ReadAsync(parent, Rota)).GetProperty("subjects");
         Assert.Equal(("Robin", false), (subjects[0].GetProperty("name").GetString(), Is(subjects[0], "on")));
     }
@@ -363,7 +364,11 @@ public sealed partial class FeaturesTests(Services services)
 
         var none = await AnswerAsync("chores.nothing", new { on = false });
         foreach (var change in new object[] { new { on = false }, new { subject = "1", on = false }, new { subject = "9", on = false }, new { } }) Assert.Equal(none, await AnswerAsync(Rota, change));
-        Assert.Equal(await TickAsync(gran, "chores.nothing", false), await TickAsync(gran, Rota, false));
+        // But for what they named themselves, it's one answer, and so is what a link to it comes to.
+        Assert.Equal((await TickAsync(gran, "chores.nothing", false)).Replace("chores.nothing", Rota, StringComparison.Ordinal), await TickAsync(gran, Rota, false));
+        async Task<string?> SentAsync(string id) => (await gran.GetAsync("/settings/at/" + id, Ct)).Headers.Location?.ToString();
+        Assert.Equal((await SentAsync("chores.nothing"))?.Replace("chores.nothing", Rota, StringComparison.Ordinal), await SentAsync(Rota));
+        foreach (var id in new[] { "chores.nothing", Rota }) Assert.Contains("That setting isn’t here any more.", WebUtility.HtmlDecode(await gran.GetStringAsync("/settings/apps/chores?at=" + id, Ct)));
 
         // Nothing was changed by any of it, and whoever's in has them all.
         Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/apps/chores", Ct)));

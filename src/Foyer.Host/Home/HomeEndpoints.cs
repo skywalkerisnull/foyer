@@ -88,9 +88,14 @@ internal static class HomeEndpoints
         }).RequireAuthorization(Policies.Member);
 
         // Where a setting is, for every link to one: from the parts, notices and the documents, and from an address kept before Settings was several pages. What isn't theirs to see is called what isn't there.
-        app.MapGet("/settings/at/{id}", (string id, HttpContext http, ModuleSet modules, IConfiguration configuration) =>
-            Results.LocalRedirect(SettingsPlace.Of(id, modules, http.User.IsAdult(), ServersOwn.Names(configuration, RunsFoyer.Key, http.User)) is not { } there ? $"{SettingsPlace.Yours}?at={Uri.EscapeDataString(id)}"
-                : there.Id.Length == 0 ? there.Page : SettingsPlace.At(there.Page, there.Id))).RequireAuthorization(Policies.Member);
+        app.MapGet("/settings/at/{id}", async (string id, HttpContext http, HomeClient api, ModuleSet modules, IConfiguration configuration, LettingIn letting, CancellationToken ct) =>
+        {
+            var on = (await api.PartsAsync(ct)).Where(p => p.On).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+            on.ExceptWith(await letting.ClosedToAsync(http.User, ct));
+            var closed = modules.Known.Select(m => m.Id).Where(m => !on.Contains(m)).ToHashSet(StringComparer.Ordinal);
+            return Results.LocalRedirect(SettingsPlace.Of(id, modules, http.User.IsAdult(), ServersOwn.Names(configuration, RunsFoyer.Key, http.User), closed) is not { } there ? SettingsPlace.At(SettingsPlace.Yours, id)
+                : there.Id.Length == 0 ? there.Page : SettingsPlace.At(there.Page, there.Id));
+        }).RequireAuthorization(Policies.Member);
 
         app.MapPost("/settings/part", ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "part-" + id, () =>
             api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct), SettingsPlace.Apps)).RequireAuthorization(Policies.Adult);
