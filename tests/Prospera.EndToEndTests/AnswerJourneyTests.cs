@@ -74,6 +74,8 @@ public sealed class AnswerJourneyTests(E2eFixture fixture)
         await Named("Undo one-off: " + Which).ClickAsync();
         await Expect(panel.GetByRole(AriaRole.Heading, new() { Name = "What was said" })).ToHaveCountAsync(0);
 
+        // The figures are worked out again, and the folds come with them.
+        await Expect(page.Locator("[data-later]")).ToHaveCountAsync(0);
         await OpenAsync(panel);
         await again.ClickAsync();
         await Expect(Named("Undo will happen again: " + Which)).ToBeVisibleAsync();
