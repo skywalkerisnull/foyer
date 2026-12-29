@@ -742,6 +742,8 @@ message ForecastAnswered {
   uint32 version = 9;
   // What it counts for a week in the average, without a sign: 0 for a one-off.
   int64 weekly_cents = 10;
+  // Whether another side of it, that isn't linked, has an answer of its own. It holds once this one is taken back.
+  bool other_answered = 11;
 }
 
 // How far off each way of going by the records would have been, on past days, for the 13 weeks after each.

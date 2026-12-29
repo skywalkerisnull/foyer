@@ -20,7 +20,7 @@ public class TransferPartsTests
         var left = new MarkedSide(Guid.NewGuid(), on, 3_000_00, From, Main, Arrived: false);
         var moves = BothSides.Join([left, new(Guid.NewGuid(), on, 2_000_00, From, Main, Arrived: true), new(Guid.NewGuid(), on.AddDays(-apart), 1_000_00, From, Second, Arrived: true)], Usual.Transfers);
         Assert.Equal(2, moves.Count);
-        return (left.Id, PlanBuilder.OneWay(From, moves.Select(m => (m.On, m.Cents, m.From, To: Main, (Guid?)m.Left!.Id))));
+        return (left.Id, PlanBuilder.OneWay(From, moves.Select(m => (m.On, m.Cents, m.From, To: Main, m.Left!.Id))));
     }
 
     private static PaymentFlow Moved(IReadOnlyList<Payment> payments) => new("", false, payments, Recent, Today.AddDays(-7 * 104), IsTransfer: true);
@@ -59,9 +59,48 @@ public class TransferPartsTests
     {
         var (on, id) = (Today.AddDays(-20), Guid.NewGuid());
 
-        var one = Assert.Single(PlanBuilder.OneWay(From, [(on, 2_000_00, From, Main, id), (on, 1_000_00, From, Main, id), (on, -2_500_00, From, Main, null)]));
+        var one = Assert.Single(PlanBuilder.OneWay(From, [(on, 2_000_00, From, Main, id), (on, 1_000_00, From, Main, id), (on, -2_500_00, From, Main, id)]));
 
         Assert.Equal((id, 500_00), (one.Id, one.Cents));
+    }
+
+    /// <summary>$5,000 to keep and $3,000 that only paid back, on one day, besides $100 a week. The $5,000 is all there, so to happen again once a year it counts for $96.15 a week.</summary>
+    [Fact]
+    public void What_one_paid_back_comes_off_no_other_of_the_day()
+    {
+        var (on, keep, back) = (Today.AddDays(-20), Guid.NewGuid(), Guid.NewGuid());
+        var payments = PlanBuilder.OneWay(From, [.. Enumerable.Range(0, 52).Select(w => (Today.AddDays((-7 * w) - 3), 100_00L, From, Main, Guid.NewGuid())),
+            (on, 5_000_00, From, Main, keep), (on, 3_000_00, From, Main, back), (on, -3_000_00, From, Main, back)]);
+        var flow = Moved(payments) with { Since = Today.AddDays(-7 * 52) };
+
+        Assert.Equal((keep, 5_000_00), Assert.Single(SignalFinder.Find([flow], []).Flows[0].LeftOut) is var left ? (left.Payment.Id, left.Payment.Cents) : default);
+        Assert.InRange(SignalFinder.Find([flow], [], answers: new Dictionary<Guid, PaymentSaid> { [keep] = PaymentSaid.Again }).Flows[0].For(1), 196_00, 196_50);
+    }
+
+    /// <summary>What a transfer that isn't there paid back is less moved, or money would be made from nothing. It makes no other transfer smaller.</summary>
+    [Fact]
+    public void What_paid_back_without_its_transfer_does_not_go_missing()
+    {
+        var (on, other, gone) = (Today.AddDays(-20), Guid.NewGuid(), Guid.NewGuid());
+
+        var both = PlanBuilder.OneWay(From, [(on, 5_000_00, From, Main, other), (on, -3_000_00, From, Main, gone)]);
+
+        Assert.Equal([(gone, -3_000_00L), (other, 5_000_00L)], both.Select(p => (p.Id, p.Cents)).OrderBy(p => p.Cents));
+    }
+
+    /// <summary>One part arrived on the last day, before the bank had it leave, and the other the day after. The records go to the last day, and the transfer is in them whole or not at all.</summary>
+    [Theory]
+    [InlineData(1, 2)]
+    [InlineData(2, 0)]
+    public void At_the_end_of_the_weeks_a_transfer_is_there_whole_or_not(int daysAfter, int parts)
+    {
+        var left = new MarkedSide(Guid.NewGuid(), Today.AddDays(daysAfter - 1), 3_000_00, From, Main, Arrived: false);
+        var moves = BothSides.Join([left, new(Guid.NewGuid(), left.On.AddDays(-1), 2_000_00, From, Main, Arrived: true), new(Guid.NewGuid(), left.On, 1_000_00, From, Second, Arrived: true)], Usual.Transfers);
+
+        var until = PlanBuilder.Until(moves, Today.AddDays(-1));
+
+        Assert.Equal((2, parts), (moves.Count, until.Count));
+        Assert.All(until, m => Assert.Equal((left.Id, Today.AddDays(-1)), (m.Id, m.On)));
     }
 
     /// <summary>Two sides that are marked but not linked have an answer each, so what is taken back must be the one there is.</summary>
@@ -75,7 +114,8 @@ public class TransferPartsTests
 
         var one = Assert.Single(PlanBuilder.AnsweredIn([(signal, (Main, From))], answers));
 
-        Assert.Equal((arrived, 7u, From, Main), (one.Id, one.Version, one.From!.Value, one.To!.Value));
+        Assert.Equal((arrived, 7u, From, Main, false), (one.Id, one.Version, one.From!.Value, one.To!.Value, one.IsOtherAnswered));
+        Assert.True(Assert.Single(PlanBuilder.AnsweredIn([(signal, (Main, From))], answers, new HashSet<Guid> { left })).IsOtherAnswered);
     }
 
     /// <summary>One arrival can be of two that left. Its answer is one, with one way back.</summary>

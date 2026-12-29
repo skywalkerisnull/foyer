@@ -266,6 +266,27 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(PaymentAnswerKind.None, (await ReadAsync(home, answered)).Kind);
     }
 
+    /// <summary>Each side was answered by itself. The one that the money left holds, and once that is taken back the other does.</summary>
+    [Fact]
+    public async Task Of_two_answers_the_forecast_says_that_the_other_will_hold()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, savings) = (await OpenAsync(home), await OpenAsync(home, AccountKind.Savings));
+        var left = await MarkedAsync(home, await home.SpendAsync(everyday, Ago(24), -13_000_00, "Sent"), savings);
+        var arrived = await MarkedAsync(home, await home.SpendAsync(savings, Ago(24), 12_990_00, "Got"), everyday);
+        await home.SpendAsync(everyday, Ago(1), -1);
+        await SayAsync(home, left, PaymentAnswerKind.OneOff);
+        await SayAsync(home, arrived, PaymentAnswerKind.Again);
+
+        var first = Assert.Single((await RunAsync(home)).Answered);
+        Assert.Equal((left.Id, PaymentAnswerKind.OneOff, true), (first.TransactionId, first.Kind, first.OtherAnswered));
+        await SayAsync(home, left, PaymentAnswerKind.None, first.Version);
+
+        var then = Assert.Single((await RunAsync(home)).Answered);
+        Assert.Equal((arrived.Id, PaymentAnswerKind.Again, false), (then.TransactionId, then.Kind, then.OtherAnswered));
+    }
+
     /// <summary>One transfer to a budget with two accounts, a part to each: the forecast has it once, also where the past days that are stood on had it.</summary>
     [Theory]
     [InlineData(120)]

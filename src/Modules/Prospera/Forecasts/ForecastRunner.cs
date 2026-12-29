@@ -223,7 +223,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 (built.Answered ?? []).Where(a => person is null).Select(a => new ForecastAnswered
                 {
                     TransactionId = a.Id.ToString(), Date = a.On.ToProto(), Cents = a.Cents, MoneyIn = a.IsMoneyIn, Category = a.Category, FromAccountId = $"{a.From}", ToAccountId = $"{a.To}",
-                    Kind = Transactions.TransactionGrpcService.ToProto(a.Said), Version = a.Version, WeeklyCents = a.WeeklyCents,
+                    Kind = Transactions.TransactionGrpcService.ToProto(a.Said), Version = a.Version, WeeklyCents = a.WeeklyCents, OtherAnswered = a.IsOtherAnswered,
                 }),
             },
             LowestCashCents = lowest?.Cents ?? 0,

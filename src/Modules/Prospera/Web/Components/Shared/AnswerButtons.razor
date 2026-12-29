@@ -28,13 +28,15 @@ else if (Can)
     [Parameter] public bool OnlyAgain { get; set; }
     /// <summary>Whether it says what was answered, where nothing beside it does.</summary>
     [Parameter] public bool Words { get; set; } = true;
+    /// <summary>Whether another side has an answer of its own, which holds once this is taken back.</summary>
+    [Parameter] public bool OtherHolds { get; set; }
     /// <summary>Whether the answer can be changed.</summary>
     [Parameter] public bool Can { get; set; } = true;
 
     public static string Said(PaymentAnswerKind kind) => kind == PaymentAnswerKind.OneOff ? "One-off" : "Will happen again";
 
     private RenderFragment Button(string answer, string label, string says) =>
-        @<PostButton Action="@($"{Action}/{answer}")" Label="@label" Says="@says" Said="@(answer == Undo ? "Taken back" : "Saved")">
+        @<PostButton Action="@($"{Action}/{answer}")" Label="@label" Says="@says" Said="@(answer != Undo ? "Saved" : OtherHolds ? "Taken back. The other side's answer now holds." : "Taken back")">
             <input type="hidden" name="version" value="@Version" />
         </PostButton>;
 }

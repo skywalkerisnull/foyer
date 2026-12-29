@@ -13,6 +13,9 @@ internal static class Growth
 
     private const int LeastRounds = 3, MostRounds = 12;
 
+    /// <summary>Something that got slower at every size shows in no ratio. Nothing here takes a tenth of this, however busy the machine is.</summary>
+    private static readonly TimeSpan Longest = TimeSpan.FromSeconds(30);
+
     public static void StaysEven(Action quarter, Action whole)
     {
         // The first of each is slower: it is compiled then.
@@ -28,6 +31,7 @@ internal static class Growth
 
         TestContext.Current.TestOutputHelper?.WriteLine($"{large.TotalMilliseconds:0.0} ms, {large / small:0.0} times a quarter of it");
         Assert.True(large < small * Most, $"Four times the records took {large / small:0.0} times as long: {small} and {large}.");
+        Assert.True(large < Longest, $"It took {large}.");
     }
 
     private static TimeSpan Least(TimeSpan before, Action run)

@@ -98,7 +98,7 @@ public sealed class AnswerPagesTests
             Answered =
             {
                 new ForecastAnswered { TransactionId = Guid.NewGuid().ToString(), Date = Day(2026, 10, 20), Cents = 1_300_00, Category = "Holidays", Kind = PaymentAnswerKind.OneOff, Version = 11 },
-                new ForecastAnswered { TransactionId = moved, Date = Day(2026, 11, 9), Cents = 2_600_00, FromAccountId = Savings, ToAccountId = Everyday, Kind = PaymentAnswerKind.Again, Version = 12, WeeklyCents = 50_00 },
+                new ForecastAnswered { TransactionId = moved, Date = Day(2026, 11, 9), Cents = 2_600_00, FromAccountId = Savings, ToAccountId = Everyday, Kind = PaymentAnswerKind.Again, Version = 12, WeeklyCents = 50_00, OtherAnswered = true },
             },
         };
 
@@ -108,6 +108,9 @@ public sealed class AnswerPagesTests
         Assert.Contains("aria-label=\"Will happen again: $900.00 on 1 December 2026\"", html);
         Assert.DoesNotContain("aria-label=\"One-off", html);
         Assert.Matches("(?s)What was said.*?\\$1,300\\.00 on 20 October 2026, Holidays.*?One-off, so it isn't repeated.*?>Undo<.*?Rainy day to Everyday.*?Will happen again: \\$50 a week.*?value=\"12\".*?>Undo<", html);
+
+        Assert.Contains("Taken back. The other side's answer now holds.", html);
+        Assert.Contains("\"Taken back\"", html);
 
         // Someone who only looks has the words and no button.
         html = await DrawAsync<ForecastDetails>("/prospera/forecast/details", "details-looking", run, mayChange: false);

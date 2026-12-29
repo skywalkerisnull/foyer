@@ -201,7 +201,7 @@
             <div class="list-main">@Which(one, Names)
                 <small>@Became(one)</small>
             </div>
-            <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" Kind="one.Kind" Version="one.Version" About="@When(one.Cents, one.Date, "")" Words="false" />
+            <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" Kind="one.Kind" Version="one.Version" About="@When(one.Cents, one.Date, "")" Words="false" OtherHolds="one.OtherAnswered" />
         </li>;
 
     private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind is ForecastGapKind.TransfersFromHistory or ForecastGapKind.RepaymentLeftOut ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");

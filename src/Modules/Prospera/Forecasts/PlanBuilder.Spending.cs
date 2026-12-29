@@ -404,6 +404,7 @@ public sealed partial class PlanBuilder
         // An answer about a transfer is on both its sides. Those that were linked later may differ, and then the side that the money left decides.
         var answers = await db.PaymentAnswers.AsNoTracking().ToDictionaryAsync(a => a.TransactionId, ct);
         var answeredBy = answers.ToDictionary(a => a.Key, a => a.Value);
+        var answeredTwice = new HashSet<Guid>();
         var pairsOf = await PairsAsync();
         // One choice of how to go by the records, for all of the household's money.
         var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.Where(p => !IsWhole(p)).SelectMany(p => new[] { p.Forward, p.Backward }).OfType<Signals.PaymentFlow>()).ToList();
@@ -412,7 +413,7 @@ public sealed partial class PlanBuilder
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();
 
-        IReadOnlyList<AnsweredPayment> Answered() => AnsweredIn(all.Select(a => (signals[a], pairsOf.Where(o => ReferenceEquals(o.Forward, a) || ReferenceEquals(o.Backward, a)).Select(o => ((Guid, Guid)?)(o.One, o.Two)).FirstOrDefault())), answeredBy);
+        IReadOnlyList<AnsweredPayment> Answered() => AnsweredIn(all.Select(a => (signals[a], pairsOf.Where(o => ReferenceEquals(o.Forward, a) || ReferenceEquals(o.Backward, a)).Select(o => ((Guid, Guid)?)(o.One, o.Two)).FirstOrDefault())), answeredBy, answeredTwice);
 
         Average Of(IReadOnlyList<Signals.PaymentFlow> some) => new([.. some.Select(s => signals[s])]);
 
@@ -584,15 +585,16 @@ public sealed partial class PlanBuilder
                          where o.Id != t.Id
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
             // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
-            var marked = (await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct)).Where(m => m.On <= last && !matched.Overlaps(IdsOf(m)) && !recurring.Overlaps(IdsOf(m))).ToList();
+            var marked = Until(await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct), last).Where(m => !matched.Overlaps(IdsOf(m.Move)) && !recurring.Overlaps(IdsOf(m.Move))).ToList();
+            var sidesOf = marked.ToLookup(m => m.Id, m => m.Move);
             var chosen = await db.Transactions.Where(t => (t.TransferId != null || t.TransferAccountId != null) && (t.ForBudgetId != null || t.SettledFor != null))
                 .Select(t => new { t.Id, For = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId }).ToDictionaryAsync(t => t.Id, t => t.For, ct);
-            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId) && !recurring.Contains(m.Id) && !recurring.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId]), Id: Said(m.Id, m.OtherId)))
-                .Concat(marked.Select(m => (Date: m.On, m.Cents, Ends: Whose(m.From, m.To, m.On, IdsOf(m)), Id: Said([.. m.Left is null ? [] : new[] { m.Left.Id }, .. m.Arrived.Select(a => a.Side.Id)]))))
-                .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, []), Id: Said(p.Out.Id, p.In.Id)))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To, Id: (Guid?)m.Id)).Where(m => Has(m.From) && Has(m.To)).ToList();
-            // What those paid back is taken off apart, since one can have reached accounts of several budgets.
-            var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => IdsOf(m).Contains(c.Crossing.Id) && sharing.BudgetByAccount.GetValueOrDefault(m.To) == c.Crossing.To).Take(1)
-                .Select(m => (Date: marked.Where(o => o == m || (m.Left is not null && o.Left?.Id == m.Left.Id && At(o.To) == At(m.To))).Min(o => o.On), Cents: -c.PaidBack, From: At(m.From), To: At(m.To), Id: (Guid?)null))).ToList();
+            var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId) && !recurring.Contains(m.Id) && !recurring.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId]), Id: Said([m.Id, m.OtherId])))
+                .Concat(marked.Select(m => (Date: m.On, m.Move.Cents, Ends: Whose(m.Move.From, m.Move.To, m.Move.On, IdsOf(m.Move)), Id: Said([m.Id, .. sidesOf[m.Id].SelectMany(IdsOf)], areApart: true))))
+                .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, []), Id: Said([p.Out.Id, p.In.Id], areApart: true)))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To, m.Id)).Where(m => Has(m.From) && Has(m.To)).ToList();
+            // What those paid back is taken off apart, since one can have reached accounts of several budgets. A crossing goes by the same transaction as its move.
+            var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => m.Id == c.Crossing.Id && sharing.BudgetByAccount.GetValueOrDefault(m.Move.To) == c.Crossing.To).Take(1)
+                .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.Move.From), To: At(m.Move.To), m.Id))).ToList();
             // Money from outside the budgets for a card goes to the budget it is for, which pays its own purchases here, or to whoever's money paid it for that one.
             (Guid From, Guid To) Whose(Guid from, Guid to, DateOnly on, IEnumerable<Guid> ids)
             {
@@ -606,9 +608,11 @@ public sealed partial class PlanBuilder
             }
 
             // It goes by the first of them, and so does what was said of any.
-            Guid Said(params Guid[] sides)
+            Guid Said(Guid[] sides, bool areApart = false)
             {
-                if (!answers.ContainsKey(sides[0]) && sides.FirstOrDefault(answers.ContainsKey) is var other && other != Guid.Empty) answeredBy[sides[0]] = answers[other];
+                Guid[] said = [.. sides.Where(answers.ContainsKey).Distinct()];
+                if (said.Length > 0 && said[0] != sides[0]) answeredBy[sides[0]] = answers[said[0]];
+                if (areApart && said.Length > 1) answeredTwice.Add(sides[0]);
                 return sides[0];
             }
 
@@ -712,7 +716,7 @@ public sealed partial class PlanBuilder
             }
 
             // The terms and the recurring transfers repay a loan. What else was paid into it by hand is only told, since nothing says that it goes on.
-            void TellRepaid(Guid loan, Guid other, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To, Guid? Id)> moved)
+            void TellRepaid(Guid loan, Guid other, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To, Guid Id)> moved)
             {
                 if (known.FirstOrDefault(b => b.Main == other) is not { History: { } weeks }) return;
                 var within = moved.Where(m => m.To == loan && m.Date >= weeks.From && m.Date <= weeks.To).ToList();
