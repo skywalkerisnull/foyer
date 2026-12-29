@@ -46,6 +46,9 @@ public sealed partial class PlanBuilder
     /// <summary>What moved between two accounts. The flows, one from each, are only there when they are averaged.</summary>
     private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To, Guid Id)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
 
+    /// <summary>How many categories the details name with what their dearest month was before.</summary>
+    private const int MostDearTold = 3;
+
     /// <summary>What a budget earns or spends, or what moves one way between two accounts, by its flows.</summary>
     private sealed record Average(IReadOnlyList<Signals.FlowSignal> Flows)
     {
@@ -63,6 +66,25 @@ public sealed partial class PlanBuilder
 
         /// <summary>What it all comes to over some weeks.</summary>
         public long For(Weeks weeks) => Flows.Sum(f => f.For(weeks.Count));
+
+        /// <summary>What a day of each month has, in ten-thousandths of a day of the year, all its flows together. Null when all months are the same.</summary>
+        public IReadOnlyList<int>? Months
+        {
+            get
+            {
+                var all = Flows.Aggregate((Int128)0, (sum, f) => sum + f.For(52));
+                if (all == 0 || Flows.All(f => f.Season is null)) return null;
+                // A kind of spending that is more refunds than payments can turn the sign of a month, and no month pays anyone back.
+                return [.. Enumerable.Range(0, 12).Select(m => (int)Int128.Clamp(Flows.Aggregate((Int128)0, (sum, f) => sum + ((Int128)f.For(52) * (f.Season?.Months[m] ?? 10_000))) / all, 0, 120_000))];
+            }
+        }
+
+        /// <summary>How many full years say so: the fewest of any flow's.</summary>
+        public int Years => Flows.Where(f => f.Season is not null).Select(f => f.Season!.Years).DefaultIfEmpty(0).Min();
+
+        /// <summary>The categories that have dear months, the one that is the most dearer in its dearest first.</summary>
+        public IReadOnlyList<(string Category, Signals.Season Season)> Dear => [.. Flows.Where(f => f.Season is { Past.Count: > 0 }).Select(f => (f.Flow.Name, Season: f.Season!))
+            .OrderByDescending(f => f.Season.Past[^1].Cents - f.Season.UsualCents).ThenBy(f => f.Name, StringComparer.Ordinal)];
 
         /// <summary>What a payment is in it for, all its parts together.</summary>
         public long Counted(Guid payment) => Flows.Sum(f => f.Goes.Counted.GetValueOrDefault(payment));

@@ -115,6 +115,9 @@ internal static partial class ProsperaSettings
     public static readonly Setting<bool> LeaveOutUnusual = Homes(Setting.Flag("prospera.leave_out_unusual", Section + nameof(LeaveOutUnusual), "Forecasts leave out what's unusual",
         "Payments far bigger than usual for their category aren't repeated. If no, only large one-offs are left out.", true)) with { Group = Forecasts };
 
+    public static readonly Setting<bool> ExpectDearMonths = Homes(Setting.Flag("prospera.expect_dear_months", Section + nameof(ExpectDearMonths), "Expect dear months",
+        "If a category cost more or less in the same months of each of the last two or three years, forecasts expect that again. If no, every month is the same.", true)) with { Group = Forecasts };
+
     // No less than RecentPayments.LeastToSpreadCents: a smaller one always counts as it is, and has no buttons to say that it will happen again.
     public static readonly Setting<int> OneOffSize = Homes(Setting.Number("prospera.one_off_size", Section + nameof(OneOffSize), "A large one-off is from",
         "A payment or transfer this big isn't repeated in forecasts if it's more than four weeks of all the rest and nothing like it came before. This matters most while unusual payments aren't left out, as otherwise smaller ones can be left out too.",
@@ -166,7 +169,7 @@ internal static partial class ProsperaSettings
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         BillsFrom, BillsDays, BillsBigFrom, BillsBigDays, BillsAt, BillsWhose,
         TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
-        Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, OneOffSize, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
+        Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, OneOffSize, ExpectDearMonths, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,
     ];
 }

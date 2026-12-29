@@ -1106,7 +1106,8 @@ message ForecastGap {
   string item_id = 4;
   // What was done about it and what to enter instead, in plain words. Empty for an assistant.
   string message = 5;
-  // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
+  // For an average, what it comes to a week. Spending whose months differ in the same way each year has each month's part of it
+  // in the forecast, and this is a usual week of the year. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;
   // For an average, the first day it is of. Not set otherwise.
   google.type.Date history_from = 7;

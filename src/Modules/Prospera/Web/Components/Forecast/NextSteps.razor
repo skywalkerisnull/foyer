@@ -96,7 +96,7 @@
             var replaced = assumed.Count(g => g.Kind == ForecastGapKind.RepaidByTerms);
             return string.Join(" ", new[]
             {
-                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, the average of recent weeks, rising with inflation."
+                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, going by your records, rising with inflation."
                     : Gaps.All(g => g.Kind != ForecastGapKind.NoHistory) ? "Spending follows your envelopes, rising with inflation." : "",
                 Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: > 0 }) ? "Money that comes in besides recurring income goes on at its recent average." : "",
                 Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: 0 }) ? "Some money that came in is taken to be your recurring income, so it isn't counted twice." : "",

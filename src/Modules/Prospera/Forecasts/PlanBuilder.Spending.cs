@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Forecasting;
@@ -424,8 +425,8 @@ public sealed partial class PlanBuilder
         var (matched, times, stood) = await RecurringAsync(every, [.. open.Keys], first, last, ct);
         var changed = TellChanged();
         // To find what changed, and how well this would have done, it reads further back at once. What is older is in no figure by itself.
-        var isOn = home.Get(ProsperaSettings.LeaveOutUnusual);
-        var readFrom = isOn ? last.AddDays(1 - (7 * Signals.Hindsight.WeeksRead)) : first;
+        var (isOn, hasSeasons) = (home.Get(ProsperaSettings.LeaveOutUnusual), home.Get(ProsperaSettings.ExpectDearMonths));
+        var readFrom = isOn || hasSeasons ? last.AddDays(1 - (7 * Signals.Hindsight.WeeksRead)) : first;
         if (readFrom > first) readFrom = first;
         var recent = db.Transactions.AsNoTracking().Where(t => t.Date >= readFrom && t.Date <= last);
         var lines = await (from l in CategoryLines.Query(db, recent.Where(t => t.TransferId == null && t.TransferAccountId == null))
@@ -451,7 +452,7 @@ public sealed partial class PlanBuilder
         var records = await RecordsAsync(matched, paired, start, ct);
         // Those in the recent weeks are told already. What a bill or pay stood for before them says nothing of whether something else ever came before, even when the item only begins later.
         var answers = await db.PaymentAnswers.AsNoTracking().ToDictionaryAsync(a => a.TransactionId, ct);
-        var usual = !isOn ? [] : LikeItems(every, [.. older.GroupBy(l => l.TransactionId).Select(t => new Recurring.Candidate(t.Key, t.First().AccountId, t.First().Date, t.Sum(l => l.AmountCents), t.First().MatchText))
+        var usual = !isOn && !hasSeasons ? [] : LikeItems(every, [.. older.GroupBy(l => l.TransactionId).Select(t => new Recurring.Candidate(t.Key, t.First().AccountId, t.First().Date, t.Sum(l => l.AmountCents), t.First().MatchText))
             .Concat(records.Where(r => r.On < first).Select(r => new Recurring.Candidate(r.Id, r.Account, r.On, r.Cents, r.Text))).DistinctBy(c => c.Id)], match, answers.ContainsKey);
         if (usual.Count > 0) records = [.. records.Where(r => !usual.Contains(r.Id))];
         older.RemoveAll(l => usual.Contains(l.TransactionId) || paired.Contains(l.TransactionId) || PaysItself(l));
@@ -484,7 +485,7 @@ public sealed partial class PlanBuilder
         var pairsOf = await PairsAsync();
         // One choice of how to go by the records, for all of the household's money.
         var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.Where(p => !IsWhole(p)).SelectMany(p => new[] { p.Forward, p.Backward }).OfType<Signals.PaymentFlow>()).ToList();
-        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, LeastOnceOf(home), answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer));
+        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, LeastOnceOf(home), answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer), readFrom: readFrom, hasSeasons: hasSeasons);
         // By which they are and not by what is in them: two with nothing would be the same.
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();
@@ -504,34 +505,41 @@ public sealed partial class PlanBuilder
 
         IReadOnlyList<Signals.PaymentFlow> Split(SpendingBudget budget, IReadOnlyList<HistoryLine> now, IEnumerable<HistoryLine> before, bool moneyOut)
         {
-            // Turned off it is one average, as it was.
-            if (!isOn) return [Flow(now, "", null)];
+            // With both turned off it is one average, as it was.
+            if (!isOn && !hasSeasons) return [Flow(now, "", null)];
             var ever = now.Concat(before).ToLookup(l => l.CategoryId);
             return [.. ever.OrderBy(c => c.Key).Select(c => Flow(c, c.First().Category ?? "", $"{budget.Scheme.Budget.Id} {moneyOut}"))];
 
             // The lines of a split payment are one payment.
             Signals.PaymentFlow Flow(IEnumerable<HistoryLine> of, string name, string? group) =>
                 new(name, moneyOut, [.. of.GroupBy(l => l.TransactionId).Select(g => new Payment(g.Key, g.First().AccountId, g.First().Date, g.Sum(l => l.AmountCents), g.First().MatchText))],
-                    budget.History!, budget.Since ?? budget.History!.From, Group: group);
+                    budget.History!, budget.Since ?? budget.History!.From, Group: group, Began: began);
         }
 
         foreach (var (budget, came, went, comes, goes) in its)
         {
             var (weeks, main) = (budget.History!, budget.Main!.Value);
             var (comesBy, goesBy) = (MissingDays.Of(weeks, CountedIn(comes, 1), balances.Ends), MissingDays.Of(weeks, CountedIn(goes, -1), balances.Ends));
-            var (income, spent) = (comes.For(weeks) + comesBy.AddedCents, -goes.For(weeks) + goesBy.AddedCents);
+            var (income, spent) = (comes.For(weeks) + comesBy.AddedCents, -goes.For(weeks) + Added(goes, goesBy));
             spentFrom[budget.Scheme.Budget.Id] = [.. went.Select(l => (l.AccountId, l.Date, -l.AmountCents, false))];
             LeaveOut(comes, ForecastGapKind.OneOffIncomeLeftOut, "income");
             LeaveOut(goes, ForecastGapKind.OneOffSpendingLeftOut, "a bill");
 
-            void Missing(Covered of, long average, bool moneyOut)
+            // What the stretching adds to one that is evened out over the year is evened out too, and to one that goes by the last year it is as little as those weeks are of a year.
+            long Added(Average of, Covered by) => by.AddedCents == 0 || of.Months is null ? by.AddedCents : of.Flows.Sum(f => MissingDays.Added(weeks, CountedOf(f, -1), balances.Ends, by.Stretched) is var added
+                && f.Season is { } season ? season.IsByLastYear(f.Goes, weeks.Count) ? Rates.Portion(added, weeks.Count, 52) : Rates.Portion(added, 10_000, season.Lately) : added);
+
+            void Missing(Covered of, long average, bool moneyOut, IReadOnlyList<int>? months = null)
             {
                 filled.Moved.UnionWith(of.Moved);
-                AddMissing(budget, MissingDays.Lacking(average, of, balances.Old, main, moneyOut), moneyOut, start, flows, filled);
+                var lacks = MissingDays.Lacking(average, of, balances.Old, main, moneyOut);
+                AddMissing(budget, months is null ? lacks : lacks.ToDictionary(l => l.Key, l => MissingDays.InMonths(l.Value, balances.Old[l.Key], start, months)), moneyOut, start, flows, filled);
             }
 
-            List<(Guid Account, DateOnly On, long Cents, bool ForAll)> CountedIn(Average of, int sign) =>
-                [.. of.Flows.SelectMany(f => f.Flow.Payments.Where(p => p.On >= weeks.From && p.On <= weeks.To).Select(p => (p.Account, p.On, Cents: sign * f.Goes.Counted.GetValueOrDefault(p.Id), ForAll: f.Goes.Counted.GetValueOrDefault(p.Id) != p.Cents))).Where(p => p.Cents != 0)];
+            List<(Guid Account, DateOnly On, long Cents, bool ForAll)> CountedIn(Average of, int sign) => [.. of.Flows.SelectMany(f => CountedOf(f, sign))];
+
+            IEnumerable<(Guid Account, DateOnly On, long Cents, bool ForAll)> CountedOf(Signals.FlowSignal f, int sign) => f.Flow.Payments.Where(p => p.On >= weeks.From && p.On <= weeks.To)
+                .Select(p => (p.Account, p.On, Cents: sign * f.Goes.Counted.GetValueOrDefault(p.Id), ForAll: f.Goes.Counted.GetValueOrDefault(p.Id) != p.Cents)).Where(p => p.Cents != 0);
 
             // Their weeks without records aren't weeks without money.
             string Ends(Covered of) => string.Concat(of.Stretched.Select(a => $"{open[a].Name}'s records end on {Date(balances.Ends[a])}, so its weeks after that aren't counted. "));
@@ -565,13 +573,26 @@ public sealed partial class PlanBuilder
                     + (count == 1 ? "it was a one-off" : "each was a one-off") + ", or import older files. ";
             }
 
+            // The weeks can have been dear or cheap ones, so what is told is evened out over the year.
+            string ByMonth(Average of, long weekly)
+            {
+                if (of.Months is not { } months) return "";
+                var most = months.Index().MaxBy(m => m.Item);
+                var dear = of.Dear;
+                return $"Some months are dearer than others in each of the last {of.Years} years, so this is what a usual week of the year comes to, and each month has its part: the most is {Web.MoneyText.Format(Rates.Portion(weekly, most.Item, 10_000))} a week in {Month(most.Index + 1)}. "
+                    + string.Concat(dear.Take(MostDearTold).Select(d => $"{(d.Category.Length > 0 ? d.Category : "What has no category")}: {Month(d.Season.Past[0].Month)} was {string.Join(" and ", d.Season.Past.Select(p => $"{Web.MoneyText.Format(p.Cents)} in {p.Year}"))}, and a usual month is {Web.MoneyText.Format(d.Season.UsualCents)}. "))
+                    + (dear.Count - MostDearTold) switch { <= 0 => "", 1 => "One more category has dear months. ", var more => $"{more} more categories have dear months. " };
+
+                static string Month(int month) => CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month);
+            }
+
             if (!budget.HasEnvelopes)
             {
                 var average = weeks.Average(spent, moneyOut: true);
                 if (average > 0)
                 {
-                    spending.Add(new(budget.Scheme.Budget.Id, "Everyday spending", main, average));
-                    Missing(goesBy, average, moneyOut: true);
+                    spending.Add(new(budget.Scheme.Budget.Id, "Everyday spending", main, average, Months: goes.Months));
+                    Missing(goesBy, average, moneyOut: true, goes.Months);
                 }
 
                 var twice = unlinked.Count(t => budget.Accounts.Contains(t.AccountId) && t.Date >= weeks.From && t.Date <= weeks.To);
@@ -587,7 +608,7 @@ public sealed partial class PlanBuilder
                         0 => "",
                         1 => "One payment that looks like a transfer to your own account is taken as one, so it isn't in this. Check it under Transfers. ",
                         _ => $"{taken} payments that look like transfers to your own accounts are taken as that, so they aren't in this. Check them under Transfers. ",
-                    } + Ends(goesBy) + Unsure(goes) + "Set up envelopes to use your own plan instead.",
+                    } + Ends(goesBy) + Unsure(goes) + ByMonth(goes, average) + "Set up envelopes to use your own plan instead.",
                     main, WeeklyCents: average, Over: weeks, TransferSuggestions: twice + taken) { Unsure = goes.Unsure });
             }
 
@@ -601,10 +622,10 @@ public sealed partial class PlanBuilder
                 var unsorted = weeks.Average(unknown.Sum(l => -l.AmountCents), moneyOut: true);
                 if (average > 0)
                 {
-                    spending.Add(new(budget.Scheme.Budget.Id, "Spending outside the envelopes", main, average));
-                    Missing(goesBy, average, moneyOut: true);
+                    spending.Add(new(budget.Scheme.Budget.Id, "Spending outside the envelopes", main, average, Months: goes.Months));
+                    Missing(goesBy, average, moneyOut: true, goes.Months);
                     gaps.Add(new(ForecastGapKind.SpendingOutsideEnvelopes, budget.Name,
-                        "This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. " + Ends(goesBy) + Unsure(goes) + "Give the categories an envelope to use your own plan instead.",
+                        "This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. " + Ends(goesBy) + Unsure(goes) + ByMonth(goes, average) + "Give the categories an envelope to use your own plan instead.",
                         main, WeeklyCents: average, Over: weeks) { Unsure = goes.Unsure });
                 }
 

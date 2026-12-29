@@ -116,6 +116,47 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         foreach (var value in new[] { "199", "20001" }) Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await home.Client.PutAsJsonAsync("/v1/settings/prospera.one_off_size", new { value }, Ct)).StatusCode);
     }
 
+    /// <summary>
+    /// Two years of $100 a week and three times that in December, which the forecast has again next December. It is a choice of its own: turned off, every month is the same.
+    /// By hand: the December of the year to today had four Mondays, $1,200 of $6,000, and that of the year before five, $1,500 of $6,200. A day in it had 2.3548 and 2.8485 times a day of the year, and the
+    /// least counts, 2.3549 once evened out. The other 334 days share the rest: (365 - 31 x 2.3548) / 334 = 0.8742. The recent weeks end in a December that isn't over, so it goes by the last twelve full months,
+    /// December to November: $1,500 and 48 Mondays of $100 are $6,300, and 364 of 365 days $6,282.74. A 52nd is $120.83, as money out is rounded up, $284.54 in December and $105.63 in any other. From July a week is
+    /// 2.5% more, $123.85: $108.27 in October and $291.65 in December. For 30 days of June, 31 of October and 31 of December.
+    /// </summary>
+    [Fact, Setting("prospera.expect_dear_months")]
+    public async Task A_december_that_is_dear_each_year_is_dear_in_the_forecast()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var request = home.NewAccount(AccountKind.Transaction, 90_000_00);
+        request.OpeningDate = Day(2024, 12, 2);
+        var (from, food) = (await home.AddAsync(request), await home.AddCategoryAsync());
+        for (var on = Today.AddDays(-7 * 108); on < Today; on = on.AddDays(7)) await home.SpendAsync(from, On(on), on.Month == 12 ? -300_00 : -100_00, "Any Shop", food.Id);
+        await home.SpendAsync(from, Day(2026, 12, 27), 1);
+
+        var run = await RunAsync(home);
+
+        long Out(RunForecastResponse of, int month) => of.Points.Single(p => (p.Date.Year, p.Date.Month) == (2027, month)).MoneyOutCents;
+        Assert.Equal((452_70, 479_49, 1_291_60), (Out(run, 6), Out(run, 10), Out(run, 12)));
+        var said = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Contains("Some months are dearer than others in each of the last 2 years", said.Message);
+        Assert.Contains("the most is $284.54 a week in December", said.Message);
+        // All of December 2024 isn't in two years back from today.
+        Assert.Contains($"{food.Name}: December was $1,500.00 in 2025, and a usual month is $400.00.", said.Message);
+        Assert.Equal(120_83, said.WeeklyCents);
+
+        // What is unusual is another choice, and nothing here is.
+        await ChooseAsync(home, "leave_out_unusual", "false");
+        Assert.Equal(120_83, Weekly(await RunAsync(home), ForecastGapKind.SpendingFromHistory));
+
+        await ChooseAsync(home, "leave_out_unusual", "true");
+        await ChooseAsync(home, "expect_dear_months", "false");
+        run = await RunAsync(home);
+        // $1,900 over the 13 weeks is $146.16, and $149.81 from July: 31 days of it in either month. A week's odd cent falls on some days of it, so they are a cent apart.
+        Assert.Equal((663_45, 663_44), (Out(run, 10), Out(run, 12)));
+        Assert.DoesNotContain(run.Gaps, g => g.Message.Contains("dearer", StringComparison.Ordinal));
+    }
+
     /// <summary>$2,000 a month to the agent, entered as a bill from January, and $2,900 to them once in November. The months before say nothing of that one.</summary>
     [Fact]
     public Task A_bill_that_only_begins_later_does_not_make_a_one_off_a_habit() =>

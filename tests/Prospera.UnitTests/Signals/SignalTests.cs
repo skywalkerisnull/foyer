@@ -292,7 +292,7 @@ public class SignalTests
 
             List<Payment> records = [.. flows.Where(f => !f.IsTransfer).SelectMany(f => f.Payments).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)];
             List<PaymentFlow> split = [.. flows.SelectMany(f => f.IsTransfer ? [f] : f.Payments.Select((p, i) => (p, i)).GroupBy(p => p.i % 3).Select(g => f with { Payments = [.. g.Select(p => p.p)], Group = f.Name }))];
-            var (one, parts) = (SignalFinder.Find(flows, records, isOn: false).Flows, SignalFinder.Find(split, records, isOn: false).Flows.ToLookup(f => f.Flow.Name));
+            var (one, parts) = (SignalFinder.Find(flows, records, isOn: false, hasSeasons: false).Flows, SignalFinder.Find(split, records, isOn: false, hasSeasons: false).Flows.ToLookup(f => f.Flow.Name));
             foreach (var found in one)
             {
                 var flow = found.Flow;

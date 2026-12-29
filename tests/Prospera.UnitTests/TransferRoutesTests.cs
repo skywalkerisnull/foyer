@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Prospera.Server.Transactions;
 
 namespace Prospera.UnitTests;
@@ -211,18 +210,15 @@ public class TransferRoutesTests
         var routes = Learnt((Pay, "TO JOINT", Joint, 9), (Joint, "TO SAVINGS", Savings, 9), (Savings, "TO LOAN", Loan, 9));
         string[] words = ["TO JOINT", "TO SAVINGS", "TO LOAN"];
         var start = new DateOnly(2016, 1, 1);
-        // Fifty chains of transfers a day for ten years, in 400 amounts.
-        var rows = Enumerable.Range(0, 200_000).Select(i =>
+        // Fifty chains of transfers a day for ten years, in 400 amounts; and a quarter of the years.
+        var (whole, quarter) = (Rows(200_000, 3650), Rows(50_000, 912));
+
+        Growth.StaysEven(() => RouteMatcher.Pair(quarter, routes, 3), () => Assert.True(RouteMatcher.Pair(whole, routes, 3).Pairs.Count > 99_000));
+
+        List<TransferSide> Rows(int count, int days) => [.. Enumerable.Range(0, count).Select(i =>
         {
             var (chain, step) = (i / 6, i % 6);
-            return new TransferSide(Guid.NewGuid(), accounts[(step + 1) / 2], start.AddDays(chain % 3650), (step % 2 == 0 ? -1 : 1) * (1000 + chain % 400), step % 2 == 0 ? words[step / 2] : "DEPOSIT");
-        }).ToList();
-
-        var watch = Stopwatch.StartNew();
-        var (pairs, _) = RouteMatcher.Pair(rows, routes, 3);
-
-        TestContext.Current.TestOutputHelper?.WriteLine($"{pairs.Count} pairs in {watch.ElapsedMilliseconds} ms");
-        Assert.True(pairs.Count > 99_000, $"{pairs.Count} pairs");
-        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.Elapsed.TotalSeconds:0.0} s");
+            return new TransferSide(Guid.NewGuid(), accounts[(step + 1) / 2], start.AddDays(chain % days), (step % 2 == 0 ? -1 : 1) * (1000 + chain % 400), step % 2 == 0 ? words[step / 2] : "DEPOSIT");
+        })];
     }
 }
