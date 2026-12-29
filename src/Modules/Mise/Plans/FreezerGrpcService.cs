@@ -11,7 +11,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>FreezerService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, ISettings settings) : FreezerService.FreezerServiceBase
+public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, ISettings settings) : FreezerService.FreezerServiceBase
 {
     /// <summary>Frozen longer than this, a batch is flagged to eat soon.</summary>
 
@@ -23,7 +23,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
             .Where(b => request.IncludeEmpty || b.Portions > 0)
             .OrderBy(b => b.FrozenOn).ThenBy(b => b.CreatedAt)
             .ToListAsync(context.CancellationToken);
-        var today = Weeks.Today(clock, configuration);
+        var today = Weeks.Today(clock, zones);
         var response = new ListFreezerBatchesResponse();
         response.Batches.AddRange(batches.Select(b => ToContract(b, today)));
         return response;
@@ -38,7 +38,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         await ApplyAsync(entity, input, requirePortions: true, context.CancellationToken);
         db.FreezerBatches.Add(entity);
         await db.SaveChangesAsync(context.CancellationToken);
-        return new CreateFreezerBatchResponse { Batch = ToContract(entity, Weeks.Today(clock, configuration)) };
+        return new CreateFreezerBatchResponse { Batch = ToContract(entity, Weeks.Today(clock, zones)) };
     }
 
     [Authorize(Policy = MisePolicies.Freezer)]
@@ -50,7 +50,7 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
             ?? throw RpcErrors.NotFound("Freezer batch");
         await ApplyAsync(entity, input, requirePortions: false, context.CancellationToken);
         await db.SaveChangesAsync(context.CancellationToken);
-        return new UpdateFreezerBatchResponse { Batch = ToContract(entity, Weeks.Today(clock, configuration)) };
+        return new UpdateFreezerBatchResponse { Batch = ToContract(entity, Weeks.Today(clock, zones)) };
     }
 
     [Authorize(Policy = MisePolicies.Freezer)]
@@ -102,9 +102,9 @@ public sealed class FreezerGrpcService(MiseDbContext db, TimeProvider clock, ICo
         if (name.Length == 0 && !errors.ContainsKey("recipe_id")) errors["name"] = "Say what's in the freezer, or choose its recipe.";
         if (name.Length > 200) errors["name"] = "Keep the name under 200 characters.";
         if (input.Portions is < 0 or > 100 || (requirePortions && input.Portions == 0)) errors["portions"] = "Portions must be between 1 and 100.";
-        var frozenOn = Weeks.Today(clock, configuration);
+        var frozenOn = Weeks.Today(clock, zones);
         if (input.FrozenOn.Length > 0 && !Weeks.TryParse(input.FrozenOn, out frozenOn)) errors["frozen_on"] = "Give the date as YYYY-MM-DD.";
-        else if (frozenOn > Weeks.Today(clock, configuration)) errors["frozen_on"] = "That date is in the future.";
+        else if (frozenOn > Weeks.Today(clock, zones)) errors["frozen_on"] = "That date is in the future.";
         if (input.Note.Length > 500) errors["note"] = "Keep the note under 500 characters.";
         CheckContainers(input.PortionsPerContainer, input.Part, "portions_per_container", "part", errors);
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);

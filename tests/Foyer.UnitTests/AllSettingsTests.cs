@@ -224,7 +224,6 @@ public sealed partial class AllSettingsTests
     private static readonly string[] Before =
     [
         "src/Modules/Feeding.Module/Web/Household.cs",
-        "src/Modules/Mise/Plans/Weeks.cs",
     ];
 
     [Fact]

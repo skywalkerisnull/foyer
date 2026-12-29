@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = MisePolicies.Plan)]
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 @inject NavigationManager Nav
 
 @* The no-JS form of "Who's eating": the plan with the panel rendered open in #panel-host. *@
@@ -24,7 +24,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var today = Weeks.Today(Clock, Configuration);
+        var today = Weeks.Today(Clock, Zones);
         model = await EatersModel.LoadAsync(Api, Id ?? "", Week, today, null, null, Error, default) is { } loaded
             ? loaded with { FromShopping = From == "shopping" }
             : null;

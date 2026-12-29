@@ -1,7 +1,7 @@
 @page "/mise/what-can-we-make"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 
 <PageTitle>What can we make · Mise</PageTitle>
 
@@ -103,7 +103,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        today = Weeks.Today(Clock, Configuration);
+        today = Weeks.Today(Clock, Zones);
         canPlan = HttpContext.User.May(MisePolicies.Plan);
         var items = (await Api.ListPantryItemsAsync())
             .Where(i => i.Location != PantryLocation.Garden || i.InSeason)
