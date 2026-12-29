@@ -341,7 +341,7 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [NeedsFeature(Switches.Solids)]
     [Rpc("CreateReaction", "ListBabies")]
     [McpServerTool(Name = "log_reaction", Title = "Record a reaction", Destructive = false, OpenWorld = false)]
-    [Description("Records a reaction, and the foods it may have been to. Those are then never said to be due. If the baby has any of the guide's signs of an emergency, tell them to phone 000 first.")]
+    [Description("Records a reaction, and the foods it may have been to. Those are then never said to be due. If the baby has any of the guide's signs of an emergency, tell them to phone the emergency number in the guide first.")]
     public async Task<string> Reaction([Description("What was seen.")] string description, Severity severity, [Description("From list_foods. Leave out if it isn't known.")] int[]? foodIds = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));

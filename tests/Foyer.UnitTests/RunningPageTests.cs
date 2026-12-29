@@ -10,6 +10,7 @@ using Google.Protobuf.WellKnownTypes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Primitives;
+using Contract = Foyer.Contracts.Home.V1.Setting;
 using Level = Foyer.Host.Home.From;
 using Kind = Foyer.Contracts.Home.V1.SettingKind;
 using Setting = Foyer.Setting;
@@ -65,6 +66,50 @@ public sealed partial class SettingsPageTests
         Assert.Contains("What the home may choose, a minute<", row);
         Assert.Contains("aria-labelledby=\"odd.r-title odd.r-value-unit\"", row);
         Assert.Equal(("1 day", "3 days"), (SettingWords.Of(Foyer.SettingKind.Number, "1", null, "days"), SettingWords.Of(Foyer.SettingKind.Number, "3", null, "days")));
+    }
+
+    [Theory]
+    [InlineData("%", "5%", "in %")]
+    [InlineData("% a year", "5% a year", "in % a year")]
+    [InlineData("% of the price", "5% of the price", "in % of the price")]
+    [InlineData("°C", "5 °C", "in °C")]
+    [InlineData("days early", "5 days early", "in days early")]
+    [InlineData("tries", "5 tries", "in tries")]
+    [InlineData("a day", "5 a day", "a day")]
+    public async Task What_a_figure_counts_is_said_as_its_part_has_it(string measure, string said, string of)
+    {
+        var row = Drawn(await RunningAsync(Running(Setting.Number("odd.m", null, "Odd", "Odd.", 5, 0, 20) with { Measure = measure }, "5")));
+        Assert.Contains($"<small>{said}. Built in.", row);
+        Assert.Contains($"<legend>What the home may choose, {of}</legend>", row);
+        Assert.Equal("5, 10" + said[1..], SettingWords.Of(Foyer.SettingKind.Numbers, "5,10", null, measure));
+        // A length of time and a size have units of their own.
+        Assert.Contains(", in minutes</legend>", await RunningAsync(Running(Setting.Duration("odd.d", null, "Odd", "Odd.", TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(90)), "300")));
+        Assert.Contains(", in MB</legend>", await RunningAsync(Running(Setting.Size("odd.s", null, "Odd", "Odd.", 5 << 20, 1 << 20, 9 << 20), $"{5 << 20}")));
+    }
+
+    /// <summary>Such as the day a part's weeks start on: the usual day would be said even when another was chosen.</summary>
+    [Fact]
+    public async Task What_a_part_keeps_itself_isnt_said_to_be_as_usual()
+    {
+        var kept = Running(Setting.Weekday("odd.w", null, "Weeks start on", "Odd.", DayOfWeek.Monday), "Monday");
+        Assert.Contains("<small>Monday. ", await RunningAsync(kept));
+        kept.Takes = SettingTakes.Converts;
+        var row = Drawn(await RunningAsync(kept));
+        Assert.Contains("<small>Kept with its part's records: Settings has what it is now. Usually Monday.", row);
+        Assert.DoesNotContain("<small>Monday. ", row);
+        Assert.DoesNotContain("action=\"/running/say\"", row);
+    }
+
+    [Fact]
+    public void A_long_list_is_under_its_groups_names()
+    {
+        List<Contract> all = [.. Enumerable.Range(1, 12).Select(n => Seats(s => (s.Id, s.Group) = ($"a.s{n}", n % 3 == 0 ? "" : n % 3 == 1 ? "Transfers" : "Bills")))];
+        var under = SettingsLook.Under(all, s => s.Group);
+        Assert.Equal([("", 4), ("Bills", 4), ("Transfers", 4)], under.Select(u => (u.Name, u.Settings.Count)));
+        Assert.Equal(["a.s2", "a.s5", "a.s8", "a.s11"], under[1].Settings.Select(s => s.Id));
+        // Short, or all of one group, it needs none.
+        Assert.Equal([("", 8)], SettingsLook.Under(all[..8], s => s.Group).Select(u => (u.Name, u.Settings.Count)));
+        Assert.Equal([("", 12)], SettingsLook.Under(all, _ => "Bills").Select(u => (u.Name, u.Settings.Count)));
     }
 
     [Theory]

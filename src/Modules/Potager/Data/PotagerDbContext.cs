@@ -12,6 +12,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<MapMoveEntity> MapMoves => Set<MapMoveEntity>();
     public DbSet<PlantEntity> Plants => Set<PlantEntity>();
     public DbSet<PlantMonthsEntity> PlantMonths => Set<PlantMonthsEntity>();
+    public DbSet<SupportEntity> Supports => Set<SupportEntity>();
     public DbSet<PlantFiguresEntity> PlantFigures => Set<PlantFiguresEntity>();
     public DbSet<PlantingEntity> Plantings => Set<PlantingEntity>();
     public DbSet<SeedPacketEntity> SeedPackets => Set<SeedPacketEntity>();
@@ -137,6 +138,33 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(g => g.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(g => g.NameKey).IsUnique();
         });
+        model.Entity<SupportEntity>(e =>
+        {
+            e.ToTable("supports", t =>
+            {
+                t.HasCheckConstraint("ck_supports_kind", "kind BETWEEN 1 AND 5");
+                t.HasCheckConstraint("ck_supports_height", "height_cm BETWEEN 10 AND 600");
+                t.HasCheckConstraint("ck_supports_place", "(bed_id IS NOT NULL AND side BETWEEN 1 AND 5 AND num_nonnulls(area_id, x1_cm, y1_cm, x2_cm, y2_cm) = 0) OR (bed_id IS NULL AND side IS NULL AND num_nulls(area_id, x1_cm, y1_cm, x2_cm, y2_cm) = 0)");
+            });
+            e.Property(s => s.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(s => s.Name).HasColumnName("name").HasMaxLength(60);
+            e.Property(s => s.Kind).HasColumnName("kind");
+            e.Property(s => s.BedId).HasColumnName("bed_id");
+            e.Property(s => s.Side).HasColumnName("side");
+            e.Property(s => s.AreaId).HasColumnName("area_id");
+            e.Property(s => s.X1Cm).HasColumnName("x1_cm");
+            e.Property(s => s.Y1Cm).HasColumnName("y1_cm");
+            e.Property(s => s.X2Cm).HasColumnName("x2_cm");
+            e.Property(s => s.Y2Cm).HasColumnName("y2_cm");
+            e.Property(s => s.HeightCm).HasColumnName("height_cm");
+            e.Property(s => s.BlocksSun).HasColumnName("blocks_sun");
+            e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(s => s.AddedAt).HasColumnName("added_at");
+            // Two at once can't both win.
+            e.Property(s => s.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
+            e.HasOne(s => s.Bed).WithMany().HasForeignKey(s => s.BedId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<AreaEntity>().WithMany().HasForeignKey(s => s.AreaId).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<MapMoveEntity>(e =>
         {
             e.ToTable("map_moves");
@@ -195,6 +223,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Key).HasColumnName("key").HasMaxLength(40);
             e.HasIndex(p => p.Key).IsUnique();
             e.Property(p => p.MonthsFor).HasColumnName("months_for");
+            e.Property(p => p.Climbs).HasColumnName("climbs");
+            e.Property(p => p.HeightCm).HasColumnName("height_cm");
             e.Property(p => p.OldDays).HasColumnName("old_days").HasDefaultValue(false);
             e.Property(p => p.OldSpacing).HasColumnName("old_spacing").HasDefaultValue(false);
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at");
@@ -260,7 +290,10 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.Count).HasColumnName("count");
             // What a change was drawn from: two at once can't both win.
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
+            e.Property(p => p.SupportId).HasColumnName("support_id");
+            e.Property(p => p.BeforeSupports).HasColumnName("before_supports").HasDefaultValue(false);
             e.HasIndex(p => p.ReadyOn);
+            e.HasOne(p => p.Support).WithMany().HasForeignKey(p => p.SupportId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(p => p.Plant).WithMany().HasForeignKey(p => p.PlantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(p => p.Packet).WithMany().HasForeignKey(p => p.PacketId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(p => p.Bed).WithMany().HasForeignKey(p => p.BedId).OnDelete(DeleteBehavior.SetNull);

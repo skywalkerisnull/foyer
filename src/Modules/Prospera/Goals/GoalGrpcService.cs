@@ -15,7 +15,7 @@ namespace Prospera.Server.Goals;
 /// <summary>Goals, and how they are going.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class GoalGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, AccountBalances balances, ForecastRunner runner,
-    BudgetGrpcService budgets, HouseholdMemory memory)
+    BudgetGrpcService budgets, HouseholdMemory memory, WeekRule weekRule)
     : GoalService.GoalServiceBase
 {
     public override async Task<ListGoalsResponse> ListGoals(ListGoalsRequest request, ServerCallContext context) =>

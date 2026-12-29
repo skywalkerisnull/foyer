@@ -1,0 +1,181 @@
+@page "/potager/supports/new"
+@page "/potager/supports/{Id:guid}"
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        @if ((Error("revision") ?? Error("id") ?? Error("planting_id")) is { } changed) { <p class="wrong" role="alert">@changed</p> }
+        @if (support is not null)
+        {
+            <section>
+                <p>@GardenText.Support(new() { HeightCm = support.HeightCm, LengthCm = support.LengthCm })</p>
+                @if (support.Note.Length > 0) { <p>@support.Note</p> }
+                <h2>Growing on it</h2>
+                @foreach (var c in support.Climbing) { <a class="li" href="/potager/plantings/@c.PlantingId"><span class="grow"><strong>@c.PlantName</strong><small>@c.BedName</small></span><Icon Name="right" /></a> }
+                @if (support.Climbing.Count == 0) { <p>Nothing yet.</p> }
+                @if (may && support.BedId.Length > 0) { <div class="btns"><a class="btn p" href="/potager/plantings/new?bed=@support.BedId">Plant something here</a></div> }
+            </section>
+        }
+        @if (may)
+        {
+            @if (area is not null)
+            {
+                @if (errors.ContainsKey(NoLine)) { <p class="wrong" role="alert" data-no-line>@Error(NoLine)</p> }
+                <div class="maps by-itself"><GardenMap Area="area" Several="areas.Count > 1" Beds="[.. beds.Where(b => b.Placement?.AreaId == area.Id)]" Supports="all" Chosen="@(support?.Id)" Draw="Drawn" /><div class="btns js" data-unlines hidden><button type="button" class="btn" data-unline>Undo</button></div></div>
+            }
+            <section>
+                @if (support is not null) { <h2>Change it</h2> }
+                <form method="post" @onsubmit="SaveAsync" @formname="support" data-line novalidate>
+                    <AntiforgeryToken /><input type="hidden" name="Form.Revision" value="@Form.Revision" /><input type="hidden" name="Form.Id" value="@Form.Id" /><input type="hidden" name="Form.For" value="@Form.For" />
+                    <input type="hidden" name="Form.WasWhere" value="@Form.WasWhere" /><input type="hidden" name="Form.WasAlong" value="@Form.WasAlong" />
+                    <Field Id="kind" Label="What it is" Error="@Error("kind")">
+                        <select class="box" id="kind" name="Form.Kind" aria-describedby="kind-error">@foreach (var (value, name) in GardenText.Supports) { <option value="@value" selected="@(Form.Kind == value)">@name</option> }</select>
+                    </Field>
+                    <Field Id="where" Label="Where" Error="@(Error("bed_id") ?? Error("area_id"))">
+                        <select class="box" id="where" name="Form.Where" aria-describedby="where-error">
+                            <option value="">Choose a bed</option>
+                            @foreach (var a in areas) { <option value="area:@a.Id" selected="@(Form.Where == "area:" + a.Id)">Standing by itself@(areas.Count > 1 ? $" in {a.Name}" : "")</option> }
+                            @foreach (var b in beds.Where(b => b.Kind != BedKind.Tree)) { <option value="@b.Id" selected="@(Form.Where == b.Id)">@JobRules.In(b.Name, b.AreaName)</option> }
+                        </select>
+                    </Field>
+                    <div class="on-bed">
+                        <Field Id="along" Label="Along" Hint="A round bed, or one that isn’t on the map, has only its middle." Error="@Error("along")">
+                            <select class="box" id="along" name="Form.Along" aria-describedby="along-hint along-error">@if (Form.WasWhere is not null && Form.WasAlong == Edge.Unspecified) { <option value="@Edge.Unspecified" selected="@(Form.Along == Edge.Unspecified)">Where it is now</option> }@foreach (var (value, name) in GardenText.Edges) { <option value="@value" selected="@(Form.Along == value)">@name</option> }</select>
+                        </Field>
+                    </div>
+                    <div class="by-itself">
+                        <p class="n"><span class="js">Draw it on the map with a finger, from one end to the other. A finger on an end moves that end. Or say</span><span class="no-js">Say</span> where its ends are, from the map's top left corner.</p>
+                        <div class="numbers">
+                            <Field Id="x1" Label="One end, across, m" Error="@Error("x1_cm")"><input class="box" id="x1" name="Form.X1" value="@Form.X1" inputmode="decimal" autocomplete="off" aria-describedby="x1-error" /></Field>
+                            <Field Id="y1" Label="Down, m"><input class="box" id="y1" name="Form.Y1" value="@Form.Y1" inputmode="decimal" autocomplete="off" /></Field>
+                            <Field Id="x2" Label="Other end, across, m" Error="@Error("x2_cm")"><input class="box" id="x2" name="Form.X2" value="@Form.X2" inputmode="decimal" autocomplete="off" aria-describedby="x2-error" /></Field>
+                            <Field Id="y2" Label="Down, m"><input class="box" id="y2" name="Form.Y2" value="@Form.Y2" inputmode="decimal" autocomplete="off" /></Field>
+                        </div>
+                    </div>
+                    <Field Id="high" Label="How high, m" Error="@Error("height_cm")"><input class="box" id="high" name="Form.High" value="@Form.High" inputmode="decimal" autocomplete="off" aria-describedby="high-error" /></Field>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Blocks" value="true" checked="@Form.Blocks" />It blocks the sun, as a wall or a solid fence does</label></div>
+                    <Field Id="name" Label="Name, if you like" Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
+                    <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                    <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/garden">Cancel</a></div>
+                </form>
+            </section>
+            @if (support is not null)
+            {
+                <section>
+                    <h2>Remove it</h2>
+                    <p class="n">What's climbing it stays, with nothing to climb.</p>
+                    <form method="post" action="/potager/supports/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@support.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
+                </section>
+            }
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Revision { get; set; }
+        /// <summary>A new one's own, so sent twice it's there once.</summary>
+        public string? Id { get; set; }
+        /// <summary>What's waiting for something to climb.</summary>
+        public string? For { get; set; }
+        /// <summary>Where it was when this was opened. An edge nobody changed isn't sent: the bed may have been turned since.</summary>
+        public string? WasWhere { get; set; }
+        public Edge WasAlong { get; set; }
+        public SupportKind Kind { get; set; }
+        /// <summary>A bed's id, or "area:" and an area's.</summary>
+        public string? Where { get; set; }
+        public Edge Along { get; set; }
+        public string? X1 { get; set; }
+        public string? Y1 { get; set; }
+        public string? X2 { get; set; }
+        public string? Y2 { get; set; }
+        public string? High { get; set; }
+        public bool Blocks { get; set; }
+        public string? Name { get; set; }
+        public string? Note { get; set; }
+    }
+
+    private const string ByItself = "area:", NoLine = "line";
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "support")] private Input? Form { get; set; }
+    [SupplyParameterFromQuery] private string? Bed { get; set; }
+    [SupplyParameterFromQuery(Name = "area")] private string? InArea { get; set; }
+    /// <summary>What's waiting for something to climb.</summary>
+    [SupplyParameterFromQuery(Name = "planting")] private string? For { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Support? support;
+    private IReadOnlyList<Support> all = [];
+    private IReadOnlyList<Bed> beds = [];
+    private IReadOnlyList<Area> areas = [];
+    private Area? area;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Something to climb";
+    private bool may;
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+    private bool Stands => Form!.Where?.StartsWith(ByItself, StringComparison.Ordinal) == true;
+    private Line Drawn => Stands && Numbers.Cm(Form!.X1) is { } x1 && Numbers.Cm(Form.Y1) is { } y1 && Numbers.Cm(Form.X2) is { } x2 && Numbers.Cm(Form.Y2) is { } y2 ? new(x1, y1, x2, y2) : new(-1000, -1000, -1000, -1000);
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Plan);
+        if (Id is null && !may) throw new ApiForbiddenException();
+        await ReadAsync();
+        Form ??= support is not null ? From(support)
+            : new() { Id = Guid.CreateVersion7().ToString(), For = For, Kind = SupportKind.Trellis, High = "1.80", Along = beds.FirstOrDefault(b => b.Id == Bed) is { Placement: not null, Shape: not BedShape.Round } ? Edge.North : Edge.Middle, Where = beds.Any(b => b.Id == Bed) ? Bed : areas.Any(a => a.Id == InArea) ? ByItself + InArea : "" };
+        area = areas.FirstOrDefault(a => Form.Where == ByItself + a.Id) ?? AreaPages.Shown(Context, areas, beds.FirstOrDefault(b => b.Id == Form.Where)?.Placement?.AreaId);
+    }
+
+    private async Task ReadAsync()
+    {
+        var garden = await Api.GardenAsync(Context.RequestAborted);
+        (all, beds, areas) = (garden.Supports, garden.Beds, garden.Areas);
+        if (Id is not { } id) return;
+        support = all.FirstOrDefault(s => s.Id == id.ToString()) ?? throw new ApiNotFoundException();
+        title = support.Called;
+    }
+
+    private static Input From(Support s) => new()
+    {
+        Revision = s.Revision, Kind = s.Kind, Where = s.BedId.Length > 0 ? s.BedId : ByItself + s.AreaId, WasWhere = s.BedId.Length > 0 ? s.BedId : ByItself + s.AreaId, Along = s.Along, WasAlong = s.Along, High = Numbers.Metres(s.HeightCm), Blocks = s.BlocksSun, Name = s.Name, Note = s.Note,
+        X1 = s.BedId.Length > 0 ? "" : Numbers.Metres(s.X1Cm), Y1 = s.BedId.Length > 0 ? "" : Numbers.Metres(s.Y1Cm), X2 = s.BedId.Length > 0 ? "" : Numbers.Metres(s.X2Cm), Y2 = s.BedId.Length > 0 ? "" : Numbers.Metres(s.Y2Cm),
+    };
+
+    private async Task SaveAsync()
+    {
+        if (Stands && new[] { Form!.X1, Form.Y1, Form.X2, Form.Y2 }.All(string.IsNullOrWhiteSpace))
+        {
+            errors = new Dictionary<string, string> { [NoLine] = "There's no line yet. Draw it on the map, or type where its ends are." };
+            return;
+        }
+
+        try
+        {
+            var said = new Support
+            {
+                Id = Id?.ToString() ?? Form!.Id ?? "", Revision = Form!.Revision ?? "", Kind = Form.Kind, HeightCm = Numbers.Size(Form.High) ?? 0, BlocksSun = Form.Blocks, Name = Form.Name ?? "", Note = Form.Note ?? "",
+                BedId = Stands ? "" : Form.Where ?? "", Along = Stands || (Form.Where == Form.WasWhere && Form.Along == Form.WasAlong) ? Edge.Unspecified : beds.Any(b => b.Id == Form.Where && b.Shape == BedShape.Round) ? Edge.Middle : Form.Along, AreaId = Stands ? Form.Where![ByItself.Length..] : "",
+                X1Cm = Numbers.Cm(Form.X1) ?? -1, Y1Cm = Numbers.Cm(Form.Y1) ?? -1, X2Cm = Numbers.Cm(Form.X2) ?? -1, Y2Cm = Numbers.Cm(Form.Y2) ?? -1,
+            };
+            _ = Id is null ? await Api.AddSupportAsync(said, Form.For ?? "", Context.RequestAborted) : await Api.SaveSupportAsync(said, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            // Sending it again is meant this time, by itself.
+            if (Error("id") is not null) Form!.Id = Guid.CreateVersion7().ToString();
+            if (Error("planting_id") is not null) Form!.For = "";
+            if (Error("revision") is null) return;
+            await ReadAsync();
+            Form = From(support!);
+            return;
+        }
+
+        Nav.NavigateTo(Form.For is not { Length: > 0 } ? "/potager/garden" : "/potager/plantings/" + Form.For);
+    }
+}

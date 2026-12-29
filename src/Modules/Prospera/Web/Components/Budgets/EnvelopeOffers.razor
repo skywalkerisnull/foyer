@@ -5,6 +5,7 @@
 </div>
 <PostForm Action="/prospera/week/setup" Submit="Add the ticked envelopes" Said="Envelopes added">
     <input type="hidden" name="budget_id" value="@Budget.Id" />
+    <input type="hidden" name="week_number" value="@Budget.WeekNumber" />
     @if (Wrong(EnvelopeSetup.Take) is { } none) { <p class="field-error"><Icon Name="alert" />@none</p> }
     @foreach (var kind in new[] { EnvelopeKind.Spending, EnvelopeKind.SetAside })
     {

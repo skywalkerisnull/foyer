@@ -33,7 +33,7 @@
         {
             <section>
                 <h2>Remove @was?.Name</h2>
-                <p class="n">For a bed that's gone. What grew in it is kept.</p>
+                <p class="n">For a bed that's gone. What grew in it is kept. @goes</p>
                 <form method="post" action="/potager/beds/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
             </section>
         }
@@ -69,6 +69,8 @@
     private bool IsRound => was is { Shape: BedShape.Round };
     private string? Error(string field) => errors.GetValueOrDefault(field);
 
+    private string goes = "";
+
     protected override async Task OnInitializedAsync()
     {
         Bed? bed = null;
@@ -76,6 +78,7 @@
         {
             bed = (await Api.BedsAsync(Context.RequestAborted)).FirstOrDefault(b => b.Id == id.ToString()) ?? throw new ApiNotFoundException();
             (title, was) = (bed.Name, bed);
+            goes = GardenText.Goes(await Api.SupportsAsync(Context.RequestAborted), bed.Id);
         }
 
         Form ??= bed is null ? new() : new() { Name = bed.Name, Kind = bed.Kind, Size = bed.Size, Wide = bed.WidthCm == 0 ? null : Numbers.Metres(bed.WidthCm), Long = bed.LengthCm == 0 ? null : Numbers.Metres(bed.LengthCm), Revision = bed.Revision, Sun = bed.Sun, Litres = Numbers.Box(bed.ReservoirLitres), Float = bed.HasFloat, Water = Numbers.Box(bed.WaterEveryDays), Feed = Numbers.Box(bed.FeedEveryWeeks), Note = bed.Note };

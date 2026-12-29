@@ -51,7 +51,7 @@ internal static class McpSetup
                     var offered = new McpServerPrimitiveCollection<McpServerTool>();
                     foreach (var tool in theirs.Where(t => AssistantCalls.Allows(grants, tools.Find(t.ProtocolTool.Name)!))) offered.Add(tool);
                     options.ToolCollection = offered;
-                    options.ServerInstructions = string.Join("\n\n", [Guide.Trim(), .. catalogue.Where(m => open.Contains(m.Info.Id) && grants.ContainsKey(m.Info.Id) && m.ToolsGuide is not null).Select(m => m.ToolsGuide!.Trim())]);
+                    options.ServerInstructions = string.Join("\n\n", [Guide.Trim(), .. catalogue.Where(m => open.Contains(m.Info.Id) && grants.ContainsKey(m.Info.Id) && m.ToolsGuide is not null).Select(m => HouseSettings.WithEmergency(m.ToolsGuide!, http.RequestServices.GetRequiredService<ISettings>()).Trim())]);
                 };
             })
             .WithRequestFilters(filters => filters.AddCallToolFilter(_ => async (context, ct) =>

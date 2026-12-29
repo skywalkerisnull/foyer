@@ -13,8 +13,6 @@ namespace Foyer.Host.Home;
 /// <summary>Foyer's own small form posts: each saves, then goes to a page. A person's form is its page's own (PersonEdit).</summary>
 internal static class HomeEndpoints
 {
-    public const string ThemeCookie = "foyer.theme";
-
     public static void MapHomeEndpoints(this WebApplication app)
     {
         // Someone with no part in the household yet still has a theme, and a way out.
@@ -92,7 +90,18 @@ internal static class HomeEndpoints
         app.MapPost("/settings/part", ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "part-" + id, () =>
             api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct))).RequireAuthorization(Policies.Adult);
 
-        app.MapPost("/settings/value", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ChooseSettingAsync(id, SettingsLook.Posted(form), SubjectOf(form), ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/value", async ([FromForm] string id, [FromForm] int? deletes, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        {
+            var toDelete = false;
+            var saved = await SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), async () =>
+            {
+                // It can't be had back, so a page asks first, with how many.
+                var value = SettingsLook.Posted(form);
+                toDelete = id == Lumen.LumenSettings.TalksKept.Id && (await api.SettingEffectAsync(id, value, ct)).Deletes > (deletes ?? 0);
+                if (!toDelete) await api.ChooseSettingAsync(id, value, SubjectOf(form), ct, deletes ?? 0);
+            });
+            return toDelete ? Results.LocalRedirect($"/settings/deletes?id={Uri.EscapeDataString(id)}&value={Uri.EscapeDataString(SettingsLook.Posted(form))}") : saved;
+        }).RequireAuthorization(Policies.Adult);
         app.MapPost("/settings/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ResetSettingAsync(id, form.TryGetValue("seen", out var seen) ? seen.ToString() : null, SubjectOf(form), ct))).RequireAuthorization(Policies.Adult);
         app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct))).RequireAuthorization(Policies.Member);
         app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct))).RequireAuthorization(Policies.Member);
@@ -192,17 +201,13 @@ internal static class HomeEndpoints
             }
         });
 
-        app.MapPost("/theme", ([FromForm] string? theme, HttpContext http) =>
+        // This phone's or computer's own. What's theirs everywhere needs no choice of its own, so it follows them if they change that.
+        app.MapPost("/theme", ([FromForm] string? theme, ISettings settings, HttpContext http) =>
         {
-            if (theme is "light" or "dark")
-            {
-                http.Response.Cookies.Append(ThemeCookie, theme, new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
-            }
-            else
-            {
-                http.Response.Cookies.Delete(ThemeCookie);
-            }
-
+            // Nothing said is from a page opened before "auto" was.
+            var chosen = HouseSettings.Theme.Read(theme) ?? "auto";
+            if (chosen == settings.Get(HouseSettings.Theme, Whom.Person(http.User))) http.Response.Cookies.Delete(HouseSettings.Theme.Cookie!);
+            else http.Response.Cookies.Append(HouseSettings.Theme.Cookie!, chosen, new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
             return Results.LocalRedirect(ComeBack.To(http));
         }).RequireAuthorization(anyone);
 

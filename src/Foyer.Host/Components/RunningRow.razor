@@ -10,7 +10,7 @@
             <ViewFields Of="View" />
             <input type="hidden" name="id" value="@Of.Id" />
             <input type="hidden" name="trial" value="@trial.Id" />
-            <p>Being tried until @TimeZoneInfo.ConvertTime(trial.Until.ToDateTimeOffset(), Zone).ToString("h:mm tt", SettingsLook.Au). Then it goes back to @RunningLook.Words(Of, trial.Before), unless you keep it.</p>
+            <p>Being tried until @TimeZoneInfo.ConvertTime(trial.Until.ToDateTimeOffset(), Zone).ToString(Wording.Time, SettingsLook.Au). Then it goes back to @RunningLook.Words(Of, trial.Before), unless you keep it.</p>
             @if (Open) { <button class="btn p" id="@(Of.Id + "-keep")">Keep it<span class="unseen"> as it is: @Of.Title.ToLowerInvariant()</span></button> }
         </form>
     }
@@ -33,7 +33,7 @@
                 {
                     var (each, unit) = RunningLook.Unit(Of);
                     <fieldset class="limits">
-                        <legend>What the home may choose@(unit.Length == 0 ? "" : unit.StartsWith("a ", StringComparison.Ordinal) ? ", " + unit : $", in {(unit.EndsWith('s') || Of.Kind == Kind.Size ? unit : unit + "s")}")</legend>
+                        <legend>What the home may choose@(SettingWords.In((Foyer.SettingKind)((int)Of.Kind - 1), unit))</legend>
                         <input type="hidden" name="each" value="@each" />
                         <label>From <input class="box" type="@Box" name="least" value="@Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
                         <label>To <input class="box" type="@Box" name="most" value="@Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>

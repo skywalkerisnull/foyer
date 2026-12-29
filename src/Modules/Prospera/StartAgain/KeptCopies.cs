@@ -29,9 +29,10 @@ internal sealed class CopyDoesNotFitException(Exception? inner = null) : Excepti
 public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
 {
     /// <summary>
-    /// Tables that are neither copied nor cleared: the list of migrations, the version that only ever moves forward, and the record of who did this.
+    /// Tables that are neither copied nor cleared: the list of migrations, the version that only ever moves forward, the record of who did this,
+    /// and the day the home's weeks start on, which no record depends on.
     /// </summary>
-    public static readonly IReadOnlyList<string> LeftAlone = ["__EFMigrationsHistory", "household_version", "start_agains"];
+    public static readonly IReadOnlyList<string> LeftAlone = ["__EFMigrationsHistory", "household_version", "start_agains", "week_changes"];
 
     /// <summary>How long it may take in all, once it has begun.</summary>
     public static readonly TimeSpan Longest = TimeSpan.FromMinutes(5);

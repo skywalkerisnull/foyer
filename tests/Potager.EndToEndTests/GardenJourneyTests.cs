@@ -87,6 +87,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await page.GetByLabel("Expected ready").FillAsync(Day(-1));
         await Button(page, "Save").ClickAsync();
         await Expect(Section(page, "Back fence")).ToContainTextAsync("Tomatoes");
+        await Expect(Section(page, "Back fence")).ToContainTextAsync("Nothing to climb yet");
 
         await page.Locator("nav.tabs a", new() { HasText = "Jobs" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Jobs");
@@ -136,7 +137,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         var pot = await AddAsync("beds", new { name = "Herb pot by the kitchen door", kind = "BED_KIND_POT", size = "40 cm", sun = "SUN_PART", waterEveryDays = 1 });
         var lemon = await AddAsync("beds", new { name = "Lemon tree", kind = "BED_KIND_TREE" });
         await AddAsync("beds", new { name = "Old bathtub", size = "1.5 m" });
-        (await api.PostAsJsonAsync("/potager/v1/areas", new { name = "Garden", widthCm = 1000, lengthCm = 800, northDeg = 30 }, Ct)).EnsureSuccessStatusCode();
+        var area = await AddAsync("areas", new { name = "Garden", widthCm = 1000, lengthCm = 800, northDeg = 30 });
         await AddAsync($"beds/{fence}:place", new { widthCm = 240, lengthCm = 120, placement = new { xCm = 250, yCm = 200, turnDeg = 15 } });
         await AddAsync($"beds/{pot}:place", new { widthCm = 40, placement = new { xCm = 600, yCm = 250 } });
         await AddAsync($"beds/{lemon}:place", new { widthCm = 250, placement = new { xCm = 820, yCm = 180 } });
@@ -151,6 +152,10 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await AddAsync("plantings", new { plantId = Plant("Beans"), bedId = fence, startedOn = Day(-55), patch = new { xCm = 110, yCm = 0, widthCm = 60, lengthCm = 120 }, layout = "LAYOUT_ROWS" });
         await AddAsync("plantings", new { plantId = Plant("Basil"), bedId = pot, startedOn = Day(-20) });
         var done = await AddAsync("plantings", new { plantId = Plant("Snow peas"), bedId = fence, startedOn = Day(-170) });
+        var trellis = await AddAsync("supports", new { kind = "SUPPORT_KIND_TRELLIS", bedId = fence, along = "EDGE_NORTH", heightCm = 180, note = "Wire on two posts" });
+        var side = await AddAsync("supports", new { kind = "SUPPORT_KIND_FENCE", x1Cm = 30, y1Cm = 400, x2Cm = 420, y2Cm = 400, heightCm = 170, blocksSun = true, name = "Side fence" });
+        await AddAsync("supports", new { kind = "SUPPORT_KIND_STAKES", x1Cm = 560, y1Cm = 420, x2Cm = 560, y2Cm = 420, heightCm = 200 });
+        await AddAsync("plantings", new { plantId = Plant("Cucumbers"), bedId = fence, startedOn = Day(-20), supportId = trellis });
         await AddAsync($"plantings/{done}:finish", new { finishedOn = Day(-60), outcome = "OUTCOME_WELL" });
         var corn = plants["Sweet corn"].AsObject();
         corn["chosen"] = true;
@@ -164,7 +169,7 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await WeatherAsync(foyer, api);
         await using (var data = Npgsql.NpgsqlDataSource.Create(foyer.Database))
         await using (var before = data.CreateCommand("UPDATE potager.plants SET days_from = 60, days_to = 90, spacing_from_cm = 20, spacing_to_cm = 25, old_days = true, old_spacing = true WHERE key IN ('beans', 'mint', 'pumpkins')")) await before.ExecuteNonQueryAsync(Ct);
-        string[] paths = ["", "weather", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/beds/" + fence, "potager/beds/" + box, "potager/beds/" + small, "potager/garden/edit?add=box", "potager/garden/edit?bed=" + small, $"potager/plantings/new?bed={fence}&x=200&y=60", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings", "potager/plants/months", "potager/plants/figures"];
+        string[] paths = ["", "weather", "potager/garden", "potager/jobs", "potager/plants", "potager/harvests", "potager/beds/new", $"potager/beds/{pot}/edit", "potager/beds/" + fence, "potager/beds/" + box, "potager/beds/" + small, "potager/garden/edit?add=box", "potager/garden/edit?bed=" + small, $"potager/plantings/new?bed={fence}&x=200&y=60", "potager/garden/setup", "potager/garden/edit", "potager/garden/edit?bed=" + fence, "potager/garden/edit?add=bed", "potager/plantings/new", "potager/plantings/" + tomatoes, "potager/plants/" + Plant("Tomatoes"), "potager/harvests/new?planting=" + tomatoes, "potager/seeds", "potager/seeds/new", "potager/seeds/" + packet, "settings", "potager/plants/months", "potager/plants/figures", "potager/supports/new?area=" + area, "potager/supports/new?bed=" + fence, "potager/supports/" + trellis, "potager/supports/" + side, "potager/garden?shade=midwinter"];
         var shots = Environment.GetEnvironmentVariable("SHOTS");
         foreach (var (width, height, scheme) in new[] { (390, 844, ColorScheme.Light), (390, 844, ColorScheme.Dark), (1280, 900, ColorScheme.Light), (1280, 900, ColorScheme.Dark) })
         {

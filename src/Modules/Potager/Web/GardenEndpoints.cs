@@ -54,6 +54,8 @@ internal static class GardenEndpoints
             RemoveAsync(() => api.RemoveBedAsync(id, ct), "/potager/garden", $"/potager/beds/{WebUtility.UrlEncode(id)}/edit")).RequireAuthorization(PotagerPolicies.Plan);
         routes.MapPost("/areas/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
             RemoveAsync(() => api.RemoveAreaAsync(id, ct), "/potager/garden/edit", $"/potager/garden/setup?area={WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
+        routes.MapPost("/supports/delete", ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+            RemoveAsync(() => api.RemoveSupportAsync(id, ct), "/potager/garden", $"/potager/supports/{WebUtility.UrlEncode(id)}")).RequireAuthorization(PotagerPolicies.Plan);
         // Back to what it was about, in the garden being changed.
         routes.MapPost("/garden/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
         {

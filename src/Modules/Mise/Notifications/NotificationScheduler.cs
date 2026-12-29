@@ -62,11 +62,13 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
             foreach (var person in NotificationRules.Recipients([.. meal.Cooks.Select(c => c.PersonId)], listening.Keys))
             {
                 var ahead = settings.Get(MiseSettings.StartByAhead, Whom.Person(listening[person].Subject));
+                // Times as they have them.
+                using var words = Wording.For(settings, Whom.Person(listening[person].Subject));
                 foreach (var (due, headsUp) in NotificationRules.StartByTimes(first.Start, ahead))
                 {
                     if (!NotificationRules.IsStartByDue(due, headsUp, first.Start, now, grace)) continue;
                     var payload = headsUp
-                        ? new Notice($"Start {meal.Title} in {NotificationRules.MinutesTo(first.Start, now)}", $"Start by {first.Time}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}")
+                        ? new Notice($"Start {meal.Title} in {NotificationRules.MinutesTo(first.Start, now)}", $"Start by {NotificationRules.Clock(first.Start, zone)}{(what.Length > 0 ? $": {what}" : "")}. Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}")
                         : new Notice($"Time to start {meal.Title}", $"{(what.Length > 0 ? what + ". " : "")}Eat at {NotificationRules.Clock(serve, zone)}.", "/mise/cook", $"start-{meal.Id}", MealNotices.Start(meal.Id), $"{due.UtcDateTime:O}");
                     // It stays listed until it's time.
                     var said = headsUp ? kind with { ListedFor = first.Start - now } : kind;
@@ -197,10 +199,11 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
             var source = await CookPlanSource.LoadAsync(db, session.RecipeId, ct);
             foreach (var alert in NotificationRules.CookAlerts(plan, source?.Profile).Where(a => NotificationRules.IsDue(a.At, now, grace)))
             {
-                var payload = new Notice(alert.Title, alert.Body.Length > 0 ? $"{alert.Body}: now ({NotificationRules.Clock(alert.At, zone)})." : $"Now ({NotificationRules.Clock(alert.At, zone)}).",
-                    url, alert.Tag(session.Id), CookNotices.About(session.Id), CookNotices.At(alert.Key, alert.At));
                 foreach (var person in recipients)
                 {
+                    using var words = Wording.For(settings, Whom.Person(listening[person].Subject));
+                    var payload = new Notice(alert.Title, alert.Body.Length > 0 ? $"{alert.Body}: now ({NotificationRules.Clock(alert.At, zone)})." : $"Now ({NotificationRules.Clock(alert.At, zone)}).",
+                        url, alert.Tag(session.Id), CookNotices.About(session.Id), CookNotices.At(alert.Key, alert.At));
                     if (await listeners.SendOnceAsync(listening[person], kind, $"{session.Id}:{alert.Key}", alert.At, payload, ct)) sent++;
                 }
             }

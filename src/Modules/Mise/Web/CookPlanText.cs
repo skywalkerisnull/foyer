@@ -21,7 +21,7 @@ public static partial class CookPlanText
 
     /// <summary>"6:30 pm", in the household's zone.</summary>
     public static string Clock(DateTimeOffset t, TimeZoneInfo zone) =>
-        TimeZoneInfo.ConvertTime(t, zone).ToString("h:mm tt", AuEnglish).ToLowerInvariant();
+        TimeZoneInfo.ConvertTime(t, zone).ToString(Wording.Time, AuEnglish).ToLowerInvariant();
 
     /// <summary>"Ingredients scaled ×1.25", or "Ingredients as written" at the recipe's own servings; "3 dishes, ready together" for a meal.</summary>
     public static string Scale(CookPlan plan) =>

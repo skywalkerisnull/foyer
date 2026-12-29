@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "potager/garden/v1/beds.proto";
 import "potager/garden/v1/plantings.proto";
 import "potager/garden/v1/plants.proto";
+import "potager/garden/v1/supports.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
@@ -81,6 +82,19 @@ message Area {
 message GetGardenRequest {
   // A day before today, for what was in the ground then, in the beds as they are now. There are no marks, water, weather or last_move. Empty: today.
   string on = 1;
+  // Which day's shadows. Unspecified is what the home chose.
+  ShadeDay shade = 2;
+}
+
+// Whose shadows the map shows.
+enum ShadeDay {
+  SHADE_DAY_UNSPECIFIED = 0;
+  // None.
+  SHADE_DAY_OFF = 1;
+  // The day the map is of.
+  SHADE_DAY_TODAY = 2;
+  // The shortest day, when they're longest.
+  SHADE_DAY_MIDWINTER = 3;
 }
 
 message GetGardenResponse {
@@ -101,6 +115,14 @@ message GetGardenResponse {
   string credit_url = 10;
   // What this person changed last, if they can still undo it.
   Move last_move = 12;
+  // What there is to climb, as ListSupports has it.
+  repeated Support supports = 3;
+  // At midday on the day asked for, of what's on the map and throws one. None when nobody has said where home is.
+  repeated SupportShadow shadows = 4;
+  // What was asked for, or the home's choice. Unspecified when nobody has said where home is.
+  ShadeDay shade = 13;
+  // Worth knowing of all of it: "Strong wind tomorrow afternoon (gusts to 70 km/h): check ties and stakes."
+  repeated string notes = 11;
 }
 
 // A change to the map.

@@ -10,7 +10,8 @@ namespace Prospera.Server.Budgets;
 /// <param name="PlannedCents">The same less its bills that were paid by transactions without a category.</param>
 /// <param name="Bills">Its unpaid bills, late ones too, as positive amounts.</param>
 /// <param name="NotGivenAJobCents">What the budget's weekly plan has left over; null while no pay or contribution is known.</param>
-internal sealed record EnvelopeCourse(EnvelopeInput Input, long LeftCents, long PlannedCents, IReadOnlyList<(DateOnly Due, long Cents)> Bills, long? NotGivenAJobCents);
+/// <param name="Starts">The day weeks start on.</param>
+internal sealed record EnvelopeCourse(EnvelopeInput Input, long LeftCents, long PlannedCents, IReadOnlyList<(DateOnly Due, long Cents)> Bills, long? NotGivenAJobCents, DayOfWeek Starts);
 
 /// <summary>The figures of envelopes for their goals, so that they are the ones the budget pages show.</summary>
 public sealed partial class BudgetGrpcService
@@ -24,7 +25,8 @@ public sealed partial class BudgetGrpcService
         var courses = new Dictionary<Guid, EnvelopeCourse>();
         if (ids.Count == 0) return courses;
         var today = clock.Today();
-        var (week, near) = (BudgetCalendar.WeekStart(today), today.AddYears(1));
+        var starts = (await weekRule.ReadAsync(ct)).Starts;
+        var (week, near) = (BudgetCalendar.WeekStart(today, starts), today.AddYears(1));
         var items = await occurrences.ItemsAsync(ct);
         // What the outlook doesn't reach can only have been settled by hand.
         var settled = (await db.RecurringExceptions.Where(x => x.Due > near).Select(x => new { x.ItemId, x.Due }).ToListAsync(ct)).Select(x => (x.ItemId, x.Due)).ToHashSet();
@@ -43,7 +45,7 @@ public sealed partial class BudgetGrpcService
                 var (planned, bills) = outlook.SetAside.GetValueOrDefault(envelope.Id, (0, []));
                 courses[envelope.Id] = new(
                     input, Runs(envelope, scheme, week, week.AddDays(6)) ? EnvelopeLedger.Figures(input, week, week.AddDays(6), today).LeftCents : 0, planned,
-                    [.. bills.Select(b => (b.Date, -b.Cents)), .. later[envelope.Id]], plan.IncomeCents == 0 && plan.ContributionsInCents == 0 ? null : plan.NotGivenAJobCents);
+                    [.. bills.Select(b => (b.Date, -b.Cents)), .. later[envelope.Id]], plan.IncomeCents == 0 && plan.ContributionsInCents == 0 ? null : plan.NotGivenAJobCents, starts);
             }
         }
 
@@ -55,7 +57,8 @@ public sealed partial class BudgetGrpcService
     {
         var found = new Dictionary<Guid, (Guid, long)>();
         if (accountIds.Count == 0) return found;
-        var (today, week) = (clock.Today(), BudgetCalendar.WeekStart(clock.Today()));
+        var today = clock.Today();
+        var week = await weekRule.WeekStartAsync(today, ct);
         foreach (var budget in (await lines.AccountsAsync(ct)).Where(a => accountIds.Contains(a.Key)).GroupBy(a => a.Value, a => a.Key))
         {
             // Without the row nobody has opened the budget, so there are no envelopes.

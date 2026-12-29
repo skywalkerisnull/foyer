@@ -68,7 +68,7 @@ else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count 
     /// <summary>The person's own, for when they were told.</summary>
     [Parameter] public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Utc;
 
-    private ModuleInfo Of(string part) => Modules.Known.First(p => p.Id == part);
+    private ModuleInfo Of(string part) => part == ModuleSet.Home ? ShellData.HomeArea : Modules.Known.First(p => p.Id == part);
 
     private RenderFragment Says(Finding item) => @<span class="grow"><strong>@item.Title</strong><small>@item.Detail@if (item.ToldAt is { } at){<text> </text><time datetime="@at.ToDateTimeOffset().ToString("O")">@When(at.ToDateTimeOffset())</time>}</small></span>;
 
@@ -80,7 +80,7 @@ else if (Found.Items.Count + Found.UnavailableParts.Count + Found.Cleared.Count 
     private string When(DateTimeOffset at)
     {
         var (told, now) = (TimeZoneInfo.ConvertTime(at, Zone), TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone));
-        var time = told.ToString("h:mm tt", Au).ToLowerInvariant();
+        var time = told.ToString(Wording.Time, Au).ToLowerInvariant();
         return told.Date == now.Date ? time : $"{told.ToString("ddd", Au)} {time}";
     }
 
