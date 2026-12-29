@@ -11,7 +11,7 @@ internal static class TodaysJobs
     /// <summary>It goes in as a plant rather than as seed.</summary>
     public static bool Whole(short start) => start is (short)Start.Cutting or (short)Start.Seedling;
 
-    public static async Task<IReadOnlyList<DueJob>> DueAsync(PotagerDbContext db, BoxesNow boxes, GardenConditions conditions, GardenClock clock, CancellationToken ct)
+    public static async Task<IReadOnlyList<DueJob>> DueAsync(PotagerDbContext db, BoxesNow boxes, GardenConditions conditions, GardenClock clock, Sprayings sprayings, CancellationToken ct)
     {
         var today = clock.Today;
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(ct);
@@ -20,13 +20,15 @@ internal static class TodaysJobs
         var (plants, ticked) = await ToSowAsync(db, conditions.Of(boxes.Weather), seedsToo: false, ct);
         var areas = await AreaNames.ReadAsync(db, ct);
         var inBed = growing.ToLookup(p => p.BedId);
+        var sprayed = await sprayings.NowAsync(ct);
 
         return JobRules.Due(
             beds.Select(b => new BedToTend(b.Id, b.Name, [.. inBed[b.Id].Select(p => p.Name).Distinct()], b.WaterEveryDays, b.FeedEveryWeeks,
                 b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min(), areas.Of(b))),
             plants,
-            growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed?.Name, p.ReadyOn, p.Picked, areas.Of(p.Bed))),
-            ticked, today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed), b.Last is null, b.Began?.LowFrom is { } low ? TimeZoneInfo.ConvertTime(low, clock.Zone) : null, b.Began?.EmptyFrom))], boxes.Rained);
+            growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed?.Name, p.ReadyOn, p.Picked, areas.Of(p.Bed), Withholding.On(today, sprayed.ByPlanting[p.Id]))),
+            ticked, today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed), b.Last is null, b.Began?.LowFrom is { } low ? TimeZoneInfo.ConvertTime(low, clock.Zone) : null, b.Began?.EmptyFrom))], boxes.Rained,
+            await sprayings.ToRepeatAsync(sprayed, areas, ct), sprayings.Ahead);
     }
 
     /// <summary>What might be sown, and when each job was last ticked.</summary>

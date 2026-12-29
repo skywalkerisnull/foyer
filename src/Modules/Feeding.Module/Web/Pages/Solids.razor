@@ -1,4 +1,5 @@
 @page "/feeding/solids"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -6,15 +7,15 @@
 <PageTitle>Solids</PageTitle>
 @if (allergens is not null)
 {
-    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><Up /><h1>Solids</h1></div>
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>Solids</h1><WhosePage /></div>
         <Said Done="@Done" Back="solids" />
         <div class="btns">@if (Rights.Log)
         {
-            <a class="btn p" href="/feeding/log/solids"><Icon Name="plus" />Log solids</a>
-        }<a class="btn" href="/feeding/solids/plan">Plan</a><a class="btn" href="/feeding/foods">Foods and meals</a>@if (Rights.Log)
+            <a class="btn p" href="@Api.To("/feeding/log/solids")"><Icon Name="plus" />Log solids</a>
+        }<a class="btn" href="@Api.To("/feeding/solids/plan")">Plan</a><a class="btn" href="@Api.To("/feeding/foods")">Foods and meals</a>@if (Rights.Log)
         {
-            <a class="btn" href="/feeding/log/reaction">Record a reaction</a>
+            <a class="btn" href="@Api.To("/feeding/log/reaction")">Record a reaction</a>
         }<LumenLink Label="Solids" Range="LumenRange.Month" Text="How are solids going, and what could we offer next?" /></div>
         <SolidsWeek Foods="foods" Servings="servings" />
         <section id="live-allergens" data-fresh>
@@ -26,12 +27,12 @@
             }
             @foreach (var a in allergens)
             {
-                <div class="li"><span class="grow"><a class="over-row" href="/feeding/foods/@a.FoodId">@a.Name</a><FoodStateLine Is="a.State" Named="a.NamedReacted" Within="a.WithinReacted" />
+                <div class="li"><span class="grow"><a class="over-row" href="@Api.To($"/feeding/foods/{a.FoodId}")">@a.Name</a><FoodStateLine Is="a.State" Named="a.NamedReacted" Within="a.WithinReacted" />
                     <small>@(a.State != FoodState.Reacted && (a.NamedReacted || a.WithinReacted) ? "Ask your doctor before giving it." : a.State == FoodState.Reacted ? "Reaction recorded. Ask your doctor before giving it again." : a.LastGiven.Length == 0 ? "" : $"Last had {Day(a.LastGiven)}, {Words.Count(a.TimesThisWeek, "time", "times")} in 7 days")</small></span></div>
             }
         </section>
         <section id="live-week" data-fresh>
-            <div class="sh"><h2>The last 7 days</h2><a href="/feeding/charts/solids">Chart</a></div>
+            <div class="sh"><h2>The last 7 days</h2><a href="@Api.To("/feeding/charts/solids")">Chart</a></div>
             @if (servings.Count == 0)
             {
                 <p class="n">@(allergens.Any(a => a.LastGiven.Length > 0) ? "Nothing eaten in this time." : "Nothing eaten yet.")</p>
@@ -48,7 +49,7 @@
                     var called = Words.List(Sittings.Meal(sitting.Key.MealOfDay), Home.IsOn(day.Key, sitting.Key.Time) ? Home.Time(sitting.Key.Time) : "");
                     <div class="li sat"><strong class="grow">@called</strong>@if (Rights.Log)
                         {
-                            <a class="btn" href="@Sittings.Address(sitting.First().Id)">Change<span class="unseen"> @called</span></a>
+                            <a class="btn" href="@Api.To(Sittings.Address(sitting.First().Id))">Change<span class="unseen"> @called</span></a>
                         }
                         <span class="tags">@foreach (var s in sitting)
                         {
@@ -58,7 +59,7 @@
                                 continue;
                             }
 
-                            <span class="ate"><a href="@Sittings.Address(s.Id)">@s.Name</a><LogLink Kind="reaction" Had="(s.Foods.Select(f => f.FoodId), s.Date, s.Time)" Class="ib" aria-label="@($"Log a reaction to {s.Name}")"><Icon Name="bell" /></LogLink></span>
+                            <span class="ate"><a href="@Api.To(Sittings.Address(s.Id))">@s.Name</a><LogLink Kind="reaction" Had="(s.Foods.Select(f => f.FoodId), s.Date, s.Time)" Class="ib" aria-label="@($"Log a reaction to {s.Name}")"><Icon Name="bell" /></LogLink></span>
                         }</span></div>
                 }
             }

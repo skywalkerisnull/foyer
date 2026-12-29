@@ -5,6 +5,8 @@ using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Potager.IntegrationTests;
 
@@ -99,10 +101,17 @@ public partial class PantryLinkTests(Services services)
     [Fact]
     public async Task With_mise_stopped_the_harvest_is_kept_and_can_be_tried_again()
     {
-        await using var foyer = await Garden.StartAsync(services, split: true);
+        // It has failed once and not said why, so what each container says of Mise is kept, to be shown if it does again.
+        var (heard, clock) = (new Heard(), System.Diagnostics.Stopwatch.StartNew());
+        await using var foyer = await Arrangement.StartAsync(services, true, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], s =>
+        {
+            Arrangement.NoRounds(s);
+            s.AddSingleton<ILoggerProvider>(heard);
+        }, "--Logging:LogLevel:Default=Warning");
         using var api = await foyer.ApiAsync("parent");
         var alex = await foyer.SignInAsync("alex");
         await foyer.StopOneAsync("mise");
+        heard.Add($"{clock.ElapsedMilliseconds} ms: Mise was stopped");
 
         // Stopped cleanly or not, the page answers in good time and says so.
         var token = Token().Match(await PageAsync(alex, "/potager/harvests/new")).Groups[1].Value;
@@ -121,14 +130,34 @@ public partial class PantryLinkTests(Services services)
         Assert.Contains(Quiet, page);
 
         await foyer.StartOneAsync("mise");
+        heard.Add($"{clock.ElapsedMilliseconds} ms: Mise was started");
         await Arrangement.SettleAsync();
         page = await PageAsync(alex, "/potager/harvests");
         Assert.DoesNotContain(Quiet, page);
         var id = (string)(await api.ReadAsync("/potager/v1/harvests"))["harvests"]![0]!["id"]!;
+        heard.Add($"{clock.ElapsedMilliseconds} ms: tried again");
         using var again = await alex.PostAsync("/potager/harvests/pantry", new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token().Match(page).Groups[1].Value, ["id"] = id, ["on"] = Garden.Day(0) }), Ct);
-        Assert.EndsWith("&pantry=in", again.Headers.Location!.ToString());
+        if (again.Headers.Location?.ToString().EndsWith("&pantry=in", StringComparison.Ordinal) != true)
+        {
+            heard.Add($"{clock.ElapsedMilliseconds} ms: answered {(int)again.StatusCode} {again.Headers.Location}");
+            using var asked = await api.GetAsync("/mise/v1/pantry-items", Ct);
+            heard.Add($"{clock.ElapsedMilliseconds} ms: Mise's pantry answered {(int)asked.StatusCode} {await asked.Content.ReadAsStringAsync(Ct)}");
+            Assert.Fail("It didn't go in the pantry.\n" + string.Join('\n', heard.Lines));
+        }
+
         Assert.NotNull(await InGardenAsync(api, "Beans"));
         Assert.DoesNotContain("Try again", await PageAsync(alex, "/potager/harvests"));
+    }
+
+    private sealed class Heard : ILoggerProvider, ILogger
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+        public void Add(string line) => Lines.Enqueue(line);
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Add($"{DateTime.UtcNow:HH:mm:ss.fff} {formatter(state, exception)} {exception?.GetType().Name} {exception?.Message}");
+        public void Dispose() { }
     }
 
     [Fact]

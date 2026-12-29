@@ -13,7 +13,7 @@ using FormulaSettings = Feeding.Contracts.V1.FormulaSettings;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Formula)]
 internal sealed class FormulaGuideGrpcService(Records records, FormulaSettingsService saved, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts) : FormulaGuideService.FormulaGuideServiceBase
 {
     private const int UsualFeeds = 7;

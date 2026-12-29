@@ -1,4 +1,5 @@
 @page "/feeding/files"
+@attribute [NoFeature("Taking records out has everything.")]
 @using Microsoft.Extensions.Caching.Memory
 @inject FeedingClient Api
 @inject Household Home
@@ -7,7 +8,7 @@
 @inject Rights Rights
 <PageTitle>Files</PageTitle>
 <div class="wrap narrow fd">
-    <div class="head"><Up /><h1>Files</h1></div>
+    <div class="head"><Up /><h1>Files</h1><WhosePage /></div>
     @if (Added is { } added)
     {
         <div class="done" role="status"><Icon Name="check" /><span>@added brought in</span></div>
@@ -23,6 +24,7 @@
             <h2>Take records out</h2>
             @* Not through htmx, which would put the file in the page. *@
             <form method="get" action="/feeding/files/export" hx-boost="false">
+                <Whose />
                 @* What Enter in a box presses: the first button there is. *@
                 <button hidden formaction="/feeding/files"></button>
                 <div class="spans" role="group" aria-label="Days">
@@ -54,7 +56,7 @@
                 <p class="n">A workbook with a sheet for each.</p>
                 <div class="btns"><button class="btn" name="all" value="Workbook">Download for Excel</button></div>
                 <h3>Everything</h3>
-                <p class="n">All that's recorded in one JSON file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
+                <p class="n">All that's recorded@(several ? " of every child" : "") in one JSON file, to keep or to bring in again. Deleted records are in it too, marked as deleted. Talks with Lumen and the nursery's temperatures aren't.</p>
                 <div class="btns"><button class="btn" name="all" value="Everything">Download everything</button></div>
             </form>
         </section>
@@ -92,21 +94,21 @@
                 @if (some > 0)
                 {
                     <p>Nothing that's here changes. What comes in can only be taken away again one at a time.</p>
-                    <form method="post" action="/feeding/files/bring" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="bring" /><input type="hidden" name="ready" value="@ready" />
-                        <div class="btns"><button class="btn p">Bring in @some</button><a class="btn" href="/feeding/files">Cancel</a></div></form>
+                    <form method="post" action="/feeding/files/bring" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="bring" /><input type="hidden" name="ready" value="@ready" />
+                        <div class="btns"><button class="btn p">Bring in @some@(name.Length > 0 ? $" for {name}" : "")</button><a class="btn" href="@Api.To("/feeding/files")">Cancel</a></div></form>
                 }
                 else
                 {
                     <p>There's nothing new in it.</p>
-                    <div class="btns"><a class="btn" href="/feeding/files">Choose another</a></div>
+                    <div class="btns"><a class="btn" href="@Api.To("/feeding/files")">Choose another</a></div>
                 }
             }
             else
             {
-                <form method="post" action="/feeding/files" enctype="multipart/form-data" hx-encoding="multipart/form-data" @formname="check" @onsubmit="CheckAsync" hx-disabled-elt="find button"><AntiforgeryToken />
+                <form method="post" action="/feeding/files" enctype="multipart/form-data" hx-encoding="multipart/form-data" @formname="check" @onsubmit="CheckAsync" hx-disabled-elt="find button"><AntiforgeryToken /><Whose />
                     <div class="field"><label for="file">A file taken out here or in the old app</label><input class="box" type="file" id="file" name="file" accept=".json,.csv,.xlsx,application/json,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" aria-invalid="@(wrong is null ? null : "true")" aria-describedby="file-error" />
                         <p class="wrong" id="file-error" role="@(wrong is null ? null : "alert")">@wrong</p></div>
-                    <p class="n">JSON, CSV or Excel. What isn't here yet comes in, and you see how much first. From JSON that's feeds, nappies, measurements, sleeps and events. From a table it's also solids, doses and reactions, if the foods and medicines they name are here.</p>
+                    <p class="n">JSON, CSV or Excel. What isn't here yet comes in, and you see how much first. From JSON that's feeds, nappies, measurements, sleeps and events, and which of this list of medicines are given. From a table it's also solids, doses and reactions, if the foods and medicines they name are here.</p>
                     <div class="btns"><button class="btn">Look at it</button></div>
                 </form>
             }
@@ -116,6 +118,10 @@
     {
         <section id="kept">
             <h2>What's kept</h2>
+            @if (several)
+            {
+                <p class="n">Every child's together.</p>
+            }
             @if (kept.LastWriteTime is null)
             {
                 <p class="n">Nothing is recorded yet.</p>
@@ -130,7 +136,7 @@
                 }
                 @if (Rights.Clear && kept.Kinds.Any(k => k.Deleted > 0))
                 {
-                    <div class="btns"><a class="btn" href="/feeding/files/clear">Clear out what was deleted long ago</a></div>
+                    <div class="btns"><a class="btn" href="@Api.To("/feeding/files/clear")">Clear out what was deleted long ago</a></div>
                 }
             }
         </section>
@@ -152,9 +158,11 @@
     private static readonly IReadOnlyList<(int Days, string Name, string Said)> Ranges = [(7, "7d", "7 days"), (30, "30d", "30 days"), (90, "90d", "90 days"), (0, "All", "All days")];
     private GetExportCountsResponse? counts;
     private GetRecordsKeptResponse? kept;
+    private string name = "";
     private string chosen = nameof(FileKind.Feeds);
     private ImportRecordsResponse? found;
     private string? ready;
+    private bool several;
     private string? wrong;
 
     protected override async Task OnInitializedAsync()
@@ -165,6 +173,8 @@
         if (Ranges.Any(r => r.Days == Days)) (First, Last) = Of(Days!.Value);
         (First, Last) = (First ?? "", Last ?? "");
         kept = await Api.RecordsKeptAsync(Context.RequestAborted);
+        several = await Api.OneOfSeveralAsync() is not null;
+        name = await Api.NameAsync();
         try
         {
             counts = await Api.ExportCountsAsync(First, Last, Home.Zone.Id, Context.RequestAborted);

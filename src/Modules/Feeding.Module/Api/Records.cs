@@ -16,7 +16,7 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
     public async Task<T> GetAsync<T>(int id, string what, Func<T, bool> isOne, CancellationToken ct, bool evenDeleted = false) where T : class, IRecord
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var row = await db.Set<T>().AsNoTracking().IgnoreQueryFilters().FirstOrDefaultAsync(e => e.Id == id, ct);
+        var row = await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(e => e.Id == id, ct);
         return row is not null && isOne(row) && (evenDeleted || !row.IsDeleted) ? row : throw Problems.NotFound(what);
     }
 
@@ -24,7 +24,7 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
         var rows = db.Set<T>().AsNoTracking();
-        if (withDeleted) rows = rows.IgnoreQueryFilters();
+        if (withDeleted) rows = rows.IgnoreQueryFilters([FeedingContext.Deleted]);
         return await rows.Where(which).OrderByDescending(newestBy).ThenByDescending(e => e.Id).Take(most).ToListAsync(ct);
     }
 
@@ -49,9 +49,12 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
         async Task<T?> BeforeAsync()
         {
             if (clientId is null) return null;
+            // Looked for among every child's: one made for another child is refused, not made again for this one.
+            var whose = WhoseRecords.BabyOrNull;
+            using var all = WhoseRecords.Everyone();
             await using var db = await contexts.CreateDbContextAsync(ct);
-            var row = await db.Set<T>().AsNoTracking().IgnoreQueryFilters().FirstOrDefaultAsync(e => e.ClientId == clientId, ct);
-            if (row is null || isOne(row)) return row;
+            var row = await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(e => e.ClientId == clientId, ct);
+            if (row is null || isOne(row) && (row is not IOfABaby of || of.BabyId == whose)) return row;
             var problems = new Problems();
             problems.Add("client_id", "That id was used for something else.");
             problems.ThrowIfAny();
@@ -96,10 +99,11 @@ internal sealed class Records(IDbContextFactory<FeedingContext> contexts, IRealT
         {
             var table = db.Model.FindEntityType(typeof(T))!.GetTableName();
 #pragma warning disable EF1002 // The table's name is from the model, never from a request; the id is a parameter.
-            await db.Database.ExecuteSqlRawAsync($$"""SELECT 1 FROM "{{table}}" WHERE "Id" = {0} FOR UPDATE""", [id], ct);
+            if (typeof(T).IsAssignableTo(typeof(IOfABaby))) await db.Database.ExecuteSqlRawAsync($$"""SELECT 1 FROM "{{table}}" WHERE "Id" = {0} AND "BabyId" = {1} FOR UPDATE""", [id, WhoseRecords.Baby], ct);
+            else await db.Database.ExecuteSqlRawAsync($$"""SELECT 1 FROM "{{table}}" WHERE "Id" = {0} FOR UPDATE""", [id], ct);
 #pragma warning restore EF1002
             // Not read by that SQL: EF would leave what only a kind of measurement has, such as a weight, at zero and say nothing.
-            var rows = evenDeleted ? db.Set<T>().IgnoreQueryFilters() : db.Set<T>();
+            var rows = evenDeleted ? db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]) : db.Set<T>();
             var row = await rows.FirstOrDefaultAsync(e => e.Id == id, ct);
             if (row is null || !isOne(row)) throw Problems.NotFound(what);
             if (!await change(db, row)) return row;

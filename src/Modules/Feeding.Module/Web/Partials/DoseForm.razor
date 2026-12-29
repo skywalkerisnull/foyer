@@ -3,10 +3,14 @@
 @inject Rights Rights
 @if (medicines is { Count: 0 })
 {
-    <p>There are no medicines to give yet.</p>
-    @if (Rights.Medicines)
+    <p>@(name.Length > 0 ? $"No medicine is given to {name} yet." : "There are no medicines to give yet.")</p>
+    @if (Rights.Medicines && name.Length > 0)
     {
-        <div class="btns"><a class="btn p" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a></div>
+        <div class="btns"><a class="btn p" href="@Api.To("/feeding/medicines")">Say what @name has</a></div>
+    }
+    else if (Rights.Medicines)
+    {
+        <div class="btns"><a class="btn p" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add a medicine</a></div>
     }
 }
 else if (medicines is not null)
@@ -25,7 +29,11 @@ else if (medicines is not null)
             }
             @if (!Of.Editing && Rights.Medicines)
             {
-                <a class="add" href="/feeding/medicines/new"><Icon Name="plus" />Add a medicine</a>
+                <a class="add" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add a medicine</a>
+                @if (name.Length > 0)
+                {
+                    <div><a class="add" href="@Api.To("/feeding/medicines")">Not here? Say what @name has</a></div>
+                }
             }
             <p class="wrong" id="medicine_id-error">@Of.Error("medicine_id")</p>
         </fieldset>
@@ -44,9 +52,11 @@ else if (medicines is not null)
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private IReadOnlyList<Medicine>? medicines;
     private int chosen;
+    private string name = "";
 
     protected override async Task OnInitializedAsync()
     {
+        name = await Api.NameAsync();
         var all = (await Api.TodayAsync(Home.Zone.Id, default)).Medicines;
         // Which one is never guessed when there's more than one.
         chosen = Of.Editing || Of.Posted.Form.Length > 0 ? Of.Posted.Choice("medicine_id") : Of.Medicine ?? (all.Count == 1 ? all[0].Id : 0);

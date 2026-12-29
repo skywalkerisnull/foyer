@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Measurements)]
 internal sealed class MeasurementGrpcService(Records records, Feeding.Services.MeasurementService measurements) : Contracts.V1.MeasurementService.MeasurementServiceBase
 {
     private const string What = "Measurement";

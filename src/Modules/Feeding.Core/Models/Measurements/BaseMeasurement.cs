@@ -6,9 +6,10 @@ namespace Feeding.Models.Measurements;
 /// <summary>
 /// Base class for all types of measurements that can be taken for a baby
 /// </summary>
-public abstract class BaseMeasurement : IMadeOnce
+public abstract class BaseMeasurement : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <inheritdoc cref="IMadeOnce.ClientId"/>
     public Guid? ClientId { get; set; }

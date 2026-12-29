@@ -9,8 +9,12 @@
 @if (fields is not null)
 {
     @* What's said above the form keeps up with what's logged. The form is left alone. *@
-    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-left="@Home.Left">
-        <div class="head"><Up /><h1>@(Name ?? Title)</h1></div>
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>@(Name ?? Title)</h1><WhosePage /></div>
+        @if (Kind == "medicine")
+        {
+            <EveryChilds />
+        }
         <Clashed With="clash" />
         @if (open is not null)
         {
@@ -28,8 +32,8 @@
         {
             <section>
                 <h2>Delete it</h2>
-                <p class="n">@open.GoesToo It can be undone. @Instead</p>
-                <form method="post" action="@Here" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
+                <p class="n">@(Kind == "medicine" && Api.OneOfSeveral is not null ? "It goes for every child." : "") @open.GoesToo It can be undone. @Instead</p>
+                <form method="post" action="@Here" @formname="delete" @onsubmit="DeleteAsync" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><div class="btns"><button class="btn danger">Delete</button></div></form>
             </section>
         }
     </div>
@@ -84,7 +88,7 @@
     {
         var outcome = Id is { } id ? await Corrections.SaveAsync(Kind, id, fields!, Context.RequestAborted) : await Corrections.AddAsync(Kind, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(List + "?done=saved");
+        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync(List + "?done=saved"));
     }
 
     private async Task DeleteAsync()
@@ -98,6 +102,6 @@
             // Already deleted, which is what was asked for.
         }
 
-        Nav.NavigateTo($"{List}?done=deleted-{Kind}-{Id}");
+        Nav.NavigateTo(await Api.ToAsync($"{List}?done=deleted-{Kind}-{Id}"));
     }
 }

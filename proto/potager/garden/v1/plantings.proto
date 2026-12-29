@@ -94,7 +94,7 @@ message Planting {
   Start start = 7;
   // When to expect the first of it.
   string ready_on = 8;
-  // Whether that day has come and it isn't finished. Output only.
+  // Whether that day has come, it isn't finished, and nothing it was sprayed with is in the way of picking it. Output only.
   bool ready = 9;
   // Empty while it's growing.
   string finished_on = 10;
@@ -139,6 +139,17 @@ message Planting {
   bool needs_support = 29;
   // Whether its plant needs something to climb, for one nobody has said it of: kept with the plant. Passed over where it's known. Only when it's added.
   optional bool climbs = 30;
+  // "No picking until Tuesday 5 January.", or to check a label first. Empty when no spray is in the way today. Output only, while it's growing.
+  string no_picking = 31;
+  // Only for an update that changes its bed: the day it moved, yyyy-MM-dd. That day it counts as in both. Left out, with always_there false, it counts as in both beds since it last moved, which warns too much rather than too little, and
+  // moved_says says so. Given with the same bed, it puts the day of its last move right, which can only be earlier. No warning is ever taken off by it.
+  string moved_on = 32;
+  // Only for an update: it was in this bed all along, since it last moved, and the other was a mistake. Not with moved_on.
+  bool always_there = 33;
+  // "Nobody said when it moved, so…" Only in the answer to an update that changed its bed and didn't say. Pass it on. Output only.
+  string moved_says = 34;
+  // The day it last moved to another bed, or the first it may have when nobody said. Empty when it never has. Output only.
+  string last_moved_on = 35;
 }
 
 message ListPlantingsRequest {

@@ -1,13 +1,14 @@
 @page "/feeding/timeline"
+@attribute [NoFeature("Shows what's on.")]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
 <PageTitle>Timeline</PageTitle>
 @if (entries is not null)
 {
-    <div class="wrap fd" id="timeline" data-now="@Home.ServerTime" data-version="@version" data-left="@Home.Left">
+    <div class="wrap fd" id="timeline" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="tl-bar" id="tl-bar">
-            <h1>Timeline</h1>
+            <h1>Timeline</h1><WhosePage />
             <nav class="seg mini" aria-label="View">
                 @foreach (var (id, name) in TimelineAt.Views)
                 {
@@ -26,6 +27,10 @@
         }
         @* The days follow each change. The form itself is left alone, so that a date half typed and the place in it are kept. *@
         <form class="tl-sift" method="get" action="/feeding/timeline" hx-get="/feeding/timeline" hx-trigger="change delay:250ms, submit" hx-target="#live-days" hx-select="#live-days" hx-swap="outerHTML" hx-select-oob="#tl-bar,#tl-days,#sift-says,#tl-more,#tl-ends" hx-replace-url="true" hx-sync="this:replace">
+            @if (at.Baby is { } baby)
+            {
+                <input type="hidden" name="@CurrentBaby.Field" value="@baby" />
+            }
             <input type="hidden" name="view" value="@at.View" />
             <input type="hidden" name="days" value="@at.Days" />
             <input type="hidden" name="filter" value="open" />
@@ -47,17 +52,17 @@
                     <a href="@((at with { From = first, Day = last < Home.Today ? last : null }).Url())" aria-current="@(at.From is not null ? "page" : null)">Dates</a>
                 </nav>
                 <details class="sift-by" open="@(at.Kinds.Count > 0 || Filter == "open")">
-                    <summary><Icon Name="search" /><span id="sift-says"><span class="@(at.Kinds.Count > 0 ? "unseen" : null)">Filter@(at.Kinds.Count > 0 ? ": " : "")</span>@(at.Kinds.Count > 0 ? $"{(at.ShowsNone ? 0 : at.Kinds.Count)} of {Marks.Kinds.Count}" : "")</span></summary>
+                    <summary><Icon Name="search" /><span id="sift-says"><span class="@(at.Kinds.Count > 0 ? "unseen" : null)">Filter@(at.Kinds.Count > 0 ? ": " : "")</span>@(at.Kinds.Count > 0 ? $"{(at.ShowsNone ? 0 : at.Kinds.Count)} of {kinds.Count}" : "")</span></summary>
                     <div class="seg tight">
                         <div id="tl-kinds" role="group" aria-label="Kinds to show">
-                            @foreach (var (kind, name) in Marks.Kinds)
+                            @foreach (var (kind, name) in kinds)
                             {
                                 <label><input type="checkbox" name="kind" value="@((int)kind)" checked="@at.Has(kind)" /><span><Icon Name="check" />@name</span></label>
                             }
                         </div>
-                        @foreach (var (name, kinds) in new (string, IReadOnlyList<int>)[] { ("All", []), ("None", TimelineAt.None) })
+                        @foreach (var (name, some) in new (string, IReadOnlyList<int>)[] { ("All", []), ("None", TimelineAt.None) })
                         {
-                            var to = (at with { Kinds = kinds }).Url() + "&filter=open";
+                            var to = (at with { Kinds = some }).Url() + "&filter=open";
                             <a class="words" id="kinds-@name" href="@to" hx-get="@to" hx-select-oob="#tl-bar,#tl-days,#sift-says,#tl-more,#tl-ends,#tl-kinds">@name</a>
                         }
                         <noscript><button class="btn p">Show</button></noscript>
@@ -78,7 +83,11 @@
             }
         </form>
         <div class="wrap" id="live-days" data-fresh>
-        @if (at.ShowsNone)
+        @if (kinds.Count == 0)
+        {
+            <section><p class="n">Everything that's recorded here is turned off.</p></section>
+        }
+        else if (at.ShowsNone)
         {
             <section><p class="n">No kinds are ticked under Filter, so there's nothing to show.</p></section>
         }
@@ -99,7 +108,7 @@
             }
             foreach (var each in Enumerable.Range(0, Days).Select(n => last.AddDays(-n)))
             {
-                <TimelineDay Day="each" Entries="entries" At="at" />
+                <TimelineDay Day="each" Entries="entries" At="at" On="On" />
             }
         }
         </div>
@@ -127,6 +136,7 @@
     private DateOnly first, last;
     private int Days => last.DayNumber - first.DayNumber + 1;
     private IReadOnlyList<TimelineEntry>? entries;
+    private IReadOnlyList<(EntryKind Kind, string Name)> kinds = [];
     private string? said;
     private (string Kind, int Id)? undo;
 
@@ -160,7 +170,11 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        at = TimelineAt.Of(Context.Request.Query);
+        at = TimelineAt.Of(Context.Request.Query) with { Baby = await Api.OneOfSeveralAsync() };
+        kinds = [.. Marks.Kinds.Where(k => On[Switches.Of(k.Kind)])];
+        // Of those there are: all of them ticked is no filter, and one that's turned off since isn't counted.
+        if (!at.ShowsNone && at.Kinds.Count > 0) at = at with { Kinds = [.. at.Kinds.Where(k => kinds.Any(o => (int)o.Kind == k))] };
+        if (at.Kinds.Count == kinds.Count && !at.ShowsNone) at = at with { Kinds = [] };
         (first, last) = at.Shown(Home.Today);
         (said, undo) = Corrections.Done(Done);
         // A day more at each end: a sleep is listed by when it ended, and shown on every day it was part of.

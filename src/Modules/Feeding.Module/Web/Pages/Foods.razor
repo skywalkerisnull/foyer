@@ -1,4 +1,5 @@
 @page "/feeding/foods"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -6,11 +7,11 @@
 <PageTitle>Foods and meals</PageTitle>
 @if (items is not null)
 {
-    <div class="wrap fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><Up /><h1>Foods and meals</h1>
+    <div class="wrap fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>Foods and meals</h1><WhosePage />
             @if (Rights.Food)
             {
-                <div class="btns"><a class="btn p" href="/feeding/foods/new"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="/feeding/foods/new?tier=2"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="/feeding/meals/new"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
+                <div class="btns"><a class="btn p" href="@Api.To("/feeding/foods/new")"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="@Api.To("/feeding/foods/new?tier=2")"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="@Api.To("/feeding/meals/new")"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
             }
         </div>
         <LogNow At="@at.Query()" Done="@Done" />
@@ -27,7 +28,7 @@
             <nav class="seg tight" id="live-views" data-fresh aria-label="View">
                 @foreach (var (id, name) in FoodsAt.Views)
                 {
-                    <a href="@((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
+                    <a href="@Api.To((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)"><Icon Name="check" />@name</a>
                 }
             </nav>
         </div>
@@ -38,7 +39,7 @@
                 var count = items.Count(i => at.Fits(i) && has(i));
                 if (count > 0 || id == at.Show || id.Length == 0)
                 {
-                    <a href="@((at with { Show = id }).Url())" aria-current="@(at.Show == id ? "page" : null)"><Icon Name="check" />@name <small>@count</small></a>
+                    <a href="@Api.To((at with { Show = id }).Url())" aria-current="@(at.Show == id ? "page" : null)"><Icon Name="check" />@name <small>@count</small></a>
                 }
             }
         </nav>
@@ -47,7 +48,7 @@
         @* Open where there's room for it beside the rest (foods.css, foods.js). With the script, each choice is shown at once. *@
         <details class="sift-by" open="@(at.Filters > 0)">
             <summary><Icon Name="search" />Filter<span id="live-on" data-fresh>@(at.Filters > 0 ? $": {at.Filters} on" : "")</span></summary>
-            <form method="get" action="/feeding/foods">
+            <form method="get" action="/feeding/foods">@if (Api.OneOfSeveral is { } theirs) {<input type="hidden" name="baby" value="@theirs" />}
                 <input type="hidden" name="view" value="@at.View" />
                 <input type="hidden" name="show" value="@at.Show" />
                 <input type="hidden" name="sort" value="@at.Sort" />
@@ -73,7 +74,7 @@
                     <fieldset>
                         <legend>Any of these kinds</legend>
                         <div class="seg tight">
-                            <div class="any" id="live-any" data-fresh><a href="@((at with { Kinds = [] }).Url())" aria-current="@(at.Kinds.Count == 0 ? "true" : null)"><Icon Name="check" />Every kind</a></div>
+                            <div class="any" id="live-any" data-fresh><a href="@Api.To((at with { Kinds = [] }).Url())" aria-current="@(at.Kinds.Count == 0 ? "true" : null)"><Icon Name="check" />Every kind</a></div>
                             @foreach (var k in kinds)
                             {
                                 <label><input type="checkbox" name="kind" value="@k.Id" checked="@at.Kinds.Contains(k.Id)" /><span><Icon Name="check" />@k.Name <small>@items.Count(i => i.Kinds.Contains(k.Id))</small></span></label>
@@ -91,7 +92,7 @@
                 <div class="btns"><button class="btn p">Show</button>
                     <span id="live-clear" data-fresh>@if (at.Filters > 0)
                     {
-                        <a class="btn" href="@((at with { Type = "", Kinds = [], Every = null }).Url())">Clear</a>
+                        <a class="btn" href="@Api.To((at with { Type = "", Kinds = [], Every = null }).Url())">Clear</a>
                     }</span>
                 </div>
             </form>
@@ -108,7 +109,7 @@
                 @if (opened is not null)
                 {
                     <section>
-                        <a class="ib shut" href="@((at with { Open = "" }).Url())" data-panel aria-label="Close @opened.Name"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></a>
+                        <a class="ib shut" href="@Api.To((at with { Open = "" }).Url())" data-panel aria-label="Close @opened.Name"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></a>
                         @if (opened.Meal is { } meal)
                         {
                             <MealAbout Meal="meal" Of="opened" Items="byKey" />
@@ -156,7 +157,7 @@
                 }
             </section>
         }
-        <div class="btns" id="live-deleted" data-fresh><a class="btn" href="@((at with { Deleted = !at.Deleted }).Url())">@(at.Deleted ? "Hide" : "Show") what's been deleted</a></div>
+        <div class="btns" id="live-deleted" data-fresh><a class="btn" href="@Api.To((at with { Deleted = !at.Deleted }).Url())">@(at.Deleted ? "Hide" : "Show") what's been deleted</a></div>
     </div>
 }
 
@@ -193,5 +194,5 @@
         opened = byKey.GetValueOrDefault(at.Open);
     }
 
-    private static RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
+    private static RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore")"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
 }

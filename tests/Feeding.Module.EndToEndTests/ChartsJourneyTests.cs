@@ -121,6 +121,29 @@ public class ChartsJourneyTests(Containers containers, Browsers browsers) : Jour
     }
 
     [Fact]
+    public async Task A_picture_says_whose_it_is_when_there_are_several()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await FillAsync(app);
+        using (var api = await app.ApiAsync())
+        {
+            var baby = await api.GetAsync<Baby>("baby");
+            baby.Name = "Wren";
+            await api.PutAsync<Baby>("baby", baby);
+            await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() });
+        }
+
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
+        var page = visit.Page;
+        await page.GotoAsync($"{app.Address}feeding/charts/intake?baby=1");
+        await page.EvaluateAsync("() => { window.drawn = []; const was = CanvasRenderingContext2D.prototype.fillText; CanvasRenderingContext2D.prototype.fillText = function (text, ...at) { window.drawn.push(text); return was.call(this, text, ...at); }; }");
+        var file = await page.RunAndWaitForDownloadAsync(() => Button(page, "Download picture").ClickAsync());
+        Assert.StartsWith("feeding-intake-Wren-", file.SuggestedFilename, StringComparison.Ordinal);
+        Assert.EndsWith(", Wren", (await page.EvaluateAsync<string[]>("() => window.drawn"))[0], StringComparison.Ordinal);
+        if (Environment.GetEnvironmentVariable("FEEDING_SHOTS") is { Length: > 0 } folder) await file.SaveAsAsync(Path.Combine(folder, "picture-whose-390.png"));
+    }
+
+    [Fact]
     public async Task The_nursery_is_drawn_again_as_readings_come_in()
     {
         await using var app = await FeedingApp.StartAsync(Containers, null, "--Ecowitt:NurseryChannel=1");

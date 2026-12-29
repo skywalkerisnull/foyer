@@ -28,6 +28,12 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public async Task<IReadOnlyList<SprayProduct>> SprayProductsAsync(CancellationToken ct = default) => (await SendAsync<ListSprayProductsResponse>(HttpMethod.Get, V1 + "spray-products", null, ct)).Products;
     public Task<SprayProduct> AddSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Post, V1 + "spray-products", product, ct);
     public Task<SprayProduct> SaveSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Put, V1 + "spray-products/" + Id(product.Id), product, ct);
+    public Task<ListSpraysResponse> SpraysAsync(string bed = "", CancellationToken ct = default) => SendAsync<ListSpraysResponse>(HttpMethod.Get, $"{V1}sprays?bed_id={Id(bed)}", null, ct);
+    public Task<Spray> RecordSprayAsync(Spray spray, bool labelDoesntSay, CancellationToken ct = default, bool waited = false) => SendAsync<Spray>(HttpMethod.Post, V1 + "sprays", new RecordSprayRequest { Spray = spray, LabelDoesntSay = labelDoesntSay, PassOverRemoved = waited }, ct);
+    public Task CorrectSprayDaysAsync(CorrectSprayDaysRequest request, CancellationToken ct = default) => SendAsync<CorrectSprayDaysResponse>(HttpMethod.Post, $"{V1}spray-products/{Id(request.ProductId)}:correctDays", request, ct);
+    public Task RemoveSprayAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSprayResponse>(HttpMethod.Delete, V1 + "sprays/" + Id(id), null, ct);
+    public Task<SprayWait> AskForSprayWindowAsync(string product = "", CancellationToken ct = default) => SendAsync<SprayWait>(HttpMethod.Post, V1 + "spray-waits", new AskForSprayWindowRequest { ProductId = product }, ct);
+    public Task StopAskingForSprayWindowAsync(string id, CancellationToken ct = default) => SendAsync<StopAskingForSprayWindowResponse>(HttpMethod.Delete, V1 + "spray-waits/" + Id(id), null, ct);
     public Task RemoveSprayProductAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSprayProductResponse>(HttpMethod.Delete, V1 + "spray-products/" + Id(id), null, ct);
     public Task RemoveSupportAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSupportResponse>(HttpMethod.Delete, V1 + "supports/" + Id(id), null, ct);
     public Task RemoveAreaAsync(string id, CancellationToken ct = default) => SendAsync<DeleteAreaResponse>(HttpMethod.Delete, V1 + "areas/" + Id(id), null, ct);

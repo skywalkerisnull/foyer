@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @inject Household Home
 @inject Rights Rights
 @* What there is to say of a food: on its own page, and beside the drawing. *@
@@ -17,16 +18,16 @@
 }
 @if (Of.Reacted)
 {
-    <p class="n">Ask your doctor before giving it@(Food.NamedReacted ? "" : " again"). <a href="/feeding/reactions">Reactions</a></p>
+    <p class="n">Ask your doctor before giving it@(Food.NamedReacted ? "" : " again"). <a href="@Api.To("/feeding/reactions")">Reactions</a></p>
 }
 <div class="btns"><LogFood Of="Of" Now="true" />
     @if (Rights.Food || !Page)
     {
-        <a class="btn" href="@Edit">@(Rights.Food ? "Edit" : "More")</a>
+        <a class="btn" href="@Api.To(Edit)">@(Rights.Food ? "Edit" : "More")</a>
     }
     @if (Rights.Food && LogFood.May(Of))
     {
-        <a class="btn" href="/feeding/meals/new?from=@Food.Id">Make a meal of it</a>
+        <a class="btn" href="@Api.To($"/feeding/meals/new?from={Food.Id}")">Make a meal of it</a>
     }
     <LogLink Kind="reaction" Class="btn" Food="Food.Id">Record a reaction</LogLink>
 </div>

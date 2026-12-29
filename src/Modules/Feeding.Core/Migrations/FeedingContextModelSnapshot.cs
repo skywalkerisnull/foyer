@@ -17,7 +17,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228071118_AddHowMeasuredSaid";
+    public override string LastMigrationId => "20261228190844_KeepTheVersionBefore";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -60,6 +60,67 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.ToTable("AppSettings");
             });
 
+        modelBuilder.Entity("Feeding.Models.Baby", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<DateOnly?>("BirthDate")
+                    .HasColumnType("date");
+
+                b.Property<decimal?>("BirthLengthCm")
+                    .HasColumnType("numeric");
+
+                b.Property<decimal?>("BirthWeightGrams")
+                    .HasColumnType("numeric");
+
+                b.Property<Guid?>("ClientId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<DateTime?>("DeletedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("FormulaSettings")
+                    .HasColumnType("text");
+
+                b.Property<bool>("IsDeleted")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<string>("Notes")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<bool>("PutAway")
+                    .HasColumnType("boolean");
+
+                b.Property<string>("Sex")
+                    .IsRequired()
+                    .HasColumnType("text");
+
+                b.Property<int>("SortOrder")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ClientId")
+                    .IsUnique();
+
+                b.ToTable("Babies");
+            });
+
         modelBuilder.Entity("Feeding.Models.Chat.ChartInsight", b =>
             {
                 var id = b.Property<int>("Id")
@@ -67,6 +128,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
 
                 b.Property<string>("ChartKey")
                     .IsRequired()
@@ -91,7 +156,7 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
-                b.HasIndex("ChartKey", "RangeKey")
+                b.HasIndex("BabyId", "ChartKey", "RangeKey")
                     .IsUnique();
 
                 b.ToTable("ChartInsights");
@@ -104,6 +169,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
 
                 b.Property<DateTime>("CreatedAt")
                     .HasColumnType("timestamp with time zone");
@@ -151,6 +220,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("BabyId");
 
                 b.HasIndex("UpdatedAt");
 
@@ -300,6 +371,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
                 b.Property<string>("Category")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -334,6 +409,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("BabyId");
+
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -357,6 +434,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("text");
 
                 b.Property<int?>("BFDurationMinutes")
+                    .HasColumnType("integer");
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
                     .HasColumnType("integer");
 
                 b.Property<string>("Bowels")
@@ -409,6 +490,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("BabyId");
+
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -422,6 +505,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
 
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
@@ -460,6 +547,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("BabyId");
+
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -482,6 +571,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<DateTime>("AdministeredAt")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
 
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
@@ -507,6 +600,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("BabyId");
+
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -531,9 +626,6 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.Property<int>("IntervalHours")
                     .HasColumnType("integer");
-
-                b.Property<bool>("IsActive")
-                    .HasColumnType("boolean");
 
                 b.Property<bool>("IsDeleted")
                     .HasColumnType("boolean");
@@ -562,6 +654,53 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("Medicines");
+            });
+
+        modelBuilder.Entity("Feeding.Models.Medications.MedicineForBaby", b =>
+            {
+                var id = b.Property<int>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer");
+
+                NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
+                b.Property<DateTime>("CreatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<bool>("Given")
+                    .HasColumnType("boolean");
+
+                b.Property<int?>("IntervalHours")
+                    .HasColumnType("integer");
+
+                b.Property<int?>("MaxDosesPerPeriod")
+                    .HasColumnType("integer");
+
+                b.Property<int>("MedicineId")
+                    .HasColumnType("integer");
+
+                b.Property<string>("Notes")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<int?>("PeriodHours")
+                    .HasColumnType("integer");
+
+                b.Property<DateTime?>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MedicineId");
+
+                b.HasIndex("BabyId", "MedicineId")
+                    .IsUnique();
+
+                b.ToTable("MedicinesForBabies");
             });
 
         modelBuilder.Entity("Feeding.Models.Persistence.DataProtectionKeyRecord", b =>
@@ -721,6 +860,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -746,6 +889,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -795,6 +940,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -828,6 +977,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("BabyId");
+
                 b.HasIndex("ClientId")
                     .IsUnique();
 
@@ -845,6 +996,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer");
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
+
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
 
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
@@ -882,6 +1037,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -969,6 +1126,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -1000,6 +1161,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -1083,6 +1246,10 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
                 NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(id);
 
+                b.Property<int>("BabyId")
+                    .IsConcurrencyToken()
+                    .HasColumnType("integer");
+
                 b.Property<Guid?>("ClientId")
                     .HasColumnType("uuid");
 
@@ -1117,6 +1284,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone");
 
                 b.HasKey("Id");
+
+                b.HasIndex("BabyId");
 
                 b.HasIndex("ClientId")
                     .IsUnique();
@@ -1333,6 +1502,24 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.HasDiscriminator().HasValue("Weight");
             });
 
+        modelBuilder.Entity("Feeding.Models.Chat.ChartInsight", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Feeding.Models.Chat.ChatConversation", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Feeding.Models.Chat.ChatMessage", b =>
             {
                 b.HasOne("Feeding.Models.Chat.ChatConversation", "Conversation")
@@ -1344,8 +1531,32 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Navigation("Conversation");
             });
 
+        modelBuilder.Entity("Feeding.Models.Events.BabyEvent", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Feeding.Models.FeedingEntry", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Feeding.Models.Measurements.BaseMeasurement", b =>
             {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Feeding.Models.FeedingEntry", "FeedingEntry")
                     .WithMany()
                     .HasForeignKey("FeedingEntryId")
@@ -1356,8 +1567,31 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Feeding.Models.Medications.MedicationDose", b =>
             {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Feeding.Models.Medications.Medicine", "Medicine")
                     .WithMany("Doses")
+                    .HasForeignKey("MedicineId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Medicine");
+            });
+
+        modelBuilder.Entity("Feeding.Models.Medications.MedicineForBaby", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Feeding.Models.Medications.Medicine", "Medicine")
+                    .WithMany("ForBabies")
                     .HasForeignKey("MedicineId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
@@ -1376,8 +1610,23 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Navigation("PumpSession");
             });
 
+        modelBuilder.Entity("Feeding.Models.SleepSession", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Feeding.Models.Solids.FoodPlan", b =>
             {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Feeding.Models.Solids.SolidFood", "Food")
                     .WithMany()
                     .HasForeignKey("FoodId")
@@ -1391,6 +1640,15 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
                 b.Navigation("Food");
 
                 b.Navigation("Meal");
+            });
+
+        modelBuilder.Entity("Feeding.Models.Solids.FoodReaction", b =>
+            {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Feeding.Models.Solids.MealComponent", b =>
@@ -1414,6 +1672,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Feeding.Models.Solids.MealLog", b =>
             {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Feeding.Models.Solids.Meal", "Meal")
                     .WithMany("Logs")
                     .HasForeignKey("MealId")
@@ -1444,6 +1708,12 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
 
         modelBuilder.Entity("Feeding.Models.Solids.SolidFoodLog", b =>
             {
+                b.HasOne("Feeding.Models.Baby", null)
+                    .WithMany()
+                    .HasForeignKey("BabyId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
                 b.HasOne("Feeding.Models.Solids.SolidFood", "Food")
                     .WithMany("Logs")
                     .HasForeignKey("FoodId")
@@ -1498,6 +1768,8 @@ partial class FeedingContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Feeding.Models.Medications.Medicine", b =>
             {
                 b.Navigation("Doses");
+
+                b.Navigation("ForBabies");
             });
 
         modelBuilder.Entity("Feeding.Models.PumpSession", b =>

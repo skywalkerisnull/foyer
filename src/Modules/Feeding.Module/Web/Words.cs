@@ -5,6 +5,9 @@ namespace Feeding.Module.Web;
 /// <summary>Records in a few words.</summary>
 internal static class Words
 {
+    /// <summary>What a child is called: their name, or which of them they are.</summary>
+    public static string Name(IReadOnlyList<Baby> all, Baby baby) => baby.Name.Length > 0 ? baby.Name : $"Child {all.TakeWhile(b => b.Id != baby.Id).Count() + 1}";
+
     public static string Of(Feed f) => List(
         f.Breast ? f.HasBreastMinutes ? $"Breast {f.BreastMinutes} min" : "Breast" : "",
         f.Ebm ? $"Expressed {Amount(f.HasEbmMl ? f.EbmMl : null, f.EbmNote)}".TrimEnd() : "",
@@ -32,6 +35,10 @@ internal static class Words
 
     /// <summary>How often it may be given.</summary>
     public static string Rules(Medicine m) => $"At least {m.IntervalHours}h apart{(m.HasMaxDoses ? $", at most {m.MaxDoses} in {m.PeriodHours}h" : "")}";
+    /// <summary>The ones that count for this child.</summary>
+    public static string Rules(MedicineLimits l) => $"At least {l.IntervalHours}h apart{(l.HasMaxDoses ? $", at most {l.MaxDoses} in {l.PeriodHours}h" : "")}";
+    /// <summary>Only what's their own, and nothing when the usual hold.</summary>
+    public static string Own(MedicineForBaby m) => List(m.HasIntervalHours ? $"{m.IntervalHours}h apart" : "", m.HasMaxDoses ? $"at most {m.MaxDoses} in {m.PeriodHours}h" : "");
 
     public static string Figure(double n) => n.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
 

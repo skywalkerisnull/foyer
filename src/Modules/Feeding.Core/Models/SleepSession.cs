@@ -2,9 +2,10 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Feeding.Models;
 
-public class SleepSession : IMadeOnce
+public class SleepSession : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
     
     [Required]
     public DateTime StartTime { get; set; }

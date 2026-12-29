@@ -13,9 +13,10 @@ public static class ReactionSeverities
     public static string InWords(this ReactionSeverity severity) => severity == ReactionSeverity.Reaction ? "Severe" : severity.ToString();
 }
 
-public class FoodReaction : IMadeOnce
+public class FoodReaction : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <summary>Made by whoever records it, before sending. Null for anything today's app recorded.</summary>
     public Guid? ClientId { get; set; }

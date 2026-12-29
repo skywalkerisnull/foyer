@@ -90,17 +90,21 @@ message ListSleepsRequest {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp to = 2;
   bool show_deleted = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message ListSleepsResponse { repeated Sleep sleeps = 1; }
-message GetSleepRequest { int32 id = 1; }
+message GetSleepRequest { int32 id = 1; int32 baby_id = 2; }
 message GetSleepResponse { Sleep sleep = 1; }
-message CreateSleepRequest { Sleep sleep = 1; }
+message CreateSleepRequest { Sleep sleep = 1; int32 baby_id = 2; }
 message CreateSleepResponse { Sleep sleep = 1; }
 message StartSleepRequest {
   google.protobuf.Timestamp start_time = 1;
   string client_id = 2;
   // When that was said, if it's only being sent now. It may have begun up to six hours before. Left out: now.
   google.protobuf.Timestamp said_time = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message StartSleepResponse { Sleep sleep = 1; }
 message EndSleepRequest {
@@ -110,11 +114,13 @@ message EndSleepRequest {
   // With an id of 0, for whoever started it and never heard its id: the client_id they sent. If someone else had already started that
   // sleep, theirs is ended.
   string start_client_id = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message EndSleepResponse { Sleep sleep = 1; }
-message UpdateSleepRequest { Sleep sleep = 1; }
+message UpdateSleepRequest { Sleep sleep = 1; int32 baby_id = 2; }
 message UpdateSleepResponse { Sleep sleep = 1; }
-message DeleteSleepRequest { int32 id = 1; }
+message DeleteSleepRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteSleepResponse {}
-message RestoreSleepRequest { int32 id = 1; }
+message RestoreSleepRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreSleepResponse { Sleep sleep = 1; }

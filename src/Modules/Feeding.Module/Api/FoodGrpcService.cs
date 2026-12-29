@@ -10,19 +10,22 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids)]
 internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : FoodService.FoodServiceBase
 {
     private const string What = "Food";
 
+    [EveryChilds]
     public override async Task<ListFoodsResponse> ListFoods(ListFoodsRequest request, ServerCallContext context)
     {
         var page = await OpenAsync(request.TimeZone, context.CancellationToken);
         return new() { Foods = { page.All.Where(f => request.ShowDeleted || !f.IsDeleted).Select(page.ToContract) } };
     }
 
+    [EveryChilds]
     public override async Task<GetFoodResponse> GetFood(GetFoodRequest request, ServerCallContext context) => new() { Food = await ReadAsync(request.Id, request.TimeZone, context.CancellationToken) };
 
+    [EveryChilds]
     public override async Task<ListFoodKindsResponse> ListFoodKinds(ListFoodKindsRequest request, ServerCallContext context)
     {
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
@@ -44,6 +47,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
     }
 
     [Authorize(Policy = FeedingPolicies.Food)]
+    [EveryChilds]
     public override async Task<CreateFoodResponse> CreateFood(CreateFoodRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Food ?? new(), context.CancellationToken);
@@ -53,7 +57,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         var made = await records.MakeOnceAsync<SolidFood>(id, What, Any, async () =>
         {
             await using var db = await contexts.CreateDbContextAsync(ct);
-            var row = new SolidFood { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.SolidFoods.IgnoreQueryFilters().MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10 };
+            var row = new SolidFood { ClientId = id, CreatedAt = records.Now, SortOrder = (await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0) + 10 };
             await ApplyAsync(db, row, sent, records.Now, ct);
             db.Add(row);
             await db.SaveChangesAsync(ct);
@@ -64,6 +68,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
     }
 
     [Authorize(Policy = FeedingPolicies.Food)]
+    [EveryChilds]
     public override async Task<UpdateFoodResponse> UpdateFood(UpdateFoodRequest request, ServerCallContext context)
     {
         var (sent, ct) = (request.Food ?? new(), context.CancellationToken);
@@ -77,6 +82,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
     }
 
     [Authorize(Policy = FeedingPolicies.Food)]
+    [EveryChilds]
     public override async Task<DeleteFoodResponse> DeleteFood(DeleteFoodRequest request, ServerCallContext context)
     {
         await records.ChangeAsync<SolidFood>(request.Id, What, Any, row =>
@@ -88,6 +94,7 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
     }
 
     [Authorize(Policy = FeedingPolicies.Food)]
+    [EveryChilds]
     public override async Task<RestoreFoodResponse> RestoreFood(RestoreFoodRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -145,9 +152,11 @@ internal sealed class FoodGrpcService(Records records, FoodBook book, IDbContext
         if (name != row.Name)
         {
             // "Scrambled eggs", made from nothing: no other check would ever know it for egg, so it's asked while there's someone to say.
-            var book = await FoodBook.OpenAsync(db, DateOnly.FromDateTime(now), ct);
-            var named = FoodRules.OnlyNamedIn(name, from, [.. book.All.Where(f => f.Id != row.Id)], book.Reacted).Select(f => f.Id).ToList();
-            book.Ask("name", named, sent.EvenIfReacted, $"The name has {book.Named(named)} in it. ", $" If this is made from {book.Named(named)}, say so here too.");
+            await FoodBook.AskForEachAsync(db, DateOnly.FromDateTime(now), "name", sent.EvenIfReacted, sent.AlsoIfReacted, book =>
+            {
+                var named = FoodRules.OnlyNamedIn(name, from, [.. book.All.Where(f => f.Id != row.Id)], book.Reacted).Select(f => f.Id).ToList();
+                return (named, $"The name has {book.Named(named)} in it. ", $" If this is made from {book.Named(named)}, say so here too.");
+            }, ct);
         }
 
         (row.Name, row.Tier, row.DefaultFrequencyDays) = (name, sent.Tier == Contracts.V1.FoodTier.Ingredient ? Models.Solids.FoodTier.Ingredient : Models.Solids.FoodTier.Food, sent.HasEveryDays ? sent.EveryDays : null);

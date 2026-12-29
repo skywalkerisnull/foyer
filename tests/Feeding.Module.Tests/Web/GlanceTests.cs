@@ -416,8 +416,9 @@ public class GlanceTests(Containers containers)
         await using var _ = app;
         // Today's app lets two have the same name, and any number of hours.
         await RunAsync(app, """
-            INSERT INTO "Medicines" ("Name", "IntervalHours", "IsActive", "SortOrder", "CreatedAt", "IsDeleted")
-            VALUES ('Panadol', 4, true, 1, now(), false), ('panadol', 6, true, 2, now(), false), ('Odd one', 1000, true, 3, now(), false);
+            INSERT INTO "Medicines" ("Name", "IntervalHours", "SortOrder", "CreatedAt", "IsDeleted")
+            VALUES ('Panadol', 4, 1, now(), false), ('panadol', 6, 2, now(), false), ('Odd one', 1000, 3, now(), false);
+            INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "CreatedAt") SELECT 1, "Id", true, "CreatedAt" FROM "Medicines";
             """);
         var all = (await api.GetAsync<ListMedicinesResponse>("medicines")).Medicines;
         var page = await browser.PageAsync("/feeding/medicines");

@@ -4,7 +4,7 @@
 @* At the side of a wide screen: whose pages these are. *@
 @if (baby is { Name.Length: > 0 })
 {
-    <a class="whose" href="/feeding/baby"><strong>@baby.Name</strong>@if (DateOnly.TryParseExact(baby.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born))
+    <a class="whose" href="@address"><strong>@baby.Name</strong>@if (DateOnly.TryParseExact(baby.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born))
     {
         <small>@Words.Age(born, Home.Today)</small>
     }</a>
@@ -12,5 +12,6 @@
 
 @code {
     private Baby? baby;
-    protected override async Task OnInitializedAsync() => baby = await Api.GetAsync<Baby>("baby", 0, default);
+    private string address = "";
+    protected override async Task OnInitializedAsync() => (baby, address) = (await Api.GetAsync<Baby>("baby", 0, default), await Api.ToAsync("/feeding/baby"));
 }

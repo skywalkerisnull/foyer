@@ -15,8 +15,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
-internal sealed class FileGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : FileService.FileServiceBase
+[Authorize(Policy = Policies.Member), NoFeature("Taking records out has everything, whatever is off. Bringing them in looks at what they are.")]
+internal sealed class FileGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : FileService.FileServiceBase
 {
     public const int Most = 25 * 1024 * 1024;
 
@@ -32,14 +32,15 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         // One moment of all the tables.
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (request.Kind == FileKind.Everything) return File("application/json", await Everything.WriteAsync(db, records.Now, days, MayClear(context), ct));
+        var child = ChildNames.OneOfSeveral(await ChildNames.ReadAsync(db, ct));
         if (request.Kind == FileKind.Workbook)
         {
             List<Table> sheets = [];
-            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, ct));
-            return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now));
+            foreach (var kind in Tables.Kinds) sheets.Add(await Tables.ReadAsync(db, kind, days, zone, records.Now, child, ct));
+            return File(Excel.ContentType, Excel.Write(sheets, days, zone, records.Now, child));
         }
 
-        var table = await Tables.ReadAsync(db, request.Kind, days, zone, ct);
+        var table = await Tables.ReadAsync(db, request.Kind, days, zone, records.Now, child, ct);
         return File(Csv.ContentType, Csv.Of(table.Columns, table.Rows.Select(r => r.Select(Table.Say).ToList())));
 
         static HttpBody File(string type, byte[] data) => new() { ContentType = type, Data = UnsafeByteOperations.UnsafeWrap(data) };
@@ -52,7 +53,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var (days, _) = Span.Read(request.First, request.Last, request.TimeZone, problems);
         problems.ThrowIfAny();
         await using var db = await contexts.CreateDbContextAsync(ct);
-        var happened = new Happened(db, days);
+        var happened = new Happened(db, days, records.Now);
         var reactions = await happened.Reactions.CountAsync(ct);
         return new()
         {
@@ -67,7 +68,10 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
         await using var still = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        var kept = await Kept.ReadAsync(db, records.Now - Clearing.Kept, ct);
+        // The household's, as what's cleared out is.
+        using var all = WhoseRecords.Everyone();
+        await WhoseAsync(db, request.OnlyBabyId, ct);
+        var kept = await Kept.ReadAsync(db, records.Now - Clearing.Kept, request.OnlyBabyId, ct);
         // Who did it is for those who may do it.
         if (!MayClear(context)) kept.Cleared.Clear();
         return kept;
@@ -89,13 +93,27 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await using var held = await db.Database.BeginTransactionAsync(ct);
         // Not while a file is brought in, which looks at what was deleted too.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
+        // Every child's: a food nobody else's records point to may have been another's.
+        using var all = WhoseRecords.Everyone();
+        var whose = await WhoseAsync(db, request.OnlyBabyId, ct);
         var answer = new ClearDeletedResponse();
-        foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime()).FindAsync(hold: true, ct))
+        foreach (var kind in await new Clearing(db, request.DeletedBefore.ToDateTime(), request.OnlyBabyId).FindAsync(hold: true, ct))
             if (await kind.ClearAsync(ct) is > 0 and var cleared) answer.Kinds.Add(new ClearedKind { Name = Kept.Names[kind.Of], Cleared = cleared });
-        if (answer.Kinds.Count > 0) await Kept.NoteAsync(db, new() { Time = records.Now.ToTimestamp(), By = LumenGrpcService.Name(context), Kinds = { answer.Kinds } }, ct);
+        if (answer.Kinds.Count > 0) await Kept.NoteAsync(db, new() { Time = records.Now.ToTimestamp(), By = LumenGrpcService.Name(context), Kinds = { answer.Kinds }, Whose = whose }, ct);
         await held.CommitAsync(ct);
         if (answer.Kinds.Count > 0) await changes.NotifyDataChanged();
         return answer;
+    }
+
+    /// <summary>The name of the only one it's for, or nothing for every child.</summary>
+    private static async Task<string> WhoseAsync(FeedingContext db, int only, CancellationToken ct)
+    {
+        if (only == 0) return "";
+        var name = (await ChildNames.ReadAsync(db, ct)).FirstOrDefault(b => b.Id == only).Name;
+        var problems = new Problems();
+        problems.Unless(name is not null, "only_baby_id", "Choose one of the children.");
+        problems.ThrowIfAny();
+        return name!;
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -108,19 +126,22 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         problems.Unless(file.Length <= Most, "file", "That file is over 25 MB.");
         problems.ThrowIfAny();
         var sheets = Sheets(file, ref zone);
-        var sent = sheets is null ? Everything.Read(file, records.Now) : null;
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var sent = sheets is null ? Everything.Read(file, records.Now, await WhoAsync(db, ct)) : null;
         await using var held = await db.Database.BeginTransactionAsync(ct);
         // One file at a time, so that the same one sent twice finds itself there.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.import'))", ct);
         var answer = new ImportRecordsResponse();
+        var (used, off) = (features.Here(), new SortedSet<string>(StringComparer.Ordinal));
         if (sent is not null)
         {
             answer.LeftOut.Add(sent.LeftOut);
+            if (sent.Unsure is { } unsure) answer.Warnings.Add(unsure);
             await PutAsync("Feeds and nappies", sent.Feeds, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
             await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
             await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
             await PutAsync("Events", sent.Events, e => (e.OccurredAt, e.Title));
+            await SayAsync(sent.Medicines);
         }
         else
         {
@@ -128,6 +149,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             var table = new TableFile(names, zone, records.Now);
             problems.Unless(table.Read(sheets!), "file", NotOurs);
             problems.ThrowIfAny();
+            var babies = await ChildNames.ReadAsync(db, ct);
+            var mine = babies.Single(b => b.Id == WhoseRecords.Baby).Name;
+            var others = table.Children.Where(c => !string.Equals(c, mine, StringComparison.OrdinalIgnoreCase)).ToList();
+            problems.Unless(!others.Any(o => babies.Any(b => string.Equals(b.Name, o, StringComparison.OrdinalIgnoreCase))), "file", Everything.AnothersFile);
+            problems.ThrowIfAny();
+            if (others.Count > 0) table.Warnings.Insert(0, $"This file is about {string.Join(", ", others)}, and nobody here is called that. It would be brought in for {mine}.");
+            else if (babies.Count > 1 && !table.EveryRowSays) table.Warnings.Insert(0, $"This file doesn't say whose records these are. They'd be brought in for {mine}.");
             var told = table.Told;
             await PutAsync("Feeds and nappies", table.Visits, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
             // A feed with a nappy is one record here and a row in each of the tables.
@@ -154,6 +182,13 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             answer.ProblemCount = table.Problems.Count;
         }
 
+        // Said before anyone brings it in, too. What's here already is as it was, off or not.
+        if (off.Count > 0)
+        {
+            problems.Add("file", $"There's something in it that can't be brought in while it's turned off. {string.Join(' ', off.Select(Switches.Says))}");
+            problems.ThrowIfAny();
+        }
+
         if (!request.Save) return answer;
         try
         {
@@ -170,12 +205,45 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         await changes.NotifyDataChanged();
         return answer;
 
-        async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same, Func<T, bool>? among = null, Action<T, T>? there = null, Action<List<T>>? fresh = null) where T : class, IMadeOnce where TKey : notnull
+        // Which medicines they have, of those there are here. What's been said here already stays: it may be newer, and a limit is never changed unasked.
+        async Task SayAsync(IReadOnlyList<Everything.Had> had)
+        {
+            if (had.Count == 0) return;
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.medicines'))", ct);
+            var here = (await db.Medicines.OrderBy(m => m.Id).Select(m => new { m.Id, m.Name }).ToListAsync(ct)).GroupBy(m => MedicineNames.Key(m.Name)).ToDictionary(g => g.Key, g => g.First().Id);
+            var said = await db.MedicinesForBabies.Select(f => f.MedicineId).ToHashSetAsync(ct);
+            var onlyOne = await MedicineGrpcService.OnlyOneAsync(db, ct);
+            var kind = new ImportedKind { Name = "Medicines given" };
+            foreach (var (name, row) in had)
+            {
+                if (!here.TryGetValue(MedicineNames.Key(name), out var id)) answer.LeftOut.Add($"whether {name} is given, as there's no medicine of that name here");
+                else if (!said.Add(id)) kind.AlreadyThere++;
+                // Left unsaid, so that it isn't offered by limits that aren't theirs.
+                else if (onlyOne && (row.IntervalHours is not null || row.MaxDosesPerPeriod is not null || row.Notes is not null)) answer.LeftOut.Add($"whether {name} is given, as it has limits or notes for this child alone: set those as the medicine's own first");
+                else
+                {
+                    db.Add(new Models.Medications.MedicineForBaby { MedicineId = id, Given = row.Given, IntervalHours = row.IntervalHours, MaxDosesPerPeriod = row.MaxDosesPerPeriod, PeriodHours = row.PeriodHours, Notes = row.Notes, CreatedAt = records.Now });
+                    kind.Added++;
+                }
+            }
+
+            if (kind.Added > 0) off.UnionWith(used.Off(Switches.Medicines));
+            if (kind.Added + kind.AlreadyThere > 0) answer.Kinds.Add(kind);
+        }
+
+        async Task PutAsync<T, TKey>(string name, IReadOnlyList<T> rows, Func<T, TKey> same, Func<T, bool>? among = null, Action<T, T>? there = null, Action<List<T>>? fresh = null) where T : class, IMadeOnce, IOfABaby where TKey : notnull
         {
             if (rows.Count == 0) return;
-            var all = (await db.Set<T>().AsNoTracking().IgnoreQueryFilters().ToListAsync(ct)).Where(among ?? (_ => true)).ToList();
+            var all = (await db.Set<T>().AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync(ct)).Where(among ?? (_ => true)).ToList();
+            var baby = WhoseRecords.Baby;
+            HashSet<Guid> others;
+            using (WhoseRecords.Everyone()) others = [.. await db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).Where(r => r.ClientId != null && r.BabyId != baby).Select(r => r.ClientId!.Value).ToListAsync(ct)];
+            // The file doesn't say whose it is, but these records are here already, and they're another child's.
+            problems.Unless(!rows.Any(r => r.ClientId is { } id && others.Contains(id)), "file", Everything.AnothersFile);
+            problems.ThrowIfAny();
             // The same record by its number, though its time was corrected since. The rest by what they are: two alike in the file are two, and as many as are missing are brought in.
             var ids = all.Select(r => r.ClientId).OfType<Guid>().ToHashSet();
+            var taken = ids.ToHashSet();
             var known = rows.Select(r => r.ClientId).OfType<Guid>().Where(ids.Contains).ToHashSet();
             var left = all.Where(r => r.ClientId is not { } id || !known.Contains(id)).GroupBy(same).ToDictionary(g => g.Key, g => new Queue<T>(g));
             var kind = new ImportedKind { Name = name };
@@ -205,13 +273,30 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
                 var entry = db.Entry(row);
                 (entry.Property(nameof(IRecord.Id)).CurrentValue, entry.Property(nameof(IRecord.UpdatedAt)).CurrentValue, entry.Property("DeletedAt").CurrentValue) = (0, null, null);
                 entry.Property(nameof(IRecord.CreatedAt)).CurrentValue = records.Now;
-                if (row.ClientId is { } id && !ids.Add(id)) entry.Property(nameof(IMadeOnce.ClientId)).CurrentValue = null;
+                if (row.ClientId is { } id && !taken.Add(id)) entry.Property(nameof(IMadeOnce.ClientId)).CurrentValue = null;
                 db.Add(row);
             }
 
             kind.Added = added.Count;
+            foreach (var row in added) off.UnionWith(used.Off(OfRow(row)));
             answer.Kinds.Add(kind);
         }
+    }
+
+    /// <summary>What a record is of. A feed with a nappy is of both, and vitamin D or formula on it too.</summary>
+    private static IEnumerable<string> OfRow(object row) => row switch
+    {
+        FeedingEntry e => new[] { (FeedGrpcService.IsFeed(e), Switches.Feeds), (NappyGrpcService.IsNappy(e), Switches.Nappies), (e.VitaminDAdministered, Switches.VitaminD), (e.IsIF, Switches.Formula) }.Where(o => o.Item1).Select(o => o.Item2),
+        SleepSession => [Switches.Sleep], BaseMeasurement => [Switches.Measurements], Models.Events.BabyEvent => [Switches.Events], Models.Medications.MedicationDose => [Switches.Medicines],
+        SolidFoodLog or MealLog or FoodReaction => [Switches.Solids],
+        _ => throw new ArgumentException($"Say what a {row.GetType().Name} is of.", nameof(row)),
+    };
+
+    /// <summary>Whose the records are to be, and which others there are here.</summary>
+    private static async Task<Everything.Who> WhoAsync(FeedingContext db, CancellationToken ct)
+    {
+        var all = await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).Select(b => new { b.Id, b.ClientId }).ToListAsync(ct);
+        return new(all.Single(b => b.Id == WhoseRecords.Baby).ClientId, [.. all.Where(b => b.Id != WhoseRecords.Baby).Select(b => b.ClientId).OfType<Guid>()], await ChildNames.ReadAsync(db, ct), WhoseRecords.Baby);
     }
 
     private const string NotOurs = "This isn't a file of records. Choose one that was taken out here or in the old app.";

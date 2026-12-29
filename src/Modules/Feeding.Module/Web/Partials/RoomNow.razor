@@ -1,12 +1,13 @@
 @inject FeedingClient Api
 @inject IConfiguration Configuration
 @inject Rights Rights
+@inject IFeatures Features
 @* The baby's room, or nothing when no sensor is said to be there. Asked for again as often as the sensor is read. *@
 @if (room is { State: not RoomState.NoSensor } && Tile)
 {
     var (icon, band) = Band(room.TemperatureC);
     <div id="room" hx-get="/feeding/room?tile=true" hx-trigger="every 300s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
-        <a class="nt" style="--k:var(--k-room)" href="@(Rights.Camera && Configuration.Gateway() is not null ? "/feeding/camera" : "/feeding/charts/nursery")">
+        <a class="nt" style="--k:var(--k-room)" href="@Api.To(Rights.Camera && Configuration.Gateway() is not null ? "/feeding/camera" : "/feeding/charts/nursery")">
             <small><Icon Name="flame" />@(room.Sensor.Length > 0 ? room.Sensor : "Nursery") </small>
             @if (room.State == RoomState.NoReading)
             {
@@ -26,7 +27,7 @@
 else if (room is { State: not RoomState.NoSensor })
 {
     <section id="room" hx-get="/feeding/room" hx-trigger="every 300s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
-        <div class="sh"><h2>@(room.Sensor.Length > 0 ? room.Sensor : "Nursery")</h2><a href="/feeding/charts/nursery">Chart</a></div>
+        <div class="sh"><h2>@(room.Sensor.Length > 0 ? room.Sensor : "Nursery")</h2><a href="@Api.To("/feeding/charts/nursery")">Chart</a></div>
         @if (room.State == RoomState.NoReading)
         {
             <p class="n">Nothing from the sensor yet.</p>
@@ -49,7 +50,7 @@ else if (room is { State: not RoomState.NoSensor })
     private GetRoomResponse? room;
     private string Figure => $"{room!.TemperatureC.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} °C";
 
-    protected override async Task OnInitializedAsync() => room = await Api.RoomAsync(default);
+    protected override async Task OnInitializedAsync() => room = Features.On(Switches.Room) ? await Api.RoomAsync(default) : null;
 
     /// <summary>As today's app has them. Never by colour.</summary>
     private static (string Icon, string Name) Band(double c) => c switch { < 16 => ("down", "Cool"), < 22 => ("check", "Comfortable"), < 25 => ("up", "Warm"), _ => ("flame", "Too warm") };

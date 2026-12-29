@@ -9,11 +9,12 @@ namespace Feeding.Services.Lumen;
 /// <summary>
 /// Takes the baby's name out of what's sent to a model: any part of it, wherever it's written. A tool's answer is JSON, so there it's done to
 /// the values and not to their escapes. A food called after the baby loses the name too, and gets it back in what the model asks for, or
-/// it wouldn't be known as the one that was reacted to. "Olive oil" stays that, though the baby is Olive.
+/// it wouldn't be known as the one that was reacted to. "Olive oil" stays that, though the baby is Olive. The other children's names go too, and
+/// are told apart from the baby's, or what a note says of a brother would be read as the baby's.
 /// </summary>
 public sealed partial class BabyNames
 {
-    private const string Instead = "the baby", Before = @"(?<![\p{L}\p{N}\p{M}])", After = @"(?![\p{L}\p{N}\p{M}])";
+    private const string Instead = "the baby", Another = "another child", Either = "one of the children", Before = @"(?<![\p{L}\p{N}\p{M}])", After = @"(?![\p{L}\p{N}\p{M}])";
 
     /// <summary>Also words, or foods: these go only where they have a capital, or "may" would be taken out of every rule.</summary>
     private static readonly HashSet<string> Words = new(StringComparer.OrdinalIgnoreCase)
@@ -36,8 +37,12 @@ public sealed partial class BabyNames
     private readonly HashSet<string> kept = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> back = new(StringComparer.OrdinalIgnoreCase);
 
-    private BabyNames(List<string> parts, IEnumerable<string> known)
+    private readonly HashSet<string> mine, others;
+
+    private BabyNames(List<string> own, List<string> theirs, IEnumerable<string> known)
     {
+        (mine, others) = (own.Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase), theirs.Select(Key).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var parts = own.Concat(theirs).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var one = "(?:" + string.Join('|', parts.SelectMany(p => new[] { p, Plain(p) }.Distinct()).Select(p => Words.Contains(p) || Foods.Contains(p) || Small.Contains(p)
             ? $"{Written(Capital(p))}|{Written(p.ToUpperInvariant())}" : $"(?i:{Written(p)})")) + ")";
         var names = $@"{Before}{one}(?:[\s\-]+{one})*{After}";
@@ -49,7 +54,7 @@ public sealed partial class BabyNames
         {
             // A food's own name, and not a "Clementine's mash".
             if (only.Matches(k).All(m => Foods.Contains(m.Value) && !Regex.IsMatch(k[(m.Index + m.Length)..], "^['’]s"))) kept.Add(k);
-            else if (only.Replace(k, Instead) is var called && !all.Contains(called)) back.TryAdd(called.Replace('’', '\''), k);
+            else if (only.Replace(k, m => Called(m.Value)) is var called && !all.Contains(called)) back.TryAdd(called.Replace('’', '\''), k);
         }
 
         // One that is the name and nothing more can't be told from it in a sentence: only where it's a value by itself.
@@ -57,14 +62,19 @@ public sealed partial class BabyNames
         name = new(whole.Count == 0 ? names : $"(?<kept>{Before}(?i:{string.Join('|', whole)}){After})|{names}", RegexOptions.CultureInvariant);
     }
 
-    /// <summary>Null when there's no name to take out. <paramref name="known"/> is what the family's foods, meals and medicines are called.</summary>
-    public static BabyNames? Of(string? name, IEnumerable<string> known)
+    /// <summary>Null when there's no name to take out. <paramref name="known"/> is what the family's foods, meals and medicines are called, <paramref name="others"/> the other children.</summary>
+    public static BabyNames? Of(string? name, IEnumerable<string> known, IEnumerable<string>? others = null)
+    {
+        var (own, theirs) = (Parts(name), (others ?? []).SelectMany(Parts).ToList());
+        return own.Count + theirs.Count == 0 ? null : new(own, theirs, known);
+    }
+
+    private static List<string> Parts(string? name)
     {
         var all = Whole(name ?? "").Split([' ', '\t', '-', ',', '.', '"', '(', ')'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(p => p.Length > 1 || Unspaced().IsMatch(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         // "Al" is somebody's whole name.
-        var parts = all.Where(p => !Small.Contains(p)).ToList() is { Count: > 0 } some ? some : all;
-        return parts.Count == 0 ? null : new(parts, known);
+        return all.Where(p => !Small.Contains(p)).ToList() is { Count: > 0 } some ? some : all;
     }
 
     /// <summary>Words, or JSON, without it.</summary>
@@ -73,7 +83,49 @@ public sealed partial class BabyNames
     /// <summary>What a model asks a tool for, with the foods called what they are here.</summary>
     public string Back(string arguments) => Json(arguments, value => back.GetValueOrDefault(Whole(value.Trim()).Replace('’', '\''), value)) ?? arguments;
 
-    private string Take(string text) => name.Replace(Whole(text), m => m.Groups["kept"].Success ? m.Value : Instead);
+    private string Take(string text) => name.Replace(Whole(text), m => m.Groups["kept"].Success ? m.Value : Called(m.Value));
+
+    /// <summary>Whose the names written together are. A surname they share goes with the name beside it; by itself it's any of theirs.</summary>
+    private string Called(string names)
+    {
+        if (others.Count == 0) return Instead;
+        var (said, run, gap, whose) = (new StringBuilder(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), "", (bool?)null);
+        foreach (var word in Between().Split(names))
+        {
+            if (Between().IsMatch(word))
+            {
+                gap = word;
+                continue;
+            }
+
+            var key = Key(word);
+            bool? one = mine.Contains(key) == others.Contains(key) ? null : mine.Contains(key);
+            if (one is not null && whose is not null && one != whose)
+            {
+                End();
+                said.Append(gap);
+            }
+
+            whose = one ?? whose;
+            run.Add(key);
+        }
+
+        End();
+        return said.ToString();
+
+        void End()
+        {
+            // All there is of the baby's own name is the baby, though another was once called that too.
+            said.Append(whose is { } its ? its ? Instead : Another : mine.Count > 0 && mine.IsSubsetOf(run) ? Instead : Either);
+            run.Clear();
+            whose = null;
+        }
+    }
+
+    private static string Key(string word) => Regex.Replace(Plain(Whole(word)), "[’‘ʼ]", "'");
+
+    [GeneratedRegex(@"([\s\-]+)")]
+    private static partial Regex Between();
 
     private static string? Json(string text, Func<string, string> change)
     {

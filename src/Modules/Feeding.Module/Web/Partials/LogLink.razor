@@ -1,5 +1,6 @@
 @inject Household Home
 @inject Rights Rights
+@inject FeedingClient Api
 @* To the form for logging something: a page, or with JavaScript a panel here. *@
 @if (Rights.Log)
 {
@@ -19,7 +20,12 @@
     [Parameter] public string? Class { get; set; }
     [Parameter(CaptureUnmatchedValues = true)] public Dictionary<string, object>? More { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private string Asked => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}"
+    private string whose = "";
+    private string Asked => whose.Length == 0 ? About : About.Length == 0 ? "?" + whose : $"{About}&{whose}";
+    private string About => Medicine is { } id ? $"?medicine={id}" : Ate is { } ate ? $"?food={ate.Food}&date={ate.Date}"
         : Had is { } had ? Logbook.Had(had.Foods, had.Date, Home.IsOn(had.Date, had.At) ? Home.Time(had.At) : "")
         : Food is { } food ? $"?food={food}" : Meal is { } meal ? $"?meal={meal}" : "";
+
+    /// <summary>For the child this page is about, whoever is looked at in another tab.</summary>
+    protected override async Task OnInitializedAsync() => whose = await Api.AddressAsync();
 }
