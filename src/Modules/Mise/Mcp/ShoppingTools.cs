@@ -9,12 +9,12 @@ namespace Mise.Server.Mcp;
 
 /// <summary>The week's shopping list, and the shop products things are bought as.</summary>
 [McpServerToolType]
-internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration)
+internal sealed class ShoppingTools(MiseApiClient api, TimeProvider clock, IZones zones)
 {
     private const string AnyDate = "Any date in the week, YYYY-MM-DD. Leave out for this week.";
 
     private string Start(string? date) => Weeks.ToText(Weeks.TryParse(date, out var d) ? d
-        : string.IsNullOrEmpty(date) ? Weeks.Today(clock, configuration)
+        : string.IsNullOrEmpty(date) ? Weeks.Today(clock, zones)
         : throw new ModelContextProtocol.McpException("Give the date as YYYY-MM-DD."));
 
     [Rpc("GetShoppingList")]

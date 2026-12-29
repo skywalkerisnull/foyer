@@ -17,7 +17,7 @@ internal sealed class HouseholdFeatures(ModuleSet modules, SettingsReader settin
 
     /// <summary>A feature as a setting.</summary>
     public static Setting<bool> SettingOf(Feature feature) =>
-        (Setting<bool>)(Setting.Flag(feature.Id, feature.Key, feature.Title, feature.Description, feature.On) with { Lowest = feature.ForEach ? SettingLevel.Subject : SettingLevel.Household, Narrowing = true });
+        (Setting<bool>)(Setting.Flag(feature.Id, feature.Key, feature.Title, feature.Description, feature.On) with { Lowest = feature.ForEach ? SettingLevel.Subject : SettingLevel.Household, Narrowing = true, AsksFirst = feature.AsksFirst });
 
     public bool On(string feature) => settings.Get(Find(feature));
 
@@ -26,6 +26,24 @@ internal sealed class HouseholdFeatures(ModuleSet modules, SettingsReader settin
         var found = Find(feature);
         if (!FeatureSubject.IsId(subject)) throw new ArgumentException("That isn't the id of anything a feature could be for.", nameof(subject));
         return settings.Get(found, Whom.For(subject));
+    }
+
+    /// <summary>The title of the feature that keeps a setting away, or null when none does.</summary>
+    /// <param name="subject">For one of what its part looks after.</param>
+    public string? Hides(Setting setting, string? subject = null) => setting.Feature is { } its && !(subject is null ? On(its) : On(its, subject)) ? Find(its).Title : null;
+
+    /// <summary>The settings that are of use, and what's said of those that aren't.</summary>
+    public (IReadOnlyList<(string Part, Setting Setting)> Shown, IEnumerable<Contracts.Home.V1.HiddenSettings> Hidden) Sort(IEnumerable<(string Part, Setting Setting)> settings)
+    {
+        var of = settings.ToLookup(s => Hides(s.Setting) is not null);
+        return ([.. of[false]], from s in of[true] group s.Setting.Title by (s.Part, s.Setting.Feature) into g
+                                select new Contracts.Home.V1.HiddenSettings { Part = g.Key.Part, Feature = g.Key.Feature, Title = Find(g.Key.Feature!).Title, Settings = { g } });
+    }
+
+    /// <summary>Said instead of changing one that isn't listed: from a page opened before the feature was turned off.</summary>
+    public void Check(Setting setting, string? subject = null)
+    {
+        if (Hides(setting, subject) is { } title) throw RpcErrors.FailedPrecondition(Says(title));
     }
 
     /// <summary>The title of the first of what an address needs that's off, or null when it can be used.</summary>
@@ -81,6 +99,12 @@ internal static class FeatureGate
         }
 
         using var scope = app.Services.CreateScope();
+        var says = scope.ServiceProvider.GetServices<ISaysWhatChanges>().Select(s => s.Module).ToList();
+        foreach (var part in modules.Here.Select(m => m.Info).Where(m => modules.Settings.Any(s => s.Part == m.Id && s.Setting.AsksFirst)))
+        {
+            if (says.Count(s => s == part.Id) != 1) throw new InvalidOperationException($"{part.Id} has settings that ask first, so it registers one ISaysWhatChanges.");
+        }
+
         var subjects = scope.ServiceProvider.GetServices<IFeatureSubjects>().Select(s => s.Module).ToList();
         foreach (var part in modules.Here.Select(m => m.Info).Where(m => modules.HasSubjects(m.Id)))
         {

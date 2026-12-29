@@ -2,7 +2,7 @@
 @inject MiseApiClient Api
 @inject NavigationManager Nav
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 
 @if (recipe is null)
 {
@@ -138,7 +138,7 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        today = Weeks.Today(Clock, Configuration);
+        today = Weeks.Today(Clock, Zones);
         var loaded = await Api.GetRecipeAsync(Id);
         if (loaded is { RoastProfileId.Length: > 0 }) roast = await Api.GetRoastProfileAsync(loaded.RoastProfileId);
         if (loaded is not null)

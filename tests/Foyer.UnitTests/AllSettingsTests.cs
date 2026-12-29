@@ -190,21 +190,14 @@ public sealed partial class AllSettingsTests
     /// </summary>
     private static readonly string[] Before =
     [
-        "src/Foyer.Host/Auth/AuthSetup.cs",
-        "src/Foyer.Host/Lumen/LumenGrpcService.cs",
-        "src/Foyer.Host/Lumen/LumenOptions.cs",
-        "src/Foyer.Host/Lumen/LumenWriter.cs",
-        "src/Foyer.Host/Models/ModelDesk.cs",
-        "src/Foyer.Host/Models/ModelsGrpcService.cs",
         "src/Modules/Feeding.Module/Web/Household.cs",
-        "src/Modules/Mise/Plans/Weeks.cs",
     ];
 
     [Fact]
     public void Nothing_new_reads_a_setting_round_the_reader()
     {
         // By its key in so many words, or by the name a class gives it.
-        var keys = Real.Settings.Select(s => s.Setting.Key).OfType<string>().Select(k => $"\"{k}\"").Concat(["HomeSettings.AssistantsOn", "OnKey", "RoundsKey", "LengthKey", "DailyKey", "ADayKey"]).ToArray();
+        var keys = Real.Settings.Select(s => s.Setting.Key).OfType<string>().Select(k => $"\"{k}\"").Concat(["HomeSettings.AssistantsOn", "OnKey", "LogLevels.InFiles"]).ToArray();
         var reads = new Regex($@"(\[|GetValue(<[^>]+>)?\(|GetSection\()\s*(\w+\.)*({string.Join('|', keys.Select(Regex.Escape))})\b*");
         var found = Sources("src").Where(f => reads.IsMatch(File.ReadAllText(f))).Select(f => Path.GetRelativePath(Root(), f).Replace('\\', '/')).Order(StringComparer.Ordinal);
         Assert.Equal(Before, found);

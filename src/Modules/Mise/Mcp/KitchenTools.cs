@@ -22,7 +22,7 @@ public sealed record RoastTimingInput(Done Doneness, double MinutesPerKg, [prope
 
 /// <summary>What's in the house (pantry, fridge, garden, freezer), roasting guides and the kitchen's timers.</summary>
 [McpServerToolType]
-internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration)
+internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IZones zones)
 {
     [Rpc("ListPantryItems")]
     [McpServerTool(Name = "list_pantry", Title = "What we have", ReadOnly = true, OpenWorld = false)]
@@ -89,7 +89,7 @@ internal sealed class KitchenTools(MiseApiClient api, TimeProvider clock, IConfi
         {
             Name = name, Portions = portions, PortionsPerContainer = portionsPerContainer, Part = part ?? "", RecipeId = recipeId ?? "", Note = note ?? "",
             FinishRecipeId = finishRecipeId ?? "",
-            FrozenOn = frozenOn ?? Weeks.ToText(Weeks.Today(clock, configuration)),
+            FrozenOn = frozenOn ?? Weeks.ToText(Weeks.Today(clock, zones)),
         }, ct));
 
     [Rpc("UpdateFreezerBatch", "ListFreezerBatches")]

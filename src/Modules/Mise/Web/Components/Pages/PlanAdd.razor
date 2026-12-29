@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = MisePolicies.Plan)]
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 
 @* The no-JS form of the add-meal panel: the plan with the panel rendered open in #panel-host. With JS, panel.js
    makes it modal; the kind links and search then update it in place. *@
@@ -47,6 +47,6 @@
             Eaters = Eaters, EatersPosted = EatersPosted == true, Days = Days, DaysPosted = DaysPosted == true, BulkWeek = BulkWeek, Cooking = Cooking,
             With = With, Course = Course, Separate = Separate == true,
         };
-        model = await AddMealModel.LoadAsync(Api, Week, request, Weeks.Today(Clock, Configuration), PlanWays.For(HttpContext), default);
+        model = await AddMealModel.LoadAsync(Api, Week, request, Weeks.Today(Clock, Zones), PlanWays.For(HttpContext), default);
     }
 }

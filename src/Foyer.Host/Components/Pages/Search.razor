@@ -1,5 +1,6 @@
 @page "/search"
 @inject PartsGateway Gateway
+@inject ISettings Settings
 <PageTitle>Search</PageTitle>
 @if (ready)
 {
@@ -34,7 +35,7 @@
 @code {
     [SupplyParameterFromForm(Name = "q", FormName = "search")] private string? Q { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
-    private string Words => Q?.Trim() is { } q ? q[..Math.Min(q.Length, 100)] : "";
+    private string Words => Q?.Trim() is { } q ? q[..Math.Min(q.Length, Settings.Get(ServerSettings.SearchLongest))] : "";
     private IReadOnlyList<FromPart<List<SearchHit>>> found = [];
     private bool ready;
 

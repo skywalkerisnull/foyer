@@ -1,15 +1,14 @@
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Weather;
 
 /// <summary>The weather kept in <c>home</c>: read by every part, and written by whichever container fetched it.</summary>
-internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider clock) : IWeather
+internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings settings, TimeProvider clock) : IWeather
 {
-    /// <summary>Home Assistant is in the house, and what its sensors say is of use by the hour.</summary>
-    private static readonly TimeSpan Every = TimeSpan.FromHours(4), EveryInTheHouse = TimeSpan.FromHours(1);
     private static readonly TimeSpan[] AfterFailing = [TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromHours(1)];
-    private const int KeepHoursFor = 40, YearsPast = 10;
+    private const int YearsPast = 10;
 
     public DateOnly Today => WeatherRules.DayOf(clock.GetUtcNow(), zones.Home);
 
@@ -119,7 +118,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         var now = clock.GetUtcNow();
         // Not on the hour with everyone else.
         var aside = TimeSpan.FromSeconds(Random.Shared.Next(600));
-        var (next, soon) = (now + Every + aside, now + EveryInTheHouse + aside);
+        var (next, soon) = (now + settings.Get(ServerSettings.WeatherRefresh) + aside, now + settings.Get(ServerSettings.HouseWeatherRefresh) + aside);
         return (await db.WeatherPlace.FromSql($"UPDATE home.weather_place SET next_fetch_at = CASE WHEN source = {WeatherPlaceEntity.HomeAssistant} THEN {soon} ELSE {next} END, last_tried_at = {now} WHERE next_fetch_at <= {now} AND source <> {WeatherPlaceEntity.NotChosen} RETURNING *").AsNoTracking().ToListAsync(ct)).SingleOrDefault();
     }
 
@@ -147,7 +146,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         hours = HouseRules.Merge(hours, last);
         // They're as old as they were.
         var hoursKept = last.Any(h => h.At > now);
-        var longAgo = now.AddDays(-KeepHoursFor);
+        var longAgo = now.AddDays(-settings.Get(ServerSettings.WeatherKept));
         await db.WeatherHours.Where(h => h.At >= begins || h.At < longAgo).ExecuteDeleteAsync(ct);
         db.WeatherHours.AddRange(hours);
         var first = WeatherRules.DayOf(begins, zone);
