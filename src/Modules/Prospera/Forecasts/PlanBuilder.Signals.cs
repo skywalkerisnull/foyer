@@ -100,6 +100,8 @@ public sealed partial class PlanBuilder
 
     internal static Signals.Caution CautionOf(HomeChoices home) => Enum.Parse<Signals.Caution>(home.Get(ProsperaSettings.UnusualCaution));
 
+    internal static long LeastOnceOf(HomeChoices home) => home.Get(ProsperaSettings.OneOffSize) * 100L;
+
     /// <summary>
     /// The payments from before the recent weeks that recurring items stand for, whenever the items begin. As <see cref="RecurringAsync"/> has it for those in the weeks, an item
     /// stands for one a day: another alike on that day is other money then too.

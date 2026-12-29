@@ -408,7 +408,7 @@ public sealed partial class PlanBuilder
         var pairsOf = await PairsAsync();
         // One choice of how to go by the records, for all of the household's money.
         var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.Where(p => !IsWhole(p)).SelectMany(p => new[] { p.Forward, p.Backward }).OfType<Signals.PaymentFlow>()).ToList();
-        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer));
+        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, LeastOnceOf(home), answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer));
         // By which they are and not by what is in them: two with nothing would be the same.
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();

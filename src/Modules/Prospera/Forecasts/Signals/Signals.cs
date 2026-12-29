@@ -45,22 +45,22 @@ internal static class SignalFinder
 {
     /// <param name="records">What the household has paid or been paid besides transfers, of <see cref="RecentPayments.LeastAlikeCents"/> or more: what a payment can be like.</param>
     /// <param name="isOn">Whether the steps are used at all. If not, it is the ordinary rule, and nothing is judged.</param>
-    /// <param name="ordinary">The rule that the steps build on. Null is <see cref="Estimators.AsItIs"/>.</param>
+    /// <param name="leastOnce">From what size a payment can be a one-off by the ordinary rule, which the steps build on.</param>
     /// <param name="answers">What people said of payments, by the payment's id. It decides before any of the rules, turned on or off.</param>
-    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null,
+    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, long leastOnce = RecentPayments.UsualOnceCents,
         IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null)
     {
         if (answers is { Count: > 0 })
         {
             // What was a one-off is taken away before anything is asked, so it is in no figure and makes nothing else a habit.
-            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records), caution, isOn, ordinary);
+            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records), caution, isOn, leastOnce);
             return found with { Flows = [.. found.Flows.Zip(flows, (signal, flow) => Answer(signal, flow, records, answers))] };
 
             IReadOnlyList<Payment> Without(IReadOnlyCollection<Payment> some) => [.. some.Where(p => !answers.TryGetValue(p.Id, out var said) || said != Data.PaymentSaid.OneOff)];
         }
 
-        var rule = ordinary ?? Estimators.AsItIs;
-        var known = new Records(records);
+        var rule = Estimators.From(leastOnce);
+        var known = new Records(records, leastOnce);
         var wholes = flows.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
         var now = flows.Select(f => f.Group is null ? Known.Now(f, known) : Known.Now(f, wholes[f.Group], known)).ToList();
         var stands = isOn ? Hindsight.Stands(flows) : [];

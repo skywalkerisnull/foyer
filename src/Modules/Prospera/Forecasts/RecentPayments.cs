@@ -21,7 +21,10 @@ internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyLi
 /// </summary>
 internal static class RecentPayments
 {
-    public const long LeastOnceCents = 1_000_00, LeastToSpreadCents = 200_00;
+    public const long LeastToSpreadCents = 200_00;
+
+    /// <summary>From what size one can be a one-off by itself, until the home chooses otherwise (<see cref="ProsperaSettings.OneOffSize"/>).</summary>
+    public const long UsualOnceCents = 1_000_00;
 
     /// <summary>How long before the weeks the records must begin for a payment to be called a one-off: a quarter, or a quarterly bill would be one.</summary>
     public const int DaysBefore = 91;
@@ -66,7 +69,8 @@ internal static class RecentPayments
     /// <param name="records">What the household has paid or been paid besides transfers and what recurring items stand for, of <see cref="LeastAlikeCents"/> or more.</param>
     /// <param name="moneyOut">Which sign the payments have.</param>
     /// <param name="since">When their records begin.</param>
-    public static GoingOn Of(IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> records, Weeks weeks, bool moneyOut, DateOnly since)
+    /// <param name="leastOnce">From what size one can be a one-off.</param>
+    public static GoingOn Of(IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> records, Weeks weeks, bool moneyOut, DateOnly since, long leastOnce = UsualOnceCents)
     {
         var way = payments.Where(p => p.Cents < 0 == moneyOut).ToList();
         var total = way.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
@@ -83,7 +87,7 @@ internal static class RecentPayments
                 continue;
             }
 
-            var isBig = IsBig(size, total, weeks.Count);
+            var isBig = IsBig(size, total, weeks.Count, leastOnce);
             var dates = Apart([.. bySaying.DatesLike(one), one.On]);
             // Only what would count for less is asked about.
             if (((isBig && dates.Count == 1) || IsSeldom(dates, weeks)) && IsSeveralAtOnce(one, bySaying.Of(one), weeks.To.AddDays(1), false, dates.Count > 1))
@@ -167,14 +171,15 @@ internal static class RecentPayments
     /// </summary>
     /// <param name="moves">All there ever were. A transfer has no words to go by, so those from a third to three times as much are alike.</param>
     /// <param name="since">When both accounts have records from. For the first two months a monthly transfer has come once, so one counts, and that is said.</param>
-    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks, DateOnly since)
+    /// <param name="leastOnce">From what size one can be a one-off, or one of a few large ones a year.</param>
+    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks, DateOnly since, long leastOnce = UsualOnceCents)
     {
         var within = moves.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
         var total = within.Aggregate((Int128)0, (sum, m) => sum + m.Cents);
         var isNew = since > weeks.To.AddDays(1 - DaysNew);
         var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
-        var byYear = ByYear(moves, within, total, weeks, since);
+        var byYear = ByYear(moves, within, total, weeks, since, leastOnce);
         foreach (var one in within)
         {
             var counts = one.Cents;
@@ -183,7 +188,7 @@ internal static class RecentPayments
                 counts = its;
                 seldom.Add(one.Cents);
             }
-            else if (IsBig(one.Cents, total, weeks.Count) && !IsSeveralAtOnce(one, moves, weeks.To.AddDays(1), true))
+            else if (IsBig(one.Cents, total, weeks.Count, leastOnce) && !IsSeveralAtOnce(one, moves, weeks.To.AddDays(1), true))
             {
                 var alike = moves.Where(m => 3 * (Int128)m.Cents >= one.Cents && m.Cents <= 3 * (Int128)one.Cents).ToList();
                 var dates = Apart([.. alike.Select(m => m.On)]);
@@ -227,13 +232,13 @@ internal static class RecentPayments
     /// What each of the large transfers in the weeks counts for when two came in them of a few in the year. The gaps tell them from a habit that just began, whatever the count: two in the
     /// weeks that are further apart than a month, and others in the year before them that weren't all of one occasion.
     /// </summary>
-    private static Dictionary<Guid, long> ByYear(IReadOnlyCollection<Payment> moves, List<Payment> within, Int128 total, Weeks weeks, DateOnly since)
+    private static Dictionary<Guid, long> ByYear(IReadOnlyCollection<Payment> moves, List<Payment> within, Int128 total, Weeks weeks, DateOnly since, long leastOnce)
     {
         var counts = new Dictionary<Guid, long>();
         var recorded = weeks.To.DayNumber - since.DayNumber + 1;
         if (recorded < LeastDaysOfYear) return counts;
         var from = weeks.To.AddDays(1 - DaysBack);
-        foreach (var big in within.Where(m => IsBig(m.Cents, total, weeks.Count)).OrderByDescending(m => m.Cents).ThenBy(m => m.Id))
+        foreach (var big in within.Where(m => IsBig(m.Cents, total, weeks.Count, leastOnce)).OrderByDescending(m => m.Cents).ThenBy(m => m.Id))
         {
             if (counts.ContainsKey(big.Id)) continue;
             // As below, those from a third to three times as much are alike.
@@ -293,8 +298,8 @@ internal static class RecentPayments
         bool IsLong(int gap) => 4 * (Int128)gap * usual >= 3 * (Int128)size * apart;
     }
 
-    /// <summary>Whether it is $1,000 or more, and more than all the rest comes to in four weeks.</summary>
-    internal static bool IsBig(long size, Int128 total, int weeks) => size >= LeastOnceCents && (Int128)size * weeks > (total - size) * RestWeeks;
+    /// <summary>Whether it is of the size chosen or more, and more than all the rest comes to in four weeks.</summary>
+    internal static bool IsBig(long size, Int128 total, int weeks, long leastOnce) => size >= leastOnce && (Int128)size * weeks > (total - size) * RestWeeks;
 
     private static List<DateOnly> Within(List<DateOnly> dates, Weeks weeks) => [.. dates.Where(d => d >= weeks.From && d <= weeks.To)];
 

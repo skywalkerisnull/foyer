@@ -30,8 +30,11 @@ internal delegate Estimate? Estimator(Known known);
 internal static class Estimators
 {
     /// <summary>What there is without any of this, on what is settled for it.</summary>
-    public static GoingOn AsItIs(PaymentFlow flow, IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> alike, Weeks weeks) =>
-        flow.IsTransfer ? RecentPayments.Moved(alike, weeks, flow.Since) : RecentPayments.Of(payments, alike, weeks, flow.MoneyOut, flow.Since);
+    public static readonly OrdinaryRule AsItIs = From(RecentPayments.UsualOnceCents);
+
+    /// <summary>The same, with the size from which one can be a one-off.</summary>
+    public static OrdinaryRule From(long leastOnce) => (flow, payments, alike, weeks) =>
+        flow.IsTransfer ? RecentPayments.Moved(alike, weeks, flow.Since, leastOnce) : RecentPayments.Of(payments, alike, weeks, flow.MoneyOut, flow.Since, leastOnce);
 
     public static Estimator Of(Step step, Caution caution, OrdinaryRule ordinary) => known => known.Usual is not { } weeks ? null
         : step == Step.PlainAverage ? new(weeks, Plain(known.In(weeks)), [])
