@@ -107,6 +107,13 @@ internal sealed record MoneyFlow(IReadOnlyList<AccountFlow> Accounts, IReadOnlyL
         var loops = new List<Loop>();
         foreach (var there in inOrder)
         {
+            // What went from an account to itself went nowhere.
+            if (there.From == there.To)
+            {
+                flows[there] = 0;
+                continue;
+            }
+
             var back = (there.To, there.From);
             var cents = Math.Min(flows[there], flows.GetValueOrDefault(back));
             // What isn't sorted, or is on its way, isn't known to be the same money coming back.
