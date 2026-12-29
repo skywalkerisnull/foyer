@@ -11,6 +11,58 @@ public class PartsSettingsTests(Services services, Browser browser)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>Which one, what it can be, and what was typed still in its box: a number, a time, and one that whoever runs Foyer has given narrower limits.</summary>
+    [Fact]
+    public async Task A_refused_setting_says_what_it_can_be()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, ["potager", "prospera"], () => [new Potager.PotagerModule(), new Prospera.Server.ProsperaModule()], null, "--Foyer:RunBy=alex");
+        using var api = await foyer.ApiAsync("parent");
+        var me = JsonDocument.Parse(await api.GetStringAsync("/v1/people/me/access", Ct)).RootElement.GetProperty("personId").GetString();
+        (await api.PatchAsJsonAsync($"/v1/people/{me}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } }, Ct)).EnsureSuccessStatusCode();
+        const string soon = "potager.sow_soon", bills = "yours-prospera.bills_at", sow = "How far ahead to look for what to sow";
+        foreach (var scheme in new[] { ColorScheme.Light, ColorScheme.Dark })
+        {
+            var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true });
+            context.SetDefaultTimeout(10_000);
+            var page = await context.NewPageAsync();
+            await page.GotoAsync(foyer.Address.ToString());
+            await page.Locator("input[name=username]").FillAsync("alex");
+            await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+            await Expect(page.Locator("#me")).ToBeVisibleAsync();
+            ILocator Of(string id) => page.Locator($"[id='{id}']");
+
+            // As from a page opened before the limits changed: the browser's own check knows nothing of them.
+            async Task RefusedAsync(string where, string id, string typed, string says, string picture)
+            {
+                await page.GotoAsync(foyer.Address + where);
+                await Of(id).EvaluateAsync("f => { f.noValidate = true; }");
+                await Of(id + "-value").FillAsync(typed);
+                await Of(id + "-save").ClickAsync();
+                await Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync(says);
+                await Expect(Of(id + "-value")).ToHaveValueAsync(typed);
+                await Expect(Of(id + "-value")).ToBeVisibleAsync();
+                if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
+                await page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.playState === 'running')");
+                await page.ScreenshotAsync(new() { Path = $"{folder}/refused-{picture}-390{scheme}.png" });
+            }
+
+            async Task LimitAsync(string most)
+            {
+                await page.GotoAsync($"{foyer.Address}running?at={soon}");
+                await Of(soon).Locator("input[name=most]").FillAsync(most);
+                await Of(soon + "-save").ClickAsync();
+                await Expect(Of(soon).GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
+            }
+
+            await LimitAsync("90");
+            await RefusedAsync("settings/at/" + soon, soon, "120", $"“{sow}” has to be from 7 to 90 days.", "number");
+            await RefusedAsync("settings?at=" + bills, bills, "23:00", $"“Bill reminders come at” has to be from {Foyer.Host.Home.SettingWords.Limit(SettingKind.TimeOfDay, 0)} to {Foyer.Host.Home.SettingWords.Limit(SettingKind.TimeOfDay, 22 * 60)}.", "time");
+            await LimitAsync("60");
+            await RefusedAsync("settings/at/" + soon, soon, "80", $"“{sow}” can't be that here. Whoever runs Foyer allows 7 to 60 days.", "narrower");
+            await context.CloseAsync();
+        }
+    }
+
     [Fact]
     public async Task Each_parts_settings_the_start_sheet_and_cook_mode_look_like_this()
     {
