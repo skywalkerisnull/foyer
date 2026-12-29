@@ -339,11 +339,17 @@
   function dayName(date, short) {
     return new Intl.DateTimeFormat('en-AU', { timeZone: 'UTC', weekday: short ? 'short' : 'long', day: 'numeric' }).format(new Date(date + 'T00:00:00Z')).replace(',', '');
   }
-  // That clock time on that date, in the household's zone.
+  function ahead(ms) {
+    var seen = local(ms);
+    return Date.parse(seen.date + 'T' + String(seen.hour).padStart(2, '0') + ':' + String(seen.minute).padStart(2, '0') + ':00Z') - ms;
+  }
+  // That clock time on that date, in the household's zone, as ServeTimes.At has it. The clocks may change that day, so it's looked at from the day before and the day after.
+  // One that comes twice is the second, and one that doesn't come is moved forward: the later of the two either way.
   function at(date, hhmm) {
-    var guess = Date.parse(date + 'T' + hhmm + ':00Z');
-    var seen = local(guess);
-    return guess - (Date.parse(seen.date + 'T' + String(seen.hour).padStart(2, '0') + ':' + String(seen.minute).padStart(2, '0') + ':00Z') - guess);
+    var asked = Date.parse(date + 'T' + hhmm + ':00Z');
+    var both = [asked - ahead(asked - 86400000), asked - ahead(asked + 86400000)];
+    var real = both.filter(function (ms) { return ms + ahead(ms) === asked; });
+    return Math.max.apply(null, real.length ? real : both);
   }
 
   function scaleText(p) { return p.dishes && p.dishes.length ? p.dishes.length + ' dishes, ready together' : Math.abs(p.scale - 1) < 0.0001 || p.scale <= 0 ? 'Ingredients as written' : 'Ingredients scaled ×' + text(p.scale, 2); }
