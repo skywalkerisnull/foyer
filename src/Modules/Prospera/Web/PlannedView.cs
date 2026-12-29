@@ -18,6 +18,7 @@ internal static class PlannedView
         Period = flow.Period, From = flow.Planned.From, To = flow.Planned.To, Ongoing = flow.Ongoing,
         Movements = { flow.Planned.Movements.Select(m => m.Movement) },
         Accounts = { names.Accounts.Select(a => new FlowAccount { AccountId = a.Id, Name = a.Name, Kind = a.Kind }) },
+        Loops = { flow.Planned.Loops },
     };
 
     /// <summary>What was due and nobody has seen counts for more than what is to come.</summary>

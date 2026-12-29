@@ -3,8 +3,8 @@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
 @if (Of.OwnPage.Length > 0 || Of.ValueUnavailable)
 {
-    <div class="li part setting" id="@Of.Id">
-        <span class="grow"><strong>@Of.Title</strong><small>@Of.Description @(Of.ValueUnavailable ? $"{Part} isn't running just now." : SettingsLook.Where(Of, Zone))</small></span>
+    <div class="li part setting" id="@Of.Id" tabindex="@At(Of.Id)" data-land="@Lands(Of.Id)">
+        <span class="grow"><strong>@Of.Title</strong><small><About Of="@Of.Description" /> @(Of.ValueUnavailable ? $"{Part} isn't running just now." : SettingsLook.Where(Of, Zone))</small></span>
         @if (!Of.ValueUnavailable)
         {
             <span>@SettingsLook.Words(Of, Of.Value)</span>
@@ -14,11 +14,10 @@
 }
 else if (Of.YoursToChange)
 {
-    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" method="post" action="/settings/value">
+    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Of.Id" tabindex="@At(Of.Id)" data-land="@Lands(Of.Id)" method="post" action="/settings/value">
         <AntiforgeryToken />
         <input type="hidden" name="id" value="@Of.Id" />
-        <ViewFields Of="View" />
-        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About">@Of.Description @SettingsLook.Where(Of, Zone)</small>@if (Saved == Of.Id) { <small role="status"> Saved.</small> }</span>
+        <span class="grow"><strong id="@Title">@Of.Title</strong><small id="@About"><About Of="@Of.Description" /> @SettingsLook.Where(Of, Zone)</small>@if (Saved == Of.Id) { <small role="status"> Saved.</small> }</span>
         <SettingControl Kind="Of.Kind" Value="@(Of.HasAfterRestart ? Of.AfterRestart : Of.Value)" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@Input" Title="@Title" About="@About" />
         <button class="btn save" id="@(Of.Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant()">Save</button>
         @if (Of.HasChosen && !Of.OnlyOff)
@@ -31,12 +30,13 @@ else if (Of.YoursToChange)
 }
 else
 {
-    <div class="li part setting" id="@Of.Id">
-        <span class="grow"><strong>@Of.Title</strong><small>@Of.Description @SettingsLook.Where(Of, Zone)</small></span>
+    <div class="li part setting" id="@Of.Id" tabindex="@At(Of.Id)" data-land="@Lands(Of.Id)">
+        <span class="grow"><strong>@Of.Title</strong><small><About Of="@Of.Description" /> @SettingsLook.Where(Of, Zone)</small></span>
         <span>@SettingsLook.Words(Of, Of.Value)</span>
         @if (Of.ChangedAt is not null) { <a class="past" href="/settings/changes?of=@Uri.EscapeDataString(Of.Id)" aria-label="Past changes to @Of.Title.ToLowerInvariant()">Past changes</a> }
     </div>
 }
+@if (Theirs) { <p class="n theirs"><a href="@SettingsPlace.At(SettingsPlace.Yours, YourSettingRow.IdOf(Of.Id))">Yours<span class="unseen">: @Of.Title.ToLowerInvariant()</span></a> may be another.</p> }
 @if (Of.ForEachSubject)
 {
     if (Of.SubjectsUnavailable)
@@ -55,11 +55,10 @@ else
                 var (id, name) = (SettingsLook.IdOf(Of.Id, s.Id), $"{Of.Title} for {s.Name}");
                 if (s.YoursToChange)
                 {
-                    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@id" method="post" action="/settings/value">
+                    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@id" tabindex="@At(id)" data-land="@Lands(id)" method="post" action="/settings/value">
                         <AntiforgeryToken />
                         <input type="hidden" name="id" value="@Of.Id" />
                         <input type="hidden" name="subject" value="@s.Id" />
-                        <ViewFields Of="View" />
                         <span class="grow">@s.Name<small id="@(id + "-about")">@SettingsLook.Where(Of, s, Zone)</small>@if (Saved == id) { <small role="status"> Saved.</small> }</span>
                         <SettingControl Kind="Of.Kind" Value="@s.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(id + "-value")" Title="" Name="@name" About="@(id + "-about")" />
                         <button class="btn save" id="@(id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant() for @s.Name">Save</button>
@@ -72,7 +71,7 @@ else
                 }
                 else
                 {
-                    <div class="li part setting" id="@id"><span class="grow">@s.Name<small>@SettingsLook.Where(Of, s, Zone)</small></span><span>@SettingsLook.Words(Of, s.Value)</span></div>
+                    <div class="li part setting" id="@id" tabindex="@At(id)" data-land="@Lands(id)"><span class="grow">@s.Name<small>@SettingsLook.Where(Of, s, Zone)</small></span><span>@SettingsLook.Words(Of, s.Value)</span></div>
                 }
             }
         </div>
@@ -88,6 +87,12 @@ else
     /// <summary>The id on the page of what was just saved.</summary>
     [Parameter] public string? Saved { get; set; }
 
+    /// <summary>Whoever's looking may have their own, on their own page.</summary>
+    [Parameter] public bool Theirs { get; set; }
+
+    // Where they were sent to can be gone to: a row takes no part in going from one thing to the next.
+    private int? At(string id) => Lands(id) ? -1 : null;
+    private bool Lands(string id) => View.At == id;
     private string Title => Of.Id + "-title";
     private string Input => Of.Id + "-value";
     private string About => Of.Id + "-about";

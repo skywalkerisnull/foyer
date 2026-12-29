@@ -1,27 +1,26 @@
 @using System.Globalization
 @* Money running from where it came in, through the accounts, to where it ended: <FlowChart Picture="…" Narrow="…" />.
-   Drawn twice, and app.css picks one by the chart's own width: from left to right where there is room, and on a phone from top to
+   Drawn twice, and app.css picks one by the chart's own width: from left to right where there is room for all of it, and otherwise, as on a phone, from top to
    bottom. The accounts' own figures are always on the page, so this is hidden from a screen reader and the wide one's links are left
    out of the keyboard's way. Each band and box of the wide one says what it is in a <title>, as "A to B: $1.00, 1 transfer". The
-   narrow one has no links: js/charts.js shows the same words on a touch. *@
-<div class="flow-picture">
+   narrow one has no links: js/charts.js shows the same words on a touch. Drawn both ways, what came back is an outline with arrowheads
+   all along it, so that it isn't told by colour. *@
+<div class="@($"flow-picture{(Picture.ShownFrom is { } from ? $" flow-from-{from}" : "")}{(Picture.Least is { } least ? $" flow-least-{least}" : "")}")">
     <svg viewBox="@($"0 0 {At(Picture.Width)} {At(Picture.Height)}")" width="@At(Picture.Width)" aria-hidden="true">
         @Patterns("")
-        @foreach (var band in Picture.Bands.OrderByDescending(b => b.Thickness))
+        @foreach (var band in Picture.Bands.OrderBy(b => b.IsBack).ThenByDescending(b => b.Thickness))
         {
             @if (band.Href is null) { <g>@Draw(band)</g> }
             else { <a href="@band.Href" tabindex="-1">@Draw(band)</a> }
         }
+        @Heads(Picture)
         @foreach (var node in Picture.Nodes)
         {
             @if (node.Href is null) { <g>@Draw(node)</g> }
             else { <a href="@node.Href" tabindex="-1">@Draw(node)</a> }
         }
         @* Over everything, so that no band crosses an amount. *@
-        @foreach (var band in Picture.Bands.Where(b => b.Label.Length > 0))
-        {
-            <g><text class="flow-amount" x="@At(band.LabelX)" y="@At(band.LabelY + 4)">@band.Label</text></g>
-        }
+        @Amounts(Picture)
     </svg>
     @Under(Picture, "")
 </div>
@@ -37,6 +36,7 @@
         {
             <g data-flow="@index" data-name="@band.Name" data-told="@band.Told"><title>@band.Title</title>@Seen(band, Small)</g>
         }
+        @Heads(Narrow)
         @foreach (var (index, node) in Narrow.Nodes.Index())
         {
             <g data-flow="@(Narrow.Bands.Count + index)" data-name="@node.Name" data-told="@string.Join('\n', node.Told)">@DrawNarrow(node)</g>
@@ -60,7 +60,7 @@
     /// <summary>A planned band that nothing has paid is an outline.</summary>
     private static readonly (BandLook Look, string Words)[] Outlines = [(BandLook.ToCome, "Still to come"), (BandLook.NotSeen, "Due and not seen")];
 
-    private IEnumerable<(int Index, FlowBand Item)> Thickest => Narrow.Bands.Index().OrderByDescending(b => b.Item.Thickness);
+    private IEnumerable<(int Index, FlowBand Item)> Thickest => Narrow.Bands.Index().OrderBy(b => b.Item.IsBack).ThenByDescending(b => b.Item.Thickness);
 
     private static string Open(BandLook look) => look == BandLook.NotSeen ? " flow-band--open flow-band--missing" : " flow-band--open";
     private static string At(double place) => place.ToString("0.#", CultureInfo.InvariantCulture);
@@ -81,6 +81,7 @@
                 @foreach (var (kind, words) in Kinds.Where(k => picture.Bands.Any(b => b.Kind == k.Kind)))
                 {
                     <span class="key"><svg viewBox="0 0 26 12"><path class="@($"flow-band {Class(kind)}")" d="M0 6H26" stroke-width="12" />@if (kind != BandKind.Between) { <path d="M0 6H26" stroke="@Pattern(kind, which)" stroke-width="12" /> }</svg>@words</span>
+                    @if (kind == BandKind.Between && picture.Bands.Any(b => b.IsBack)) { <span class="key"><svg viewBox="0 0 26 12"><path class="flow-back" d="M1 1H25V11H1Z" /><path class="flow-arrow flow-arrow--back" d="M11 2.5L7 6L11 9.5M19 2.5L15 6L19 9.5" /></svg>Came back</span> }
                 }
                 @foreach (var (look, words) in Outlines.Where(o => picture.Bands.Any(b => b.Look == o.Look)))
                 {
@@ -100,7 +101,11 @@
 
     private static RenderFragment Seen(FlowBand band, string which) =>
         @<g>
-            @if (band.Look != BandLook.Seen)
+            @if (band.IsBack)
+            {
+                <path class="@($"flow-back{(band.Look == BandLook.Seen ? "" : Open(band.Look))}")" d="@band.Path" />
+            }
+            else if (band.Look != BandLook.Seen)
             {
                 <path class="@($"flow-band {Class(band.Kind)}{Open(band.Look)}")" d="@band.Path" />
             }
@@ -114,6 +119,23 @@
                 <path class="@($"flow-band {Class(band.Kind)}")" d="@band.Path" stroke-width="@At(band.Thickness)" />
                 @if (band.Kind != BandKind.Between) { <path class="flow-pattern" d="@band.Path" stroke="@Pattern(band.Kind, which)" stroke-width="@At(band.Thickness)" /> }
             }
+        </g>;
+
+    // Over the bands and under the boxes: which way each goes.
+    private static RenderFragment Heads(FlowPicture picture) =>
+        @<g class="flow-arrows">
+            @foreach (var band in picture.Bands)
+            {
+                foreach (var (x, y, angle, half) in band.Arrows)
+                {
+                    <path class="@(band.IsBack ? "flow-arrow flow-arrow--back" : "flow-arrow")" d="@($"M{At(-half)} {At(-half)}L0 0L{At(-half)} {At(half)}")" transform="@($"translate({At(x)} {At(y)}) rotate({At(angle)})")" />
+                }
+            }
+        </g>;
+
+    private static RenderFragment Amounts(FlowPicture picture) =>
+        @<g>
+            @foreach (var band in picture.Bands.Where(b => b.Label.Length > 0)) { <g><text class="flow-amount" x="@At(band.LabelX)" y="@At(band.LabelY + 4)" text-anchor="@band.LabelAnchor">@band.Label</text></g> }
         </g>;
 
     // Its words are in the middle. Where money comes from has its mark under them, and where it ended over them, so that the bands meet it.

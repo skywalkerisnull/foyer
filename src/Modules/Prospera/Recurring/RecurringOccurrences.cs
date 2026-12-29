@@ -1,8 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
-using Prospera.Server.Forecasts;
 using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Recurring;
 
@@ -126,7 +127,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
         }).ToList();
         var (ids, earliest, latest) = (items.Select(i => i.Id).ToList(), wanted.Min(w => w.From), wanted.Max(w => w.To));
         if (latest > today) latest = today;
-        var like = (await (from t in db.Transactions
+        var like = (await (from t in db.Transactions.WithoutStraightThrough(db)
                            join i in db.RecurringItems on t.AccountId equals i.AccountId
                            where ids.Contains(i.Id) && t.Date >= earliest && t.Date <= latest && t.MatchText.Contains(i.MatchText)
                            select new { Item = i.Id, t.Id, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.Item, t => new LastPayment(t.Id, t.Date, t.AmountCents));
@@ -170,10 +171,11 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     private Task<List<Candidate>> CandidatesAsync(DateOnly first, DateOnly last, PaymentMatch match, CancellationToken ct)
     {
         var (start, end) = (Shift(first, -match.EarliestDays), Shift(last, match.DaysAfter));
+        // What went straight through an account paid nothing, unless someone chose it before.
         return (from t in db.Transactions
                 // Never null on this side, so that PostgreSQL can look the pair up instead of trying every transaction with every transfer.
                 from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == (t.TransferId ?? Guid.Empty) && p.Id != t.Id).DefaultIfEmpty()
-                where (t.Date >= start && t.Date <= end
+                where (t.Date >= start && t.Date <= end && (t.TransferId == null || pair.AccountId != t.AccountId)
                         && db.RecurringItems.Any(i => (i.AccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 == t.AmountCents < 0)
                                 && (t.MatchText.Contains(i.MatchText) || (i.OtherAccountId != null && t.CategoryId == null && !t.IsSplit)))
                             || (i.OtherAccountId == t.AccountId && i.Amounts.Any(a => a.AmountCents < 0 != t.AmountCents < 0)

@@ -104,12 +104,10 @@ public sealed partial class SettingsPageTests
     public void A_long_list_is_under_its_groups_names()
     {
         List<Contract> all = [.. Enumerable.Range(1, 12).Select(n => Seats(s => (s.Id, s.Group) = ($"a.s{n}", n % 3 == 0 ? "" : n % 3 == 1 ? "Transfers" : "Bills")))];
-        var under = SettingsLook.Under(all, s => s.Group);
-        Assert.Equal([("", 4), ("Bills", 4), ("Transfers", 4)], under.Select(u => (u.Name, u.Settings.Count)));
-        Assert.Equal(["a.s2", "a.s5", "a.s8", "a.s11"], under[1].Settings.Select(s => s.Id));
-        // Short, or all of one group, it needs none.
-        Assert.Equal([("", 8)], SettingsLook.Under(all[..8], s => s.Group).Select(u => (u.Name, u.Settings.Count)));
-        Assert.Equal([("", 12)], SettingsLook.Under(all, _ => "Bills").Select(u => (u.Name, u.Settings.Count)));
+        var under = SettingsLook.Named(all, s => s.Group);
+        Assert.Equal([("Bills", 4), ("Transfers", 4), ("Other settings", 4)], under.Select(u => (u.Name, u.Settings.Count)));
+        Assert.Equal(["a.s2", "a.s5", "a.s8", "a.s11"], under[0].Settings.Select(s => s.Id));
+        Assert.Equal([("All of it", 12)], SettingsLook.Named(all, _ => "").Select(u => (u.Name, u.Settings.Count)));
     }
 
     [Theory]

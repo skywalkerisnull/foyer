@@ -1,6 +1,6 @@
 @* One setting as whoever runs Foyer sees it: what it is and why, and folded under that, what they can say of it. *@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
-<details class="running" id="@Of.Id" open="@(Saved == Of.Id || Wrong is not null || Of.Trial is not null)">
+<details class="running" id="@Of.Id" tabindex="@(View.At == Of.Id ? -1 : null)" data-land="@(View.At == Of.Id && Wrong is null)" open="@(View.At == Of.Id || Saved == Of.Id || Wrong is not null || Of.Trial is not null)">
     <summary><span class="grow"><strong>@Of.Title</strong><small>@RunningLook.Now(Of)@(Of.HasAfterRestart ? " Another after a restart." : "")@(Of.Says is { Locked: true } ? " The home and its people can't change this." : "")</small></span></summary>
     @if (Saved == Of.Id) { <p role="status">@(Of.Trial is null ? "Saved." : "In use, and not kept yet.")</p> }
     @if (Of.Trial is { } trial)

@@ -347,7 +347,7 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
     {
         var linked = from t in own.Where(t => t.TransferId != null)
                      join o in db.Transactions on t.TransferId equals o.TransferId
-                     where o.Id != t.Id
+                     where o.Id != t.Id && o.AccountId != t.AccountId // What went straight through one account came to nothing there.
                      select new TransferSide
                      {
                          Id = t.Id, Date = t.Date, AmountCents = t.AmountCents, AccountId = t.AccountId, OtherAccountId = o.AccountId,
