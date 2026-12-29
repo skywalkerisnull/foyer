@@ -74,7 +74,7 @@ public interface ISaysWhatChanges
 }
 
 /// <param name="Setting">The setting's or feature's id.</param>
-/// <param name="Value">What it would be, as it's kept: "true" or "false" of a feature. It's never what it is already.</param>
+/// <param name="Value">What would be in force, as it's kept: "true" or "false" of a feature. It's never what it is already, and a change that makes no difference isn't asked about.</param>
 /// <param name="Subject">Whom it's for, or null for the home.</param>
 public sealed record ChangeAsked(string Setting, string Value, string? Subject = null);
 

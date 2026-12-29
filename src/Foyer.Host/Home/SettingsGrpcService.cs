@@ -63,10 +63,10 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
         var subject = request.HasSubject ? request.Subject : null;
         if (subject is not null) await SubjectAsync(found.Part, setting, subject, context);
         features.Check(setting, subject);
-        // Put back, a subject's is the household's, and the household's is what's under it.
-        if ((request.Back ? reader.Work(setting, subject is null ? Whom.Platform : Whom.Home).Value : setting.Read(request.Value)) is not { } value) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
-        var goes = request.Back ? 0 : await DeletesAsync(setting, value, ct);
-        var effect = await SettingEffect.OfAsync(gateway, context.GetHttpContext().User, found.Part, setting, value, reader.Work(setting, subject is null ? Whom.Home : Whom.For(subject)).Value, subject, ct);
+        var value = request.Back ? null : setting.Read(request.Value);
+        if (value is null && !request.Back) throw RpcErrors.Invalid("value", $"{setting.Title} can't be that.");
+        var goes = value is null ? 0 : await DeletesAsync(setting, value, ct);
+        var effect = await SettingEffect.OfAsync(gateway, context.GetHttpContext().User, found.Part, setting, reader.Change(setting, value, subject), subject, ct);
         return new()
         {
             Deletes = goes, What = goes == 0 ? "" : LumenKeeping.What(goes), DeletesAt = goes == 0 ? null : Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(clock.GetUtcNow() + LumenKeeping.Grace),

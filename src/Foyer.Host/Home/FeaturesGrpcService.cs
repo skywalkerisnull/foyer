@@ -68,7 +68,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         }
 
         var setting = HouseholdFeatures.SettingOf(found.Feature);
-        var effect = await SettingEffect.OfAsync(gateway, user, found.Part, setting, request.On ? "true" : "false", reader.Work(setting, subject is null ? Whom.Home : Whom.For(subject)).Value, subject, ct);
+        var effect = await SettingEffect.OfAsync(gateway, user, found.Part, setting, reader.Change(setting, request.On ? "true" : "false", subject), subject, ct);
         return new() { Says = effect.Says, Link = effect.Link, LinkTitle = effect.LinkTitle, Unchecked = effect.Unchecked };
     }
 
