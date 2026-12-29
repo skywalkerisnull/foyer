@@ -737,7 +737,7 @@ public sealed partial class PlanBuilder
 
     /// <summary>
     /// The transactions that recurring items stand for: those that paid one, and those like the ones that pay it, whatever their
-    /// dates. An item is paid once a day at most, so of two alike on one day it stands for one. The other half of a transfer is
+    /// dates, or on its dates at another amount. An item is paid once a day at most, so of two alike on one day it stands for one. The other half of a transfer is
     /// left out with it, linked or not. Also the days that each item was paid.
     /// </summary>
     private async Task<(HashSet<Guid> Taken, IReadOnlyCollection<(Guid Item, DateOnly? On)> Times)> RecurringAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly first, DateOnly last, CancellationToken ct)
@@ -769,12 +769,61 @@ public sealed partial class PlanBuilder
             }
         }
 
+        foreach (var (item, on, id) in AtAnotherAmount(items, [.. rows.SelectMany(r => r)], taken, had))
+        {
+            taken.Add(id);
+            had.Add((item, on));
+        }
+
         return (taken, had);
     }
 
     // By the amount in force when it was paid, or on a date it could have been early or late for.
     internal static bool Like(RecurringItemEntity item, Recurring.Candidate row, PaymentMatch match) =>
         new[] { -match.DaysAfter, 0, match.DaysBefore }.Any(days => OccurrenceMatcher.Recognises(RecurringOccurrences.ToDue(item, row.Date.AddDays(days)), row, match));
+
+    /// <summary>
+    /// The payments that an item stands for at an amount it no longer has, or doesn't have yet: a pay before a rise, or a bill that was entered at its new price. They have the item's words and
+    /// come when it does, one for each time that nothing like it did, and no further from its amount than half (<see cref="PaymentMatch.IsAbout"/>). Of two items with the same words each has
+    /// the one nearest to its day, then to its amount. Transfers aren't among them: their words are often the same for every account, and what is left of them is compared with what was due.
+    /// </summary>
+    /// <param name="taken">Those that are an item's already.</param>
+    /// <param name="had">The days that each item was paid.</param>
+    internal static IReadOnlyList<(Guid Item, DateOnly On, Guid Id)> AtAnotherAmount(IReadOnlyList<RecurringItemEntity> items, IReadOnlyCollection<Recurring.Candidate> rows, IReadOnlySet<Guid> taken,
+        IReadOnlySet<(Guid Item, DateOnly? On)> had)
+    {
+        var (free, paid) = (rows.Where(r => !taken.Contains(r.Id)).ToLookup(r => r.AccountId), had.Where(h => h.On is not null).ToLookup(h => h.Item, h => h.On!.Value.DayNumber));
+        var pairs = new List<(RecurringItemEntity Item, DateOnly Due, Recurring.Candidate Row, int Days, long Off)>();
+        foreach (var item in items.Where(i => i.Kind != RecurringKind.Transfer && i.Schedule.PerYear > 0 && i.MatchText.Length > 0))
+        {
+            var its = free[item.AccountId].Where(r => r.MatchText.Contains(item.MatchText, StringComparison.Ordinal)).Select(r => (Row: r, Now: RecurringOccurrences.ToDue(item, r.Date)))
+                .Where(r => !r.Now.Varies && Math.Sign(r.Row.AmountCents) == Math.Sign(r.Now.PlannedCents) && PaymentMatch.IsAbout(r.Row.AmountCents, r.Now.PlannedCents))
+                .ToLookup(r => r.Row.Date.DayNumber, r => (r.Row, Off: (long)((Int128)Math.Abs(r.Row.AmountCents - r.Now.PlannedCents) * 10_000 / Math.Abs(r.Now.PlannedCents))));
+            if (its.Count == 0) continue;
+            // Half the time between two, so a pay that has moved to another weekday or week is still there once each time.
+            var reach = Math.Min(MostAway, 364 / item.Schedule.PerYear / 2);
+            var (from, to) = (DateOnly.FromDayNumber(its.Min(r => r.Key) - reach), DateOnly.FromDayNumber(its.Max(r => r.Key) + reach));
+            var days = paid[item.Id].ToHashSet();
+            foreach (var due in item.Schedule.BackTo(from).Concat(item.Schedule.Between(from, to)).Where(d => d >= from && d <= to).Distinct())
+            {
+                var near = Enumerable.Range(due.DayNumber - reach, (2 * reach) + 1).ToList();
+                if (!near.Any(days.Contains)) pairs.AddRange(near.SelectMany(d => its[d]).Select(r => (item, due, r.Row, Math.Abs(r.Row.Date.DayNumber - due.DayNumber), r.Off)));
+            }
+        }
+
+        var (found, dues, used) = (new List<(Guid, DateOnly, Guid)>(), new HashSet<(Guid, DateOnly)>(), new HashSet<Guid>());
+        foreach (var (item, due, row, _, _) in pairs.OrderBy(p => p.Days).ThenBy(p => p.Off).ThenBy(p => p.Row.Date).ThenBy(p => p.Row.Id).ThenBy(p => p.Item.Id))
+        {
+            if (dues.Contains((item.Id, due)) || !used.Add(row.Id)) continue;
+            dues.Add((item.Id, due));
+            found.Add((item.Id, row.Date, row.Id));
+        }
+
+        return found;
+    }
+
+    /// <summary>The furthest from a due date that a payment at another amount can be and still be for it.</summary>
+    private const int MostAway = 31;
 
     /// <summary>The transfers from before a day that are like a recurring one's, by one side. They say nothing of how often another comes.</summary>
     private async Task<HashSet<Guid>> OlderAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly before, CancellationToken ct)

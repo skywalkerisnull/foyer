@@ -1,0 +1,40 @@
+using Prospera.Contracts.V1;
+using static Prospera.IntegrationTests.Household;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>A recurring item that was entered at a new amount stands for what was paid at the old one, so the averages don't count that besides it.</summary>
+public class ItemHistoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
+{
+    /// <summary>A Monday, so the 13 weeks are from 28 September to the day before.</summary>
+    private static readonly DateOnly Today = new(2026, 12, 28);
+
+    [Fact]
+    public async Task A_bill_and_a_pay_that_rose_are_not_counted_twice()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var request = home.NewAccount(opening: 90_000_00);
+        request.Source = BalanceSource.Transactions;
+        var everyday = await home.AddAsync(request);
+        for (var day = Today.AddDays(-7 * 51); day < Today; day = day.AddDays(7)) await home.SpendAsync(everyday, Day(day.Year, day.Month, day.Day), -60_00, "Any Market");
+        for (var month = 1; month <= 12; month++) await home.SpendAsync(everyday, Day(2026, month, 5), month < 7 ? -1_750_00 : -1_900_00, "Any Insurer");
+        for (var day = new DateOnly(2026, 1, 9); day < Today; day = day.AddDays(14)) await home.SpendAsync(everyday, Day(day.Year, day.Month, day.Day), 2_000_00, "Any Employer");
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
+        await ItemAsync("Any Insurer", RecurringKind.Bill, -2_100_00, Frequency.Monthly, Day(2027, 1, 5));
+        await ItemAsync("Any Employer", RecurringKind.Income, 2_240_00, Frequency.Fortnightly, Day(2027, 1, 8));
+
+        var run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+
+        // Food at 60 a week, and a cent that is rounded up. With the three payments of 1,900 besides the bill it was 5,700 / 13 more: 498.47.
+        Assert.Equal(60_01, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).WeeklyCents);
+        Assert.DoesNotContain(run.Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.IncomeFromHistory or ForecastGapKind.OneOffSpendingLeftOut);
+
+        async Task ItemAsync(string words, RecurringKind kind, long cents, Frequency frequency, Google.Type.Date first) =>
+            await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+            {
+                Name = words, Kind = kind, AccountId = everyday.Id, PersonId = kind == RecurringKind.Income ? home.Alex.Id : "", AmountCents = cents,
+                CategoryId = (await home.AddCategoryAsync(kind == RecurringKind.Income ? CategoryKind.Income : CategoryKind.Spending)).Id, Frequency = frequency, FirstDue = first, MatchText = words,
+            });
+    }
+}

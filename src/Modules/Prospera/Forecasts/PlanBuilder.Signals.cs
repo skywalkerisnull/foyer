@@ -118,6 +118,7 @@ public sealed partial class PlanBuilder
             }
         }
 
+        taken.UnionWith(AtAnotherAmount(items, older, taken, had.Select(h => (h.Item, (DateOnly?)h.On)).ToHashSet()).Select(c => c.Id));
         return taken;
     }
 
