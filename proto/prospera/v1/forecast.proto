@@ -715,7 +715,7 @@ message RunForecastResponse {
   // leaving out what is unusual, or when the records are too short to say.
   ForecastHindsight hindsight = 16;
   // The payments of the weeks its averages are of that a person answered about, oldest first, as far as the averages have them. Empty for an
-  // assistant.
+  // assistant, and for a person's part.
   repeated ForecastAnswered answered = 17;
 }
 

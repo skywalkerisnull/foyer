@@ -11,7 +11,15 @@ namespace Prospera.Server.Forecasts;
 /// <summary>A payment that isn't repeated.</summary>
 /// <param name="Cents">Without a sign.</param>
 /// <param name="Category">Its category's name, or empty.</param>
-internal sealed record LargeOnce(DateOnly On, long Cents, LeftOutFor Why, string Category);
+/// <param name="Id">The transaction, of two the one that the money left.</param>
+internal sealed record LargeOnce(DateOnly On, long Cents, LeftOutFor Why, string Category, Guid Id);
+
+/// <summary>A payment of the recent weeks that a person answered about.</summary>
+/// <param name="Cents">Without a sign.</param>
+/// <param name="Category">Its category's name; empty when it has none or several.</param>
+/// <param name="From">For a transfer, the account it left, and <paramref name="To"/> the one it reached.</param>
+/// <param name="WeeklyCents">What it counts for a week, without a sign.</param>
+internal sealed record AnsweredPayment(Guid Id, DateOnly On, long Cents, bool IsMoneyIn, string Category, Guid? From, Guid? To, PaymentSaid Said, uint Version, long WeeklyCents);
 
 /// <param name="WeeklyOffCents">How far off it would have been, a week, over all the household's averages together.</param>
 /// <param name="Since">When it last stopped or began again. Null is all along.</param>
@@ -34,7 +42,7 @@ internal sealed record Judged(IReadOnlyList<JudgedStep> Steps, int Days)
 public sealed partial class PlanBuilder
 {
     /// <summary>What moved between two accounts. The flows, one from each, are only there when they are averaged.</summary>
-    private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
+    private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To, Guid? Id)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
 
     /// <summary>What a budget earns or spends, or what moves one way between two accounts, by its flows.</summary>
     private sealed record Average(IReadOnlyList<Signals.FlowSignal> Flows)
@@ -47,7 +55,7 @@ public sealed partial class PlanBuilder
         public bool IsByYear => Flows.Any(f => f.Goes.IsByYear);
 
         /// <summary>The one-offs, oldest first.</summary>
-        public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name))).OrderBy(o => o.On)];
+        public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name, l.Payment.Id))).OrderBy(o => o.On)];
 
         /// <summary>What it all comes to over some weeks.</summary>
         public long For(Weeks weeks) => Flows.Sum(f => f.For(weeks.Count));

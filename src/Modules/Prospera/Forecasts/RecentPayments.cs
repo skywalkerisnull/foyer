@@ -190,6 +190,19 @@ internal static class RecentPayments
     }
 
     /// <summary>
+    /// What a payment that no rule counts comes to over the weeks when a person said that it will happen again: as often as ones like it came, by the rules above. One that nothing is like came
+    /// once in the time there are records of, but in a year at most: it would be a rare thing that people expect again and that comes less often.
+    /// </summary>
+    /// <param name="alike">What it can be like: for a transfer all that moved that way, otherwise the records.</param>
+    public static long Again(Payment one, IReadOnlyCollection<Payment> alike, Weeks weeks, DateOnly since, bool isTransfer)
+    {
+        var like = isTransfer ? [.. alike.Where(m => 3 * (Int128)m.Cents >= one.Cents && m.Cents <= 3 * (Int128)one.Cents).Select(m => m.On)] : new Sayings(alike).DatesLike(one).ToList();
+        var dates = Apart([.. like, one.On]);
+        var days = weeks.Count * 7;
+        return dates.Count > 1 ? Spread(one.Cents, dates, weeks) : Rates.Portion(one.Cents, days, Math.Clamp(weeks.To.DayNumber - since.DayNumber + 1, days, DaysOfYear));
+    }
+
+    /// <summary>
     /// What each of the large transfers in the weeks counts for when two came in them of a few in the year. The gaps tell them from a habit that just began, whatever the count: two in the
     /// weeks that are further apart than a month, and others in the year before them that weren't all of one occasion.
     /// </summary>
