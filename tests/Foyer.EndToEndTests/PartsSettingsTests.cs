@@ -48,6 +48,7 @@ public class PartsSettingsTests(Services services, Browser browser)
             return page;
         }
 
+        var heights = new List<string>();
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
         {
             var page = await SignInAsync(width, scheme);
@@ -59,19 +60,24 @@ public class PartsSettingsTests(Services services, Browser browser)
                 else await page.ScreenshotAsync(new() { Path = path });
             }
 
-            foreach (var where in new[] { "settings", "running" })
+            foreach (var where in new[] { "settings", "settings/shared", "settings/apps", "settings/apps/mise", "settings/apps/potager", "settings/apps/tablinum", "settings/apps/prospera", "settings/apps/feeding", "running" })
             {
                 await page.GotoAsync(foyer.Address + where);
-                await page.EvaluateAsync("() => document.querySelectorAll('details.more').forEach(d => d.open = true)");
-                await page.SetViewportSizeAsync(width, await page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }"));
-                foreach (var part in new[] { "Parts", "Mise", "Potager", "Tablinum", "Prospera", "Feeding" })
+                var tall = await TallAsync();
+                heights.Add($"{where} at {width}: {tall}");
+                await page.SetViewportSizeAsync(width, tall);
+                await PictureAsync(where.Replace('/', '-'));
+                if (await page.Locator("details.group").CountAsync() > 0)
                 {
-                    var section = page.Locator("main section").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = part, Exact = true, Level = 2 }) });
-                    if (await section.CountAsync() > 0) await PictureAsync($"{where}-{part}", section.First);
+                    await page.EvaluateAsync("() => document.querySelectorAll('details.group').forEach(d => d.open = true)");
+                    await page.SetViewportSizeAsync(width, await TallAsync());
+                    await PictureAsync(where.Replace('/', '-') + "-open");
                 }
 
                 await page.SetViewportSizeAsync(width, 844);
             }
+
+            Task<int> TallAsync() => page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }");
 
             await page.GotoAsync($"{foyer.Address}mise/recipes/{recipe}/prep?kg=2&when=now");
             await PictureAsync("start-sheet");
@@ -84,5 +90,7 @@ public class PartsSettingsTests(Services services, Browser browser)
 
             await page.Context.CloseAsync();
         }
+
+        await File.WriteAllLinesAsync($"{folder}/heights.txt", heights, Ct);
     }
 }

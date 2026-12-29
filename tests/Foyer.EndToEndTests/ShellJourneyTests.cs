@@ -60,7 +60,7 @@ public class ShellJourneyTests(Services services, Browser browser)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = 390, Height = 844 } });
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/shared");
         await page.GetByRole(AriaRole.Link, new() { Name = "Where home is" }).ClickAsync();
         await page.GetByLabel("Town", new() { Exact = true }).FillAsync("bris");
         await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
@@ -270,6 +270,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("a[href='/attention'] b")).ToContainTextAsync("1");
         await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Settings" }).ClickAsync();
+        await page.Locator(".subtabs").GetByRole(AriaRole.Link, new() { Name = "Apps" }).ClickAsync();
         await page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Beta" })).ToHaveCountAsync(0);
         await Expect(page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" })).Not.ToBeCheckedAsync();
@@ -369,10 +370,9 @@ public class ShellJourneyTests(Services services, Browser browser)
             if (!script) await page.Locator($"[id='{id}'] .save").ClickAsync();
         }
 
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/alpha");
         var specials = page.GetByRole(AriaRole.Switch, new() { Name = "Specials" });
         // The button is only for a browser that needs it.
-        await page.Locator("details.more > summary").ClickAsync();
         await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(await page.Locator(script ? ".part:not(.now)" : ".part").CountAsync());
         await specials.ClickAsync();
         await SaveAsync("alpha.specials");
@@ -423,7 +423,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByLabel("A child").CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Robin");
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps");
         await page.GetByRole(AriaRole.Switch, new() { Name = "Alpha on" }).UncheckAsync();
         await page.Locator("#part-alpha").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Alpha" })).ToHaveCountAsync(0);
@@ -522,7 +522,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "settings?show=changed", "settings/changes", "connections", "calendar", "calendar?view=week", "calendar?view=list", "calendar/calendars", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "settings/shared", "settings/apps", "settings/apps/alpha", "settings?show=changed", "settings/changes", "connections", "calendar", "calendar?view=week", "calendar?view=list", "calendar/calendars", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");

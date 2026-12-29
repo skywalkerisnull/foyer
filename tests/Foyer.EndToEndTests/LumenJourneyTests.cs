@@ -32,7 +32,7 @@ public class LumenJourneyTests(Services services, Browser browser)
         await Expect(ask).ToHaveCountAsync(0);
 
         // An adult turns it on for one part, told who hears.
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/shared");
         await Expect(page.Locator("main")).ToContainTextAsync("Lets Lumen look things up in Alpha");
         var row = page.Locator("[id='agree-alpha-0']");
         await Expect(row).ToContainTextAsync("Alpha may send to Nobody Pty Ltd");
