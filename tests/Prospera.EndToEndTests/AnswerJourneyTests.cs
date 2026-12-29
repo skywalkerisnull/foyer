@@ -14,6 +14,8 @@ public sealed class AnswerJourneyTests(E2eFixture fixture)
     public async Task What_was_left_out_is_put_right_by_a_tap_and_back(bool javaScript)
     {
         await using var scene = await Scene.StartAsync(fixture);
+        // Only with records of most of a year can a payment be told from what comes now and then.
+        await scene.SpendAsync(new(2026, 1, 5), -20_00, "Any Shop", "");
         var car = await scene.SpendAsync(new(2026, 12, 4), -24_000_00, "Any Dealer", "");
         var page = await scene.SignInAsync(javaScript, phone: true);
         var panel = page.Locator("#panel");
@@ -21,7 +23,7 @@ public sealed class AnswerJourneyTests(E2eFixture fixture)
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast/details");
         await Expect(page.Locator("[data-later]")).ToHaveCountAsync(0);
         await OpenFoldsAsync();
-        var again = panel.GetByRole(AriaRole.Button, new() { Name = "Will happen again: $24,000.00 on 4 December 2026" });
+        var again = panel.GetByRole(AriaRole.Button, new() { Name = "Will happen again: $24,000.00 on 4 December 2026", Exact = true });
         await BigEnoughAsync(again);
         await again.ClickAsync();
 
@@ -35,7 +37,7 @@ public sealed class AnswerJourneyTests(E2eFixture fixture)
         await Expect(panel.GetByRole(AriaRole.Heading, new() { Name = "What was said" })).ToHaveCountAsync(0);
 
         await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/transactions/{car.Id}");
-        var oneOff = panel.GetByRole(AriaRole.Button, new() { Name = "One-off: Any Dealer" });
+        var oneOff = panel.GetByRole(AriaRole.Button, new() { Name = "One-off: Any Dealer", Exact = true });
         await BigEnoughAsync(oneOff);
         await oneOff.ClickAsync();
         await Expect(panel.GetByRole(AriaRole.Button, new() { Name = "Undo one-off: Any Dealer" })).ToBeVisibleAsync();
