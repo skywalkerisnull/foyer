@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using Foyer;
 using Foyer.Host;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
@@ -21,7 +22,19 @@ public sealed class FeedingApp : IAsyncDisposable
 
     /// <summary>The same, for a test's own SQL: Feeding's tables by their plain names.</summary>
     public string Tables => Containers.Plainly(Database);
-    public IServiceProvider Services => app.Services;
+
+    /// <summary>For a test that reaches behind the API, which is then about the first child until it says otherwise. The server's own work never takes that from it.</summary>
+    public IServiceProvider Services
+    {
+        get
+        {
+            if (Feeding.Data.WhoseRecords.BabyOrNull is null) Feeding.Data.WhoseRecords.Of(1);
+            return app.Services;
+        }
+    }
+
+    /// <summary>Of the server Feeding itself runs in.</summary>
+    public IServiceProvider Own => (own ?? app)!.Services;
 
     private FeedingApp(Containers containers, string database) => (this.containers, Database) = (containers, database);
 
@@ -39,7 +52,7 @@ public sealed class FeedingApp : IAsyncDisposable
 
         // Together, as containers start.
         var port = Ports.Free();
-        var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", .. extra]));
+        var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", $"--Self:FrontUrl=http://127.0.0.1:{f.port}/", .. extra]));
         (f.app, f.own) = (await front, await own);
         // Longer than each keeps what it knows of the parts.
         await Task.Delay(TimeSpan.FromSeconds(1.2));
@@ -54,7 +67,8 @@ public sealed class FeedingApp : IAsyncDisposable
             $"--ConnectionStrings:foyer={Database}", $"--DataProtection:KeysPath={keys}", $"--Auth:Authority={containers.Issuer}", "--Auth:RequireHttpsMetadata=false", "--Auth:AssistantScope=assistant", "--Auth:Assistants:helper=Helper",
             $"--Logging:LogLevel:Default={Environment.GetEnvironmentVariable("FOYER_TEST_LOG") ?? "None"}", .. extra,
         ], [new FeedingModule { LumenStarts = true }]);
-        await server.StartFoyerAsync();
+        // What it starts goes on for as long as it runs, and must say itself which child it's about.
+        using (Feeding.Data.WhoseRecords.Nobody()) await server.StartFoyerAsync();
         return server;
     }
 
@@ -80,6 +94,23 @@ public sealed class FeedingApp : IAsyncDisposable
         give.Parameters.Add(new Npgsql.NpgsqlParameter { Value = to });
         if (await give.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException($"There's no {to} here.");
         await Task.Delay(1500); // What someone may do is a second old at most.
+    }
+
+    /// <summary>Turns one of Feeding's features off or on, for the household or one child, as an adult does in Foyer's settings, and waits until every server here goes by it.</summary>
+    public async Task TurnAsync(string feature, bool on, int? child = null)
+    {
+        using var adult = await ApiAsync();
+        using var answer = await adult.PutAsync("/v1/settings/" + feature, new StringContent(JsonSerializer.Serialize(child is null ? new { value = on ? "true" : "false" } : (object)new { value = on ? "true" : "false", subject = $"{child}" }), System.Text.Encoding.UTF8, "application/json"));
+        if (!answer.IsSuccessStatusCode) throw new InvalidOperationException($"{feature}: {(int)answer.StatusCode} {await answer.Content.ReadAsStringAsync()}");
+        foreach (var server in new[] { app, own }.OfType<WebApplication>())
+        {
+            var features = (IFeatures)server.Services.GetService(typeof(IFeatures))!;
+            for (var tries = 0; (child is null ? features.On(feature) : features.On(feature, $"{child}")) != on; tries++)
+            {
+                if (tries > 200) throw new TimeoutException($"{feature} isn't {(on ? "on" : "off")} yet.");
+                await Task.Delay(50);
+            }
+        }
     }
 
     public HttpClient NewBrowser() => new(new Cookies()) { BaseAddress = Address };

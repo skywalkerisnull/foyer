@@ -39,7 +39,7 @@ public class MealService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.Meals.IgnoreQueryFilters()
+            ? context.Meals.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.Meals.AsQueryable();
 
         return await query
@@ -81,7 +81,7 @@ public class MealService
         if (missing.Count > 0)
             throw new ArgumentException($"Unknown or deleted food ids: {string.Join(", ", missing)}", nameof(components));
 
-        var maxSort = await context.Meals.IgnoreQueryFilters().MaxAsync(m => (int?)m.SortOrder) ?? 0;
+        var maxSort = await context.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(m => (int?)m.SortOrder) ?? 0;
         var meal = new Meal
         {
             Name = name.Trim(),
@@ -169,7 +169,7 @@ public class MealService
     public async Task RestoreMealAsync(int id)
     {
         using var context = _contextFactory.CreateDbContext();
-        var meal = await context.Meals.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == id);
+        var meal = await context.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == id);
         if (meal == null) return;
         meal.IsDeleted = false;
         meal.DeletedAt = null;
@@ -326,7 +326,7 @@ public class MealService
     {
         using var context = _contextFactory.CreateDbContext();
         var mealLog = await context.MealLogs
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .Include(m => m.ComponentLogs)
             .FirstOrDefaultAsync(m => m.Id == mealLogId);
         if (mealLog == null) return;
@@ -346,7 +346,7 @@ public class MealService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.MealLogs.IgnoreQueryFilters()
+            ? context.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.MealLogs.AsQueryable();
 
         return await query

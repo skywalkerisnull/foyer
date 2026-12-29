@@ -1,0 +1,51 @@
+@inject ChildsFeatures Features
+@inject FeedingClient Api
+@* What's on for this child, each with what isn't seen without it. With one child it's all in Foyer's settings, and only said to be. *@
+<section id="features">
+    <h2>What's used@(name.Length > 0 ? $" for {name}" : "")</h2>
+    @if (found is null)
+    {
+        <p class="n">Foyer can't say just now what's turned on. Open this page again.</p>
+    }
+    else if (found.Each.Count == 0)
+    {
+        <p class="n">What isn't needed can be turned off in <a href="/settings">Foyer's settings</a>.</p>
+    }
+    else
+    {
+        <p class="n">Off, it's hidden for @(name.Length > 0 ? name : "this child") and takes nothing new. What's recorded is kept, and is back when it's on again. Nobody else's changes.</p>
+        @foreach (var (of, on, chosen, may) in found.Each)
+        {
+            var (id, called) = ($"on-{of.Id[(FeedingModule.Id.Length + 1)..]}", of.Title.ToLowerInvariant());
+            <form class="li part setting now" method="post" action="@ChildsFeaturesEndpoints.At">
+                <AntiforgeryToken /><Whose />
+                <input type="hidden" name="_handler" value="feature" />
+                <input type="hidden" name="id" value="@of.Id" />
+                <input type="hidden" name="on" value="false" />
+                <span class="grow"><strong id="@(id + "-title")">@of.Title</strong><small id="@(id + "-about")">@(on ? "" : "Off. ")@of.Description</small></span>
+                @if (may)
+                {
+                    <label class="onoff"><input class="sw2" id="@id" type="checkbox" role="switch" name="on" value="true" checked="@on" aria-labelledby="@(id + "-title")" aria-describedby="@(id + "-about")" /></label>
+                    <button class="btn save" aria-label="Save @called">Save</button>
+                    @if (chosen is not null)
+                    {
+                        <input type="hidden" name="seen" value="@chosen" />
+                        <button class="btn" id="@(id + "-back")" formaction="@ChildsFeaturesEndpoints.AsEveryone" data-stay="@id" aria-label="Same as everyone: @called">Same as everyone</button>
+                    }
+                }
+            </form>
+        }
+        @if (found.OffForAll.Count > 0)
+        {
+            <p class="n">Off for every child, in <a href="/settings">Foyer's settings</a>: @Words.And([.. found.OffForAll.Select(f => f.Title.ToLowerInvariant())]).</p>
+        }
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public int Baby { get; set; }
+    private ChildsFeatures.Found? found;
+    private string name = "";
+
+    protected override async Task OnInitializedAsync() => (name, found) = (await Api.NameAsync(), await Features.ReadAsync(Baby, default));
+}

@@ -30,7 +30,7 @@ public sealed class EventService
     public async Task<List<BabyEvent>> GetEventsInRangeAsync(DateTime fromUtc, DateTime toUtc, bool includeDeleted = false)
     {
         using var context = _contextFactory.CreateDbContext();
-        var query = includeDeleted ? context.Events.IgnoreQueryFilters() : context.Events.AsQueryable();
+        var query = includeDeleted ? context.Events.IgnoreQueryFilters([FeedingContext.Deleted]) : context.Events.AsQueryable();
         return await query
             .Where(e => e.OccurredAt >= fromUtc && e.OccurredAt <= toUtc)
             .OrderByDescending(e => e.OccurredAt)
@@ -46,7 +46,7 @@ public sealed class EventService
     public async Task<BabyEvent?> GetEventAsync(int id)
     {
         using var context = _contextFactory.CreateDbContext();
-        return await context.Events.IgnoreQueryFilters().FirstOrDefaultAsync(e => e.Id == id);
+        return await context.Events.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(e => e.Id == id);
     }
 
     public async Task<BabyEvent> CreateEventAsync(BabyEvent ev)
@@ -106,7 +106,7 @@ public sealed class EventService
     public async Task RestoreEventAsync(int id)
     {
         using var context = _contextFactory.CreateDbContext();
-        var ev = await context.Events.IgnoreQueryFilters().FirstOrDefaultAsync(e => e.Id == id);
+        var ev = await context.Events.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(e => e.Id == id);
         if (ev is null) return;
         ev.IsDeleted = false;
         ev.DeletedAt = null;

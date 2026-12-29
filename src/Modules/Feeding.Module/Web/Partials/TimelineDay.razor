@@ -58,7 +58,7 @@
             }
             else
             {
-                @foreach (var (kind, name) in Marks.Kinds.Where(k => k.Kind is (EntryKind.Sleep or EntryKind.Feed or EntryKind.Nappy) && At.Has(k.Kind) || mine.Any(e => e.Kind == k.Kind)))
+                @foreach (var (kind, name) in Marks.Kinds.Where(k => k.Kind is (EntryKind.Sleep or EntryKind.Feed or EntryKind.Nappy) && Shows(k.Kind) || mine.Any(e => e.Kind == k.Kind)))
                 {
                     <div class="lane"><span class="lane-name"><Icon Name="@Marks.IconOf(kind)" />@name</span>@Track(mine.Where(e => e.Kind == kind))</div>
                 }
@@ -73,6 +73,8 @@
     /// <summary>Of any day: this shows those that were some part of its own.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<TimelineEntry> Entries { get; set; } = [];
     [Parameter, EditorRequired] public TimelineAt At { get; set; } = null!;
+    [Parameter, EditorRequired] public Used On { get; set; } = null!;
+    private bool Shows(EntryKind kind) => At.Has(kind) && On[Switches.Of(kind)];
     private List<TimelineEntry> mine = [];
     private int asleep;
 
@@ -83,9 +85,9 @@
     /// <summary>Of a kind that isn't shown, nothing is said: none would be wrong.</summary>
     private IEnumerable<string> Sums()
     {
-        if (At.Has(EntryKind.Feed)) yield return Words.Count(mine.Count(e => Counts(e, EntryKind.Feed)), "feed", "feeds");
-        if (At.Has(EntryKind.Nappy)) yield return Words.Count(mine.Count(e => Counts(e, EntryKind.Nappy)), "nappy", "nappies");
-        if (At.Has(EntryKind.Sleep)) yield return $"{Household.Span(asleep)} sleep";
+        if (Shows(EntryKind.Feed)) yield return Words.Count(mine.Count(e => Counts(e, EntryKind.Feed)), "feed", "feeds");
+        if (Shows(EntryKind.Nappy)) yield return Words.Count(mine.Count(e => Counts(e, EntryKind.Nappy)), "nappy", "nappies");
+        if (Shows(EntryKind.Sleep)) yield return $"{Household.Span(asleep)} sleep";
     }
 
     protected override void OnParametersSet()

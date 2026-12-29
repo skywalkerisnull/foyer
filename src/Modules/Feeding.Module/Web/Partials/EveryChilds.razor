@@ -1,0 +1,11 @@
+@inject FeedingClient Api
+@* The list is the household's, and who has what is each child's: with several, it says which is which. *@
+@if (several)
+{
+    <p class="n">There's one list of medicines. Each one's name, usual limits and notes are the same for every child, and so is deleting it. Whether it's given, any limits of their own and when it was last given are kept for each child.</p>
+}
+
+@code {
+    private bool several;
+    protected override async Task OnInitializedAsync() => several = await Api.OneOfSeveralAsync() is not null;
+}

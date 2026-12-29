@@ -7,13 +7,13 @@
     <div class="done" role="status"><Icon Name="@(made is not null || Done == "unlogged" ? "check" : "bell")" /><span>@said</span>
         @if (made is not null && !already && Rights.Log)
         {
-            <form method="post" action="@FoodEndpoints.UndoAt(made.Id, At)"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo-log" /><button class="btn">Undo</button></form>
+            <form method="post" action="@FoodEndpoints.UndoAt(made.Id, At)"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo-log" /><button class="btn">Undo</button></form>
         }
     </div>
 }
 @if (Rights.Log)
 {
-    <form method="post" id="log-now" action="@FoodEndpoints.LogAt(At)" hx-disabled-elt="[form=log-now]" hidden><AntiforgeryToken /><input type="hidden" name="_handler" value="log-now" /><input type="hidden" name="client_id" value="@Guid.NewGuid()" /></form>
+    <form method="post" id="log-now" action="@FoodEndpoints.LogAt(At)" hx-disabled-elt="[form=log-now]" hidden><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="log-now" /><input type="hidden" name="client_id" value="@Guid.NewGuid()" /></form>
 }
 
 @code {
@@ -39,7 +39,7 @@
         {
             made = await Api.GetAsync<Serving>(kind == "food" ? "solids" : kind, id, Context.RequestAborted);
             already = how == "already";
-            said = $"{made.Name} {(already ? "was already recorded" : "recorded")}, {Home.When(made.Time)}";
+            said = $"{made.Name} {(already ? "was already recorded" : "recorded")}{(await Api.NameAsync() is { Length: > 0 } name ? $" for {name}" : "")}, {Home.When(made.Time)}";
         }
         catch (ApiNotFoundException)
         {

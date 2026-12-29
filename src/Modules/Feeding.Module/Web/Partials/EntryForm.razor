@@ -1,11 +1,12 @@
 @inject Sittings Sittings
+@inject Uses Uses
 @* One entry to be changed or deleted: on a page of its own, or in the sheet over the page it was opened from. *@
 @if (Panel)
 {
-    <h2 tabindex="-1">@TitleOf(Kind)</h2>
+    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" />
 }
 <Clashed With="Clash" />
-@if (Kind is "solids" or "meal")
+@if (Kind is "solids" or "meal" && on)
 {
     <EatenWith Id="@($"{(Kind == "meal" ? "meal" : "food")}-{Id}")" At="At" />
 }
@@ -15,7 +16,7 @@
     <section>
         <h2>Delete it</h2>
         <p class="n">@Open.GoesToo It can be undone.</p>
-        <form method="post" action="@Alone(At.Url(Here))" @formname="delete" @onsubmit="OnDelete" hx-disabled-elt="find button"><AntiforgeryToken /><div class="btns"><button class="btn danger">Delete</button></div></form>
+        <form method="post" action="@Alone(At.Url(Here))" @formname="delete" @onsubmit="OnDelete" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><div class="btns"><button class="btn danger">Delete</button></div></form>
     </section>
 }
 
@@ -31,6 +32,9 @@
     [Parameter] public bool Panel { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnDelete { get; set; }
+
+    private bool on;
+    protected override async Task OnInitializedAsync() => on = (await Uses.OfAsync()).Kind(Kind);
 
     public static string TitleOf(string kind) => $"Change {(kind == "event" ? "an" : "a")} {Marks.NameOf(kind).ToLowerInvariant()}";
     private string Here => $"/feeding/timeline/{Kind}/{Id}";

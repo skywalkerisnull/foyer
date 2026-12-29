@@ -1,5 +1,7 @@
 @page "/feeding/charts/{Name}"
+@attribute [ByChart]
 @using System.Globalization
+@inject FeedingClient Api
 @inject ChartMaker Maker
 @inject Household Home
 @inject Live Live
@@ -7,8 +9,8 @@
 <PageTitle>@(at?.Title ?? "Charts")</PageTitle>
 @if (at is not null && chart is not null)
 {
-    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-left="@Left" data-picture="feeding-@at.Name-@Iso(Home.Today)">
-        <div class="head"><Up /><h1>@at.Title</h1></div>
+    <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-whose="@(name.Length > 0 ? name : null)" data-left="@Left" data-picture="feeding-@at.Name-@(FileEndpoints.InAFile(name) + Iso(Home.Today))">
+        <div class="head"><Up /><h1>@at.Title</h1><WhosePage /></div>
         <nav class="seg tight" aria-label="How long">
             @foreach (var (id, name) in at.Ranges)
             {
@@ -23,6 +25,10 @@
         {
             <form class="own" method="get" action="/feeding/charts/@at.Name">
                 <input type="hidden" name="range" value="@ChartAt.Own" />
+                @if (at.Baby is { } baby)
+                {
+                    <input type="hidden" name="@CurrentBaby.Field" value="@baby" />
+                }
                 @if (at.View.Length > 0)
                 {
                     <input type="hidden" name="view" value="@at.View" />
@@ -133,6 +139,7 @@
     private ChartAt? at;
     private Chart? chart;
     private string version = "";
+    private string name = "";
 
     private static string Date(DateOnly day) => day.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);
 
@@ -142,6 +149,7 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
+        name = await Api.NameAsync();
         at = ChartAt.Of(Name, Range, View, To, Home.Today, From, Off);
         if (at is null)
         {
@@ -149,6 +157,7 @@
             return;
         }
 
+        at = at with { Baby = await Api.OneOfSeveralAsync() };
         chart = await Maker.MakeAsync(at, Context.RequestAborted);
         at = at with { Since = chart.Since, Range = at.Range.Length > 0 ? at.Range : chart.Range ?? at.Ranges[0].Id };
     }

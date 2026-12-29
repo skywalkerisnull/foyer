@@ -142,9 +142,11 @@ message ListServingsRequest {
   string first = 1;
   string last = 2;
   bool show_deleted = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message ListServingsResponse { repeated Serving servings = 1; }
-message GetServingRequest { string id = 1; }
+message GetServingRequest { string id = 1; int32 baby_id = 2; }
 message GetServingResponse { Serving serving = 1; }
 message CreateServingsRequest {
   // A UUID made by whoever creates them. Sent again, it's answered with what was made the first time.
@@ -161,18 +163,35 @@ message CreateServingsRequest {
   repeated NewFood new_foods = 7;
   // Of each. At most 500 characters.
   string notes = 8;
+  // Whose, as BabyService says.
+  int32 baby_id = 9;
+  // Other children who ate the same: each gets records of their own, and all of them are recorded or none. Nobody who's been put away. Sent again with the same client_id, it's
+  // still recorded once for each.
+  repeated int32 also_for = 10;
+  // What one of the others has reacted to is refused with a question for the person, which names each child and food. For a yes, send again with what the refusal gives for this field:
+  // a child and a food, such as "2-7". A yes is only to those: with another child or food, it's asked again about them all. The child of baby_id is never asked about, as it's been eaten.
+  repeated string also_if_reacted = 11;
 }
-message CreateServingsResponse { repeated Serving servings = 1; }
+// What was made for one of also_for.
+message ServingsOfChild { int32 baby_id = 1; repeated Serving servings = 2; }
+message CreateServingsResponse {
+  // Those of the child of baby_id.
+  repeated Serving servings = 1;
+  // The others', in the order they were asked for.
+  repeated ServingsOfChild also = 2;
+}
 message UpdateServingRequest {
   Serving serving = 1;
   string time_zone = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message UpdateServingResponse { Serving serving = 1; }
-message DeleteServingRequest { string id = 1; }
+message DeleteServingRequest { string id = 1; int32 baby_id = 2; }
 message DeleteServingResponse {}
-message RestoreServingRequest { string id = 1; }
+message RestoreServingRequest { string id = 1; int32 baby_id = 2; }
 message RestoreServingResponse { Serving serving = 1; }
-message GetSittingRequest { string id = 1; }
+message GetSittingRequest { string id = 1; int32 baby_id = 2; }
 message GetSittingResponse { Sitting sitting = 1; }
 message UpdateSittingRequest {
   string id = 1;
@@ -188,9 +207,11 @@ message UpdateSittingRequest {
   repeated int32 food_ids = 7;
   repeated int32 meal_ids = 8;
   repeated NewFood new_foods = 9;
+  // Whose, as BabyService says.
+  int32 baby_id = 10;
 }
 message UpdateSittingResponse { Sitting sitting = 1; }
-message DeleteSittingRequest { string id = 1; }
+message DeleteSittingRequest { string id = 1; int32 baby_id = 2; }
 message DeleteSittingResponse {}
-message RestoreSittingRequest { string id = 1; }
+message RestoreSittingRequest { string id = 1; int32 baby_id = 2; }
 message RestoreSittingResponse { Sitting sitting = 1; }

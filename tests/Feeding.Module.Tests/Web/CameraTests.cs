@@ -73,6 +73,26 @@ public class CameraTests(Containers containers)
         Assert.Equal(HttpStatusCode.BadGateway, down.StatusCode);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Turned_off_nobody_starts_watching_and_whoever_is_stops_at_their_next_word(bool split)
+    {
+        await using var gateway = await CameraGateway.StartAsync();
+        await using var app = await FeedingApp.StartAsync(containers, null, split, "--Camera:Gateway=" + gateway.Address);
+        var browser = await app.SignInAsync("sam");
+        Assert.Contains("/feeding/camera", await browser.PageAsync("/feeding/today"), StringComparison.Ordinal);
+        using (var on = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct)) Assert.Equal(HttpStatusCode.Created, on.StatusCode);
+        await app.TurnAsync(Switches.Camera, false);
+        using (var still = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep/5e55-10/still"), Ct)) Assert.Equal(HttpStatusCode.NotFound, still.StatusCode);
+        // Long before a picture nobody speaks for would be.
+        await app.Own.GetRequiredService<CameraWatchers>().EndAsync(TimeSpan.FromHours(1), Ct);
+        Assert.Contains(gateway.Asked, a => a.StartsWith("DELETE /nursery/whep/5e55-10", StringComparison.Ordinal));
+        var asked = gateway.Asked.Count;
+        using (var again = await browser.SendAsync(Say(HttpMethod.Post, "/feeding/camera/whep"), Ct)) Assert.Equal(HttpStatusCode.NotFound, again.StatusCode);
+        Assert.Equal(asked, gateway.Asked.Count);
+        foreach (var page in (string[])["today", "more", "charts"]) Assert.DoesNotContain("/feeding/camera", await browser.PageAsync("/feeding/" + page), StringComparison.Ordinal);
+        Assert.DoesNotContain("/feeding/camera", await browser.PageAsync("/"), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task Whoever_can_no_longer_say_theyre_watching_stops_seeing_it()
     {

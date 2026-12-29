@@ -17,7 +17,7 @@ using ConversationSummary = Feeding.Contracts.V1.ConversationSummary;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NoFeature("It has settings of its own.")]
 internal sealed class LumenGrpcService(
     IDbContextFactory<FeedingContext> contexts, ChatService chat, LumenProposalService proposals, Answers answers, LumenSettings settings, ZonedSession session, IRealTimeService changes, TimeProvider clock)
     : LumenService.LumenServiceBase
@@ -135,8 +135,13 @@ internal sealed class LumenGrpcService(
         async Task<int?> AskedAsync()
         {
             if (clientId is null) return null;
+            var whose = WhoseRecords.Baby;
+            using var all = WhoseRecords.Everyone();
             await using var db = await contexts.CreateDbContextAsync(ct);
-            return await db.ChatMessages.Where(m => m.ClientId == clientId).Select(m => (int?)m.ConversationId).FirstOrDefaultAsync(ct);
+            var asked = await db.ChatMessages.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => m.ClientId == clientId).Select(m => new { m.ConversationId, m.Conversation!.BabyId }).FirstOrDefaultAsync(ct);
+            problems.Unless(asked is null || asked.BabyId == whose, "client_id", "That id was used for something else.");
+            problems.ThrowIfAny();
+            return asked?.ConversationId;
         }
     }
 
@@ -160,7 +165,7 @@ internal sealed class LumenGrpcService(
     public override async Task<RestoreConversationResponse> RestoreConversation(RestoreConversationRequest request, ServerCallContext context)
     {
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
-        var there = await db.ChatConversations.IgnoreQueryFilters().Where(c => c.Id == request.Id)
+        var there = await db.ChatConversations.IgnoreQueryFilters([FeedingContext.Deleted]).Where(c => c.Id == request.Id && c.BabyId == WhoseRecords.Baby)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.IsDeleted, false).SetProperty(c => c.DeletedAt, (DateTime?)null), context.CancellationToken);
         if (there == 0) throw Problems.NotFound(What);
         await changes.NotifyDataChanged();
@@ -189,7 +194,7 @@ internal sealed class LumenGrpcService(
 
         // Whoever writes this has it to record, once. From here nobody's leaving stops it.
         var (at, by) = (Now, Name(context));
-        var ours = await db.ChatMessages.Where(m => m.Id == message.Id && m.DraftConfirmedAt == null)
+        var ours = await db.ChatMessages.Where(m => m.Id == message.Id && m.Conversation!.BabyId == WhoseRecords.Baby && m.DraftConfirmedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.DraftConfirmedAt, at).SetProperty(m => m.DraftConfirmedBy, by), CancellationToken.None);
         if (ours == 1)
         {
@@ -200,7 +205,7 @@ internal sealed class LumenGrpcService(
             }
             finally
             {
-                await db.ChatMessages.Where(m => m.Id == message.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.DraftOutcome, outcome), CancellationToken.None);
+                await db.ChatMessages.Where(m => m.Id == message.Id && m.Conversation!.BabyId == WhoseRecords.Baby).ExecuteUpdateAsync(s => s.SetProperty(m => m.DraftOutcome, outcome), CancellationToken.None);
                 await changes.NotifyDataChanged();
             }
         }

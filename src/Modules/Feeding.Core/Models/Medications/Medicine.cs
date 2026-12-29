@@ -1,5 +1,6 @@
 namespace Feeding.Models.Medications;
 
+/// <summary>The household's: its name, its usual limits and its notes. Whether a child is given it is that child's.</summary>
 public class Medicine : IRecord
 {
     public int Id { get; set; }
@@ -16,7 +17,6 @@ public class Medicine : IRecord
 
     public string? Notes { get; set; }
 
-    public bool IsActive { get; set; } = true;
     public int SortOrder { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
@@ -24,5 +24,6 @@ public class Medicine : IRecord
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAt { get; set; }
 
+    public ICollection<MedicineForBaby> ForBabies { get; set; } = new List<MedicineForBaby>();
     public ICollection<MedicationDose> Doses { get; set; } = new List<MedicationDose>();
 }

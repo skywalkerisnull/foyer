@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Nappies)]
 internal sealed class NappyGrpcService(Records records, FeedingService feeds) : NappyService.NappyServiceBase
 {
     private const string What = "Nappy";

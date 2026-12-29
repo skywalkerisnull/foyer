@@ -9,9 +9,10 @@ namespace Feeding.Models.Chat;
 /// can restore them. Soft-deleted. See ADR-0003 and
 /// docs/features/lumen-entry-points-and-handoffs.md.
 /// </summary>
-public class ChatConversation
+public class ChatConversation : IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <summary>Auto-derived from the first user message (trimmed).</summary>
     [MaxLength(200)]

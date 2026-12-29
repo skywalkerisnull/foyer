@@ -106,8 +106,8 @@ public class FeedsTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         await SqlAsync(app, """
-            INSERT INTO "FeedingEntries" ("DateTime","IsBF","IsEBM","IsIF","AmountEBM","AmountFormula","VitaminDAdministered","CreatedAt","IsDeleted")
-            VALUES (now(),false,true,true,' 90.0','about 60',false,now(),false)
+            INSERT INTO "FeedingEntries" ("BabyId","DateTime","IsBF","IsEBM","IsIF","AmountEBM","AmountFormula","VitaminDAdministered","CreatedAt","IsDeleted")
+            VALUES (1,now(),false,true,true,' 90.0','about 60',false,now(),false)
             """);
         var feed = Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
         Assert.Equal((90, "", false, "about 60"), (feed.EbmMl, feed.EbmNote, feed.HasFormulaMl, feed.FormulaNote));
@@ -125,8 +125,8 @@ public class FeedsTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         using var api = await app.ApiAsync();
         await SqlAsync(app, """
-            INSERT INTO "FeedingEntries" ("DateTime","IsBF","IsEBM","IsIF","WetNappies","VitaminDAdministered","CreatedAt","IsDeleted")
-            VALUES (now(),true,false,false,'L',false,now(),false)
+            INSERT INTO "FeedingEntries" ("BabyId","DateTime","IsBF","IsEBM","IsIF","WetNappies","VitaminDAdministered","CreatedAt","IsDeleted")
+            VALUES (1,now(),true,false,false,'L',false,now(),false)
             """);
         var feed = Assert.Single((await api.GetAsync<ListFeedsResponse>("feeds")).Feeds);
         Assert.True(feed.WithNappy);

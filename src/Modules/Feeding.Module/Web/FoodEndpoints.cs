@@ -24,8 +24,8 @@ internal static class FoodEndpoints
         routes.MapPost("/foods/log", async ([FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, HttpRequest request, CancellationToken ct) =>
         {
             rights.Need("solids");
-            return Back(request, await LogAsync(form["what"].ToString(), Guid.TryParse(form["client_id"], out var page) ? page : Guid.NewGuid(), api, home, ct));
-        });
+            return await BackAsync(api, request, await LogAsync(form["what"].ToString(), Guid.TryParse(form["client_id"], out var page) ? page : Guid.NewGuid(), api, home, ct));
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
         routes.MapPost("/foods/log/{kind:regex(^(food|meal)$)}-{id:int}/undo", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, Rights rights, HttpRequest request, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
@@ -39,8 +39,8 @@ internal static class FoodEndpoints
                 // Undone already, which is what was asked for.
             }
 
-            return Back(request, "unlogged");
-        });
+            return await BackAsync(api, request, "unlogged");
+        }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
     }
 
     /// <summary>What to say of it on the page that's come back to.</summary>
@@ -68,6 +68,6 @@ internal static class FoodEndpoints
         bool IsNew(Serving s) => !s.Deleted && (home.UtcNow - s.Time.ToDateTime()).Duration() < TimeSpan.FromMinutes(1);
     }
 
-    private static IResult Back(HttpRequest request, string done) => Results.LocalRedirect(
-        request.Query["on"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && int.TryParse(id, out var number) && number > 0 ? $"/feeding/{kind}s/{number}?done={done}" : FoodsAt.Of(request.Query).Url(done));
+    private static async Task<IResult> BackAsync(FeedingClient api, HttpRequest request, string done) => Results.LocalRedirect(await api.ToAsync(
+        request.Query["on"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && int.TryParse(id, out var number) && number > 0 ? $"/feeding/{kind}s/{number}?done={done}" : FoodsAt.Of(request.Query).Url(done)));
 }

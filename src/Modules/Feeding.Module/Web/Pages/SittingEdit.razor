@@ -1,4 +1,5 @@
 @page "/feeding/solids/sitting/{Id}"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject FeedingClient Api
 @inject Household Home
 @inject NavigationManager Nav
@@ -7,8 +8,8 @@
 <PageTitle>@SittingForm.Title</PageTitle>
 @if (fields is not null)
 {
-    <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
-        <div class="head"><h1>@SittingForm.Title</h1></div>
+    <div class="wrap narrow fd" data-zone="@Home.Zone.Id" data-baby="@Api.Baby">
+        <div class="head"><h1>@SittingForm.Title</h1><WhosePage List="@at.Url()" /></div>
         <SittingForm Id="@Id" At="at" Sitting="sitting" Fields="fields" Errors="errors" Clash="clash" OnSave="SaveAsync" OnDelete="DeleteAsync" />
     </div>
 }
