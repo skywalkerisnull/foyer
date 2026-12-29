@@ -42,7 +42,7 @@ else if (outlook is not null)
             {
                 @if (wait is not null) { <p class="n">You'll be told once, when the weather looks suitable. This lasts until @GardenText.Day(DayOf(wait.Until), Clock.Today).</p> }
                 <div class="btns">
-                    <a class="btn p" href="/potager/spray/new@(product is null ? "" : "?for=" + product.Id)">I've sprayed</a>
+                    <a class="btn @(outlook.NeedsWeather ? null : "p")" href="/potager/spray/new@(product is null ? "" : "?for=" + product.Id)">I've sprayed</a>
                     @if (wait is not null) { <form method="post" action="/potager/spray/stop"><AntiforgeryToken /><input type="hidden" name="id" value="@wait.Id" /><input type="hidden" name="product" value="@product?.Id" /><button class="btn">Stop waiting</button></form> }
                     else if (!outlook.NeedsWeather) { <form method="post" action="/potager/spray/tell"><AntiforgeryToken /><input type="hidden" name="product" value="@product?.Id" /><button class="btn">Tell me when</button></form> }
                 </div>
