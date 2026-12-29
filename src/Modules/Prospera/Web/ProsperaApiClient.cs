@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -609,6 +610,26 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
 
     public Task<CheckLoanInterestResponse> CheckLoanInterestAsync(string accountId, CancellationToken ct = default) =>
         SendAsync<CheckLoanInterestResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/interestCheck", null, ct);
+
+    /// <summary>What the bank's rows on a loan say of its rate and offsets.</summary>
+    public Task<NotedTerms> GetNotedTermsAsync(string accountId, CancellationToken ct = default) => GetNotedTermsAsync(accountId, "", [], ct);
+
+    /// <summary>The same with only some lines of an offer accepted.</summary>
+    public Task<NotedTerms> GetNotedTermsAsync(string accountId, string offer, IEnumerable<int> lines, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/notedTerms{(offer.Length == 0 ? "" : $"?offer={Uri.EscapeDataString(offer)}{string.Concat(lines.Select(l => string.Create(CultureInfo.InvariantCulture, $"&lines={l}")))}")}", null, ct);
+
+    /// <summary>The loans with something on offer.</summary>
+    public async Task<IReadOnlyList<NotedTerms>> ListNotedTermsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListNotedTermsResponse>(HttpMethod.Get, "v1/notedTerms", null, ct)).Loans;
+
+    public Task<NotedTerms> UseNotedTermsAsync(UseNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:use", request, ct);
+
+    public Task<NotedTerms> UndoNotedTermsAsync(UndoNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:undo", request, ct);
+
+    public Task<NotedTerms> DismissNotedTermsAsync(DismissNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:dismiss", request, ct);
 
     public Task<Goal> CreateGoalAsync(CreateGoalRequest request, CancellationToken ct = default) =>
         SendAsync<Goal>(HttpMethod.Post, "v1/goals", request, ct);

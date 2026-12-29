@@ -1,7 +1,9 @@
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Infrastructure
 @using TermsKind = Prospera.Server.Data.TermsKind
+@using Prospera.Server.Web.Components.Loans
 @inject ProsperaApiClient Api
+@inject PageState State
 @* What the forecast goes by for one open account: what was entered, or what happens without it. /accounts/{id}/terms changes it. *@
 @if (terms is null || assumed is null) { return; } @* still loading *@
 <section class="part" id="forecast" aria-labelledby="forecast-head">
@@ -14,7 +16,11 @@
         <p>@TermsText.Without(Account, assumed)</p>
         <p><PanelLink Href="@Form" Class="@(Account.Kind.Terms() == TermsKind.Growth ? "tap" : "btn btn--primary")">@TermsText.Title(Account, false)</PanelLink></p>
     }
-    else if (Account.Kind.Terms() == TermsKind.Loan) { <details class="data-table"><summary>What it goes by</summary>@Entered</details> }
+    else if (Account.Kind.Terms() == TermsKind.Loan) { <details class="data-table" open="@(IsChosen && Noted is { State: NotedTermsState.Dismissed })"><summary>What it goes by</summary>
+        @Entered
+        @if (Noted?.Undo is not null && SaysUndo) { <PostButton Action="@($"/prospera/accounts/{Account.Id}/bank-notes/undo")" Label="Undo what the bank's notes gave" Quiet="true"><input type="hidden" name="version" value="@Noted.Version" /></PostButton> }
+        @if (Noted is { State: NotedTermsState.Dismissed } && State.MayChange) { <NotedOffer Noted="Noted" Names="Names" Today="Today" IsChosen="IsChosen" /> }
+    </details> }
     else { @Entered }
     @if (paidBp is { } paid) { <p class="small soft">Dividends in the last 12 months came to @ShareText.Percent(paid).TrimStart('+') of what it holds now. That changes nothing by itself.</p> }
     <a class="more" href="@ForecastForms.AssumptionsPage">What it assumes</a>
@@ -24,6 +30,14 @@
     [Parameter, EditorRequired] public Account Account { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
+
+    /// <summary>For a loan, what its bank says of its rate and offsets: what was dismissed can still be used here, and what was used undone.</summary>
+    [Parameter] public NotedTerms? Noted { get; set; }
+    /// <summary>Whether undoing isn't said elsewhere on the page.</summary>
+    [Parameter] public bool SaysUndo { get; set; } = true;
+
+    /// <summary>Whether somebody has just chosen lines of the offer.</summary>
+    [Parameter] public bool IsChosen { get; set; }
 
     private AccountTerms? terms;
     private Assumptions? assumed;
