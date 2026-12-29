@@ -57,6 +57,9 @@ internal sealed class DueSpending
         return IsDone(repaid) ? 0 : Math.Max(0, Weekly.Cents - Math.Max(0, Repaid(repaid) - _repaidThen!.Value));
     }
 
+    /// <summary>What a week comes to at a day's time of the year.</summary>
+    public long InMonth(long left, DateOnly day) => Line.Months is { } months ? Rates.Portion(left, months[day.Month - 1], 10_000) : left;
+
     /// <summary>What an envelope's bills and repayments come to and the amount a scenario set for it, when they are more than that.</summary>
     public (long Needed, long Amount)? PassedBy(DateOnly day, Dictionary<Guid, long> repaid)
     {

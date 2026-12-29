@@ -137,7 +137,7 @@ public static class Forecaster
                 if (due.PassedBy(day.Date, repaid) is var (needed, amount) && passed.Add((line.Id, line.ChangeId))) day.Warn(WarningKind.BillsPassAmount, day.Date, line.Account, needed, line.Name, amount);
                 var left = due.Left(day.Date, repaid);
                 if ((due.First.On ??= day.Date) == day.Date) Count(line, left);
-                var part = DayPart(left, day.Date);
+                var part = DayPart(due.InMonth(left, day.Date), day.Date);
                 day.Post(line.ToAccount is null ? EventKind.Spending : EventKind.TransferOut, line.Account, -part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.ToAccount);
                 if (line.ToAccount is { } into) day.Post(EventKind.TransferIn, into, part, SourceKind.Spending, line.Id, line.ChangeId, line.Name, line.Account);
             }

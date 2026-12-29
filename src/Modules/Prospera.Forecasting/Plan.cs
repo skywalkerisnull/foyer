@@ -90,10 +90,11 @@ public sealed record Flow(Guid Id, string Name, FlowKind Kind, Guid Account, Gui
 /// <summary>Week-to-week costs, taken in day parts. Both dates are included.</summary>
 /// <param name="Kept">What else the whole weekly amount pays for, so that a scenario can set it; null when this is all of it.</param>
 /// <param name="Set">What a scenario set the whole weekly amount to, in place of <paramref name="WeeklyCents"/>.</param>
+/// <param name="Months">What a day of each month has of the amount, January first, in ten-thousandths. Changes are to the amount and leave the months as they are. Null is all the same.</param>
 /// <param name="ToAccount">Where the money goes when it isn't spent: an account that an envelope puts it into.</param>
 public sealed record SpendingLine(Guid Id, string Name, Guid Account, long WeeklyCents, Indexation Index = Indexation.Inflation,
     DateOnly? From = null, DateOnly? To = null, Guid? ChangeId = null, DateOnly? AmountAsAt = null, Repays? Repays = null,
-    Guid? ToAccount = null, Kept? Kept = null, SetAmount? Set = null);
+    Guid? ToAccount = null, Kept? Kept = null, SetAmount? Set = null, IReadOnlyList<int>? Months = null);
 
 /// <summary>
 /// The loans and cards whose repayments come out of a weekly amount too. What is spent is only what they leave of it when it is

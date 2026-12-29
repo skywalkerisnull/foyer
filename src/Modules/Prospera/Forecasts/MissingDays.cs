@@ -45,8 +45,7 @@ internal static class MissingDays
             }
 
             if (full < LeastWeeks) continue;
-            var once = account.Where(c => c.ForAll).ToList();
-            by[account.Key] = Forecasting.Rates.Portion(own - once.Where(c => c.On <= last).Sum(c => c.Cents), weeks.Count, full) + once.Sum(c => c.Cents);
+            by[account.Key] = all + Added(weeks, account, full);
             added += by[account.Key] - all;
             stretched.Add(account.Key);
         }
@@ -61,6 +60,20 @@ internal static class MissingDays
             return 2 * ((after * full) - (before * rest)) >= (Int128)own * rest;
         }
     }
+
+    /// <summary>What the stretching of these accounts adds to a part of what counts, such as one category's.</summary>
+    public static long Added(Weeks weeks, IEnumerable<(Guid Account, DateOnly On, long Cents, bool ForAll)> part, IReadOnlyDictionary<Guid, DateOnly> ends, IReadOnlyList<Guid> stretched) =>
+        part.Where(c => stretched.Contains(c.Account)).GroupBy(c => c.Account).Sum(a => Added(weeks, a, Full(weeks, ends[a.Key])));
+
+    private static long Added(Weeks weeks, IEnumerable<(Guid Account, DateOnly On, long Cents, bool ForAll)> account, int full)
+    {
+        var (last, own) = (weeks.From.AddDays((7 * full) - 1), account.Where(c => !c.ForAll).ToList());
+        return Forecasting.Rates.Portion(own.Where(c => c.On <= last).Sum(c => c.Cents), weeks.Count, full) - own.Sum(c => c.Cents);
+    }
+
+    /// <summary>What some days before the start come to when each has its month's part, in ten-thousandths, of a cost that is evened out over the year.</summary>
+    public static long InMonths(long cents, int days, DateOnly start, IReadOnlyList<int> months) =>
+        Forecasting.Rates.Portion(cents, Enumerable.Range(1, days).Sum(d => (long)months[start.AddDays(-d).Month - 1]), 10_000L * days);
 
     /// <summary>How many of the weeks have records up to a day, all of the week.</summary>
     public static int Full(Weeks weeks, DateOnly end) =>

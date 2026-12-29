@@ -8,7 +8,10 @@ namespace Prospera.Server.Forecasts.Signals;
 /// <param name="Since">When its records begin, whether or not it had a payment then.</param>
 /// <param name="IsTransfer">Whether it is between two accounts, and so has no words to go by and only its own payments to be like.</param>
 /// <param name="Group">What it was split from: a budget's money one way. The ordinary rule goes by all of that together, so with nothing found it says what it would without a split. Null is alone.</param>
-internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, string? Group = null);
+/// <param name="Began">When each account's own records begin, for telling a month of nothing from one that isn't here. Null when all began with the flow's.</param>
+/// <param name="Ended">The last day of the records of the accounts that are missing some since. Null when none is.</param>
+internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, string? Group = null,
+    IReadOnlyDictionary<Guid, DateOnly>? Began = null, IReadOnlyDictionary<Guid, DateOnly>? Ended = null);
 
 /// <summary>The rule for ordinary weeks that the steps build on. Everything it is given is from before the day it is asked on.</summary>
 /// <param name="payments">Those in the weeks that are to count, of all flows of its group.</param>
@@ -23,13 +26,12 @@ internal sealed class Records
 {
     private readonly Dictionary<(int Way, string Words), Payment[]> bySaying;
     private readonly Dictionary<(int Way, Guid Account), Payment[]> byAccount;
-    private readonly long leastOnce;
 
     /// <param name="all">What a payment that isn't a transfer can be like.</param>
     /// <param name="leastOnce">From what size one can be a one-off, as the rule that asks has it.</param>
     public Records(IEnumerable<Payment> all, long leastOnce = RecentPayments.UsualOnceCents)
     {
-        this.leastOnce = leastOnce;
+        LeastOnce = leastOnce;
         var words = new Dictionary<string, string>();
         var known = all.Where(p => p.Cents != 0).Select(p =>
         {
@@ -42,6 +44,8 @@ internal sealed class Records
 
         static Payment[] BySize(IEnumerable<Payment> some) => [.. some.OrderBy(p => Math.Abs(p.Cents)).ThenBy(p => p.On).ThenBy(p => p.Id)];
     }
+
+    public long LeastOnce { get; }
 
     /// <summary>All that any of these could be like by <see cref="RecentPayments.HasSameWords"/> or <see cref="RecentPayments.IsClose"/>, and some more.</summary>
     /// <param name="some">Those in <paramref name="weeks"/> weeks, on which the rule's limit for a far bigger one depends.</param>
@@ -62,7 +66,7 @@ internal sealed class Records
 
         // Only one far bigger than the rest is held against others on its account: RecentPayments.IsBig, over those the same way. Refunds aren't among the rest.
         var total = some.GroupBy(p => Math.Sign(p.Cents)).ToDictionary(g => g.Key, g => g.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents)));
-        foreach (var on in large.Where(p => RecentPayments.IsBig(Math.Abs(p.Cents), total[Math.Sign(p.Cents)], weeks, leastOnce)).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
+        foreach (var on in large.Where(p => RecentPayments.IsBig(Math.Abs(p.Cents), total[Math.Sign(p.Cents)], weeks, LeastOnce)).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
         return near.Values;
 
         void Take(Payment[]? from, IEnumerable<Payment> like, int part, int whole)
@@ -200,6 +204,9 @@ internal sealed class Known
     public bool HasLike(Payment one) => Flow.IsTransfer
         ? Ever.Any(m => Math.Sign(m.Cents) == Math.Sign(one.Cents) && 3 * Int128.Abs(m.Cents) >= Math.Abs(one.Cents) && Math.Abs(m.Cents) <= 3 * Int128.Abs(one.Cents) && Math.Abs(m.On.DayNumber - one.On.DayNumber) >= UsualSizes.DaysApart)
         : records.HasLike(one, alikeBefore);
+
+    /// <summary>From what size a payment can be a one-off by the ordinary rule.</summary>
+    public long LeastOnce => records.LeastOnce;
 
     /// <summary>All that some of its payments could be like.</summary>
     public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some, Weeks weeks) => records.Near(some, weeks.Count, alikeBefore);

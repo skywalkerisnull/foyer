@@ -24,6 +24,16 @@ public class MissingDaysTests
         Assert.Equal([KeyValuePair.Create(Card, 1_400_00L)], MissingDays.Lacking(650_00, covered, new Dictionary<Guid, int> { [Card] = 28 }, Everyday, moneyOut: true));
     }
 
+    /// <summary>One category's part of it, $100 a week on the card for nine weeks: 900 x 13 / 9 = 1,300, so 400 more. What was paid from the account that goes on is as it is.</summary>
+    [Fact]
+    public void A_part_of_what_was_spent_is_stretched_by_its_own_payments() =>
+        Assert.Equal(400_00, MissingDays.Added(Weeks, [.. Weekly(Everyday, 300_00, 0, 13), .. Weekly(Card, 100_00, 0, 9)], new Dictionary<Guid, DateOnly> { [Card] = CardEnds }, [Card]));
+
+    /// <summary>$280 for 28 days, 27 of them in December, which has twice a usual day, and one in November, which has nine tenths: 27 x 20 + 9 = 549.</summary>
+    [Fact]
+    public void Days_in_a_dear_month_lack_more() =>
+        Assert.Equal(549_00, MissingDays.InMonths(280_00, 28, new(2026, 12, 28), [.. Enumerable.Repeat(9_000, 11), 20_000]));
+
     [Fact]
     public void The_week_that_the_records_end_in_is_left_out()
     {
