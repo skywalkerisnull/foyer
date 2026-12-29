@@ -101,13 +101,27 @@ public static class GardenSettings
     public static readonly Setting<int> SprayAgain = Setting.Number("potager.spray_again", Section + nameof(SprayAgain), "How soon to be reminded to spray again, in days",
         "Before the label allows it, for what has days before spraying again. It's in Jobs, and never a notification.", 2, 0, 7) with { Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
-    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead, SprayWind, SprayGust, SprayRainFree, SprayAgain,
+    public static readonly Setting<int> SprayWaits = Sprays(Setting.Number("potager.spray_waits", Section + nameof(SprayWaits), "\"Tell me when\" waits for", "For a good time to spray. Then it's forgotten, and can be asked again. What's been asked already keeps its day.", 14, 3, 30)) with { Measure = "days" };
+
+    public static readonly Setting<int> SprayTellBefore = Sprays(Setting.Number("potager.spray_tell_before", Section + nameof(SprayTellBefore), "A good time to spray is told of ahead by", "To whoever pressed \"Tell me when\".", SprayTelling.Usual.Before.Hours, 1, 6)) with { Measure = "hours" };
+
+    /// <summary>The three never cross.</summary>
+    public static readonly Setting<TimeOnly> SprayTellFrom = Sprays(Setting.TimeOfDay("potager.spray_tell_from", Section + nameof(SprayTellFrom), "Earliest to be told of a good time to spray", "One that starts early is told of the evening before.", SprayTelling.Usual.From, new(4, 0), new(10, 0)));
+
+    public static readonly Setting<TimeOnly> SprayTellEvening = Sprays(Setting.TimeOfDay("potager.spray_tell_evening", Section + nameof(SprayTellEvening), "The next morning's good time to spray is told of from", "The evening before, for one that starts before noon.", SprayTelling.Usual.Evening, new(15, 0), new(19, 0)));
+
+    public static readonly Setting<TimeOnly> SprayTellTo = Sprays(Setting.TimeOfDay("potager.spray_tell_to", Section + nameof(SprayTellTo), "Latest to be told of a good time to spray", "Nobody's told from then until the morning, so nobody's woken for it.", SprayTelling.Usual.To, new(20, 0), new(23, 0)));
+
+    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead, SprayWind, SprayGust, SprayRainFree, SprayAgain, SprayWaits, SprayTellBefore, SprayTellFrom, SprayTellEvening, SprayTellTo,
         LastWeeks, UseThisSeason, LowMark, FillSooner, HotDay, LookAgain, NearlyReady, ToPantryWithin, ListsShow, ListsPast, MapSteps, MapTurn, CopyGap, MapUndo, MapUndoFor, ForecastDays, PantryWait, NoticesLook];
 
     internal static JobTimes Times(this ISettings settings) => new(settings.Get(LookAgain), settings.Get(NearlyReady), settings.Get(LastWeeks));
     internal static WaterWhen Filling(this ISettings settings) => new(settings.Get(LowMark) / 100.0, settings.Get(FillSooner), settings.Get(HotDay));
     internal static int TurnStep(this ISettings settings) => int.Parse(settings.Get(MapTurn), System.Globalization.CultureInfo.InvariantCulture);
 
+    internal static SprayTelling Telling(this ISettings settings) => new(settings.Get(SprayTellFrom), settings.Get(SprayTellTo), settings.Get(SprayTellEvening), TimeSpan.FromHours(settings.Get(SprayTellBefore)));
+
+    private static Setting<T> Sprays<T>(Setting<T> setting) => setting with { Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
     private static Setting<T> Homes<T>(Setting<T> setting) => setting with { Needs = PotagerPolicies.Plan };
     private static Setting<T> Everyones<T>(Setting<T> setting) => setting with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = Jobs };
     private static Setting<T> Runs<T>(Setting<T> setting) => setting with { Highest = SettingLevel.Platform, Lowest = SettingLevel.Platform, Group = Running };

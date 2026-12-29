@@ -70,7 +70,7 @@ service SprayService {
     option (google.api.http) = {delete: "/v1/sprays/{id}"};
   }
 
-  // Asks for the caller to be told, once, when the weather next looks suitable. It lasts two weeks. Asked again for the same product, the two weeks start again.
+  // Asks for the caller to be told, once, when the weather next looks suitable. It lasts two weeks, unless the home has it otherwise. Asked again for the same product, that starts again.
   rpc AskForSprayWindow(AskForSprayWindowRequest) returns (AskForSprayWindowResponse) {
     option (google.api.http) = {
       post: "/v1/spray-waits"

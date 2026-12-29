@@ -10,7 +10,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, INotifier notifier, IFeatures features) : SprayService.SprayServiceBase
+public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, PantryHeldBack heldBack, ISettings settings, INotifier notifier, IFeatures features) : SprayService.SprayServiceBase
 {
 
     [NeedsFeature(Switches.Spraying)]

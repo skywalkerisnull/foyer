@@ -11,7 +11,7 @@ public class SprayWindowsTests
 
     private static DateTimeOffset At(int day, int hour, int minute = 0) => new(2027, 1, day, hour, minute, 0, TimeSpan.FromHours(11));
     private static SpraySpell Window(int day, int from, int to) => new(At(day, from), At(day, from).AddHours(to - from));
-    private static SpraySpell? Tell(DateTimeOffset now, params SpraySpell[] windows) => SprayWindows.Tell(now, Home, windows);
+    private static SpraySpell? Tell(DateTimeOffset now, params SpraySpell[] windows) => SprayWindows.Tell(now, Home, windows, SprayTelling.Usual);
 
     [Fact]
     public void An_hour_before_it_starts()
@@ -37,6 +37,18 @@ public class SprayWindowsTests
     [Theory]
     [InlineData(21), InlineData(23), InlineData(3), InlineData(5)]
     public void Nobody_is_woken_for_it(int hour) => Assert.Null(Tell(At(5, hour), Window(5, hour, hour + 1), Window(6, 7, 11)));
+
+    [Fact, Setting("potager.spray_tell_before"), Setting("potager.spray_tell_from"), Setting("potager.spray_tell_evening"), Setting("potager.spray_tell_to")]
+    public void The_home_has_its_own_hours_to_be_told_in()
+    {
+        Assert.Equal(SprayTelling.Usual, new Chosen().Telling());
+        var theirs = new Chosen((GardenSettings.SprayTellBefore, 3), (GardenSettings.SprayTellFrom, new TimeOnly(8, 0)), (GardenSettings.SprayTellEvening, new TimeOnly(16, 0)), (GardenSettings.SprayTellTo, new TimeOnly(20, 0))).Telling();
+        SpraySpell? Told(DateTimeOffset now, SpraySpell window) => SprayWindows.Tell(now, Home, [window], theirs);
+        var (morning, noon) = (Window(6, 9, 12), Window(5, 12, 13));
+        Assert.Equal((null, noon, noon, null), (Told(At(5, 8, 59), noon), Told(At(5, 9), noon), Told(At(5, 12), noon), Told(At(5, 12, 1), noon)));
+        Assert.Equal((null, morning, null), (Told(At(5, 15, 59), morning), Told(At(5, 16), morning), Told(At(5, 20), morning)));
+        Assert.Equal((null, morning), (Told(At(6, 7, 59), morning), Told(At(6, 8), morning)));
+    }
 
     [Fact]
     [Setting("home.clock")]

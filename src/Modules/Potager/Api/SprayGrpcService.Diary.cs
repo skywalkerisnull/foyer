@@ -129,7 +129,7 @@ public sealed partial class SprayGrpcService
         var (ct, who) = (context.CancellationToken, Subject(context.User()));
         Guid? product = request.ProductId.Length == 0 ? null : Rpc.Id(request.ProductId, "Product");
         if (product is not null && !await db.SprayProducts.AnyAsync(p => p.Id == product && !p.PutAway, ct)) throw Rpc.NotFound("Product");
-        var until = Revisions.At(clock.Now + SprayNotices.WaitsFor);
+        var until = Revisions.At(clock.Now.AddDays(settings.Get(GardenSettings.SprayWaits)));
         await db.Database.ExecuteSqlAsync($"INSERT INTO potager.spray_waits (id, product_id, subject, until) VALUES ({Guid.CreateVersion7()}, {product}, {who}, {until}) ON CONFLICT (subject, product_id) DO UPDATE SET until = EXCLUDED.until", ct);
         return new() { Wait = (await WaitsAsync(context.User(), ct)).First(w => w.ProductId == (product?.ToString() ?? "")) };
     }
