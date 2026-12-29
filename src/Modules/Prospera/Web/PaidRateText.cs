@@ -1,15 +1,13 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Savings;
 
 namespace Prospera.Server.Web;
 
 /// <summary>What an account's own interest shows it has paid, in words.</summary>
 internal static class PaidRateText
 {
-    /// <summary>Where no balance of the bank's own agrees with the account's yet. It has to name something that <see cref="Savings.BankBalances"/> goes by.</summary>
-    public const string Unproven = "Reconcile a statement to see what it pays.";
-
     /// <summary>The most of a moving rate that is said: the last few tell which way it goes.</summary>
     private const int MostMoves = 3;
 
@@ -46,8 +44,12 @@ internal static class PaidRateText
 
     public static string Both(PaidRate rate) => $"It {(rate.Moving.Count > 0 ? $"paid {RateText.Format(rate.RateBp)} in" : $"has paid about {RateText.Format(rate.RateBp)} since")} {Month(rate.From)}, and the forecast goes by {RateText.Format(rate.EnteredBp)}.";
 
-    /// <summary>What two people asking at different times are told is the same thing: which rate no longer fits, and since when. One that moves is the same thing for as long as it does.</summary>
-    public static string Occasion(PaidRate rate) => $"{rate.EnteredBp} {DayText.ForInput((rate.Moving.Count > 1 ? rate.Moving[1].From : rate.From).ToDay())}";
+    /// <summary>What two people asking at different times are told is the same thing: which rate no longer fits, and since when. One that moves is the same thing until it has gone much further.</summary>
+    public static string Occasion(PaidRate rate) => $"{rate.EnteredBp} {DayText.ForInput((rate.Moving.Count > 1 ? LastSaid(rate.Moving) : rate.From).ToDay())}";
+
+    /// <summary>The first month of a movement, or the last that was as far again from the one it was said for.</summary>
+    private static Google.Type.Date LastSaid(IReadOnlyList<PaidMove> moving) =>
+        moving.Skip(2).Aggregate(moving[1], (said, next) => Math.Abs(next.RateBp - said.RateBp) >= PaidRateComparison.SaidAgainBp ? next : said).From;
 
     /// <summary>The month a payment is mostly for: many are for the last night of a month to the one before the last of the next.</summary>
     public static string Month(Google.Type.Date from) => from.ToDay().AddDays(14).ToString("MMMM yyyy", CultureInfo.InvariantCulture);

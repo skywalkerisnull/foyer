@@ -79,7 +79,7 @@ enum PaidRateState {
   // The rate entered no longer fits it, by the home's setting for how far out that is.
   PAID_RATE_STATE_DIFFERS = 3;
   // The same as one of the two before, but somebody dismissed or undid it, or answered another while the rate kept moving: then it is quiet
-  // until the rate stays, and can still be used.
+  // until the rate stays or is half a percent from the one that was answered, and can still be used.
   PAID_RATE_STATE_DISMISSED = 4;
   // The forecast takes no rate for an account of this kind.
   PAID_RATE_STATE_ONLY_TOLD = 5;

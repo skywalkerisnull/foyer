@@ -150,6 +150,7 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
                             from c in sorted.DefaultIfEmpty()
                             orderby l.Date, l.TransactionId, l.Part
                             select new { t.AccountId, Line = new LoanLine(l.TransactionId, l.Part > 0, l.Date, l.AmountCents, t.MatchText, c!.Name) }).ToListAsync(ct)).ToLookup(l => l.AccountId, l => l.Line);
+        var banks = await BankBalances.ReadAsync(db, accounts, ledgers, ct);
         var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Where(t => ids.Contains(t.AccountId)).ToDictionaryAsync(t => t.AccountId, ct);
         var told = (await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordType == RecordTypes.Account && ids.Contains(c.RecordId) && c.Fields.Any(f => f.Field == RecordedRates.Field || f.Field == Field))
             .OrderBy(c => c.Id).ToListAsync(ct)).ToLookup(c => c.RecordId);
@@ -169,7 +170,7 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
         Shown? PaidOf(AccountEntity account)
         {
             var (paid, doubtful) = InterestReceived.Find(lines[account.Id]);
-            return paid.Count == 0 ? null : InterestChecker.Paid(new(ledgers.Of(account), paid, doubtful, today, BankBalances.Of(account, ledgers)));
+            return paid.Count == 0 ? null : InterestChecker.Paid(new(ledgers.Of(account), paid, doubtful, today, [.. banks[account.Id]]));
         }
     }
 

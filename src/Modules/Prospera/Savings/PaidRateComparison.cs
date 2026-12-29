@@ -21,6 +21,9 @@ internal sealed record EnteredTerms(IReadOnlyList<EnteredRate> Rates, int BonusB
 /// <param name="UseBp">The rate that accepting enters, without the bonus. Null when it can't be.</param>
 internal sealed record PaidRateComparison(PaidRateState State, int? EnteredBp, int? UseBp)
 {
+    /// <summary>While a rate keeps moving, how far it goes from what was last answered before it is said again.</summary>
+    public const int SaidAgainBp = 50;
+
     /// <param name="canUse">Whether the forecast takes a rate for this account.</param>
     /// <param name="answered">The rate somebody last used, undid or dismissed.</param>
     /// <param name="limitBp">How far out a rate no longer fits.</param>
@@ -38,8 +41,8 @@ internal sealed record PaidRateComparison(PaidRateState State, int? EnteredBp, i
         return new(IsAnswered() ? PaidRateState.Dismissed : PaidRateState.Differs, entered, use);
 
         // It is asked about again once the account has paid another rate since, even if that is over. While it moves nearly every month, one answer is
-        // for all of it until it stays: another each month would be a nuisance.
-        bool IsAnswered() => (answered is { } told && paid.Moving.Count > 1 && told.From >= paid.Moving[1].From) || IsTheSame();
+        // until it stays or has gone much further: another each month would be a nuisance.
+        bool IsAnswered() => (answered is { } told && paid.Moving.Count > 1 && told.From >= paid.Moving[1].From && Math.Abs(paid.RateBp - told.RateBp) < SaidAgainBp) || IsTheSame();
         bool IsTheSame() => answered is { } told && Math.Abs(paid.RateBp - told.RateBp) < limitBp && !paid.Earlier.Any(e => e.From > told.From && Math.Abs(e.RateBp - told.RateBp) >= limitBp);
     }
 

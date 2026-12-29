@@ -6,8 +6,12 @@
     <div class="part-head"><h2 id="paid-rate-head">What it pays</h2></div>
     @if (State.MayChange && Said == "used" && rate.Undo is not null) { <p>The forecast goes by this now.</p> }
     else if (Said == "undone") { <p>The forecast's rate is as it was.</p> }
-    else if (Said == "dismissed") { <p>You won't be told again @(rate.Moving.Count > 0 ? "until the rate stops moving" : "unless it pays another rate").</p> }
-    @if (rate.State == PaidRateState.Unproven) { <p><a href="/prospera/accounts/@AccountId/reconcile">@PaidRateText.Unproven</a></p> }
+    else if (Said == "dismissed") { <p>You won't be told again @(rate.Moving.Count > 0 ? "until the rate stays, or has moved a lot further" : "unless it pays another rate").</p> }
+    @if (rate.State == PaidRateState.Unproven)
+    {
+        @* What BankBalances goes by. *@
+        <p><a href="/prospera/import">Import a newer file</a>, or <a href="/prospera/accounts/@AccountId/reconcile">reconcile a statement</a>, to see what it pays.</p>
+    }
     else if (rate.State != PaidRateState.Unspecified)
     {
         <p><strong>@PaidRateText.Paid(rate)</strong> @string.Join(" ", new[] { PaidRateText.Besides(rate), PaidRateText.Beside(rate) }.OfType<string>())</p>

@@ -132,6 +132,8 @@ public sealed class PaidRateTests
         Assert.Equal(PaidRateState.Differs, Beside(Moving(470, 9, steady), Entered(450)).State);
         // What was dismissed or used in September isn't asked about again in October, and October's can be used.
         Assert.Equal(new(PaidRateState.Dismissed, 470, 500), Beside(Moving(500, 10, steady, september), Entered(470), new(new(2026, 9, 1), 470)));
+        // Half a percent from what was answered, it is.
+        Assert.Equal((PaidRateState.Dismissed, PaidRateState.Differs), (Beside(Moving(519, 11, steady, september), Entered(470), new(new(2026, 9, 1), 470)).State, Beside(Moving(520, 11, steady, september), Entered(470), new(new(2026, 9, 1), 470)).State));
         // Something answered while it still stayed was about another rate.
         Assert.Equal(PaidRateState.Differs, Beside(Moving(500, 10, steady, september), Entered(450), new(new(2026, 2, 1), 450)).State);
         // It stays from October on, far from what was used.
@@ -169,13 +171,16 @@ public sealed class PaidRateTests
         rate.Moving.Add([Move(3, 450), Move(9, 465, true), Move(10, 478, true), Move(11, 490)]);
 
         Assert.Contains("Paid 4.9% a year in November 2026.</strong> The rate has been moving: about 4.65%, about 4.78%, 4.9%. The forecast goes by 5%.", await DrawAsync(rate), StringComparison.Ordinal);
-        Assert.Contains("until the rate stops moving", await DrawAsync(rate, said: "dismissed"), StringComparison.Ordinal);
+        Assert.Contains("until the rate stays, or has moved a lot further", await DrawAsync(rate, said: "dismissed"), StringComparison.Ordinal);
         Assert.Equal("It paid 4.9% in November 2026, and the forecast goes by 5%.", PaidRateText.Both(rate));
         // The next month's is the same thing to be told of.
         var next = rate.Clone();
         next.From = new DateOnly(2026, 12, 1).ToProtoDate();
         next.Moving.Add(Move(12, 505));
         Assert.Equal(PaidRateText.Occasion(rate), PaidRateText.Occasion(next));
+        // Until it is half a percent from where it was first said, which is another thing.
+        next.Moving.Add(new Contracts.V1.PaidMove { From = new DateOnly(2027, 1, 1).ToProtoDate(), RateBp = 515 });
+        Assert.NotEqual(PaidRateText.Occasion(rate), PaidRateText.Occasion(next));
 
         rate.Moving.RemoveAt(1);
         rate.Moving.RemoveAt(1);
@@ -187,7 +192,7 @@ public sealed class PaidRateTests
     {
         var unproven = await DrawAsync(new() { AccountId = "one", State = PaidRateState.Unproven });
 
-        Assert.Contains("Reconcile a statement to see what it pays.", unproven, StringComparison.Ordinal);
+        Assert.Contains("Import a newer file</a>, or <a href=\"/prospera/accounts/one/reconcile\">reconcile a statement</a>, to see what it pays.", unproven, StringComparison.Ordinal);
         Assert.DoesNotContain("<form", unproven, StringComparison.Ordinal);
         Assert.DoesNotContain("%", unproven, StringComparison.Ordinal);
     }

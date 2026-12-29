@@ -64,7 +64,9 @@ public sealed class PaidRateJourneyTests(E2eFixture fixture)
     }
 
     /// <summary>Interest on each 1st up to December, each for the month before at its own rate, on $20,000 and what was paid before, and a finished statement of the last.</summary>
-    private static async Task PayAsync(Scene scene, Account account, params int[] rates)
+    internal static Task PayAsync(Scene scene, Account account, params int[] rates) => PayAsync(scene, account, proven: true, rates);
+
+    internal static async Task PayAsync(Scene scene, Account account, bool proven, int[] rates)
     {
         var balance = 2_000_000L;
         foreach (var (i, bp) in rates.Index())
@@ -75,6 +77,7 @@ public sealed class PaidRateJourneyTests(E2eFixture fixture)
             balance += cents;
         }
 
+        if (!proven) return;
         var address = $"/prospera/v1/accounts/{account.Id}/reconciliation";
         var open = await scene.Api.CallAsync<Reconciliation>(HttpMethod.Post, address, new StartReconciliationRequest { StatementDate = Scene.Day(new(2026, 12, 1)), ClosingCents = balance });
         var lines = (await scene.Api.CallAsync<AccountReconciliation>(HttpMethod.Get, address)).Lines.Select(l => l.TransactionId);

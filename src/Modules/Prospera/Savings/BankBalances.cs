@@ -1,3 +1,5 @@
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
 using Prospera.Forecasting.Checks;
 using Prospera.Server.Data;
 using Prospera.Server.Loans;
@@ -11,8 +13,14 @@ namespace Prospera.Server.Savings;
 internal static class BankBalances
 {
     /// <summary>
-    /// The balances of finished statements. A bank file's isn't among them: an import keeps neither the balance its file gave nor whether the account agreed with it, and an
-    /// opening worked back from a file looks the same as one somebody typed. Whatever keeps a bank's balance later, a file's or a bank feed's, is added here.
+    /// The balances of finished statements, and those that the files of confirmed imports gave. An import that was removed says nothing any more. Whether one agrees
+    /// is for the reader to work out each time, so a correction since takes the proof away by itself.
     /// </summary>
-    public static IReadOnlyList<Entry> Of(AccountEntity account, AccountLedgers ledgers) => [.. ledgers.FinishedOf(account.Id)];
+    public static async Task<ILookup<Guid, Entry>> ReadAsync(ProsperaDbContext db, IReadOnlyList<AccountEntity> accounts, AccountLedgers ledgers, CancellationToken ct)
+    {
+        var ids = accounts.Select(a => a.Id).ToArray();
+        var files = await db.Imports.AsNoTracking().Where(i => i.AccountId != null && ids.Contains(i.AccountId.Value) && i.State == ImportState.Confirmed && i.BankBalanceOn != null)
+            .Select(i => new { AccountId = i.AccountId!.Value, On = i.BankBalanceOn!.Value, Cents = i.BankBalanceCents!.Value }).ToListAsync(ct);
+        return files.Select(f => (f.AccountId, Balance: new Entry(f.On, f.Cents))).Concat(ids.SelectMany(id => ledgers.FinishedOf(id).Select(s => (AccountId: id, Balance: s)))).ToLookup(b => b.AccountId, b => b.Balance);
+    }
 }

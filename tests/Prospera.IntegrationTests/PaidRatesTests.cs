@@ -1,5 +1,6 @@
 using System.Net;
 using Foyer.Tests;
+using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.Hosting;
 using Prospera.Contracts.V1;
@@ -168,11 +169,71 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
         Assert.Equal((PaidRateState.Unproven, 0, "", 0), (seen.State, seen.RateBp, seen.Offer, await ListedAsync()));
         Assert.Empty(seen.Months);
         var page = await browser.ReadPageAsync($"/prospera/accounts/{savings.Id}");
-        Assert.Contains("Reconcile a statement to see what it pays.", page, StringComparison.Ordinal);
+        Assert.Contains("reconcile a statement</a>, to see what it pays.", page, StringComparison.Ordinal);
         Assert.DoesNotContain("/paid-rate/use", page, StringComparison.Ordinal);
 
         await ReconcileAsync(savings, held);
         Assert.Equal((PaidRateState.Differs, 475, 1), ((await ReadAsync(savings)).State, (await ReadAsync(savings)).RateBp, await ListedAsync()));
+    }
+
+    /// <summary>Interest at 4.75% on each 1st from July, as a bank's file gives it with what the account held after it.</summary>
+    private static string InterestFile(long? balance)
+    {
+        var (held, text) = (Opening, "Date,Amount,Description,Balance\n");
+        for (var on = new DateOnly(2026, 7, 1); on.Year == 2026; on = on.AddMonths(1))
+        {
+            var cents = (long)decimal.Round((decimal)held * 475 * on.AddDays(-1).Day / 3_650_000, MidpointRounding.AwayFromZero);
+            held += cents;
+            text += FormattableString.Invariant($"{on:dd/MM/yyyy},{cents / 100m:0.00},Interest paid,{(balance is null ? "" : $"{(held + balance.Value) / 100m:0.00}")}\n");
+        }
+
+        return text;
+    }
+
+    private async Task<Import> ImportAsync(Account account, string text, string name)
+    {
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", new StartImportRequest { AccountId = account.Id, FileName = name, Content = ByteString.CopyFromUtf8(text) });
+        var preview = await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
+        return await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken });
+    }
+
+    [Fact]
+    public async Task A_files_own_balance_bears_the_rate_out_for_as_long_as_the_account_agrees_and_the_import_is_there()
+    {
+        var savings = await AddAsync();
+        await ImportAsync(savings, InterestFile(balance: null), "without.csv");
+        Assert.Equal(PaidRateState.Unproven, (await ReadAsync(savings)).State);
+
+        // It brings nothing new, but says what the bank has.
+        var same = await ImportAsync(savings, InterestFile(balance: 0), "with.csv");
+        Assert.Equal((0, 6), (same.Result.Saved, same.Result.AlreadyImported));
+        Assert.Equal((PaidRateState.Offered, 475), ((await ReadAsync(savings)).State, (await ReadAsync(savings)).RateBp));
+
+        // A correction since takes that away by itself, and back again.
+        var now = await home.AccountAsync(savings.Id);
+        var corrected = Edit(now);
+        corrected.OpeningBalanceCents = Opening + 2_000_00;
+        now = await home.PutAsync<Account>($"/prospera/v1/accounts/{savings.Id}", corrected);
+        Assert.Equal(PaidRateState.Unproven, (await ReadAsync(savings)).State);
+        corrected = Edit(now);
+        corrected.OpeningBalanceCents = Opening;
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{savings.Id}", corrected);
+        Assert.Equal(PaidRateState.Offered, (await ReadAsync(savings)).State);
+
+        // So does removing the import that said it. The rows are the other's, and stay.
+        await home.RemoveImportAsync(same);
+        Assert.Equal(6, (await home.TransactionsAsync(savings)).Count);
+        Assert.Equal(PaidRateState.Unproven, (await ReadAsync(savings)).State);
+    }
+
+    [Fact]
+    public async Task A_files_balance_that_differs_bears_nothing_out()
+    {
+        var savings = await AddAsync();
+
+        await ImportAsync(savings, InterestFile(balance: 1_500_00), "differs.csv");
+
+        Assert.Equal((PaidRateState.Unproven, 0), ((await ReadAsync(savings)).State, (await ReadAsync(savings)).RateBp));
     }
 
     [Fact]
