@@ -46,11 +46,25 @@
             @foreach (var part in InOrder(mine.Select(s => s.Part).Concat(hiddenMine.Select(h => h.Key)).Where(p => p != ModuleSet.Home).Distinct()))
             {
                 var id = SettingsPlace.OwnOf(part);
-                <section id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)">
-                    <h2>@NameOf(part), for you</h2>
-                    @foreach (var s in mine.Where(s => s.Part == part)) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" /> }
+                var own = mine.Where(s => s.Part == part).ToList();
+                RenderFragment rows = @<text>
+                    @foreach (var s in own) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" Homes="homes.Contains(s.Id)" /> }
                     @if (hiddenMine.Contains(part)) { <HiddenNote Of="hiddenMine[part]" Link="adult" /> }
-                </section>
+                </text>;
+                @if (mine.Count > SettingsLook.Most)
+                {
+                    <details class="group" id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)" open="@(Lands(id) || own.Any(s => YourSettingRow.IdOf(s.Id) is var row && (row == At || row == Saved)))">
+                        <summary><span class="grow">@NameOf(part), for you</span><small>@SettingsLook.Count(own)</small></summary>
+                        @rows
+                    </details>
+                }
+                else
+                {
+                    <section id="@id" tabindex="@(Lands(id) ? -1 : null)" data-land="@Lands(id)">
+                        <h2>@NameOf(part), for you</h2>
+                        @rows
+                    </section>
+                }
             }
         }
         else if (page == SettingsPlace.Apps)
@@ -59,7 +73,7 @@
                 <h2>Apps</h2>
                 @foreach (var p in parts)
                 {
-                    <form class="li part now app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@Lands("part-" + p.Id)" method="post" action="/settings/part">
+                    <form class="li part now one-app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@Lands("part-" + p.Id)" method="post" action="/settings/part">
                         <AntiforgeryToken />
                         <input type="hidden" name="id" value="@p.Id" />
                         <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />

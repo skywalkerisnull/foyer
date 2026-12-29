@@ -21,14 +21,14 @@
         {
             <section>
                 <h2>Being tried</h2>
-                @foreach (var s in tried) { <a class="li" href="@("/running#" + Uri.EscapeDataString(s.Id))"><span class="grow"><strong>@s.Title</strong><small>Goes back to @RunningLook.Words(s, s.Trial.Before) unless you keep it.</small></span><Icon Name="right" /></a> }
+                @foreach (var s in tried) { <a class="li" href="@SettingsPlace.At(RunningLook.Page, s.Id)"><span class="grow"><strong>@s.Title</strong><small>Goes back to @RunningLook.Words(s, s.Trial.Before) unless you keep it.</small></span><Icon Name="right" /></a> }
             </section>
         }
         @if (all.Settings.Where(s => s.HasAfterRestart).ToList() is { Count: > 0 } waiting)
         {
             <section>
                 <h2>Waiting for a restart</h2>
-                @foreach (var s in waiting) { <a class="li" href="@("/running#" + Uri.EscapeDataString(s.Id))"><span class="grow"><strong>@s.Title</strong><small>@RunningLook.Words(s, s.Value) now, @RunningLook.Words(s, s.AfterRestart) after.</small></span><Icon Name="right" /></a> }
+                @foreach (var s in waiting) { <a class="li" href="@SettingsPlace.At(RunningLook.Page, s.Id)"><span class="grow"><strong>@s.Title</strong><small>@RunningLook.Words(s, s.Value) now, @RunningLook.Words(s, s.AfterRestart) after.</small></span><Icon Name="right" /></a> }
             </section>
         }
         @if (groups.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing is changed here: everything is as built in, or as the server's files or the home have it.")</p> }
@@ -36,10 +36,21 @@
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var (name, under) in SettingsLook.Under(group.Settings, s => s.Group))
+                @foreach (var (name, under) in closed ? RunningLook.Closed(group.Settings) : SettingsLook.Under(group.Settings, s => s.Group))
                 {
-                    if (name.Length > 0) { <h3>@name</h3> }
-                    foreach (var s in under) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }
+                    RenderFragment rows = @<text>@foreach (var s in under) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }</text>;
+                    if (closed)
+                    {
+                        <details class="group" open="@under.Any(s => s.Trial is not null || s.Id == At || s.Id == Saved || s.Id == Refused)">
+                            <summary><span class="grow">@(name)</span><small>@SettingsLook.Count(under.Count, under.Count(RunningLook.IsChanged))</small></summary>
+                            @rows
+                        </details>
+                    }
+                    else
+                    {
+                        if (name.Length > 0) { <h3>@name</h3> }
+                        @rows
+                    }
                 }
                 @if (hidden.Contains(group.Part)) { <HiddenNote Of="hidden[group.Part]" /> }
             </section>
@@ -65,6 +76,8 @@
     [SupplyParameterFromQuery] public string? At { get; set; }
     private string? Wrong => Error is { Length: > 0 } said ? said[..Math.Min(said.Length, 300)] : null;
     private SettingsView view = SettingsView.All;
+    /// <summary>Too long to show at once: each group is closed until it's asked for, but one with something being tried in it.</summary>
+    private bool closed;
     private ListRunningSettingsResponse? all;
     private IReadOnlyList<RunningLook.Group> groups = [];
     private HashSet<string> shown = [];
@@ -80,6 +93,7 @@
         groups = RunningLook.Groups(found.Settings, view, NameOf);
         hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);
         groups = [.. groups, .. hidden.Where(h => groups.All(g => g.Part != h.Key)).Select(h => new RunningLook.Group(h.Key, []))];
+        closed = view.IsAll && found.Settings.Count > SettingsLook.Most;
         shown = [.. groups.SelectMany(g => g.Settings).Select(s => s.Id)];
         all = found;
     }

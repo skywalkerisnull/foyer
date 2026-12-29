@@ -16,7 +16,7 @@ public class PartsSettingsTests(Services services, Browser browser)
     {
         if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
         await using var foyer = await Arrangement.StartAsync(services, split: false, ["mise", "potager", "tablinum", "prospera", "feeding"],
-            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule()], null, "--Foyer:RunBy=alex", "--Home:FirstIn=test-parent", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35");
+            () => [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Tablinum.TablinumModule(), new Prospera.Server.ProsperaModule(), new Feeding.Module.FeedingModule()], null, ["--Foyer:RunBy=alex", "--Home:FirstIn=test-parent", "--Mise:Doneness=well_done", "--Mise:OvenHeats=35", .. Arrangement.WithLumen]);
         using var api = await foyer.ApiAsync("parent");
         async Task<JsonElement> SaysAsync(HttpResponseMessage answer)
         {
@@ -36,13 +36,18 @@ public class PartsSettingsTests(Services services, Browser browser)
             steps = new[] { "Rub the beef with oil and salt.", "Roast it.", "Rest it, then slice." },
         }, Ct))).GetProperty("id").GetString();
 
-        async Task<IPage> SignInAsync(int width, ColorScheme scheme)
+        // An invented household: two babies, a child who signs in, and some of it changed.
+        foreach (var baby in new[] { "Wren", "Jay" }) await SaysAsync(await api.PostAsJsonAsync("/feeding/v1/babies", new { name = baby, clientId = Guid.NewGuid().ToString("N") }, Ct));
+        await SaysAsync(await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct));
+        foreach (var (id, value) in new[] { ("home.week_starts", "Sunday"), ("mise.weeks_ahead", "4"), ("prospera.leave_out_unusual", "false") }) await SaysAsync(await api.PutAsJsonAsync("/v1/settings/" + id, new { value }, Ct));
+
+        async Task<IPage> SignInAsync(int width, ColorScheme scheme, string who = "alex")
         {
             var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 } });
             context.SetDefaultTimeout(10_000);
             var page = await context.NewPageAsync();
             await page.GotoAsync(foyer.Address.ToString());
-            await page.Locator("input[name=username]").FillAsync("alex");
+            await page.Locator("input[name=username]").FillAsync(who);
             await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
             await Expect(page.Locator("#me")).ToBeVisibleAsync();
             return page;
@@ -76,6 +81,16 @@ public class PartsSettingsTests(Services services, Browser browser)
 
                 await page.SetViewportSizeAsync(width, 844);
             }
+
+            page = await SignInAsync(width, scheme, "child-robin");
+            await page.GotoAsync(foyer.Address + "settings");
+            heights.Add($"a child's settings at {width}: {await TallAsync()}");
+            await page.SetViewportSizeAsync(width, await TallAsync());
+            await PictureAsync("settings-child");
+            await page.Context.CloseAsync();
+            page = await SignInAsync(width, scheme);
+            await page.GotoAsync(foyer.Address + "settings?q=week");
+            await PictureAsync("settings-found");
 
             Task<int> TallAsync() => page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }");
 

@@ -386,6 +386,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             await Expect(specials).ToBeFocusedAsync();
             // A list by keyboard changes at each key: nothing is saved until it's said.
+            await page.GotoAsync(foyer.Address + "settings/shared");
             await page.GetByLabel("Time zone", new() { Exact = true }).FocusAsync();
             await page.Keyboard.PressAsync("ArrowDown");
             await page.Keyboard.PressAsync("ArrowDown");
@@ -393,6 +394,7 @@ public class ShellJourneyTests(Services services, Browser browser)
             await Expect(page.GetByLabel("Time zone", new() { Exact = true })).Not.ToHaveValueAsync("Australia/Brisbane");
             await page.ReloadAsync();
             await Expect(page.GetByLabel("Time zone", new() { Exact = true })).ToHaveValueAsync("Australia/Brisbane");
+            await page.GotoAsync(foyer.Address + "settings/apps/alpha");
         }
 
         await page.GetByLabel("Cooking", new() { Exact = true }).SelectOptionAsync("curry");
@@ -533,6 +535,7 @@ public class ShellJourneyTests(Services services, Browser browser)
                     var found = await page.EvaluateAsync<string[]>("""
                         () => { const out = []; const m = document.querySelector('main');
                           for (const e of [document.documentElement, m]) if (e.scrollWidth > e.clientWidth) out.push('scrolls sideways');
+                          for (const e of document.querySelectorAll('.settings-page .part')) if (e.offsetHeight > 400) out.push(`${e.getAttribute('id')} is ${e.offsetHeight} high`);
                           for (const e of document.querySelectorAll('.ib,.sw,.tab,.btn,.row,.box,summary,select,.themes button,.dots label')) { if (!e.checkVisibility({ contentVisibilityAuto: true })) continue; const r = e.getBoundingClientRect();
                             if (r.width && (r.height < 38 || r.width < 38)) out.push(`${e.className || e.tagName} is ${Math.round(r.width)}x${Math.round(r.height)}`);
                             if (r.width && (r.left < 0 || r.right > innerWidth + 1)) out.push(`${e.className} is off the side`); }

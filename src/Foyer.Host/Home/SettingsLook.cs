@@ -61,7 +61,9 @@ internal static class SettingsLook
     }
 
     /// <summary>"12, 3 changed".</summary>
-    public static string Count(IReadOnlyCollection<Contract> settings) => settings.Count + (settings.Count(IsChanged) is > 0 and var changed ? $", {changed} changed" : "");
+    public static string Count(IReadOnlyCollection<Contract> settings) => Count(settings.Count, settings.Count(IsChanged));
+    public static string Count(IReadOnlyCollection<YourSetting> settings) => Count(settings.Count, settings.Count(s => s.HasChosen));
+    public static string Count(int all, int changed) => all + (changed > 0 ? $", {changed} changed" : "");
 
     /// <summary>One thing that was found: what it is now, where it lives, and the way there.</summary>
     internal sealed record Found(string Address, string Title, string Value, string Where);

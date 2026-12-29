@@ -14,6 +14,10 @@ internal static class RunningLook
     public static IReadOnlyList<Group> Groups(IEnumerable<RunningSetting> settings, SettingsView view, Func<string, string> nameOf) =>
         [.. from s in settings where SettingsLook.Shown(view, IsChanged(s), [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name)]) group s by s.Part into part select new Group(part.Key, [.. part.OrderBy(s => s.Group, StringComparer.Ordinal)])];
 
+    /// <summary>A part's groups when each is closed: every one has a name to be opened by.</summary>
+    public static IReadOnlyList<(string Name, IReadOnlyList<RunningSetting> Settings)> Closed(IReadOnlyList<RunningSetting> settings) =>
+        [.. settings.GroupBy(s => s.Group, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key.Length > 0 ? g.Key : g.Count() == settings.Count ? "All of it" : "Other settings", (IReadOnlyList<RunningSetting>)[.. g]))];
+
     public static bool IsChanged(RunningSetting s) => s.Says is not null || s.Trial is not null;
 
     public static string Words(RunningSetting s, string value) => SettingsLook.Words(s.Kind, value, s.Choices, s.Measure);

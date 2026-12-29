@@ -213,7 +213,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         async Task TurnAsync(bool on)
         {
-            await page.GotoAsync(foyer.Address + "settings");
+            await page.GotoAsync(foyer.Address + "settings/apps");
             await page.GetByRole(AriaRole.Switch, new() { Name = "Prospera on" }).ClickAsync();
             await Expect(page.Locator("#switcher nav a", new() { HasText = "Prospera" })).ToHaveCountAsync(on ? 1 : 0);
             await Arrangement.SettleAsync();
@@ -279,7 +279,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         var found = new List<string>();
         foreach (var (address, other) in (IEnumerable<(string, string)>)
         [
-            ("/", "prospera"), ("/search", "prospera"), ("/attention", "prospera"), ("/people", "prospera"), ("/settings", "prospera"), ("/mise/plan", "prospera"), ("/mise/recipes", "prospera"), ("/mise/shopping", "prospera"),
+            ("/", "prospera"), ("/search", "prospera"), ("/attention", "prospera"), ("/people", "prospera"), ("/settings", "prospera"), ("/settings/apps/mise", "prospera"), ("/mise/plan", "prospera"), ("/mise/recipes", "prospera"), ("/mise/shopping", "prospera"),
             ("/prospera/overview", "mise"), ("/prospera/accounts", "mise"), ("/prospera/people", "mise"), ("/prospera/people/add", "mise"), ("/prospera/transactions", "mise"),
             ("/settings", "feeding"), ("/mise/plan", "feeding"), ("/mise/recipes", "feeding"), ("/prospera/overview", "feeding"), ("/prospera/categories", "feeding"), ("/prospera/people", "feeding"),
             ("/feeding", "prospera"), ("/feeding", "mise"), ("/feeding/timeline", "prospera"),

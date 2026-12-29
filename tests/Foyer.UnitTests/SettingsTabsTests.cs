@@ -99,7 +99,7 @@ public sealed partial class SettingsTabsTests
         moves.Goes(path + "?" + string.Join('&', asks));
         await using var renderer = new HtmlRenderer(services, services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
         var with = path.StartsWith("/settings/apps/", StringComparison.Ordinal) ? new Dictionary<string, object?> { ["App"] = path["/settings/apps/".Length..] } : [];
-        return WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<Host.Components.Pages.Settings>(ParameterView.FromDictionary(with))).ToHtmlString()));
+        return WebUtility.HtmlDecode(await renderer.Dispatcher.InvokeAsync(async () => (path == "/running" ? await renderer.RenderComponentAsync<Host.Components.Pages.Running>() : await renderer.RenderComponentAsync<Host.Components.Pages.Settings>(ParameterView.FromDictionary(with))).ToHtmlString()));
     }
 
     private static string[] Tabs(string page) => [.. TabLink().Matches(page).Select(m => m.Groups[1].Value)];
@@ -155,8 +155,38 @@ public sealed partial class SettingsTabsTests
         Assert.DoesNotContain("any more", there);
         Assert.Equal([("", "Beds", "5"), (" open", "Water", "15, 1 changed")], Groups(await PageAsync("/settings/apps/beta", saved: "beta.s9")));
         Assert.Empty(Groups(await PageAsync("/settings/apps/alpha")));
+    }
 
-        static IEnumerable<(string, string, string)> Groups(string page) => Section().Matches(page).Select(m => (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value));
+    private static IEnumerable<(string, string, string)> Groups(string page) => Section().Matches(page).Select(m => (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value));
+
+    [Fact]
+    public async Task Someones_own_are_closed_by_app_when_theres_many()
+    {
+        Household();
+        Assert.Empty(Groups(await PageAsync("/settings")));
+        var own = Own("beta", "s3");
+        own.Chosen = "5";
+        api.Says["/v1/people/me/settings"] = new ListYourSettingsResponse { Settings = { Own("home", "week"), Own("alpha", "seats"), own, Enumerable.Range(4, 17).Select(n => Own("beta", "s" + n)) } };
+        Assert.Equal([("", "Alpha, for you", "1"), ("", "Beta, for you", "18, 1 changed")], Groups(await PageAsync("/settings")));
+        foreach (var (at, saved) in new[] { ("yours-of-beta", (string?)null), ("yours-beta.s9", null), (null!, "yours-beta.s9") })
+            Assert.Equal([("", "Alpha, for you", "1"), (" open", "Beta, for you", "18, 1 changed")], Groups(await PageAsync("/settings", at: at, saved: saved)));
+    }
+
+    [Fact]
+    public async Task Running_Foyers_groups_are_closed_but_what_is_being_tried_and_the_one_come_for()
+    {
+        Household();
+        Assert.Empty(Groups(await PageAsync("/running", runs: true)));
+        static RunningSetting Run(string part, int n, string group) => new() { Id = $"{part}.r{n}", Part = part, Title = "r" + n, Group = group, Kind = Kind.Number, Value = "4", BuiltIn = "4" };
+        var tried = Run("beta", 30, "Water");
+        tried.Trial = new() { Before = "3", Until = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTime(DateTime.UnixEpoch) };
+        api.Says["/v1/running/settings"] = new ListRunningSettingsResponse { Settings = { Enumerable.Range(1, 20).Select(n => Run("home", n, n < 6 ? "Beds" : "Sign-in")), tried } };
+        var page = await PageAsync("/running", runs: true);
+        Assert.Equal([("", "Beds", "5"), ("", "Sign-in", "15"), (" open", "Water", "1, 1 changed")], Groups(page));
+        Assert.Contains("href=\"/running?at=beta.r30#beta.r30\"", page);
+        foreach (var (at, saved) in new[] { ("home.r2", (string?)null), (null!, "home.r2") })
+            Assert.Equal([(" open", "Beds", "5"), ("", "Sign-in", "15"), (" open", "Water", "1, 1 changed")], Groups(await PageAsync("/running", runs: true, at: at, saved: saved)));
+        Assert.Empty(Groups(await PageAsync("/running", runs: true, query: "r1")));
     }
 
     [Fact]
@@ -285,5 +315,5 @@ public sealed partial class SettingsTabsTests
 
     [GeneratedRegex("<a href=\"([^\"]+)\"(?: aria-current=\"[a-z]+\")?>(?:Yours|Shared|Apps|Running Foyer)</a>")] private static partial Regex TabLink();
     [GeneratedRegex("<form class=\"li part[^\"]*\" id=\"([^\"]+)\"")] private static partial Regex Form();
-    [GeneratedRegex("<details class=\"group\"( open)?><summary><span class=\"grow\">([^<]*)</span><small>([^<]*)</small>")] private static partial Regex Section();
+    [GeneratedRegex("<details class=\"group\"(?: id=\"[^\"]*\")?(?: tabindex=\"-1\" data-land)?( open)?><summary><span class=\"grow\">([^<]*)</span><small>([^<]*)</small>")] private static partial Regex Section();
 }
