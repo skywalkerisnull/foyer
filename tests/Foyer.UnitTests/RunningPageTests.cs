@@ -87,6 +87,19 @@ public sealed partial class SettingsPageTests
         Assert.Contains(", in MB</legend>", await RunningAsync(Running(Setting.Size("odd.s", null, "Odd", "Odd.", 5 << 20, 1 << 20, 9 << 20), $"{5 << 20}")));
     }
 
+    /// <summary>Such as the day a part's weeks start on: the usual day would be said even when another was chosen.</summary>
+    [Fact]
+    public async Task What_a_part_keeps_itself_isnt_said_to_be_as_usual()
+    {
+        var kept = Running(Setting.Weekday("odd.w", null, "Weeks start on", "Odd.", DayOfWeek.Monday), "Monday");
+        Assert.Contains("<small>Monday. ", await RunningAsync(kept));
+        kept.Takes = SettingTakes.Converts;
+        var row = Drawn(await RunningAsync(kept));
+        Assert.Contains("<small>Kept with its part's records: Settings has what it is now. Usually Monday.", row);
+        Assert.DoesNotContain("<small>Monday. ", row);
+        Assert.DoesNotContain("action=\"/running/say\"", row);
+    }
+
     [Fact]
     public void A_long_list_is_under_its_groups_names()
     {

@@ -17,7 +17,7 @@ public class SafeToSpendTests
 
     private static SafeToSpendResult Example() => SafeToSpend.Calculate(357546, Today, 35, Pay, Schedule, [Reserve(28000), Reserve(9000)], [(156892, 223900), (80000, 0)]);
 
-    private static SpendingReserve Reserve(long weekly, params (DateOnly, long)[] bills) => new((from, to) => BudgetCalendar.PartsBetween(weekly, from, to), bills);
+    private static SpendingReserve Reserve(long weekly, params (DateOnly, long)[] bills) => new((from, to) => BudgetCalendar.PartsBetween(weekly, from, to, DateOnly.MinValue), bills);
 
     [Fact]
     public void The_worked_example()

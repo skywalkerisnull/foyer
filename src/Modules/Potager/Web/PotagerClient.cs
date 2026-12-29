@@ -17,9 +17,14 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
 
     public Task<GetGardenResponse> GardenAsync(CancellationToken ct = default) => SendAsync<GetGardenResponse>(HttpMethod.Get, V1 + "garden", null, ct);
     /// <param name="day">Today or before: what was in the ground then.</param>
-    public Task<GetGardenResponse> GardenOnAsync(string day, CancellationToken ct = default) => SendAsync<GetGardenResponse>(HttpMethod.Get, $"{V1}garden?on={Id(day)}", null, ct);
+    public Task<GetGardenResponse> GardenOnAsync(string day, CancellationToken ct = default, ShadeDay shade = default) => SendAsync<GetGardenResponse>(HttpMethod.Get, $"{V1}garden?on={Id(day)}&shade={(int)shade}", null, ct);
     public Task<Area> SaveAreaAsync(Area area, CancellationToken ct = default) => area.Id.Length == 0
         ? SendAsync<Area>(HttpMethod.Post, V1 + "areas", area, ct) : SendAsync<Area>(HttpMethod.Put, V1 + "areas/" + Id(area.Id), area, ct);
+    public async Task<IReadOnlyList<Support>> SupportsAsync(CancellationToken ct = default) => (await SendAsync<ListSupportsResponse>(HttpMethod.Get, V1 + "supports", null, ct)).Supports;
+    /// <param name="planting">What's to climb it, in the same go.</param>
+    public Task<Support> AddSupportAsync(Support support, string planting = "", CancellationToken ct = default) => SendAsync<Support>(HttpMethod.Post, $"{V1}supports?planting_id={Id(planting)}", support, ct);
+    public Task<Support> SaveSupportAsync(Support support, CancellationToken ct = default) => SendAsync<Support>(HttpMethod.Put, V1 + "supports/" + Id(support.Id), support, ct);
+    public Task RemoveSupportAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSupportResponse>(HttpMethod.Delete, V1 + "supports/" + Id(id), null, ct);
     public Task RemoveAreaAsync(string id, CancellationToken ct = default) => SendAsync<DeleteAreaResponse>(HttpMethod.Delete, V1 + "areas/" + Id(id), null, ct);
     public Task<PlaceBedResponse> PlaceAsync(PlaceBedRequest place, CancellationToken ct = default) => SendAsync<PlaceBedResponse>(HttpMethod.Post, $"{V1}beds/{Id(place.Id)}:place", place, ct);
     public Task<UndoMoveResponse> UndoMoveAsync(string id, CancellationToken ct = default) => SendAsync<UndoMoveResponse>(HttpMethod.Post, $"{V1}garden/moves/{Id(id)}:undo", new UndoMoveRequest { Id = id }, ct);

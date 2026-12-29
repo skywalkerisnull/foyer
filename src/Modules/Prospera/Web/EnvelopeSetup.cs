@@ -39,7 +39,7 @@ internal static class EnvelopeSetup
             var weekly = typed.PositiveCents(Weekly(id), form[Weekly(id)], orZero: true);
             var kind = form[Kind(id)] == nameof(EnvelopeKind.SetAside) ? EnvelopeKind.SetAside : EnvelopeKind.Spending;
             var request = wanted.Find(w => string.Equals(w.Request.Name, name, StringComparison.OrdinalIgnoreCase)).Request;
-            if (request is null) wanted.Add((id, request = new() { BudgetId = form["budget_id"].ToString(), Name = name, Kind = kind }));
+            if (request is null) wanted.Add((id, request = new() { BudgetId = form["budget_id"].ToString(), Name = name, Kind = kind, WeekNumber = BudgetForms.WeekNumber(form) }));
             else if (request.Kind != kind) typed.Wrong(Kind(id), $"{request.Name} is one envelope, so choose the same for each part of it.");
             request.WeeklyCents += weekly;
             (accounts.Contains(id) ? request.AccountIds : request.CategoryIds).Add(id);

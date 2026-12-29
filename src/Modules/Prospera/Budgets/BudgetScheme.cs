@@ -48,7 +48,7 @@ public sealed class BudgetScheme(
     /// <summary>The first day an envelope counts: its own start, or the budget's when that is later.</summary>
     public DateOnly StartOf(EnvelopeEntity envelope) => envelope.StartWeek > budget.StartWeek ? envelope.StartWeek : budget.StartWeek;
 
-    /// <summary>The Mondays on which what something counts as may change.</summary>
+    /// <summary>The days on which what something counts as may change.</summary>
     public IEnumerable<DateOnly> Turns =>
         Envelopes.SelectMany(e => new[] { StartOf(e), e.ArchivedFrom ?? budget.StartWeek }).Append(budget.StartWeek).Concat(sharing.Turns).Where(d => d >= budget.StartWeek).Distinct();
 

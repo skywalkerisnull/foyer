@@ -80,6 +80,8 @@ message ListJobsResponse {
   repeated Job done_today = 2;
   // A frost that's likely tonight, with something growing it would harm. Not there otherwise, nor when the weather's hours old.
   FrostWarning frost = 3;
+  // "Strong wind tomorrow afternoon (gusts to 70 km/h): check ties and stakes." Empty when none's forecast, nothing's climbing, or the weather's hours old.
+  string wind = 4;
 }
 
 message FrostWarning {

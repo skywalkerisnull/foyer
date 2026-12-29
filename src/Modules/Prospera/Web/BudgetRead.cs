@@ -37,11 +37,11 @@ internal sealed record BudgetRead(BudgetAddress At, HouseholdNames Names, Budget
     public string? AgainstTheWeek()
     {
         if (!At.IsMonth || Now is null || Period.Envelopes.Count == 0 || !Now.Envelopes.Select(e => e.EnvelopeId).SequenceEqual(Period.Envelopes.Select(e => e.EnvelopeId))) return null;
-        var (more, sunday, last) = (Period.Envelopes.Sum(e => e.LeftCents) - Now.Envelopes.Sum(e => e.LeftCents), Now.To.ToDay(), At.To);
-        if (more == 0 || sunday == last) return null;
-        return more > 0 && sunday < last
-            ? $"The month view counts each day of {BudgetText.MonthName(last)}. It is {MoneyText.Format(more)} more than the week view, which is the budget for {Span(sunday.AddDays(1), last)}."
-            : more < 0 && sunday > last ? $"The month view stops at {BudgetText.Day(last)}. It is {MoneyText.Format(-more)} less than the week view, which is the budget for {Span(last.AddDays(1), sunday)}."
+        var (more, end, last) = (Period.Envelopes.Sum(e => e.LeftCents) - Now.Envelopes.Sum(e => e.LeftCents), Now.To.ToDay(), At.To);
+        if (more == 0 || end == last) return null;
+        return more > 0 && end < last
+            ? $"The month view counts each day of {BudgetText.MonthName(last)}. It is {MoneyText.Format(more)} more than the week view, which is the budget for {Span(end.AddDays(1), last)}."
+            : more < 0 && end > last ? $"The month view stops at {BudgetText.Day(last)}. It is {MoneyText.Format(-more)} less than the week view, which is the budget for {Span(last.AddDays(1), end)}."
             : null;
 
         static string Span(DateOnly from, DateOnly to) => from == to ? BudgetText.Day(from) : $"{BudgetText.Day(from)} to {BudgetText.Day(to)}";
@@ -60,7 +60,7 @@ internal sealed record EnvelopeRead(BudgetAddress At, HouseholdNames Names, GetE
     public bool HasStopped => Envelope.ArchivedFrom?.ToDay() <= At.Today;
 
     /// <summary>This week, or the envelope's first when that is still to come.</summary>
-    public DateOnly NextStart => new[] { Prospera.Server.Budgets.BudgetCalendar.WeekStart(At.Today), Envelope.StartWeek.ToDay() }.Max();
+    public DateOnly NextStart => new[] { Prospera.Server.Budgets.BudgetCalendar.WeekStart(At.Today, At.Budget.WeekStarts.ToDay()), Envelope.StartWeek.ToDay() }.Max();
 
     /// <summary>The day a move counts from, unless another is chosen.</summary>
     public DateOnly AsAt => At.To < At.Today ? At.To : At.Today;

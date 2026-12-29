@@ -515,9 +515,9 @@ public class BudgetApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         var ct = TestContext.Current.CancellationToken;
         var envelope = (await scene.EnvelopeAsync(1000)).Envelope;
 
-        envelope = await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 2000 }, ct);
+        envelope = (await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 2000 }, ct)).Envelope;
         await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 5000, FromWeek = Day(2027, 1, 6) }, ct);
-        envelope = await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 3000, FromWeek = Day(2027, 1, 4) }, ct);
+        envelope = (await scene.Api.SetEnvelopeAmountAsync(new() { Id = envelope.Id, WeeklyCents = 3000, FromWeek = Day(2027, 1, 4) }, ct)).Envelope;
 
         Assert.Equal([(Day(2026, 11, 2), 1000), (Day(2026, 12, 21), 2000), (Day(2027, 1, 4), 3000)], envelope.Amounts.Select(a => (a.FromWeek, a.WeeklyCents)));
         Assert.Equal(2000, envelope.WeeklyCents);
