@@ -1,7 +1,7 @@
 @inject Rights Rights
 @if (Rights.Change(Kind))
 {
-    <form method="post" action="@At.Url($"/feeding/timeline/{Kind}/{Id}/restore")"><AntiforgeryToken /><input type="hidden" name="_handler" value="undo" /><button class="btn">@Name</button></form>
+    <form method="post" action="@At.Url($"/feeding/timeline/{Kind}/{Id}/restore")"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@Name</button></form>
 }
 
 @code {

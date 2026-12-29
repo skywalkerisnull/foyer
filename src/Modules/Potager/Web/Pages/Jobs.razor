@@ -23,11 +23,20 @@
                 {
                     <div class="li part">
                         <Icon Name="@Picture(job.Kind)" />
-                        <span class="grow"><strong>@job.Title</strong><small>@job.Detail</small></span>
+                        <span class="grow" data-picks="@(job.Kind == JobKind.Harvest ? $"{job.AboutId} {job.BedId}" : null)"><strong>@job.Title</strong><small>@job.Detail</small></span>
                         <div class="btns" style="margin-top:0">
                         @if (job.Kind == JobKind.Harvest && Context.User.May(PotagerPolicies.Harvests)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Record it: @job.Title">Record it</a> }
                         else if (job.Kind == JobKind.Sow && Context.User.May(PotagerPolicies.Plan)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Plant it: @job.Title">Plant it</a> }
-                        @if (may && job.Kind == JobKind.Fill)
+                        @if (job.Kind == JobKind.SprayAgain)
+                        {
+                            // Sprayed, it's recorded with its days before picking. The other only says not this time.
+                            @if (maySpray)
+                            {
+                                <a class="btn" href="/potager/spray" aria-label="Look at the weather: @job.Title">Look</a>
+                                <form method="post" action="/potager/jobs/done"><AntiforgeryToken /><input type="hidden" name="id" value="@job.Id" /><input type="hidden" name="at" /><button class="btn" aria-label="Not this time: @job.Title">Not this time</button></form>
+                            }
+                        }
+                        else if (may && job.Kind == JobKind.Fill)
                         {
                             <form method="post" action="/potager/beds/@job.AboutId/fill"><AntiforgeryToken /><input type="hidden" name="id" value="@Guid.CreateVersion7()" /><input type="hidden" name="at" /><input type="hidden" name="from" value="jobs" /><button class="btn" aria-label="Filled: @job.Title"><Icon Name="check" />Filled</button></form>
                         }
@@ -62,13 +71,13 @@
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private ListJobsResponse? jobs;
-    private bool may;
+    private bool may, maySpray;
 
-    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", _ => "box" };
+    private static string Picture(JobKind kind) => kind switch { JobKind.Water or JobKind.Fill or JobKind.FirstFill => "drop", JobKind.Feed => "plus", JobKind.Sow => "potager", JobKind.SprayAgain => "spray", _ => "box" };
 
     protected override async Task OnInitializedAsync()
     {
-        may = Context.User.May(PotagerPolicies.Jobs);
+        (may, maySpray) = (Context.User.May(PotagerPolicies.Jobs), Context.User.May(PotagerPolicies.Spray));
         jobs = await Api.JobsAsync(Context.RequestAborted);
     }
 }

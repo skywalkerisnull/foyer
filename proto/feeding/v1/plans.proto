@@ -58,7 +58,18 @@ message ListPlannedMealsRequest {
   string first = 1;
   // At most 92 days.
   string last = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message ListPlannedMealsResponse { repeated PlannedMeal planned_meals = 1; }
-message SetPlannedMealRequest { PlannedMeal planned_meal = 1; }
+message SetPlannedMealRequest {
+  PlannedMeal planned_meal = 1;
+  int32 baby_id = 2;
+  // Other children to plan the same for, all of them or none. It's added to what each has planned for that meal already, and nothing of theirs is taken off. Nobody who's been put away.
+  repeated int32 also_for = 3;
+  // What one of the others has reacted to is asked about too, and then a yes is sent here, as CreateServingsRequest says: "2-7". The refusal gives this and even_if_reacted together, and
+  // both have to be sent.
+  repeated string also_if_reacted = 4;
+}
+// That of the child of baby_id.
 message SetPlannedMealResponse { PlannedMeal planned_meal = 1; }

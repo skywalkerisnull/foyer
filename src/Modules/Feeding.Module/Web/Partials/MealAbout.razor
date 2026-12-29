@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @inject Household Home
 @inject Rights Rights
 @* What there is to say of a meal: on its own page, and beside the drawing. *@
@@ -17,12 +18,12 @@
 }
 @if (Of.Reacted)
 {
-    <p class="n">@(Of.Named ? "Ask your doctor before giving it." : "To something in it. Ask your doctor before giving it again.") <a href="/feeding/reactions">Reactions</a></p>
+    <p class="n">@(Of.Named ? "Ask your doctor before giving it." : "To something in it. Ask your doctor before giving it again.") <a href="@Api.To("/feeding/reactions")">Reactions</a></p>
 }
 <div class="btns"><LogFood Of="Of" Now="true" />
     @if (Rights.Food)
     {
-        <a class="btn" href="@Edit">Edit</a>
+        <a class="btn" href="@Api.To(Edit)">Edit</a>
     }
 </div>
 <p class="sub">What's in it</p>
@@ -34,7 +35,7 @@
     }
     else
     {
-        <a class="fname" href="/feeding/foods/@f.FoodId">@f.Name</a>
+        <a class="fname" href="@Api.To($"/feeding/foods/{f.FoodId}")">@f.Name</a>
     }<small> @f.Amount</small>
     @if (allergens.Contains(f.FoodId))
     {

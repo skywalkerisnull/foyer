@@ -7,9 +7,10 @@ namespace Feeding.Models.Events;
 /// developmental firsts (first crawl, first word), an injury, an illness, a
 /// vaccination/appointment, or any moment worth recalling later. Soft-deleted.
 /// </summary>
-public class BabyEvent : IMadeOnce
+public class BabyEvent : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <inheritdoc cref="IMadeOnce.ClientId"/>
     public Guid? ClientId { get; set; }

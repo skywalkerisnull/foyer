@@ -138,7 +138,7 @@
     pressed = false;
     // Its details have come up from the bottom: not over what was pressed.
     const under = document.querySelector('.fd .web [aria-current] rect')?.getBoundingClientRect().bottom - document.querySelector('.fd #live-of section')?.getBoundingClientRect().top + 14;
-    if (under > 0) document.getElementById('main').scrollBy({ top: under });
+    if (under > 0) window.feedingScrolls().scrollBy({ top: under });
   });
   // Logged from here, it comes back to what's shown now, and not what was when the page came.
   document.addEventListener('htmx:configRequest', event => {

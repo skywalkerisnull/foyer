@@ -39,7 +39,7 @@ public static class SolidsDataSeeder
         };
 
         var existing = await db.FoodClassifications
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .ToDictionaryAsync(c => c.Name);
 
         foreach (var (name, colour) in classificationDefs)
@@ -62,7 +62,7 @@ public static class SolidsDataSeeder
 
         // Reload so we have IDs for everything
         var classifications = await db.FoodClassifications
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .ToDictionaryAsync(c => c.Name);
 
         // Bootstrap Allergen classification to weekly (7 days) if not already configured
@@ -140,7 +140,7 @@ public static class SolidsDataSeeder
 
         // ── Upsert foods & their classification links ─────────────────────────
         var existingFoods = await db.SolidFoods
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .Include(f => f.Classifications)
             .ToDictionaryAsync(f => f.Name);
 

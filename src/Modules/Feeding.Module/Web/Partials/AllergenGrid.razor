@@ -1,7 +1,8 @@
+@inject FeedingClient Api
 @inject Household Home
 @* Every allergen at a glance, and what's been given of each when it's opened. *@
 <section>
-    <div class="sh"><h2>Allergens</h2><a href="/feeding/solids">Solids</a></div>
+    <div class="sh"><h2>Allergens</h2><a href="@Api.To("/feeding/solids")">Solids</a></div>
     <div class="als">
         @foreach (var a in Of)
         {
@@ -17,7 +18,7 @@
                         }
                     </ul>
                 }
-                <a class="btn" href="/feeding/foods/@a.FoodId">Open<span class="unseen"> @a.Name</span></a>
+                <a class="btn" href="@Api.To($"/feeding/foods/{a.FoodId}")">Open<span class="unseen"> @a.Name</span></a>
             </details>
         }
     </div>

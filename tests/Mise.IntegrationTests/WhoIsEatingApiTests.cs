@@ -74,7 +74,16 @@ public class WhoIsEatingApiTests(MiseFixture fixture)
     {
         var list = await ReadAsync(await client.GetAsync($"/mise/v1/weeks/{D(week)}/shopping-list", Ct));
         var item = (list["items"]?.AsArray() ?? []).FirstOrDefault(i => Text(i!, "key") == key);
-        return item is null ? null : Assert.Single(item["amounts"]!.AsArray())!["quantity"]!.GetValue<double>();
+        if (item is null) return null;
+        var amount = Assert.Single(item["amounts"]!.AsArray())!;
+        var quantity = amount["quantity"]!.GetValue<double>();
+        // From 1,000 g the list says kg, and how much is bought depends on who else other tests have put in the household.
+        return Text(amount, "unit") switch
+        {
+            "g" => quantity,
+            "kg" => Math.Round(quantity * 1000, 3),
+            var unit => throw new Xunit.Sdk.XunitException($"{key} is in \"{unit}\", not g or kg."),
+        };
     }
 
     [Fact]

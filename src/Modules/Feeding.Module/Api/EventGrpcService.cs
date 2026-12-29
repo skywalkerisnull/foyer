@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Events)]
 internal sealed class EventGrpcService(Records records, Feeding.Services.EventService events) : Contracts.V1.EventService.EventServiceBase
 {
     private const string What = "Event";

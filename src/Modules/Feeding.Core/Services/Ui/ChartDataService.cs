@@ -424,10 +424,9 @@ public class ChartDataService
     public async Task<List<MedAdherenceRow>> GetMedAdherenceAsync(DateTime fromUtc, DateTime toUtc)
     {
         using var ctx = _contextFactory.CreateDbContext();
-        var medicines = await ctx.Medicines
-            .Where(m => m.IsActive)
-            .Select(m => new { m.Id, m.Name, m.MaxDosesPerPeriod, m.PeriodHours })
-            .ToListAsync();
+        var given = await ctx.Medicines.Where(m => ctx.MedicinesForBabies.Any(f => f.MedicineId == m.Id && f.Given)).ToListAsync();
+        var theirs = await MedicationService.TheirsAsync(ctx);
+        var medicines = given.Select(m => (m.Id, m.Name, Limits: MedicineLimits.Of(m, theirs[m.Id]))).Select(m => new { m.Id, m.Name, m.Limits.MaxDosesPerPeriod, m.Limits.PeriodHours }).ToList();
 
         // Doses across [fromUtc - maxPeriod, toUtc] so the first day's rolling
         // window has lookback coverage. Use the longest period across active

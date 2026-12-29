@@ -1,5 +1,7 @@
 @page "/feeding/solids/plan/{Date}/{Meal}"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject Corrections Corrections
+@inject FeedingClient Api
 @inject Household Home
 @inject NavigationManager Nav
 @inject Rights Rights
@@ -7,7 +9,7 @@
 @if (fields is not null)
 {
     <div class="wrap narrow fd">
-        <div class="head"><Up /><h1>@Title</h1></div>
+        <div class="head"><Up /><h1>@Title</h1><WhosePage /></div>
         <Clashed With="clash" />
         <section><LogForm Kind="plan" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@($"{List}/{Date}/{Meal}")" Back="@List" /></section>
     </div>
@@ -38,6 +40,6 @@
     {
         var outcome = await Corrections.PlanAsync(day, meal, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(List + "?done=saved");
+        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync($"{List}?done=saved{string.Concat(fields.Ids(AlsoFor.Field).Select(id => $"&also={id}"))}"));
     }
 }

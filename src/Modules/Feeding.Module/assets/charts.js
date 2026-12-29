@@ -45,7 +45,7 @@
   let pressed = null;
   document.addEventListener('click', event => {
     const chip = event.target.closest?.('.fd .chips a');
-    pressed = chip && { id: chip.id, top: document.getElementById('main').scrollTop };
+    pressed = chip && { id: chip.id, top: window.feedingScrolls().scrollTop };
   }, true);
   document.addEventListener('foyer:page', () => {
     const was = pressed;
@@ -53,7 +53,7 @@
     // After the shell has gone to the top.
     if (was) requestAnimationFrame(() => {
       document.getElementById(was.id)?.focus({ preventScroll: true });
-      document.getElementById('main').scrollTop = was.top;
+      window.feedingScrolls().scrollTop = was.top;
     });
   });
   // A picture of the chart to keep or send, as it looks now. It's drawn from what's on the page box by box and word by word: a page can't
@@ -151,7 +151,8 @@
     to.fillStyle = name.color;
     to.font = `${name.fontWeight} ${name.fontSize} ${name.fontFamily}`;
     to.textBaseline = 'alphabetic';
-    to.fillText(heading.textContent, edge, size * 1.2);
+    // And whose, when there are several: a picture is looked at away from its page.
+    to.fillText(page.dataset.whose ? `${heading.textContent}, ${page.dataset.whose}` : heading.textContent, edge, size * 1.2, box.width - 2 * edge);
     if (when) {
       const its = getComputedStyle(when);
       to.fillStyle = its.color;

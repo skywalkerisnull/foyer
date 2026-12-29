@@ -1,0 +1,28 @@
+@page "/potager/spray/{Id:guid}/remove"
+@inject PotagerClient Api
+@inject GardenClock Clock
+<PageTitle>Remove a spray</PageTitle>
+@if (spray is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Remove this spray?</h1></div>
+        <section>
+            <p><strong>@spray.ProductName</strong>, @spray.Where, @GardenText.Moment(spray.SprayedAt, Clock, within: true).</p>
+            @if (spray.NoPicking.Length > 0) { <p>@spray.NoPicking <strong>That goes with it.</strong></p> }
+            <p>Only for one recorded by mistake.</p>
+            <form method="post" action="/potager/spray/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@spray.Id" /><div class="btns"><button class="btn danger">Remove</button><a class="btn" href="/potager/spray#diary">Keep it</a></div></form>
+        </section>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private Spray? spray;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Context.User.May(PotagerPolicies.Spray)) throw new ApiForbiddenException();
+        spray = (await Api.SpraysAsync(ct: Context.RequestAborted)).Sprays.FirstOrDefault(s => s.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+    }
+}

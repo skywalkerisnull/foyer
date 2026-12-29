@@ -1,11 +1,30 @@
+@inject FeedingClient Api
+@inject Uses Uses
 @* One for each kind there is to log. *@
-<div class="quick kinds">
-    @foreach (var (kind, name, icon) in Marks.ToLog)
+@if (kinds is null)
+{
+}
+else if (kinds.Count == 0)
+{
+    <p class="n">Everything that can be logged is turned off@(name.Length > 0 ? $" for {name}" : ""). An adult can turn it on in Foyer's settings.</p>
+}
+else
+{
+<div class="quick kinds" style="@($"--n:{kinds.Count};--few:{Math.Min(4, kinds.Count)}")">
+    @foreach (var (kind, name, icon) in kinds)
     {
         <LogLink Kind="@kind"><span class="tile" style="@Marks.Colour(kind)"><Icon Name="@icon" /></span>@(kind == "sleep" && Asleep ? "Awake" : name)</LogLink>
     }
 </div>
+}
 
 @code {
     [Parameter] public bool Asleep { get; set; }
+    private IReadOnlyList<(string Kind, string Name, string Icon)>? kinds;
+    private string name = "";
+    protected override async Task OnInitializedAsync()
+    {
+        var on = await Uses.OfAsync();
+        (kinds, name) = ([.. Marks.ToLog.Where(k => on.Kind(k.Kind))], await Api.NameAsync());
+    }
 }

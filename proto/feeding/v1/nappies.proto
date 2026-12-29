@@ -103,15 +103,17 @@ message ListNappiesRequest {
   google.protobuf.Timestamp from = 1;
   google.protobuf.Timestamp to = 2;
   bool show_deleted = 3;
+  // Whose, as BabyService says.
+  int32 baby_id = 4;
 }
 message ListNappiesResponse { repeated Nappy nappies = 1; }
-message GetNappyRequest { int32 id = 1; }
+message GetNappyRequest { int32 id = 1; int32 baby_id = 2; }
 message GetNappyResponse { Nappy nappy = 1; }
-message CreateNappyRequest { Nappy nappy = 1; }
+message CreateNappyRequest { Nappy nappy = 1; int32 baby_id = 2; }
 message CreateNappyResponse { Nappy nappy = 1; }
-message UpdateNappyRequest { Nappy nappy = 1; }
+message UpdateNappyRequest { Nappy nappy = 1; int32 baby_id = 2; }
 message UpdateNappyResponse { Nappy nappy = 1; }
-message DeleteNappyRequest { int32 id = 1; }
+message DeleteNappyRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteNappyResponse {}
-message RestoreNappyRequest { int32 id = 1; }
+message RestoreNappyRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreNappyResponse { Nappy nappy = 1; }

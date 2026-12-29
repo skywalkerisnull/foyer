@@ -24,7 +24,7 @@
             <p class="state"><Icon Name="off" /><span>Lumen didn't finish.</span></p>
             @if (Rights.Lumen && Lumen.On)
             {
-                <form method="post" action="/feeding/lumen/@Id/again" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="_handler" value="again" /><button class="btn">Ask again</button></form>
+                <form method="post" action="/feeding/lumen/@Id/again" hx-disabled-elt="find button"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="again" /><button class="btn">Ask again</button></form>
             }
         }
         else if (all.Messages.LastOrDefault() is { Question: false } last)
@@ -46,7 +46,8 @@
     protected override async Task OnInitializedAsync()
     {
         all = Read ?? await Api.ConversationAsync(Id, Home.Zone.Id, default);
-        again = all.Answering is null ? null : new() { ["hx-get"] = $"/feeding/lumen/{Id}/reply", ["hx-trigger"] = "every 1s", ["hx-swap"] = "outerHTML", ["hx-target"] = "this", ["hx-select"] = "unset" };
+        var whose = await Api.AddressAsync();
+        again = all.Answering is null ? null : new() { ["hx-get"] = $"/feeding/lumen/{Id}/reply{(whose.Length > 0 ? "?" + whose : "")}", ["hx-trigger"] = "every 1s", ["hx-swap"] = "outerHTML", ["hx-target"] = "this", ["hx-select"] = "unset" };
     }
 
     /// <summary>What it's doing, not its longer notes to itself: those are there when it's finished.</summary>

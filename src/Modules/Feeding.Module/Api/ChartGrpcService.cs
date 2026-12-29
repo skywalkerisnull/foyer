@@ -13,7 +13,7 @@ using Microsoft.Extensions.Configuration;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration) : ChartService.ChartServiceBase
+internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration, IFeatures features) : ChartService.ChartServiceBase
 {
     private const int MostDays = 366;
     private const string Iso = "yyyy-MM-dd";
@@ -22,15 +22,18 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     /// <summary>How many standard deviations each of those is from the middle.</summary>
     private static readonly double[] Deviations = [-1.880794, -1.036433, 0, 1.036433, 1.880794];
 
+    [AnyFeature(Switches.Feeds, Switches.Sleep, Switches.Nappies)]
     public override async Task<ListDaysResponse> ListDays(ListDaysRequest request, ServerCallContext context)
     {
         var (zone, _, _, from, to) = Range(request.First, request.Last, request.TimeZone);
         var (ct, now) = (context.CancellationToken, records.Now);
         await using var db = await contexts.CreateDbContextAsync(ct);
+        var used = features.Here();
+        var (feeds, nappies) = (used[Switches.Feeds], used[Switches.Nappies]);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct);
         var before = await db.FeedingEntries.Where(e => e.DateTime < from && e.DateTime >= from.AddDays(-1) && (e.IsBF || e.IsEBM || e.IsIF)).MaxAsync(e => (DateTime?)e.DateTime, ct);
         var recent = now - SleepGrpcService.Longest;
-        var slept = await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null ? s.StartTime >= recent && s.StartTime < to : s.EndTime >= from && s.EndTime < to).ToListAsync(ct);
+        var slept = !used[Switches.Sleep] ? [] : await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null ? s.StartTime >= recent && s.StartTime < to : s.EndTime >= from && s.EndTime < to).ToListAsync(ct);
 
         var days = new SortedDictionary<DateOnly, ChartDay>();
         ChartDay Day(DateTime at)
@@ -42,7 +45,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var gaps = new Dictionary<DateOnly, List<double>>();
         foreach (var e in entries)
         {
-            var (feed, nappy) = (FeedGrpcService.IsFeed(e), NappyGrpcService.IsNappy(e));
+            var (feed, nappy) = (feeds && FeedGrpcService.IsFeed(e), nappies && NappyGrpcService.IsNappy(e));
             if (!feed && !nappy) continue;
             var day = Day(e.DateTime);
             if (nappy) (day.Wet, day.Dirty) = (day.Wet + (e.WetNappies is null ? 0 : 1), day.Dirty + (e.DirtyNappies is null ? 0 : 1));
@@ -114,11 +117,12 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             }
         }
 
-        var answer = new ListDaysResponse { Days = { days.Values } };
+        var answer = new ListDaysResponse { Days = { days.Values }, TurnedOff = { used.Off(Switches.Feeds, Switches.Sleep, Switches.Nappies) } };
         if (over.Count > 0) answer.AsleepByHour.Add(hours.Select(h => Math.Round(Math.Min(1, h / over.Count), 3)));
         return answer;
     }
 
+    [NeedsFeature(Switches.Medicines)]
     public override async Task<ListDoseDaysResponse> ListDoseDays(ListDoseDaysRequest request, ServerCallContext context)
     {
         var (zone, _, _, from, to) = Range(request.First, request.Last, request.TimeZone);
@@ -126,19 +130,22 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         await using var db = await contexts.CreateDbContextAsync(ct);
         var ids = await db.MedicationDoses.Where(d => d.AdministeredAt >= from && d.AdministeredAt < to).Select(d => d.MedicineId).Distinct().ToListAsync(ct);
         // One deleted since was still given.
-        var medicines = await db.Medicines.IgnoreQueryFilters().AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
-        var earliest = from.AddHours(-medicines.Select(Period).DefaultIfEmpty(0).Max());
+        var medicines = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Where(m => ids.Contains(m.Id)).ToListAsync(ct);
+        // By the child's own limits, where they have any.
+        var theirs = await MedicationService.TheirsAsync(db, ct);
+        var limits = medicines.ToDictionary(m => m.Id, m => Models.Medications.MedicineLimits.Of(m, theirs.GetValueOrDefault(m.Id)));
+        var earliest = from.AddHours(-limits.Values.Select(Period).DefaultIfEmpty(0).Max());
         var doses = (await db.MedicationDoses.Where(d => ids.Contains(d.MedicineId) && d.AdministeredAt >= earliest && d.AdministeredAt < to).Select(d => new { d.MedicineId, d.AdministeredAt }).ToListAsync(ct)).ToLookup(d => d.MedicineId, d => d.AdministeredAt);
         var answer = new ListDoseDaysResponse();
         foreach (var m in medicines.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Id))
         {
-            var given = new MedicineDoses { MedicineId = m.Id, Name = m.Name, PeriodHours = Period(m) };
-            if (m is { MaxDosesPerPeriod: { } most, PeriodHours: not null }) given.MaxDoses = most;
+            var given = new MedicineDoses { MedicineId = m.Id, Name = m.Name, PeriodHours = Period(limits[m.Id]) };
+            if (limits[m.Id] is { MaxDosesPerPeriod: { } most, PeriodHours: not null }) given.MaxDoses = most;
             var at = doses[m.Id].ToList();
             given.Days.Add(at.Where(d => d >= from).GroupBy(d => LocalTimes.DayOf(d, zone)).OrderBy(d => d.Key).Select(d => new DoseDay
             {
                 // One exactly a period ago still counts, as it does when saying whether another may be given.
-                Date = d.Key.ToString(Iso, CultureInfo.InvariantCulture), Doses = d.Count(), MostInPeriod = d.Max(end => at.Count(o => o <= end && o >= end.AddHours(-Period(m)))),
+                Date = d.Key.ToString(Iso, CultureInfo.InvariantCulture), Doses = d.Count(), MostInPeriod = d.Max(end => at.Count(o => o <= end && o >= end.AddHours(-given.PeriodHours))),
             }));
             answer.Medicines.Add(given);
         }
@@ -146,6 +153,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         return answer;
     }
 
+    [NeedsFeature(Switches.Measurements)]
     public override async Task<GetGrowthResponse> GetGrowth(GetGrowthRequest request, ServerCallContext context)
     {
         var problems = new Problems();
@@ -185,6 +193,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         return answer;
     }
 
+    [NeedsFeature(Switches.Solids)]
     public override async Task<ListSolidsWeeksResponse> ListSolidsWeeks(ListSolidsWeeksRequest request, ServerCallContext context)
     {
         var (_, first, last, _, _) = Range(request.First, request.Last, "UTC");
@@ -192,7 +201,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
         var given = await db.SolidFoodLogs.Where(l => l.LogDate >= first && l.LogDate <= last).Select(l => new { l.LogDate, l.FoodId }).Distinct().ToListAsync(ct);
-        var allergens = await db.SolidFoods.IgnoreQueryFilters().Where(f => f.Classifications.Any(c => c.Name == "Allergen")).Select(f => f.Id).ToHashSetAsync(ct);
+        var allergens = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Where(f => f.Classifications.Any(c => c.Name == "Allergen")).Select(f => f.Id).ToHashSetAsync(ct);
         var reactions = (await db.FoodReactions.Where(r => r.ReactionDate >= first && r.ReactionDate <= last).Select(r => r.ReactionDate).ToListAsync(ct)).ToLookup(Monday);
         var foods = given.ToLookup(l => Monday(l.LogDate), l => l.FoodId);
         return new()
@@ -207,6 +216,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         };
     }
 
+    [NeedsFeature(Switches.Room)]
     public override async Task<ListRoomTemperaturesResponse> ListRoomTemperatures(ListRoomTemperaturesRequest request, ServerCallContext context)
     {
         var (_, first, last, from, to) = Range(request.First, request.Last, request.TimeZone);
@@ -248,7 +258,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     }
 
     private static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
-    private static int Period(Models.Medications.Medicine m) => m.PeriodHours ?? 24;
+    private static int Period(Models.Medications.MedicineLimits l) => l.PeriodHours ?? 24;
 
     /// <summary>In months of the standard, which are a twelfth of a year.</summary>
     private static double Age(DateOnly born, DateOnly on) => (on.DayNumber - born.DayNumber) / 30.4375;

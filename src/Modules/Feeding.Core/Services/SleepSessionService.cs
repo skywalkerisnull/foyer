@@ -362,7 +362,7 @@ public class SleepSessionService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.SleepSessions.IgnoreQueryFilters()
+            ? context.SleepSessions.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.SleepSessions.AsQueryable();
         return await query
             .Where(s => s.StartTime >= start && s.StartTime <= end)
@@ -377,7 +377,7 @@ public class SleepSessionService
     {
         using var context = _contextFactory.CreateDbContext();
         var session = await context.SleepSessions
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .FirstOrDefaultAsync(s => s.Id == id);
         if (session == null) return;
         // Deleting one under way ended it at that moment, so undoing that has it under way again — unless another has begun since,

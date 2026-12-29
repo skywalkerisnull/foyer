@@ -165,6 +165,18 @@ public class LumenTests(Containers containers)
     public void The_name_goes_however_its_written(string name, string said, string sent) =>
         Assert.Equal(sent, Feeding.Services.Lumen.BabyNames.Of(name, [])!.Without(said));
 
+    [Theory]
+    [InlineData("Wren", "Jay", "Jay had a seizure, Wren is fine", "another child had a seizure, the baby is fine")]
+    [InlineData("Wren", "Jay", "Wren Jay's nap", "the baby another child's nap")]
+    [InlineData("Mia Smith", "Tom Smith", "Mia Smith and Tom Smith, Smith Tom, TOM", "the baby and another child, another child, another child")]
+    [InlineData("Mia Smith", "Tom Smith", "Smith had it", "one of the children had it")]
+    [InlineData("Zoë", "Al", "Zoe saw Al eat al dente", "the baby saw another child eat al dente")]
+    [InlineData("Wren", "Wren", "Wren slept", "the baby slept")]
+    [InlineData("", "D'Arcy", "D’Arcy slept", "another child slept")]
+    [InlineData("小美", "美玲", "小美吐了,美玲没有", "the baby吐了,another child没有")]
+    public void Another_childs_name_goes_and_isnt_the_babys(string name, string other, string said, string sent) =>
+        Assert.Equal(sent, Feeding.Services.Lumen.BabyNames.Of(name, [], [other])!.Without(said));
+
     /// <summary>What's shown to Lumen is cut short, and the cut may fall in the middle of an emoji.</summary>
     [Fact]
     public async Task A_note_cut_in_the_middle_of_an_emoji_doesnt_stop_the_answer()

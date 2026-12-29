@@ -10,7 +10,7 @@
     @if (Open)
     {
         <form method="post" action="/feeding/lumen/@In/drafts/@Of.Id" hx-disabled-elt="find button">
-            <AntiforgeryToken /><input type="hidden" name="_handler" value="draft" />
+            <AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="draft" />
             @* Counted from 1 here, as Posted takes 0 for nothing. *@
             @for (var i = 0; i < Of.Rows.Count; i++)
             {

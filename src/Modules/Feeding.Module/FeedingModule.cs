@@ -9,27 +9,29 @@ using Feeding.Services;
 using Feeding.Services.Ambient;
 using Foyer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Npgsql;
 
 namespace Feeding.Module;
 
 /// <summary>Feeds, sleep, nappies and medicines, as a part of Foyer.</summary>
-public sealed class FeedingModule : IModule, IHasCard, IHasAround
+public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
 {
     public const string Id = "feeding";
 
     public ModuleInfo Info { get; } = new(Id, "Feeding", "Baby", "feeding", "light-dark(#ffb9a0,#ff9d7d)",
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/log", "Log", "plus", Needs: FeedingPolicies.Log, Plus: true),
-            new("/feeding/camera", "Camera", "camera", Needs: FeedingPolicies.Camera), new("/feeding/charts", "Charts", "up", GivesWay: true, Under: [.. ChartAt.All.Select(c => new Under($"/feeding/charts/{c.Name}", c.Title))]),
+            new("/feeding/camera", "Camera", "camera", Needs: FeedingPolicies.Camera, Feature: Feeding.Module.Switches.Camera), new("/feeding/charts", "Charts", "up", GivesWay: true, Under: [.. ChartAt.All.Select(c => new Under($"/feeding/charts/{c.Name}", c.Title, Feature: Feeding.Module.Switches.OfChart(c.Name)))]),
             new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula", "/feeding/lumen", "/feeding/events", "/feeding/baby", "/feeding/files"])], [], AdultsOnly: true,
-        Stylesheets: ["/feeding/_assets/feeding.css", "/feeding/_assets/foods.css"], Ongoing: ["/feeding/camera/whep"], Scripts: ["/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js", "/feeding/_assets/formula.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All);
+        Stylesheets: ["/feeding/_assets/feeding.css", "/feeding/_assets/foods.css"], Ongoing: ["/feeding/camera/whep"], Scripts: ["/feeding/_assets/children.js", "/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js", "/feeding/_assets/formula.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All, Switches: Feeding.Module.Switches.All);
 
     /// <summary>For the tests of Feeding's own Lumen, which nothing else starts (<see cref="LumenSettings"/>).</summary>
     internal bool LumenStarts { get; init; }
@@ -55,7 +57,29 @@ public sealed class FeedingModule : IModule, IHasCard, IHasAround
         services.AddSingleton<IRealTimeService, ModuleChanges>();
         services.AddSignalR();
         // A file of everything is more than the 4 MB a call may otherwise bring.
-        services.AddGrpc().AddServiceOptions<FileGrpcService>(o => o.MaxReceiveMessageSize = FileGrpcService.Most + 1024);
+        var grpc = services.AddGrpc().AddServiceOptions<FileGrpcService>(o => o.MaxReceiveMessageSize = FileGrpcService.Most + 1024);
+        // Which child each call is about, for these alone: other parts' calls aren't touched.
+        ForAChild<FeedGrpcService>(grpc);
+        ForAChild<NappyGrpcService>(grpc);
+        ForAChild<SleepGrpcService>(grpc);
+        ForAChild<MedicineGrpcService>(grpc);
+        ForAChild<DoseGrpcService>(grpc);
+        ForAChild<MeasurementGrpcService>(grpc);
+        ForAChild<EventGrpcService>(grpc);
+        ForAChild<VitaminDGrpcService>(grpc);
+        ForAChild<FormulaGuideGrpcService>(grpc);
+        ForAChild<ChartGrpcService>(grpc);
+        ForAChild<FoodGrpcService>(grpc);
+        ForAChild<MealGrpcService>(grpc);
+        ForAChild<ServingGrpcService>(grpc);
+        ForAChild<ReactionGrpcService>(grpc);
+        ForAChild<PlanGrpcService>(grpc);
+        ForAChild<TodayGrpcService>(grpc);
+        ForAChild<TimelineGrpcService>(grpc);
+        ForAChild<RoomGrpcService>(grpc);
+        ForAChild<LumenGrpcService>(grpc);
+        ForAChild<BabyGrpcService>(grpc);
+        ForAChild<FileGrpcService>(grpc);
         services.AddSingleton<Live>();
         services.AddSingleton<LiveChanges>();
         services.AddScoped<ZonedSession>();
@@ -82,13 +106,17 @@ public sealed class FeedingModule : IModule, IHasCard, IHasAround
         services.AddHostedService(sp => sp.GetRequiredService<CameraWatchers>());
         services.AddSingleton<Rights>();
         services.AddSingleton<Forms>();
+        services.AddOtherPartClient<ChildsFeatures>(configuration, ChildsFeatures.Limit);
         services.AddScoped<Logbook>();
         services.AddScoped<Corrections>();
         services.AddScoped<Sittings>();
         services.AddScoped<ChartMaker>();
         services.AddScoped<IAttention, FeedingAttention>();
         services.AddScoped<ISearch, FeedingSearch>();
+        services.AddScoped<IFeatureSubjects, FeedingChildren>();
     }
+
+    private static void ForAChild<TService>(Grpc.AspNetCore.Server.IGrpcServerBuilder grpc) where TService : class => grpc.AddServiceOptions<TService>(o => o.Interceptors.Add<WhoseInterceptor>());
 
     public IReadOnlyList<Type> Tools => FeedingGuide.Tools;
     public string ToolsGuide => FeedingGuide.Text;
@@ -97,12 +125,22 @@ public sealed class FeedingModule : IModule, IHasCard, IHasAround
     public void AddClient(IServiceCollection services, IConfiguration configuration)
     {
         services.TryAddSingleton(TimeProvider.System);
+        services.AddScoped<CurrentBaby>();
         services.AddFoyerApiClient<FeedingClient>(configuration);
         services.AddSingleton<Household>();
+        services.AddScoped<Uses>();
         services.AddScoped<Telling>();
     }
 
-    public Task MigrateAsync(IServiceProvider services, CancellationToken ct) => ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct);
+    public async Task MigrateAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await ModuleDatabase.MigrateItsOwnAsync<FeedingContext>(services, Id, ct);
+        await using var scope = services.CreateAsyncScope();
+        if (await scope.ServiceProvider.GetRequiredService<FeedingContext>().AppSettings.AnyAsync(s => s.Key == Feeding.Services.Ui.Children.Unread, ct)) Unread(services.GetRequiredService<ILogger<FeedingModule>>());
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The baby's details couldn't be read, so there's a child without a name or a date of birth. They're kept as they were in AppSettings, under BabyProfile.lost, until someone enters them again")]
+    private static partial void Unread(ILogger logger);
 
     /// <summary>On the part's own routes, so REST and gRPC alike are behind Foyer's gate for it.</summary>
     public void Map(IEndpointRouteBuilder routes)
@@ -128,12 +166,14 @@ public sealed class FeedingModule : IModule, IHasCard, IHasAround
         routes.MapGrpcService<LumenGrpcService>();
         routes.MapGrpcService<BabyGrpcService>();
         routes.MapGrpcService<FileGrpcService>();
-        routes.MapPieces();
-        routes.MapCamera();
-        routes.MapLumen();
-        routes.MapFiles();
+        var pieces = routes.MapGroup("").AddEndpointFilter(Uses.FilterAsync);
+        pieces.MapPieces();
+        pieces.MapFiles();
+        pieces.MapChildsFeatures();
+        routes.MapGroup("").WithMetadata(new NoFeatureAttribute("Rights.Camera has it: Foyer would answer before a picture that's being watched could be ended.")).MapCamera();
+        routes.MapGroup("").WithMetadata(new NoFeatureAttribute("Lumen has settings of its own.")).MapLumen();
         // Nothing asks for it, so it starts with the hub it serves.
         routes.ServiceProvider.GetRequiredService<LiveChanges>();
-        routes.MapHub<FeedingHub>("/hubs/live");
+        routes.MapHub<FeedingHub>("/hubs/live").WithMetadata(new NoFeatureAttribute("It only says that something changed."));
     }
 }

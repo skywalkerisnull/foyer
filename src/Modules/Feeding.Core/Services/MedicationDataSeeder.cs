@@ -29,7 +29,7 @@ public static class MedicationDataSeeder
         };
 
         var existing = await db.Medicines
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .ToDictionaryAsync(m => m.Name);
 
         foreach (var def in defaults)
@@ -44,7 +44,6 @@ public static class MedicationDataSeeder
                 PeriodHours       = def.PeriodHours,
                 Notes             = def.Notes,
                 SortOrder         = def.SortOrder,
-                IsActive          = true,
                 CreatedAt         = DateTime.UtcNow
             });
         }

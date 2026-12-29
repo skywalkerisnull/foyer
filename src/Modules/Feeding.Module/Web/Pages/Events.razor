@@ -1,4 +1,5 @@
 @page "/feeding/events"
+@attribute [NeedsFeature(Switches.Events)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -6,18 +7,18 @@
 <PageTitle>Events</PageTitle>
 @if (events is not null)
 {
-    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head side"><Up /><h1>Events</h1>
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head side"><Up /><div><h1>Events</h1><WhosePage /></div>
             @if (Rights.Log)
             {
-                <a class="btn p" href="/feeding/log/event"><Icon Name="plus" />Log an event</a>
+                <a class="btn p" href="@Api.To("/feeding/log/event")"><Icon Name="plus" />Log an event</a>
             }
         </div>
         <Said Done="@Done" Back="@Here" />
         <nav class="seg mini" aria-label="Kind">
             @foreach (var (kind, name) in Kinds)
             {
-                <a href="/feeding/events@(kind == 0 ? "" : $"?category={(int)kind}")" aria-current="@(only == kind ? "page" : null)">@name</a>
+                <a href="@Api.To($"/feeding/events{(kind == 0 ? "" : $"?category={(int)kind}")}")" aria-current="@(only == kind ? "page" : null)">@name</a>
             }
         </nav>
         <div class="col" id="live-events" data-fresh>

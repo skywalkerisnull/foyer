@@ -1,12 +1,15 @@
+@inject FeedingClient Api
 @* Shown again with a form for something given too soon, or more than the most. *@
 @if (Of.Error("sure") is { } against)
 {
-    <div class="wrong" role="alert" id="sure-error"><p>@Before@against</p><p>Nothing has been recorded.</p></div>
-    <label class="pick"><input type="checkbox" name="sure" value="@Of.Error("sure_of")" aria-describedby="sure-error" />@Label</label>
+    <div class="wrong" role="alert" id="sure-error"><p>@(name.Length > 0 ? $"For {name}: " : "")@Before@against</p><p>Nothing has been recorded.</p></div>
+    <label class="pick"><input type="checkbox" name="sure" value="@Of.Error("sure_of")" aria-describedby="sure-error" />@Label@(name.Length > 0 ? $" to {name}" : ""). Record it anyway</label>
 }
 
 @code {
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     [Parameter] public string Before { get; set; } = "";
-    [Parameter] public string Label { get; set; } = "It was given. Record it anyway";
+    [Parameter] public string Label { get; set; } = "It was given";
+    private string name = "";
+    protected override async Task OnInitializedAsync() => name = await Api.NameAsync();
 }
