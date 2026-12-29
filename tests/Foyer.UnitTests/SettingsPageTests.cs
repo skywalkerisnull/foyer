@@ -35,6 +35,40 @@ public sealed partial class SettingsPageTests
 
     private static Task<string> RowAsync(Contract s, SettingsView? view = null) => DrawAsync<SettingRowForm>(new() { ["Of"] = s, ["Zone"] = Brisbane, ["View"] = view ?? SettingsView.All });
 
+    private static HiddenSettings Off(string title, int many, string subject = "") => new() { Part = "alpha", Feature = "alpha." + title.ToLowerInvariant(), Title = title, Subject = subject, Settings = { Enumerable.Range(1, many).Select(i => title + i) } };
+
+    [Fact]
+    public async Task Whats_hidden_is_said_in_a_line_with_the_switch()
+    {
+        async Task<string> SaysAsync(bool link, params HiddenSettings[] of) => await DrawAsync<HiddenNote>(new() { ["Of"] = of, ["Link"] = link });
+        var one = await SaysAsync(true, Off("Spraying", 1));
+        Assert.Equal("One more setting isn't here because Spraying is off.", Plain(one));
+        Assert.Contains("href=\"/settings#alpha.spraying\"", one);
+        Assert.DoesNotContain("href", await SaysAsync(false, Off("Spraying", 1)));
+        Assert.Equal("5 more settings aren't here because Spraying and Rotation are off.", Plain(await SaysAsync(true, Off("Spraying", 3), Off("Rotation", 2))));
+        Assert.Equal("2 more settings aren't here because Spraying is off. For Robin, one setting isn't here because Rotation is off.", Plain(await SaysAsync(true, Off("Spraying", 2), Off("Rotation", 1, "Robin"))));
+    }
+
+    [Fact]
+    public void Whats_hidden_is_mentioned_only_to_who_looks_for_it()
+    {
+        ILookup<string, HiddenSettings> Of(string? q, string? show = null) => SettingsLook.Hidden([Off("Spraying", 2)], SettingsView.Of(q, show), _ => "Alpha");
+        Assert.Single(Of(null));
+        Assert.Single(Of("spraying2"));
+        Assert.Empty(Of("seats"));
+        Assert.Empty(Of(null, "changed"));
+    }
+
+    [Theory]
+    [InlineData("", false, null, false)]
+    [InlineData("It has no days.", false, null, true)]
+    [InlineData("It has no days.", false, "It has no days.", false)]
+    [InlineData("It has no days.", false, "", true)]   // couldn't be checked when they were told
+    [InlineData("", true, null, true)]
+    [InlineData("", true, "", false)]                   // told so, and going on all the same
+    [InlineData("", true, "It has no days.", false)]
+    public void Theyre_asked_when_theres_something_they_werent_told(string says, bool isUnchecked, string? told, bool asks) => Assert.Equal(asks, SettingEffect.Asks(says, isUnchecked, told));
+
     private static string Drawn(string html) => WebUtility.HtmlDecode(html);
     private static string Plain(string html) => Regex.Replace(WebUtility.HtmlDecode(Regex.Replace(html, "<[^>]+>", " ")), @"\s+", " ").Trim();
 

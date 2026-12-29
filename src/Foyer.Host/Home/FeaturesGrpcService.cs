@@ -56,6 +56,22 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         }
     }
 
+    public override async Task<GetFeatureEffectResponse> GetFeatureEffect(GetFeatureEffectRequest request, ServerCallContext context)
+    {
+        var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
+        if (Theirs(modules, await letting.ClosedToAsync(user, ct)).FirstOrDefault(f => f.Feature.Id == request.Feature) is not { Feature: not null } found) throw RpcErrors.NotFound("Feature");
+        var subject = request.HasSubject ? request.Subject : null;
+        if (subject is not null)
+        {
+            if (!found.Feature.ForEach) throw RpcErrors.Invalid("subject", $"{found.Feature.Title} is on or off for everyone.");
+            await gateway.SubjectAsync(user, found.Part, subject, ct);
+        }
+
+        var setting = HouseholdFeatures.SettingOf(found.Feature);
+        var effect = await SettingEffect.OfAsync(gateway, user, found.Part, setting, request.On ? "true" : "false", reader.Work(setting, subject is null ? Whom.Home : Whom.For(subject)).Value, subject, ct);
+        return new() { Says = effect.Says, Link = effect.Link, LinkTitle = effect.LinkTitle, Unchecked = effect.Unchecked };
+    }
+
     /// <summary>What an adult may turn on and off. Of a part closed to them, nothing: what it can do is its own affair, as its settings are.</summary>
     internal static IReadOnlyList<(string Part, Foyer.Feature Feature)> Theirs(ModuleSet modules, IReadOnlySet<string> closed) =>
         [.. modules.Features.Values.Where(f => modules.IsInstalled(f.Part) && !closed.Contains(f.Part))];

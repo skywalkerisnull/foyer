@@ -60,6 +60,16 @@ internal static class SettingsLook
             ? [.. settings.GroupBy(groupOf, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, (IReadOnlyList<T>)[.. g]))]
             : [("", settings)];
 
+    /// <summary>What's hidden of what they're looking for. Among what was changed it isn't mentioned: it's in use by nobody.</summary>
+    public static ILookup<string, HiddenSettings> Hidden(IEnumerable<HiddenSettings> hidden, SettingsView view, Func<string, string> nameOf) =>
+        hidden.Where(h => Shown(view, false, [h.Title, h.Subject, nameOf(h.Part), .. h.Settings])).ToLookup(h => h.Part, StringComparer.Ordinal);
+
+    /// <summary>"3 more settings aren't here", or "For Robin, one setting isn't here".</summary>
+    public static string Isnt(int many, string subject) => (subject.Length > 0 ? $"For {subject}, " : "") + (many, subject.Length > 0) switch
+    {
+        (1, true) => "one setting isn't here", (1, false) => "One more setting isn't here", (_, true) => $"{many} settings aren't here", _ => $"{many} more settings aren't here",
+    };
+
     /// <summary>Something was chosen, for the home or for one of what its part looks after.</summary>
     public static bool IsChanged(Contract s) => s.HasChosen || s.Subjects.Any(o => o.HasChosen);
 

@@ -15,10 +15,10 @@ public class FeatureRulesTests
     private const string Rota = ChoresPart.Rota, Stars = ChoresPart.Stars;
 
     /// <param name="chosen">"chores.rota" for the household, with ":1" after it for one child.</param>
-    private static IFeatures Of(Dictionary<string, string?>? chosen = null, Dictionary<string, string?>? given = null)
+    private static HouseholdFeatures Of(Dictionary<string, string?>? chosen = null, Dictionary<string, string?>? given = null)
     {
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(given ?? []).Build();
-        var modules = new ModuleSet([new Alpha(), new ChoresPart()], configuration);
+        var modules = new ModuleSet([new Alpha(), ChoresPart.Asking()], configuration);
         var settings = new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration));
         settings.TakeUp(new((chosen ?? []).Select(c => c.Key.Split(':') is [var feature, var subject] ? new KeptSetting(feature, From.Subject, null, subject, new(c.Value)) : new(c.Key, From.Household, null, "", new(c.Value))), new Dictionary<string, Guid>()));
         return new HouseholdFeatures(modules, settings, null!);
@@ -61,6 +61,35 @@ public class FeatureRulesTests
         Assert.True(Of(given: new() { [$"Features:{Rota}:1"] = "false" }).On(Rota, "1"));
     }
 
+    [Fact]
+    public void A_setting_goes_with_its_feature_and_comes_back_as_it_was()
+    {
+        (string, Setting)[] all = [("chores", ChoresPart.Most), ("alpha", Setting.Flag("alpha.s", null, "S", "", true))];
+        var on = Of(new() { [ChoresPart.Most.Id] = "5" }).Sort(all);
+        Assert.Equal(2, on.Shown.Count);
+        Assert.Empty(on.Hidden);
+
+        var off = Of(new() { [ChoresPart.Most.Id] = "5", [Rota] = "false" });
+        var (shown, hidden) = off.Sort(all);
+        Assert.Equal("alpha.s", Assert.Single(shown).Setting.Id);
+        var one = Assert.Single(hidden);
+        Assert.Equal(("chores", Rota, "Rota", "Most jobs", ""), (one.Part, one.Feature, one.Title, Assert.Single(one.Settings), one.Subject));
+        Assert.Contains("Rota", Assert.Throws<Grpc.Core.RpcException>(() => off.Check(ChoresPart.Most)).Status.Detail);
+    }
+
+    [Fact]
+    public void Off_for_one_child_a_setting_is_hidden_for_that_one_alone()
+    {
+        var features = Of(new() { [$"{Rota}:1"] = "false" });
+        Assert.Equal("Rota", features.Hides(ChoresPart.Most, "1"));
+        Assert.Null(features.Hides(ChoresPart.Most, "2"));
+        Assert.Null(features.Hides(ChoresPart.Most));
+    }
+
+    [Fact]
+    public void What_a_kind_of_notification_is_chosen_with_goes_with_its_feature() =>
+        Assert.All(Host.Notifications.NotificationSettings.Of("chores.turn", ChoresPart.Turn), s => Assert.Equal(Rota, s.Feature));
+
     [Theory]
     [InlineData("chores.rotas")]
     [InlineData("Chores.rota")]
@@ -100,6 +129,9 @@ public class FeatureRulesTests
         { new Odd(A("odd.a")) { Tabs = [new("/odd/one", "One", "list"), new("/odd/two", "Two", "list", Feature: Rota)] }, "no feature called 'chores.rota'" },
         { new Odd(A("odd.a")) { Kinds = [new("k", "K", "", Feature: "odd.b")] }, "no feature called 'odd.b'" },
         { new Odd { Settings = [Setting.Flag("odd.s", "Features:odd.s", "S", "", true)] }, "isn't the household's to set" },
+        { new Odd(A("odd.a")) { Settings = [Setting.Flag("odd.s", null, "S", "", true) with { Feature = "odd.b" }] }, "odd.s goes with a feature, and its part has no feature called 'odd.b'" },
+        { new Odd(A("odd.a")) { Settings = [Setting.Flag("odd.s", null, "S", "", true) with { Feature = Rota }] }, "no feature called 'chores.rota'" },
+        { new Odd(A("odd.a")) { Settings = [Setting.Flag("odd.s", null, "S", "", true) with { Lowest = SettingLevel.Person, AsksFirst = true }] }, "asks what it changes" },
     };
 
     [Theory, MemberData(nameof(Mistakes), DisableDiscoveryEnumeration = true)]

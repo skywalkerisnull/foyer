@@ -48,6 +48,13 @@ public sealed class CurrentPerson(IHttpContextAccessor accessor, ProsperaDbConte
     /// <summary>Says who the caller is from here on, when this request links their sign-in.</summary>
     public void Became(PersonEntity person) => Author = (person.Id, person.DisplayName);
 
+    /// <summary>Says whose work this finishes, in a round that no request is behind. It lets nobody do anything: it only names who is written down.</summary>
+    internal void GoesOnFor(Guid? personId, string name)
+    {
+        if (accessor.HttpContext is not null) throw new InvalidOperationException("A request says who it is from.");
+        Author = (personId, name);
+    }
+
     /// <summary>The person linked to the caller's sign-in. FAILED_PRECONDITION when there is none.</summary>
     public async Task<PersonEntity> RequireAsync(CancellationToken ct) =>
         await GetAsync(ct) ?? throw RpcErrors.Precondition("Choose which person you are first.");

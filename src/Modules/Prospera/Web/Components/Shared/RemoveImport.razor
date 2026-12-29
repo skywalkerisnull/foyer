@@ -16,7 +16,7 @@
             @if (keeping.AccountClosed) { <text>This account is closed, so it must be reopened first.</text> }
         </p>
     }
-    @if (keeping.OpeningRestored) { <p>The account goes back to the opening date and balance it had before.</p> }
+    @if (keeping.OpeningRestored) { <p>The account’s opening goes back to its earlier date, with any correction made to its balance since.</p> }
     @if (keeping.OpeningPassedTo.Length > 0)
     {
         <p>This import moved the account’s opening date and balance. They stay for now, as @keeping.OpeningPassedTo rests on them, and go back when that import is removed too.</p>
