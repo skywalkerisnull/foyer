@@ -82,7 +82,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         var today = household.TodayIn(zone);
         var told = await db.BillReminders.AsNoTracking().Where(r => r.PersonId == person).ToListAsync(ct);
         // What was taken back and holds again, such as after a skip that was undone, is told again.
-        var tell = BillTellings.ToTell(bills, person, choices, b => TodayFor(b, today)).Where(t => t.Bill.Due >= Past && !told.Exists(r => !r.Over && r.Telling >= t.Telling && Holds(r, t.Bill)))
+        var tell = BillTellings.ToTell(bills, person, choices, b => TodayFor(b, today)).Where(t => t.Bill.Due >= Past && !told.Exists(r => !r.Over && BillTellings.Covers(r.Telling, t.Telling) && Holds(r, t.Bill)))
             .OrderBy(t => t.Bill.Due).ThenByDescending(t => t.Bill.SizeCents).ThenBy(t => t.Bill.What).ToList();
         await WriteDownAsync(person, tell, told, ct);
 
@@ -91,9 +91,8 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         var sent = 0;
         foreach (var notice in waiting.GroupBy(r => (r.Notice, Occasion: OccasionOf(r))))
         {
-            var said = notice.Select(r => bills.FirstOrDefault(b => Holds(r, b))).OfType<ComingBill>().Distinct()
-                .Where(b => b.Due >= TodayFor(b, today)).OrderBy(b => b.Due).ThenByDescending(b => b.SizeCents).ThenBy(b => b.What)
-                .Select(b => b with { WasAsked = notice.Any(r => r.Telling == BillTelling.AskedLast && Holds(r, b)) && told.Exists(r => r is { Telling: BillTelling.Asked, Over: false } && Holds(r, b)) }).ToList();
+            var said = notice.Select(r => bills.FirstOrDefault(b => Holds(r, b)) is { } b ? AsTold(b, r.Telling) : null).OfType<ComingBill>().Distinct()
+                .Where(b => b.Due >= TodayFor(b, today)).OrderBy(b => b.Due).ThenByDescending(b => b.SizeCents).ThenBy(b => b.What).ToList();
             // Foyer sends the same one once, whoever asks and however often, by what was written down and not by what is still in it.
             if (said.Count > 0 && await notifier.SendOnceAsync(ProsperaModule.Id, Kind, subject, $"{notice.Key.Notice} {notice.Key.Occasion}", new(notice.Min(r => r.Due), TimeOnly.MinValue, TimeSpan.Zero), Say(said, today, notice.Key.Notice, notice.Key.Occasion), ct)) sent++;
             foreach (var each in notice) each.At = clock.GetUtcNow();
@@ -157,8 +156,16 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         db.ChangeTracker.Clear();
     }
 
-    /// <summary>Whether what was told is still so: that it's due while nothing seems to have paid it, or asked while something does.</summary>
-    private static bool Holds(BillReminderEntity told, ComingBill bill) => (told.Telling is BillTelling.Asked or BillTelling.AskedLast) == (bill.Perhaps is not null) && IsOf(told, bill);
+    /// <summary>Whether what was told is of this bill, and still so.</summary>
+    private static bool Holds(BillReminderEntity told, ComingBill bill) => BillTellings.Holds(told.Telling, bill) && IsOf(told, bill);
+
+    /// <summary>The bill as its words go by what was written down, should something have changed before it was sent.</summary>
+    private static ComingBill AsTold(ComingBill bill, BillTelling telling) => telling switch
+    {
+        BillTelling.Asked => bill,
+        BillTelling.AskedLast => bill with { Unless = true },
+        _ => bill with { Perhaps = null },
+    };
 
     /// <summary>Whether what was told is of this bill. One told of as likely, and added since, goes by what paid it last.</summary>
     private static bool IsOf(BillReminderEntity told, ComingBill bill) =>

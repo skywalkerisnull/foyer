@@ -5,11 +5,13 @@ public enum BillTelling
 {
     /// <summary>Well ahead, for a big one.</summary>
     Early,
-    /// <summary>Shortly before.</summary>
-    Last,
-    /// <summary>Not that it's due: a payment may have been for it, and they are asked whether it was.</summary>
+    /// <summary>As far ahead as was said of the bill itself, where that is earlier than shortly before: it's told of only then.</summary>
+    Once,
+    /// <summary>Well ahead, a payment may have been for it, and they are asked whether it was.</summary>
     Asked,
-    /// <summary>The same shortly before. Whoever was asked already, and left it, is told that the bill is due unless that payment was for it: silence mustn't lose a real one.</summary>
+    /// <summary>Shortly before: the last word on a date.</summary>
+    Last,
+    /// <summary>The last word where a payment may have been for it: it's due unless that was it. Silence mustn't lose a real bill, whether or not they were asked before.</summary>
     AskedLast,
 }
 
@@ -45,9 +47,26 @@ public static class BillTellings
     {
         if (bill.Due < today || DaysBefore(bill, choices) is not var (early, last)) return null;
         var left = bill.Due.DayNumber - today.DayNumber;
-        if (left <= early && bill.Perhaps is not null) return left <= last ? BillTelling.AskedLast : BillTelling.Asked;
-        return left <= last ? BillTelling.Last : left <= early ? BillTelling.Early : null;
+        if (left > Math.Max(early, last)) return null;
+        // One told of once has its last word at the shorter time too, where there is a question before it.
+        var shortly = left <= Math.Min(last, choices.Days);
+        if (bill.Perhaps is not null) return shortly ? BillTelling.AskedLast : BillTelling.Asked;
+        return shortly ? BillTelling.Last : bill.RemindDays is null ? BillTelling.Early : BillTelling.Once;
     }
+
+    /// <summary>
+    /// Whether what was told is still so. That it's due is, well ahead, only while no payment may have been for it, and the question only while one may. A last word stays whichever it is, as
+    /// there is never a second for one date.
+    /// </summary>
+    public static bool Holds(BillTelling told, ComingBill bill) => told switch
+    {
+        BillTelling.Last or BillTelling.AskedLast => true,
+        BillTelling.Asked => bill.Perhaps is not null,
+        _ => bill.Perhaps is null,
+    };
+
+    /// <summary>Whether someone who was told one thing, which still holds, needn't be told another.</summary>
+    public static bool Covers(BillTelling told, BillTelling telling) => told is BillTelling.Last or BillTelling.AskedLast || told >= telling || (told, telling) is (BillTelling.Once, BillTelling.Last);
 
     /// <summary>How long before it's told of, first and last; null when it isn't.</summary>
     private static (int Early, int Last)? DaysBefore(ComingBill bill, TellingChoices choices)

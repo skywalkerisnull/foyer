@@ -19,8 +19,8 @@ public sealed record ComingBill(
     Guid What, DateOnly Due, string Name, long PlannedCents, bool Varies, Frequency Frequency, LastPayment? Last, bool IsLikely, short? RemindDays, string? TimeZone, IReadOnlyList<Guid> Owners,
     LastPayment? Perhaps = null)
 {
-    /// <summary>Whether the person who is being told was asked about <see cref="Perhaps"/> before, and left it.</summary>
-    public bool WasAsked { get; init; }
+    /// <summary>For the last word on it: that it's due unless <see cref="Perhaps"/> was for it, and no question.</summary>
+    public bool Unless { get; init; }
 
     /// <summary>What it is likely to come to: when it's another each time, the larger of what was planned and last time's.</summary>
     public long SizeCents => Varies && Last is { } last ? Math.Max(Math.Abs(last.Cents), PlannedCents) : PlannedCents;

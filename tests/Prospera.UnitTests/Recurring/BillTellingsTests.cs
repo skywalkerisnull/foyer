@@ -66,18 +66,35 @@ public class BillTellingsTests
     {
         var rent = Bill(2000_00, Frequency.Monthly);
         Assert.Equal([null, null, BillTelling.Last, BillTelling.Last], new[] { 14, 4, 3, 0 }.Select(d => Before(d, rent)));
-        Assert.Equal([null, BillTelling.Last], new[] { 15, 14 }.Select(d => Before(d, rent with { RemindDays = 14 })));
+        Assert.Equal([null, BillTelling.Once], new[] { 15, 14 }.Select(d => Before(d, rent with { RemindDays = 14 })));
     }
 
     [Fact]
-    public void One_with_a_payment_that_may_be_its_own_is_asked_about_and_never_said_to_be_due()
+    public void One_with_a_payment_that_may_be_its_own_is_asked_about_and_said_to_be_due_shortly_before()
     {
         var paid = new LastPayment(Guid.NewGuid(), new(2026, 12, 27), -1240_00);
         Assert.Equal([null, BillTelling.Asked, BillTelling.Asked, BillTelling.AskedLast, BillTelling.AskedLast, null], new[] { 22, 18, 4, 3, 0, -1 }.Select(d => Before(d, Bill(perhaps: paid))));
-        // One that is told of once is asked about once.
+        // One that is only told of shortly before is never asked about, and one told of once well ahead has its last word shortly before too.
+        Assert.Equal([null, BillTelling.Asked, BillTelling.Asked, BillTelling.AskedLast], new[] { 22, 21, 4, 3 }.Select(d => Before(d, Bill(200_00, perhaps: paid, remind: 21))));
+        Assert.Equal([null, BillTelling.AskedLast], new[] { 2, 1 }.Select(d => Before(d, Bill(200_00, perhaps: paid, remind: 1))));
+        Assert.Equal([null, BillTelling.AskedLast], new[] { 4, 3 }.Select(d => Before(d, Bill(perhaps: paid), Choices(new Chosen().With(ProsperaSettings.BillsBigDays, 1)))));
         Assert.Equal([null, BillTelling.AskedLast], new[] { 4, 3 }.Select(d => Before(d, Bill(200_00, perhaps: paid))));
         // Nor is it asked of one they wouldn't have been told of.
         Assert.Null(Before(3, Bill(perhaps: paid, remind: -1)));
+    }
+
+    [Fact]
+    public void A_date_has_one_last_word_and_what_was_said_before_it_gives_way()
+    {
+        var (due, perhaps) = (Bill(), Bill(perhaps: new(Guid.NewGuid(), new(2026, 12, 27), -1240_00)));
+        Assert.Equal([BillTelling.Early, BillTelling.Once, BillTelling.Last, BillTelling.AskedLast], Enum.GetValues<BillTelling>().Where(t => BillTellings.Holds(t, due)));
+        Assert.Equal([BillTelling.Asked, BillTelling.Last, BillTelling.AskedLast], Enum.GetValues<BillTelling>().Where(t => BillTellings.Holds(t, perhaps)));
+
+        foreach (var word in new[] { BillTelling.Last, BillTelling.AskedLast }) Assert.All(Enum.GetValues<BillTelling>(), t => Assert.True(BillTellings.Covers(word, t)));
+        Assert.False(BillTellings.Covers(BillTelling.Early, BillTelling.Last));
+        Assert.False(BillTellings.Covers(BillTelling.Asked, BillTelling.AskedLast));
+        // Told of once is once.
+        Assert.True(BillTellings.Covers(BillTelling.Once, BillTelling.Last));
     }
 
     [Fact]
@@ -95,7 +112,7 @@ public class BillTellingsTests
     public void What_was_said_of_the_bill_itself_goes_first()
     {
         Assert.Null(Before(0, Bill(remind: -1)));
-        Assert.Equal([null, BillTelling.Last], new[] { 8, 7 }.Select(d => Before(d, Bill(1_00, Frequency.Weekly, remind: 7))));
+        Assert.Equal([null, BillTelling.Once, BillTelling.Last], new[] { 8, 7, 3 }.Select(d => Before(d, Bill(1_00, Frequency.Weekly, remind: 7))));
         Assert.Equal([null, BillTelling.Last], new[] { 1, 0 }.Select(d => Before(d, Bill(remind: 0))));
     }
 
@@ -185,8 +202,8 @@ public class BillWordsTests
         var paid = Bill(last: 1180_00, perhaps: new(Guid.NewGuid(), new(2026, 12, 27), -1240_00));
 
         Assert.Equal(("Car insurance: was this it, on 27 December?", "$1,240.00 was paid then. Open it to mark the one due around 14 January as paid."), Told(paid));
-        // Left at that, it's due unless that was it.
-        var left = paid with { WasAsked = true };
+        // Shortly before, it's due unless that was it.
+        var left = paid with { Unless = true };
         Assert.Equal(("Car insurance is due around 14 January", "Unless the payment on 27 December was for it."), Told(left));
         Assert.Equal("2 bills are coming up", BillWords.Several([left, left], _ => Due.AddDays(-3)).Title);
         Assert.Equal(("2 bills are coming up", "Car insurance around 14 January, may be paid already; Rates around 14 January, $1,240.00."), BillWords.Several([paid, Bill(name: "Rates")], _ => Due.AddDays(-5)));

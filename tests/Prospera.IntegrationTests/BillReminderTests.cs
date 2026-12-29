@@ -251,7 +251,7 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
         Assert.Equal(0, await RoundAsync());
         At("2026-12-29T00:00:00Z");
         Assert.Equal(1, await RoundAsync());
-        Assert.Equal("2027-01-04 Last", Latest.Occasion);
+        Assert.Equal("2027-01-04 Once", Latest.Occasion);
 
         await api.SkipOccurrenceAsync(new() { Id = item.Id, Due = Day(2027, 1, 4) }, Ct);
         await RoundAsync();
@@ -316,21 +316,75 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
         Assert.Empty(await ListedAsync());
     }
 
+    /// <summary>One told of only shortly before, with another payment of the company's a week earlier.</summary>
     [Fact]
-    public async Task Asked_first_shortly_before_nothing_more_is_said()
+    public async Task Shortly_before_it_is_said_to_be_due_though_nobody_was_asked()
     {
-        At("2027-01-11T00:00:00Z");
-        await BillAsync("Insurance", Day(2027, 1, 14), 1240_00);
-        await home.SpendAsync(account, Day(2027, 1, 5), -1240_00, "Insurance");
+        var item = await BillAsync("Insurance", Day(2027, 1, 14), 240_00);
+        At("2027-01-10T00:00:00Z");
+        var paid = await home.SpendAsync(account, Day(2027, 1, 5), -240_00, "Insurance");
+        Assert.Equal(0, await RoundAsync());
 
+        At("2027-01-11T00:00:00Z");
         Assert.Equal(1, await RoundAsync());
-        Assert.Equal("Insurance: was this it, on 5 January?", Latest.Title);
+        Assert.Equal(("Insurance is due around 14 January", "Unless the payment on 5 January was for it.", $"/prospera/recurring/{item.Id}/2027-01-14?was={paid.Id}"), (Latest.Title, Latest.Body, Latest.Path));
 
         foreach (var day in new[] { 12, 14 })
         {
             At($"2027-01-{day}T00:00:00Z");
             Assert.Equal(0, await RoundAsync());
         }
+    }
+
+    /// <summary>One told of once, three weeks ahead, has its last word all the same when that was taken back for a question.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Told_of_once_and_asked_about_it_is_said_to_be_due_shortly_before(bool linked)
+    {
+        At("2026-12-24T00:00:00Z");
+        var item = await BillAsync("Insurance", Day(2027, 1, 14), 1240_00, remind: 21);
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal(("Insurance is due around 14 January", "2027-01-14 Once"), (Latest.Title, Latest.Occasion));
+
+        At("2026-12-27T00:00:00Z");
+        var paid = await home.SpendAsync(account, Day(2026, 12, 27), -1240_00, "Insurance");
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal("Insurance: was this it, on 27 December?", Latest.Title);
+        Assert.Single(await ListedAsync());
+        if (linked) await api.MatchOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue, TransactionId = paid.Id }, Ct);
+        At("2027-01-10T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
+
+        At("2027-01-11T00:00:00Z");
+        Assert.Equal(linked ? 0 : 1, await RoundAsync());
+        if (!linked) Assert.Equal(("Insurance is due around 14 January", "Unless the payment on 27 December was for it."), (Latest.Title, Latest.Body));
+        At("2027-01-12T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
+    }
+
+    [Fact]
+    public async Task Told_of_once_well_ahead_and_unpaid_it_is_not_said_again()
+    {
+        At("2026-12-24T00:00:00Z");
+        await BillAsync("Insurance", Day(2027, 1, 14), 1240_00, remind: 21);
+        Assert.Equal(1, await RoundAsync());
+        At("2027-01-11T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
+    }
+
+    [Fact]
+    public async Task There_is_one_last_word_though_a_payment_turns_up_after_it()
+    {
+        await BillAsync("Insurance", Day(2027, 1, 14), 240_00);
+        At("2027-01-11T00:00:00Z");
+        Assert.Equal(1, await RoundAsync());
+
+        // Imported a day later.
+        At("2027-01-12T00:00:00Z");
+        await home.SpendAsync(account, Day(2027, 1, 5), -240_00, "Insurance");
+        Assert.Equal(0, await RoundAsync());
+        Assert.Single(await ListedAsync());
     }
 
     [Fact]

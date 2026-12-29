@@ -19,7 +19,7 @@ internal static class BillWords
     {
         if (bill.Perhaps is { } paid)
         {
-            if (bill.WasAsked) return ($"{bill.Name} is due {When(bill, today)}", $"Unless the payment on {Day(paid.On)} was for it.");
+            if (bill.Unless) return ($"{bill.Name} is due {When(bill, today)}", $"Unless the payment on {Day(paid.On)} was for it.");
             return ($"{bill.Name}: was this it, on {Day(paid.On)}?", $"{MoneyText.Format(Math.Abs(paid.Cents))} was paid then. Open it to mark the one due {When(bill, today)} as paid.");
         }
 
@@ -36,7 +36,7 @@ internal static class BillWords
     {
         var named = bills.Take(MostNamed).Select(b => $"{b.Name} {(b.IsLikely ? "(likely) " : "")}{When(b, today(b))}, {(b.Perhaps is null ? Amount(b) : "may be paid already")}").ToList();
         if (bills.Count > MostNamed) named.Add($"and {bills.Count - MostNamed} more");
-        return ($"{bills.Count} bills {(bills.All(b => b is { Perhaps: not null, WasAsked: false }) ? "may be paid already" : "are coming up")}", string.Join("; ", named) + ".");
+        return ($"{bills.Count} bills {(bills.All(b => b is { Perhaps: not null, Unless: false }) ? "may be paid already" : "are coming up")}", string.Join("; ", named) + ".");
     }
 
     private static string Amount(ComingBill bill) => (bill.IsLikely || bill.Varies) && bill.Last is { } last ? $"{MoneyText.Format(Math.Abs(last.Cents))} last time" : $"{(bill.Varies ? "about " : "")}{MoneyText.Format(bill.PlannedCents)}";
