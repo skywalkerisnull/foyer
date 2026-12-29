@@ -696,9 +696,10 @@ public sealed partial class PlanBuilder
             var moves = (await linked.ToListAsync(ct)).Where(m => !matched.Contains(m.Id) && !matched.Contains(m.OtherId) && !recurring.Contains(m.Id) && !recurring.Contains(m.OtherId)).Select(m => (m.Date, Cents: m.Cents - owing.PaidBack(m.Id), Ends: Whose(m.From, m.To, m.Date, [m.Id, m.OtherId]), Id: Said([m.Id, m.OtherId])))
                 .Concat(marked.Select(m => (Date: m.On, m.Move.Cents, Ends: Whose(m.Move.From, m.Move.To, m.Move.On, IdsOf(m.Move)), Id: Said([m.Id, .. sidesOf[m.Id].SelectMany(IdsOf)], areApart: true))))
                 .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, []), Id: Said([p.Out.Id, p.In.Id], areApart: true)))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To, m.Id)).Where(m => Has(m.From) && Has(m.To)).ToList();
-            // What those paid back is taken off apart, since one can have reached accounts of several budgets. A crossing goes by the same transaction as its move.
+            // What those paid back is taken off apart, since one can have reached accounts of several budgets. A crossing goes by the same transaction as its move. One with an account that is
+            // closed was left out above, and so is what it paid back.
             var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => m.Id == c.Crossing.Id && sharing.BudgetByAccount.GetValueOrDefault(m.Move.To) == c.Crossing.To).Take(1)
-                .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.Move.From), To: At(m.Move.To), m.Id))).ToList();
+                .Where(m => Has(m.Move.From) && Has(m.Move.To)).Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.Move.From), To: At(m.Move.To), m.Id))).ToList();
             // Money from outside the budgets for a card goes to the budget it is for, which pays its own purchases here, or to whoever's money paid it for that one.
             (Guid From, Guid To) Whose(Guid from, Guid to, DateOnly on, IEnumerable<Guid> ids)
             {
