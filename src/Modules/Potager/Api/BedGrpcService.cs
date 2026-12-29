@@ -54,16 +54,17 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         if (await db.Beds.AnyAsync(b => b.Id == first, ct)) return new();
         var all = await db.Beds.AsNoTracking().ToListAsync(ct);
         IReadOnlyList<(int X, int Y)>? places = null;
-        if (areas.FirstOrDefault(a => a.Id == bed.AreaId) is { } area && On(bed) is { } its)
+        if (features.On(Switches.Map) && areas.FirstOrDefault(a => a.Id == bed.AreaId) is { } area && On(bed) is { } its)
         {
             places = Copies.Places(its, all.Where(b => b.AreaId == area.Id).Select(On).OfType<Rect>(), area.WidthCm, area.LengthCm, count);
             if (places.Count < count) Problems.Throw("count", places.Count == 0 ? "There's no room in line with it. Move it first." : $"There's only room for {places.Count} more in line with it.");
         }
 
+        var wicking = features.On(Switches.Wicking);
         var (now, who) = (Revisions.At(clock.Now), await gardeners.WhoAsync(context.User(), ct));
         BedEntity[] more = [.. Copies.Names(bed.Name, all.Select(b => b.NameKey).ToHashSet(), count).Select((name, i) => new BedEntity
         {
-            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, ReservoirLitres = bed.ReservoirLitres, HasFloat = bed.HasFloat, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
+            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, ReservoirLitres = wicking ? bed.ReservoirLitres : null, HasFloat = wicking && bed.HasFloat, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
             Place = bed.Place with { AreaId = places is null ? null : bed.AreaId, XCm = places?[i].X, YCm = places?[i].Y, TurnDeg = places is null ? null : bed.TurnDeg }, AddedOn = clock.Today, UpdatedAt = now,
         })];
         db.Beds.AddRange(more);
@@ -133,7 +134,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         {
             // What it holds is kept for when it's on again, and nothing new is taken.
             problems.Check(said.ReservoirLitres == 0 || said.ReservoirLitres == bed.ReservoirLitres, "reservoir_litres", Switches.Says(Switches.Wicking));
-            if (said.Kind == BedKind.Tree) (bed.ReservoirLitres, bed.HasFloat) = (null, false);
+            problems.Check(!said.HasFloat || bed.HasFloat, "has_float", Switches.Says(Switches.Wicking));
             return;
         }
 

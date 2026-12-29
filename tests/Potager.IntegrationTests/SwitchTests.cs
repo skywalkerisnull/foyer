@@ -3,6 +3,10 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Foyer.Tests;
+using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
+using Potager.Notifications;
 
 namespace Potager.IntegrationTests;
 
@@ -85,6 +89,8 @@ public sealed partial class SwitchTests(Services services)
         Assert.Contains("Spraying is turned off", diary, StringComparison.Ordinal);
         foreach (var gone in new[] { "I've sprayed", "Tell me when", "How this is worked out", "Add one" }) Assert.DoesNotContain(gone, diary, StringComparison.Ordinal);
 
+        Assert.Contains("href=\"/potager/spray\">What was sprayed", await alex.GetStringAsync("/potager/harvests/new", Ct), StringComparison.Ordinal);
+
         // Putting its days right, and taking a mistake out, go on.
         Assert.Equal(HttpStatusCode.OK, await StatusAsync(alex, "/potager/spray/products/" + unsaid));
         var old = (await api.ReadAsync(Products)).All("products").Single(p => (string)p!["id"]! == unsaid)!;
@@ -104,8 +110,15 @@ public sealed partial class SwitchTests(Services services)
         var tomatoes = await api.PlantingAsync("Tomatoes", bed, 60, 0);
         var product = (string)(await api.AddAsync(Products, new { name = "Copper", withholdingDays = 3 }))["id"]!;
         (await api.DeleteAsync($"{Beds}/{gone}", Ct)).EnsureSuccessStatusCode();
-        await TurnAsync(api, Switches.Spraying, false);
         using var alex = await foyer.SignInAsync("alex");
+        var open = await alex.GetStringAsync("/potager/spray/new", Ct);
+        await TurnAsync(api, Switches.Spraying, false);
+        // The form was open when it went off: someone did spray.
+        var its = Guid.NewGuid().ToString();
+        using (var sent = await alex.PostAsync("/potager/spray/new", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(open).Groups[1].Value), new("_handler", "spray"), new("Form.Id", its), new("Form.Product", product), new("Form.At", Wall), new("beds", bed)]), Ct))
+            Assert.EndsWith("/potager/spray?recorded=" + its, sent.Headers.Location!.OriginalString, StringComparison.Ordinal);
+        Assert.StartsWith("No picking until ", (string)(await PlantingAsync(api, tomatoes))["noPicking"]!, StringComparison.Ordinal);
+        (await api.DeleteAsync($"{Sprays}/{its}", Ct)).EnsureSuccessStatusCode();
 
         // What's wrong with one is still said, and it stays on the phone.
         var refused = await LaterAsync(alex, "/potager/spray/new", ("_handler", "spray"), ("Form.Id", Guid.NewGuid().ToString()), ("Form.Product", product), ("Form.At", Wall), ("beds", gone));
@@ -114,8 +127,7 @@ public sealed partial class SwitchTests(Services services)
         // Put right from its own form, which is an ordinary one, it's taken.
         var id = Guid.NewGuid().ToString();
         var page = await alex.GetStringAsync("/potager/spray/new?again=" + Guid.NewGuid(), Ct);
-        Assert.Contains("name=\"Form.Again\" value=\"true\"", page, StringComparison.Ordinal);
-        using (var right = await alex.PostAsync("/potager/spray/new", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(page).Groups[1].Value), new("_handler", "spray"), new("Form.Id", id), new("Form.Again", "true"), new("Form.Product", product), new("Form.At", Wall), new("beds", bed)]), Ct))
+        using (var right = await alex.PostAsync("/potager/spray/new", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(page).Groups[1].Value), new("_handler", "spray"), new("Form.Id", id), new("Form.Product", product), new("Form.At", Wall), new("beds", bed)]), Ct))
             Assert.Equal("/potager/spray?recorded=" + id, right.Headers.Location!.OriginalString.Replace(foyer.Address.ToString().TrimEnd('/'), "", StringComparison.Ordinal));
         Assert.StartsWith("No picking until ", (string)(await PlantingAsync(api, tomatoes))["noPicking"]!, StringComparison.Ordinal);
         (await api.DeleteAsync($"{Sprays}/{id}", Ct)).EnsureSuccessStatusCode();
@@ -131,11 +143,15 @@ public sealed partial class SwitchTests(Services services)
         await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
         using var api = await foyer.ApiAsync("parent");
         async Task<string> SaysAsync(string value) => (string?)(await api.ReadAsync($"/v1/features/{Switches.Wicking}/effect?on={value}"))["says"] ?? "";
-        await api.BedAsync(also: new { name = "Box 2", kind = "BED_KIND_RAISED", reservoirLitres = 100, waterEveryDays = 3 });
+        const string InJobs = "Watering is only in Jobs: no notification.";
+        var two = await api.BedAsync(also: new { name = "Box 2", kind = "BED_KIND_RAISED", reservoirLitres = 100, waterEveryDays = 3 });
         await api.BedAsync();
-        Assert.Equal("", await SaysAsync("false"));
+        // Its days are never up while nothing's in it, so it's named for that.
+        Assert.Equal("Nothing is recorded as growing in Box 2, so nothing will remind you to water it. " + InJobs, await SaysAsync("false"));
+        await api.PlantingAsync("Tomatoes", two, 5, 60);
+        Assert.Equal(InJobs, await SaysAsync("false"));
         foreach (var name in new[] { "Box 1", "Box 3" }) await api.BedAsync(also: new { name, kind = "BED_KIND_RAISED", reservoirLitres = 100 });
-        Assert.Equal("Nothing will remind you to water Box 1 and Box 3: they have no days set.", await SaysAsync("false"));
+        Assert.StartsWith("Nothing will remind you to water Box 1 and Box 3: they have no days set. ", await SaysAsync("false"), StringComparison.Ordinal);
         await TurnAsync(api, Switches.Wicking, false);
         Assert.Equal("", await SaysAsync("true"));
     }
@@ -147,11 +163,15 @@ public sealed partial class SwitchTests(Services services)
         using var api = await foyer.ApiAsync("parent");
         var box = await api.BedAsync(also: new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120, reservoirLitres = 100, hasFloat = true, waterEveryDays = 1 });
         await api.PlantingAsync("Tomatoes", box, 30, 60);
-        await api.AddAsync($"{Beds}/{box}:fill", new { });
+        await api.AddAsync($"{Beds}/{box}:fill", new { filledAt = DateTime.UtcNow.AddDays(-2).ToString("O") });
+        var today = await api.BedAsync(also: new { name = "Box 2", kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120, reservoirLitres = 100, waterEveryDays = 1 });
+        await api.PlantingAsync("Tomatoes", today, 30, 60);
+        await api.AddAsync($"{Beds}/{today}:fill", new { });
         Assert.DoesNotContain("Water Box 1", await JobsAsync(api));
         await TurnAsync(api, Switches.Wicking, false);
 
-        Assert.Contains("Water Box 1", await JobsAsync(api));
+        // Filled today, it has had its water.
+        Assert.Equal(["Water Box 1"], (await JobsAsync(api)).Where(j => j.StartsWith("Water", StringComparison.Ordinal)));
         Assert.Empty((await api.ReadAsync("/potager/v1/jobs")).All("doneToday"));
         await OffAsync(api.GetAsync("/potager/v1/boxes", Ct), "Wicking boxes");
         await OffAsync(api.PostAsJsonAsync($"{Beds}/{box}:fill", new { }, Ct), "Wicking boxes");
@@ -162,14 +182,107 @@ public sealed partial class SwitchTests(Services services)
         var revision = Regex.Match(edit, "name=\"Form.Revision\" value=\"([^\"]*)\"").Groups[1].Value;
         using (var saved = await alex.PostAsync($"/potager/beds/{box}/edit", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(edit).Groups[1].Value), new("_handler", "bed"), new("Form.Name", "By the tank"), new("Form.Kind", "Raised"), new("Form.Wide", "2.4"), new("Form.Long", "1.2"), new("Form.Water", "2"), new("Form.Revision", WebUtility.HtmlDecode(revision))]), Ct))
             Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
-        // Nothing new is taken.
-        Assert.Equal(["reservoir_litres"], await (await api.PostAsJsonAsync(Beds, new { name = "Box 9", kind = "BED_KIND_RAISED", reservoirLitres = 80 }, Ct)).RefusedAsync());
+        // Nothing new is taken, and a copy is a raised bed.
+        Assert.Equal(["reservoir_litres", "has_float"], await (await api.PostAsJsonAsync(Beds, new { name = "Box 9", kind = "BED_KIND_RAISED", reservoirLitres = 80, hasFloat = true }, Ct)).RefusedAsync());
+        var copy = Assert.Single((await api.AddAsync($"{Beds}/{today}:copy", new { })).All("beds"))!;
+        Assert.Equal((0, false), ((int)copy["reservoirLitres"]!, (bool)copy["hasFloat"]!));
+        // Its page is saved as a tree by mistake, and put back: what it holds is still kept.
+        foreach (var kind in new[] { "BED_KIND_TREE", "BED_KIND_RAISED" })
+        {
+            var said = await BedAsync(api, box);
+            (said["kind"], said["reservoirLitres"], said["hasFloat"]) = (kind, 0, false);
+            (await api.PutAsJsonAsync($"{Beds}/{box}", said, Ct)).EnsureSuccessStatusCode();
+        }
 
         await TurnAsync(api, Switches.Wicking, true);
         var after = await BedAsync(api, box);
         Assert.Equal(("By the tank", 100, true, 2), ((string)after["name"]!, (int)after["reservoirLitres"]!, (bool)after["hasFloat"]!, (int)after["waterEveryDays"]!));
         Assert.Single((await api.ReadAsync($"{Beds}/{box}/fills")).All("fills"));
-        Assert.True((bool)Assert.Single((await api.ReadAsync("/potager/v1/boxes")).All("boxes"))!["known"]!);
+        Assert.All((await api.ReadAsync("/potager/v1/boxes")).All("boxes"), b => Assert.True((bool)b!["known"]!));
+    }
+
+    [Fact]
+    public async Task What_a_box_used_while_wicking_was_off_teaches_nothing()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        var box = await api.BedAsync(also: new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120, reservoirLitres = 100, waterEveryDays = 3 });
+        await foyer.DryAsync(api);
+        await api.PlantingAsync("Tomatoes", box, 100, 0);
+        await api.AddAsync($"{Beds}/{box}:fill", new { filledAt = DateTime.UtcNow.AddDays(-21).ToString("O") });
+        await TurnAsync(api, Switches.Wicking, false);
+        await using (var scope = foyer.Of("potager").Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<FillNotices>().RunOnceAsync(Ct);
+        await TurnAsync(api, Switches.Wicking, true);
+
+        async Task<(double, double)> TaughtAsync(object body)
+        {
+            var fill = (await api.AddAsync($"{Beds}/{box}:fill", body))["fill"]!;
+            return ((double)fill["factorBefore"]!, (double)fill["factorAfter"]!);
+        }
+
+        // It was watered by hand meanwhile, so half left says nothing of how much it uses.
+        Assert.Equal((1.2, 1.2), await TaughtAsync(new { found = "FOUND_ABOUT_HALF", filledAt = DateTime.UtcNow.AddDays(-4).ToString("O") }));
+        // From then on it learns as before.
+        var (before, after) = await TaughtAsync(new { found = "FOUND_EMPTY" });
+        Assert.True(before < after, $"{before} {after}");
+    }
+
+    [Fact]
+    public async Task With_wicking_off_the_page_for_drawing_offers_a_raised_bed()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        await api.AreaAsync("Back");
+        using var alex = await foyer.SignInAsync("alex");
+        Assert.Contains("Wicking box", await alex.GetStringAsync("/potager/garden/edit", Ct), StringComparison.Ordinal);
+        await TurnAsync(api, Switches.Wicking, false);
+        foreach (var path in new[] { "/potager/garden/edit", "/potager/garden/edit?add=box" })
+        {
+            var page = await alex.GetStringAsync(path, Ct);
+            Assert.Contains("aised bed", page, StringComparison.Ordinal);
+            foreach (var gone in new[] { "wicking", "litres" }) Assert.DoesNotContain(gone, page, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    [Fact]
+    public async Task A_fill_pressed_on_a_page_from_before_it_went_off_is_answered()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        await api.BedAsync(also: new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120, reservoirLitres = 100 });
+        using var alex = await foyer.SignInAsync("alex");
+        var page = await alex.GetStringAsync("/potager/jobs", Ct);
+        var job = (string)(await api.ReadAsync("/potager/v1/jobs")).All("jobs").Single(j => (string)j!["kind"]! == "JOB_KIND_FIRST_FILL")!["id"]!;
+        await TurnAsync(api, Switches.Wicking, false);
+        using var answer = await alex.PostAsync("/potager/jobs/done", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(page).Groups[1].Value), new("id", job)]), Ct);
+        Assert.Equal("/potager/jobs?kept=off", answer.Headers.Location!.ToString());
+        Assert.Contains("wasn't saved. Wicking boxes is turned off", WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/jobs?kept=off", Ct)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_assistant_is_told_whats_off_rather_than_that_its_done()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        var box = await api.BedAsync(also: new { name = "Box 1", kind = "BED_KIND_RAISED", reservoirLitres = 100, hasFloat = true });
+        foreach (var feature in new[] { Switches.Wicking, Switches.Map }) await TurnAsync(api, feature, false);
+        await api.ReadAsync("/v1/assistants");
+        await using var helper = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(foyer.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await foyer.AssistantAsync("parent"), ownsHttpClient: true), cancellationToken: Ct);
+        await helper.CallToolAsync("ask_for_access", new Dictionary<string, object?> { ["part"] = "potager", ["change"] = true }, cancellationToken: Ct);
+        await api.AddAsync($"/v1/assistant-asks/{(string)(await api.ReadAsync("/v1/assistant-asks")).All("asks").Last()!["id"]!}:answer", new { yes = true, hours = 1 });
+        foreach (var (tool, with, says) in new (string, Dictionary<string, object?>, string)[]
+        {
+            ("get_garden_map", [], Switches.Says(Switches.Map)), ("update_bed", new() { ["bedId"] = box, ["hasFloat"] = false }, Switches.Says(Switches.Wicking)), ("update_bed", new() { ["bedId"] = box, ["reservoirLitres"] = 0 }, Switches.Says(Switches.Wicking)),
+        })
+        {
+            var result = await helper.CallToolAsync(tool, with, cancellationToken: Ct);
+            Assert.True(result.IsError);
+            Assert.Contains(says, string.Concat(result.Content.OfType<TextContentBlock>().Select(c => c.Text)), StringComparison.Ordinal);
+        }
+
+        await helper.CallToolAsync("update_bed", new Dictionary<string, object?> { ["bedId"] = box, ["name"] = "By the tank" }, cancellationToken: Ct);
+        var after = await BedAsync(api, box);
+        Assert.Equal(("By the tank", 100, true), ((string)after["name"]!, (int)after["reservoirLitres"]!, (bool)after["hasFloat"]!));
     }
 
     [Fact]
@@ -196,10 +309,15 @@ public sealed partial class SwitchTests(Services services)
     {
         await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
         using var api = await foyer.ApiAsync("parent");
+        // Known by name, as whoever moves something has to be to undo it.
+        await api.ReadAsync("/v1/assistants");
         var (back, side) = (await api.AreaAsync("Back"), await api.AreaAsync("Side"));
         foreach (var (name, area) in new[] { ("Peas bed", back), ("Shady bed", side) })
             await api.AddAsync(Beds, new { name, kind = "BED_KIND_BED", widthCm = 100, lengthCm = 100, placement = new { areaId = area, xCm = 200, yCm = 200 } });
+        var peas = (string)(await api.ReadAsync(Beds)).All("beds").Single(b => (string)b!["name"]! == "Peas bed")!["id"]!;
         var drawn = (await api.ReadAsync(Garden_))["beds"]!.ToJsonString();
+        var undo = (string?)(await api.ReadAsync(Garden_))["lastMove"]?["id"];
+        Assert.NotNull(undo);
         using var alex = await foyer.SignInAsync("alex");
         Assert.DoesNotContain("Shady bed", await alex.GetStringAsync("/potager/garden/" + back, Ct), StringComparison.Ordinal);
         await TurnAsync(api, Switches.Map, false);
@@ -216,6 +334,11 @@ public sealed partial class SwitchTests(Services services)
         await OffAsync(api.PostAsJsonAsync("/potager/v1/areas", new { name = "Patio", widthCm = 300, lengthCm = 300 }, Ct), "Garden map");
         Assert.Equal(["placement"], await (await api.PostAsJsonAsync(Beds, new { name = "Another", widthCm = 100, lengthCm = 100, placement = new { areaId = back, xCm = 400, yCm = 400 } }, Ct)).RefusedAsync());
         Assert.DoesNotContain(back, await alex.GetStringAsync("/potager/offline/data", Ct), StringComparison.Ordinal);
+        // A copy goes nowhere on the map, so there's no room to run out of and nothing to undo.
+        var copies = (await api.AddAsync($"{Beds}/{peas}:copy", new { count = 20 })).All("beds");
+        Assert.Equal(20, copies.Count(b => b!["placement"] is null));
+        foreach (var copy in copies) (await api.DeleteAsync($"{Beds}/{(string)copy!["id"]!}", Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(undo, (string?)(await api.ReadAsync(Garden_))["lastMove"]?["id"]);
         await TurnAsync(api, Switches.Map, true);
         Assert.Equal(drawn, (await api.ReadAsync(Garden_))["beds"]!.ToJsonString());
         Assert.Contains("id=\"map-", await alex.GetStringAsync("/potager/garden/" + back, Ct), StringComparison.Ordinal);
@@ -229,7 +352,7 @@ public sealed partial class SwitchTests(Services services)
         var bed = await api.BedAsync();
         var planting = await api.PlantingAsync("Tomatoes", bed, 60, 0);
         var plant = await api.PlantAsync("Basil");
-        await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantId = plant, variety = "Sweet Genovese" } } });
+        var packet = (string)(await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantId = plant, variety = "Sweet Genovese" } } })).All("packets").Single()!["id"]!;
         using var alex = await foyer.SignInAsync("alex");
         Assert.Contains("Sweet Genovese", await alex.GetStringAsync("/potager/plantings/new", Ct), StringComparison.Ordinal);
         await TurnAsync(api, Switches.Seeds, false);
@@ -244,6 +367,15 @@ public sealed partial class SwitchTests(Services services)
 
         foreach (var path in new[] { "/potager/seeds", "/potager/seeds/new" }) Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(alex, path));
         Assert.DoesNotContain("/potager/seeds/", await alex.GetStringAsync("/potager/offline/data", Ct), StringComparison.Ordinal);
+        // A packet that was sown from, on a phone that hadn't heard, is recorded; a new one isn't chosen.
+        var sown = new { plantId = plant, packetId = packet, bedId = bed, startedOn = Garden.Day(-1) };
+        Assert.Equal(["packet_id"], await (await api.PostAsJsonAsync("/potager/v1/plantings", sown, Ct)).RefusedAsync());
+        var went = (string)(await api.AddAsync("/potager/v1/plantings?waited=true", sown))["id"]!;
+        Assert.Equal(packet, (string)(await PlantingAsync(api, went))["packetId"]!);
+        (await api.DeleteAsync("/potager/v1/plantings/" + went, Ct)).EnsureSuccessStatusCode();
+        // What only hidden seed keeps says so.
+        using (var kept = await api.DeleteAsync("/potager/v1/plants/" + plant, Ct)) Assert.Contains("The seed bank is turned off", await kept.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+        Assert.Contains("The seed bank is turned off", await alex.GetStringAsync($"/potager/plants/{plant}?kept=1", Ct), StringComparison.Ordinal);
         // With a connection it's refused. Seed that was kept on a phone that hadn't heard is saved with its harvest, and with a finish.
         Assert.Equal(["save_seed"], await (await api.PostAsJsonAsync("/potager/v1/harvests", new { harvest = new { plantingId = planting, amount = 500, unit = "HARVEST_UNIT_GRAM" }, saveSeed = true }, Ct)).RefusedAsync());
         Assert.Empty((await api.ReadAsync("/potager/v1/harvests")).All("harvests"));

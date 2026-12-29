@@ -20,10 +20,8 @@ public sealed partial class WickingTests(Services services)
     private async Task<(Arrangement Foyer, HttpClient Api, string Box)> StartAsync()
     {
         var foyer = await Garden.StartAsync(services, split: false, ["potager"]);
-        foyer.Weather.Rain = 0;
         var api = await foyer.ApiAsync("parent");
-        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }, Ct)).EnsureSuccessStatusCode();
-        for (var i = 0; i < 150 && ((string?)(await api.ReadAsync("/potager/v1/garden"))["weatherLine"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+        await foyer.DryAsync(api);
         var box = await api.BedAsync(also: new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120, reservoirLitres = 100, waterEveryDays = 1 });
         await api.PlantingAsync("Tomatoes", box, 100, 0);
         return (foyer, api, box);

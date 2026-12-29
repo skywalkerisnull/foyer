@@ -30,7 +30,7 @@
                     <button class="unseen" name="New.Do" value="save" tabindex="-1" aria-hidden="true">Put it on the map</button>
                     @* It stays under the map, whatever's scrolled to below. *@
                     <div class="put-bar">
-                        <div class="sh"><h2>@(kind switch { BedKind.Raised => "A wicking box", BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>
+                        <div class="sh"><h2>@(kind switch { BedKind.Raised => Features.On(Switches.Wicking) ? "A wicking box" : "A raised bed", BedKind.Pot => "A pot", BedKind.Tree => "A tree", _ => "A bed" })</h2><a href="@AreaPages.Edit(its)">Cancel</a></div>
                         @if (said is not null) { <p class="wrong" role="alert" data-wrong>@said</p> }
                         <div class="moves turns">
                             @if (isSided) { <TurnButtons Name="New.Do" /> }
@@ -40,7 +40,7 @@
                     <p class="n"><span class="js unsized">Draw it on the map with a finger, or say how big it is.</span><span class="js known-size">Drag it where it goes, or tap there.</span>@if (isSided) { @(" ")<span class="turn-it" data-turned>@(New.Turn == 0 ? "" : $"Turned {New.Turn}°.")</span> }</p>
                     @if (kind is BedKind.Raised)
                     {
-                        <p class="n" id="known">Is it one of WaterUps’? Its size and litres are filled in, to change if you like.</p>
+                        <p class="n" id="known">Is it one of WaterUps’? @(Features.On(Switches.Wicking) ? "Its size and litres are" : "Its size is") filled in, to change if you like.</p>
                         <div class="known" role="group" aria-labelledby="known">@foreach (var p in Planters.Known) { <button class="btn@(p.Key == New.Model ? " on" : "")" name="New.Do" value="@p.Key" id="is-@p.Key" aria-label="WaterUps @p.Name" aria-pressed="@(p.Key == New.Model ? "true" : "false")">@p.Name<small>@Numbers.Metres(p.WidthCm) × @Numbers.Metres(p.LengthCm) m</small></button> }</div>
                     }
                     @if (kind is BedKind.Bed)
@@ -84,7 +84,7 @@
             {
                 <p class="n">@(placed.Count == 0 ? "Nothing's on the map yet." : "Tap something on the map to move, turn or measure it.")</p>
                 <div class="btns">
-                    @foreach (var (what, name) in Adds) { <a class="btn" href="@AreaPages.Edit(its, "add=" + what)"><Icon Name="plus" />@name</a> }
+                    @foreach (var (what, name) in Adds(Features.On(Switches.Wicking))) { <a class="btn" href="@AreaPages.Edit(its, "add=" + what)"><Icon Name="plus" />@name</a> }
                     <a class="btn" href="/potager/supports/new?area=@area.Id"><Icon Name="plus" />Trellis or fence</a>
                 </div>
                 @if (off.Count > 0)
@@ -134,7 +134,7 @@
         public string? Revision { get; set; }
     }
 
-    private static readonly (string What, string Name)[] Adds = [("bed", "Bed"), ("box", "Wicking box"), ("pot", "Pot"), ("tree", "Tree")];
+    private static (string What, string Name)[] Adds(bool wicking) => [("bed", "Bed"), ("box", wicking ? "Wicking box" : "Raised bed"), ("pot", "Pot"), ("tree", "Tree")];
 
     [SupplyParameterFromQuery(Name = "area")] private string? AreaId { get; set; }
     [SupplyParameterFromQuery] private string? Bed { get; set; }

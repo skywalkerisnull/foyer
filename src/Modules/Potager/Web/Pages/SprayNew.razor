@@ -21,7 +21,7 @@
         {
             <section>
                 <form method="post" action="/potager/spray/new" @onsubmit="SaveAsync" @formname="spray" data-home="@Clock.Zone.Id" novalidate>
-                    <AntiforgeryToken /><input type="hidden" name="Form.Id" value="@Form.Id" />@if (waited) { <input type="hidden" name="Form.Again" value="true" /> }
+                    <AntiforgeryToken /><input type="hidden" name="Form.Id" value="@Form.Id" />
                     <Field Id="product" Label="What" Error="@Error("product_id")">
                         <select class="box" id="product" name="Form.Product" required aria-describedby="product-error">
                             <option value="">Choose what you sprayed</option>
@@ -70,7 +70,6 @@
         public string? Product { get; set; }
         public string? Days { get; set; }
         public bool Unsaid { get; set; }
-        public bool Again { get; set; }
         public string? At { get; set; }
         public string? Note { get; set; }
     }
@@ -86,7 +85,6 @@
 
     private string Now => TimeZoneInfo.ConvertTime(Clock.Now, Clock.Zone).ToString(Wall, CultureInfo.InvariantCulture);
     [SupplyParameterFromQuery(Name = "again")] private string? Again { get; set; }
-    private bool waited;
     private string? Error(string field) => errors.GetValueOrDefault(field);
     private IReadOnlyList<string> Ticked(string box) => Context.Request.HasFormContentType ? [.. Context.Request.Form[box].OfType<string>()] : [];
     private bool On(string box, string id) => Ticked(box).Contains(id) || (box == "beds" && Bed == id && !Context.Request.HasFormContentType);
@@ -94,9 +92,8 @@
     protected override async Task OnInitializedAsync()
     {
         if (!Context.User.May(PotagerPolicies.Spray)) throw new ApiForbiddenException();
-        // One from a phone's queue is taken, and so is one that was refused and is being put right (assets/waits.js): someone did spray.
-        waited = Again is not null || Form?.Again == true;
-        if (!waited && !Later.Is(Context) && !Features.On(Switches.Spraying)) throw new ApiNotFoundException();
+        // One that's sent is taken, from a phone's queue or a form that was open when it was turned off, and one that was refused may be put right (assets/waits.js): someone did spray.
+        if (Form is null && Again is null && !Features.On(Switches.Spraying)) throw new ApiNotFoundException();
         var (p, b) = (Api.SprayProductsAsync(Context.RequestAborted), Api.BedsAsync(Context.RequestAborted));
         products = [.. (await p).Where(x => !x.PutAway)];
         beds = [.. (await b).OrderBy(x => x.AreaName, StringComparer.CurrentCulture)];
@@ -113,7 +110,7 @@
         if (asks && !string.IsNullOrWhiteSpace(Form.Days)) spray.WithholdingDays = int.TryParse(Form.Days.Trim(), out var days) ? days : -1;
         try
         {
-            var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted, Later.Is(Context), waited);
+            var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted, queued: Later.Is(Context), form: true);
             Nav.NavigateTo("/potager/spray?recorded=" + saved.Id);
         }
         catch (ApiValidationException ex)

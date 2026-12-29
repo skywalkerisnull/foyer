@@ -18,7 +18,8 @@ internal sealed record BoxNow(BedEntity Bed, IReadOnlyList<FillEntity> Since, Le
 }
 
 /// <param name="All">Every wicking box, by its bed.</param>
-internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas, HomePeople Everyone);
+/// <param name="Watered">With wicking boxes off, the day each was last filled: that was watering it. Empty while they're on.</param>
+internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas, HomePeople Everyone, IReadOnlyDictionary<Guid, DateOnly> Watered);
 
 /// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
 public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people, IFeatures features)
@@ -41,8 +42,13 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var said = await SaidAsync(ids, ct);
         double? Rain(DateOnly day) => home?.Days.FirstOrDefault(d => d.Day == day)?.RainMm;
         BoxNow Now(BedEntity bed) => since[bed.Id].ToList() is { Count: > 0 } its ? new(bed, its, Estimate(bed, crops[bed.Id], said.Contains(bed.Id), home, its[^1], clock.Now)) : new(bed, [], null);
-        return new(beds.ToDictionary(b => b.Id, Now), home, (Rain(today.AddDays(-1)), Rain(today)), await AreaNames.ReadAsync(db, ct), await people.AllAsync(ct));
+        return new(beds.ToDictionary(b => b.Id, Now), home, (Rain(today.AddDays(-1)), Rain(today)), await AreaNames.ReadAsync(db, ct), await people.AllAsync(ct),
+            features.On(Switches.Wicking) ? new Dictionary<Guid, DateOnly>() : (await db.Fills.Where(f => !f.OnlyLooked).GroupBy(f => f.BedId).Select(g => new { g.Key, At = g.Max(f => f.FilledAt) }).ToListAsync(ct)).ToDictionary(f => f.Key, f => clock.DayOf(f.At)));
     }
+
+    /// <summary>While they're off, marks what each was last known to hold, so that the gap teaches nothing when they're on again.</summary>
+    internal Task UnwatchAsync(CancellationToken ct) => db.Fills.Where(f => !f.Unwatched && !db.Fills.Any(l => l.BedId == f.BedId && (l.FilledAt > f.FilledAt || (l.FilledAt == f.FilledAt && l.Id > f.Id))))
+        .ExecuteUpdateAsync(s => s.SetProperty(f => f.Unwatched, true), ct);
 
     /// <summary>For each, the last fill and what its float has shown since, the latest last.</summary>
     private async Task<ILookup<Guid, FillEntity>> SinceAsync(Guid[] beds, CancellationToken ct) =>
@@ -101,15 +107,16 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var learned = bed.WaterFactor;
         if (last is not null)
         {
-            var began = since[Reservoir.Began([.. since.Select(Reading)])];
+            var from = Reservoir.Began([.. since.Select(Reading)]);
+            var began = since[from];
             var home = await weather.GetAsync(clock.DayOf(began.FilledAt), clock.Today, ct);
             var crops = (await CropsAsync([bedId], clock.DayOf(began.FilledAt), ct))[bedId];
             var recorded = (await SaidAsync([bedId], ct)).Contains(bedId);
             expected = Estimate(bed, crops, recorded, home, last, filled)?.Left;
             var level = Estimate(bed, crops, recorded, home, began, filled);
             var share = Reservoir.Share((FoundLeft)found);
-            // A float that shows more than it did: somebody filled it since, and what it used can't be told. Nor can it with no weather to go by.
-            if (level is { NoWeather: false } && !(last.OnlyLooked && share > Reading(last).Left))
+            // A float that shows more than it did: somebody filled it since, and what it used can't be told. Nor can it with no weather to go by, or while nobody was asked to fill it.
+            if (level is { NoWeather: false } && !since.Skip(from).Any(f => f.Unwatched) && !(last.OnlyLooked && share > Reading(last).Left))
             {
                 // More than we thought, with rain about today or nothing said to be in it, needn't mean it uses less.
                 var maybe = share > level.Left && (level.RainToday || level.Assumed);

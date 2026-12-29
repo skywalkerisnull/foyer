@@ -35,7 +35,7 @@
                 }
                 @if (sprays.NoPicking.Count > 0)
                 {
-                    <div class="note"><p><strong>Not to be picked yet</strong></p>@foreach (var held in sprays.NoPicking) { <p>@held.Name: @held.Says</p> }<p>If it's been picked already, record it: it's marked, and not put in the pantry.</p></div>
+                    <div class="note"><p><strong>Not to be picked yet</strong></p>@foreach (var held in sprays.NoPicking) { <p>@held.Name: @held.Says</p> }<p>If it's been picked already, record it: it's marked, and not put in the pantry.</p>@if (!Features.On(Switches.Spraying)) { <p><a href="/potager/spray">What was sprayed</a></p> }</div>
                 }
                 <Field Id="amount" Label="How much" Error="@Error("amount")"><input class="box" id="amount" name="Form.Amount" value="@Form.Amount" inputmode="decimal" autocomplete="off" required pattern="[0-9.,\s]*[1-9][0-9.,\s]*" title="A number, more than nothing" aria-invalid="@(Error("amount") is null ? null : "true")" aria-describedby="amount-error" /></Field>
                 <Choices T="HarvestUnit" Legend="In" Name="Form.Unit" Names="GardenText.Units" Value="Form.Unit" Error="@Error("unit")" />

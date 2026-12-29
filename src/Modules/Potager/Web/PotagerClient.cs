@@ -48,9 +48,9 @@ public sealed class PotagerClient(HttpClient http, IFeatures features) : ApiClie
     public Task<SprayProduct> AddSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Post, V1 + "spray-products", product, ct);
     public Task<SprayProduct> SaveSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Put, V1 + "spray-products/" + Id(product.Id), product, ct);
     public Task<ListSpraysResponse> SpraysAsync(string bed = "", CancellationToken ct = default) => SendAsync<ListSpraysResponse>(HttpMethod.Get, $"{V1}sprays?bed_id={Id(bed)}", null, ct);
-    /// <param name="waited">It's being sent by a phone's queue.</param>
-    /// <param name="again">It was, and was refused, and is being put right.</param>
-    public Task<Spray> RecordSprayAsync(Spray spray, bool labelDoesntSay, CancellationToken ct = default, bool waited = false, bool again = false) => SendAsync<Spray>(HttpMethod.Post, V1 + "sprays", new RecordSprayRequest { Spray = spray, LabelDoesntSay = labelDoesntSay, PassOverRemoved = waited, Waited = waited || again }, ct);
+    /// <param name="queued">It's being sent by a phone's queue.</param>
+    /// <param name="form">It's from the page's own form, which was given to them while spraying was on, or to put one right.</param>
+    public Task<Spray> RecordSprayAsync(Spray spray, bool labelDoesntSay, CancellationToken ct = default, bool queued = false, bool form = false) => SendAsync<Spray>(HttpMethod.Post, V1 + "sprays", new RecordSprayRequest { Spray = spray, LabelDoesntSay = labelDoesntSay, PassOverRemoved = queued, Waited = form }, ct);
     public Task CorrectSprayDaysAsync(CorrectSprayDaysRequest request, CancellationToken ct = default) => SendAsync<CorrectSprayDaysResponse>(HttpMethod.Post, $"{V1}spray-products/{Id(request.ProductId)}:correctDays", request, ct);
     public Task RemoveSprayAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSprayResponse>(HttpMethod.Delete, V1 + "sprays/" + Id(id), null, ct);
     public Task<SprayWait> AskForSprayWindowAsync(string product = "", CancellationToken ct = default) => SendAsync<SprayWait>(HttpMethod.Post, V1 + "spray-waits", new AskForSprayWindowRequest { ProductId = product }, ct);
@@ -80,7 +80,7 @@ public sealed class PotagerClient(HttpClient http, IFeatures features) : ApiClie
     public Task<Planting> SavePlantingAsync(Planting planting, CancellationToken ct = default) => planting.Id.Length == 0
         ? SendAsync<Planting>(HttpMethod.Post, V1 + "plantings", planting, ct) : SendAsync<Planting>(HttpMethod.Put, V1 + "plantings/" + Id(planting.Id), planting, ct);
     /// <summary>Records one under an id of the caller's own, so sent twice it's there once.</summary>
-    public Task<Planting> PlantAsync(Planting planting, CancellationToken ct = default) => SendAsync<Planting>(HttpMethod.Post, V1 + "plantings", planting, ct);
+    public Task<Planting> PlantAsync(Planting planting, CancellationToken ct = default, bool waited = false) => SendAsync<Planting>(HttpMethod.Post, V1 + "plantings" + (waited ? "?waited=true" : ""), planting, ct);
     public Task<Planting> FinishAsync(FinishPlantingRequest finish, CancellationToken ct = default) => SendAsync<Planting>(HttpMethod.Post, $"{V1}plantings/{Id(finish.Id)}:finish", finish, ct);
     public Task RemovePlantingAsync(string id, CancellationToken ct = default) => SendAsync<DeletePlantingResponse>(HttpMethod.Delete, V1 + "plantings/" + Id(id), null, ct);
 

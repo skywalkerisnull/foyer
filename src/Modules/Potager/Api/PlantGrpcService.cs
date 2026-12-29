@@ -229,7 +229,7 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         }
         catch (PostgresException ex) when (ex.SqlState is PostgresErrorCodes.ForeignKeyViolation or PostgresErrorCodes.RestrictViolation)
         {
-            Problems.Throw("id", "It's been planted or picked, or there's seed of it, so it's part of the garden's history. Take it off your list instead.");
+            Problems.Throw("id", Switches.InUse(features));
         }
 
         await db.JobTicks.Where(t => t.About == id).ExecuteDeleteAsync(context.CancellationToken);

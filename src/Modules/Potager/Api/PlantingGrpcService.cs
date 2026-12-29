@@ -50,6 +50,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var planting = new PlantingEntity { Id = id };
         try
         {
+            if (said.PacketId.Length > 0 && !request.Waited && !features.On(Switches.Seeds)) Problems.Throw("packet_id", Switches.Says(Switches.Seeds));
             await SaveAsync(planting, said, add: true, ct);
         }
         catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })

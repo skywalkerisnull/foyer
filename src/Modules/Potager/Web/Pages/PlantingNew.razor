@@ -179,7 +179,7 @@
         {
             try
             {
-                planting = await Api.PlantAsync(planting, Context.RequestAborted);
+                planting = await Api.PlantAsync(planting, Context.RequestAborted, Later.Is(Context));
             }
             catch (ApiValidationException ex) when (Later.Is(Context) && planting.Patch is not null && ex.Fields.Keys.All(f => f is "patch" or "id"))
             {
@@ -187,7 +187,7 @@
                 planting.Patch = null;
                 var note = $"{planting.Note}\nWhereabouts in the bed is left out: it didn't fit any more.".Trim();
                 if (note.Length <= 500) planting.Note = note;
-                await Api.PlantAsync(planting, Context.RequestAborted);
+                await Api.PlantAsync(planting, Context.RequestAborted, Later.Is(Context));
             }
         }
         catch (ApiValidationException ex)

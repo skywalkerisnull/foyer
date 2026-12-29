@@ -27,14 +27,21 @@ public class SwitchesTests
     }
 
     [Fact]
-    public void The_boxes_nothing_would_remind_of_are_named()
+    public void The_boxes_nothing_would_remind_of_are_named_with_why()
     {
+        static WickingOff.Box Box(int n, bool days, bool growing = true) => new($"{n}", $"Box {n}", days, growing);
+        const string Jobs = "Watering is only in Jobs: no notification.";
         Assert.Null(WickingOff.Of([], true));
-        Assert.Equal(new WhatChanges("Nothing will remind you to water Box 1: it has no days set.", "/potager/beds/7/edit", "Set its days"), WickingOff.Of([("7", "Box 1")], true));
-        var two = WickingOff.Of([("7", "Box 1"), ("9", "Box 3")], true)!;
-        Assert.Equal(("Nothing will remind you to water Box 1 and Box 3: they have no days set.", "/potager/garden"), (two.Says, two.Link));
-        // Only whoever may set them is sent to do it.
-        Assert.Equal((null, null), (WickingOff.Of([("7", "Box 1")], false)!.Link, WickingOff.Of([("7", "Box 1")], false)!.LinkTitle));
+        Assert.Equal(new WhatChanges(Jobs), WickingOff.Of([Box(1, true)], true));
+        Assert.Equal(new WhatChanges("Nothing will remind you to water Box 1: it has no days set. " + Jobs, "/potager/beds/1/edit", "Set its days"), WickingOff.Of([Box(1, false)], true));
+        var two = WickingOff.Of([Box(1, false), Box(3, false)], true)!;
+        Assert.Equal(("Nothing will remind you to water Box 1 and Box 3: they have no days set. " + Jobs, "/potager/garden"), (two.Says, two.Link));
+        // Its days are never up while nothing's in it.
+        Assert.Equal(new WhatChanges("Nothing is recorded as growing in Box 2, so nothing will remind you to water it. " + Jobs, "/potager/plantings/new?bed=2", "Record what's in it"), WickingOff.Of([Box(2, true, false)], true));
+        Assert.StartsWith("Nothing will remind you to water Box 1: it has no days set. Nothing is recorded as growing in Box 1 and Box 2, so nothing will remind you to water them.",
+            WickingOff.Of([Box(1, false, false), Box(2, true, false)], true)!.Says, StringComparison.Ordinal);
+        // Only whoever may do it is sent to.
+        Assert.Equal((null, null), (WickingOff.Of([Box(1, false)], false)!.Link, WickingOff.Of([Box(1, false)], false)!.LinkTitle));
     }
 
     [Fact]

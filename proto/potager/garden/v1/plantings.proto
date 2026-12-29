@@ -173,6 +173,8 @@ message ListPlantingsResponse {
 
 message CreatePlantingRequest {
   Planting planting = 1;
+  // It waited on a phone with no connection. Its packet is recorded though the seed bank has been turned off since: it was sown. Without this, a packet is refused while the seed bank is off.
+  bool waited = 2;
 }
 
 message CreatePlantingResponse {

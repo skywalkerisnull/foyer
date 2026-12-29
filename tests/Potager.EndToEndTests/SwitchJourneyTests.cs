@@ -53,7 +53,7 @@ public class SwitchJourneyTests(Services services, Browser browser)
             if (!script) await page.GetByRole(AriaRole.Button, new() { Name = "Save " + char.ToLowerInvariant(name[0]) + name[1..], Exact = true }).ClickAsync();
             if (asks)
             {
-                await Expect(page.Locator("main")).ToContainTextAsync("Nothing will remind you to water Box 1: it has no days set.");
+                await Expect(page.Locator("main")).ToContainTextAsync("Nothing will remind you to water Box 1: it has no days set. Watering is only in Jobs: no notification.");
                 await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Set its days" })).ToHaveAttributeAsync("href", $"/potager/beds/{box}/edit");
                 if (script) await PicturesAsync(foyer, context, "asks", page.Url);
                 await page.GetByRole(AriaRole.Button, new() { Name = "Change it", Exact = true }).ClickAsync();

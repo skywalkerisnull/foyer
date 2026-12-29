@@ -18,6 +18,8 @@ internal static class TodaysJobs
         var growing = await db.Plantings.AsNoTracking().Where(p => p.FinishedOn == null).OrderBy(p => p.ReadyOn).ThenBy(p => p.Id)
             .Select(p => new { p.Id, p.Plant.Name, p.BedId, p.Bed, p.StartedOn, p.ReadyOn, Picked = db.Harvests.Where(h => h.PlantingId == p.Id).Max(h => (DateOnly?)h.PickedOn) }).ToListAsync(ct);
         var (plants, ticked) = await ToSowAsync(db, conditions.Of(boxes.Weather), seedsToo: false, ct);
+        var done = new Dictionary<JobKey, DateOnly>(ticked);
+        foreach (var (bed, on) in boxes.Watered) if (new JobKey(JobSort.Water, bed) is var key && !(done.TryGetValue(key, out var last) && last > on)) done[key] = on;
         var areas = await AreaNames.ReadAsync(db, ct);
         var inBed = growing.ToLookup(p => p.BedId);
         var sprayed = await sprayings.NowAsync(ct);
@@ -27,7 +29,7 @@ internal static class TodaysJobs
                 b.Kind == (short)BedKind.Tree ? b.AddedOn : inBed[b.Id].Select(p => (DateOnly?)p.StartedOn).Min(), areas.Of(b))),
             plants,
             growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed?.Name, p.ReadyOn, p.Picked, areas.Of(p.Bed), Withholding.On(today, sprayed.ByPlanting[p.Id]))),
-            ticked, today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed), b.Last is null, b.Began?.LowFrom is { } low ? TimeZoneInfo.ConvertTime(low, clock.Zone) : null, b.Began?.EmptyFrom))], boxes.Rained,
+            done, today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed), b.Last is null, b.Began?.LowFrom is { } low ? TimeZoneInfo.ConvertTime(low, clock.Zone) : null, b.Began?.EmptyFrom))], boxes.Rained,
             await sprayings.ToRepeatAsync(sprayed, areas, ct), sprayings.Ahead);
     }
 

@@ -134,9 +134,10 @@ internal static class GardenEndpoints
         {
             await tick();
         }
-        catch (ApiValidationException ex) when (Later.Is(http))
+        catch (ApiValidationException ex)
         {
-            return Results.LocalRedirect(Later.Refused("/potager/jobs", ex));
+            // From a page that was open when wicking boxes were turned off, or a box was filled: what's there now is the answer.
+            return Results.LocalRedirect(Later.Is(http) ? Later.Refused("/potager/jobs", ex) : ex.Fields.Count == 0 ? "/potager/jobs?kept=off" : "/potager/jobs?kept=1");
         }
 
         return Results.LocalRedirect("/potager/jobs");
