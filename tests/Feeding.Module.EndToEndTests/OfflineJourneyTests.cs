@@ -741,6 +741,42 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
     }
 
+    /// <summary>The words are shown and the change has left the queue, whatever the address beside them is. No link leads off the site.</summary>
+    [Theory, InlineData("/.//evil.example/x", true), InlineData("https://evil.example/x", false), InlineData("//evil.example/x", false), InlineData("javascript:alert(1)", false), InlineData("http://[", false)]
+    public async Task An_address_beside_what_is_said_never_leads_elsewhere_or_holds_up_the_queue(string to, bool link)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await page.Locator("form:has([name=ended]) button").First.ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        // As if Foyer had answered so. Its own answers never have such an address.
+        await page.EvaluateAsync("""
+            to => {
+              const real = window.fetch;
+              window.fetch = async (url, options) => {
+                const answer = await real(url, options);
+                if (options?.method === 'POST' && String(url).includes('/log/sleep')) Object.defineProperty(answer, 'url', { value: `${location.origin}/feeding/today?${new URLSearchParams({ said: 'Awake at 14:20.', to })}` });
+                return answer;
+              };
+            }
+            """, to);
+        await app.ReturnAsync();
+        await page.EvaluateAsync("() => dispatchEvent(new Event('online'))");
+        var bar = page.Locator("#sync-bar");
+        await Expect(bar).ToContainTextAsync("Awake at 14:20.", new() { Timeout = 25_000 });
+        await Expect(bar.Locator("summary")).ToHaveCountAsync(0);
+        Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
+        await Expect(bar.GetByRole(AriaRole.Link)).ToHaveCountAsync(link ? 1 : 0);
+        if (link) Assert.True(await bar.GetByRole(AriaRole.Link).EvaluateAsync<bool>("a => a.origin === location.origin"));
+        // A script from before this knows nothing of it.
+        Assert.Null(await page.EvaluateAsync<string?>("() => localStorage.getItem('foyer.problems')"));
+        visit.Away = false;
+    }
+
     [Fact]
     public async Task A_measurement_waits_too()
     {
