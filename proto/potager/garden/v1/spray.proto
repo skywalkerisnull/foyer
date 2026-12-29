@@ -6,8 +6,8 @@ import "google/api/annotations.proto";
 
 option csharp_namespace = "Potager.Contracts.Garden.V1";
 
-// When the weather looks suitable for spraying, and what the family sprays, as they've typed it from their own labels. Foyer knows no product, suggests none, and has nowhere to keep an amount, a rate or a mix: none is
-// ever added. Anyone who can open the garden may look; changing the list needs the permission "potager.spray".
+// When the weather looks suitable for spraying, what the family sprays, as they've typed it from their own labels, and what was sprayed when. Foyer knows no product, suggests none, and has nowhere to keep an amount, a rate or a mix: none is
+// ever added. Anyone who can open the garden may look; changing the list and recording a spray need the permission "potager.spray".
 service SprayService {
   // Whether the weather looks suitable now, and when next, over the next three days. It judges the weather only: the label decides.
   rpc GetSprayOutlook(GetSprayOutlookRequest) returns (GetSprayOutlookResponse) {
@@ -37,9 +37,43 @@ service SprayService {
     };
   }
 
-  // Removes one.
+  // Removes one. One that has been sprayed is put away instead: what was sprayed still says what it was.
   rpc DeleteSprayProduct(DeleteSprayProductRequest) returns (DeleteSprayProductResponse) {
     option (google.api.http) = {delete: "/v1/spray-products/{id}"};
+  }
+
+  // What was sprayed, the latest first, with what may not be picked yet.
+  rpc ListSprays(ListSpraysRequest) returns (ListSpraysResponse) {
+    option (google.api.http) = {get: "/v1/sprays"};
+  }
+
+  // Records a spray, as the caller. It covers what was in the ground that day in each bed named, or only the plantings named, wherever they go afterwards. Its days before picking are the product's as they are now, and changing
+  // those later doesn't change it. When the product has none they have to be given here, or said not to be on the label.
+  rpc RecordSpray(RecordSprayRequest) returns (RecordSprayResponse) {
+    option (google.api.http) = {
+      post: "/v1/sprays"
+      body: "*"
+      response_body: "spray"
+    };
+  }
+
+  // Removes a spray recorded by mistake, and with it what it says about picking.
+  rpc DeleteSpray(DeleteSprayRequest) returns (DeleteSprayResponse) {
+    option (google.api.http) = {delete: "/v1/sprays/{id}"};
+  }
+
+  // Asks for the caller to be told, once, when the weather next looks suitable. It lasts two weeks. Asked again for the same product, the two weeks start again.
+  rpc AskForSprayWindow(AskForSprayWindowRequest) returns (AskForSprayWindowResponse) {
+    option (google.api.http) = {
+      post: "/v1/spray-waits"
+      body: "*"
+      response_body: "wait"
+    };
+  }
+
+  // Stops waiting: the caller's own.
+  rpc StopAskingForSprayWindow(StopAskingForSprayWindowRequest) returns (StopAskingForSprayWindowResponse) {
+    option (google.api.http) = {delete: "/v1/spray-waits/{id}"};
   }
 }
 
@@ -70,6 +104,12 @@ message SprayProduct {
   string note = 7;
   // Which state of it this is. Sent with an update, that's refused when it has changed since.
   string revision = 8;
+  // The label's days before picking, 0 to 365: zero is that it says there are none. Unset when it doesn't say, or nobody has said. Set for the first time, it's also taken by every spray of this that had none.
+  optional int32 withholding_days = 9;
+  // The label's days before spraying again, 1 to 365. Zero when it doesn't say.
+  int32 reapply_days = 10;
+  // It's been removed, and is only kept for what was sprayed. Output only.
+  bool put_away = 11;
 }
 
 message GetSprayOutlookRequest {
@@ -100,6 +140,8 @@ message GetSprayOutlookResponse {
   string credit_url = 11;
   // How it's worked out, a line for each rule.
   repeated SprayRuleLine rules = 12;
+  // What the caller is waiting to be told of.
+  repeated SprayWait waits = 13;
 }
 
 // Hours in a row that look suitable.
@@ -127,6 +169,7 @@ message SprayRuleLine {
 message ListSprayProductsRequest {}
 
 message ListSprayProductsResponse {
+  // Those put away as well.
   repeated SprayProduct products = 1;
 }
 
@@ -151,3 +194,100 @@ message DeleteSprayProductRequest {
 }
 
 message DeleteSprayProductResponse {}
+
+// Something sprayed. There's no field for an amount, a rate or a mix, and none is ever added.
+message Spray {
+  // A UUID. Empty on create, or the client's own, so that sending the same spray twice records it once.
+  string id = 1;
+  string product_id = 2;
+  // Output only.
+  string product_name = 3;
+  // ISO 8601. Empty on create means now.
+  string sprayed_at = 4;
+  // Beds where everything in the ground was sprayed.
+  repeated string bed_ids = 5;
+  // On create, only these in their beds. Afterwards, all that was sprayed.
+  repeated string planting_ids = 6;
+  // Up to 500 characters.
+  string note = 7;
+  // Who recorded it. Output only; empty when they aren't known.
+  string sprayed_by = 8;
+  // The label's days before picking, as they were that day. Unset when they aren't known. On create, only for a product that has none.
+  optional int32 withholding_days = 9;
+  // "Back bed, Tomatoes in Box 1". Output only.
+  string where = 10;
+  // Whether the caller may delete it. Output only.
+  bool may_delete = 11;
+  // "No picking until Tuesday 5 January.", or to check the label. Empty when there's nothing in the way now. Output only.
+  string no_picking = 12;
+  // Mise was told something here was ready, and still says so. Output only.
+  string pantry_note = 13;
+}
+
+// Something that may not be picked yet, by a label, or whose label has to be looked at first.
+message NoPicking {
+  // Empty for a tree that has nothing recorded as planted there.
+  string planting_id = 1;
+  string bed_id = 2;
+  string name = 3;
+  // The first day the label allows. Empty when its days aren't known.
+  string until = 4;
+  // "No picking until Tuesday 5 January."
+  string says = 5;
+  // The product whose days nobody has said. Empty when they're known.
+  string ask_product_id = 6;
+}
+
+message ListSpraysRequest {
+  // Only what was sprayed in this bed.
+  string bed_id = 1;
+}
+
+message ListSpraysResponse {
+  // The last two years', and any before that whose days before picking aren't known.
+  repeated Spray sprays = 1;
+  // Now, whichever bed was asked for.
+  repeated NoPicking no_picking = 2;
+}
+
+message RecordSprayRequest {
+  // With a product, and at least one bed or planting.
+  Spray spray = 1;
+  // The label has been looked at, and gives no days before picking. Only for a product that has none.
+  bool label_doesnt_say = 2;
+}
+
+message RecordSprayResponse {
+  Spray spray = 1;
+}
+
+message DeleteSprayRequest {
+  string id = 1;
+}
+
+message DeleteSprayResponse {}
+
+// Someone waiting to be told, once, that the weather looks suitable.
+message SprayWait {
+  string id = 1;
+  // Empty for anything.
+  string product_id = 2;
+  string product_name = 3;
+  // When it's given up (ISO 8601, UTC).
+  string until = 4;
+}
+
+message AskForSprayWindowRequest {
+  // One of the family's, to go by its label. Empty: anything.
+  string product_id = 1;
+}
+
+message AskForSprayWindowResponse {
+  SprayWait wait = 1;
+}
+
+message StopAskingForSprayWindowRequest {
+  string id = 1;
+}
+
+message StopAskingForSprayWindowResponse {}

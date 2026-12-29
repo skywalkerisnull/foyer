@@ -1,9 +1,9 @@
-// What of Potager is kept for when there's no connection (the shell's sw.js): the garden, jobs, plants and harvests, the seeds and the two forms always, and the page
+// What of Potager is kept for when there's no connection (the shell's sw.js): the garden, jobs, plants and harvests, the seeds and the three forms always, and the page
 // of each bed, whatever is growing, each packet, each thing to climb and each area of the garden, which /potager/offline/data lists. Not when to
-// spray: "looks suitable now" from this morning is worse than no answer.
+// spray: "looks suitable now" from this morning is worse than no answer. That something was sprayed can wait to be sent.
 'use strict';
 (() => {
-  const PAGES = ['garden', 'jobs', 'plants', 'seeds', 'harvests', 'harvests/new', 'plantings/new'].map(page => '/potager/' + page);
+  const PAGES = ['garden', 'jobs', 'plants', 'seeds', 'harvests', 'harvests/new', 'plantings/new', 'spray/new'].map(page => '/potager/' + page);
   self.part({
     files: ['/potager/_assets/waits.js', '/potager/_assets/map.js', '/potager/_assets/potager.css'],
     data: '/potager/offline/data',

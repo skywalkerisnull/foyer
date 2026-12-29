@@ -6,6 +6,7 @@
 {
     <div class="wrap narrow">
         <div class="head"><h1>Harvests</h1></div>
+        @if (found.Harvests.FirstOrDefault(h => h.Id == Early) is { SprayWarning: { Length: > 0 } early }) { <p class="note" role="status">Saved. @early It isn't put in the pantry.</p> }
         @if (Told is "in") { <p class="note" role="status">Saved, and in Mise's pantry.</p> }
         else if (Told is "waiting" && found.Pantry != Pantry.Unspecified) { <p class="note" role="status">The harvest is saved. Mise isn't answering just now, so its pantry doesn't have it yet.</p> }
         else if (Told is "refused" && found.Pantry != Pantry.Unspecified) { <p class="note" role="status">The harvest is saved. Mise wouldn't take it for its pantry.</p> }
@@ -30,7 +31,7 @@
                 @foreach (var h in found.Harvests)
                 {
                     <div class="li part">
-                        <span class="grow"><strong>@h.PlantName, @GardenText.Amount(h.Amount, h.Unit)</strong><small>@string.Join(" · ", new[] { GardenText.Day(h.PickedOn, Clock.Today), h.PickedBy, JobRules.In(h.BedName, h.AreaName), h.Note, found.Pantry == Pantry.Unspecified ? "" : h.InPantry ? "In the pantry" : h.PantryWaiting ? "Not in the pantry yet" : "" }.Where(x => x.Length > 0))</small></span>
+                        <span class="grow"><strong>@h.PlantName, @GardenText.Amount(h.Amount, h.Unit)</strong><small>@string.Join(" · ", new[] { GardenText.Day(h.PickedOn, Clock.Today), h.PickedBy, JobRules.In(h.BedName, h.AreaName), h.SprayWarning, h.Note, found.Pantry == Pantry.Unspecified ? "" : h.InPantry ? "In the pantry" : h.PantryWaiting ? "Not in the pantry yet" : "" }.Where(x => x.Length > 0))</small></span>
                         <div class="btns" style="margin-top:0">
                         @if (Told != "refused" && !h.InPantry && h.ForPantry && (found.Pantry == Pantry.Ready || (found.Pantry == Pantry.NotAnswering && h.PantryWaiting)))
                         {
@@ -52,6 +53,7 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "on")] private string? On { get; set; }
     [SupplyParameterFromQuery(Name = "pantry")] private string? Told { get; set; }
+    [SupplyParameterFromQuery(Name = "early")] private string? Early { get; set; }
     private ListHarvestsResponse? found;
     private bool may;
 

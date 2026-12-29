@@ -10,12 +10,12 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts, Supports supports) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
-        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), conditions, clock, ct);
+        var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), conditions, clock, sprayings, ct);
         var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom)) } };
 
         if (await frosts.TonightAsync(ct) is { } frost) response.Frost = frosts.ToContract(frost);
@@ -46,6 +46,8 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     {
         var (key, on) = (await FindAsync(request.Id, context.CancellationToken), On(request.DoneOn));
         var who = await gardeners.WhoAsync(context.User(), context.CancellationToken);
+        // Left alone this time, which is for whoever sprays to say. Done, it's recorded, with its days before picking.
+        if (key.Sort == JobSort.SprayAgain && !context.User().May(PotagerPolicies.Spray)) throw new RpcException(new(StatusCode.PermissionDenied, "Whoever looks after spraying says that."));
         if (key.Sort == JobSort.Fill)
         {
             await boxes.FillAsync(key.About, Found.Unspecified, null, Guid.CreateVersion7(), who, context.CancellationToken, on);
@@ -102,6 +104,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         JobSort.Feed => await db.Beds.Where(b => b.Id == key.About).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } bed ? "Feed " + bed : null,
         JobSort.Fill => await db.Beds.Where(b => b.Id == key.About && b.ReservoirLitres != null).Select(b => b.Name).FirstOrDefaultAsync(ct) is { } box ? "Fill " + box : null,
         JobSort.FirstFill => await db.Beds.AnyAsync(b => b.Id == key.About && b.ReservoirLitres != null, ct) ? "Say when you filled your wicking boxes" : null,
+        JobSort.SprayAgain => await db.Sprays.Where(s => s.Id == key.About).Select(s => s.Product.Name).FirstOrDefaultAsync(ct) is { } product ? "Spray again: " + product : null,
         JobSort.Sow => await db.Plants.Where(p => p.Id == key.About).Select(p => new { p.Name, p.Start }).FirstOrDefaultAsync(ct) is { } plant ? JobRules.SowTitle(plant.Name, TodaysJobs.Whole(plant.Start)) : null,
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };

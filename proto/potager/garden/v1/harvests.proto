@@ -13,7 +13,7 @@ service HarvestService {
     option (google.api.http) = {get: "/v1/harvests"};
   }
 
-  // Records something picked, as the caller. The harvest is saved first. When put_in_pantry is set Mise is then asked, and
+  // Records something picked, as the caller. What was picked inside a spray's days is recorded too, since it's been picked: its spray_warning says so and has to be passed on, and it isn't put in the pantry. The harvest is saved first. When put_in_pantry is set Mise is then asked, and
   // whatever it answers the harvest stays. One picked more than two weeks ago isn't put there: the pantry says what's ready now.
   rpc RecordHarvest(RecordHarvestRequest) returns (RecordHarvestResponse) {
     option (google.api.http) = {
@@ -90,6 +90,8 @@ message Harvest {
   bool pantry_waiting = 13;
   // Whether it was picked lately enough to go there. Output only.
   bool for_pantry = 14;
+  // "Picked too early: sprayed yesterday with Copper, 3 days on the label.", or that no days were recorded and the label has to be checked. Empty otherwise. Output only.
+  string spray_warning = 15;
 }
 
 message HarvestTotal {

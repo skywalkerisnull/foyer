@@ -22,7 +22,7 @@ public sealed class PotagerModule : IModule, IHasCard
             new("/potager/harvests", "Harvests", "box"),
             new("/potager/spray", "Spray", "spray"),
         ],
-        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All);
+        [], Scripts: ["/potager/_assets/waits.js", "/potager/_assets/map.js"], Stylesheets: ["/potager/_assets/potager.css"], Worker: "/potager/_assets/worker.js", Notifications: [ReadyNotices.Kind, FillNotices.Kind, FrostNotices.Kind, SowNotices.Kind, SprayNotices.Kind], Permissions: PotagerPolicies.All, Settings: GardenSettings.All);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(PotagerModule).Assembly, "assets");
 
@@ -39,6 +39,8 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddSingleton<GardenClock>();
         services.AddScoped<Gardeners>();
         services.AddScoped<Boxes>();
+        services.AddScoped<Sprayings>();
+        services.AddScoped<SprayWeather>();
         services.AddScoped<GardenConditions>();
         services.AddScoped<Frosts>();
         services.AddScoped<Supports>();
@@ -46,6 +48,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<FillNotices>();
         services.AddScoped<FrostNotices>();
         services.AddScoped<SowNotices>();
+        services.AddScoped<SprayNotices>();
         services.AddHostedService<NoticeWorker>();
         services.AddOtherPartClient<MisePantry>(configuration, MisePantry.Limit);
         services.AddScoped<ISearch, GardenSearch>();
@@ -84,6 +87,6 @@ public static class PotagerPolicies
         new(Plan, "Look after the garden", "Add and change beds, plants and what's planted."),
         new(Jobs, "Tick off garden jobs", "Watering, feeding, sowing and picking.", Everyone: true),
         new(Harvests, "Record what's picked", "And put it in Mise's pantry.", Everyone: true),
-        new(Spray, "Look after spraying", "The list of what you spray, from its labels. Anyone here sees when the weather looks suitable."),
+        new(Spray, "Look after spraying", "What was sprayed and when, and the list of what you spray, from its labels. Anyone here sees both, and when the weather looks suitable."),
     ];
 }

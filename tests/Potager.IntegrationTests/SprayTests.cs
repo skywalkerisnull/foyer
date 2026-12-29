@@ -35,7 +35,7 @@ public sealed partial class SprayTests(Services services)
         var (foyer, _) = await StartAsync(place: false);
         await using var _1 = foyer;
         await using var data = NpgsqlDataSource.Create(foyer.Database);
-        await using var ask = data.CreateCommand("SELECT column_name FROM information_schema.columns WHERE table_schema = 'potager' AND table_name = 'spray_products'");
+        await using var ask = data.CreateCommand("SELECT column_name FROM information_schema.columns WHERE table_schema = 'potager' AND table_name LIKE 'spray%'");
         await using var rows = await ask.ExecuteReaderAsync(Ct);
         var names = SprayReflection.Descriptor.MessageTypes.SelectMany(m => m.Fields.InDeclarationOrder()).Select(f => f.Name).ToList();
         while (await rows.ReadAsync(Ct)) names.Add(rows.GetString(0));
@@ -205,6 +205,10 @@ public sealed partial class SprayTests(Services services)
         (await api.PutAsJsonAsync(one, oil, Ct)).EnsureSuccessStatusCode();
         Assert.Equal(["revision"], await (await api.PutAsJsonAsync(one, old, Ct)).RefusedAsync());
         Assert.Equal("Top shelf", (string)(await api.ReadAsync(Products)).All("products").Single()!["note"]!);
+        // None is a figure, and isn't the same as nobody having said.
+        Assert.Null((await api.ReadAsync(Products)).All("products").Single()!["withholdingDays"]);
+        Assert.Equal(["withholding_days", "reapply_days"], await (await api.PostAsJsonAsync(Products, new { name = "Other", withholdingDays = 366, reapplyDays = 366 }, Ct)).RefusedAsync());
+        Assert.Equal(0, (int?)(await api.AddAsync(Products, new { name = "Soap", withholdingDays = 0 }))["withholdingDays"]);
         (await api.DeleteAsync(one, Ct)).EnsureSuccessStatusCode();
         Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound), ((await api.DeleteAsync(one, Ct)).StatusCode, (await api.PutAsJsonAsync(one, old, Ct)).StatusCode, (await api.GetAsync($"{Outlook}?product_id={(string)oil["id"]!}", Ct)).StatusCode));
     }

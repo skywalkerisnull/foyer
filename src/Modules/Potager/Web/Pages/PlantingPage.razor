@@ -9,7 +9,8 @@
         <div class="head"><h1>@GardenText.Named(planting.PlantName, planting.Variety)</h1></div>
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
         @if (already) { <p class="wrong" role="alert">It's already finished.@(string.IsNullOrWhiteSpace(Finish?.Note) ? "" : " What you wrote is in the note below: save to keep it.")@(Finish?.Seed == true ? " The seed you kept is in the seed box." : "")</p> }
-        <section>
+        <section data-picks="@(planting.FinishedOn.Length == 0 ? $"{planting.Id} {planting.BedId}" : null)">
+            @if (planting.NoPicking.Length > 0) { <p class="marked"><Icon Name="spray" />@planting.NoPicking</p> }
             <p>@string.Join(" · ", new[] { GardenText.In(planting), GardenText.Count(planting.Count), GardenText.Of(GardenText.Starts, planting.Start) }.Where(t => t.Length > 0))</p>
             @foreach (var warning in planting.Warnings) { <p class="marked">@warning</p> }
             @if (may && planting.NeedsSupport) { <div class="btns"><a class="btn" href="/potager/supports/new?bed=@planting.BedId&planting=@planting.Id">Add something to climb</a></div> }

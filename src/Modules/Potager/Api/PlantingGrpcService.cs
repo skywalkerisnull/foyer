@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports, Sprayings sprayings) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -32,7 +32,8 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var found = await asked.OrderByDescending(p => p.StartedOn).ThenByDescending(p => p.Id).ToListAsync(context.CancellationToken);
         var warnings = await BedPlots.WarningsAsync(db, found, conditions.Rest, supports, context.CancellationToken);
         var areas = await AreaNames.ReadAsync(db, context.CancellationToken);
-        return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, areas, warnings[p.Id], supports.Needs(p))) } };
+        var sprayed = await sprayings.NowAsync(context.CancellationToken);
+        return new() { Plantings = { found.Select(p => ToContract(p, clock.Today, areas, warnings[p.Id], supports.Needs(p), sprayed.Says(p))) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -60,7 +61,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         return new() { Planting = await AnswerAsync(planting, ct) };
     }
 
-    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], conditions.Rest, supports, ct))[planting.Id], supports.Needs(planting));
+    private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], conditions.Rest, supports, ct))[planting.Id], supports.Needs(planting), (await sprayings.NowAsync(ct)).Says(planting));
 
     /// <summary>The same planting, sent before: its answer was lost, or a button was pressed twice. Anything else under its id is refused rather than lost.</summary>
     private async Task<PlantingEntity?> BeforeAsync(Guid id, Planting said, CancellationToken ct)
@@ -215,6 +216,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             await db.Entry(plant).ReloadAsync(ct);
         }
 
+        var moved = !add && bed?.Id != planting.BedId;
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
         (planting.Support, planting.SupportId) = (support, support?.Id);
         // Somebody has said it climbs.
@@ -242,6 +244,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         try
         {
             await db.SaveLinkedAsync("plant_id", Gone, ct);
+            if (!moved) await sprayings.CoverAsync(planting, ct);
             await held.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)
@@ -273,12 +276,12 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         packet.UpdatedAt = Revisions.At(clock.Now);
     }
 
-    internal static Planting ToContract(PlantingEntity p, DateOnly today, AreaNames areas, IEnumerable<string>? warnings = null, bool needsSupport = false) => new()
+    internal static Planting ToContract(PlantingEntity p, DateOnly today, AreaNames areas, IEnumerable<string>? warnings = null, bool needsSupport = false, string noPicking = "") => new()
     {
         Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
         ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
         PacketId = p.PacketId?.ToString() ?? "", Variety = p.Variety, CameUp = (CameUp)p.CameUp, SeedsUsed = p.SeedsUsed ?? 0,
         Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Layout = (Layout)p.Layout, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, Count = p.Count ?? 0, Where = BedPlots.Where(p, areas), Warnings = { warnings ?? [] },
-        SupportId = p.SupportId?.ToString() ?? "", SupportName = p.Support is { } support ? SupportText.Called(support, areas) : "", NeedsSupport = needsSupport,
+        SupportId = p.SupportId?.ToString() ?? "", SupportName = p.Support is { } support ? SupportText.Called(support, areas) : "", NeedsSupport = needsSupport, NoPicking = noPicking,
     };
 }

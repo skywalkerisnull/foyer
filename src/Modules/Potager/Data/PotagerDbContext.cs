@@ -23,6 +23,10 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<SowNoticeEntity> SowNotices => Set<SowNoticeEntity>();
     public DbSet<FrostNightEntity> FrostNights => Set<FrostNightEntity>();
     public DbSet<SprayProductEntity> SprayProducts => Set<SprayProductEntity>();
+    public DbSet<SprayEntity> Sprays => Set<SprayEntity>();
+    public DbSet<SprayBedEntity> SprayBeds => Set<SprayBedEntity>();
+    public DbSet<SprayPlantingEntity> SprayPlantings => Set<SprayPlantingEntity>();
+    public DbSet<SprayWaitEntity> SprayWaits => Set<SprayWaitEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -172,6 +176,8 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             {
                 t.HasCheckConstraint("ck_spray_products_rain_free", "rain_free_hours BETWEEN 1 AND 72");
                 t.HasCheckConstraint("ck_spray_products_max", "max_c BETWEEN 10 AND 45");
+                t.HasCheckConstraint("ck_spray_products_withholding", "withholding_days BETWEEN 0 AND 365");
+                t.HasCheckConstraint("ck_spray_products_reapply", "reapply_days BETWEEN 1 AND 365");
             });
             e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(p => p.Name).HasColumnName("name").HasMaxLength(60);
@@ -180,9 +186,55 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.RainFreeHours).HasColumnName("rain_free_hours");
             e.Property(p => p.MaxC).HasColumnName("max_c");
             e.Property(p => p.BeeWarning).HasColumnName("bee_warning");
+            e.Property(p => p.WithholdingDays).HasColumnName("withholding_days");
+            e.Property(p => p.ReapplyDays).HasColumnName("reapply_days");
+            e.Property(p => p.PutAway).HasColumnName("put_away");
             e.Property(p => p.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(p => p.UpdatedAt).HasColumnName("updated_at").IsConcurrencyToken();
-            e.HasIndex(p => p.NameKey).IsUnique();
+            // One put away leaves its name free.
+            e.HasIndex(p => p.NameKey).IsUnique().HasFilter("NOT put_away");
+        });
+        model.Entity<SprayEntity>(e =>
+        {
+            e.ToTable("sprays", t => t.HasCheckConstraint("ck_sprays_withholding", "withholding_days BETWEEN 0 AND 365"));
+            e.Property(s => s.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(s => s.ProductId).HasColumnName("product_id");
+            e.Property(s => s.SprayedAt).HasColumnName("sprayed_at");
+            e.Property(s => s.WithholdingDays).HasColumnName("withholding_days");
+            e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500);
+            e.Property(s => s.SprayedBy).HasColumnName("sprayed_by");
+            e.Property(s => s.RecordedAt).HasColumnName("recorded_at");
+            e.HasIndex(s => s.SprayedAt);
+            e.HasOne(s => s.Product).WithMany().HasForeignKey(s => s.ProductId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PersonRow>().WithMany().HasForeignKey(s => s.SprayedBy).OnDelete(DeleteBehavior.SetNull);
+        });
+        model.Entity<SprayBedEntity>(e =>
+        {
+            e.ToTable("spray_beds");
+            e.HasKey(b => new { b.SprayId, b.BedId });
+            e.Property(b => b.SprayId).HasColumnName("spray_id");
+            e.Property(b => b.BedId).HasColumnName("bed_id");
+            e.HasOne<SprayEntity>().WithMany(s => s.Beds).HasForeignKey(b => b.SprayId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(b => b.Bed).WithMany().HasForeignKey(b => b.BedId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SprayPlantingEntity>(e =>
+        {
+            e.ToTable("spray_plantings");
+            e.HasKey(p => new { p.SprayId, p.PlantingId });
+            e.Property(p => p.SprayId).HasColumnName("spray_id");
+            e.Property(p => p.PlantingId).HasColumnName("planting_id");
+            e.HasOne(p => p.Spray).WithMany(s => s.Plantings).HasForeignKey(p => p.SprayId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(p => p.Planting).WithMany().HasForeignKey(p => p.PlantingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<SprayWaitEntity>(e =>
+        {
+            e.ToTable("spray_waits");
+            e.Property(w => w.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(w => w.ProductId).HasColumnName("product_id");
+            e.Property(w => w.Subject).HasColumnName("subject");
+            e.Property(w => w.Until).HasColumnName("until");
+            e.HasIndex(w => new { w.Subject, w.ProductId }).IsUnique().AreNullsDistinct(false);
+            e.HasOne(w => w.Product).WithMany().HasForeignKey(w => w.ProductId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<MapMoveEntity>(e =>
         {
@@ -349,7 +401,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
         });
         model.Entity<JobTickEntity>(e =>
         {
-            e.ToTable("job_ticks", t => t.HasCheckConstraint("ck_job_ticks_kind", "kind BETWEEN 1 AND 4"));
+            e.ToTable("job_ticks", t => t.HasCheckConstraint("ck_job_ticks_kind", "kind BETWEEN 1 AND 4 OR kind = 7"));
             // One a day: two people ticking it at once is once.
             e.HasKey(t => new { t.Kind, t.About, t.DoneOn });
             e.Property(t => t.Kind).HasColumnName("kind");

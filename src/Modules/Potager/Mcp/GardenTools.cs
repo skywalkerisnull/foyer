@@ -216,7 +216,7 @@ internal sealed class GardenTools(PotagerClient api)
     public async Task<string> Jobs(CancellationToken ct) => Of(await api.JobsAsync(ct));
 
     [Rpc("MarkJobDone")]
-    [McpServerTool(Name = "tick_garden_job", Title = "Tick off a job", Destructive = false, Idempotent = true, OpenWorld = false), Description("Ticks off a job the person says they've done. For something picked, record_harvest says how much too.")]
+    [McpServerTool(Name = "tick_garden_job", Title = "Tick off a job", Destructive = false, Idempotent = true, OpenWorld = false), Description("Ticks off a job the person says they've done. For something picked, record_harvest says how much too. For something sprayed again, use record_spray: ticked here it only means not this time.")]
     public async Task<string> Tick([Description("From list_garden_jobs.")] string jobId, CancellationToken ct)
     {
         await api.DoneAsync(jobId, ct: ct);
@@ -236,7 +236,7 @@ internal sealed class GardenTools(PotagerClient api)
     public async Task<string> Harvests([Description("Any day in the season, YYYY-MM-DD. Leave out for this one.")] string? on = null, CancellationToken ct = default) => Of(await api.HarvestsAsync(on ?? "", ct));
 
     [Rpc("RecordHarvest")]
-    [McpServerTool(Name = "record_harvest", Title = "Record a harvest", Destructive = false, OpenWorld = false), Description("Records something picked. Give plantingId when it's known what it came from, otherwise plantId.")]
+    [McpServerTool(Name = "record_harvest", Title = "Record a harvest", Destructive = false, OpenWorld = false), Description("Records something picked. Give plantingId when it's known what it came from, otherwise plantId. When its answer has a sprayWarning, pass it on as it is.")]
     public async Task<string> Record(double amount, PickedIn unit, [Description(FromPlantings)] string? plantingId = null, [Description(FromPlants)] string? plantId = null, [Description(Date)] string? pickedOn = null, string? note = null, [Description("They kept seed from it: adds a packet.")] bool keptSeed = false, CancellationToken ct = default) =>
         Of((await api.RecordAsync(new Harvest { PlantingId = plantingId ?? "", PlantId = plantId ?? "", PickedOn = pickedOn ?? "", Amount = amount, Unit = (HarvestUnit)unit, Note = note ?? "" }, pantry: false, keptSeed, ct)).Harvest);
 

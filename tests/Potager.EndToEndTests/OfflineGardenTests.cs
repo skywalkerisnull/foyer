@@ -139,6 +139,42 @@ public class OfflineGardenTests(Services services, Browser browser)
     }
 
     [Fact]
+    public async Task Sprayed_offline_then_the_tomatoes_say_no_picking()
+    {
+        var (foyer, api, page, planting) = await StartAsync();
+        await using var _ = foyer;
+        using var __ = api;
+        await AddAsync(api, "spray-products", new { name = "Copper", withholdingDays = 2 });
+        await AddAsync(api, "spray-products", new { name = "Shed oil" });
+        await page.EvaluateAsync("async () => { (await navigator.serviceWorker.ready).active.postMessage('save'); }");
+        await HoldsAsync(page, "async () => (await (await (await caches.open('foyer-pages-v1')).match('/potager/spray/new'))?.text())?.includes('Copper')");
+        await page.Context.SetOfflineAsync(true);
+        await GoAsync(foyer, page, "spray/new");
+        // Asked for only when the label's days aren't known, and nothing's kept without them.
+        await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · no days before picking recorded" });
+        await page.GetByLabel("Back fence").CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#days:invalid")).ToBeVisibleAsync();
+        await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = "Copper · 2 days before picking" });
+        await Expect(page.Locator("#days")).ToBeHiddenAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Sprayed: Copper, Back fence");
+
+        // The same day as the server will say, before it has heard.
+        var until = DateTime.UtcNow.AddHours(10).AddDays(3).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+        await GoAsync(foyer, page, "harvests/new?planting=" + planting);
+        await Expect(page.Locator("#what option:checked")).ToContainTextAsync("No picking until " + until);
+        await GoAsync(foyer, page, "plantings/" + planting);
+        await Expect(page.Locator("main")).ToContainTextAsync("No picking until " + until);
+        Assert.Empty((await ReadAsync(api, "sprays"))["sprays"]?.AsArray() ?? []);
+        await BackAsync(page);
+        var held = Assert.Single((await ReadAsync(api, "sprays"))["noPicking"]!.AsArray())!;
+        Assert.Equal((Day(3), planting), ((string)held["until"]!, (string)held["plantingId"]!));
+        await GoAsync(foyer, page, "plantings/" + planting);
+        await Expect(page.Locator("main")).ToContainTextAsync("No picking until " + until);
+    }
+
+    [Fact]
     public async Task Planted_and_finished_offline_shows_on_the_garden_and_is_sent()
     {
         var (foyer, api, page, planting) = await StartAsync();

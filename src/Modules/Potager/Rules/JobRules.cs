@@ -4,7 +4,7 @@ using Potager.Contracts.Garden.V1;
 namespace Potager.Rules;
 
 /// <summary>Kept in the database: only ever added to.</summary>
-public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5, FirstFill = 6 }
+public enum JobSort : short { Water = 1, Feed = 2, Sow = 3, Harvest = 4, Fill = 5, FirstFill = 6, SprayAgain = 7 }
 
 /// <summary>The same job has the same key each time it comes round: "water-018f…".</summary>
 public readonly record struct JobKey(JobSort Sort, Guid About)
@@ -32,7 +32,12 @@ public sealed record BoxToFill(Guid Id, string Name, Level? Level, string Area =
 /// <param name="Advised">What's said of starting it today; null, and its months are all there is to go by.</param>
 public sealed record PlantToSow(Guid Id, string Name, bool Whole, SowingWindow? Window, DateOnly? LastStarted, int? EveryDays = null, Advised? Advised = null);
 
-public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked, string Area = "");
+/// <param name="Held">What a spray says of picking it today.</param>
+public sealed record PlantToPick(Guid PlantingId, string Name, string? Bed, DateOnly? ReadyOn, DateOnly? LastPicked, string Area = "", Held? Held = null);
+
+/// <summary>A spray that's the latest of its product on something still growing.</summary>
+/// <param name="From">The first day its label allows another.</param>
+public sealed record SprayToRepeat(Guid SprayId, string Product, string Where, DateOnly On, DateOnly From);
 
 /// <param name="From">The first day of this time round. It stays while the job waits, and is another when it comes round again.</param>
 /// <param name="WorseFrom">For a box to fill, when it was first seen to be probably empty.</param>
@@ -50,8 +55,10 @@ public static class JobRules
     /// <param name="ticked">The last day each job was ticked off.</param>
     /// <param name="boxes">Wicking boxes, which aren't watered every so many days.</param>
     /// <param name="rained">What fell yesterday and today, in millimetres, where that's known.</param>
+    /// <param name="sprays">What might be sprayed again.</param>
+    /// <param name="sprayAhead">How many days before that's allowed to say so.</param>
     public static IReadOnlyList<DueJob> Due(IEnumerable<BedToTend> beds, IEnumerable<PlantToSow> plants, IEnumerable<PlantToPick> plantings, IReadOnlyDictionary<JobKey, DateOnly> ticked, DateOnly today,
-        IReadOnlyCollection<BoxToFill>? boxes = null, (double? Yesterday, double? Today) rained = default)
+        IReadOnlyCollection<BoxToFill>? boxes = null, (double? Yesterday, double? Today) rained = default, IEnumerable<SprayToRepeat>? sprays = null, int sprayAhead = 2)
     {
         ArgumentNullException.ThrowIfNull(ticked);
         DateOnly? Last(JobKey key) => ticked.TryGetValue(key, out var on) ? on : null;
@@ -63,7 +70,7 @@ public static class JobRules
             [
                 wicking.Contains(b.Id) ? null : Rained(Tend(b, JobSort.Water, "Water", b.WaterEveryDays, b.WaterEveryDays, "day", Last(new(JobSort.Water, b.Id)), today), rained),
                 Tend(b, JobSort.Feed, "Feed", b.FeedEveryWeeks * 7, b.FeedEveryWeeks, "week", Last(new(JobSort.Feed, b.Id)), today),
-            ]));
+            ])).Concat((sprays ?? []).Select(s => Again(s, Last(new(JobSort.SprayAgain, s.SprayId)), sprayAhead, today)));
         return [.. jobs.OfType<DueJob>().OrderByDescending(j => j.Pressing)];
     }
 
@@ -82,10 +89,10 @@ public static class JobRules
 
     private static DueJob? Pick(PlantToPick p, DateOnly? ticked, DateOnly today)
     {
-        if (p.ReadyOn is not { } ready || today < ready.AddDays(-PlantingRules.Soon)) return null;
+        if (p.ReadyOn is not { } ready || today < ready.AddDays(-PlantingRules.Soon) || p.Held?.Until is not null) return null;
         var key = new JobKey(JobSort.Harvest, p.PlantingId);
         var last = p.LastPicked is { } picked && (ticked is null || picked > ticked) ? picked : ticked;
-        var where = p.Bed is null ? "" : $"{In(p.Bed, p.Area)}. ";
+        var where = $"{p.Held?.Says(today)} {(p.Bed is null ? "" : $"{In(p.Bed, p.Area)}. ")}".TrimStart();
         if (today < ready)
         {
             // Looked at already, or picked early.
@@ -96,6 +103,10 @@ public static class JobRules
         if (last >= ready && today < last.Value.AddDays(PlantingRules.PickAgainAfter)) return null;
         return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, last >= ready ? last.Value.AddDays(PlantingRules.PickAgainAfter) : ready);
     }
+
+    /// <summary>Never pressing: whether it needs it is theirs to say. Left alone this time, it's gone until it's sprayed again.</summary>
+    private static DueJob? Again(SprayToRepeat s, DateOnly? ticked, int ahead, DateOnly today) => ticked is not null || today < s.From.AddDays(-ahead) ? null
+        : new(new(JobSort.SprayAgain, s.SprayId), $"Spray again: {s.Product} on {s.Where}", $"Last sprayed {Day(s.On, today)}. Its label allows it from {Day(s.From, today)}", false, s.From.AddDays(-ahead));
 
     private static DueJob? Sow(PlantToSow p, DateOnly? ticked, DateOnly today)
     {

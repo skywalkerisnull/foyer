@@ -52,6 +52,81 @@ public class SprayJourneyTests(Services services, Browser browser)
         await EachFitsAsync(foyer, context, "fine", "potager/spray", "potager/spray?for=" + shed, "potager/spray/products/" + shed);
     }
 
+    /// <summary>What was sprayed is said wherever someone might pick it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sprayed_and_it_says_no_picking_where_its_picked(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        (foyer.Weather.Rain, foyer.Weather.Gust) = (0, 15);
+        using var api = await foyer.ApiAsync("parent");
+        async Task<string> AddAsync(string path, object body)
+        {
+            using var answer = await api.PostAsJsonAsync("/potager/v1/" + path, body, Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.IsSuccessStatusCode, said);
+            return (string)JsonNode.Parse(said)!["id"]!;
+        }
+
+        static string Day(int fromToday) => DateTime.UtcNow.AddHours(10).AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        async Task<string> PlantAsync(string plant, string bed) => await AddAsync("plantings", new { plantId = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == plant)!["id"]!, bedId = bed, startedOn = Day(-60), readyOn = Day(0) });
+        var area = await AddAsync("areas", new { name = "Garden", widthCm = 900, lengthCm = 600 });
+        var bed = await AddAsync("beds", new { name = "Back bed", widthCm = 240, lengthCm = 120, placement = new { areaId = area, xCm = 200, yCm = 150 } });
+        var tomatoes = await PlantAsync("Tomatoes", bed);
+        await PlantAsync("Basil", bed);
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 150 && ((string?)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/spray-outlook", Ct))!["weatherAsOf"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+
+        var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        async Task GoAsync(string path) => await page.GotoAsync(new Uri(foyer.Address, "/potager/" + path).ToString());
+
+        await GoAsync("spray/new");
+        await Expect(page.Locator("main")).ToContainTextAsync("First add what you spray");
+        await AddAsync("spray-products", new { name = "Shed oil", reapplyDays = 1 });
+        await GoAsync("spray");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tell me when" }).TapAsync();
+        await Expect(page.Locator("#outlook")).ToContainTextAsync("You'll be told once");
+        await page.GetByRole(AriaRole.Link, new() { Name = "I've sprayed" }).TapAsync();
+        await page.GetByLabel("What", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · no days before picking recorded" });
+        await page.GetByText("Only some of what's in a bed").TapAsync();
+        await page.GetByLabel("Tomatoes").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
+        await Expect(page.Locator("#days-error")).ToContainTextAsync("Give the days before picking from the label");
+        await Expect(page.GetByLabel("Tomatoes")).ToBeCheckedAsync();
+        await page.GetByLabel("The label doesn't say").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
+        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("check the label before picking");
+
+        // The days are entered from there, and then there's a day.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Enter the days, for Tomatoes, Back bed" }).TapAsync();
+        await page.GetByLabel("Days before picking").FillAsync("3");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await Expect(page.Locator("#no-picking")).ToContainTextAsync("No picking until");
+        foreach (var path in (string[])["garden", "beds/" + bed, "plantings/" + tomatoes, "harvests/new"])
+        {
+            await GoAsync(path);
+            await Expect(page.Locator("main")).ToContainTextAsync("No picking until");
+        }
+
+        await page.GetByLabel("What", new() { Exact = true }).SelectOptionAsync("planting:" + tomatoes);
+        await page.GetByLabel("How much").FillAsync("300");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
+        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Picked too early: sprayed today with Shed oil, 3 days on the label.");
+        await GoAsync("jobs");
+        await Expect(page.Locator("main")).ToContainTextAsync("Spray again: Shed oil on Back bed");
+        await Expect(page.Locator("main")).Not.ToContainTextAsync("Pick tomatoes");
+        if (!script) return;
+        await AddAsync("spray-products", new { name = "Copper" });
+        await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
+    }
+
     /// <summary>An answer goes by the hour: a page left open asks again, and without a connection its yes doesn't stand.</summary>
     [Fact]
     public async Task A_page_left_open_doesnt_go_on_saying_yes()

@@ -77,7 +77,10 @@ internal static class GardenText
     public static string Support(Support s) => string.Join(" · ", new[] { $"{Length(s.HeightCm)} high{(s.LengthCm > 0 ? $", {Length(s.LengthCm)} long" : "")}", JobRules.List([.. s.Climbing.Select(c => c.PlantName).Distinct()]) }.Where(t => t.Length > 0));
 
     /// <summary>What the map marks, in words.</summary>
-    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer")];
+    public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer"), (Mark.NoPicking, "Sprayed: no picking yet", "spray")];
+
+    /// <summary>"3 days before picking", as its label says.</summary>
+    public static string Withheld(SprayProduct p) => !p.HasWithholdingDays ? "no days before picking recorded" : p.WithholdingDays switch { 0 => "no wait before picking", 1 => "1 day before picking", var days => $"{days} days before picking" };
 
     public static (Found Value, string Name)[] Founds { get; } = [(Found.Empty, "Empty"), (Found.AboutHalf, "About half"), (Found.NearlyFull, "Nearly full"), (Found.Unspecified, "Didn't look")];
     /// <summary>What a float shows: short enough for five across a phone. The words are what's read out.</summary>
@@ -107,7 +110,7 @@ internal static class GardenText
     public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
 
     /// <summary>"12 plants · Ready from Sat 3 January".</summary>
-    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), Ready(g.ReadyOn, g.Ready, today), g.NeedsSupport ? "Nothing to climb yet" : ""]).Where(t => t.Length > 0));
+    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), g.NoPicking, Ready(g.ReadyOn, g.Ready, today), g.NeedsSupport ? "Nothing to climb yet" : ""]).Where(t => t.Length > 0));
     public static string Count(int n) => n switch { 0 => "", 1 => "1 plant", _ => $"{n:#,0} plants" };
 
     /// <summary>Not the whole of its bed.</summary>

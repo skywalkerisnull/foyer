@@ -43,6 +43,8 @@ enum JobKind {
   JOB_KIND_FILL = 5;
   // Wicking boxes nobody has ever said were filled, all in one job, about the newest of them. Ticking it records a fill of each.
   JOB_KIND_FIRST_FILL = 6;
+  // Something sprayed whose label says how long to leave before spraying again, when that's nearly up. Never pressing. about_id is the spray it follows.
+  JOB_KIND_SPRAY_AGAIN = 7;
 }
 
 message Job {

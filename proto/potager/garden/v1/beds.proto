@@ -74,6 +74,8 @@ enum Mark {
   MARK_READY = 3;
   // Frost's likely tonight, and something in it would be harmed.
   MARK_FROST = 4;
+  // Something in it was sprayed, and may not be picked yet or needs its label looked at first.
+  MARK_NO_PICKING = 5;
 }
 
 // What was left in a wicking box when somebody looked: a guess in three words, or what its float showed.
@@ -208,6 +210,8 @@ message Bed {
   Water water = 17;
   // Its area's name, when there's more than one area and it's on a map. Output only.
   string area_name = 18;
+  // For a tree with nothing recorded as planted there: what a spray says of picking from it. Output only, and only from GetGarden for today and GetBed.
+  string no_picking = 20;
 }
 
 // One planting, as its bed shows it.
@@ -227,6 +231,8 @@ message Growing {
   string family_name = 8;
   // It climbs, and has nothing to climb yet. Only said by GetGarden for today and GetBed.
   bool needs_support = 9;
+  // "No picking until Tuesday 5 January.", or to check a label first. Only said by GetGarden for today and GetBed.
+  string no_picking = 10;
 }
 
 message ListBedsRequest {}

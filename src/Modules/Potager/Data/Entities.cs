@@ -326,6 +326,55 @@ public sealed class SprayProductEntity
     public short? RainFreeHours { get; set; }
     public short? MaxC { get; set; }
     public bool BeeWarning { get; set; }
+    /// <summary>Null when the label doesn't say, or nobody has. None is a figure like another.</summary>
+    public short? WithholdingDays { get; set; }
+    public short? ReapplyDays { get; set; }
+    /// <summary>Removed, and kept for what was sprayed.</summary>
+    public bool PutAway { get; set; }
     public string Note { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class SprayEntity
+{
+    public Guid Id { get; set; }
+    public Guid ProductId { get; set; }
+    public SprayProductEntity Product { get; set; } = null!;
+    public DateTimeOffset SprayedAt { get; set; }
+    /// <summary>The label's on the day. Null until somebody knows.</summary>
+    public short? WithholdingDays { get; set; }
+    public string Note { get; set; } = "";
+    public Guid? SprayedBy { get; set; }
+    public DateTimeOffset RecordedAt { get; set; }
+    public List<SprayBedEntity> Beds { get; } = [];
+    public List<SprayPlantingEntity> Plantings { get; } = [];
+}
+
+/// <summary>A bed that was sprayed all over.</summary>
+public sealed class SprayBedEntity
+{
+    public Guid SprayId { get; set; }
+    public Guid BedId { get; set; }
+    public BedEntity Bed { get; set; } = null!;
+}
+
+/// <summary>Something that was sprayed, by name or with its bed. It keeps this wherever it's moved.</summary>
+public sealed class SprayPlantingEntity
+{
+    public Guid SprayId { get; set; }
+    public SprayEntity Spray { get; set; } = null!;
+    public Guid PlantingId { get; set; }
+    public PlantingEntity Planting { get; set; } = null!;
+}
+
+/// <summary>Someone who asked to be told when the weather looks suitable.</summary>
+public sealed class SprayWaitEntity
+{
+    public Guid Id { get; set; }
+    /// <summary>Null for anything.</summary>
+    public Guid? ProductId { get; set; }
+    public SprayProductEntity? Product { get; set; }
+    /// <summary>The sign-in that asked, which is who's told.</summary>
+    public string Subject { get; set; } = "";
+    public DateTimeOffset Until { get; set; }
 }

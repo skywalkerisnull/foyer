@@ -31,6 +31,31 @@ public class JobRulesTests
         Assert.Equal("Water Back fence", Due(Bed(water: 30, since: 0), tick: (JobSort.Water, 1))[0].Title);
     }
 
+    private static Held Held(int? days) => Withholding.On(Today, [new(Guid.NewGuid(), Guid.NewGuid(), "Copper", new(Today.ToDateTime(new(7, 0)), TimeSpan.Zero), Today, days, Today.AddDays(-60))])!;
+
+    [Fact]
+    public void Nothing_is_picked_before_its_labels_days_are_over()
+    {
+        PlantToPick tomatoes = new(Id, "Tomatoes", "Back fence", Today.AddDays(-3), null);
+        Assert.Single(Due(pick: tomatoes));
+        Assert.Empty(Due(pick: tomatoes with { Held = Held(3) }));
+        // Nobody knows how long: it's ready, and there's something to look at first.
+        Assert.StartsWith("Sprayed today with Copper: check the label before picking. Back fence.", Assert.Single(Due(pick: tomatoes with { Held = Held(null) })).Detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Spray_again_comes_up_two_days_ahead_and_goes_when_its_left_alone()
+    {
+        IReadOnlyList<DueJob> With(int from, int ahead = 2, bool ticked = false) =>
+            JobRules.Due([], [], [], ticked ? new Dictionary<JobKey, DateOnly> { [new(JobSort.SprayAgain, Id)] = Today } : [], Today, sprays: [new(Id, "Copper", "Lemon", Today.AddDays(-12), Today.AddDays(from))], sprayAhead: ahead);
+        Assert.Empty(With(3));
+        var job = Assert.Single(With(2));
+        Assert.Equal(("Spray again: Copper on Lemon", false), (job.Title, job.Pressing));
+        Assert.Single(With(3, ahead: 3));
+        Assert.Single(With(-20));
+        Assert.Empty(With(2, ticked: true));
+    }
+
     [Fact]
     public void A_wicking_box_is_filled_and_never_watered()
     {

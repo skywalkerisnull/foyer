@@ -9,11 +9,12 @@
         @if (bed.Water is { } water) { <WaterBar Water="water" Fills="fills" MayFill="mayFill" MayPlan="@Context.User.May(PotagerPolicies.Plan)" MayPlace="@Context.User.IsAdult()" Kept="Kept is not null" /> }
         <section>
             @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
+            @if (bed.NoPicking.Length > 0) { <p>@bed.NoPicking</p> }
             @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
             <h2>Growing</h2>
             @foreach (var g in bed.Growing)
             {
-                <a class="li" href="/potager/plantings/@g.PlantingId"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@GardenText.Growing(g, Clock.Today)</small></span><Icon Name="right" /></a>
+                <a class="li" href="/potager/plantings/@g.PlantingId" data-picks="@g.PlantingId @bed.Id"><span class="grow"><strong>@GardenText.Named(g.PlantName, g.Variety)</strong><small>@GardenText.Growing(g, Clock.Today)</small></span><Icon Name="right" /></a>
             }
             @if (bed.Growing.Count == 0) { <p>Nothing now.</p> }
             @if (found.Free.Count > 0 && bed.Shape != BedShape.Round && bed.Growing.Any(g => g.Patch is null)) { <p class="n">Something's in here somewhere: say where on its page, and it's on the map.</p> }
@@ -28,6 +29,7 @@
                 </div>
             }
         </section>
+        @if (maySpray) { <p><a href="/potager/spray/new?bed=@bed.Id">I've sprayed here</a></p> }
         @if (supports.Count > 0 || (may && bed.Kind != BedKind.Tree))
         {
             <section>
@@ -69,13 +71,13 @@
     private Bed? bed;
     [SupplyParameterFromQuery(Name = "kept")] private string? Kept { get; set; }
     private static string Month(string day) => Rotation.Month(GardenText.Day(day)!.Value);
-    private bool may, mayFill;
+    private bool may, mayFill, maySpray;
     private IReadOnlyList<Fill> fills = [];
     private IReadOnlyList<Support> supports = [];
 
     protected override async Task OnInitializedAsync()
     {
-        (may, mayFill) = (Context.User.May(PotagerPolicies.Plan), Context.User.May(PotagerPolicies.Jobs));
+        (may, mayFill, maySpray) = (Context.User.May(PotagerPolicies.Plan), Context.User.May(PotagerPolicies.Jobs), Context.User.May(PotagerPolicies.Spray));
         found = await Api.BedAsync(Id.ToString(), Context.RequestAborted);
         supports = [.. (await Api.SupportsAsync(Context.RequestAborted)).Where(s => s.BedId == found.Bed.Id)];
         bed = found.Bed;

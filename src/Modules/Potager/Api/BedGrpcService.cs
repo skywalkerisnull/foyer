@@ -134,11 +134,11 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         bed.HasFloat = said.HasFloat && bed.ReservoirLitres is not null;
     }
 
-    internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, AreaNames areas, IEnumerable<Mark>? marks = null, Water? water = null, Func<PlantingEntity, bool>? needs = null) => new()
+    internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, AreaNames areas, IEnumerable<Mark>? marks = null, Water? water = null, Func<PlantingEntity, bool>? needs = null, SpraysNow? sprayed = null) => new()
     {
         Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0, ReservoirLitres = b.ReservoirLitres ?? 0, HasFloat = b.HasFloat, Water = water,
         Shape = (BedShape)b.Shape, WidthCm = b.WidthCm ?? 0, LengthCm = b.LengthCm ?? 0, Placement = b is { AreaId: { } area, XCm: { } x, YCm: { } y, TurnDeg: { } turn } ? new() { AreaId = area.ToString(), XCm = x, YCm = y, TurnDeg = turn } : null, AreaName = areas.Of(b),
-        Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] },
-        Growing = { growing.Select(p => new Growing { NeedsSupport = needs?.Invoke(p) == true, PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Count = p.Count ?? 0, FamilyName = Rotation.Name((Family)p.Plant.Family) }) },
+        Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] }, NoPicking = sprayed?.SaysTree(b.Id) ?? "",
+        Growing = { growing.Select(p => new Growing { NoPicking = sprayed?.Says(p) ?? "", NeedsSupport = needs?.Invoke(p) == true, PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Count = p.Count ?? 0, FamilyName = Rotation.Name((Family)p.Plant.Family) }) },
     };
 }

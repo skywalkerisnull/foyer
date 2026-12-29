@@ -4,15 +4,14 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Potager.Contracts.Garden.V1;
 using Potager.Data;
+using Potager.Links;
 using Potager.Rules;
 
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWeather weather, ISettings settings) : SprayService.SprayServiceBase
+public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock clock, SprayWeather weather, Sprayings sprayings, Gardeners gardeners, MisePantry pantry, INotifier notifier) : SprayService.SprayServiceBase
 {
-    private const string Label = "The label decides: read it every time.";
-    private const string Bees = "The label warns about bees, and they're about by day: do as it says.";
 
     public override async Task<GetSprayOutlookResponse> GetSprayOutlook(GetSprayOutlookRequest request, ServerCallContext context)
     {
@@ -24,9 +23,9 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
             product = await db.SprayProducts.AsNoTracking().FirstOrDefaultAsync(p => p.Id == id, ct) ?? throw Rpc.NotFound("Product");
         }
 
-        var limits = new SprayLimits(settings.Get(GardenSettings.SprayWind), settings.Get(GardenSettings.SprayGust), product?.RainFreeHours ?? settings.Get(GardenSettings.SprayRainFree), product?.MaxC);
-        var home = await weather.GetAsync(clock.Today, clock.Today.AddDays((SprayRules.Hours + limits.RainFreeHours) / 24 + 2), ct);
-        var response = new GetSprayOutlookResponse { Now = Suits.CantSay, Label = Label, Bees = product is not null ? product.BeeWarning ? Bees : "" : Warned(await db.SprayProducts.AsNoTracking().Where(p => p.BeeWarning).OrderBy(p => p.NameKey).Select(p => p.Name).ToListAsync(ct)), Rules = { Rules(limits, product) } };
+        var limits = weather.Limits(product);
+        var home = await weather.ReadAsync(limits, ct);
+        var response = new GetSprayOutlookResponse { Now = Suits.CantSay, Label = SprayWeather.Label, Bees = product is not null ? product.BeeWarning ? SprayWeather.Bees : "" : Warned(await db.SprayProducts.AsNoTracking().Where(p => p.BeeWarning && !p.PutAway).OrderBy(p => p.NameKey).Select(p => p.Name).ToListAsync(ct)), Rules = { Rules(limits, product) }, Waits = { await WaitsAsync(context.User(), ct) } };
         if (home is null)
         {
             (response.Says, response.NeedsWeather) = ("Can't say: nobody has said where home is, so there's no weather.", true);
@@ -35,7 +34,7 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
 
         (response.Credit, response.CreditUrl) = (home.Credit, home.CreditUrl);
         response.WeatherAsOf = home.Oldest?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture) ?? "";
-        if (home.Oldest is not { } at || clock.Now - at >= HomeWeather.Stale)
+        if (weather.TooOld(home))
         {
             (response.Says, response.NeedsWeather) = ($"Can't say: the weather is too old to go by. {HomeWeather.Age(home.Oldest, clock.Now, clock.Zone)}.", true);
             return response;
@@ -46,12 +45,12 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
         var first = times[0];
         SpraySpell? on = windows.Count > 0 && windows[0].From == first.At ? windows[0] : null;
         // Bees fly in all the hours there are here, so it's never said plainly of what harms them.
-        var suitable = product?.BeeWarning == true ? "The weather looks suitable, but bees are about by day: do as the label says." : $"The weather looks suitable. {Label}";
+        var suitable = product?.BeeWarning == true ? "The weather looks suitable, but bees are about by day: do as the label says." : $"The weather looks suitable. {SprayWeather.Label}";
         response.Now = first.Suits switch { true => Suits.Yes, false => Suits.No, null => Suits.CantSay };
-        response.Says = on is { } open ? (product?.BeeWarning == true ? $"The weather looks suitable until about {Clock(open.To)}, but bees are about by day: do as the label says." : $"The weather looks suitable now, until about {Clock(open.To)}.")
+        response.Says = on is { } open ? (product?.BeeWarning == true ? $"The weather looks suitable until about {weather.Clock(open.To)}, but bees are about by day: do as the label says." : $"The weather looks suitable now, until about {weather.Clock(open.To)}.")
             : first.Suits == false ? $"The weather doesn't look suitable now: {SprayRules.Word(first.Fails[0])}." : $"Can't say for now: the forecast doesn't give {JobRules.List(first.Missing)}.";
         response.Reasons.AddRange(first.Suits == false ? first.Fails.Select(f => Reason(f, first, limits)) : first.Missing.Select(m => $"The forecast doesn't give {m}."));
-        response.Next.AddRange(windows.Skip(on is null ? 0 : 1).Take(SprayRules.Windows).Select(w => new SprayWindow { From = Iso(w.From), To = Iso(w.To), When = When(w), Says = suitable }));
+        response.Next.AddRange(windows.Skip(on is null ? 0 : 1).Take(SprayRules.Windows).Select(w => new SprayWindow { From = Iso(w.From), To = Iso(w.To), When = Capital(weather.When(w)), Says = suitable }));
         if (response.Next.Count == 0)
         {
             var missing = SprayRules.Missing(times);
@@ -68,20 +67,9 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
     /// <summary>For anything at all: which of theirs isn't plainly suitable.</summary>
     private static string Warned(List<string> names) => names.Count == 0 ? "" : $"The {(names.Count == 1 ? "label" : "labels")} of {JobRules.List(names)} {(names.Count == 1 ? "warns" : "warn")} about bees, and they're about by day. Choose what you're spraying first.";
 
+    private static string Capital(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
     private static string Iso(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-
-    /// <summary>"9 am", "noon", "6:30 am".</summary>
-    private string Clock(DateTimeOffset at)
-    {
-        var time = TimeZoneInfo.ConvertTime(at, clock.Zone);
-        return time is { Hour: 12, Minute: 0 } ? "noon" : time.ToString(time.Minute == 0 ? "h tt" : "h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
-    }
-
-    private string When(SpraySpell w)
-    {
-        var day = JobRules.Day(clock.DayOf(w.From), clock.Today);
-        return $"{char.ToUpperInvariant(day[0])}{day[1..]}, {Clock(w.From)} to {Clock(w.To)}";
-    }
 
     private static string Reason(SprayRule rule, SprayTime hour, SprayLimits limits)
     {
@@ -119,7 +107,7 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
     private const string Raining = "Rain is 0.2 mm or more over all of those hours, or a chance of 40% or more in any of them. Those are our own numbers.";
 
     public override async Task<ListSprayProductsResponse> ListSprayProducts(ListSprayProductsRequest request, ServerCallContext context) =>
-        new() { Products = { (await db.SprayProducts.AsNoTracking().OrderBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };
+        new() { Products = { (await db.SprayProducts.AsNoTracking().OrderBy(p => p.PutAway).ThenBy(p => p.NameKey).ToListAsync(context.CancellationToken)).Select(ToContract) } };
 
     [Authorize(Policy = PotagerPolicies.Spray)]
     public override async Task<CreateSprayProductResponse> CreateSprayProduct(CreateSprayProductRequest request, ServerCallContext context)
@@ -135,9 +123,12 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
     {
         var said = request.Product ?? new();
         var id = Rpc.Id(said.Id, "Product");
-        var product = await db.SprayProducts.FirstOrDefaultAsync(p => p.Id == id, context.CancellationToken) ?? throw Rpc.NotFound("Product");
+        await using var held = await db.Database.BeginTransactionAsync(context.CancellationToken);
+        var product = await HeldAsync(id, context.CancellationToken) ?? throw Rpc.NotFound("Product");
         if (said.Revision.Length > 0 && said.Revision != Revisions.Of(product.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
         await SaveAsync(product, said, context.CancellationToken);
+        await FillInAsync(product, context.CancellationToken);
+        await held.CommitAsync(context.CancellationToken);
         return new() { Product = ToContract(product) };
     }
 
@@ -145,7 +136,18 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
     public override async Task<DeleteSprayProductResponse> DeleteSprayProduct(DeleteSprayProductRequest request, ServerCallContext context)
     {
         var id = Rpc.Id(request.Id, "Product");
-        if (await db.SprayProducts.Where(p => p.Id == id).ExecuteDeleteAsync(context.CancellationToken) == 0) throw Rpc.NotFound("Product");
+        var ct = context.CancellationToken;
+        await using var held = await db.Database.BeginTransactionAsync(ct);
+        var product = await HeldAsync(id, ct) ?? throw Rpc.NotFound("Product");
+        if (await db.Sprays.AnyAsync(s => s.ProductId == id, ct))
+        {
+            (product.PutAway, product.UpdatedAt) = (true, MapPlaces.After(product.UpdatedAt, clock.Now));
+            await db.SprayWaits.Where(w => w.ProductId == id).ExecuteDeleteAsync(ct);
+        }
+        else db.SprayProducts.Remove(product);
+        await db.SaveChangesAsync(ct);
+        await held.CommitAsync(ct);
+        await notifier.WithdrawAsync(PotagerModule.Id, Notifications.SprayNotices.AboutOf(id), ct: CancellationToken.None);
         return new();
     }
 
@@ -158,6 +160,8 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
         product.MaxC = problems.Number(said.MaxC, "max_c", 45);
         problems.Check(product.MaxC is null or >= 10, "max_c", "Between 10 and 45, or leave it empty.");
         product.BeeWarning = said.BeeWarning;
+        product.WithholdingDays = said.HasWithholdingDays ? Days(problems, said.WithholdingDays) : null;
+        product.ReapplyDays = problems.Number(said.ReapplyDays, "reapply_days", 365);
         product.Note = problems.Text(said.Note, "note", 500);
         problems.Throw();
         product.UpdatedAt = MapPlaces.After(product.UpdatedAt, clock.Now);
@@ -171,8 +175,10 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
         }
     }
 
-    private static SprayProduct ToContract(SprayProductEntity p) => new()
+    private static SprayProduct ToContract(SprayProductEntity p)
     {
-        Id = p.Id.ToString(), Name = p.Name, UsedFor = p.UsedFor, RainFreeHours = p.RainFreeHours ?? 0, MaxC = p.MaxC ?? 0, BeeWarning = p.BeeWarning, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
-    };
+        var its = new SprayProduct { Id = p.Id.ToString(), Name = p.Name, UsedFor = p.UsedFor, RainFreeHours = p.RainFreeHours ?? 0, MaxC = p.MaxC ?? 0, BeeWarning = p.BeeWarning, ReapplyDays = p.ReapplyDays ?? 0, PutAway = p.PutAway, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt) };
+        if (p.WithholdingDays is { } days) its.WithholdingDays = days;
+        return its;
+    }
 }

@@ -1,8 +1,9 @@
 // What of Potager can wait to be sent when there's no connection (the shell's js/offline.js keeps, lists and sends it): jobs ticked,
-// harvests, something planted, something finished and a wicking box filled or its float read. It also puts the day and the id right on a form that was saved earlier.
+// harvests, something planted, something finished, something sprayed and a wicking box filled or its float read. It also puts the day and the id right on a form that was saved earlier.
 (() => {
   'use strict';
   const JOB = /^\/potager\/jobs\/(done|undo)$/, NEW = /^\/potager\/(harvests|plantings)\/new$/, FINISH = /^\/potager\/plantings\/([0-9a-f-]{36})\?finish=1$/;
+  const SPRAY = /^\/potager\/spray\/new$/;
   const FILL = /^\/potager\/beds\/[0-9a-f-]{36}\/(fill|float)$/;
   const GARDEN = /^\/potager\/garden(\/[0-9a-f-]{36})?$/, WAITS = 'waiting to send';
   const chosen = select => (select.selectedOptions[0].dataset.name ?? select.selectedOptions[0].textContent).trim();
@@ -18,6 +19,17 @@
     words.append(Object.assign(document.createElement('strong'), { textContent: what }), Object.assign(document.createElement('small'), { textContent: detail }));
     li.append(words);
     return li;
+  }
+
+  const ticked = (change, name) => change.fields.filter(field => field[0] === name).map(field => field[1]);
+
+  // What a spray that's waiting says of picking, by the label's days on the form it was kept with (Rules/Withholding.cs has the rule).
+  function held(change) {
+    const days = foyer.field(change, 'label-days');
+    if (days === null || days === '') return 'Check the label before picking';
+    if (+days === 0) return '';
+    const [year, month, day] = foyer.field(change, 'Form.At').slice(0, 10).split('-').map(Number);
+    return 'No picking until ' + new Intl.DateTimeFormat('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(year, month - 1, day + +days + 1));
   }
 
   foyer.canWait([
@@ -68,24 +80,56 @@
         const its = document.querySelector(`main a.li[href="/potager/plantings/${FINISH.exec(change.url)[1]}"] small`);
         if (its) its.textContent = `Finished, ${WAITS}`;
       } },
+    { url: SPRAY,
+      label: form => `Sprayed: ${chosen(form.elements['Form.Product'])}, ${[...form.querySelectorAll('[name=beds]:checked,[name=plantings]:checked')].map(box => box.dataset.name).join(', ')}`,
+      same: () => false,
+      show: goTo('/potager/garden'),
+      added: change => {
+        const says = held(change), [beds, plantings] = [ticked(change, 'beds'), ticked(change, 'plantings')];
+        if (GARDEN.test(location.pathname) && !new URLSearchParams(location.search).has('on')) {
+          const list = document.createElement('section');
+          list.append(line(change.label, [says, WAITS].filter(Boolean).join(', ')));
+          document.querySelector('.garden>.col')?.prepend(list);
+        }
+        if (!says) return;
+        for (const its of document.querySelectorAll('[data-picks]')) {
+          const [planting, bed] = its.dataset.picks.split(' ');
+          if (!beds.includes(bed) && !plantings.includes(planting)) continue;
+          if (its instanceof HTMLOptionElement) its.textContent += ` · ${says}`;
+          else its.append(Object.assign(document.createElement('p'), { className: 'marked', textContent: `${says}. The spray is ${WAITS}.` }));
+        }
+      } },
   ]);
 
-  const waits = form => [JOB, NEW, FINISH, FILL].some(address => address.test(form.getAttribute('action') ?? ''));
+  const waits = form => [JOB, NEW, FINISH, FILL, SPRAY].some(address => address.test(form.getAttribute('action') ?? ''));
 
   // Before the shell's own listener, which takes what the form holds. What's missing is asked for now: later is too late to put it right.
   window.addEventListener('submit', event => {
     const form = event.target;
     if (!(form instanceof HTMLFormElement) || !waits(form)) return;
-    if (form.elements.at) form.elements.at.value = new Date().toISOString();
+    if (form.elements.at && form.elements.at.type === 'hidden') form.elements.at.value = new Date().toISOString();
+    if (SPRAY.test(form.getAttribute('action'))) ready(form);
     if (!foyer.offline() || form.reportValidity()) return;
     event.preventDefault();
     event.stopImmediatePropagation();
   }, true);
 
+  // What only the server would have said, and the days the label gives, which the kept form knows.
+  function ready(form) {
+    const [first, days, unsaid, option] = [form.querySelector('[name=beds]'), form.elements['Form.Days'], form.elements['Form.Unsaid'], form.elements['Form.Product'].selectedOptions[0]];
+    const its = option.dataset.days;
+    first?.setCustomValidity(form.querySelector('[name=beds]:checked,[name=plantings]:checked') ? '' : 'Choose what was sprayed.');
+    days?.setCustomValidity(its !== undefined || option.value === '' || (unsaid.checked ? days.value.trim() === '' : /^\d{1,3}$/.test(days.value.trim())) ? '' : "Give the label's days, or tick that it doesn't say.");
+    // Kept with the change, for the phone. The server goes by the product's own.
+    let said = form.elements['label-days'];
+    if (!said) form.append(said = Object.assign(document.createElement('input'), { type: 'hidden', name: 'label-days' }));
+    said.value = its ?? days?.value.trim() ?? '';
+  }
+
   // A form kept earlier has the id of whatever was last recorded from it, and so has one come back to.
   function renew() {
     for (const form of document.querySelectorAll('main form')) {
-      const box = NEW.test(form.getAttribute('action') ?? '') ? form.elements['Form.Id'] : FILL.test(form.getAttribute('action') ?? '') ? form.elements.id : null;
+      const box = NEW.test(form.getAttribute('action') ?? '') || SPRAY.test(form.getAttribute('action') ?? '') ? form.elements['Form.Id'] : FILL.test(form.getAttribute('action') ?? '') ? form.elements.id : null;
       if (box) box.value = crypto.randomUUID();
     }
   }
@@ -124,9 +168,15 @@
       if (box.value === box.max) box.value = today;
       box.max = today;
     }
+    // And the time, on one that asks for it.
+    for (const box of document.querySelectorAll('main form[data-home] input[type=datetime-local]')) {
+      const now = new Intl.DateTimeFormat('sv-SE', { timeZone: box.form.dataset.home, dateStyle: 'short', timeStyle: 'short' }).format(new Date()).replace(' ', 'T');
+      if (box.value === box.max) box.value = now;
+      box.max = now;
+    }
     // One copy is kept of each form, whatever its link chose.
     const asked = new URLSearchParams(location.search);
-    for (const [name, id, before] of [['planting', 'what', 'planting:'], ['packet', 'plant', 'packet:'], ['plant', 'plant', ''], ['bed', 'bed', '']]) {
+    for (const [name, id, before] of [['for', 'product', ''], ['planting', 'what', 'planting:'], ['packet', 'plant', 'packet:'], ['plant', 'plant', ''], ['bed', 'bed', '']]) {
       const box = document.getElementById(id), value = before + asked.get(name);
       const all = box && asked.has(name) ? [...box.options].filter(option => option.value === value || option.value.startsWith(value + ':')) : [];
       let its = all[0];

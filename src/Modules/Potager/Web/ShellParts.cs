@@ -6,12 +6,12 @@ using Potager.Rules;
 
 namespace Potager.Web;
 
-/// <summary>The garden in Foyer's search: plants, beds with what's in them, and packets of seed.</summary>
+/// <summary>The garden in Foyer's search: plants, beds with what's in them, packets of seed and what's sprayed.</summary>
 internal sealed class GardenSearch(PotagerClient api) : ISearch
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlants", "ListBeds", "ListSeedPackets", "ListSupports")]
+    [Rpc("ListPlants", "ListBeds", "ListSeedPackets", "ListSupports", "ListSprayProducts")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
     {
         var (plants, beds, seeds, supports) = (api.PlantsAsync(ct), api.BedsAsync(ct), api.SeedsAsync(ct: ct), api.SupportsAsync(ct));
@@ -19,25 +19,30 @@ internal sealed class GardenSearch(PotagerClient api) : ISearch
         var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
             .Select(b => new SearchHit(b.Name, $"{(b.AreaName.Length > 0 ? b.AreaName : "In the garden")}{(b.Growing.Count == 0 ? "" : ": ")}{string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/beds/" + b.Id));
         found = found.Concat((await supports).Where(s => Has(s.Called)).Select(s => new SearchHit(s.Called, GardenText.Support(s), "/potager/supports/" + s.Id)));
+        // Its page is for whoever looks after spraying.
+        if (user.May(PotagerPolicies.Spray)) found = found.Concat((await api.SprayProductsAsync(ct)).Where(p => !p.PutAway && Has(p.Name)).Select(p => new SearchHit(p.Name, "Something you spray, " + GardenText.Withheld(p), "/potager/spray/products/" + p.Id)));
         return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id)))
             .Concat((await seeds).Where(p => Has(p.PlantName) || Has(p.Variety)).Select(p => new SearchHit(p.Variety.Length > 0 ? p.Variety : p.PlantName, $"Seed: {p.PlantName}, {GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()}{(p.Left == SeedLeft.Some ? " left" : "")}", "/potager/seeds/" + p.Id))).Take(8)];
     }
 }
 
 /// <summary>
-/// What's expected to be ready, on the calendar, on the first day of it, and the last day to sow what's on the family's list and isn't in. Watering and the like come round too often to be there, and stay
+/// What's expected to be ready, on the calendar, on the first day of it, the day a spray's days before picking are over, and the last day to sow what's on the family's list and isn't in. Watering and the like come round too often to be there, and stay
 /// on the garden's own list.
 /// </summary>
 internal sealed class GardenDates(PotagerClient api) : IDates
 {
     public string Module => PotagerModule.Id;
 
-    [Rpc("ListPlantings", "GetPlantingGuide")]
+    [Rpc("ListPlantings", "GetPlantingGuide", "ListSprays")]
     public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
     [
         // Two rows of the same thing in one bed are one thing to look at.
         .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct: ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
-            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", GardenText.In(p), "/potager/plantings/" + p.Id)),
+            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", p.NoPicking.Length > 0 ? $"{GardenText.In(p)}. {p.NoPicking}" : GardenText.In(p), "/potager/plantings/" + p.Id)),
+        // Only once every day that was asked for is known.
+        .. (await api.SpraysAsync(ct: ct)).NoPicking.Where(h => h.AskProductId.Length == 0 && string.CompareOrdinal(h.Until, Iso(first)) >= 0 && string.CompareOrdinal(h.Until, Iso(last)) <= 0)
+            .Select(h => new DatedItem(DateOnly.ParseExact(h.Until, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, "The label's days are over", h.Name, h.PlantingId.Length > 0 ? "/potager/plantings/" + h.PlantingId : "/potager/beds/" + h.BedId)),
         .. (await api.GuideAsync(ct: ct)).Advice.Where(p => p.Plant.Chosen).SelectMany(p => LastDays(p, first, last)),
     ];
 

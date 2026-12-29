@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The garden's map (docs/adr/0016).</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts, Supports supports) : GardenService.GardenServiceBase
+public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings) : GardenService.GardenServiceBase
 {
     private const string Moved = "Someone moved this while you had it open.";
 
@@ -35,7 +35,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var due = await DueAsync(wicking, ct);
         var cold = (await frosts.TonightAsync(ct))?.Frost.Beds ?? [];
         var areas = wicking.Areas;
-        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id), supports.Needs)) } };
+        var sprayed = await sprayings.NowAsync(ct);
+        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id], sprayed), Water(wicking, b.Id), supports.Needs, sprayed)) } };
         if (wicking.Weather is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.Oldest is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
@@ -68,16 +69,17 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     }
 
     /// <summary>What the map marks is what Jobs says: something picked yesterday isn't marked again today.</summary>
-    private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, conditions, clock, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
+    private async Task<HashSet<JobKey>> DueAsync(BoxesNow wicking, CancellationToken ct) => [.. (await TodaysJobs.DueAsync(db, wicking, conditions, clock, sprayings, ct)).Where(j => j.Pressing || j.Key.Sort is JobSort.Water or JobSort.Fill).Select(j => j.Key)];
 
     private Water? Water(BoxesNow wicking, Guid bed) => wicking.All.TryGetValue(bed, out var box) ? boxes.ToContract(box, wicking) : null;
 
-    private static IEnumerable<Mark> Marks(HashSet<JobKey> due, IReadOnlyCollection<Guid> cold, Guid bed, IEnumerable<PlantingEntity> growing)
+    private static IEnumerable<Mark> Marks(HashSet<JobKey> due, IReadOnlyCollection<Guid> cold, Guid bed, IEnumerable<PlantingEntity> growing, SpraysNow sprayed)
     {
         if (due.Contains(new(JobSort.Water, bed))) yield return Mark.NeedsWater;
         if (due.Contains(new(JobSort.Fill, bed))) yield return Mark.NeedsFilling;
         if (growing.Any(p => due.Contains(new(JobSort.Harvest, p.Id)))) yield return Mark.Ready;
         if (cold.Contains(bed)) yield return Mark.Frost;
+        if (growing.Any(p => sprayed.Of(p) is not null) || sprayed.SaysTree(bed).Length > 0) yield return Mark.NoPicking;
     }
 
     public override async Task<GetBedResponse> GetBed(GetBedRequest request, ServerCallContext context)
@@ -88,9 +90,10 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         PlantingEntity[] growing = [.. all.Where(p => p.FinishedOn is null)];
         var wicking = await boxes.NowAsync(ct);
         var areas = wicking.Areas;
+        var sprayed = await sprayings.NowAsync(ct);
         return new()
         {
-            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing), Water(wicking, id), supports.Needs),
+            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing, sprayed), Water(wicking, id), supports.Needs, sprayed),
             Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, areas) },
             Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, areas)) },
             Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all), conditions.Rest).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g, conditions.Rest).Day() }) },
