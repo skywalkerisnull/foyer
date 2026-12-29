@@ -319,7 +319,7 @@ public sealed partial class PlanBuilder
     private static void AddMissing(IReadOnlyList<SpendingLine> lines, IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> went, Dictionary<Guid, LoanRepaid> byLoan,
         Records records, DateOnly start, List<Flow> flows, FilledIn filled)
     {
-        if (records.Old.Count == 0) return;
+        if (records.Old.Count == 0 && records.Lately.Count == 0) return;
         var now = lines.Where(l => !(l.From > start) && !(l.To < start)).ToList();
         foreach (var budget in budgets.Where(b => b is { HasEnvelopes: true, Main: not null }))
         {
@@ -328,6 +328,7 @@ public sealed partial class PlanBuilder
             var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Often.Ends) : null;
             if (covered is not null) filled.Moved.UnionWith(covered.Moved);
             AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Often.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
+            filled.NotYetCents -= MissingDays.Lacking(weekly, covered, records.Lately, main, moneyOut: true).Values.Sum();
             foreach (var into in own.Where(l => l.ToAccount is not null))
                 AddMissingBetween(Between(into.Id, into.ToAccount!.Value), $"Transfers to {records.Open[into.ToAccount.Value].Name}", main, into.ToAccount.Value, Left(into), records, start, flows, filled);
         }
@@ -363,10 +364,47 @@ public sealed partial class PlanBuilder
         }
     }
 
+    /// <summary>An account that is taken to be out of use, though it isn't closed.</summary>
+    /// <param name="IsReplaced">Whether others seem to have taken over from it. If not, it had nothing for so long.</param>
+    internal sealed record OutOfUse(Guid Id, string Name, DateOnly Latest, bool IsReplaced);
+
+    /// <summary>The likely range with what is only known once the envelopes' missing days are filled in too.</summary>
+    private static LikelyRange? Completed(LikelyRange? range, FilledIn filled, Records records, DateOnly start) => range is null ? null : range with
+    {
+        NotYetCents = filled.NotYetCents,
+        // By what is known of each, so that one which isn't open or has no payments left says nothing instead of failing the forecast.
+        If = range.Range is null ? [] : [.. Signals.Likely.OutOfUse(range.Shares, filled.Moved, id => records.Of.GetValueOrDefault(id)?.Latest, start)
+            .SelectMany(id => records.Open.TryGetValue(id, out var its) && records.Of.GetValueOrDefault(id)?.Latest is { } latest ? new[] { new OutOfUse(id, its.Name, latest, filled.Moved.Contains(id)) } : [])],
+    };
+
+    /// <summary>The likely range of the money at hand, or what it waits for.</summary>
+    /// <param name="Range">Null when there is none.</param>
+    /// <param name="After">The day after the last that is known: its width counts from there.</param>
+    /// <param name="For">The budgets it waits for, when it is for some of them only, or the accounts that need a newer file.</param>
+    internal sealed record LikelyRange(Signals.Likely? Range, DateOnly After, LikelyRangeWait Waits, IReadOnlyList<string> For)
+    {
+        /// <summary>What usually came or went since a file from this week, which the forecast hasn't filled in.</summary>
+        public long NotYetCents { get; init; }
+
+        /// <summary>What went through each account.</summary>
+        public IReadOnlyList<Signals.AccountShare> Shares { get; init; } = [];
+
+        /// <summary>The accounts that it takes to be out of use, and only holds if they are.</summary>
+        public IReadOnlyList<OutOfUse> If { get; init; } = [];
+
+        /// <summary>Between what the money at hand is likely to be on a day. What isn't filled in moves only the side that it is on.</summary>
+        public (long Low, long High)? On(DateOnly day, long cents) => Range is null ? null
+            : Range.Half(day.DayNumber - After.DayNumber) is var half ? (cents - half + Math.Min(0, NotYetCents), cents + half + Math.Max(0, NotYetCents)) : null;
+    }
+
     /// <summary>What was filled in for the accounts with old records.</summary>
     /// <param name="Cents">What it adds to each, or takes off when it is less than zero.</param>
     /// <param name="Moved">Those that the others have taken over from, for which nothing usual is.</param>
-    private sealed record FilledIn(Dictionary<Guid, long> Cents, HashSet<Guid> Moved);
+    private sealed record FilledIn(Dictionary<Guid, long> Cents, HashSet<Guid> Moved)
+    {
+        /// <summary>What usually comes and goes in the few days that a file from this week lacks. It isn't filled in, and only the likely range counts it.</summary>
+        public long NotYetCents { get; set; }
+    }
 
     private static void Fill(Dictionary<Guid, long> filled, Guid account, long cents) => filled[account] = filled.GetValueOrDefault(account) + cents;
 
@@ -395,7 +433,7 @@ public sealed partial class PlanBuilder
     /// </summary>
     /// <param name="taxed">Whether the run works tax out, and so pays its refunds itself.</param>
     /// <param name="balances">How far the opening balances go. What is averaged here is filled in for the days that an old one lacks.</param>
-    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, FilledIn Filled)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
+    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, FilledIn Filled, LikelyRange? Likely)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
         IReadOnlyList<PlanAccount> accounts, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, Records balances, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var match = occurrences.Match;
@@ -420,7 +458,7 @@ public sealed partial class PlanBuilder
         var spends = budgets.Where(b => b is { HasEnvelopes: true, History: null }).SelectMany(b => b.Scheme.Envelopes).Where(e => e.Categories.Count > 0).Select(e => e.Id).ToHashSet();
         // What each budget spent and from which account, and the accounts whose missing days are filled in.
         var (spentFrom, filled) = (new Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>>(), new FilledIn([], []));
-        if (known.Count == 0) return (flows, spending, covered, spends, null, [], spentFrom, filled);
+        if (known.Count == 0) return (flows, spending, covered, spends, null, [], spentFrom, filled, null);
         var (first, last) = (known.Min(b => b.History!.From), known.Max(b => b.History!.To));
         var (matched, times, stood) = await RecurringAsync(every, [.. open.Keys], first, last, ct);
         var changed = TellChanged();
@@ -480,7 +518,8 @@ public sealed partial class PlanBuilder
             var before = OwnOf(budget, older.Concat(lines.Where(l => l.Date < weeks.From)));
             var (came, went) = (own.Where(IsIncome).ToList(), own.Where(l => !IsIncome(l)).ToList());
             var averaged = Averaged(budget, went);
-            return (Budget: budget, Came: came, Went: went, Earned: Split(budget, came, before.Where(IsIncome), moneyOut: false), Spent: Split(budget, averaged, Averaged(budget, before.Where(l => !IsIncome(l))), moneyOut: true));
+            return (Budget: budget, Came: came, Went: went, Earned: Split(budget, came, before.Where(IsIncome), moneyOut: false), Spent: Split(budget, averaged, Averaged(budget, before.Where(l => !IsIncome(l))), moneyOut: true),
+                Planned: isOn && budget.HasEnvelopes ? Split(budget, [.. went.Where(l => !IsAveraged(budget, l))], before.Where(l => !IsIncome(l) && !IsAveraged(budget, l)), moneyOut: true) : []);
         }).ToList();
         // An answer about a transfer is on both its sides. Those that were linked later may differ, and then the side that the money left decides.
         var answeredBy = answers.ToDictionary(a => a.Key, a => a.Value);
@@ -488,7 +527,7 @@ public sealed partial class PlanBuilder
         var pairsOf = await PairsAsync();
         // One choice of how to go by the records, for all of the household's money.
         var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.Where(p => !IsWhole(p)).SelectMany(p => new[] { p.Forward, p.Backward }).OfType<Signals.PaymentFlow>()).ToList();
-        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, LeastOnceOf(home), answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer), readFrom: readFrom, hasSeasons: hasSeasons);
+        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, LeastOnceOf(home), answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer), readFrom: readFrom, hasSeasons: hasSeasons, planned: [.. sides.SelectMany(s => s.Planned)]);
         // By which they are and not by what is in them: two with nothing would be the same.
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();
@@ -504,7 +543,9 @@ public sealed partial class PlanBuilder
         static bool IsIncome(HistoryLine l) => l.Kind == CategoryKind.Income || (l.Kind is null && l.AmountCents > 0);
 
         IReadOnlyList<HistoryLine> Averaged(SpendingBudget budget, IEnumerable<HistoryLine> went) =>
-            [.. !budget.HasEnvelopes ? went : went.Where(l => l.CategoryId is { } id && budget.Scheme.CanCoverCategory(id, start))];
+            [.. went.Where(l => IsAveraged(budget, l))];
+
+        bool IsAveraged(SpendingBudget budget, HistoryLine l) => !budget.HasEnvelopes || (l.CategoryId is { } id && budget.Scheme.CanCoverCategory(id, start));
 
         IReadOnlyList<Signals.PaymentFlow> Split(SpendingBudget budget, IReadOnlyList<HistoryLine> now, IEnumerable<HistoryLine> before, bool moneyOut)
         {
@@ -537,6 +578,8 @@ public sealed partial class PlanBuilder
                 filled.Moved.UnionWith(of.Moved);
                 var lacks = MissingDays.Lacking(average, of, balances.Often.Old, main, moneyOut);
                 AddMissing(budget, months is null ? lacks : lacks.ToDictionary(l => l.Key, l => MissingDays.InMonths(l.Value, balances.Old[l.Key], start, months)), moneyOut, start, flows, filled);
+                var notYet = MissingDays.Lacking(average, of, balances.Lately, main, moneyOut).Sum(l => months is null ? l.Value : MissingDays.InMonths(l.Value, balances.Lately[l.Key], start, months));
+                filled.NotYetCents += moneyOut ? -notYet : notYet;
             }
 
             List<(Guid Account, DateOnly On, long Cents, bool ForAll)> CountedIn(Average of, int sign) => [.. of.Flows.SelectMany(f => CountedOf(f, sign))];
@@ -677,7 +720,28 @@ public sealed partial class PlanBuilder
         }
 
         AddTransfers();
-        return (flows, spending, covered, spends, isOn ? Judged.Of(found) : null, Answered(), spentFrom, filled);
+        return (flows, spending, covered, spends, isOn ? Judged.Of(found) : null, Answered(), spentFrom, filled, LikelyOf());
+
+        LikelyRange? LikelyOf()
+        {
+            if (!isOn) return null;
+            // Without records nothing says how far what the envelopes pay for strays.
+            if (budgets.Where(b => b is { HasEnvelopes: true, History: null }).Select(b => b.Name).ToList() is { Count: > 0 } none) return new(null, start, LikelyRangeWait.FirstRecords, none);
+            if (found.Likely is not { } likely) return null;
+            if (likely.Halves is null) return new(null, start, LikelyRangeWait.LongerRecords, [.. known.Where(b => likely.Short.Contains(b.Since ?? b.History!.From)).Select(b => b.Name)]);
+            // What was spent since the records end is as unknown as what is still to come, so the width counts from there.
+            var after = (balances.Of.Where(r => r.Value.Latest is not null && ForecastRunner.IsAtHand(open[r.Key].Kind)).Max(r => (DateOnly?)balances.Through(r.Key)) ?? start.AddDays(-1)).AddDays(1);
+            // One that is taken to be used no more is here however seldom it was used.
+            var ends = balances.Ends.Where(e => balances.Often.Ends.ContainsKey(e.Key) || balances.Old.GetValueOrDefault(e.Key, 1) == 0).ToDictionary();
+            var shares = Signals.Likely.Shares(sides.Select(s => (s.Budget.History!, s.Earned.Concat(s.Spent).Concat(s.Planned).SelectMany(f => f.Payments))), open.ContainsKey, ends, balances.Through, start);
+            var through = Signals.Likely.Through(shares);
+            IReadOnlyList<Guid> thin = [];
+            if (through is { } oldest && oldest.On.AddDays(1) <= after) (after, thin) = (oldest.On.AddDays(1), oldest.Thin);
+            // Nothing is filled in for so many days, so the line itself is off.
+            return thin.Count > 0 || start.DayNumber - after.DayNumber > MissingDays.Most
+                ? new(null, start, LikelyRangeWait.NewerRecords, [.. (thin.Count > 0 ? thin : Signals.Likely.MostFirst(shares.Where(a => a.IsUnused))).Select(a => open.GetValueOrDefault(a)?.Name).OfType<string>()])
+                : new(likely, after, LikelyRangeWait.Unspecified, []) { Shares = shares };
+        }
 
         static bool Says(string? category, string text, params string[] words) => words.Any(w => (category ?? text).Contains(w, StringComparison.OrdinalIgnoreCase));
 
@@ -770,10 +834,10 @@ public sealed partial class PlanBuilder
                 // A loan's terms say what repays it, and a card's pay all it needs.
                 if (new[] { one, two }.Any(a => byLoan.ContainsKey(a) || repaid.Contains(a)) || known.FirstOrDefault(b => b.Main == one || b.Main == two) is not { History: { } weeks }) return new PairMoves(one, two, moved, null, null);
                 var both = new[] { one, two }.Where(began.ContainsKey).Select(a => began[a]).DefaultIfEmpty(weeks.From).Max();
-                return new(one, two, moved, Flow(one), Flow(two));
+                return new(one, two, moved, Flow(one, two), Flow(two, one));
 
                 // What one paid back comes off that one, or it would be left when the transfer is left out.
-                Signals.PaymentFlow Flow(Guid from) => new("", false, OneWay(from, moved), weeks, both, IsTransfer: true);
+                Signals.PaymentFlow Flow(Guid from, Guid to) => new("", false, OneWay(from, moved), weeks, both, IsTransfer: true, AtHand: AtHand(to) - AtHand(from));
             })];
         }
 
@@ -783,6 +847,8 @@ public sealed partial class PlanBuilder
         // Everything a budget earns and spends is on its main account, so its transfers are too.
         Guid At(Guid account) => MainOf(account, budgets) ?? account;
         static (Guid, Guid) Pair(Guid a, Guid b) => a.CompareTo(b) < 0 ? (a, b) : (b, a);
+        int AtHand(Guid account) => open.TryGetValue(account, out var its) && !outside.ContainsKey(account) && ForecastRunner.IsAtHand(its.Kind) ? 1 : 0;
+
         bool Has(Guid account) => open.ContainsKey(account) || outside.ContainsKey(account);
 
         void AddTransfers()

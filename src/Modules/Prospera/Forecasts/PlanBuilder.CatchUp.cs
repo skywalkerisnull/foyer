@@ -65,6 +65,10 @@ public sealed partial class PlanBuilder
 
         private static int Missing(DateOnly start, DateOnly latest, BalanceCheck? check) => start.DayNumber - 1 - (check?.On ?? latest).DayNumber;
 
+        /// <summary>The accounts that lack a few days, too few to be old, with how many. Nothing is filled in for them.</summary>
+        public IReadOnlyDictionary<Guid, int> Lately { get; } = Of.Where(r => r.Value.Latest is not null && !IsQuiet(r.Value)).Select(r => (r.Key, r.Value.QuietDays, Days: Missing(Start, r.Value.Latest!.Value, Checks.GetValueOrDefault(r.Key))))
+            .Where(r => r.Days > 0 && r.Days <= r.QuietDays).ToDictionary(r => r.Key, r => r.Days);
+
         /// <summary>How far the payments are here, for the accounts that would be old by them. A balance recorded later that agrees says that there were none until then.</summary>
         public IReadOnlyDictionary<Guid, DateOnly> Ends { get; } =
             Of.Where(r => IsQuiet(r.Value)).ToDictionary(r => r.Key, r => Checks.GetValueOrDefault(r.Key) is { OffCents: 0 } check ? check.On : r.Value.Latest!.Value);

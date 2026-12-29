@@ -139,6 +139,31 @@ public class PlanningSettingsTests(ProsperaFixture fixture) : IClassFixture<Pros
         static bool IsEach(string page) => Regex.IsMatch(page, "aria-pressed=\"true\">(?:(?!</button>).)*Show each person", RegexOptions.Singleline);
     }
 
+    /// <summary>Each person's own, and the switch under the graph is for that screen. It only hides: the answer is the same one.</summary>
+    [Fact, Setting("prospera.likely_range")]
+    public async Task The_likely_range_is_each_persons_own_to_show()
+    {
+        await using var host = fixture.OnNewDatabase(BudgetScene.Today);
+        var subject = ProsperaFixture.NewSubject();
+        using var home = await CreateAsync(fixture, host, subject);
+        var request = home.NewAccount(AccountKind.Transaction, 50_000_00);
+        request.OpeningDate = On(BudgetScene.Today.AddDays(-7 * 100));
+        var everyday = await home.AddAsync(request);
+        for (var week = 90; week >= 0; week--) await home.SpendAsync(everyday, On(BudgetScene.Today.AddDays((-7 * week) - 1)), -(200_00 + (week * 37 % 11 * 30_00)), "Any Shop");
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        const string forecast = "/prospera/forecast", words = "about eight times in ten";
+
+        Assert.Contains(words, await browser.ReadPageAsync(forecast));
+        await ChooseOwnAsync(home.Client, "likely_range", "0");
+        var page = await browser.ReadPageAsync(forecast);
+        Assert.DoesNotContain(words, page);
+        Assert.Contains("id=\"at-hand-year-narrow\"", page);
+        await browser.SendFormAsync(forecast, "/prospera/forecast/range", ("likely", "1"));
+        Assert.Contains(words, await browser.ReadPageAsync(forecast));
+
+        static Google.Type.Date On(DateOnly on) => new() { Year = on.Year, Month = on.Month, Day = on.Day };
+    }
+
     /// <summary>It is the value in force that counts, whoever set it: the home, or whoever runs Foyer with a limit or a fixed value.</summary>
     [Fact]
     public async Task A_setting_that_changes_ends_what_is_remembered_whoever_changed_it()

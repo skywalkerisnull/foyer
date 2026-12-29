@@ -24,6 +24,9 @@ public sealed record ChartSeries(string Name, string Class, IReadOnlyList<(DateO
 /// <summary>A dated event that explains a change in a line, such as "Interest only ends".</summary>
 public sealed record ChartMark(DateOnly Date, string Text);
 
+/// <summary>Between which amounts a line is likely to be on a date.</summary>
+public sealed record ChartRange(DateOnly Date, long LowCents, long HighCents);
+
 /// <summary>A money axis with round steps, and places on it. Amounts are cents; only positions on the page are fractions.</summary>
 public sealed record ChartScale(long Min, long Max, long Step)
 {

@@ -40,8 +40,8 @@ public class PlanningSettingsTests
         Assert.Equal(1_000_00, PlanBuilder.LeastOnceOf(Usual.Home));
         Assert.Equal((35, 35, 35), (Usual.Home.Get(ProsperaSettings.SafeWindow), Usual.Home.Get(ProsperaSettings.MissedFor), Usual.Home.Get(ProsperaSettings.RecurringAhead)));
         Assert.Equal((40, 16, 2), (Usual.Home.Get(ProsperaSettings.ForecastsRemembered), Usual.Home.Get(ProsperaSettings.ForecastMemory), Usual.Home.Get(ProsperaSettings.ForecastsAtOnce)));
-        Assert.Equal(("joint", "week", "cash", "0"),
-            (ProsperaSettings.BudgetOpens.Usually(), ProsperaSettings.BudgetPeriod.Usually(), ProsperaSettings.FirstGraph.Usually(), ProsperaSettings.EachPerson.Usually()));
+        Assert.Equal(("joint", "week", "cash", "0", "1"),
+            (ProsperaSettings.BudgetOpens.Usually(), ProsperaSettings.BudgetPeriod.Usually(), ProsperaSettings.FirstGraph.Usually(), ProsperaSettings.EachPerson.Usually(), ProsperaSettings.LikelyRange.Usually()));
         Assert.Equal("prospera.each-person", ProsperaSettings.EachPerson.Cookie);
     }
 

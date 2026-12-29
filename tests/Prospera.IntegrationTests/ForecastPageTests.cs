@@ -113,7 +113,7 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IClassF
 
         var charts = PanelsOf(await AllOfItAsync(query)).Where(p => p.Contains("<svg viewBox")).ToList();
 
-        Assert.Equal(4, charts.Count);
+        Assert.Equal(5, charts.Count);
         Assert.All(charts, c => Assert.Contains("Show these figures as a table", c));
     }
 
@@ -350,7 +350,8 @@ public sealed partial class ForecastPageTests(ProsperaFixture fixture) : IClassF
         Assert.Matches("aria-pressed=\"true\">.*Show each person", html);
         Assert.Contains("href=\"/prospera/forecast?years=5&people=1\"", html);
         Assert.Contains("href=\"/prospera/export/forecast?years=1&people=1\"", html);
-        foreach (var panel in PanelsOf(WebUtility.HtmlDecode(await AllOfItAsync("?years=1&people=1"))).Where(p => p.Contains("<svg viewBox=\"0 0 900") || p.Contains("class=\"multiples\"")))
+        // Money at hand has a likely range, which is only known for all of it, so it is one line whoever is shown.
+        foreach (var panel in PanelsOf(WebUtility.HtmlDecode(await AllOfItAsync("?years=1&people=1"))).Where(p => (p.Contains("<svg viewBox=\"0 0 900") || p.Contains("class=\"multiples\"")) && !p.Contains("id=\"at-hand\"")))
             Assert.All(new[] { home.Alex, home.Sam }, p => Assert.Matches($"<th scope=\"col\" class=\"r\">{Regex.Escape(p.DisplayName)}", panel));
 
         // This browser remembers it, and an address that says otherwise wins.

@@ -48,6 +48,24 @@ public partial class ChartTests
         Assert.DoesNotMatch(ColourLiteral(), html);
     }
 
+    /// <summary>A range is a band behind the line and a part of the tooltip, for the dates that have one. The scale holds it.</summary>
+    [Fact]
+    public async Task A_likely_range_is_a_band_and_is_in_the_tooltip()
+    {
+        var parameters = Chart(Line("Money at hand", "s-base", 60_000_00, 55_000_00, 52_000_00));
+        parameters["Likely"] = new ChartRange[] { new(new(2027, 1, 31), 60_000_00, 60_000_00), new(new(2027, 2, 28), 50_000_00, 61_000_00), new(new(2027, 3, 31), -1_000_00, 105_000_00) };
+
+        var html = await RenderAsync<LineChart>(parameters);
+
+        Assert.Equal(2, Regex.Count(html, "<path class=\"likely\" d=\"M[^\"]*z\""));
+        Assert.True(html.IndexOf("class=\"likely\"", StringComparison.Ordinal) < html.IndexOf("class=\"line s-base\"", StringComparison.Ordinal));
+        Assert.Contains("<title>Jan 2027: Money at hand $60,000</title>", html);
+        Assert.Contains("<title>Mar 2027: Money at hand $52,000; Likely \u2212$1,000 to $105,000</title>", System.Net.WebUtility.HtmlDecode(html));
+        Assert.Contains("[[\"Money at hand\",\"s-base\"],[\"Likely\",null]]", System.Net.WebUtility.HtmlDecode(html));
+        Assert.Contains(">$150k<", html);
+        Assert.DoesNotContain("likely", await RenderAsync<LineChart>(Chart(Line("Household", "s-base", 0, 5))));
+    }
+
     [Fact]
     public async Task Series_are_told_apart_without_colour()
     {

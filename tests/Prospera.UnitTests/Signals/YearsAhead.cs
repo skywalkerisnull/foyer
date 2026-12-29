@@ -62,7 +62,7 @@ internal sealed class YearsAhead
                 else after[on] = after.GetValueOrDefault(on) + (part.AtHand * cents);
             }
 
-            flows.Add(new(part.Name, part.Way == 'o', paid, new(Today.AddDays(-7 * Math.Min(13, weeks)), Today.AddDays(-1)), Since, IsTransfer: part.Way == 't', Group: part.Way switch { 'o' => "out", 'i' => "in", _ => null }));
+            flows.Add(new(part.Name, part.Way == 'o', paid, new(Today.AddDays(-7 * Math.Min(13, weeks)), Today.AddDays(-1)), Since, IsTransfer: part.Way == 't', Group: part.Way switch { 'o' => "out", 'i' => "in", _ => null }, AtHand: part.Way == 't' ? -1 : 1));
         }
 
         // The parts of one category are one flow.

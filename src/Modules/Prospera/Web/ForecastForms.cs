@@ -96,11 +96,22 @@ internal static class ForecastForms
         // "Show each person": the choice goes in the address and in a cookie, with the years that were shown.
         app.MapForm("/prospera/forecast/people", "/prospera/forecast", (HttpContext context, [FromForm] string? people, ISettings settings, HomeChoices home) =>
         {
-            PeopleInGraphs.Save(context, people == "1");
+            ForecastSwitch.Save(context, ProsperaSettings.EachPerson, people == "1");
             return Results.Redirect(new ForecastAsk(ForecastAsk.YearsOf(context.Request.Query["years"], home), "")
             {
                 EachPerson = people == "1", Show = ForecastAsk.ShowOf(context.Request, settings), OpensOn = settings.Get(ProsperaSettings.FirstGraph, context),
             }.Page);
+        }, changes: false);
+
+        // "Show the likely range", under the graph it is on.
+        app.MapForm("/prospera/forecast/range", "/prospera/forecast", (HttpContext context, [FromForm] string? likely, ISettings settings, HomeChoices home) =>
+        {
+            ForecastSwitch.Save(context, ProsperaSettings.LikelyRange, likely == "1");
+            return Results.Redirect(new ForecastAsk(ForecastAsk.YearsOf(context.Request.Query["years"], home), "")
+            {
+                EachPerson = context.Request.Query["people"].ToString() switch { "1" => true, "0" => false, _ => null },
+                Show = ForecastAsk.ShowOf(context.Request, settings), OpensOn = settings.Get(ProsperaSettings.FirstGraph, context),
+            }.Page + "#at-hand");
         }, changes: false);
 
         app.MapForm("/prospera/forecast/assumptions/change", AssumptionsPage, async (HttpContext context, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>

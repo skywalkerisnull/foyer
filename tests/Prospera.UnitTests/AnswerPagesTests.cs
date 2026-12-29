@@ -29,7 +29,7 @@ public sealed class AnswerPagesTests
     private static Google.Type.Date Day(int year, int month, int day) => new() { Year = year, Month = month, Day = day };
 
     internal static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false,
-        Dictionary<string, IMessage>? also = null) where T : IComponent
+        Dictionary<string, IMessage>? also = null, string cookie = "") where T : IComponent
     {
         var closed = isClosed ? Day(2026, 12, 20) : null;
         Dictionary<string, IMessage> known = new()
@@ -40,11 +40,12 @@ public sealed class AnswerPagesTests
             ["budgets"] = new ListBudgetsResponse(),
             ["changes"] = new ListChangesResponse(),
             ["forecast:run"] = run ?? new(),
+            ["forecast/taxTables"] = new ListTaxTablesResponse(),
             [$"transactions/{row?.Id}"] = row ?? new(),
             [$"transactions/{row?.Id}/answer"] = answer ?? new() { Kind = PaymentAnswerKind.None },
         };
         foreach (var (name, message) in also ?? []) known[name] = message;
-        return await PageDrawing.DrawAsync<T>(path, look, known, row is null ? null : new() { ["Id"] = Guid.Parse(row.Id) }, mayChange: mayChange);
+        return await PageDrawing.DrawAsync<T>(path, look, known, row is null ? null : new() { ["Id"] = Guid.Parse(row.Id) }, mayChange: mayChange, cookie: cookie);
     }
 
     [Fact]
@@ -158,5 +159,82 @@ public sealed class AnswerPagesTests
         Assert.Contains("<span>One-off</span>", html);
         Assert.DoesNotContain(">Undo<", html);
         Assert.Contains(">Will happen again<", await DrawAsync<TransactionDetails>(path, "transfer-closed", row: new(Service) { CategoryId = "", TransferAccountId = Savings, TransferTransactionId = Guid.NewGuid().ToString() }, isClosed: true));
+    }
+
+    /// <summary>The band, its words and its columns are there for whoever wants them, and the line always is. What is said of too few records is only said of that.</summary>
+    [Fact]
+    public async Task Money_at_hand_has_its_likely_range()
+    {
+        var html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand", Ahead(likely: true));
+
+        Assert.Contains("In 12 months, likely $40,000 to $64,000: about eight times in ten, going by your own past.", html);
+        Assert.Equal(2, html.Split("class=\"likely\"").Length - 1);
+        Assert.Equal(2, html.Split("class=\"likely-edge\"").Length - 1);
+        Assert.Contains("Dec 2027: Money at hand $52,000; Likely $40,000 to $64,000", html);
+        Assert.Contains("Likely, low", html);
+        Assert.Matches("(?s)action=\"/prospera/forecast/range\".*?value=\"0\" aria-pressed=\"true\".*?Show the likely range", html);
+
+        html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-off", Ahead(likely: true), cookie: "prospera.likely-range=0");
+        Assert.Contains("Dec 2027: Money at hand $52,000<", html);
+        Assert.DoesNotContain("likely $", html);
+        Assert.DoesNotContain("Likely,", html);
+        Assert.DoesNotContain("class=\"likely\"", html);
+        Assert.Matches("(?s)value=\"1\" aria-pressed=\"false\"[^>]*>Show the likely range", html);
+
+        const string Later = "The likely range comes after a year and a half of records.";
+        Assert.DoesNotContain(Later, html);
+        html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-short", Ahead(likely: false, waits: LikelyRangeWait.LongerRecords));
+        Assert.Contains(Later, html);
+        Assert.DoesNotContain("Show the likely range", html);
+        foreach (var (waits, whose, words) in new (LikelyRangeWait, string[], string)[]
+        {
+            (LikelyRangeWait.LongerRecords, ["Alex"], "The likely range comes once the records of Alex's budget go back a year and a half."),
+            (LikelyRangeWait.LongerRecords, ["Joint", "Sam"], "The likely range comes once the records of the joint budget and Sam's budget go back a year and a half."),
+            (LikelyRangeWait.NewerRecords, [], "Import a newer file to see the likely range."),
+            (LikelyRangeWait.NewerRecords, ["Card"], "Import a newer file for Card to see the likely range, or close it if you don't use it any more."),
+            (LikelyRangeWait.NewerRecords, ["Card", "Visa", "Store card"], "Import newer files for Card, Visa and 1 more to see the likely range, or close those you don't use any more."),
+            (LikelyRangeWait.FirstRecords, ["Sam"], "There is no likely range while Sam's budget has envelopes and no transactions."),
+        })
+            Assert.Contains(words, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-waits", Ahead(likely: false, waits: waits, waitsFor: whose)));
+        Assert.DoesNotContain(Later, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-none", Ahead(likely: false)));
+        Assert.DoesNotContain("Money at hand", await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-person", Ahead(likely: false, isPerson: true)));
+
+        // It says what it takes for granted.
+        const string Tail = ": about eight times in ten, going by your own past. ";
+        var (card, visa, store, old) = (Unused("Card", 14), Unused("Visa", 14), Unused("Store card", 2), Unused("Old card", 20));
+        foreach (var (accounts, words) in new (LikelyRangeCondition[], string)[]
+        {
+            ([card], $", if Card is no longer used{Tail}Its records end on 14 September. Import a newer file, or close it."),
+            ([card, visa], $", if Card and Visa are no longer used{Tail}Their records end on 14 September. Import newer files, or close them."),
+            ([card, visa, store, old], $", if Card, Visa and 2 more are no longer used{Tail}Their records end between 2 September and 20 September. Import newer files, or close them."),
+            ([Replaced(card)], $", if Card has been replaced{Tail}Its records end on 14 September."),
+            ([Replaced(card), Replaced(visa)], $", if Card and Visa have been replaced{Tail}"),
+            ([card, Replaced(store)], $", if Card is no longer used and Store card has been replaced{Tail}"),
+        })
+            Assert.Contains($"In 12 months, likely $40,000 to $64,000{words}", await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-if", Ahead(likely: true, only: accounts)));
+
+        static LikelyRangeCondition Unused(string name, int day) => new() { AccountId = $"{Guid.NewGuid()}", AccountName = name, LatestTransaction = Day(2026, 9, day) };
+
+        static LikelyRangeCondition Replaced(LikelyRangeCondition one) => new(one) { IsReplaced = true };
+
+        static RunForecastResponse Ahead(bool likely, LikelyRangeWait waits = LikelyRangeWait.Unspecified, string[]? waitsFor = null, bool isPerson = false, LikelyRangeCondition[]? only = null)
+        {
+            var run = new RunForecastResponse
+            {
+                Start = Day(2026, 12, 29), End = Day(2027, 12, 31), LowestCashCents = 52_000_00, LowestCashOn = Day(2027, 12, 31), LikelyWaits = waits, LikelyWaitsFor = { waitsFor ?? [] }, LikelyIf = { only ?? [] }, Assumptions = new() { Years = 1 },
+                Accounts = { new ForecastAccount { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction }, new ForecastAccount { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } },
+            };
+            for (var month = -1; month <= 12; month++)
+            {
+                var on = month < 0 ? new DateOnly(2026, 12, 29) : new DateOnly(2027, 1, 1).AddMonths(month).AddDays(-1);
+                var (cents, half) = (60_000_00 - (Math.Max(month, 0) * 666_67) + (month == 12 ? 4 : 0), Math.Max(month, 0) * 1_000_00);
+                run.Points.Add(new ForecastPoint { Date = Day(on.Year, on.Month, on.Day), BalancesCents = { 10_000_00, cents - 10_000_00 }, NetWorthCents = cents, AssetsCents = cents, MoneyInCents = 9_000_00, MoneyOutCents = 9_666_67 });
+                var one = new ForecastAtHand { Date = Day(on.Year, on.Month, on.Day), Cents = cents };
+                if (likely) (one.LowCents, one.HighCents) = (cents - half, cents + half);
+                if (!isPerson) run.AtHand.Add(one);
+            }
+
+            return run;
+        }
     }
 }

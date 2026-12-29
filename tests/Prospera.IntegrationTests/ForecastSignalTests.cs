@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -70,6 +72,9 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Equal((900_00, Day(2026, 12, 1), true), Assert.Single(said.OneOffs) is var one ? (one.Cents, one.Date, one.Unusual) : default);
         Assert.All(run.Gaps, g => Assert.DoesNotContain("Tyres", g.Message, StringComparison.OrdinalIgnoreCase));
         Assert.Equal([HindsightKind.PlainAverage, HindsightKind.SeldomAndLarge, HindsightKind.UsualSizes], run.Hindsight.Ways.Select(w => w.Kind));
+        // A year of records is too little for a likely range, and it says when that comes.
+        Assert.Equal((LikelyRangeWait.LongerRecords, 0), (run.LikelyWaits, run.LikelyWaitsFor.Count));
+        Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         var page = await browser.ReadPageAsync("/prospera/forecast/details");
         Assert.Contains("$900.00 on 1 December 2026", page);
@@ -91,6 +96,230 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Equal(119_24, Weekly(run, ForecastGapKind.SpendingFromHistory));
         Assert.DoesNotContain(run.Gaps, g => g.OneOffs.Count > 0);
         Assert.Null(run.Hindsight);
+    }
+
+    /// <summary>Ninety weeks of uneven spending, on a card too. The line is the same accounts' balances to the cent, and the range is around it for as long as the household leaves out what is unusual.</summary>
+    [Fact]
+    public async Task Money_at_hand_has_a_likely_range_after_a_year_and_a_half()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var subject = ProsperaFixture.NewSubject();
+        using var home = await CreateAsync(fixture, host, subject);
+        var accounts = new List<Account>();
+        foreach (var (kind, opening) in new[] { (AccountKind.Transaction, 90_000_00L), (AccountKind.Savings, 20_000_00), (AccountKind.CreditCard, -1_000_00) })
+        {
+            var request = home.NewJointAccount(kind, opening);
+            request.OpeningDate = Day(2025, 3, 1);
+            accounts.Add(await home.AddAsync(request));
+        }
+
+        var food = (await home.AddCategoryAsync()).Id;
+        for (var week = 89; week >= 0; week--) await home.SpendAsync(accounts[week % 5 == 0 ? 2 : 0], Friday(week), -(300_00 + (week * 37 % 11 * 40_00)), "Any Shop", food);
+        // Both files go up to yesterday, so nothing is missing and the range starts at nothing.
+        foreach (var account in new[] { accounts[0], accounts[2] }) await home.SpendAsync(account, Day(2026, 12, 27), 1);
+
+        var run = await RunAsync(home);
+
+        Assert.Equal(14, run.AtHand.Count);
+        Assert.Equal(LikelyRangeWait.Unspecified, run.LikelyWaits);
+        Assert.All(run.AtHand.Zip(run.Points), p => Assert.Equal((p.Second.Date, p.Second.BalancesCents.Sum()), (p.First.Date, p.First.Cents)));
+        Assert.Equal((run.AtHand[0].Cents, run.AtHand[0].Cents), (run.AtHand[0].LowCents, run.AtHand[0].HighCents));
+        Assert.True(run.AtHand[^1].LowCents < run.AtHand[^1].Cents && run.AtHand[^1].Cents < run.AtHand[^1].HighCents);
+        Assert.Equal(run.AtHand.Select(a => a.HighCents - a.LowCents).Order(), run.AtHand.Select(a => a.HighCents - a.LowCents));
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        Assert.Contains($"In 12 months, likely {MoneyText.Dollars(run.AtHand[^1].LowCents)} to {MoneyText.Dollars(run.AtHand[^1].HighCents)}: about eight times in ten, going by your own past.", await browser.ReadPageAsync("/prospera/forecast"));
+
+        // One person's part has none.
+        Assert.Empty((await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, PersonId = home.Alex.Id })).AtHand);
+
+        // An envelope says what is spent from then on, and it strays all the same.
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        await home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes", new CreateEnvelopeRequest { Name = "Food", Kind = EnvelopeKind.Spending, WeeklyCents = 400_00, CategoryIds = { food } });
+        var planned = await RunAsync(home);
+        Assert.True(planned.AtHand[^1].HasLowCents && planned.AtHand[^1].LowCents < planned.AtHand[^1].HighCents);
+
+        await ChooseAsync(home, "leave_out_unusual", "false");
+        run = await RunAsync(home);
+        Assert.Equal((14, LikelyRangeWait.Unspecified), (run.AtHand.Count, run.LikelyWaits));
+        Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
+    }
+
+    /// <summary>
+    /// A hundred weeks of spending that grew by $1 each, $100 to $199, so that every past day is off by the same and the root mean square is just that. By hand:
+    /// The average of 13 weeks is what was spent seven weeks before the day. The 26 weeks after it have $19.50 a week more than that on the mean and the 52 weeks $32.50: $507 and $1,690. Eight past days
+    /// had 52 weeks to be wrong in, and eight are enough. 1.45 times those is $735.15 and $2,450.50. 31 December is day 368, on the line through both: 735.15 + 1,715.35 x 186 / 182 = $2,488.20 either way.
+    /// The last 13 weeks had $193 on the mean. $50,000.00 today, less 26 weeks and three days of that to June ($5,100.71) and 26 weeks and two days of 2.5% more, $197.83, from July ($5,200.10), is $39,699.19.
+    /// </summary>
+    [Fact]
+    public async Task The_likely_range_is_as_wide_as_the_averages_were_off()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        // $14,950 was spent since.
+        var request = home.NewAccount(AccountKind.Transaction, 64_950_00);
+        request.OpeningDate = Day(2025, 1, 1);
+        var everyday = await home.AddAsync(request);
+        for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((7 * (week - 99)) - 1)), -(100 + week) * 100, "Any Shop");
+
+        var hand = (await RunAsync(home)).AtHand;
+
+        Assert.Equal((Day(2026, 12, 28), 50_000_00, 50_000_00, 50_000_00), (hand[0].Date, hand[0].Cents, hand[0].LowCents, hand[0].HighCents));
+        Assert.Equal((Day(2027, 12, 31), 39_699_19), (hand[^1].Date, hand[^1].Cents));
+        Assert.Equal((37_210_99, 42_187_39), (hand[^1].LowCents, hand[^1].HighCents));
+    }
+
+    /// <summary>
+    /// The same household with a file that ends on 29 November, four weeks before today. Each past day is off by what it was there, and the width counts from the 30th. 28 days on it is 1.45 times the $34 that
+    /// the first four weeks were off, $49.30: they have $8.50 a week more than the average on the mean. 31 December is day 396: 735.15 + 1,715.35 x 214 / 182 = $2,752.10. With one that ends 16 weeks
+    /// before today nothing is filled in, so there is none.
+    /// </summary>
+    [Fact]
+    public async Task With_an_old_file_the_likely_range_counts_from_its_end()
+    {
+        foreach (var weeksAgo in new[] { 4, 16 })
+        {
+            await using var host = fixture.OnNewDatabase(Today);
+            var subject = ProsperaFixture.NewSubject();
+            using var home = await CreateAsync(fixture, host, subject);
+            var request = home.NewAccount(AccountKind.Transaction, 64_950_00);
+            request.OpeningDate = Day(2024, 6, 3);
+            var everyday = await home.AddAsync(request);
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((7 * (week - 99 - weeksAgo)) - 1)), -(100 + week) * 100, "Any Shop");
+
+            var run = await RunAsync(home);
+
+            if (weeksAgo == 4)
+            {
+                Assert.Equal(LikelyRangeWait.Unspecified, run.LikelyWaits);
+                Assert.Equal((49_950_70, 50_049_30), (run.AtHand[0].LowCents, run.AtHand[0].HighCents));
+                Assert.Equal((2_752_10, 2_752_10), (run.AtHand[^1].HighCents - run.AtHand[^1].Cents, run.AtHand[^1].Cents - run.AtHand[^1].LowCents));
+                continue;
+            }
+
+            Assert.Equal((14, LikelyRangeWait.NewerRecords), (run.AtHand.Count, run.LikelyWaits));
+            Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
+            using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+            Assert.Contains($"Import a newer file for {everyday.Name} to see the likely range, or close it", await browser.ReadPageAsync("/prospera/forecast"));
+        }
+    }
+
+    /// <summary>
+    /// $300 a week on a fresh account and $100 on a card. Its file ended 15 weeks before, so the range only holds if it is no longer used, and the page says so. With one that ended over a year before nobody asks.
+    /// </summary>
+    [Fact]
+    public async Task The_likely_range_says_which_account_it_takes_to_be_out_of_use()
+    {
+        foreach (var (weeksAgo, isSaid) in new[] { (15, true), (60, false) })
+        {
+            await using var one = fixture.OnNewDatabase(Today);
+            var subject = ProsperaFixture.NewSubject();
+            using var home = await CreateAsync(fixture, one, subject);
+            var (fresh, old) = (home.NewAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.CreditCard, 0));
+            fresh.OpeningDate = old.OpeningDate = Day(2025, 1, 1);
+            var (everyday, card) = (await home.AddAsync(fresh), await home.AddAsync(old));
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 1)), -300_00, "Any Shop");
+            for (var week = weeksAgo; week < 100; week++) await home.SpendAsync(card, On(Today.AddDays((-7 * week) - 1)), -100_00, "Other Shop");
+
+            var run = await RunAsync(home);
+
+            Assert.True(run.AtHand[^1].HasLowCents);
+            Assert.Equal(isSaid ? [(card.Id, card.Name, On(Today.AddDays((-7 * weeksAgo) - 1)), false)] : [], run.LikelyIf.Select(a => (a.AccountId, a.AccountName, a.LatestTransaction, a.IsReplaced)));
+            using var browser = await ProsperaFixture.PageClientAsync(one, subject);
+            Assert.Equal(isSaid, (await browser.ReadPageAsync("/prospera/forecast")).Contains($", if {card.Name} is no longer used: about eight times in ten"));
+        }
+    }
+
+    /// <summary>
+    /// $300 a week on a fresh account and $75 on another, a fifth of it all, whose file ended ten or fifteen weeks before. The page asks for a newer file or to close it, and once it is closed today there is a range
+    /// without a condition. What went through it is in the averages still.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(15)]
+    public async Task Closing_the_account_that_the_likely_range_asks_about_settles_it(int weeksAgo)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var subject = ProsperaFixture.NewSubject();
+        using var home = await CreateAsync(fixture, host, subject);
+        // Nothing is left in it, so it can be closed.
+        var (fresh, old) = (home.NewAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.Transaction, (100 - weeksAgo) * 75_00));
+        fresh.OpeningDate = old.OpeningDate = Day(2025, 1, 1);
+        var (everyday, other) = (await home.AddAsync(fresh), await home.AddAsync(old));
+        for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 1)), -300_00, "Any Shop");
+        for (var week = weeksAgo; week < 100; week++) await home.SpendAsync(other, On(Today.AddDays((-7 * week) - 1)), -75_00, "Other Shop");
+        var run = await RunAsync(home);
+        Assert.Equal([other.Name], weeksAgo == 10 ? run.LikelyWaitsFor : run.LikelyIf.Select(a => a.AccountName));
+
+        await home.CloseAsync(await home.AccountAsync(other.Id));
+
+        run = await RunAsync(home);
+        Assert.Equal((LikelyRangeWait.Unspecified, 0, 0, true), (run.LikelyWaits, run.LikelyWaitsFor.Count, run.LikelyIf.Count, run.AtHand[^1].HasLowCents));
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var page = await browser.ReadPageAsync("/prospera/forecast");
+        Assert.Contains("In 12 months, likely $", page);
+        Assert.DoesNotContain("no longer used", page);
+        Assert.DoesNotContain("Import a newer file", page);
+    }
+
+    /// <summary>
+    /// $300 a week on a fresh account and $100 on another whose file ends ten weeks before: with three full weeks nothing says what it went on with. And one account with $100 a week whose last payment is from six
+    /// days ago: five days of it, $71.43, aren't in the line, so only the low side is lower. Nothing ever strayed from $100.
+    /// </summary>
+    [Fact]
+    public async Task What_a_file_lacks_shows_in_the_likely_range()
+    {
+        await using (var host = fixture.OnNewDatabase(Today))
+        {
+            using var home = await CreateAsync(fixture, host);
+            var (fresh, old) = (home.NewAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.Transaction, 40_000_00));
+            fresh.OpeningDate = old.OpeningDate = Day(2025, 1, 1);
+            var (everyday, other) = (await home.AddAsync(fresh), await home.AddAsync(old));
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 1)), -300_00, "Any Shop");
+            for (var week = 10; week < 100; week++) await home.SpendAsync(other, On(Today.AddDays((-7 * week) - 1)), -100_00, "Other Shop");
+
+            var run = await RunAsync(home);
+
+            Assert.Equal((LikelyRangeWait.NewerRecords, other.Name, false), (run.LikelyWaits, Assert.Single(run.LikelyWaitsFor), run.AtHand[^1].HasLowCents));
+        }
+
+        await using (var host = fixture.OnNewDatabase(Today))
+        {
+            using var home = await CreateAsync(fixture, host);
+            var request = home.NewAccount(AccountKind.Transaction, 90_000_00);
+            request.OpeningDate = Day(2025, 1, 1);
+            var everyday = await home.AddAsync(request);
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 6)), -100_00, "Any Shop");
+
+            var hand = (await RunAsync(home)).AtHand;
+
+            Assert.All(hand, a => Assert.Equal((71_43, 0), (a.Cents - a.LowCents, a.HighCents - a.Cents)));
+        }
+    }
+
+    /// <summary>Two years of the household's spending, and an account of Alex's own: with an envelope and no records, with $5 a week for ten weeks, and with $400 a week besides.</summary>
+    [Fact]
+    public async Task Whose_records_the_likely_range_waits_for_is_told()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (joint, own) = (home.NewJointAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.Transaction, 9_000_00));
+        joint.OpeningDate = Day(2025, 1, 1);
+        var (theirs, hers) = (await home.AddAsync(joint), await home.AddAsync(own));
+        for (var week = 0; week < 100; week++) await home.SpendAsync(theirs, On(Today.AddDays((7 * (week - 99)) - 1)), -(100 + week) * 100, "Any Shop");
+        var food = (await home.AddCategoryAsync()).Id;
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        await home.PostAsync<Envelope>($"/prospera/v1/budgets/{home.Alex.Id}/envelopes", new CreateEnvelopeRequest { Name = "Food", Kind = EnvelopeKind.Spending, WeeklyCents = 50_00, CategoryIds = { food } });
+
+        var run = await RunAsync(home);
+        Assert.Equal((LikelyRangeWait.FirstRecords, home.Alex.DisplayName, false), (run.LikelyWaits, Assert.Single(run.LikelyWaitsFor), run.AtHand[^1].HasLowCents));
+
+        for (var week = 9; week >= 0; week--) await home.SpendAsync(hers, On(Today.AddDays((-7 * week) - 1)), -5_00, "Any Shop", food);
+        run = await RunAsync(home);
+        Assert.Equal((LikelyRangeWait.Unspecified, 0, true), (run.LikelyWaits, run.LikelyWaitsFor.Count, run.AtHand[^1].HasLowCents));
+
+        for (var week = 9; week >= 0; week--) await home.SpendAsync(hers, On(Today.AddDays((-7 * week) - 1)), -400_00, "Other Shop", food);
+        run = await RunAsync(home);
+        Assert.Equal((LikelyRangeWait.LongerRecords, home.Alex.DisplayName, false), (run.LikelyWaits, Assert.Single(run.LikelyWaitsFor), run.AtHand[^1].HasLowCents));
     }
 
     /// <summary>
@@ -222,6 +451,8 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Contains(told.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory && g.WeeklyCents > 0);
         Assert.All(told.Gaps, g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));
         Assert.Null(told.Hindsight);
+        Assert.True(own.AtHand.Count > 0 && own.LikelyWaits == LikelyRangeWait.LongerRecords);
+        Assert.Equal((0, LikelyRangeWait.Unspecified), (told.AtHand.Count, told.LikelyWaits));
     }
 
     /// <summary>A saved what-if that ends a bill which was deleted since: a member is told which change and why, and an assistant only that there is one.</summary>

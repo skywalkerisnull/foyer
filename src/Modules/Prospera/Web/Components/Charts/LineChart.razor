@@ -17,7 +17,7 @@
         @if (Added.Count > 0) { <span class="legend-marker">An account was added</span> }
     </div>
 }
-<figure class="chart" data-series="@ChartTip.Names(Series, Total)" data-ahead="@Ahead">
+<figure class="chart" data-series="@ChartTip.Names(Series, Total, Likely.Count > 0)" data-ahead="@Ahead">
     <div class="chart--narrow">@Draw(Id + "-narrow", 340, Values ? 190 : 230, wide: false)</div>
     <div class="chart--wide">@Draw(Id + "-wide", 900, Values ? 230 : 300, wide: true)</div>
     <ChartWindow Id="@Id" Series="Series" Drawn="@Enumerable.Range(0, Dates.Count).Select(DateOf).ToList()" Amount="Amount" Total="@Total" Marks="Marks" Added="Added" Today="ForecastAfter"
@@ -65,6 +65,8 @@
     [Parameter] public bool Stacked { get; set; }
     /// <summary>What the bands add up to, such as "Owed in all". It is given for each date.</summary>
     [Parameter] public string? Total { get; set; }
+    /// <summary>Between which amounts the only line is likely to be, for some of its dates in a row: a band behind it, and a line of the tooltip. Only for a chart too short for a <see cref="ChartWindow"/>, since js/charts.js doesn't draw it again.</summary>
+    [Parameter] public IReadOnlyList<ChartRange> Likely { get; set; } = [];
     [Parameter] public RenderFragment? Notes { get; set; }
     /// <summary>A table with more than the lines have, instead of the usual one.</summary>
     [Parameter] public RenderFragment? Table { get; set; }
@@ -106,6 +108,8 @@
     {
         if (Total is not null) yield return (Total, Amount(Series.Sum(s => s.Points[index].Cents)));
         foreach (var series in Series.Where(s => !(Dates[index].Date <= s.FollowsUntil))) yield return (Dates[index].Date <= ForecastAfter && series.Past is { } past ? past : series.Name, Amount(series.Points[index].Cents));
+        // Nothing is uncertain about a date where both are the same, which is today.
+        if (Likely.FirstOrDefault(l => l.Date == Dates[index].Date) is { } likely && likely.LowCents < likely.HighCents) yield return (ChartTip.Likely, $"{Amount(likely.LowCents)} to {Amount(likely.HighCents)}");
     }
 
     /// <summary>What js/charts.js and the browser's own tooltip show for a date.</summary>
@@ -123,6 +127,13 @@
         }
         @foreach (var line in lines) { <path class="band-gap" d="@Path(line, x, y)" /> }
     </g>;
+
+    /// <summary>Along the most it is likely to be, and back along the least.</summary>
+    private static string Around(IReadOnlyList<ChartRange> likely, Func<DateOnly, double> x, Func<long, double> y) =>
+        Edge(likely.Select(l => (l.Date, l.HighCents)).Concat(likely.Reverse().Select(l => (l.Date, l.LowCents))), x, y) + "z";
+
+    private static string Edge(IEnumerable<(DateOnly Date, long Cents)> points, Func<DateOnly, double> x, Func<long, double> y) =>
+        "M" + string.Join('L', points.Select(p => $"{ChartScale.At(x(p.Date))} {ChartScale.At(y(p.Cents))}"));
 
     private static string Shorten(string name, int most) => name.Length <= most ? name : name[..(most - 1)].TrimEnd() + "…";
 
@@ -200,7 +211,7 @@
         if (Dates.Count < 2) return _ => { };
         var (named, lines) = (Named, Drawn);
         var (right, bottom) = (width - (!named ? 26d : wide ? 112 : 74), height - 26d);
-        var amounts = lines.SelectMany(s => s.Points).Select(p => p.Cents).ToList();
+        var amounts = lines.SelectMany(s => s.Points).Select(p => p.Cents).Concat(Likely.SelectMany(l => new[] { l.LowCents, l.HighCents })).ToList();
         var scale = Values ? ChartScale.Nice(amounts.Min(), amounts.Max(), 5) : ChartScale.Nice(Math.Min(0, amounts.Min()), Math.Max(0, amounts.Max()));
         var x = Across(Left, right);
         double Y(long cents) => scale.Y(cents, Top, bottom);
@@ -230,6 +241,7 @@
             <title id="@id">@Title</title>
             <ChartGrid Scale="scale" Left="Left" Right="right" Top="Top" Bottom="bottom" />
             @if (Stacked) { @Bands(lines, x, Y) }
+            @if (Likely.Count > 1) { <path class="likely" d="@Around(Likely, x, Y)" /><path class="likely-edge" d="@Edge(Likely.Select(l => (l.Date, l.HighCents)), x, Y) @Edge(Likely.Select(l => (l.Date, l.LowCents)), x, Y)" /> }
             @foreach (var i in labelled) { <g><text x="@At(x(Dates[i].Date))" y="@At(height - 8)" text-anchor="middle">@DateText(i)</text></g> }
             @foreach (var ((across, onLeft, text), at) in marks.Zip(marksAt))
             {

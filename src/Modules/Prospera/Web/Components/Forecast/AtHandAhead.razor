@@ -1,0 +1,93 @@
+@using Prospera.Server.Web.Components.Charts
+@* What the household can spend from, over the next year, and how far off that is likely to be. It is under CashAhead, whose EstimateNote is for both. *@
+@if (Run.AtHand.Count < 2 || Run.LowestCashOn is null) { return; }
+<section class="part" aria-labelledby="at-hand">
+    <h2 class="ahead-what" id="at-hand">Money at hand, next 12 months <Explain Label="What money at hand counts">Everyday, offset and savings accounts together, less what is owed on cards. That is how it differs from Cash, which leaves cards out.@if (range.Count > 0) { <text> The likely range is about spending, income and transfers that go by averages. It leaves out recurring items that change, extra loan repayments made by hand, interest rates and prices. If a regular income stopped in the last few months, the line and the range still count some of it. When it is wrong the money is usually lower, as large one-offs are mostly spending.</text> }</Explain></h2>
+    <LineChart Id="at-hand-year" Title="Money at hand at each month's end" Series="@([new("Money at hand", "s-base", [.. Run.AtHand.Select(a => (a.Date.ToDay(), a.Cents))])])" Likely="range" LastLabel="@ForecastShown.MonthName(Last.Date.ToDay())">
+        <Notes>
+            @if (range.Count > 0) { <text>In 12 months, likely @MoneyText.Dollars(Last.LowCents) to @MoneyText.Dollars(Last.HighCents)@If: about eight times in ten, going by your own past.@RecordsEnd</text> }
+            else if (ShowsLikely && Waits is { } waits) { @waits }
+        </Notes>
+        <Table>
+            <DataTable Columns="@([new("Month end"), new("Money at hand", true), .. range.Count > 0 ? new StackedTable.Column[] { new("Likely, low", true), new("Likely, high", true) } : []])">
+                @foreach (var (at, point) in Run.AtHand.Index())
+                {
+                    <tr>
+                        <th scope="row">@(at == 0 ? "Today" : ForecastShown.MonthName(point.Date.ToDay()))</th>
+                        <Cell Label="Money at hand" Right="true"><span class="money">@MoneyText.Dollars(point.Cents)</span></Cell>
+                        @if (range.Count > 0)
+                        {
+                            <Cell Label="Likely, low" Right="true"><span class="money">@MoneyText.Dollars(point.LowCents)</span></Cell>
+                            <Cell Label="Likely, high" Right="true"><span class="money">@MoneyText.Dollars(point.HighCents)</span></Cell>
+                        }
+                    </tr>
+                }
+            </DataTable>
+        </Table>
+    </LineChart>
+    @if (Last.HasLowCents)
+    {
+        <form method="post" action="@("/prospera/forecast/range" + Context.Request.QueryString)">
+            <AntiforgeryToken />
+            <button class="@(ShowsLikely ? "btn btn--primary" : "btn")" type="submit" name="likely" value="@(ShowsLikely ? "0" : "1")" aria-pressed="@(ShowsLikely ? "true" : "false")">@if (ShowsLikely) { <Icon Name="check" /> }Show the likely range</button>
+        </form>
+    }
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    /// <summary>Whether whoever looks has the range shown. Without it the line stays.</summary>
+    [Parameter, EditorRequired] public bool ShowsLikely { get; set; }
+
+    private IReadOnlyList<ChartRange> range = [];
+
+    private ForecastAtHand Last => Run.AtHand[^1];
+
+    /// <summary>Why there is no range yet, and what brings it.</summary>
+    private string? Waits => Run.LikelyWaits switch
+    {
+        LikelyRangeWait.LongerRecords when Run.LikelyWaitsFor.Count > 0 => $"The likely range comes once the records of {Whose} go back a year and a half.",
+        LikelyRangeWait.LongerRecords => "The likely range comes after a year and a half of records.",
+        LikelyRangeWait.NewerRecords when Run.LikelyWaitsFor is { Count: 1 } one => $"Import a newer file for {one[0]} to see the likely range, or close it if you don't use it any more.",
+        LikelyRangeWait.NewerRecords when Run.LikelyWaitsFor.Count > 1 => $"Import newer files for {Named(Run.LikelyWaitsFor, 2)} to see the likely range, or close those you don't use any more.",
+        LikelyRangeWait.NewerRecords => "Import a newer file to see the likely range.",
+        LikelyRangeWait.FirstRecords => $"There is no likely range while {Whose} {(Run.LikelyWaitsFor.Count == 1 ? "has" : "have")} envelopes and no transactions.",
+        _ => null,
+    };
+
+    private string Whose => AccountText.List([.. Run.LikelyWaitsFor.Select(n => n == "Joint" ? "the joint budget" : $"{n}'s budget")]);
+
+    /// <summary>What the range only holds with: that the accounts which look out of use are.</summary>
+    private string If
+    {
+        get
+        {
+            var (unused, replaced) = (Run.LikelyIf.Where(a => !a.IsReplaced).Select(a => a.AccountName).ToList(), Run.LikelyIf.Where(a => a.IsReplaced).Select(a => a.AccountName).ToList());
+            // Two names in all, so that it is read at a glance on a phone.
+            var most = unused.Count > 0 && replaced.Count > 0 ? 1 : 2;
+            var said = new List<string>();
+            if (unused.Count > 0) said.Add($"{Named(unused, most)} {(unused.Count == 1 ? "is" : "are")} no longer used");
+            if (replaced.Count > 0) said.Add($"{Named(replaced, most)} {(replaced.Count == 1 ? "has" : "have")} been replaced");
+            return said.Count == 0 ? "" : $", if {string.Join(" and ", said)}";
+        }
+    }
+
+    private string RecordsEnd
+    {
+        get
+        {
+            if (Run.LikelyIf.Count == 0) return "";
+            var (first, last) = (Run.LikelyIf.Min(a => a.LatestTransaction.ToDay()), Run.LikelyIf.Max(a => a.LatestTransaction.ToDay()));
+            var when = first == last ? $"on {Day(last)}" : $"between {Day(first)} and {Day(last)}";
+            return Run.LikelyIf.Count == 1 ? $" Its records end {when}. Import a newer file, or close it." : $" Their records end {when}. Import newer files, or close them.";
+        }
+    }
+
+    private static string Day(DateOnly day) => day.ToString("d MMMM", System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Named(IReadOnlyList<string> names, int most) => AccountText.List(names.Count <= most ? names : [.. names.Take(most), $"{names.Count - most} more"]);
+
+    protected override void OnParametersSet() =>
+        range = ShowsLikely ? [.. Run.AtHand.Where(a => a.HasLowCents && a.HasHighCents).Select(a => new ChartRange(a.Date.ToDay(), a.LowCents, a.HighCents))] : [];
+}
