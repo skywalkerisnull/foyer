@@ -151,7 +151,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
 
         // Those that only differ from what somebody entered are on the loan's own page.
         found.AddRange((await noted).Where(n => NotedText.HasAdded(n))
-            .Select(n => new AttentionItem(AttentionAbout.Accounts, false, "loan", $"{names.AccountName(n.AccountId)}: its bank's notes give {NotedText.Added(n)} you don't have",
+            .Select(n => new AttentionItem(AttentionAbout.Accounts, false, "loan", $"{names.AccountName(n.AccountId)}: its bank's notes give {NotedText.Missing(n)}",
                 null, $"/prospera/accounts/{n.AccountId}#bank-notes", "Look", n.Offer)));
 
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)

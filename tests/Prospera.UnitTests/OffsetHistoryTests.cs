@@ -114,6 +114,27 @@ public sealed class OffsetHistoryTests
     }
 
     [Fact]
+    public void Only_an_entry_without_a_first_date_is_given_one()
+    {
+        var noted = Noted(D(2030, 3, 6));
+
+        var one = Compare([Nights(First)], noted);
+        Assert.Equal((NotedEffect.Differs, true, Nights(First, D(2030, 3, 6))), (one.Effect, one.IsFirstDate, one.Taken));
+        // Its end was stated, and stays.
+        one = Compare([Nights(First, null, D(2030, 9, 1))], noted);
+        Assert.Equal((true, Nights(First, D(2030, 3, 6), D(2030, 9, 1))), (one.IsFirstDate, one.Taken));
+        Assert.All([D(2030, 2, 1), D(2030, 4, 1)], typed => Assert.Equal((NotedEffect.Differs, false), (Compare([Nights(First, typed)], noted).Effect, Compare([Nights(First, typed)], noted).IsFirstDate)));
+        Assert.Equal((NotedEffect.Same, false), (Compare([Nights(First, D(2030, 3, 6))], noted).Effect, Compare([Nights(First, D(2030, 3, 6))], noted).IsFirstDate));
+        Assert.Equal((NotedEffect.Added, false), (Compare([], noted).Effect, Compare([], noted).IsFirstDate));
+        // It would end one that is open now.
+        Assert.False(Compare([Nights(First)], Noted(D(2030, 3, 6), D(2030, 7, 8))).IsFirstDate);
+        // Named again since, it is open still, and has both times.
+        var twice = OffsetComparison.Of([Nights(First)], [Noted(D(2030, 3, 6), D(2030, 7, 8)), Noted(D(2030, 11, 2))], [], Opened);
+        Assert.All(twice.Lines, l => Assert.True(l.IsFirstDate));
+        Assert.Equal([Nights(First, D(2030, 3, 6), D(2030, 7, 8)), Nights(First, D(2030, 11, 2))], twice.Taking(twice.Lines));
+    }
+
+    [Fact]
     public void Another_loans_offset_is_not_offered()
     {
         var one = Compare([], Noted(D(2030, 3, 6)), Nights(First, D(2030, 5, 1)));

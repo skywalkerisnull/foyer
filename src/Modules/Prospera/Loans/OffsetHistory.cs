@@ -32,7 +32,11 @@ internal sealed record NotedOffsetTime(Guid? Account, string LastFour, DateOnly 
 /// <param name="Current">Those of the loan's that it would replace.</param>
 /// <param name="Taken">The time the loan has once it is accepted.</param>
 /// <param name="GivenUpBy">The closed loans that still have the account then, and give it up.</param>
-internal sealed record ComparedOffset(NotedOffsetTime Noted, NotedEffect Effect, NotedOffsetReason Reason, IReadOnlyList<OffsetNights> Current, OffsetNights Taken, IReadOnlyList<Guid> GivenUpBy);
+internal sealed record ComparedOffset(NotedOffsetTime Noted, NotedEffect Effect, NotedOffsetReason Reason, IReadOnlyList<OffsetNights> Current, OffsetNights Taken, IReadOnlyList<Guid> GivenUpBy)
+{
+    /// <summary>Whether it gives a first night to one that somebody entered without, and changes nothing they stated.</summary>
+    public bool IsFirstDate { get; init; }
+}
 
 /// <summary>When accounts were a loan's offsets, worked out from the bank's notes on it and on them.</summary>
 internal static class OffsetHistory
@@ -94,7 +98,10 @@ internal sealed record OffsetComparison(IReadOnlyList<ComparedOffset> Lines, IRe
     public static OffsetComparison Of(IEnumerable<OffsetNights> entered, IReadOnlyList<NotedOffsetTime> noted, IReadOnlyCollection<OffsetNights> elsewhere, DateOnly opened, IReadOnlyCollection<ClosingOffset>? closing = null)
     {
         var typed = InOrder(entered);
-        return new([.. noted.Select(Compare)], typed);
+        var lines = noted.Select(Compare).ToList();
+        // One that stopped and was named again has two lines for one entry. The entry's end is kept when either has it, and an open one is then open still.
+        var undated = lines.Where(l => l.Current is [{ From: null } had] && l.Taken.To == had.To).Select(l => l.Current[0]).ToHashSet();
+        return new([.. lines.Select(l => l.Current is [var had] && undated.Contains(had) ? l with { IsFirstDate = true } : l)], typed);
 
         ComparedOffset Compare(NotedOffsetTime one)
         {

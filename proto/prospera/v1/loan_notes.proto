@@ -167,6 +167,9 @@ message NotedOffset {
   repeated OffsetPeriod current = 9;
   // The ids of the closed loans that still have the account on some of these nights. Accepting takes it from them from the first night.
   repeated string given_up_by = 10;
+  // Whether the terms have it without a first date, and all this does is give it one. Nobody stated otherwise, so it is chosen at first
+  // though its effect is that it differs.
+  bool first_date = 11;
 }
 
 // How a loan's past charges of interest compare with some terms, by the interest check's own rule.
@@ -216,7 +219,7 @@ message NotedTerms {
   bool has_terms = 7;
   // The version of the loan's terms; 0 when it has none. Send it back to accept or undo.
   uint32 version = 8;
-  // The lines that result is for: those asked for, otherwise all that are added. One that differs or is undecided is only
+  // The lines that result is for: those asked for, otherwise all that are added or only give a first date. Any other that differs or is undecided is only
   // among them when it was asked for. None after a change.
   repeated int32 lines = 9;
   // The loan's rates and offsets as they are once those lines are accepted; as they are now when there are none.

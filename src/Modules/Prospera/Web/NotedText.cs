@@ -14,23 +14,32 @@ internal static class NotedText
     public static List<NotedOffset> Offsets(NotedTerms noted, NotedEffect effect) => [.. noted.Offsets.Where(o => o.Effect == effect)];
 
     /// <summary>Whether the loan is without something that the notes give, and not only at odds with it.</summary>
-    public static bool HasAdded(NotedTerms noted) => noted.Rates.Any(r => r.Effect == NotedEffect.Added) || noted.Offsets.Any(o => o.Effect == NotedEffect.Added);
+    public static bool HasAdded(NotedTerms noted) => noted.Rates.Any(r => r.Effect == NotedEffect.Added) || noted.Offsets.Any(o => o.Effect == NotedEffect.Added || o.FirstDate);
 
     /// <summary><c>3 rates and 1 offset account</c>: what the loan doesn't have. Empty when that is nothing.</summary>
     public static string Added(NotedTerms noted) => What(Rates(noted, NotedEffect.Added).Select(r => r.From).Distinct().Count(), AddedAccounts(noted).Count);
+
+    /// <summary><c>3 rates you don't have, and the first dates of 2 offset accounts</c>.</summary>
+    public static string Missing(NotedTerms noted) => Missing(noted, null);
+
+    private static string Missing(NotedTerms noted, Func<string, string>? name)
+    {
+        var (added, dated) = (Added(noted), Dated(noted));
+        return string.Join(", and ", new[] { added.Length == 0 ? "" : $"{added} you don't have{Named(AddedAccounts(noted), name)}", dated.Count == 0 ? "" : $"{FirstDates(dated.Count)}{Named(dated, name)}" }.Where(w => w.Length > 0));
+    }
 
     /// <summary>What is on offer, in a sentence or two. Its offset accounts are named, however many: a wrong one is then seen at a glance.</summary>
     public static string Offer(NotedTerms noted, Func<string, string> name, DateOnly today)
     {
         var (rates, offsets) = (Rates(noted, NotedEffect.Added), AddedAccounts(noted));
-        var named = offsets.Count == 0 ? "" : $": {AccountText.List([.. offsets.Select(name)])}";
+        var named = Named(offsets, name);
         if (!noted.HasTerms)
         {
             var now = noted.NotedNowBp == 0 ? "" : $", now {RateText.Format(noted.NotedNowBp)}";
             return offsets.Count == 0 ? $"Your bank's notes give this loan's rate{now}." : rates.Count == 0 ? $"Your bank's notes give this loan {What(0, offsets.Count)}{named}." : $"Your bank's notes give this loan's rate{now}, and {What(0, offsets.Count)}{named}.";
         }
 
-        if (HasAdded(noted)) return $"Your bank's notes give this loan {Added(noted)} you don't have{named}.";
+        if (HasAdded(noted)) return $"Your bank's notes give {(Added(noted).Length > 0 ? "this loan " : "")}{Missing(noted, name)}.";
         return string.Join(" ", [
             .. Rates(noted, NotedEffect.Differs).Where(d => !d.Undecided).GroupBy(d => d.From).Select(g => $"Your bank's notes give {string.Join(" or ", g.Select(d => RateText.Format(d.NotedBp)))} {(g.First().ByThen ? "already by" : "on")} {DayText.Short(g.Key)}, where you have {RateText.Format(g.First().CurrentBp)}."),
             .. Offsets(noted, NotedEffect.Differs).Select(o => $"Your bank's notes have {OffsetText.Named(name(o.AccountId), Period(o), today)} as its offset. You have it {Entered(o, today)}."),
@@ -46,7 +55,7 @@ internal static class NotedText
         // With nothing missing, those that differ are what the offer itself is about.
         else if (HasAdded(noted))
         {
-            var (rates, offsets) = (LeftOut(r => r is { Effect: NotedEffect.Differs, Undecided: false }), Offsets(noted, NotedEffect.Differs).Count(o => !noted.Lines.Contains(o.Line)));
+            var (rates, offsets) = (LeftOut(r => r is { Effect: NotedEffect.Differs, Undecided: false }), Offsets(noted, NotedEffect.Differs).Count(o => !o.FirstDate && !noted.Lines.Contains(o.Line)));
             var days = LeftOut(r => r.Undecided);
             List<string> without = [];
             if (rates + offsets > 0) without.Add($"{What(rates, offsets)} that {(rates + offsets == 1 ? "differs" : "differ")} from what you entered");
@@ -112,7 +121,7 @@ internal static class NotedText
     }
 
     /// <summary>What a finished import says of them.</summary>
-    public static string InImport(NotedTerms noted, string loan) => $"The bank's notes give {(HasAdded(noted) ? Added(noted) : "something else than you have")} for {loan}";
+    public static string InImport(NotedTerms noted, string loan) => $"The bank's notes give {(HasAdded(noted) ? string.Join(" and ", new[] { Added(noted), Dated(noted) is { Count: > 0 } dated ? FirstDates(dated.Count) : "" }.Where(w => w.Length > 0)) : "something else than you have")} for {loan}";
 
     /// <summary>Said before an import is removed.</summary>
     public const string Stay = "Rates and offset accounts you took from the bank's notes stay, as they are the loan's own now.";
@@ -125,16 +134,24 @@ internal static class NotedText
 
     /// <summary>The same for an offset. The bank's row only says that it was one on that day.</summary>
     public static (string Words, string Now) Line(NotedOffset offset, Func<string, string> name, DateOnly today) =>
-        (OffsetText.Named(name(offset.AccountId), Period(offset), today), $"The bank named it on {DayText.Short(offset.NamedOn)}{(offset.Current.Count == 0 ? "" : $". You have it {Entered(offset, today)}")}");
+        (OffsetText.Named(name(offset.AccountId), Period(offset), today), $"The bank named it on {DayText.Short(offset.NamedOn)}{(offset.Current.Count == 0 ? "" : offset.FirstDate ? $". You gave no first date{(offset.Current[0].To is null ? "" : $", and have it {Entered(offset, today)}")}" : $". You have it {Entered(offset, today)}")}");
 
     /// <summary>What accepting did, with the offset accounts by name while they are few.</summary>
     /// <param name="noted">With no lines chosen, so that its result is what the loan has.</param>
     public static string Done(NotedTerms noted, Func<string, string> name, DateOnly today)
     {
-        var offsets = noted.Result.Offsets.Where(o => !noted.Undo.Offsets.Contains(o)).Select(o => o.AccountId).Distinct().ToList();
+        var changed = noted.Result.Offsets.Where(o => !noted.Undo.Offsets.Contains(o)).Select(o => o.AccountId).Distinct().ToLookup(id => noted.Undo.Offsets.Any(o => o.AccountId == id && o.From is null));
+        var (offsets, dated) = (changed[false].ToList(), changed[true].ToList());
         var added = What(noted.Result.Rates.Count(r => !noted.Undo.Rates.Contains(r)), offsets.Count);
-        var named = offsets.Count is 0 or > MostNamed ? "" : $": {AccountText.List([.. offsets.Select(name)])}";
-        var done = $"{(added.Length == 0 ? "What your bank's notes give is in" : $"{added} added from your bank's notes{named}")}. The rate is {RateText.Format(RateText.On(noted.Result.Rates, today)!.RateBp)} now";
+        var (named, dates) = (offsets.Count > MostNamed ? "" : Named(offsets, name), dated.Count > MostNamed ? "" : Named(dated, name));
+        var given = (added.Length, dated.Count) switch
+        {
+            (0, 0) => "What your bank's notes give is in",
+            (0, var count) => $"{(count == 1 ? "First date" : "First dates")} of {ImportWords.Count(count, "offset account")} added from your bank's notes{dates}",
+            (_, 0) => $"{added} added from your bank's notes{named}",
+            (_, var count) => $"{added} added from your bank's notes{named}, with {FirstDates(count)}{dates}",
+        };
+        var done = $"{given}. The rate is {RateText.Format(RateText.On(noted.Result.Rates, today)!.RateBp)} now";
         return noted.Result.Interest is { } interest ? $"{done}, and {Agree(interest)}." : $"{done}.";
     }
 
@@ -150,11 +167,18 @@ internal static class NotedText
     /// <summary>An account can be the loan's offset for more than one time, and is one account.</summary>
     private static List<string> AddedAccounts(NotedTerms noted) => [.. Offsets(noted, NotedEffect.Added).Select(o => o.AccountId).Distinct()];
 
+    /// <summary>Those that the loan has without a first date, which the notes give.</summary>
+    private static List<string> Dated(NotedTerms noted) => [.. noted.Offsets.Where(o => o.FirstDate).Select(o => o.AccountId).Distinct()];
+
+    private static string FirstDates(int accounts) => $"{(accounts == 1 ? "the first date" : "the first dates")} of {ImportWords.Count(accounts, "offset account")}";
+
+    private static string Named(List<string> accounts, Func<string, string>? name) => accounts.Count == 0 || name is null ? "" : $": {AccountText.List([.. accounts.Select(name)])}";
+
     private static string What(int rates, int offsets) => string.Join(" and ", new[] { rates == 0 ? "" : ImportWords.Count(rates, "rate"), offsets == 0 ? "" : ImportWords.Count(offsets, "offset account") }.Where(w => w.Length > 0));
 
     private static OffsetPeriod Period(NotedOffset offset) => new() { AccountId = offset.AccountId, From = offset.From, To = offset.To };
 
-    private static string Entered(NotedOffset offset, DateOnly today) => string.Join(" and ", offset.Current.Select(c => OffsetText.When(c, today) is { Length: > 0 } when ? when : "for as long as the records go"));
+    private static string Entered(NotedOffset offset, DateOnly today) => string.Join(" and ", offset.Current.Select(c => c.To is null && c.From?.ToDay() == today ? "since today" : OffsetText.When(c, today) is { Length: > 0 } when ? when : "for as long as the records go"));
 
     private static string From(NotedRate rate) => $"{(rate.ByThen ? "already by" : "from")} {DayText.Short(rate.From)}";
 }

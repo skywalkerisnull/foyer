@@ -403,12 +403,7 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
         var request = home.NewAccount(AccountKind.Mortgage, -50_000_000);
         (request.Name, request.Source) = ("Unit loan", BalanceSource.Transactions);
         loan = await home.AddAsync(request);
-        long[] charged = [254_795, 230_137, 242_959, 226_849, 234_411, 226_849, 234_411, 234_411, 226_849, 234_411, 226_849];
-        foreach (var (i, cents) in charged.Index())
-        {
-            await home.SpendAsync(loan, Day(2026, i + 2, 1), -cents, "Interest charged");
-            await home.SpendAsync(loan, Day(2026, i + 2, 1), cents, "Repayment");
-        }
+        await ChargeAsync();
 
         var offset = await AddOffsetAsync(AccountKind.Transaction, "Pay account", "7301", opening: 4_000_000);
         await ImportAsync(home, loan, "2026-03-14,0.00,ACCOUNT #99-000-7301 ADDED AS OFFSET ACCOUNT\n");
@@ -449,6 +444,58 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
             var sent = Pages.FormRequest(html, $"{Page}/bank-notes/use");
             sent.RequestUri = new($"{Page}/bank-notes/look", UriKind.Relative);
             return sent;
+        }
+    }
+
+    /// <summary>The same loan, whose offsets somebody linked in the ordinary form without saying since when.</summary>
+    [Fact]
+    public async Task Offsets_linked_without_a_date_are_given_the_banks_and_undone_have_none_again()
+    {
+        var request = home.NewAccount(AccountKind.Mortgage, -50_000_000);
+        (request.Name, request.Source) = ("Unit loan", BalanceSource.Transactions);
+        loan = await home.AddAsync(request);
+        await ChargeAsync();
+        var (pay, saver) = (await AddOffsetAsync(AccountKind.Transaction, "Pay account", "7301", opening: 3_000_000), await AddOffsetAsync(AccountKind.Offset, "Rainy day", "7302", opening: 1_000_000));
+        await EnterAsync(home, loan, everyday, 0, (Day(2026, 12, 1), 600));
+        using var linked = await browser.SendFormAsync($"{Page}/terms", $"{Page}/terms", ("rates", "6"), ("repayment_type", "PrincipalAndInterest"), ("term_ends", "2051-01-01"),
+            ("repayment_frequency", "Monthly"), ("first_repayment", "2026-12-15"), ("paid_from_account_id", everyday.Id), ("offset_account_ids", pay.Id), ("offset_account_ids", saver.Id));
+        Assert.True((int)linked.StatusCode < 400, $"{linked.StatusCode}");
+        var undated = await OffsetsAsync();
+        Assert.Equal([(pay.Id, true), (saver.Id, true)], undated.Select(o => (o.AccountId, o.From is null && o.To is null)).OrderBy(o => o.AccountId != pay.Id));
+        await ImportAsync(home, loan, "2026-01-01,0.00,PLEASE NOTE FROM 01 Jan 2026 YOUR DEBIT INT RATE IS 6.00%\n2026-03-14,0.00,ACCOUNT #99-000-7301 ADDED AS OFFSET ACCOUNT\n2026-03-14,0.00,ACCOUNT #99-000-7302 ADDED AS OFFSET ACCOUNT\n");
+
+        var seen = await ReadAsync();
+        Assert.Equal([1, 2, 3], seen.Lines);
+        Assert.All(seen.Offsets, o => Assert.Equal((NotedEffect.Differs, true), (o.Effect, o.FirstDate)));
+        // The nights until 14 March were too many.
+        Assert.Equal((11, 8), Agreeing(await home.GetAsync<NotedTerms>($"{Address}?offer={seen.Offer}")));
+        var page = Pages.Words(await browser.ReadPageAsync(Page));
+        Assert.Contains("Your bank's notes give this loan 1 rate you don't have, and the first dates of 2 offset accounts: Pay account and Rainy day.", page, StringComparison.Ordinal);
+        Assert.Contains("You gave no first date", page, StringComparison.Ordinal);
+
+        // The button, with what the page has ticked.
+        using var sent = await browser.SendFormAsync(Page, $"{Page}/bank-notes/use", [.. seen.Lines.Select(l => ("lines", $"{l}"))]);
+        Assert.True((int)sent.StatusCode < 400, $"{sent.StatusCode}");
+
+        Assert.Equal([(pay.Id, Day(2026, 3, 14)), (saver.Id, Day(2026, 3, 14))], (await OffsetsAsync()).Select(o => (o.AccountId, o.From)).OrderBy(o => o.AccountId != pay.Id));
+        var used = await ReadAsync();
+        Assert.Equal((NotedTermsState.Unspecified, (11, 11)), (used.State, Agreeing(used)));
+
+        await UndoAsync(used);
+
+        Assert.Equal(undated, await OffsetsAsync());
+        Assert.Equal([(Day(2026, 12, 1), 600)], await RatesAsync());
+
+        static (int, int) Agreeing(NotedTerms noted) => (noted.Result.Interest.Charges, noted.Result.Interest.Agreeing);
+    }
+
+    private async Task ChargeAsync()
+    {
+        long[] charged = [254_795, 230_137, 242_959, 226_849, 234_411, 226_849, 234_411, 234_411, 226_849, 234_411, 226_849];
+        foreach (var (i, cents) in charged.Index())
+        {
+            await home.SpendAsync(loan, Day(2026, i + 2, 1), -cents, "Interest charged");
+            await home.SpendAsync(loan, Day(2026, i + 2, 1), cents, "Repayment");
         }
     }
 

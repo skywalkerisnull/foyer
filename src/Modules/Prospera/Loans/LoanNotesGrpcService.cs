@@ -43,10 +43,11 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         public int Count => RateLines.Count + OffsetLines.Count;
 
         /// <summary>
-        /// What is missing. A line that differs is never among them: what somebody entered stays unless they choose otherwise. Nor is one of two that
+        /// What is missing, the first night of an offset that was entered without one too. A line that differs is never among them: what somebody
+        /// stated stays unless they choose otherwise. Nor is one of two that
         /// nothing decides between.
         /// </summary>
-        public IReadOnlyList<int> AtFirst => [.. RateLines.Select(l => l is { Effect: NotedEffect.Added, IsUndecided: false }).Concat(OffsetLines.Select(l => l.Effect == NotedEffect.Added)).Index().Where(l => l.Item).Select(l => l.Index + 1)];
+        public IReadOnlyList<int> AtFirst => [.. RateLines.Select(l => l is { Effect: NotedEffect.Added, IsUndecided: false }).Concat(OffsetLines.Select(l => l.Effect == NotedEffect.Added || l.IsFirstDate)).Index().Where(l => l.Item).Select(l => l.Index + 1)];
 
         /// <summary>Changes when a line would do something else, or has another number.</summary>
         public string Offer => Count == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(';', [
@@ -372,7 +373,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
                 {
                     Line = Number(look.OffsetLines, l) is > 0 and var at ? look.RateLines.Count + at : 0, AccountId = $"{l.Noted.Account}", LastFour = l.Noted.LastFour, NamedOn = l.Noted.NamedOn.ToProto(),
                     From = (l.Effect == NotedEffect.Same ? l.Noted.From : l.Taken.From ?? l.Noted.From).ToProto(), To = l.Noted.To.ToProto(), Effect = l.Effect, Reason = l.Reason, Current = { ToMessages(l.Current) },
-                    GivenUpBy = { l.GivenUpBy.Select(old => old.ToString()) },
+                    FirstDate = l.IsFirstDate, GivenUpBy = { l.GivenUpBy.Select(old => old.ToString()) },
                 }),
             },
             NotedNowBp = look.Noted.LastOrDefault(n => n.From <= clock.Today()) is { IsUndecided: false } last ? last.RateBp : 0,

@@ -157,6 +157,49 @@ public sealed class NotedTextTests
     }
 
     [Fact]
+    public void Offsets_without_a_first_date_are_not_said_to_be_missing()
+    {
+        var noted = new NotedTerms
+        {
+            HasTerms = true, Lines = { 1, 2, 3 }, Offsets = { Undated("a"), Undated("b") },
+            Rates = { Line(new(2030, 2, 3), 510, 535, NotedEffect.Added), Line(new(2031, 1, 7), 510, 485, NotedEffect.Added) },
+        };
+
+        Assert.Equal("Your bank's notes give this loan 2 rates you don't have, and the first dates of 2 offset accounts: Pay account and Rainy day.", NotedText.Offer(noted, Names.AccountName, Today));
+        Assert.Equal("2 rates you don't have, and the first dates of 2 offset accounts", NotedText.Missing(noted));
+        Assert.Equal("The bank's notes give 2 rates and the first dates of 2 offset accounts for Home loan", NotedText.InImport(noted, "Home loan"));
+        noted.Lines.Clear();
+        Assert.Empty(NotedText.Besides(noted, Names.AccountName));
+        Assert.Equal(("Pay account since 6 March 2031", "The bank named it on 7 Mar 2031. You gave no first date"), NotedText.Line(noted.Offsets[0], Names.AccountName, Today));
+        noted.Rates.Clear();
+        noted.Offsets.RemoveAt(1);
+        Assert.Equal("Your bank's notes give the first date of 1 offset account: Pay account.", NotedText.Offer(noted, Names.AccountName, Today));
+        Assert.True(NotedText.HasAdded(noted));
+
+        // One that somebody gave a date is only said to differ.
+        (noted.Offsets[0].FirstDate, noted.Offsets[0].Current[0].From) = (false, Today.ToProto());
+        Assert.EndsWith(". You have it since today", NotedText.Line(noted.Offsets[0], Names.AccountName, Today).Now, StringComparison.Ordinal);
+        Assert.False(NotedText.HasAdded(noted));
+
+        var done = new NotedTerms
+        {
+            Undo = new() { Offsets = { new OffsetPeriod { AccountId = "a" } } },
+            Result = new() { Rates = { Step(new(2031, 1, 7), 510) }, Offsets = { new OffsetPeriod { AccountId = "a", From = new DateOnly(2031, 3, 6).ToProto() } } },
+        };
+        Assert.Equal("1 rate added from your bank's notes, with the first date of 1 offset account: Pay account. The rate is 5.1% now.", NotedText.Done(done, Names.AccountName, Today));
+        done.Undo.Rates.Add(done.Result.Rates);
+        Assert.Equal("First date of 1 offset account added from your bank's notes: Pay account. The rate is 5.1% now.", NotedText.Done(done, Names.AccountName, Today));
+
+        static NotedOffset Undated(string account)
+        {
+            var one = Offset(account, NotedEffect.Differs);
+            one.FirstDate = true;
+            one.Current.Add(new OffsetPeriod { AccountId = account });
+            return one;
+        }
+    }
+
+    [Fact]
     public void What_is_ticked_is_not_said_to_be_left_out()
     {
         var noted = new NotedTerms
