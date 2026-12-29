@@ -306,12 +306,33 @@ public class RecentPaymentsTests
     public void What_moved_by_hand_is_besides_the_recurring_transfers(long forward, long back, long theirsForward, long theirsBack, long net) =>
         Assert.Equal(net, RecentPayments.NetMoved(forward, back, theirsForward, theirsBack));
 
+    /// <summary>An everyday account that is linked stays one, as bills and budgets go through it. Its row says that it is an offset.</summary>
     [Theory]
-    [InlineData(AccountKind.Transaction, false, true)]
-    [InlineData(AccountKind.Transaction, true, false)]
-    [InlineData(AccountKind.Savings, false, false)]
-    public void An_everyday_account_that_becomes_an_offset_stays_in_its_budget(AccountKind kind, bool isAnswered, bool stays) =>
-        Assert.Equal(stays, OffsetPeriodsOf.StaysInBudget(new() { Name = "Any", Institution = "", Kind = kind, Source = BalanceSource.Transactions }, isAnswered));
+    [InlineData(AccountKind.Transaction, false)]
+    [InlineData(AccountKind.Savings, true)]
+    [InlineData(AccountKind.Offset, false)]
+    public void Only_a_savings_account_becomes_an_offset_account_by_being_linked(AccountKind kind, bool becomes)
+    {
+        var account = new AccountEntity { Id = Guid.NewGuid(), Name = "Any", Institution = "", Kind = kind, Source = BalanceSource.Transactions };
+
+        Assert.Equal(becomes, new List<AccountOffsetEntity> { new() { OffsetId = account.Id } }.BecomingOffset([account], new(2026, 12, 5)).Any());
+        Assert.Empty(new List<AccountOffsetEntity> { new() { OffsetId = account.Id, To = new(2026, 12, 4) } }.BecomingOffset([account], new(2026, 12, 5)));
+    }
+
+    /// <summary>Changing the kind to make it an offset would take an everyday account out of its budget, which the form has to say.</summary>
+    [Fact]
+    public void An_accounts_form_says_what_changing_its_kind_does()
+    {
+        string Said(AccountKind kind, bool isOffset, bool hasLoan = true) => string.Join(" ", Prospera.Server.Web.AccountText.OnKindChange(kind, isOffset, hasLoan));
+
+        Assert.Contains("needn't change its kind. Link it to the loan", Said(AccountKind.Transaction, false), StringComparison.Ordinal);
+        Assert.Contains("Add the loan's rate and term, then link it", Said(AccountKind.Transaction, false, hasLoan: false), StringComparison.Ordinal);
+        Assert.All([false, true], linked => Assert.Contains("takes it out of its budget and safe to spend", Said(AccountKind.Transaction, linked), StringComparison.Ordinal));
+        Assert.Contains("to anything but offset, its loan counts it as an offset up to last night. To have it count after that, link it again.", Said(AccountKind.Transaction, true), StringComparison.Ordinal);
+        Assert.Contains("If you change its kind, its loan", Said(AccountKind.Offset, true), StringComparison.Ordinal);
+        Assert.Contains("puts it in its budget", Said(AccountKind.Savings, false), StringComparison.Ordinal);
+        Assert.Empty(Said(AccountKind.CreditCard, false));
+    }
 
     [Theory]
     [InlineData("Any Employer", null, false, true)]

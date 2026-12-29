@@ -75,7 +75,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         var stored = await db.Accounts.AsNoTracking().Include(a => a.Shares).Where(a => a.ClosedOn == null).OrderBy(a => a.Id).ToListAsync(ct);
         var items = await occurrences.ItemsAsync(ct);
-        var outside = await OutsideAsync(stored, items, ct);
+        var outside = await OutsideAsync(stored, items, start, ct);
         stored.RemoveAll(a => outside.ContainsKey(a.Id));
         var opening = await balances.DetailAsync(db.Accounts, start.AddDays(-1), ct);
         // One that opens on the first day has no balance the day before.
@@ -254,9 +254,9 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
     /// Accounts that are only a name (<see cref="NamedAccounts"/>) and have money moved to or from them, with what they are called. A balance of zero that
     /// money only leaves would fall below it for ever. One that something else is paid into or from is taken as it is.
     /// </summary>
-    private async Task<Dictionary<Guid, string>> OutsideAsync(List<AccountEntity> stored, IReadOnlyList<RecurringItemEntity> items, CancellationToken ct)
+    private async Task<Dictionary<Guid, string>> OutsideAsync(List<AccountEntity> stored, IReadOnlyList<RecurringItemEntity> items, DateOnly start, CancellationToken ct)
     {
-        var names = (await db.OnlyNamesAsync(ct)).ToHashSet();
+        var names = (await db.OutsideNamesAsync(start, ct)).ToHashSet();
         if (names.Count == 0) return [];
         var moved = (await db.Transactions.Where(t => t.TransferAccountId != null && names.Contains(t.TransferAccountId.Value)).Select(t => t.TransferAccountId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
         moved.UnionWith(items.Where(i => i.Kind == RecurringKind.Transfer).SelectMany(i => new[] { i.AccountId, i.OtherAccountId!.Value }));
@@ -318,7 +318,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         if (kind == TermsKind.Card)
             return new CardTerms(stored.CardRateBp ?? 0, stored.StatementDay!.Value, stored.DueDay!.Value, stored.PaidInFull == true, stored.SetPaymentCents ?? 0, paidFrom);
         // Those that are over change nothing from here on.
-        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind == AccountKind.Offset).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
+        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind.HoldsCash() == true).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
         return new LoanTerms(rates, Same<Prospera.Forecasting.RepaymentType>(stored.RepaymentType), stored.InterestOnlyUntil, stored.TermEnds!.Value,
             new(Frequencies.FromProto(stored.RepaymentFrequency!.Value)!.Value, stored.FirstRepayment!.Value), stored.SetRepaymentCents ?? 0, paidFrom,
             [.. offsets.Select(o => o.OffsetId).Distinct()], stored.ChargeDay ?? 1, stored.FixedUntil, OffsetDays: [.. offsets.Select(o => new OffsetDays(o.OffsetId, o.Days))]);

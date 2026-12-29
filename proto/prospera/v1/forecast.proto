@@ -185,8 +185,8 @@ message LoanTerms {
   // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
   // When setting terms, this counts only if offset_periods is left out. One that is named already keeps its days. One
   // that isn't becomes an offset from the day after it last was one, or for as long as the records go. One left out is no
-  // longer linked today, and its times that are over or still to come are kept. A transaction or savings account that is
-  // named becomes an offset account.
+  // longer linked today, and its times that are over or still to come are kept. A savings account that is named becomes an
+  // offset account; a transaction account stays one.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
@@ -206,7 +206,8 @@ message OffsetPeriods {
 // A time that an account is an offset of a loan. Its balance at the close of each day counts for that night's interest.
 message OffsetPeriod {
   // The account: an open transaction, savings or offset account, or for a time that is over any of these, open or closed.
-  // One that isn't an offset account yet becomes one when the time isn't over, and its change record says so.
+  // A savings account becomes an offset account when the time isn't over, and its change record says so. A transaction
+  // account stays one: these times, and not its kind, say that it is an offset.
   string account_id = 1;
   // The first day whose night counts. Not set when it is as long as the records go. When it is left out and the account
   // was an offset earlier, it is set to the day after that ended.

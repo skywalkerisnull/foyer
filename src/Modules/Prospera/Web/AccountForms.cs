@@ -32,14 +32,16 @@ internal static class AccountForms
             return Results.Redirect($"/prospera/accounts/{account.Id}");
         });
 
-        app.MapForm("/prospera/accounts/{id:guid}/edit", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/accounts/{id:guid}/edit", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, IFormCollection form, ProsperaApiClient api, HouseholdClock clock, CancellationToken ct) =>
         {
             var typed = new AccountFormReader(form);
             var before = await api.GetAccountAsync(id.ToString(), ct);
             var request = typed.Edit(before, version);
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
-            return Results.Redirect(request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset ? $"/prospera/accounts/{id}/offset/add?became=offset" : $"/prospera/accounts/{id}");
+            // An everyday account can be linked already.
+            var asks = request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset && !(await OffsetTimes.LoadAsync(api, $"{id}", await api.ListAccountsAsync(includeClosed: true, ct), ct)).IsLinked(clock.Today());
+            return Results.Redirect(asks ? $"/prospera/accounts/{id}/offset/add?became=offset" : $"/prospera/accounts/{id}");
         });
 
         app.MapForm("/prospera/accounts/{id:guid}/value", AccountPage, async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
