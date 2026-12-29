@@ -435,6 +435,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 .chart-tip-date { grid-column: 1 / -1; margin: 0; color: var(--c-ink); }
 .chart-tip-ahead { margin-left: var(--s-2); font-style: italic; color: var(--c-ink-soft); }
 .chart-tip :is(.key, .owner) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.chart-tip-said { grid-column: 1 / -1; margin: 0; white-space: pre-line; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .chart-tip-part { padding-left: var(--s-3); }
 .chart-tip-value { grid-column: 2; text-align: right; white-space: nowrap; font-size: var(--fs-m); font-weight: var(--fw-bold); font-variant-numeric: tabular-nums; color: var(--c-ink); }
 /* a small map of a whole chart, with a window over the part that is drawn (ChartWindow.razor) */
@@ -819,12 +820,15 @@ main:scope > .search-status { margin-top: var(--s-2); min-height: 1.5em; }
 .search-meta > * { min-width: 0; overflow-wrap: anywhere; }
 .search-amount { flex: none; text-align: right; font-variant-numeric: tabular-nums; }
 .search-amount small { display: block; color: var(--c-ink-soft); font-size: var(--fs-s); }
-/* ---------- money flow: a picture where there is room, and each account's figures under it ---------- */
+/* ---------- money flow: a picture, from left to right where there is room and otherwise from top to bottom, and each account's figures under it ---------- */
 .flow-picture, .flow-wide { display: none; }
+.flow-narrow { max-width: 28rem; margin-inline: auto; }
+.flow-narrow > svg { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .chart .flow-picture svg { overflow: visible; }
 .chart .flow-picture > svg { min-width: 58rem; max-width: 100%; }
-.flow-picture .legend { margin-bottom: var(--s-4); }
-.flow-picture .key svg { height: .75rem; }
+.flow-under { padding-bottom: var(--s-4); }
+.flow-under > * { margin: var(--s-4) 0 0; }
+.flow-under .key svg { width: 1.625rem; height: .75rem; }
 .flow-band, .flow-reach, .flow-pattern { fill: none; }
 .flow-reach { stroke: transparent; }
 .flow-reach-box { fill: transparent; }
@@ -843,6 +847,9 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-picture a:hover .flow-band { stroke-opacity: .6; fill-opacity: .6; }
 .flow-picture a:hover .flow-band--open { stroke-opacity: 1; stroke-width: 3; }
 .flow-picture a:hover .flow-box { fill: var(--c-sunken); }
+.flow-narrow .is-at .flow-band { stroke-opacity: .6; fill-opacity: .6; }
+.flow-narrow .is-at .flow-band--open { stroke-opacity: 1; stroke-width: 3; }
+.flow-narrow .is-at .flow-box { fill: var(--c-sunken); }
 .chart .flow-name { fill: var(--c-ink); font-weight: var(--fw-bold); }
 .chart .flow-amount { fill: var(--c-ink); font-size: .75rem; paint-order: stroke; stroke: var(--c-surface); stroke-width: 3px; stroke-linejoin: round; }
 .flow-depth-1 { margin-left: var(--s-4); }
@@ -859,7 +866,7 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-bar--out > span { background: transparent; box-shadow: inset 0 0 0 1px var(--c-ink); }
 @media (max-width: 47.99rem) { .flow-sums tr:not(.flow-sum) > * { padding-block: 0 var(--s-2); } .flow-sums tr:not(.flow-sum) td { line-height: var(--tap); } .flow-sums tr:not(.flow-sum) small { margin-top: calc(-1 * var(--s-2)); } }
 @media (min-width: 48rem) { .flow-wide { display: block; } span.flow-wide { display: inline; } }
-@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } }
+@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } .flow-narrow { display: none; } }
 
 /* ---------- figures that come after the page (js/pages.js) ---------- */
 /* Grey shapes stand where they will be, as large as what replaces them, so that nothing moves. */
@@ -889,5 +896,5 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .later > .later-slow { position: absolute; inset: 7rem 0 auto; margin: 0; text-align: center; visibility: hidden; animation: later-slow 0s 10s forwards; }
 .later ~ .later > .later-slow { display: none; }
 
-@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } }
+@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } .flow-narrow { display: none; } }
 }

@@ -9,15 +9,11 @@
 }
 else
 {
+    @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" Narrow="narrow!" /></div> }
     <p>@PlannedView.Summary(Flow.Planned)</p>
-    @if (picture is not null)
-    {
-        <div class="chart"><FlowChart Picture="picture" /></div>
-        @foreach (var note in picture.Notes) { <p class="chart-notes flow-wide">@note</p> }
-    }
     @foreach (var loop in Flow.Planned.Loops)
     {
-        <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)).<span class="flow-wide"> The picture leaves it out.</span></p>
+        <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)). The picture leaves it out.</p>
     }
     <div id="planned">
         <h3 class="flow-title">Each payment<Explain Label="What is planned here">Only bills, pays and transfers that Prospera knows come again. Everyday spending isn't here. Amounts are the planned ones.</Explain></h3>
@@ -38,7 +34,7 @@ else
     [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
-    private FlowPicture? picture;
+    private FlowPicture? picture, narrow;
 
     /// <summary>The period it is planned for.</summary>
     public static string Title(GetFlowResponse flow) => flow.Period == FlowPeriod.Month ? FlowText.Period(flow) : $"{DayText.Short(flow.From)} to {DayText.Short(flow.Planned.To)}";
@@ -68,5 +64,9 @@ else
             }
         </ul>;
 
-    protected override void OnParametersSet() => picture = FlowPicture.Of(PlannedView.AsFlow(Flow, Names), Flow.Planned.Movements);
+    protected override void OnParametersSet()
+    {
+        var planned = PlannedView.AsFlow(Flow, Names);
+        (picture, narrow) = (FlowPicture.Of(planned, Flow.Planned.Movements), FlowPicture.Narrow(planned, Flow.Planned.Movements));
+    }
 }
