@@ -721,7 +721,8 @@ message RunForecastResponse {
 
 // A payment or transfer that a person said was a one-off or will happen again.
 message ForecastAnswered {
-  // The transaction's id. Of two linked ones, the one the money left.
+  // The id of the transaction that has the answer, to take it back from. Of two linked ones, the one the money left. Of two sides that are
+  // only marked as a transfer, or look like one, the one that was answered.
   string transaction_id = 1;
   // When it was.
   google.type.Date date = 2;
@@ -1122,8 +1123,9 @@ message ForecastOneOff {
   string category = 3;
   // Whether it is left out for being far more than is usual for its category. Otherwise it is far bigger than all the rest.
   bool unusual = 4;
-  // The transaction's id, to say that it will happen again. Of two linked ones, the one the money left. Empty for an amount that is no
-  // transaction by itself.
+  // The transaction's id, to say that it will happen again. Of a transfer it is the one the money left, or the one that arrived when only
+  // that is here. A split payment that is left out in several categories is there for each, with the same id: the answer is about all of it.
+  // Empty for an amount that is no transaction by itself.
   string transaction_id = 5;
 }
 

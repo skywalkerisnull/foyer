@@ -412,16 +412,7 @@ public sealed partial class PlanBuilder
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();
 
-        // The parts of a split payment are one, and so is one that several budgets have a part of.
-        IReadOnlyList<AnsweredPayment> Answered() => [.. all.SelectMany(a => (signals[a].Answered ?? []).Select(p => (p, Flow: a, Pair: pairsOf.FirstOrDefault(o => ReferenceEquals(o.Forward, a) || ReferenceEquals(o.Backward, a)))))
-            .GroupBy(a => a.p.Payment.Id).Select(g =>
-            {
-                var (one, _, pair) = g.First();
-                var (names, cents) = (g.Select(a => a.Flow.Name).Distinct().ToList(), g.Sum(a => a.p.Payment.Cents));
-                Guid? to = pair is null ? null : pair.One == one.Payment.Account ? pair.Two : pair.One;
-                return new AnsweredPayment(g.Key, one.Payment.On, Math.Abs(cents), pair is null && cents > 0, names is [var name] ? name : "", pair is null ? null : one.Payment.Account, to, one.Said, answeredBy[g.Key].Version,
-                    g.Sum(a => a.Flow.Weeks.Average(Math.Abs(a.p.Cents), moneyOut: true)));
-            }).OrderBy(a => a.On).ThenBy(a => a.Id)];
+        IReadOnlyList<AnsweredPayment> Answered() => AnsweredIn(all.Select(a => (signals[a], pairsOf.Where(o => ReferenceEquals(o.Forward, a) || ReferenceEquals(o.Backward, a)).Select(o => ((Guid, Guid)?)(o.One, o.Two)).FirstOrDefault())), answeredBy);
 
         Average Of(IReadOnlyList<Signals.PaymentFlow> some) => new([.. some.Select(s => signals[s])]);
 
@@ -601,7 +592,7 @@ public sealed partial class PlanBuilder
                 .Concat(pairs.Where(p => p.Out.Date <= last).Select(p => (p.Out.Date, Cents: -p.Out.AmountCents, Ends: Whose(p.Out.AccountId, p.In.AccountId, p.Out.Date, []), Id: Said(p.Out.Id, p.In.Id)))).Select(m => (m.Date, m.Cents, m.Ends.From, m.Ends.To, Id: (Guid?)m.Id)).Where(m => Has(m.From) && Has(m.To)).ToList();
             // What those paid back is taken off apart, since one can have reached accounts of several budgets.
             var back = owing.Crossings.Where(c => c.PaidBack > 0).SelectMany(c => marked.Where(m => IdsOf(m).Contains(c.Crossing.Id) && sharing.BudgetByAccount.GetValueOrDefault(m.To) == c.Crossing.To).Take(1)
-                .Select(m => (Date: m.On, Cents: -c.PaidBack, From: At(m.From), To: At(m.To), Id: (Guid?)null))).ToList();
+                .Select(m => (Date: marked.Where(o => o == m || (m.Left is not null && o.Left?.Id == m.Left.Id && At(o.To) == At(m.To))).Min(o => o.On), Cents: -c.PaidBack, From: At(m.From), To: At(m.To), Id: (Guid?)null))).ToList();
             // Money from outside the budgets for a card goes to the budget it is for, which pays its own purchases here, or to whoever's money paid it for that one.
             (Guid From, Guid To) Whose(Guid from, Guid to, DateOnly on, IEnumerable<Guid> ids)
             {
@@ -632,17 +623,7 @@ public sealed partial class PlanBuilder
                 return new(one, two, moved, Flow(one), Flow(two));
 
                 // What one paid back comes off that one, or it would be left when the transfer is left out.
-                Signals.PaymentFlow Flow(Guid from) => new("", false, [.. moved.Where(m => m.From == from).GroupBy(m => m.Date).SelectMany(day =>
-                {
-                    var (sums, less) = (day.Where(m => m.Cents > 0).Select(m => (m.Cents, m.Id)).OrderByDescending(m => m.Cents).ToList(), -day.Where(m => m.Cents < 0).Sum(m => m.Cents));
-                    for (var i = 0; i < sums.Count && less > 0; i++)
-                    {
-                        var off = Math.Min(less, sums[i].Cents);
-                        (sums[i], less) = ((sums[i].Cents - off, sums[i].Id), less - off);
-                    }
-
-                    return sums.Where(s => s.Cents > 0).Concat(less > 0 ? [(Cents: -less, Id: null)] : []).Select(s => new Payment(s.Id ?? Guid.NewGuid(), from, day.Key, s.Cents, ""));
-                })], weeks, both, IsTransfer: true);
+                Signals.PaymentFlow Flow(Guid from) => new("", false, OneWay(from, moved), weeks, both, IsTransfer: true);
             })];
         }
 
@@ -682,9 +663,7 @@ public sealed partial class PlanBuilder
                 bool IsSaved(Guid account) => open.GetValueOrDefault(account)?.Kind is AccountKind.Savings or AccountKind.Offset;
                 Average Moved(Signals.PaymentFlow of)
                 {
-                    if (!IsWhole(pair)) return Of([of]);
-                    var recently = of.Payments.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
-                    return new([new(of, new(recently.Sum(m => m.Cents), [], [], recently.ToDictionary(m => m.Id, m => m.Cents), []), [])]);
+                    return IsWhole(pair) ? new([Whole(of)]) : Of([of]);
                 }
 
                 long TheirsFor(Guid from) => planned[(one, two)].Where(p => p.From == from).Sum(p => TheirsIn(p.Item, weeks,

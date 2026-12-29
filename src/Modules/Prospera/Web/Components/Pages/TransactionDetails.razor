@@ -46,6 +46,7 @@
         <div role="group" class="stack stack--tight" aria-labelledby="answer-title">
             <h2 class="small" id="answer-title">In the forecast</h2>
             <div class="actions"><AnswerButtons Action="@(Self + "/answer")" Kind="answer.Kind" Version="answer.Version" About="@Row.Description" Can="CanAnswer" /></div>
+            @if (CanAnswer) { <p class="soft small">This changes nothing for a recurring item, what an envelope covers, or a loan without terms.</p> }
         </div>
     }
     <ul class="tx-facts">

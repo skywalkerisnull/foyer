@@ -242,6 +242,59 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal((everyday.Id, savings.Id, 13_000_00L), Assert.Single(run.Answered) is var one ? (one.FromAccountId, one.ToAccountId, one.Cents) : default);
     }
 
+    /// <summary>Two sides that are marked and not linked, as $10 was kept on the way. What is told is the one that was answered, so taking that back takes it back.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_said_of_a_side_that_is_only_marked_can_be_taken_back(bool ofArrived)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, savings) = (await OpenAsync(home), await OpenAsync(home, AccountKind.Savings));
+        var left = await MarkedAsync(home, await home.SpendAsync(everyday, Ago(24), -13_000_00, "Sent"), savings);
+        var arrived = await MarkedAsync(home, await home.SpendAsync(savings, Ago(24), 12_990_00, "Got"), everyday);
+        Assert.Equal(("", ""), (left.TransferTransactionId, arrived.TransferTransactionId));
+        await home.SpendAsync(everyday, Ago(1), -1);
+        var answered = ofArrived ? arrived : left;
+        await SayAsync(home, answered, PaymentAnswerKind.OneOff);
+
+        var one = Assert.Single((await RunAsync(home)).Answered);
+        Assert.Equal((answered.Id, PaymentAnswerKind.OneOff), (one.TransactionId, one.Kind));
+        await home.PutAsync<PaymentAnswer>(Address(one.TransactionId), new SetPaymentAnswerRequest { TransactionId = one.TransactionId, Kind = PaymentAnswerKind.None, Version = one.Version });
+
+        Assert.Empty((await RunAsync(home)).Answered);
+        Assert.Equal(PaymentAnswerKind.None, (await ReadAsync(home, answered)).Kind);
+    }
+
+    /// <summary>One transfer to a budget with two accounts, a part to each: the forecast has it once, also where the past days that are stood on had it.</summary>
+    [Theory]
+    [InlineData(120)]
+    [InlineData(20)]
+    public async Task A_transfer_that_reached_two_accounts_of_a_budget_stops_no_forecast(int daysAgo)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var request = home.NewJointAccount(AccountKind.Transaction, 200_000_00);
+        request.OpeningDate = Day(2025, 12, 1);
+        var (joint, main, second) = (await home.AddAsync(request), await OpenAsync(home), await OpenAsync(home));
+        for (var week = 51; week >= 0; week--)
+        {
+            await home.SpendAsync(joint, Ago((7 * week) + 3), -100_00, "Any Market");
+            await home.SpendAsync(main, Ago((7 * week) + 3), -100_00, "Any Market");
+        }
+
+        await MarkedAsync(home, await home.SpendAsync(joint, Ago(daysAgo), -3_000_00, "Sent"), main);
+        await MarkedAsync(home, await home.SpendAsync(main, Ago(daysAgo), 2_000_00, "Got"), joint);
+        await MarkedAsync(home, await home.SpendAsync(second, Ago(daysAgo), 1_000_00, "Got"), joint);
+
+        var once = (await RunAsync(home)).Gaps.Where(g => g.Kind == ForecastGapKind.OneOffTransferLeftOut).SelectMany(g => g.OneOffs).ToList();
+
+        Assert.Equal(daysAgo < 91 ? [3_000_00L] : [], once.Select(o => o.Cents));
+    }
+
+    private static Task<Transaction> MarkedAsync(Household home, Transaction row, Account other) =>
+        home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = other.Id });
+
     /// <summary>What counts already, week by week, doesn't once it was a one-off.</summary>
     [Fact]
     public async Task What_counted_does_not_once_it_was_a_one_off()

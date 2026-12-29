@@ -115,6 +115,27 @@ public sealed class AnswerPagesTests
         Assert.DoesNotContain("<form", html);
     }
 
+    /// <summary>A payment that is split over two categories is left out in both, and the answer is about all of it.</summary>
+    [Fact]
+    public async Task A_split_payment_has_one_button()
+    {
+        var split = Guid.NewGuid().ToString();
+        ForecastOneOff Part(string category, long cents) => new() { Date = Day(2026, 12, 1), Cents = cents, Category = category, Unusual = true, TransactionId = split };
+        var run = new RunForecastResponse
+        {
+            Gaps =
+            {
+                new ForecastGap { Kind = ForecastGapKind.OneOffSpendingLeftOut, Name = "Joint", OneOffs = { Part("Car", 900_00), Part("Holidays", 900_00) } },
+                new ForecastGap { Kind = ForecastGapKind.OneOffSpendingLeftOut, Name = "Alex", OneOffs = { Part("Car", 900_00) } },
+            },
+        };
+
+        var html = await DrawAsync<ForecastDetails>("/prospera/forecast/details", "details-split", run);
+
+        Assert.Equal(2, html.Split($"action=\"/prospera/forecast/details/{split}/again\"").Length);
+        Assert.Equal(3, html.Split("Part of a payment that is above.").Length);
+    }
+
     [Fact]
     public async Task A_transactions_panel_has_both_words_and_then_the_answer()
     {

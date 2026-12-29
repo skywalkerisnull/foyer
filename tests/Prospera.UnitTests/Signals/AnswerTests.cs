@@ -154,4 +154,19 @@ public class AnswerTests
 
         if (Environment.GetEnvironmentVariable("SIGNALS_ANSWERS") is { Length: > 0 } path) File.WriteAllText(path, text.ToString());
     }
+
+    /// <summary>With short records nobody can tell a one-off from what will come again. Who said it doesn't have to look for older files.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_was_said_to_happen_again_is_not_unsure(bool isOn)
+    {
+        var car = Paid(Today.AddDays(-20), -24_000_00, "Any Motors");
+        var alone = Out([.. Weekly(14, 0, -100_00), car], 14);
+
+        Assert.Equal([24_000_00], One(alone, isOn).Goes.Unsure);
+        var said = One(alone, isOn, (car, PaymentSaid.Again));
+        Assert.Empty(said.Goes.Unsure);
+        Assert.Equal(One(alone, isOn).Goes.Cents, said.Goes.Cents);
+    }
 }

@@ -45,11 +45,15 @@
 
     private List<ForecastGap> steps = [];
     private List<ForecastGap> assumed = [];
+    /// <summary>Those with a button. A split payment can be left out in several categories, and its answer is about all of it.</summary>
+    private HashSet<ForecastOneOff> asked = [];
 
     protected override void OnParametersSet()
     {
         steps = Steps(Gaps, Names);
         assumed = [.. Gaps.Except(steps)];
+        // As they are drawn, so the first that is seen is the one with the button.
+        asked = steps.Concat(assumed).SelectMany(g => g.OneOffs).Where(o => o.TransactionId.Length > 0).DistinctBy(o => o.TransactionId).ToHashSet<ForecastOneOff>(ReferenceEqualityComparer.Instance);
     }
 
     /// <summary>The gaps that a detail fills, by how much each is likely to change the forecast.</summary>
@@ -170,13 +174,14 @@
         </li>;
 
     /// <summary>When each one-off was, how much, and why it is left out. Never what it says on the statement.</summary>
-    private static RenderFragment Each(ForecastGap gap) =>
+    private RenderFragment Each(ForecastGap gap) =>
         @<div class="stack stack--tight">
             @foreach (var one in gap.OneOffs)
             {
                 <div class="actions">
                     <small>@When(one.Cents, one.Date, one.Category): @(!one.Unusual ? "far bigger than the rest" : gap.Kind == ForecastGapKind.OneOffTransferLeftOut ? "far more than usual between these accounts" : "far more than usual for its category")</small>
-                    @if (one.TransactionId.Length > 0) { <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" About="@When(one.Cents, one.Date, "")" OnlyAgain="true" /> }
+                    @if (asked.Contains(one)) { <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" About="@When(one.Cents, one.Date, "")" OnlyAgain="true" /> }
+                    else if (one.TransactionId.Length > 0) { <small>Part of a payment that is above.</small> }
                 </div>
             }
         </div>;
