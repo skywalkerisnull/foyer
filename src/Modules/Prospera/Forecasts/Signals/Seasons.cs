@@ -77,7 +77,7 @@ internal static class Seasons
         var found = new Season(shown.Months, count, (int)(lately / (7 * weeks.Count)), IsPartly(weeks, shown.Way), Rates.Portion(-last.Sum(m => m.Cents), 364, last.Sum(m => m.Days)),
             [.. full.Where(m => m.First.Month == most).Select(m => new PastMonth(m.First.Year, most, m.Cents))], UsualSizes.Middle([.. last.Select(m => m.Cents).Order()]));
         // Days that aren't in the records would seem to be ones when nothing was spent any more.
-        var isShort = known.Flow.Ended is { Count: > 0 } ended && Main(known).Any(ended.ContainsKey);
+        var isShort = known.Flow.Ended is { Count: > 0 } ended && Main(known).Any(a => ended.TryGetValue(a, out var on) && on < end.AddDays(-1));
         return !isShort && Turned(days, start, end, shown.Way) is { } turned ? From(found, turned, last, shown.Way) : found;
     }
 

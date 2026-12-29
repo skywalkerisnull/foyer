@@ -55,6 +55,32 @@ public sealed class ChartTipTests(E2eFixture fixture)
         await Expect(columns.Locator(".chart-at line")).ToHaveCountAsync(0);
     }
 
+    /// <summary>Between which amounts the money at hand is likely to be is read as one amount, and has no line of its own.</summary>
+    [Fact]
+    public async Task A_likely_range_is_in_the_tooltip_whole()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.SetUpAsync();
+        var page = await scene.SignInAsync();
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/forecast?years=1");
+        await page.FiguresAsync();
+        var chart = page.Locator("section[aria-labelledby=at-hand] svg:visible:has(.hit)");
+        // The scene's records are too short to have one, so it is written here as the server does.
+        await chart.EvaluateAsync("""
+            svg => {
+                svg.closest('.chart').dataset.series = '[["Money at hand","s-base"],["Likely",null]]';
+                svg.querySelectorAll('.hit title').forEach(title => { title.textContent += '; Likely \u2212$1,000 to $63,000'; });
+            }
+            """);
+        var written = await WrittenAsync(chart);
+
+        await MoveToAsync(page, chart, written.Count - 1, .5);
+
+        Assert.Equal(written[^1], await ReadAsync(page));
+        await Expect(Tip(page)).ToContainTextAsync("\u2212$1,000 to $63,000");
+        await Expect(chart.Locator(".chart-at .dot")).ToHaveCountAsync(1);
+    }
+
     [Fact]
     public async Task Each_persons_part_follows_what_they_add_up_to()
     {

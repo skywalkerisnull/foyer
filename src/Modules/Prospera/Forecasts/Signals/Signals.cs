@@ -42,7 +42,8 @@ internal sealed record StepUse(Step Step, bool IsUsed, DateOnly? Since, Errors W
 /// <param name="Steps">Those there was a choice of, in the order they build on each other. None when all is turned off, and then no days were stood on.</param>
 /// <param name="Plain">How far off the plain average would have been.</param>
 /// <param name="Stands">How many days were stood on. With fewer than <see cref="Hindsight.LeastStands"/> nothing was chosen by them.</param>
-internal sealed record HouseholdSignals(IReadOnlyList<FlowSignal> Flows, Step Used, IReadOnlyList<StepUse> Steps, Errors Plain, int Stands);
+/// <param name="Likely">How far off the money at hand is likely to be. Null when all is turned off, or there is nothing to go by.</param>
+internal sealed record HouseholdSignals(IReadOnlyList<FlowSignal> Flows, Step Used, IReadOnlyList<StepUse> Steps, Errors Plain, int Stands, Likely? Likely = null);
 
 /// <summary>Tells what goes on in a household's payments from what happened once. The one way in from outside.</summary>
 internal static class SignalFinder
@@ -52,37 +53,58 @@ internal static class SignalFinder
     /// <param name="hasSeasons">Whether it is asked which months are dearer than others.</param>
     /// <param name="leastOnce">From what size a payment can be a one-off by the ordinary rule, which the steps build on.</param>
     /// <param name="answers">What people said of payments, by the payment's id. It decides before any of the rules, turned on or off.</param>
+    /// <param name="planned">Spending that the forecast takes from envelopes. No average is asked of it: only the likely range goes by it too, as a plan isn't kept to better than its spending ever went by its average.</param>
     /// <param name="readFrom">The first day that payments were read from. Null when it is all there are.</param>
     public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, long leastOnce = RecentPayments.UsualOnceCents,
-        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null, DateOnly? readFrom = null, bool hasSeasons = true)
+        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null, DateOnly? readFrom = null, bool hasSeasons = true, IReadOnlyList<PaymentFlow>? planned = null)
     {
         if (answers is { Count: > 0 })
         {
             // What was a one-off is taken away before anything is asked, so it is in no figure and makes nothing else a habit.
             var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records),
-                answers.Where(a => a.Value == Data.PaymentSaid.Again).Select(a => a.Key).ToHashSet(), caution, isOn, leastOnce, readFrom, hasSeasons);
+                answers.Where(a => a.Value == Data.PaymentSaid.Again).Select(a => a.Key).ToHashSet(), caution, isOn, leastOnce, readFrom, hasSeasons, planned is null ? [] : [.. planned.Select(f => f with { Payments = Without(f.Payments) })]);
             return found with { Flows = [.. found.Flows.Zip(flows, (signal, flow) => Answer(signal, flow, records, answers))] };
 
             IReadOnlyList<Payment> Without(IReadOnlyCollection<Payment> some) => [.. some.Where(p => !answers.TryGetValue(p.Id, out var said) || said != Data.PaymentSaid.OneOff)];
         }
 
-        return Find(flows, records, null, caution, isOn, leastOnce, readFrom, hasSeasons);
+        return Find(flows, records, null, caution, isOn, leastOnce, readFrom, hasSeasons, planned ?? []);
     }
 
     private static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, IReadOnlySet<Guid>? again, Caution caution, bool isOn, long leastOnce, DateOnly? readFrom,
-        bool hasSeasons)
+        bool hasSeasons, IReadOnlyList<PaymentFlow> planned)
     {
         var rule = Estimators.From(leastOnce);
         var known = new Records(records, leastOnce);
-        var wholes = flows.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
-        var now = flows.Select(f => f.Group is null ? Known.Now(f, known) : Known.Now(f, wholes[f.Group], known)).ToList();
+        var now = Now(flows);
         var stands = isOn ? Hindsight.Stands(flows) : [];
         Dictionary<Step, Estimator> ways = Enum.GetValues<Step>().ToDictionary(s => s, s => Estimators.Of(s, caution, rule));
         List<Step> judged = [.. ways.Keys];
-        var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(j => ways[j])])).ToList();
+        var asked = new Dictionary<object, Dictionary<(Step, DateOnly), Estimate?>>(ReferenceEqualityComparer.Instance);
+        var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(Past)])).ToList();
         var past = judged.Select((step, i) => (step, i)).ToDictionary(j => j.step, j => errors.ConvertAll(e => e[j.i]));
         var (used, steps) = isOn ? Choice.Of(stands, past) : (Step.Recent, []);
-        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]) with { Season = hasSeasons ? Seasons.Of(k, readFrom ?? DateOnly.MinValue, caution, isOn, again) : null })], used, steps, Sum(past[Step.PlainAverage]), stands.Count);
+        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]) with { Season = SeasonOf(k) })], used, steps, Sum(past[Step.PlainAverage]), stands.Count, isOn ? Likely.Of(now, Now(planned), On) : null);
+
+        // Only a time of year asks which payments made what was said, and it takes two years before the day.
+        (Estimate?, Season?) On(Known then, bool isPlanned) => (isPlanned ? null : SeasonOf(then)) is { } season ? (ways[used](then), season) : (Past(used)(then), null);
+
+        Season? SeasonOf(Known its) => hasSeasons ? Seasons.Of(its, readFrom ?? DateOnly.MinValue, caution, isOn, again) : null;
+
+        // What was said on a past day is asked for twice: to choose by, and for the likely range.
+        Estimator Past(Step step) => known =>
+        {
+            if (!asked.TryGetValue(known.Flow, out var its)) asked[known.Flow] = its = [];
+            if (its.TryGetValue((step, known.Before), out var had)) return had;
+            // Only what it comes to is asked of a past day, and which payments made it would be much to keep.
+            return its[(step, known.Before)] = ways[step](known) is { } said ? new(said.Over, new(said.Goes.Cents, [], [], new Dictionary<Guid, long>(), []), []) : null;
+        };
+
+        List<Known> Now(IReadOnlyList<PaymentFlow> some)
+        {
+            var wholes = some.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
+            return [.. some.Select(f => f.Group is null ? Known.Now(f, known) : Known.Now(f, wholes[f.Group], known))];
+        }
     }
 
     /// <summary>Puts back what will happen again where the rules left it out. What they count already stays as it is.</summary>

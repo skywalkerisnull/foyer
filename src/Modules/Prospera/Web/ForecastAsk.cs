@@ -130,12 +130,12 @@ public sealed record PersonAhead(Person Person, int Order, IReadOnlyList<Forecas
         [.. run.People.Join(names.People, p => p.PersonId, p => p.Id, (part, person) => new PersonAhead(person, names.OrderOf(person.Id), part.Points)).OrderBy(p => p.Order)];
 }
 
-/// <summary>"Show each person", kept in a cookie for this browser, as <see cref="Theme"/> is. It is <see cref="ProsperaSettings.EachPerson"/>'s, so no cookie is what the person or the home chose.</summary>
-internal static class PeopleInGraphs
+/// <summary>What is turned on or off on the forecast itself, kept in a cookie for this browser, as <see cref="Theme"/> is. It is the setting's own, so no cookie is what the person or the home chose.</summary>
+internal static class ForecastSwitch
 {
-    public static void Save(HttpContext context, bool on)
+    public static void Save(HttpContext context, Setting<string> setting, bool on)
     {
         var options = new CookieOptions { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, IsEssential = true };
-        context.Response.Cookies.Append(ProsperaSettings.EachPerson.Cookie!, on ? ProsperaSettings.On : ProsperaSettings.Off, options);
+        context.Response.Cookies.Append(setting.Cookie!, on ? ProsperaSettings.On : ProsperaSettings.Off, options);
     }
 }
