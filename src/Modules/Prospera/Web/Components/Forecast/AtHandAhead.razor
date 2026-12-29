@@ -2,11 +2,11 @@
 @* What the household can spend from, over the next year, and how far off that is likely to be. It is under CashAhead, whose EstimateNote is for both. *@
 @if (Run.AtHand.Count < 2 || Run.LowestCashOn is null) { return; }
 <section class="part" aria-labelledby="at-hand">
-    <h2 class="ahead-what" id="at-hand">Money at hand, next 12 months <Explain Label="What money at hand counts">Everyday, offset and savings accounts together, less what is owed on cards.@if (range.Count > 0) { <text> The likely range is about spending, income and transfers that go by averages. It leaves out recurring items that change, interest rates and prices.</text> }</Explain></h2>
+    <h2 class="ahead-what" id="at-hand">Money at hand, next 12 months <Explain Label="What money at hand counts">Everyday, offset and savings accounts together, less what is owed on cards. That is how it differs from Cash, which leaves cards out.@if (range.Count > 0) { <text> The likely range is about spending, income and transfers that go by averages. It leaves out recurring items that change, extra loan repayments made by hand, interest rates and prices. When it is wrong the money is usually lower, as large one-offs are mostly spending.</text> }</Explain></h2>
     <LineChart Id="at-hand-year" Title="Money at hand at each month's end" Series="@([new("Money at hand", "s-base", [.. Run.AtHand.Select(a => (a.Date.ToDay(), a.Cents))])])" Likely="range" LastLabel="@ForecastShown.MonthName(Last.Date.ToDay())">
         <Notes>
             @if (range.Count > 0) { <text>In 12 months, likely @MoneyText.Dollars(Last.LowCents) to @MoneyText.Dollars(Last.HighCents): about eight times in ten, going by your own past.</text> }
-            else if (ShowsLikely && Run.LikelyAfterMoreRecords) { <text>The likely range comes after a year and a half of records.</text> }
+            else if (ShowsLikely && Waits is { } waits) { @waits }
         </Notes>
         <Table>
             <DataTable Columns="@([new("Month end"), new("Money at hand", true), .. range.Count > 0 ? new StackedTable.Column[] { new("Likely, low", true), new("Likely, high", true) } : []])">
@@ -43,6 +43,18 @@
     private IReadOnlyList<ChartRange> range = [];
 
     private ForecastAtHand Last => Run.AtHand[^1];
+
+    /// <summary>Why there is no range yet, and what brings it.</summary>
+    private string? Waits => Run.LikelyWaits switch
+    {
+        LikelyRangeWait.LongerRecords when Run.LikelyWaitsFor.Count > 0 => $"The likely range comes once the records of {Whose} go back a year and a half.",
+        LikelyRangeWait.LongerRecords => "The likely range comes after a year and a half of records.",
+        LikelyRangeWait.NewerRecords => "Import a newer file to see the likely range.",
+        LikelyRangeWait.FirstRecords => $"There is no likely range while {Whose} {(Run.LikelyWaitsFor.Count == 1 ? "has" : "have")} envelopes and no transactions.",
+        _ => null,
+    };
+
+    private string Whose => AccountText.List([.. Run.LikelyWaitsFor.Select(n => n == "Joint" ? "the joint budget" : $"{n}'s budget")]);
 
     protected override void OnParametersSet() =>
         range = ShowsLikely ? [.. Run.AtHand.Where(a => a.HasLowCents && a.HasHighCents).Select(a => new ChartRange(a.Date.ToDay(), a.LowCents, a.HighCents))] : [];

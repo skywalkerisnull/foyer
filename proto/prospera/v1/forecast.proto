@@ -721,8 +721,23 @@ message RunForecastResponse {
   // The household's money at hand: what its everyday, offset and savings accounts hold, less what its cards owe. At the start and each
   // month end up to the twelfth whole month. Empty for a person, for an assistant and with a what-if.
   repeated ForecastAtHand at_hand = 18;
-  // Whether at_hand has no likely range only because the records are too short: it comes after a year and a half of them.
-  bool likely_after_more_records = 19;
+  // Why at_hand has no likely range when it could have one later. Not set when it has one, and when the household turned off leaving out
+  // what is unusual.
+  LikelyRangeWait likely_waits = 19;
+  // The budgets it waits for, by name, when it waits for some of them only.
+  repeated string likely_waits_for = 20;
+}
+
+// What the likely range of the money at hand waits for.
+enum LikelyRangeWait {
+  // Nothing.
+  LIKELY_RANGE_WAIT_UNSPECIFIED = 0;
+  // A year and a half of records.
+  LIKELY_RANGE_WAIT_LONGER_RECORDS = 1;
+  // A newer file: the records are so old that nothing is filled in for the days since.
+  LIKELY_RANGE_WAIT_NEWER_RECORDS = 2;
+  // Any records at all, of a budget that has envelopes.
+  LIKELY_RANGE_WAIT_FIRST_RECORDS = 3;
 }
 
 // The money at hand on a day, and between which amounts it is likely to be: about eight times in ten, going by how far the averages of
@@ -735,8 +750,9 @@ message ForecastAtHand {
   google.type.Date date = 1;
   // What the forecast says: the sum of those accounts' balances at that point.
   int64 cents = 2;
-  // The least it is likely to be. Not set, and the most neither, when the household turned off leaving out what is unusual, or when
-  // the records are too short to say.
+  // The least it is likely to be. Its distance goes by the days since the last that the records have, so it is some way off on the first
+  // day too when they are old. Not set, and the most neither, when the household turned off leaving out what is unusual, or when
+  // likely_waits says why.
   optional int64 low_cents = 3;
   // The most it is likely to be.
   optional int64 high_cents = 4;

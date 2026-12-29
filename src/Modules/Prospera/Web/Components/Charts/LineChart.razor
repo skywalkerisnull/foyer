@@ -130,7 +130,10 @@
 
     /// <summary>Along the most it is likely to be, and back along the least.</summary>
     private static string Around(IReadOnlyList<ChartRange> likely, Func<DateOnly, double> x, Func<long, double> y) =>
-        "M" + string.Join('L', likely.Select(l => (l.Date, Cents: l.HighCents)).Concat(likely.Reverse().Select(l => (l.Date, Cents: l.LowCents))).Select(p => $"{ChartScale.At(x(p.Date))} {ChartScale.At(y(p.Cents))}")) + "z";
+        Edge(likely.Select(l => (l.Date, l.HighCents)).Concat(likely.Reverse().Select(l => (l.Date, l.LowCents))), x, y) + "z";
+
+    private static string Edge(IEnumerable<(DateOnly Date, long Cents)> points, Func<DateOnly, double> x, Func<long, double> y) =>
+        "M" + string.Join('L', points.Select(p => $"{ChartScale.At(x(p.Date))} {ChartScale.At(y(p.Cents))}"));
 
     private static string Shorten(string name, int most) => name.Length <= most ? name : name[..(most - 1)].TrimEnd() + "…";
 
@@ -238,7 +241,7 @@
             <title id="@id">@Title</title>
             <ChartGrid Scale="scale" Left="Left" Right="right" Top="Top" Bottom="bottom" />
             @if (Stacked) { @Bands(lines, x, Y) }
-            @if (Likely.Count > 1) { <path class="likely" d="@Around(Likely, x, Y)" /> }
+            @if (Likely.Count > 1) { <path class="likely" d="@Around(Likely, x, Y)" /><path class="likely-edge" d="@Edge(Likely.Select(l => (l.Date, l.HighCents)), x, Y) @Edge(Likely.Select(l => (l.Date, l.LowCents)), x, Y)" /> }
             @foreach (var i in labelled) { <g><text x="@At(x(Dates[i].Date))" y="@At(height - 8)" text-anchor="middle">@DateText(i)</text></g> }
             @foreach (var ((across, onLeft, text), at) in marks.Zip(marksAt))
             {

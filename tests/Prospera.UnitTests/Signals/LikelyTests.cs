@@ -42,7 +42,7 @@ public class LikelyTests
     [Fact]
     public void It_starts_at_nothing_and_never_gets_narrower()
     {
-        var likely = new Likely([400, 1_300, 1_300, 2_600]);
+        var likely = new Likely([400, 1_300, 1_300, 2_600], []);
 
         // Halfway between 4 and 13 weeks, and four weeks past the last.
         Assert.Equal([0, 100, 400, 843, 1_300, 1_300, 2_600, 2_800], new[] { 0, 7, 28, 59, 91, 150, 364, 392 }.Select(likely.Half));
@@ -104,5 +104,84 @@ public class LikelyTests
         var paid = Enumerable.Range(1, 104).Select(w => new Payment(Guid.NewGuid(), Guid.Empty, today.AddDays(-7 * w), -random.NextInt64(1_000_000_000_000_000), "Any Shop")).ToList();
 
         Assert.True(SignalFinder.Find([new("food", true, paid, new(today.AddDays(-91), today.AddDays(-1)), today.AddDays(-7 * 104))], []).Likely!.Half(364) > 0);
+    }
+
+    /// <summary>The same household with a file that ends some weeks ago, and what really came since then.</summary>
+    private static (HouseholdSignals Found, Func<int, long> Came) Ended(YearsAhead house, int weeksAgo)
+    {
+        var end = house.Today.AddDays(-7 * weeksAgo);
+        List<PaymentFlow> flows = [.. house.Flows.Select(f => f with { Payments = [.. f.Payments.Where(p => p.On < end)], Weeks = new(f.Weeks.From.AddDays(-7 * weeksAgo), end.AddDays(-1)) })];
+        var since = house.Flows.Sum(f => f.AtHand * f.Payments.Where(p => p.On >= end).Sum(p => p.Cents));
+        return (SignalFinder.Find(flows, [.. house.Records.Where(p => p.On < end)]), weeks => since + house.Came(weeks));
+    }
+
+    /// <summary>
+    /// What was spent since the file is filled in with the averages, and is as unknown as what is still to come: the width counts from the end of the records. From today it held 3 in a hundred at a
+    /// month when nothing was filled in.
+    /// </summary>
+    [Theory]
+    [InlineData("steady", 2)]
+    [InlineData("steady", 4)]
+    [InlineData("noisy", 8)]
+    public void With_an_old_file_it_holds_as_often(string kind, int ago)
+    {
+        var all = Enumerable.Range(3_000, 60).SelectMany(seed =>
+        {
+            var (found, came) = Ended(new(kind, 104 + ago, seed, isPayPlanned: true), ago);
+            return Likely.Ahead.Select(weeks => Math.Abs(came(weeks) - found.Flows.Sum(f => f.Flow.AtHand * f.For(ago + weeks))) <= found.Likely!.Half(7 * (ago + weeks)));
+        }).ToList();
+
+        Assert.InRange(100 * all.Count(isWithin => isWithin) / all.Count, 72, 95);
+    }
+
+    /// <summary>For the design's table: PROSPERA_LIKELY names the file it writes.</summary>
+    [Fact]
+    public void How_often_it_holds_with_an_old_file()
+    {
+        if (Environment.GetEnvironmentVariable("PROSPERA_LIKELY") is not { Length: > 0 } file) return;
+        var lines = new List<string>();
+        foreach (var kind in new[] { "steady", "noisy", "one-offs", "spending rose last year", "December twice as dear" })
+        {
+            foreach (var ago in new[] { 0, 2, 4, 8 })
+            {
+                var each = Enumerable.Range(4_000, 480).AsParallel().Select(seed =>
+                {
+                    var (found, came) = Ended(new(kind, 104 + ago, seed, isPayPlanned: true), ago);
+                    long Said(int weeks) => found.Flows.Sum(f => f.Flow.AtHand * f.For(weeks));
+                    return Likely.Ahead.Select(weeks => (New: Math.Abs(came(weeks) - Said(ago + weeks)) <= found.Likely!.Half(7 * (ago + weeks)), FromToday: Math.Abs(came(weeks) - Said(ago + weeks)) <= found.Likely!.Half(7 * weeks),
+                        NotFilled: Math.Abs(came(weeks) - Said(weeks)) <= found.Likely!.Half(7 * weeks))).ToList();
+                }).ToList();
+                string Of(Func<(bool New, bool FromToday, bool NotFilled), bool> which) => string.Join(' ', Likely.Ahead.Index().Select(a => 100 * each.Count(e => which(e[a.Index])) / each.Count));
+                lines.Add($"{kind}, {ago} weeks: new {Of(e => e.New)}; filled in, from today {Of(e => e.FromToday)}; as it was {Of(e => e.NotFilled)}");
+            }
+        }
+
+        File.WriteAllLines(file, lines);
+    }
+
+    /// <summary>A child's account from ten weeks ago with $15 a week changes nothing. One that much goes through is waited for, and it says which.</summary>
+    [Fact]
+    public void Short_records_of_little_money_do_not_decide()
+    {
+        var house = new YearsAhead("steady", 104, 6, isPayPlanned: true);
+        var lately = house.Today.AddDays(-70);
+        PaymentFlow Lately(long cents) => new("theirs", true, [.. Enumerable.Range(1, 10).Select(w => new Payment(Guid.NewGuid(), Guid.Empty, house.Today.AddDays(-7 * w), -cents, "Any Shop"))], new(lately, house.Today.AddDays(-1)), lately);
+
+        var little = SignalFinder.Find([.. house.Flows, Lately(15_00)], house.Records).Likely!;
+        Assert.Equal(4, little.Halves!.Count);
+        var much = SignalFinder.Find([.. house.Flows, Lately(400_00)], house.Records).Likely!;
+        Assert.Null(much.Halves);
+        Assert.Equal([lately], much.Short);
+        // When all are short nobody is named.
+        Assert.Empty(Find(new("steady", 77, 1)).Likely!.Short);
+    }
+
+    [Fact]
+    public void A_tenth_of_the_money_or_less_does_not_decide()
+    {
+        var (first, second) = (new DateOnly(2026, 12, 1), new DateOnly(2026, 12, 20));
+        Assert.Equal(second, Likely.First([(first, 10), (second, 90)]));
+        Assert.Equal(first, Likely.First([(first, 11), (second, 89)]));
+        Assert.Equal(first, Likely.First([(first, 0), (second, 0)]));
     }
 }

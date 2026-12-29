@@ -234,7 +234,8 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         if (person is null && ran.Changes.Count == 0 && !built.IsForAssistant)
         {
             response.AtHand.Add(AtHand(built, response));
-            response.LikelyAfterMoreRecords = built.Likely is { Halves: null };
+            response.LikelyWaits = built.Likely?.Waits ?? LikelyRangeWait.Unspecified;
+            response.LikelyWaitsFor.Add(built.Likely?.For ?? []);
         }
 
         if (byPerson)
@@ -263,9 +264,9 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         foreach (var point in run.Points.Take((run.Start.Day == 1 ? 1 : 2) + 12))
         {
             var one = new ForecastAtHand { Date = point.Date, Cents = its.Sum(i => point.BalancesCents[i]) };
-            if (built.Likely is { Halves: not null } likely)
+            if (built.Likely is { Range: { } likely, After: var after })
             {
-                var half = likely.Half(Web.DayText.ToDay(point.Date).DayNumber - built.Plan.Start.DayNumber);
+                var half = likely.Half(Web.DayText.ToDay(point.Date).DayNumber - after.DayNumber);
                 (one.LowCents, one.HighCents) = (one.Cents - half, one.Cents + half);
             }
 

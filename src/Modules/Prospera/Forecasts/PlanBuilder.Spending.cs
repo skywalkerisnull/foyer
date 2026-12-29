@@ -363,6 +363,12 @@ public sealed partial class PlanBuilder
         }
     }
 
+    /// <summary>The likely range of the money at hand, or what it waits for.</summary>
+    /// <param name="Range">Null when there is none.</param>
+    /// <param name="After">The day after the last that is known: its width counts from there.</param>
+    /// <param name="For">The budgets it waits for, when it is for some of them only.</param>
+    internal sealed record LikelyRange(Signals.Likely? Range, DateOnly After, LikelyRangeWait Waits, IReadOnlyList<string> For);
+
     /// <summary>What was filled in for the accounts with old records.</summary>
     /// <param name="Cents">What it adds to each, or takes off when it is less than zero.</param>
     /// <param name="Moved">Those that the others have taken over from, for which nothing usual is.</param>
@@ -395,7 +401,7 @@ public sealed partial class PlanBuilder
     /// </summary>
     /// <param name="taxed">Whether the run works tax out, and so pays its refunds itself.</param>
     /// <param name="balances">How far the opening balances go. What is averaged here is filled in for the days that an old one lacks.</param>
-    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, FilledIn Filled, Signals.Likely? Likely)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
+    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, FilledIn Filled, LikelyRange? Likely)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
         IReadOnlyList<PlanAccount> accounts, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, Records balances, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var match = occurrences.Match;
@@ -679,8 +685,23 @@ public sealed partial class PlanBuilder
         }
 
         AddTransfers();
-        // Without records nothing says how far what the envelopes pay for strays.
-        return (flows, spending, covered, spends, isOn ? Judged.Of(found) : null, Answered(), spentFrom, filled, budgets.Any(b => b is { HasEnvelopes: true, History: null }) ? null : found.Likely);
+        return (flows, spending, covered, spends, isOn ? Judged.Of(found) : null, Answered(), spentFrom, filled, LikelyOf());
+
+        LikelyRange? LikelyOf()
+        {
+            if (!isOn) return null;
+            // Without records nothing says how far what the envelopes pay for strays.
+            if (budgets.Where(b => b is { HasEnvelopes: true, History: null }).Select(b => b.Name).ToList() is { Count: > 0 } none) return new(null, start, LikelyRangeWait.FirstRecords, none);
+            if (found.Likely is not { } likely) return null;
+            if (likely.Halves is null) return new(null, start, LikelyRangeWait.LongerRecords, [.. known.Where(b => likely.Short.Contains(b.Since ?? b.History!.From)).Select(b => b.Name)]);
+            // What was spent since the records end is as unknown as what is still to come, so the width counts from there.
+            var after = (balances.Of.Where(r => r.Value.Latest is not null && ForecastRunner.IsAtHand(open[r.Key].Kind)).Max(r => (DateOnly?)balances.Through(r.Key)) ?? start.AddDays(-1)).AddDays(1);
+            var through = its.SelectMany(b => b.Came.Concat(b.Went)).GroupBy(l => l.AccountId).Where(a => !filled.Moved.Contains(a.Key))
+                .Select(a => (On: balances.Often.Ends.ContainsKey(a.Key) ? balances.Through(a.Key).AddDays(1) : start, Cents: a.Aggregate((Int128)0, (sum, l) => sum + Math.Abs(l.AmountCents)))).OrderBy(a => a.On).ToList();
+            if (through.Count > 0 && Signals.Likely.First(through) is var oldest && oldest < after) after = oldest;
+            // Nothing is filled in for so many days, so the line itself is off.
+            return start.DayNumber - after.DayNumber > MissingDays.Most ? new(null, start, LikelyRangeWait.NewerRecords, []) : new(likely, after, LikelyRangeWait.Unspecified, []);
+        }
 
         static bool Says(string? category, string text, params string[] words) => words.Any(w => (category ?? text).Contains(w, StringComparison.OrdinalIgnoreCase));
 

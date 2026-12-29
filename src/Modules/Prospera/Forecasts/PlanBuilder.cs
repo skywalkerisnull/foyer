@@ -50,10 +50,10 @@ internal sealed record LoanRepaid(long TermsCents, long RecurringCents, Schedule
 /// <param name="Kinds">What each of the household's accounts is.</param>
 /// <param name="Judged">How well its averages would have done. Null when that is turned off, or the records are too short.</param>
 /// <param name="Answered">What people said of payments in the weeks its averages are of. None for an assistant.</param>
-/// <param name="Likely">How far off the money at hand is likely to be. Null for an assistant, and when nobody can say.</param>
+/// <param name="Likely">How far off the money at hand is likely to be. Null for an assistant, and when that is turned off.</param>
 /// <param name="IsForAssistant">Whether an assistant asked. What is put into words later has none for it.</param>
 internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
-    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth, Judged? Judged = null, bool IsForAssistant = false, IReadOnlyList<AnsweredPayment>? Answered = null, Signals.Likely? Likely = null)
+    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth, Judged? Judged = null, bool IsForAssistant = false, IReadOnlyList<AnsweredPayment>? Answered = null, PlanBuilder.LikelyRange? Likely = null)
 {
     /// <summary>The same plan, run to a day. What was read for it is the same however far it goes.</summary>
     public BuiltPlan Until(DateOnly end) => this with { Plan = Plan with { End = end }, Gaps = [.. Gaps.Where(g => !(g.Ends >= end))] };

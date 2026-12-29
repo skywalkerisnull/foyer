@@ -169,6 +169,7 @@ public sealed class AnswerPagesTests
 
         Assert.Contains("In 12 months, likely $40,000 to $64,000: about eight times in ten, going by your own past.", html);
         Assert.Equal(2, html.Split("class=\"likely\"").Length - 1);
+        Assert.Equal(2, html.Split("class=\"likely-edge\"").Length - 1);
         Assert.Contains("Dec 2027: Money at hand $52,000; Likely $40,000 to $64,000", html);
         Assert.Contains("Likely, low", html);
         Assert.Matches("(?s)action=\"/prospera/forecast/range\".*?value=\"0\" aria-pressed=\"true\".*?Show the likely range", html);
@@ -182,17 +183,25 @@ public sealed class AnswerPagesTests
 
         const string Later = "The likely range comes after a year and a half of records.";
         Assert.DoesNotContain(Later, html);
-        html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-short", Ahead(likely: false, isShort: true));
+        html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-short", Ahead(likely: false, waits: LikelyRangeWait.LongerRecords));
         Assert.Contains(Later, html);
         Assert.DoesNotContain("Show the likely range", html);
+        foreach (var (waits, whose, words) in new (LikelyRangeWait, string[], string)[]
+        {
+            (LikelyRangeWait.LongerRecords, ["Alex"], "The likely range comes once the records of Alex's budget go back a year and a half."),
+            (LikelyRangeWait.LongerRecords, ["Joint", "Sam"], "The likely range comes once the records of the joint budget and Sam's budget go back a year and a half."),
+            (LikelyRangeWait.NewerRecords, [], "Import a newer file to see the likely range."),
+            (LikelyRangeWait.FirstRecords, ["Sam"], "There is no likely range while Sam's budget has envelopes and no transactions."),
+        })
+            Assert.Contains(words, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-waits", Ahead(likely: false, waits: waits, waitsFor: whose)));
         Assert.DoesNotContain(Later, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-none", Ahead(likely: false)));
         Assert.DoesNotContain("Money at hand", await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-person", Ahead(likely: false, isPerson: true)));
 
-        static RunForecastResponse Ahead(bool likely, bool isShort = false, bool isPerson = false)
+        static RunForecastResponse Ahead(bool likely, LikelyRangeWait waits = LikelyRangeWait.Unspecified, string[]? waitsFor = null, bool isPerson = false)
         {
             var run = new RunForecastResponse
             {
-                Start = Day(2026, 12, 29), End = Day(2027, 12, 31), LowestCashCents = 52_000_00, LowestCashOn = Day(2027, 12, 31), LikelyAfterMoreRecords = isShort, Assumptions = new() { Years = 1 },
+                Start = Day(2026, 12, 29), End = Day(2027, 12, 31), LowestCashCents = 52_000_00, LowestCashOn = Day(2027, 12, 31), LikelyWaits = waits, LikelyWaitsFor = { waitsFor ?? [] }, Assumptions = new() { Years = 1 },
                 Accounts = { new ForecastAccount { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction }, new ForecastAccount { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } },
             };
             for (var month = -1; month <= 12; month++)

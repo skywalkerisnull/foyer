@@ -1,6 +1,7 @@
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
+using Prospera.Server.Forecasts.Signals;
 using Prospera.Server.Recurring;
 using Frequency = Prospera.Forecasting.Frequency;
 
@@ -270,5 +271,26 @@ public class ItemsBeforeTests
             Assert.Equal(never.Contains(kind) ? 0 : 1, told.Count);
             Assert.All(told, g => Assert.Equal((kind, "Joint", "", 0, 0, 123_00, Everyday), (g.Kind, g.Name, g.Message, g.OneOffs.Count, g.Unsure.Count, g.WeeklyCents, g.AccountId)));
         }
+    }
+
+    /// <summary>
+    /// A fortnightly pay of $3,571.43 for two years, and only the $4,000 since a rise of 12% entered. The older ones are the item's, so the likely range is as wide as without them. Taken for other money in
+    /// that stopped, they made it several times as wide.
+    /// </summary>
+    [Fact]
+    public void Pays_from_before_a_rise_do_not_widen_the_likely_range()
+    {
+        var house = new YearsAhead("steady", 104, 7, isPayPlanned: true);
+        var item = Item(RecurringKind.Income, 4_000_00);
+        (item.Frequency, item.FirstDue, item.Amounts[0].From) = (Frequency.Fortnightly, house.Today.AddDays(3), house.Today.AddDays(3));
+        List<Candidate> pays = [.. Enumerable.Range(0, 44).Select(f => new Candidate(Guid.NewGuid(), Everyday, house.Today.AddDays(3 - (14 * (8 + f))), 3_571_43, "ANY WORDS"))];
+
+        var taken = PlanBuilder.LikeItems([item], pays, Usual.Match);
+
+        Assert.Equal(pays.Select(p => p.Id).Order(), taken.Order());
+        long HalfWith(IEnumerable<Candidate> some) => SignalFinder.Find([.. house.Flows, new("", false, [.. some.Select(p => new Payment(p.Id, Everyday, p.Date, p.AmountCents, p.MatchText))],
+            house.Flows[0].Weeks, house.Since)], house.Records).Likely!.Half(364);
+        Assert.Equal(HalfWith([]), HalfWith(pays.Where(p => !taken.Contains(p.Id))));
+        Assert.True(HalfWith(pays) > 3 * HalfWith([]));
     }
 }

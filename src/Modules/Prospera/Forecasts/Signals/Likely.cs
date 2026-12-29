@@ -7,7 +7,8 @@ namespace Prospera.Server.Forecasts.Signals;
 /// It is only of what goes by averages: not of recurring items, rates or prices.
 /// </summary>
 /// <param name="Halves">Half the range's width at each of <see cref="Ahead"/>. Null when the records are too short to say.</param>
-internal sealed record Likely(IReadOnlyList<long>? Halves)
+/// <param name="Short">The first days of the records that are too short, when there are longer ones. Empty when all are, or none that matters is.</param>
+internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnly> Short)
 {
     /// <summary>How many weeks ahead it was tried. What is between goes in a straight line.</summary>
     public static readonly IReadOnlyList<int> Ahead = [4, 13, 26, 52];
@@ -24,7 +25,10 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
     /// </summary>
     private const int Wider = 145;
 
-    /// <summary>What is within the range that many days from now, either way.</summary>
+    /// <summary>One part in so many of the money that moves is little: a budget or an account with less doesn't decide for the household.</summary>
+    private const int Little = 10;
+
+    /// <summary>What is within the range that many days after the last day that is known, either way.</summary>
     public long Half(int days)
     {
         if (Halves is null || days <= 0) return 0;
@@ -52,9 +56,13 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
         var all = flows.Select(f => (Flow: f, IsPlanned: false)).Concat(planned.Select(f => (Flow: f, IsPlanned: true))).ToList();
         var own = all.Select(f => f.Flow).Where(f => !f.Flow.IsTransfer).ToList();
         if (own.Count == 0) return null;
-        // The shortest records decide: a person whose own only began lately would make too few misses.
-        var (since, end) = (own.Max(f => f.Flow.Since), own.Min(f => f.Before));
-        if (end.DayNumber - since.DayNumber < 7 * LeastWeeks) return new((IReadOnlyList<long>?)null);
+        // The shortest records decide, as a person whose own only began lately would make too few misses. Those of a child's new account don't.
+        var moved = own.ConvertAll(f => (f.Flow.Since, f.Before, Weekly: f.In(f.Flow.Weeks).Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents)) / Math.Max(1, f.Flow.Weeks.Count)));
+        var since = First(moved.OrderByDescending(m => m.Since).Select(m => (m.Since, m.Weekly)));
+        var end = First(moved.OrderBy(m => m.Before).Select(m => (m.Before, m.Weekly)));
+        var latest = end.AddDays(-7 * LeastWeeks);
+        if (since > latest)
+            return new(null, moved.Any(m => m.Since <= latest) ? [.. moved.Select(m => m.Since).Where(s => s > latest && s <= since).Distinct().Order()] : []);
 
         // Not further back than Hindsight stands, as no more is read.
         var (first, oldest) = (since.AddDays(7 * Hindsight.WeeksToLearn), end.AddDays(-7 * (Hindsight.WeeksRead - UsualSizes.WeeksOfSizes)));
@@ -67,7 +75,7 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
             foreach (var (at, weeks) in Ahead.Index())
             {
                 var ahead = new Weeks(on, on.AddDays((7 * weeks) - 1));
-                if (ahead.To < end) missed[at].Add(then.Aggregate((Int128)0, (sum, f) => sum + (f.Flow.Flow.AtHand * (f.Flow.In(ahead).Aggregate((Int128)0, (came, p) => came + p.Cents) - Said(f.Then.Said, f.Then.Season, ahead)))));
+                if (ahead.To < end) missed[at].Add(then.Where(f => ahead.To < f.Flow.Before).Aggregate((Int128)0, (sum, f) => sum + (f.Flow.Flow.AtHand * (f.Flow.In(ahead).Aggregate((Int128)0, (came, p) => came + p.Cents) - Said(f.Then.Said, f.Then.Season, ahead)))));
             }
         }
 
@@ -80,10 +88,25 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
             halves.Add(at == 0 ? half : Math.Max(half, halves[^1]));
         }
 
-        return new(halves);
+        return new(halves, []);
 
         static long Said(Estimate? said, Season? season, Weeks ahead) =>
             said is null ? 0 : season is null ? said.For(ahead.Count) : Seasons.Of(season.Months, season.YearCents(said.Goes, said.Over.Count), ahead);
+    }
+
+    /// <summary>The first of some days, in the order they are in, that more than a little of the money has been counted by.</summary>
+    /// <param name="some">What moves by each: at least one.</param>
+    public static DateOnly First(IEnumerable<(DateOnly On, Int128 Cents)> some)
+    {
+        var all = some.ToList();
+        var (sum, whole) = ((Int128)0, all.Aggregate((Int128)0, (total, one) => total + one.Cents));
+        foreach (var (on, cents) in all)
+        {
+            sum += cents;
+            if (whole == 0 || sum * Little > whole) return on;
+        }
+
+        return all[^1].On;
     }
 
     /// <summary>The root mean square, in whole cents.</summary>
