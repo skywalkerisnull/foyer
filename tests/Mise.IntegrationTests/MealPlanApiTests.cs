@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
@@ -25,6 +26,22 @@ public class MealPlanApiTests(MiseFixture fixture)
         return JsonNode.Parse(text)!;
     }
 
+    /// <summary>
+    /// Foyer's calendar once Mise answers for it. Tests that start a second server on this database stop it again, and the parts then count as
+    /// not running until this one next says that they are.
+    /// </summary>
+    private static async Task<JsonNode> CalendarAsync(HttpClient client, string first, string last)
+    {
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            var calendar = await ReadAsync(await client.GetAsync($"/v1/calendar?first_day={first}&last_day={last}", Ct));
+            if (calendar["unavailableParts"]?.AsArray().Any(p => p!.GetValue<string>() == "mise") != true) return calendar;
+            Assert.True(waited.Elapsed < TimeSpan.FromSeconds(30), $"Mise still doesn't answer for the calendar: {calendar.ToJsonString()}");
+            await Task.Delay(100, Ct);
+        }
+    }
+
     private static async Task<string> CreateRecipeAsync(HttpClient parent, string title, int servings, params object[] ingredients)
     {
         var created = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new { title, servings, ingredients }, Ct));
@@ -47,7 +64,7 @@ public class MealPlanApiTests(MiseFixture fixture)
         await AddAsync(parent, saturday, "MEAL_SLOT_LUNCH", recipe, status: "MEAL_ENTRY_STATUS_CANDIDATE");
         await AddAsync(parent, saturday, "MEAL_SLOT_BREAKFAST", recipe);
 
-        var on = (await ReadAsync(await parent.GetAsync($"/v1/calendar?first_day={friday}&last_day={sunday}", Ct)))["entries"]!.AsArray().Where(e => e!["title"]!.GetValue<string>() == "Calendar goulash").ToList();
+        var on = (await CalendarAsync(parent, friday, sunday))["entries"]!.AsArray().Where(e => e!["title"]!.GetValue<string>() == "Calendar goulash").ToList();
         Assert.Equal([(saturday, "Breakfast"), (sunday, "Dinner")], on.Select(e => (e!["firstDay"]!.GetValue<string>(), e["detail"]!.GetValue<string>())));
         Assert.Equal($"{sunday}T08:30:00Z", on[1]!["startTime"]!.GetValue<string>());
         Assert.Equal($"/mise/plan/{saturday}/day/{sunday}", on[1]!["path"]!.GetValue<string>());
