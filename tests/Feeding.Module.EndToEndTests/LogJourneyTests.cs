@@ -124,6 +124,37 @@ public class GiveDoseJourneyTests(Containers containers, Browsers browsers) : Jo
         await Expect(page.Locator(".med .state svg")).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("dose", script, width));
     }
+
+    /// <summary>Nothing was recorded, and on a small phone that's said further down than what's in sight when the form comes back: from the form's own page, or in the sheet over Today.</summary>
+    [Theory, InlineData(true, false), InlineData(false, false), InlineData(true, true)]
+    public async Task A_dose_that_wasnt_recorded_says_so_where_its_seen(bool script, bool sheet)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, 390, false);
+        var page = visit.Page;
+        // An iPhone SE, less Safari's own bars.
+        await page.SetViewportSizeAsync(390, 550);
+        if (sheet) await OpenAsync(page, "Medicine"); else await page.GotoAsync($"{app.Address}feeding/log/dose");
+        await page.GetByRole(AriaRole.Radio, new() { Name = "Panadol" }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        var anyway = page.GetByRole(AriaRole.Checkbox, new() { Name = "It was given. Record it anyway" });
+        await Expect(anyway).ToBeFocusedAsync();
+        await Expect(anyway).Not.ToBeCheckedAsync();
+        foreach (var said in (ILocator[])[page.GetByText("There's another dose at"), page.GetByText("Nothing has been recorded."), anyway])
+        {
+            // Not only within the window: the tabs are over the bottom of it.
+            for (var tries = 0; !await said.EvaluateAsync<bool>("el => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (el.contains(at) || at.contains(el)) && at !== document.body && r.top >= 0; }"); tries++)
+            {
+                Assert.True(tries < 25, $"Out of sight: {said}");
+                await page.WaitForTimeoutAsync(100);
+            }
+        }
+
+        await visit.LooksRightAsync($"dose-refused{(sheet ? "-sheet" : script ? "" : "-plain")}");
+    }
 }
 
 public class ElapsedTimeJourneyTests(Containers containers, Browsers browsers) : Journey(containers, browsers)
