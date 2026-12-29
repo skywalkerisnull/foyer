@@ -26,6 +26,10 @@ public class ForecastDetailsTests
 
         Assert.Contains("$24,000.00 on 3 November 2026: far bigger than the rest", html);
         Assert.Contains("$900.00 on 1 December 2026, Fuel: far more than usual for its category", html);
+        // A transfer has no category.
+        var moved = await StepsAsync(new ForecastGap { Kind = ForecastGapKind.OneOffTransferLeftOut, Name = "Savings", Message = "It isn't repeated.", OneOffs = { new ForecastOneOff { Date = Day(2026, 12, 1), Cents = 900_00, Unusual = true } } });
+        Assert.Contains("$900.00 on 1 December 2026: far more than usual between these accounts", moved);
+        Assert.DoesNotContain("category", moved);
         // More than a few are folded away.
         gap.OneOffs.Add(gap.OneOffs.Clone());
         Assert.Contains("<summary>Show all 4</summary>", await StepsAsync(gap));

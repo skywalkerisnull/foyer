@@ -164,7 +164,7 @@
 
     /// <summary>When each one-off was, how much, and why it is left out. Never what it says on the statement.</summary>
     private static RenderFragment Each(ForecastGap gap) =>
-        @<text>@foreach (var one in gap.OneOffs) { <small>@MoneyText.Format(one.Cents) on @DayText.Long(one.Date)@(one.Category.Length > 0 ? $", {one.Category}" : ""): @(one.Unusual ? "far more than usual for its category" : "far bigger than the rest")</small> }</text>;
+        @<text>@foreach (var one in gap.OneOffs) { <small>@MoneyText.Format(one.Cents) on @DayText.Long(one.Date)@(one.Category.Length > 0 ? $", {one.Category}" : ""): @(!one.Unusual ? "far bigger than the rest" : gap.Kind == ForecastGapKind.OneOffTransferLeftOut ? "far more than usual between these accounts" : "far more than usual for its category")</small> }</text>;
 
     private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind is ForecastGapKind.TransfersFromHistory or ForecastGapKind.RepaymentLeftOut ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
 }

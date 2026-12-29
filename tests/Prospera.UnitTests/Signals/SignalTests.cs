@@ -213,6 +213,9 @@ public class SignalTests
         Assert.Empty(Now(Since(1, false), Step.UsualSizes).Unusual);
         Assert.Empty(Now(Since(3, false), Step.UsualSizes).Unusual);
         Assert.Single(Now(Since(2, true), Step.UsualSizes).Unusual);
+        // Three weeks of a pay that varies aren't three times the usual one to the dollar.
+        var varies = Out([.. Weekly(104, 1, -500_00, "Any Agent"), Paid(Today.AddDays(-3), -1_560_00, "Any Agent")]);
+        Assert.Empty(Now(varies, Step.UsualSizes).Unusual);
     }
 
     /// <summary>Groceries of $100 to $300, whose middle is $200 and whose spread is $74: the limits are $385, $422 and $497 at 2.5, 3 and 4.</summary>

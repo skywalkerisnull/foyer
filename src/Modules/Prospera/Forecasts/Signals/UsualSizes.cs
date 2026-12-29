@@ -84,7 +84,7 @@ internal static class UsualSizes
         var needed = 3 * (Int128)Math.Abs(one.Cents) * apart;
         var size = (Int128)Math.Abs(one.Cents);
         var times = ((size * 2) + usual) / ((Int128)usual * 2);
-        var isAhead = at < 0 && !known.Flow.IsTransfer && times <= MostAhead && Int128.Abs((times * usual) - size) * 20 <= usual;
+        var isAhead = at < 0 && !known.Flow.IsTransfer && times <= MostAhead && Int128.Abs((times * usual) - size) * 20 <= size;
         return IsLong(day - before) || IsLong(after - day) || (isAhead && (Int128)(after - day) * usual < size * apart);
 
         bool IsLong(int gap) => 4 * (Int128)gap * usual >= needed;
