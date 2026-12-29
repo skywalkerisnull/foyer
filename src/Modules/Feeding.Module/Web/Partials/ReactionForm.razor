@@ -1,5 +1,6 @@
 @inject FeedingClient Api
 @inject Household Home
+@inject Ways Ways
 <LogShell Name="log-reaction">
     <When />
     <FoodPicker Label="Suspected foods" Foods="foods" Kinds="kinds" First="first" />
@@ -26,7 +27,8 @@
         var (all, sorts) = (Api.FoodsAsync(Home.Zone.Id, default, deleted: true), Api.FoodKindsAsync(default));
         (foods, kinds) = (await all, await sorts);
         var chosen = Of.Posted.Ids("food_ids");
-        var since = $"{Home.Today.AddDays(-3):yyyy-MM-dd}";
-        first = [new("Chosen", [.. foods.Where(f => chosen.Contains(f.Id))], []), new("Given in the last 3 days", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0)], []), new("Allergens", [.. foods.Where(f => f.Allergen)], [])];
+        var back = Ways.Get(FeedingSettings.ReactionFoods);
+        var since = $"{Home.Today.AddDays(-back):yyyy-MM-dd}";
+        first = [new("Chosen", [.. foods.Where(f => chosen.Contains(f.Id))], []), new($"Given in the last {back} days", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0)], []), new("Allergens", [.. foods.Where(f => f.Allergen)], [])];
     }
 }

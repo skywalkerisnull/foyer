@@ -64,7 +64,7 @@ enum MeasurementKind {
 }
 
 message ListTimelineRequest {
-  // The first and last days wanted, as YYYY-MM-DD. At most 93 days.
+  // The first and last days wanted, as YYYY-MM-DD. At most 93 days, or three more than the page may show at once when that's more.
   string from = 1;
   string to = 2;
   // An IANA name, such as Australia/Sydney: it decides when each day begins.

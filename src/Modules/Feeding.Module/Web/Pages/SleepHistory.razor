@@ -49,7 +49,7 @@
 }
 
 @code {
-    private const int Days = 30;
+    private int Days => Ways.Get(FeedingSettings.SleepDays);
     [SupplyParameterFromQuery] private string? Done { get; set; }
     private IReadOnlyList<Sleep>? sleeps;
     private IReadOnlyList<Sleep> shown = [], counting = [], today = [];

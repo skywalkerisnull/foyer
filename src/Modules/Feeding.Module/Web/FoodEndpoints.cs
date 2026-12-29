@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Web;
 
@@ -21,10 +22,10 @@ internal static class FoodEndpoints
 
     public static void MapFoods(this IEndpointRouteBuilder routes)
     {
-        routes.MapPost("/foods/log", async ([FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, HttpRequest request, CancellationToken ct) =>
+        routes.MapPost("/foods/log", async ([FromForm] IFormCollection form, FeedingClient api, Household home, Rights rights, Ways ways, HttpRequest request, CancellationToken ct) =>
         {
             rights.Need("solids");
-            return await BackAsync(api, request, await LogAsync(form["what"].ToString(), Guid.TryParse(form["client_id"], out var page) ? page : Guid.NewGuid(), api, home, ct));
+            return await BackAsync(api, request, await LogAsync(form["what"].ToString(), Guid.TryParse(form["client_id"], out var page) ? page : Guid.NewGuid(), api, home, ways, ct));
         }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
         routes.MapPost("/foods/log/{kind:regex(^(food|meal)$)}-{id:int}/undo", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, Rights rights, HttpRequest request, CancellationToken ct) =>
         {
@@ -44,7 +45,7 @@ internal static class FoodEndpoints
     }
 
     /// <summary>What to say of it on the page that's come back to.</summary>
-    private static async Task<string> LogAsync(string what, Guid page, FeedingClient api, Household home, CancellationToken ct)
+    private static async Task<string> LogAsync(string what, Guid page, FeedingClient api, Household home, Ways ways, CancellationToken ct)
     {
         var item = FoodItem.Of(await api.FoodsAsync(home.Zone.Id, ct), await api.MealsAsync(ct)).FirstOrDefault(i => i.Key == what);
         if (item is null) return "gone";
@@ -65,9 +66,9 @@ internal static class FoodEndpoints
             if (!made.Deleted) return (IsNew(made) ? "logged-" : "already-") + made.Id;
         }
 
-        bool IsNew(Serving s) => !s.Deleted && (home.UtcNow - s.Time.ToDateTime()).Duration() < TimeSpan.FromMinutes(1);
+        bool IsNew(Serving s) => !s.Deleted && (home.UtcNow - s.Time.ToDateTime()).Duration() < TimeSpan.FromMinutes(ways.Get(FeedingSettings.SamePress));
     }
 
     private static async Task<IResult> BackAsync(FeedingClient api, HttpRequest request, string done) => Results.LocalRedirect(await api.ToAsync(
-        request.Query["on"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && int.TryParse(id, out var number) && number > 0 ? $"/feeding/{kind}s/{number}?done={done}" : FoodsAt.Of(request.Query).Url(done)));
+        request.Query["on"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && int.TryParse(id, out var number) && number > 0 ? $"/feeding/{kind}s/{number}?done={done}" : FoodsAt.Of(request.Query, request.HttpContext.RequestServices.GetRequiredService<Ways>()).Url(done)));
 }

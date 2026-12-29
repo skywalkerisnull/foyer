@@ -3,6 +3,10 @@
 @* What's on for this child, each with what isn't seen without it. With one child it's all in Foyer's settings, and only said to be. *@
 <section id="features">
     <h2>What's used@(name.Length > 0 ? $" for {name}" : "")</h2>
+    @if (Refused is not null && found?.Each.Any(f => ChildsFeaturesEndpoints.RowOf(f.Of.Id) == Refused) != true)
+    {
+        <p class="wrong">@NotChanged</p>
+    }
     @if (found is null)
     {
         <p class="n">Foyer can't say just now what's turned on. Open this page again.</p>
@@ -16,16 +20,17 @@
         <p class="n">Off, it's hidden for @(name.Length > 0 ? name : "this child") and takes nothing new. What's recorded is kept, and is back when it's on again. Nobody else's changes.</p>
         @foreach (var (of, on, chosen, may) in found.Each)
         {
-            var (id, called) = ($"on-{of.Id[(FeedingModule.Id.Length + 1)..]}", of.Title.ToLowerInvariant());
+            var (id, called) = (ChildsFeaturesEndpoints.RowOf(of.Id), of.Title.ToLowerInvariant());
             <form class="li part setting now" method="post" action="@ChildsFeaturesEndpoints.At">
                 <AntiforgeryToken /><Whose />
                 <input type="hidden" name="_handler" value="feature" />
                 <input type="hidden" name="id" value="@of.Id" />
                 <input type="hidden" name="on" value="false" />
                 <span class="grow"><strong id="@(id + "-title")">@of.Title</strong><small id="@(id + "-about")">@(on ? "" : "Off. ")@of.Description</small></span>
+                @if (Refused == id) { <p class="wrong" id="@(id + "-wrong")">@NotChanged</p> }
                 @if (may)
                 {
-                    <label class="onoff"><input class="sw2" id="@id" type="checkbox" role="switch" name="on" value="true" checked="@on" aria-labelledby="@(id + "-title")" aria-describedby="@(id + "-about")" /></label>
+                    <label class="onoff"><input class="sw2" id="@id" type="checkbox" role="switch" name="on" value="true" checked="@on" aria-labelledby="@(id + "-title")" aria-describedby="@(Refused == id ? $"{id}-about {id}-wrong" : $"{id}-about")" /></label>
                     <button class="btn save" aria-label="Save @called">Save</button>
                     @if (chosen is not null)
                     {
@@ -44,6 +49,9 @@
 
 @code {
     [Parameter, EditorRequired] public int Baby { get; set; }
+    /// <summary>The row whose change wasn't made, or empty when it isn't known which. Null when nothing was refused.</summary>
+    [Parameter] public string? Refused { get; set; }
+    private const string NotChanged = "That wasn't changed. Try again.";
     private ChildsFeatures.Found? found;
     private string name = "";
 

@@ -28,7 +28,7 @@
     protected override async Task OnInitializedAsync()
     {
         Rights.Need(Web.Sittings.Kind);
-        at = Web.Sittings.From(Context.Request.Query);
+        at = Web.Sittings.From(Context.Request.Query, Ways);
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         try
         {

@@ -161,8 +161,8 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
         "growth" => [("quarters", "25th, 75th"), ("outer", "15th, 85th")], _ => [],
     };
 
-    /// <summary>What's asked for, or the usual in place of anything that isn't one of its choices. What's usual for growth is up to the baby's age, so its range is then empty until the chart is made.</summary>
-    public static ChartAt? Of(string name, string? range, string? view, string? to, DateOnly today, string? from = null, IEnumerable<string>? off = null)
+    /// <summary>What's asked for, or the usual in place of anything that isn't one of its choices. <paramref name="opens"/> is the days whoever is asking has chosen. What's usual for growth is up to the baby's age, so its range is then empty until the chart is made.</summary>
+    public static ChartAt? Of(string name, string? range, string? view, string? to, DateOnly today, string? from = null, IEnumerable<string>? off = null, string? opens = null)
     {
         if (All.All(c => c.Name != name)) return null;
         var last = Date(to) is { } end && end < today ? end : today;
@@ -174,7 +174,7 @@ public sealed partial record ChartAt(string Name, string Range, string View, Dat
             return at with { Range = Own, Last = last, From = last.DayNumber - first.DayNumber < at.Most ? first : last.AddDays(1 - at.Most) };
         }
 
-        at = at with { Range = at.Ranges.Any(r => r.Id == range) ? range! : at.ByAge ? "" : at.Each && range is "year" or Ever ? "90" : at.Usual };
+        at = at with { Range = at.Ranges.Any(r => r.Id == range) ? range! : at.ByAge ? "" : at.Each && range is "year" or Ever ? "90" : at.Ranges.Any(r => r.Id == opens) ? opens! : at.Usual };
         return at.Range == Ever ? at with { Last = today } : at;
     }
 

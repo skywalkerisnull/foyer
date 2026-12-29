@@ -415,17 +415,6 @@ public class SolidsService
             .ToListAsync();
     }
 
-    public static MealType InferMealType(DateTime now)
-    {
-        return now.Hour switch
-        {
-            < 10 => MealType.Breakfast,
-            < 14 => MealType.Lunch,
-            < 17 => MealType.Snack,
-            _    => MealType.Dinner
-        };
-    }
-
     /// <summary>
     /// Gets food logs within a date range. When <paramref name="excludeMealComponents"/>
     /// is true (default false), per-component logs created by a MealLog expansion

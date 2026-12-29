@@ -9,7 +9,7 @@
         else
         {
             @* A mark may be too small to press, or under another: they're all in the list. *@
-            <a href="@((At with { From = null, Day = Day < Home.Today ? Day : null, Days = TimelineAt.Stretches[0], View = "list" }).Url())">@Name<span class="unseen"> as a list</span></a>
+            <a href="@((At with { From = null, Day = Day < Home.Today ? Day : null, Days = TimelineAt.Shortest, View = "list" }).Url())">@Name<span class="unseen"> as a list</span></a>
         }</h2><small>@Words.List([.. Sums()])</small></div>
     @if (mine.Count == 0)
     {

@@ -75,13 +75,13 @@ public static class FoodRules
         return [.. foods.Where(f => reacted.Contains(f.Id) && NamedIn(name, [f]) is not null && !From([f.Id], below).Overlaps(madeFrom) && !From(madeFrom.Where(reacted.Contains), below).Contains(f.Id))];
     }
 
-    public static FoodState State(DateOnly? last, int? everyDays, DateOnly today, bool reacted)
+    public static FoodState State(DateOnly? last, int? everyDays, DateOnly today, bool reacted, int soon = 2)
     {
         // Before anything else: nothing here may suggest giving it again.
         if (reacted) return FoodState.Reacted;
         if (last is not { } given) return FoodState.NotYet;
         if (everyDays is not > 0 || given >= today) return FoodState.Fine;
-        return (given.DayNumber + everyDays.Value - today.DayNumber) switch { < 0 => FoodState.Overdue, 0 => FoodState.Due, <= 2 => FoodState.DueSoon, _ => FoodState.Fine };
+        return (given.DayNumber + everyDays.Value - today.DayNumber) switch { < 0 => FoodState.Overdue, 0 => FoodState.Due, var days when days <= soon => FoodState.DueSoon, _ => FoodState.Fine };
     }
 
     private static Dictionary<int, int[]> Below(IReadOnlyCollection<SolidFood> foods)

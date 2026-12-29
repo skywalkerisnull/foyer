@@ -22,14 +22,19 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
     ];
     private static readonly string[] Columns = ["name", "state", "last", "times"];
 
+    /// <summary>What it opens as, for whoever is asking. That's said by saying nothing.</summary>
+    private (string View, string Sort) Opens { get; init; } = (Views[0].Id, Columns[0]);
+
     /// <summary>Anything may be missing or nonsense: then it's as if it weren't said.</summary>
-    public static FoodsAt Of(IQueryCollection query) => new(
-        Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : Views[0].Id,
+    public static FoodsAt Of(IQueryCollection query, Ways ways) => Of(query, (ways.Mine(FeedingSettings.FoodsView), ways.Mine(FeedingSettings.FoodsSort)));
+
+    private static FoodsAt Of(IQueryCollection query, (string View, string Sort) opens) => new(
+        Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : opens.View,
         Shows.Any(s => s.Id == query["show"]) ? query["show"].ToString() : "",
         Types.Any(t => t.Id == query["type"]) ? query["type"].ToString() : "",
         [.. query["kind"].Select(Number).OfType<int>().Distinct().Order()],
-        Number(query["every"]), Columns.Any(c => query["sort"] == c || query["sort"] == "-" + c) ? query["sort"].ToString() : Columns[0], query["deleted"] == "true",
-        query["view"] == "from" && query["open"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && Number(id) is { } open ? $"{kind}-{open}" : "");
+        Number(query["every"]), Columns.Any(c => query["sort"] == c || query["sort"] == "-" + c) ? query["sort"].ToString() : opens.Sort, query["deleted"] == "true",
+        query["view"] == "from" && query["open"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && Number(id) is { } open ? $"{kind}-{open}" : "") { Opens = opens };
 
     private static int? Number(string? sent) => int.TryParse(sent, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && n > 0 ? n : null;
 
@@ -63,12 +68,12 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
     public string Query(string done = "")
     {
         List<string> query = [];
-        if (View != Views[0].Id) query.Add($"view={View}");
+        if (View != Opens.View) query.Add($"view={View}");
         if (Show.Length > 0) query.Add($"show={Show}");
         if (Type.Length > 0) query.Add($"type={Type}");
         query.AddRange(Kinds.Select(k => $"kind={k}"));
         if (Every is { } days) query.Add($"every={days}");
-        if (Sort != Columns[0]) query.Add($"sort={Sort}");
+        if (Sort != Opens.Sort) query.Add($"sort={Sort}");
         if (Deleted) query.Add("deleted=true");
         if (Open.Length > 0 && View == "from") query.Add($"open={Open}");
         if (done.Length > 0) query.Add($"done={done}");

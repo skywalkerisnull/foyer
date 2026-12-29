@@ -1,9 +1,11 @@
 @inject Household Home
+@inject Ways Ways
 @* Any number of foods, and of meals. What's likeliest comes first and the rest by kind, each once. foods.js adds a box to find one by name, a few of one sort, and what's been chosen, to take out again. *@
 <fieldset class="finds" aria-describedby="food_ids-error meal_ids-error">
     <legend>@Label</legend>
     <div class="field sift" hidden><div class="by"><input class="box" type="search" aria-label="Find a food" placeholder="Find a food" autocomplete="off" />
-        <select class="box" aria-label="Order" autocomplete="off"><option value="">Suggested</option><option value="name">A to Z</option><option value="last">Recent</option></select></div>
+        <select class="box" aria-label="Order" autocomplete="off">@foreach (var (id, name) in FeedingSettings.PickerOpens.Choices!)
+        {<option value="@(id == "suggested" ? "" : id)" selected="@(id == Ways.Mine(FeedingSettings.PickerOpens))">@name</option>}</select></div>
         @if (sorts.Count > 1)
         {
             <div class="seg tight" role="group" aria-label="Show">@foreach (var (id, name) in sorts)
@@ -45,7 +47,6 @@
 @code {
     public sealed record Group(string Title, IReadOnlyList<Food> Foods, IReadOnlyList<Meal> Meals);
 
-    private const int Lately = 14;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     /// <summary>With those deleted, which are shown only if they're chosen.</summary>
@@ -89,7 +90,7 @@
         if (i.Allergen) yield return "allergens";
         if (i.Due) yield return "due";
         if (i.State == FoodState.NotYet && LogFood.May(i)) yield return "never";
-        if ((LogFood.May(i) || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Lately):yyyy-MM-dd}") >= 0) yield return "lately";
+        if ((LogFood.May(i) || Of.Kind == "reaction") && string.CompareOrdinal(i.Last, $"{Home.Today.AddDays(-Ways.Get(FeedingSettings.LatelyDays)):yyyy-MM-dd}") >= 0) yield return "lately";
     }
 
     /// <summary>To put in order by. What's been reacted to comes last there, but for finding what caused a reaction.</summary>

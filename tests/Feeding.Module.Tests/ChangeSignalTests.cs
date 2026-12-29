@@ -21,6 +21,8 @@ public class ChangeSignalTests(Containers containers)
         builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(database));
         builder.Services.AddSingleton<IParts, AllOn>();
         builder.Services.AddSingleton<IFeatures, AllOn>();
+        builder.Services.AddSingleton<ISettings>(new Foyer.Tests.Chosen());
+        builder.Services.AddHttpContextAccessor();
         new FeedingModule().AddServices(builder.Services, new ConfigurationBuilder().AddInMemoryCollection([new("ConnectionStrings:foyer", database)]).Build());
         var host = builder.Build();
         using (WhoseRecords.Nobody()) await host.StartAsync(Ct);

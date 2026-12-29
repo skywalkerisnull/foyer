@@ -141,7 +141,6 @@
 </div>
 
 @code {
-    private const int Most = 25 * 1024 * 1024;
     private static readonly IReadOnlyList<(FileKind, string)> Kinds = [(FileKind.Feeds, "Feeds"), (FileKind.Nappies, "Nappies"), (FileKind.Sleeps, "Sleeps"), (FileKind.Solids, "Solids"), (FileKind.Reactions, "Reactions"), (FileKind.Doses, "Doses"), (FileKind.Measurements, "Measurements"), (FileKind.Events, "Events")];
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery] private string? Kind { get; set; }
@@ -204,14 +203,14 @@
     {
         var file = (await Context.Request.ReadFormAsync(Context.RequestAborted)).Files["file"];
         if (file is null || file.Length == 0) wrong = file is null || file.FileName.Length == 0 ? "Choose a file." : "That file is empty.";
-        else if (file.Length > Most) wrong = "That file is over 25 MB.";
+        else if (file.Length > Ways.Get(FeedingSettings.FileSize)) wrong = Ways.FileTooBig;
         if (wrong is not null) return;
         using var copy = new MemoryStream();
         await file!.CopyToAsync(copy, Context.RequestAborted);
         try
         {
             found = await Api.ImportAsync(copy.ToArray(), save: false, Home.Zone.Id, Context.RequestAborted);
-            ready = FileEndpoints.Hold(Held, Context.User, copy.ToArray());
+            ready = FileEndpoints.Hold(Held, Context.User, copy.ToArray(), Ways.Get(FeedingSettings.FileHeld));
         }
         catch (ApiValidationException e)
         {

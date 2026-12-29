@@ -3,6 +3,7 @@
 @inject Live Live
 @inject Rights Rights
 @inject Uses Uses
+@inject Ways Ways
 @* As today's app has its main screen. What changes by itself is in the regions marked data-fresh. *@
 @if (today is not null && on is not null)
 {
@@ -57,9 +58,9 @@
                 </NowTile>
                 }
                 <RoomNow Tile="true" />
-                @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time))
+                @if (Rights.Log && today.LastFeed is { Breast: true, HasBreastMinutes: false } going && Home.StillGoing(going.Time, Api.Baby))
                 {
-                    <a class="btn wide" data-going href="@Api.To($"/feeding/timeline/feed/{going.Id}?back=today")"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
+                    <a class="btn wide" data-going="@Ways.Of(FeedingSettings.StillFeeding, Api.Baby)" href="@Api.To($"/feeding/timeline/feed/{going.Id}?back=today")"><Icon Name="clock" />Still feeding? End it, <Since At="going.Time" /></a>
                 }
             </div>
         </div>
@@ -164,7 +165,7 @@
                 <div class="sh"><h2>Latest</h2><a href="@Api.To("/feeding/timeline")">Timeline</a></div>
                 @if (latest.Count == 0)
                 {
-                    <p class="n">Nothing in the last 3 days.</p>
+                    <p class="n">Nothing in the last @Words.Count(Back, "day", "days").</p>
                 }
                 @foreach (var together in latest)
                 {
@@ -207,7 +208,8 @@
 @code {
     /// <summary>What was just done, when an entry here was opened and changed.</summary>
     [Parameter] public string? Done { get; set; }
-    private const int Most = 15;
+    /// <summary>How many days the latest goes back.</summary>
+    private int Back => Ways.Get(FeedingSettings.LatestDays);
     private static readonly MealOfDay[] Order = [MealOfDay.Breakfast, MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner];
     private GetTodayResponse? today;
     private Used? on;
@@ -232,19 +234,19 @@
         var used = await Uses.OfAsync();
         var solids = used[Switches.Solids];
         (tiles, sums) = (used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies), used.Count(Switches.Sleep, Switches.Feeds, Switches.Nappies, Switches.Solids));
-        var entries = Api.TimelineAsync(Home.Today.AddDays(-3), Home.Today, Home.Zone.Id, false, default);
+        var entries = Api.TimelineAsync(Home.Today.AddDays(-Back), Home.Today, Home.Zone.Id, false, default);
         var (plan, eaten) = (If(() => Api.PlanAsync(Home.Today, Home.Today.AddDays(13), default)), If(() => Api.ServingsAsync(Home.Today, Home.Today, default)));
         var (all, foods) = (If(() => Api.AllergensAsync(Home.Zone.Id, default)), If(() => Api.FoodsAsync(Home.Zone.Id, default)));
         var answer = await Api.TodayAsync(Home.Zone.Id, default);
         allergens = [.. (await all).OrderBy(a => a.Name)];
         allergensToday = allergens.Count(a => a.LastGiven == day);
         // As today's app: the wheat is what's new, and not the bread it was in. A food nobody said what's in is new itself.
-        introduced = [.. (await foods).Where(f => f.FirstHad.Length > 0 && (f.Tier == FoodTier.Ingredient || f.MadeFrom.Count == 0)).OrderByDescending(f => f.FirstHad, StringComparer.Ordinal).ThenBy(f => f.Name).Take(3)];
+        introduced = [.. (await foods).Where(f => f.FirstHad.Length > 0 && (f.Tier == FoodTier.Ingredient || f.MadeFrom.Count == 0)).OrderByDescending(f => f.FirstHad, StringComparer.Ordinal).ThenBy(f => f.Name).Take(Ways.Get(FeedingSettings.NewFoodsShown))];
         overdue = [.. (await foods).Where(f => f.State == FoodState.Overdue).Select(f => f.Name)];
         sittings = [.. (await eaten).GroupBy(s => (s.Time, s.MealOfDay)).Select(g => g.Key.MealOfDay)];
         // All of today's, as one that was missed may still be given, and not those that have been. Three at least, if there are.
-        planned = [.. (await plan).Where(m => m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).TakeWhile((m, n) => n < 3 || m.Date == day)];
-        latest = [.. (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromHours(72)).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Most)];
+        planned = [.. (await plan).Where(m => m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).TakeWhile((m, n) => n < Ways.Get(FeedingSettings.PlannedShown) || m.Date == day)];
+        latest = [.. (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromDays(Back)).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Ways.Get(FeedingSettings.LatestShown))];
         (today, on) = (answer, used);
 
         Task<IReadOnlyList<T>> If<T>(Func<Task<IReadOnlyList<T>>> ask) => solids ? ask() : Task.FromResult<IReadOnlyList<T>>([]);

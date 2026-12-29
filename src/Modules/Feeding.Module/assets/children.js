@@ -12,6 +12,10 @@
   // What scrolls up and down: the shell's part of the screen, or the page in the strip.
   window.feedingScrolls = () => { const box = strip(); return swipes(box) ? page(box) : main(); };
 
+  // How long Feeding's scripts wait, in thousandths of a second. The page says only what isn't as usual (Ways.Waits), so it's asked for at each use.
+  const USUAL = { refresh: 30000, ages: 15000, stuck: 6000, rest: 800 };
+  window.feedingWait = name => { try { return JSON.parse(document.querySelector('.fd[data-waits]')?.dataset.waits ?? '{}')[name] ?? USUAL[name]; } catch { return USUAL[name]; } };
+
   // Forms with something entered and not saved. One that came back with a mistake has it as its own values.
   const begun = new Set();
   for (const kind of ['input', 'change']) document.addEventListener(kind, event => {

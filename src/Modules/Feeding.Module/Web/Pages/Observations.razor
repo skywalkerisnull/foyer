@@ -40,7 +40,7 @@
 }
 
 @code {
-    private const int Days = 90;
+    private int Days => Ways.ObservationDays;
     private static readonly IReadOnlyList<(string Id, string Name, string All)> Kinds =
         [("", "All", "All"), ("temperature", "Temp", "Temperature"), ("weight", "Weight", "Weight"), ("length", "Length", "Length"), ("head", "Head", "Head"), ("medicine", "Meds", "Medicines"), ("notes", "Notes", "With notes")];
 
