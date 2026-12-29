@@ -91,6 +91,7 @@ public sealed class Forms(Household home)
         Set(f.KindIds, p.Ids("kind_ids"));
         Set(f.MadeFrom, p.Ids("food_ids"));
         Set(f.EvenIfReacted, p.Ids(Sure));
+        Set(f.AlsoIfReacted, Partials.AlsoFor.Yes(p));
     }
 
     public static void Fill(Meal m, Posted p, Dictionary<string, string> errors)
@@ -101,6 +102,7 @@ public sealed class Forms(Household home)
         foreach (var id in ids.Where(id => m.Foods.All(f => f.FoodId != id))) m.Foods.Add(new MealFood { FoodId = id });
         foreach (var food in m.Foods.Where(f => p.Has(Amount(f.FoodId)))) food.Amount = p[Amount(food.FoodId)].Trim();
         Set(m.EvenIfReacted, p.Ids(Sure));
+        Set(m.AlsoIfReacted, Partials.AlsoFor.Yes(p));
     }
 
     /// <summary>The box that says yes to foods that have been reacted to: those the question named (AskReacted).</summary>
@@ -110,7 +112,7 @@ public sealed class Forms(Household home)
     public static string Amount(int food) => $"amount_{Text(food)}";
 
     /// <summary>Those that stay keep their places, so that the same ones are never a change.</summary>
-    private static void Set(Google.Protobuf.Collections.RepeatedField<int> has, IReadOnlyList<int> wants)
+    private static void Set<T>(Google.Protobuf.Collections.RepeatedField<T> has, IReadOnlyList<T> wants)
     {
         foreach (var gone in has.Except(wants).ToList()) has.Remove(gone);
         has.AddRange(wants.Except(has).ToList());
@@ -123,6 +125,16 @@ public sealed class Forms(Household home)
         m.ClearPeriodHours();
         if (p.Number("max_doses", errors) is { } most) m.MaxDoses = most;
         if (p.Number("period_hours", errors) is { } hours) m.PeriodHours = hours;
+        // Only asked for when there are several children. Left alone otherwise, and by a form from before it was.
+        if (!p.Ticked("asks_own")) return;
+        m.ForBaby ??= new();
+        m.ForBaby.ClearIntervalHours();
+        m.ForBaby.ClearMaxDoses();
+        m.ForBaby.ClearPeriodHours();
+        m.ForBaby.Notes = p["own_notes"].Trim();
+        if (p.Number("own_interval_hours", errors) is { } ownHours) m.ForBaby.IntervalHours = ownHours;
+        if (p.Number("own_max_doses", errors) is { } ownMost) m.ForBaby.MaxDoses = ownMost;
+        if (p.Number("own_period_hours", errors) is { } ownPeriod) m.ForBaby.PeriodHours = ownPeriod;
     }
 
     public static FormulaSettings Settings(Posted p, Dictionary<string, string> errors)
@@ -148,6 +160,7 @@ public sealed class Forms(Household home)
     public Posted Of(Medicine m) => Read(m.UpdateTime, null, new()
     {
         ["name"] = m.Name, ["notes"] = m.Notes, ["active"] = Tick(m.Active), ["interval_hours"] = Text(m.IntervalHours), ["max_doses"] = m.HasMaxDoses ? Text(m.MaxDoses) : "", ["period_hours"] = m.HasPeriodHours ? Text(m.PeriodHours) : "",
+        ["own_interval_hours"] = m.ForBaby.HasIntervalHours ? Text(m.ForBaby.IntervalHours) : "", ["own_max_doses"] = m.ForBaby.HasMaxDoses ? Text(m.ForBaby.MaxDoses) : "", ["own_period_hours"] = m.ForBaby.HasPeriodHours ? Text(m.ForBaby.PeriodHours) : "", ["own_notes"] = m.ForBaby.Notes,
     });
 
     public Posted Of(Measurement m) => Read(m.UpdateTime, m.Time, new()

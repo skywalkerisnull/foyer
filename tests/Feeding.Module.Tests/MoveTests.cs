@@ -3,6 +3,7 @@ using Feeding.Data;
 using Feeding.Module.Tests.Api;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Feeding.Module.Tests;
@@ -43,6 +44,7 @@ public class MoveTests(Containers containers)
         await using (var old = new FeedingContext(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options))
         {
             await old.Database.MigrateAsync(Ct);
+            using var whose = WhoseRecords.Of(1);
             old.FeedingEntries.Add(new() { DateTime = DateTime.UtcNow.AddHours(-2), IsEBM = true, AmountEBM = "110" });
             await old.SaveChangesAsync(Ct);
             await old.Database.ExecuteSqlRawAsync("""INSERT INTO "DataProtectionKeys" ("FriendlyName", "Xml") VALUES ('k', '<key/>')""", Ct);
@@ -81,7 +83,7 @@ public class MoveTests(Containers containers)
 
         await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
         await using var app = await FeedingApp.StartAsync(containers, database);
-        Assert.Contains("20261227113526_AddLumenClientIds", await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\""));
+        Assert.Contains("20261228071118_AddHowMeasuredSaid", await ReadAsync(database, "SELECT \"MigrationId\" FROM feeding.\"__EFMigrationsHistory\""));
         using var api = await app.ApiAsync();
         Assert.Equal(60, Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps).Minutes);
         // What it wrote for a weight is there as it was. The kind of scales it always says isn't taken for an answer, and another is.
@@ -91,5 +93,276 @@ public class MoveTests(Containers containers)
         // And what those migrations are for works.
         var sent = new Feed { Breast = true, ClientId = Rest.NewId() };
         Assert.Equal((await api.PostAsync<Feed>("feeds", sent)).Id, (await api.PostAsync<Feed>("feeds", sent)).Id);
+    }
+
+    private static FeedingContext Open(string database) => new(new DbContextOptionsBuilder<FeedingContext>().UseNpgsql(database).Options);
+
+    private const string BeforeBabies = "20261228071118_AddHowMeasuredSaid";
+    private static readonly string[] Theirs = ["ChartInsights", "ChatConversations", "Events", "FeedingEntries", "FoodPlans", "FoodReactions", "MealLogs", "Measurements", "MedicationDoses", "SleepSessions", "SolidFoodLogs"];
+
+    /// <summary>In the shape today's app has, with invented rows in every table there is, half of them deleted. The profile is as given, or there's none.</summary>
+    private async Task<string> InTheOldShapeAsync(string? profile, string at = BeforeBabies)
+    {
+        var database = await containers.EmptyDatabaseAsync();
+        await using var old = Open(database);
+        await old.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync(at, Ct);
+        await using var data = NpgsqlDataSource.Create(database);
+        await using (var fill = data.CreateCommand("""
+            DO $$
+            DECLARE t record; done text[] := '{}'; names text; vals text; n int;
+            BEGIN
+                -- Those that lead to nothing first, then those that lead only to them.
+                WHILE EXISTS (SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename <> '__EFMigrationsHistory' AND tablename <> ALL (done)) LOOP
+                    FOR t IN SELECT c.oid, c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname <> '__EFMigrationsHistory' AND c.relname <> ALL (done)
+                        AND NOT EXISTS (SELECT 1 FROM pg_constraint f JOIN pg_class r ON r.oid = f.confrelid WHERE f.conrelid = c.oid AND f.contype = 'f' AND r.relname <> ALL (done)) LOOP
+                        FOR n IN 1..2 LOOP
+                            SELECT string_agg(quote_ident(a.attname), ','), string_agg(CASE
+                                WHEN a.attname = 'IsDeleted' THEN CASE n WHEN 2 THEN 'true' ELSE 'false' END
+                                WHEN format_type(a.atttypid, NULL) = 'boolean' THEN 'false'
+                                WHEN format_type(a.atttypid, NULL) IN ('integer', 'bigint', 'numeric', 'double precision', 'real') THEN n::text
+                                WHEN format_type(a.atttypid, NULL) LIKE 'timestamp%' OR format_type(a.atttypid, NULL) = 'date' THEN 'now()'
+                                WHEN format_type(a.atttypid, NULL) = 'interval' THEN quote_literal('1 hour')
+                                WHEN format_type(a.atttypid, NULL) = 'uuid' THEN 'gen_random_uuid()'
+                                ELSE quote_literal('invented' || n) END, ',')
+                            INTO names, vals FROM pg_attribute a WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped AND a.attidentity = '' AND a.attgenerated = '' AND a.attnotnull;
+                            EXECUTE format('INSERT INTO public.%I (%s) VALUES (%s)', t.relname, names, vals);
+                        END LOOP;
+                        done := done || t.relname::text;
+                    END LOOP;
+                END LOOP;
+            END $$;
+            """)) await fill.ExecuteNonQueryAsync(Ct);
+        await using var keep = data.CreateCommand("""INSERT INTO "AppSettings" ("Key", "Value", "CreatedAt", "UpdatedAt") SELECT k, v, '2026-06-01Z', '2026-07-01Z' FROM (VALUES ('BabyProfile', $1), ('FormulaSettings', '{"UseCustomFeedingSchedule":true,"FeedsPerDay":6,"AdjustmentPercentage":10}')) s(k, v) WHERE v IS NOT NULL""");
+        keep.Parameters.Add(new() { Value = (object?)profile ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+        await keep.ExecuteNonQueryAsync(Ct);
+        return database;
+    }
+
+    private static async Task<string[]> CountsAsync(string database, string schema)
+    {
+        var counts = new List<string>();
+        foreach (var table in (await TablesAsync(database, schema)).Order(StringComparer.Ordinal).Where(t => t is not ("__EFMigrationsHistory" or "Babies" or "DataProtectionKeys" or "DistributedCache")))
+            counts.Add($"{table} {(await ReadAsync(database, $"SELECT count(*) FROM {schema}.\"{table}\""))[0]}");
+        return [.. counts];
+    }
+
+    /// <summary>As scripts/bring-to-foyer.sh brings them at the switch: the old shape, moved by the SQL, and brought up to date as Foyer starts.</summary>
+    [Theory, InlineData(BeforeBabies), InlineData("20260526120612_AddPersistenceTables")]
+    public async Task Every_record_is_the_only_childs_afterwards_and_none_is_lost(string at)
+    {
+        var database = await InTheOldShapeAsync("""{"Name":"Invented","Initial":"I","DateOfBirth":"2026-03-04","BirthWeightGrams":3420.5,"BirthHeightCm":51.25,"Sex":"female","Notes":"Eczema"}""", at);
+        var before = await CountsAsync(database, "public");
+        Assert.All(before, c => Assert.True(int.Parse(c.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture) >= 2, c));
+        Assert.Superset(Theirs.ToHashSet(), before.Select(c => c.Split(' ')[0]).ToHashSet());
+        await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
+        await using var app = await FeedingApp.StartAsync(containers, database);
+        Assert.Equal(before, (await CountsAsync(database, "feeding")).Where(c => !c.StartsWith("MedicinesForBabies ", StringComparison.Ordinal)));
+        foreach (var table in Theirs)
+        {
+            Assert.Equal([before.Single(c => c.StartsWith(table + " ", StringComparison.Ordinal)).Split(' ')[1]], await ReadAsync(database, $"SELECT count(*) FROM feeding.\"{table}\" WHERE \"BabyId\" = (SELECT \"Id\" FROM feeding.\"Babies\")"));
+            if (table != "ChartInsights") Assert.Equal(["1"], await ReadAsync(database, $"SELECT count(*) FROM feeding.\"{table}\" WHERE \"IsDeleted\""));
+        }
+
+        // Every medicine is that child's to be given or not, as it was the household's: the deleted one too.
+        Assert.Equal(["1|1|false|false", "1|2|false|true"], await ReadAsync(database, HadBy.Replace("FROM ", "FROM feeding.", StringComparison.Ordinal).Replace("JOIN ", "JOIN feeding.", StringComparison.Ordinal)));
+
+        // One that doesn't say whose it is can't be kept, and a child with records can't be taken out from under them.
+        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT table_name FROM information_schema.columns WHERE table_schema = 'feeding' AND column_name = 'BabyId' AND is_nullable = 'NO' AND column_default IS NULL")).Order(StringComparer.Ordinal));
+        Assert.Equal([.. Theirs.Append("MedicinesForBabies").Order(StringComparer.Ordinal)], (await ReadAsync(database, "SELECT r.relname FROM pg_constraint c JOIN pg_class r ON r.oid = c.conrelid WHERE c.contype = 'f' AND c.confrelid = 'feeding.\"Babies\"'::regclass AND c.confdeltype = 'r'")).Order(StringComparer.Ordinal));
+        using var api = await app.ApiAsync();
+        var baby = await api.GetAsync<Baby>("baby");
+        Assert.Equal(("Invented", "2026-03-04", 3.4205, 51.25, BabySex.Female, "Eczema", false), (baby.Name, baby.BirthDate, baby.BirthWeightKg, baby.BirthLengthCm, baby.Sex, baby.Notes, baby.DetailsLost));
+        Assert.Equal(6, (await api.GetAsync<FormulaGuide>("formula-guide")).Settings.FeedsPerDay);
+    }
+
+    private const string TheChild = """SELECT concat_ws('|', "Name", coalesce("BirthDate"::text, ''), "Sex", (SELECT count(*) FROM "FeedingEntries" WHERE "BabyId" = b."Id"), (SELECT count(*) FROM "AppSettings" WHERE "Key" = 'BabyProfile.lost')) FROM "Babies" b""";
+
+    [Theory, InlineData(null), InlineData(""), InlineData("  \n"), InlineData("null"), InlineData("{}")]
+    public async Task With_no_profile_theres_a_child_without_details(string? profile)
+    {
+        var database = await InTheOldShapeAsync(profile);
+        await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
+        Assert.Equal(["||unspecified|2|0"], await ReadAsync(database, TheChild));
+    }
+
+    [Theory]
+    [InlineData("""{"Name":"Invented","DateOfBirth":"2026-0"""), InlineData("""{"Name":"Invented","DateOfBirth":"2026-02-31"}"""), InlineData("""{"Name":"Invented","DateOfBirth":"4/3/2026"}"""), InlineData("""{"Name":5}"""), InlineData("""{"name":"Invented","dateOfBirth":"2026-03-04"}"""), InlineData("[1]"), InlineData("nonsense")]
+    public async Task A_profile_that_cant_be_read_is_kept_as_it_was_beside_a_child_without_details(string profile)
+    {
+        var database = await InTheOldShapeAsync(profile);
+        string[] made = ["AppSettings ", "MedicinesForBabies "];
+        var before = (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal)));
+        await using (var db = Open(database)) await db.Database.MigrateAsync(Ct);
+        Assert.Equal(before, (await CountsAsync(database, "public")).Where(c => !made.Any(m => c.StartsWith(m, StringComparison.Ordinal))));
+        // Where the version before looks for it as well.
+        Assert.Equal([profile, profile], await ReadAsync(database, """SELECT "Value" FROM "AppSettings" WHERE "Key" IN ('BabyProfile', 'BabyProfile.lost')"""));
+        Assert.Equal(["||unspecified|2|1"], await ReadAsync(database, TheChild));
+    }
+
+    [Fact]
+    public async Task Its_said_until_the_details_are_typed_in_again()
+    {
+        const string Broken = """{"Name":"Invented","DateOfBirth":"2026-0""", Says = "couldn't be brought";
+        var database = await InTheOldShapeAsync(Broken);
+        await ReadAsync(database, await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "to-its-own-schema.sql"), Ct));
+        await using var app = await FeedingApp.StartAsync(containers, database);
+        using var api = await app.ApiAsync();
+        using var browser = await app.SignInAsync("robin");
+        Assert.Contains(Says, await HomeAsync(), StringComparison.Ordinal);
+        var baby = await api.GetAsync<Baby>("baby");
+        Assert.True(baby.DetailsLost);
+        // Each start warns of it, and never says what's in it.
+        var heard = new Heard(app.Services);
+        await new FeedingModule().MigrateAsync(heard, Ct);
+        Assert.Contains("couldn't be read", Assert.Single(heard.Said), StringComparison.Ordinal);
+        Assert.DoesNotContain("Invented", heard.Said[0], StringComparison.Ordinal);
+        // A name alone isn't what's missing.
+        baby.Name = "Invented";
+        baby = await api.PutAsync<Baby>("baby", baby);
+        Assert.True(baby.DetailsLost);
+        baby.BirthDate = DateTime.UtcNow.AddDays(-90).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        Assert.False((await api.PutAsync<Baby>("baby", baby)).DetailsLost);
+        Assert.DoesNotContain(Says, await HomeAsync(), StringComparison.Ordinal);
+        Assert.Equal([Broken], await ReadAsync(database, """SELECT "Value" FROM feeding."AppSettings" WHERE "Key" = 'BabyProfile.unread'"""));
+
+        async Task<string> HomeAsync() => System.Net.WebUtility.HtmlDecode(await browser.GetStringAsync("/", Ct));
+    }
+
+    [Fact]
+    public async Task If_one_record_cant_be_given_to_the_child_nothing_is_changed()
+    {
+        var database = await InTheOldShapeAsync("""{"Name":"Invented"}""");
+        // The last but one of them.
+        await ReadAsync(database, """
+            CREATE FUNCTION no() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no'; END $$;
+            CREATE TRIGGER no BEFORE UPDATE ON "ChatConversations" FOR EACH ROW EXECUTE FUNCTION no();
+            """);
+        var before = await CountsAsync(database, "public");
+        await using (var db = Open(database)) await Assert.ThrowsAsync<PostgresException>(() => db.Database.MigrateAsync(Ct));
+        Assert.Equal(before, await CountsAsync(database, "public"));
+        Assert.DoesNotContain("Babies", await TablesAsync(database, "public"));
+        Assert.Equal(["0"], await ReadAsync(database, "SELECT count(*) FROM information_schema.columns WHERE column_name = 'BabyId'"));
+        Assert.Equal(["1"], await ReadAsync(database, """SELECT count(*) FROM "AppSettings" WHERE "Key" = 'BabyProfile'"""));
+        Assert.Equal([BeforeBabies], await ReadAsync(database, """SELECT max("MigrationId") FROM "__EFMigrationsHistory" """));
+    }
+
+    private const string HadBy = """SELECT concat_ws('|', f."BabyId", f."MedicineId", f."Given"::text, m."IsDeleted"::text) FROM "MedicinesForBabies" f JOIN "Medicines" m ON m."Id" = f."MedicineId" ORDER BY f."BabyId", f."MedicineId" """;
+
+    /// <summary>What was the household's to stop becomes each child's, and nothing looks different: every child there is goes on with what there was.</summary>
+    [Fact]
+    public async Task Every_child_there_is_has_every_medicine_there_was_as_it_was()
+    {
+        var database = await containers.EmptyDatabaseAsync();
+        await using var db = Open(database);
+        await db.GetService<Microsoft.EntityFrameworkCore.Migrations.IMigrator>().MigrateAsync("20261228100000_AddBabies", Ct);
+        await ReadAsync(database, """
+            INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('Away', 'unspecified', '', 1, true, now(), false), ('Gone', 'unspecified', '', 2, false, now(), true);
+            INSERT INTO "Medicines" ("Name", "IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "IsActive", "SortOrder", "CreatedAt", "UpdatedAt", "IsDeleted", "DeletedAt") VALUES
+                ('Given', 4, 4, 24, '3 mL', true, 1, '2026-06-01Z', '2026-07-01Z', false, NULL), ('Stopped', 6, NULL, NULL, NULL, false, 2, '2026-06-02Z', NULL, false, NULL),
+                ('Deleted, given', 8, NULL, NULL, NULL, true, 3, '2026-06-03Z', NULL, true, now()), ('Deleted, stopped', 8, NULL, NULL, NULL, false, 4, '2026-06-04Z', NULL, true, now());
+            INSERT INTO "MedicationDoses" ("BabyId", "MedicineId", "AdministeredAt", "CreatedAt", "IsDeleted") SELECT 1, "Id", now() - interval '1 hour', now(), "IsDeleted" FROM "Medicines";
+            """);
+        const string Rest = """SELECT concat_ws('|', "Id", "Name", "IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "SortOrder", "CreatedAt", "UpdatedAt", "IsDeleted", "DeletedAt") FROM "Medicines" ORDER BY "Id" """;
+        var (medicines, doses) = (await ReadAsync(database, Rest), await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
+        await db.Database.MigrateAsync(Ct);
+        Assert.Equal(from baby in (int[])[1, 2, 3] from had in (string[])["1|true|false", "2|false|false", "3|true|true", "4|false|true"] select $"{baby}|{had}", await ReadAsync(database, HadBy));
+        // None has limits or notes nobody gave, and an open page of before still saves.
+        Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" WHERE num_nonnulls("IntervalHours", "MaxDosesPerPeriod", "PeriodHours", "Notes", "UpdatedAt") > 0"""));
+        Assert.Equal(["0"], await ReadAsync(database, """SELECT count(*) FROM "MedicinesForBabies" f JOIN "Medicines" m ON m."Id" = f."MedicineId" WHERE f."CreatedAt" > coalesce(m."UpdatedAt", m."CreatedAt")"""));
+        Assert.Equal(medicines, await ReadAsync(database, Rest));
+        Assert.Equal(doses, await ReadAsync(database, """SELECT concat_ws('|', "Id", "MedicineId", "IsDeleted") FROM "MedicationDoses" ORDER BY "Id" """));
+    }
+
+    /// <summary>One more in every table, as a version that knows no children writes it: like one that's there, and not saying whose. How many went in.</summary>
+    private static async Task<int> AsBeforeAsync(string database, string mark)
+    {
+        var done = 0;
+        foreach (var table in Theirs)
+        {
+            var columns = await ReadAsync(database, $"SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}' AND column_name NOT IN ('Id', 'BabyId', 'ClientId') ORDER BY ordinal_position");
+            var names = string.Join(',', columns.Select(c => $"\"{c}\""));
+            var values = string.Join(',', columns.Select(c => c is "ChartKey" ? $"'{mark}'" : c is "CreatedAt" ? "'2026-08-01Z'::timestamptz" : $"\"{c}\""));
+            try
+            {
+                await ReadAsync(database, $"INSERT INTO \"{table}\" ({names}) SELECT {values} FROM \"{table}\" ORDER BY \"Id\" LIMIT 1");
+                done++;
+            }
+            catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.NotNullViolation && e.ColumnName == "BabyId")
+            {
+            }
+        }
+
+        return done;
+    }
+
+    /// <summary>Back to the version before and on to this one again, for as long as there's one child. Tried with the version itself too, on 28 December 2026.</summary>
+    [Fact]
+    public async Task The_version_before_still_runs_until_theres_a_second_child()
+    {
+        var database = await InTheOldShapeAsync("""{"Name":"Invented","Initial":"I","DateOfBirth":"2026-03-04","BirthWeightGrams":3420.5,"BirthHeightCm":51.25,"Sex":"female","Notes":"Eczema","Age":"9 months"}""");
+        await using var db = Open(database);
+        await db.Database.MigrateAsync(Ct);
+        const string Profile = """SELECT concat_ws('|', v ->> 'Name', v ->> 'Initial', v ->> 'DateOfBirth', v ->> 'BirthWeightGrams', v ->> 'BirthHeightCm', v ->> 'Sex', v ->> 'Notes', v ->> 'Age') FROM (SELECT "Value"::jsonb v FROM "AppSettings" WHERE "Key" = 'BabyProfile') s""";
+        const string Child = """SELECT concat_ws('|', "Name", "BirthDate"::text, "BirthWeightGrams", "BirthLengthCm", "Sex", "Notes", "FormulaSettings") FROM "Babies" ORDER BY "Id" """;
+        const string Formula = """SELECT "Value" FROM "AppSettings" WHERE "Key" = 'FormulaSettings'""";
+        const string Given = """SELECT concat_ws('|', m."Name", m."IsActive"::text, f."Given"::text) FROM "Medicines" m LEFT JOIN "MedicinesForBabies" f ON f."MedicineId" = m."Id" AND f."BabyId" = 1 WHERE m."Name" LIKE 'By %' ORDER BY m."Id" """;
+
+        // What the version before records is the only child's.
+        Assert.Equal(Theirs.Length, await AsBeforeAsync(database, "once"));
+        foreach (var table in Theirs) Assert.Equal(["3"], await ReadAsync(database, $"SELECT count(*) FROM \"{table}\" WHERE \"BabyId\" = 1"));
+
+        // Its settings are the child's, and the child's are its settings.
+        await ReadAsync(database, """UPDATE "AppSettings" SET "Value" = '{"Name":"Renamed","Initial":"R","DateOfBirth":"2026-03-05","BirthWeightGrams":3500,"BirthHeightCm":null,"Sex":"female","Notes":"","Age":"9 months"}', "UpdatedAt" = now() WHERE "Key" = 'BabyProfile'; UPDATE "AppSettings" SET "Value" = '{"FeedsPerDay":7}', "UpdatedAt" = now() WHERE "Key" = 'FormulaSettings'""");
+        Assert.Equal(["""Renamed|2026-03-05|3500|female||{"FeedsPerDay":7}"""], await ReadAsync(database, Child));
+        using (WhoseRecords.Of(1))
+        {
+            var child = await db.Babies.SingleAsync(Ct);
+            (child.Name, child.BirthLengthCm, child.Notes, child.FormulaSettings) = ("Wren", 50.5m, "Eczema", """{"FeedsPerDay":8}""");
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(["Wren|W|2026-03-05|3500|50.5|female|Eczema|9 months"], await ReadAsync(database, Profile));
+        Assert.Equal(["""{"FeedsPerDay":8}"""], await ReadAsync(database, Formula));
+
+        // So is whether a medicine's given, whichever added or stopped it.
+        await ReadAsync(database, """INSERT INTO "Medicines" ("Name", "IntervalHours", "SortOrder", "IsActive", "CreatedAt", "IsDeleted") VALUES ('By it', 4, 0, true, now(), false), ('By it, stopped', 4, 0, false, now(), false)""");
+        using (WhoseRecords.Of(1))
+        {
+            var added = new Feeding.Models.Medications.Medicine { Name = "By this", IntervalHours = 4 };
+            db.Medicines.Add(added);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(["By it|true|true", "By it, stopped|false|false", "By this|true|true"], await ReadAsync(database, Given));
+        await ReadAsync(database, """UPDATE "Medicines" SET "IsActive" = false WHERE "Name" = 'By this'""");
+        await ReadAsync(database, """UPDATE "MedicinesForBabies" SET "Given" = NOT "Given" WHERE "MedicineId" IN (SELECT "Id" FROM "Medicines" WHERE "Name" LIKE 'By it%')""");
+        Assert.Equal(["By it|false|false", "By it, stopped|true|true", "By this|false|false"], await ReadAsync(database, Given));
+
+        // From the second child on it's refused, and says why where it can: which of them it would be for, it couldn't know.
+        await ReadAsync(database, """INSERT INTO "Babies" ("Name", "Sex", "Notes", "SortOrder", "PutAway", "CreatedAt", "IsDeleted") VALUES ('Jay', 'unspecified', '', 1, false, now(), false)""");
+        var kept = await CountsAsync(database, "public");
+        var (child1, profile) = (await ReadAsync(database, Child), await ReadAsync(database, Profile));
+        Assert.Equal(0, await AsBeforeAsync(database, "twice"));
+        foreach (var change in (string[])["""UPDATE "AppSettings" SET "Value" = '{}' WHERE "Key" = 'BabyProfile'""", """UPDATE "Medicines" SET "IsActive" = true WHERE "Name" = 'By this'"""])
+            Assert.Contains("more than one child", (await Assert.ThrowsAsync<PostgresException>(() => ReadAsync(database, change))).MessageText, StringComparison.Ordinal);
+        Assert.Equal(kept, await CountsAsync(database, "public"));
+        Assert.Equal(child1, await ReadAsync(database, Child));
+        Assert.Equal(profile, await ReadAsync(database, Profile));
+        // What's said for one of several stays theirs.
+        await ReadAsync(database, """INSERT INTO "MedicinesForBabies" ("BabyId", "MedicineId", "Given", "CreatedAt") SELECT 2, "Id", true, now() FROM "Medicines" WHERE "Name" LIKE 'By %'""");
+        Assert.Equal(["By it|false|false", "By it, stopped|true|true", "By this|false|false"], await ReadAsync(database, Given));
+    }
+
+    /// <summary>The app's own services, but for the module's logger.</summary>
+    private sealed class Heard(IServiceProvider app) : IServiceProvider, ILogger<FeedingModule>
+    {
+        public List<string> Said { get; } = [];
+        public object? GetService(Type type) => type == typeof(ILogger<FeedingModule>) ? this : app.GetService(type);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel level) => true;
+        public void Log<TState>(LogLevel level, EventId id, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (level == LogLevel.Warning) Said.Add(formatter(state, exception));
+        }
     }
 }

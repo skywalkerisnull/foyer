@@ -11,6 +11,36 @@ public class SittingJourneyTests(Containers containers, Browsers browsers) : Jou
     private static ILocator Food(IPage page, string name) => page.GetByRole(AriaRole.Checkbox, new() { Name = name });
 
     [Theory, MemberData(nameof(Ways))]
+    public async Task What_two_children_ate_is_recorded_for_both_and_asked_about_first(bool script, int width, bool dark)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        var egg = (await api.FoodAsync("Egg")).Id;
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var jay = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        await api.PostAsync<Reaction>($"reactions?time_zone=UTC&baby_id={jay}", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg }, Time = Rest.Ago(30) });
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
+        var page = visit.Page;
+        foreach (var (at, name) in new[] { ("feeding/log/solids?baby=1", "also-for"), ("feeding/solids/plan/2031-05-04/lunch?baby=1", "plan-also-for") })
+        {
+            await page.GotoAsync(app.Address + at);
+            await Food(page, "Egg").First.CheckAsync();
+            await Expect(Food(page, "Jay")).Not.ToBeCheckedAsync();
+            await Food(page, "Jay").CheckAsync();
+            await Button(page, "Save").ClickAsync();
+            await Expect(page.Locator("#also-for")).ToContainTextAsync("Jay: A reaction to Egg is recorded");
+            await visit.LooksRightAsync(Named(name, script, width));
+            await Food(page, "Save it for Jay anyway").CheckAsync();
+            await Button(page, "Save").ClickAsync();
+            if (name == "also-for") await Expect(page.Locator("#today")).ToBeVisibleAsync();
+            else await Expect(page.Locator(".done")).ToContainTextAsync("Saved for Wren and Jay");
+        }
+
+        foreach (var baby in (int[])[1, jay])
+            Assert.Single((await api.GetAsync<ListServingsResponse>($"servings?first={DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(1):yyyy-MM-dd}&baby_id={baby}")).Servings);
+    }
+
+    [Theory, MemberData(nameof(Ways))]
     public async Task Whats_been_eaten_is_put_right_and_a_reaction_logged_from_it(bool script, int width, bool dark)
     {
         await using var app = await FeedingApp.StartAsync(Containers);

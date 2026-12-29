@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @inject Household Home
 @* All of it in one list, by whichever column is pressed. *@
 <section>
@@ -5,7 +6,7 @@
         <thead><tr>
             @foreach (var (column, name) in Columns)
             {
-                <th scope="col" aria-sort="@(At.Sort == column ? "ascending" : At.Sort == "-" + column ? "descending" : null)"><a href="@At.By(column).Url()">@name@if (At.Sort.TrimStart('-') == column)
+                <th scope="col" aria-sort="@(At.Sort == column ? "ascending" : At.Sort == "-" + column ? "descending" : null)"><a href="@Api.To(At.By(column).Url())">@name@if (At.Sort.TrimStart('-') == column)
                 {
                     <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@(At.Sort[0] == '-' ? "M12 5v14M7 14l5 5 5-5" : "M12 19V5M7 10l5-5 5 5")" /></svg>
                 }</a></th>
@@ -31,7 +32,7 @@
                             }
                             else
                             {
-                                <a href="/feeding/foods/@f.FoodId">@f.Name</a>
+                                <a href="@Api.To($"/feeding/foods/{f.FoodId}")">@f.Name</a>
                             }<small> @f.Amount</small>@if (f.Allergen)
                             {
                                 <small><b class="alg">Allergen</b></small>

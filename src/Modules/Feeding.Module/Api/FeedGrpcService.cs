@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.Authorization;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
-internal sealed class FeedGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines) : FeedService.FeedServiceBase
+[Authorize(Policy = Policies.Member), NeedsFeature(Switches.Feeds)]
+internal sealed class FeedGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines, IFeatures features) : FeedService.FeedServiceBase
 {
     private const string What = "Feed";
 
@@ -39,6 +39,8 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
 
         Task<FeedingEntry> MakeAsync() => records.MakeOnceAsync(entry.ClientId, What, IsFeed, async () =>
         {
+            // Checked only if it's new, as one sent again was recorded before this was turned off.
+            RefuseOff(new(), feed, problems);
             problems.Unless(!request.OnlyIfDue || !feed.VitaminD || await medicines.GetVitaminDClashAsync(entry.DateTime) is null, "only_if_due", "It's too soon for vitamin D, or more than the most.");
             problems.ThrowIfAny();
             return await feeds.CreateEntryAsync(entry);
@@ -55,6 +57,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
             {
                 var problems = new Problems();
                 entry.DateTime = problems.Time(feed.Time, "time", records.Now, required: true);
+                RefuseOff(entry, feed, problems);
                 Apply(entry, feed, problems);
             }, context.CancellationToken)),
         };
@@ -74,6 +77,14 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
         await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken, evenDeleted: true);
         await feeds.RestoreEntryAsync(request.Id);
         return new() { Feed = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken)) };
+    }
+
+    /// <summary>What's turned off can't be added to a feed. What's on it already stays as it is, or can be taken off.</summary>
+    private void RefuseOff(FeedingEntry was, Feed feed, Problems problems)
+    {
+        var used = features.Here();
+        problems.Unless(used[Switches.VitaminD] || !feed.VitaminD || was.VitaminDAdministered, "vitamin_d", Switches.Says(Switches.VitaminD));
+        problems.Unless(used[Switches.Formula] || !feed.Formula || was.IsIF, "breast", Switches.Says(Switches.Formula));
     }
 
     public static bool IsFeed(FeedingEntry e) => e.IsBF || e.IsEBM || e.IsIF;

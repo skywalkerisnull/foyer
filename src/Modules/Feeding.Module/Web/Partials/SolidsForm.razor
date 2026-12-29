@@ -33,7 +33,7 @@
         }
         else
         {
-            <details class="more" open="@Of.Errors.Keys.Any(k => k is not ("" or "notes" or "meal_of_day"))"><summary>@if (Of.Posted["time"] is { Length: > 0 } at)
+            <details class="more" open="@Of.Errors.Keys.Any(k => k is not ("" or "notes" or "meal_of_day" or "also_for" or AlsoFor.Sure))"><summary>@if (Of.Posted["time"] is { Length: > 0 } at)
             {
                 <text>At <span data-at>@at</span>. </text>
             }Add more, or change the time</summary>@Eaten<When /></details>
@@ -42,6 +42,10 @@
     @if (short_ is null)
     {
         <When />
+    }
+    @if (!Of.Editing)
+    {
+        <AlsoFor />
     }
     <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as texture, or how much was eaten" Max="500" />
 </ChildContent></LogShell>

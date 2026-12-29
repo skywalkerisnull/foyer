@@ -12,7 +12,12 @@
   const time = when => at(when).slice(11);
 
   const news = form => [...form.querySelectorAll('[name^=new_food]')].map(box => box.value.trim()).filter(Boolean);
+  // With several children, whose comes first: the bar that lists these is over every child's pages.
   const label = form => {
+    const names = [form.elements.baby?.dataset.name, ...[...form.querySelectorAll('[name=also_for_ids]:checked')].map(one => one.dataset.name)].filter(Boolean);
+    return (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}: ` : names.length ? names[0] + ': ' : '') + what(form);
+  };
+  const what = form => {
     const kind = LOG.exec(form.getAttribute('action'))[1], when = value(form, 'time');
     switch (value(form, '_handler')) {
       case 'log-end': return `Awake at ${time(new Date())}`;
@@ -31,6 +36,23 @@
   };
 
   const shown = box => box.getClientRects().length > 0;
+
+  // With several children, each one's pages are kept apart (worker.js), beside those of no child in particular, which are of whoever was
+  // looked at last when they were kept. To the page of this one; else, when it's a form, to nothing rather than another child's.
+  const CHILDREN = 'feeding.children';
+  const whose = part => (part?.closest('form')?.elements.baby ?? document.querySelector('#main form [name=baby][data-name]'))?.value ?? document.querySelector('#main [data-baby]')?.dataset.baby;
+  const several = () => !!(document.querySelector('#main [data-children]') ?? document.querySelector('#main form [name=baby][data-name]'));
+  const goTo = async (address, baby) => {
+    const to = new URL(address, location.href);
+    if (!baby || !several() || to.searchParams.has('baby')) { location.assign(to); return; }
+    const plain = to.href, path = to.pathname;
+    to.searchParams.set('baby', baby);
+    try {
+      const its = await caches.match(`${path}?baby=${baby}`), any = its ? '' : await (await caches.match(path))?.text() ?? '';
+      if (!its && any && new RegExp(`name="baby" value="${Number(baby)}"|data-baby="${Number(baby)}"`).test(any)) { location.assign(plain); return; }
+    } catch { /* said to be offline, by its own address */ }
+    location.assign(to);
+  };
 
   // What would certainly be refused. Later is too late to put it right.
   const mistake = form => {
@@ -94,9 +116,9 @@
       // Also called for a form on a page just opened, about something kept earlier.
       if (form !== sent) return;
       sent = null;
-      if (then) { location.assign(then); return; }
+      if (then) { goTo(then, whose(form)); return; }
       const panel = form.closest('#log');
-      if (!panel) { location.assign('/feeding/today'); return; }
+      if (!panel) { goTo('/feeding/today', whose(form)); return; }
       document.dispatchEvent(new CustomEvent('feeding:kept'));
       // Noted now: the signal may be back before another page is opened.
       setTimeout(() => { waiting(); late(); });
@@ -130,13 +152,16 @@
     } catch { /* asked again on the next page */ }
   };
 
+  // Whether something kept is for the child this part of the page is about. One kept before forms said so is for the only one there was.
+  const same = (change, part) => { const its = foyer.field(change, 'baby'), here = part.closest('form')?.elements.baby?.value ?? part.closest('[data-baby]')?.dataset.baby; return !its || !here || its === here || change.fields.some(([name, value]) => name === 'also_for_ids' && value === here); };
+
   let unanswered = false;
   document.addEventListener('feeding:states', event => { unanswered = !event.detail.asked; waiting(); });
 
   // Asleep or awake as this phone has it, though the page was kept before that was pressed.
   const formOf = handler => document.querySelector(`.fd form:has(input[name=_handler][value=${handler}])`);
   const slept = () => {
-    const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler'))).pop();
+    const last = foyer.waiting().filter(change => LOG.exec(change.url)?.[1] === 'sleep' && /^log-(start|end)$/.test(foyer.field(change, '_handler')) && [...document.querySelectorAll('.fd form [name=baby]')].every(box => same(change, box))).pop();
     if (!last) return;
     const start = foyer.field(last, '_handler') === 'log-start', want = start ? 'log-end' : 'log-start';
     if (!formOf(want)) {
@@ -160,22 +185,24 @@
 
   const waiting = () => {
     const mine = foyer.waiting().filter(change => LOG.test(change.url)), today = document.getElementById('today');
+    // Only this child's, or a dose the other had would be taken for theirs. The bar has them all.
+    const theirs = today ? mine.filter(change => same(change, today)) : [];
     today?.querySelector('.waits')?.remove();
-    if (today && mine.length > 0) {
+    if (theirs.length > 0) {
       const box = document.createElement('div'), list = document.createElement('ul');
       box.className = 'waits';
       box.setAttribute('role', 'status');
       box.append(Object.assign(document.createElement('p'), { textContent: 'Kept on this phone, not sent yet' }), list);
-      for (const change of mine) list.append(Object.assign(document.createElement('li'), { textContent: change.label }));
+      for (const change of theirs) list.append(Object.assign(document.createElement('li'), { textContent: change.label }));
       today.querySelector('.head').prepend(box);
     }
 
     const [date] = at(new Date()).split(' '), vitaminD = document.querySelector('[data-vitamin-d]');
-    if (vitaminD && mine.some(change => foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
+    if (vitaminD && mine.some(change => same(change, vitaminD) && foyer.field(change, 'vitamin_d') === 'true' && foyer.field(change, 'date') === date)) vitaminD.textContent = 'Given, not sent yet';
 
     for (const state of document.querySelectorAll('[data-medicine]')) {
       const dosed = state.querySelector('.dosed');
-      const words = state.querySelector('span'), given = mine.filter(change => foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
+      const words = state.querySelector('span'), given = mine.filter(change => same(change, state) && foyer.field(change, 'medicine_id') === state.dataset.medicine).pop();
       if (given) {
         dosed?.remove();
         words.textContent = `Given at ${foyer.field(given, 'time')} on this phone. Check how long to wait before giving more.`;
@@ -200,7 +227,26 @@
     form.before(says);
   };
 
+  // A page kept while there was one child says nothing of whose it is, and by now there may be another it could be taken for. Who there are
+  // is known from the last page that came from Foyer itself.
+  const named = () => {
+    const says = document.querySelector('#main [data-children]'), its = document.querySelector('#main > .wrap.fd, #main > .fd-strip .wrap.fd');
+    if (!foyer.saved || !foyer.offline()) {
+      if (says) localStorage.setItem(CHILDREN, says.dataset.children);
+      else if (its?.matches('[data-baby]')) localStorage.removeItem(CHILDREN);
+      return;
+    }
+    const known = JSON.parse(localStorage.getItem(CHILDREN) ?? 'null'), baby = its?.dataset.baby ?? its?.querySelector('form [name=baby]')?.value;
+    if (says || !known || !baby) return;
+    const name = known[baby], p = Object.assign(document.createElement('p'), { className: name ? 'lead' : 'wrong', textContent: name ?? "This was kept before there was more than one child, and can't say whose it is. Open it again when there's a connection." });
+    if (!name) { its.replaceChildren(p); return; }
+    p.dataset.children = JSON.stringify(known);
+    (its.querySelector('.head') ?? its).append(p);
+    for (const box of its.querySelectorAll('form [name=baby]')) if (known[box.value]) box.dataset.name = known[box.value];
+  };
+
   foyer.onPage(() => {
+    named();
     waiting();
     late();
     after();
@@ -236,9 +282,9 @@
     if (!link || event.button > 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    location.assign(link.href);
+    goTo(link.href, whose());
   }, true);
   // One bar of signal, or a phone just woken: don't wait on it.
   document.addEventListener('htmx:beforeSend', event => { if (panel(event.detail.elt)) event.detail.xhr.timeout = 4000; });
-  for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) document.addEventListener(lost, event => { if (panel(event.detail.elt)) location.assign(event.detail.elt.href); });
+  for (const lost of ['htmx:sendError', 'htmx:timeout', 'htmx:responseError']) document.addEventListener(lost, event => { if (panel(event.detail.elt)) goTo(event.detail.elt.href, whose()); });
 })();

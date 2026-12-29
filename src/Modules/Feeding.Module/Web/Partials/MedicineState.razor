@@ -10,12 +10,12 @@
         else
         {
             <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@(IsMax ? "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM7.5 12h9" : "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2")" /></svg>
-            <span>@(IsMax ? $"{Of.Status.DosesInPeriod} given in {Of.PeriodHours}h, the most is {Of.MaxDoses}. " : "")Wait until @Home.When(Of.Status.NextDoseTime)</span>
+            <span>@(IsMax ? $"{Of.Status.DosesInPeriod} given in {Limits.PeriodHours}h, the most is {Limits.MaxDoses}. " : "")Wait until @Home.When(Of.Status.NextDoseTime)</span>
         }
     </small>
-    <small class="dosed">@Words.List(Last, IsMax || !Of.HasMaxDoses ? "" : $"{Of.Status.DosesInPeriod} of {Of.MaxDoses} in {Of.PeriodHours}h")@if (Of.Status.NextDoseTime is { } next)
+    <small class="dosed">@Words.List(Last, IsMax || !Limits.HasMaxDoses ? "" : $"{Of.Status.DosesInPeriod} of {Limits.MaxDoses} in {Limits.PeriodHours}h")@if (Of.Status.NextDoseTime is { } next)
         {<text>, next in <time datetime="@next.ToDateTime().ToString("yyyy-MM-ddTHH:mm:ssZ")" data-until>@Household.Span(Home.MinutesUntil(next))</time></text>}
-        @if (Of.HasMaxDoses)
+        @if (Limits.HasMaxDoses)
         {
             <span class="uses" style="@Used" aria-hidden="true"></span>
         }
@@ -24,8 +24,10 @@
 
 @code {
     [Parameter, EditorRequired] public Medicine Of { get; set; } = null!;
+    /// <summary>This child's own, or the usual.</summary>
+    private MedicineLimits Limits => Of.ForBaby.Limits;
     private bool IsMax => Of.Status.State == Feeding.Contracts.V1.MedicineState.MaxReached;
     private string Last => Of.Status.LastDoseTime is { } last ? $"Last {Home.When(last)}" : "No dose recorded yet";
     /// <summary>A part for each dose there may be, as far as they can be told apart.</summary>
-    private string Used => FormattableString.Invariant($"--of:{(Of.MaxDoses is >= 1 and <= 12 ? Of.MaxDoses : 1)};--used:{Math.Min(100, 100 * Of.Status.DosesInPeriod / Math.Max(1, Of.MaxDoses))}%");
+    private string Used => FormattableString.Invariant($"--of:{(Limits.MaxDoses is >= 1 and <= 12 ? Limits.MaxDoses : 1)};--used:{Math.Min(100, 100 * Of.Status.DosesInPeriod / Math.Max(1, Limits.MaxDoses))}%");
 }

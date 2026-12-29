@@ -610,12 +610,13 @@ public sealed class ChatService
 
     private async Task<BabyNames?> NamesAsync(FeedingContext db, CancellationToken ct)
     {
-        if (_caps.NamesTheBaby || (await _baby.GetAsync()).Name is not { } name) return null;
-        // Deleted ones too: a reaction still names them.
-        return BabyNames.Of(name, [
-            .. await db.SolidFoods.IgnoreQueryFilters().Select(f => f.Name).ToListAsync(ct),
-            .. await db.Meals.IgnoreQueryFilters().Select(m => m.Name).ToListAsync(ct),
-            .. await db.Medicines.IgnoreQueryFilters().Select(m => m.Name).ToListAsync(ct)]);
+        if (_caps.NamesTheBaby) return null;
+        // Every child's: notes about one name the others. Deleted foods too: a reaction still names them.
+        var (names, baby) = (await Children.NamesAsync(db, ct), WhoseRecords.Baby);
+        return BabyNames.Of(string.Join(' ', names.Where(n => n.Baby == baby).Select(n => n.Name)), [
+            .. await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Select(f => f.Name).ToListAsync(ct),
+            .. await db.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).Select(m => m.Name).ToListAsync(ct),
+            .. await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).Select(m => m.Name).ToListAsync(ct)], names.Where(n => n.Baby != baby).Select(n => n.Name));
     }
 
     // ── System prompt ──────────────────────────────────────────────────────
@@ -625,6 +626,8 @@ public sealed class ChatService
         var localNow = _tz.ConvertUtcToUserLocal(DateTime.UtcNow);
         string babyName = "the baby";
         string? age = null;
+        using var db = _factory.CreateDbContext();
+        var several = await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).CountAsync() > 1;
         try
         {
             var profile = await _baby.GetAsync();
@@ -648,6 +651,10 @@ public sealed class ChatService
         sb.AppendLine("- Describe patterns and trends only. For any health concern, advise contacting a GP, child health nurse, or 13 HEALTH (13 43 25 84).");
         sb.AppendLine("- Use METRIC units only (mL, g, kg, cm, °C), 24-hour time, and DD/MM/YYYY dates.");
         sb.AppendLine("- Be warm and clear. Reason enough to get it right, then answer plainly — don't pad. If the records genuinely don't cover something, say so rather than guessing.");
+        if (!_caps.NamesTheBaby && several)
+        {
+            sb.AppendLine("- \"Another child\" in a note is somebody else in the family. Nothing said of them is about the baby.");
+        }
         if (!string.IsNullOrEmpty(convo.SourceLabel))
         {
             sb.AppendLine($"- This conversation was opened from: {convo.SourceLabel}.");

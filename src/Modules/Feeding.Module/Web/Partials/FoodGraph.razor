@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @* What's made from what, drawn. Each is a link to itself chosen, so it works without a script; with one, it's lit where it is (foods.js). *@
 <p class="n">@Words.Count(shown.Count(i => i.Meal is null), "food", "foods"), @Words.Count(shown.Count(i => i.Meal is not null), "meal", "meals"), @Words.Count(web.Links.Count(l => seen.Contains(l.From.Key) && seen.Contains(l.To.Key)), "link", "links")</p>
 <svg class="web" width="@web.Width" height="@web.Height" viewBox="0 0 @web.Width @web.Height" role="group" aria-label="What's made from what, drawn. The same is in lists below.">
@@ -18,7 +19,7 @@
     @foreach (var n in web.Nodes)
     {
         var i = n.Item;
-        <a class="@Class(i)" data-find="@i.Finds" href="@To(i)" data-panel aria-current="@(At.Open == i.Key ? "true" : null)" aria-label="@Say(i)">
+        <a class="@Class(i)" data-find="@i.Finds" href="@Api.To(To(i))" data-panel aria-current="@(At.Open == i.Key ? "true" : null)" aria-label="@Say(i)">
             <rect x="@n.X" y="@n.Y" width="@n.Wide" height="@FoodWeb.Tall" rx="@(i.Meal is null ? 10 : 22)" />
             <path class="is" transform="translate(@(n.X + 11) @(n.Y + 13)) scale(.75)" d="@FoodStateLine.ShapeOf(i.State, i.Named)" />
             @((MarkupString)$"<text x=\"{n.X + 35}\" y=\"{n.Y + 27}\">{(i.Meal is null ? "" : "<tspan class=\"kind\">Meal </tspan>")}{System.Net.WebUtility.HtmlEncode(n.Name)}</text>")

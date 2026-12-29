@@ -1,8 +1,9 @@
 namespace Feeding.Models.Medications;
 
-public class MedicationDose : IMadeOnce
+public class MedicationDose : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
     public int MedicineId { get; set; }
     public Medicine Medicine { get; set; } = null!;
 

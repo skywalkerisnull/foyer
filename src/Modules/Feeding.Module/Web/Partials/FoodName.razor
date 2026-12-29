@@ -1,3 +1,4 @@
+@inject FeedingClient Api
 @inject Rights Rights
 @* To a food's own page, or a meal's for someone who may change it. *@
 @if (Of.Meal is not null && !Rights.Food)
@@ -6,7 +7,7 @@
 }
 else
 {
-    <a class="fname" href="/feeding/@(Of.Meal is null ? "foods" : "meals")/@Of.Id">@Of.Name</a>
+    <a class="fname" href="@Api.To($"/feeding/{(Of.Meal is null ? "foods" : "meals")}/{Of.Id}")">@Of.Name</a>
 }
 
 @code {

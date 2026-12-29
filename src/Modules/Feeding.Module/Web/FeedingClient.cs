@@ -8,18 +8,74 @@ namespace Feeding.Module.Web;
 /// <summary>The record has changed since it was read.</summary>
 public sealed class ApiChangedException() : Exception("The record has changed since it was read.");
 
-/// <summary>The API, for Feeding's own pages: the same routes any other client uses.</summary>
-public sealed class FeedingClient(HttpClient http) : ApiClient(http)
+/// <summary>The API, for Feeding's own pages: the same routes any other client uses. Every call says the child <see cref="CurrentBaby"/> does.</summary>
+public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClient(http)
 {
     private const string At = "feeding/v1/";
     /// <summary>For files, which aren't messages.</summary>
     private readonly HttpClient files = http;
 
+    private new async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new() => await base.SendAsync<T>(method, await ForAsync(url, body), body, ct);
+
+    /// <summary>The address with the child in it. A request that's all body takes it there.</summary>
+    private async Task<string> ForAsync(string url, IMessage? body = null)
+    {
+        if (await whose.IdAsync(ListAsync) is not { } baby) return url;
+        if (body?.Descriptor.FindFieldByName("baby_id") is not { } field) return $"{url}{(url.Contains('?', StringComparison.Ordinal) ? '&' : '?')}baby_id={baby}";
+        field.Accessor.SetValue(body, baby);
+        return url;
+    }
+
+    private async Task<IReadOnlyList<Baby>> ListAsync() => (await base.SendAsync<ListBabiesResponse>(HttpMethod.Get, At + "babies", null, default)).Babies;
+
+    /// <summary>Every child, those put away too, in the order they're shown. Asked once for a request.</summary>
+    public Task<IReadOnlyList<Baby>> BabiesAsync() => whose.AllAsync(ListAsync);
+
+    /// <summary>For a form to carry. Sent without one and refused, it's the only child there is, or it stays without.</summary>
+    public async Task<int?> WhoseAsync() => await whose.IdAsync(ListAsync) ?? (await BabiesAsync() is [var one] ? one.Id : null);
+
+    /// <summary>For what goes child by child.</summary>
+    public IDisposable Only(Baby baby) => whose.Only(baby.Id);
+
+    /// <summary>The child a page is about, for its script to ask again about the same one. Null until something has been asked.</summary>
+    public int? Baby => whose.Known;
+
+    /// <summary>The child, when there's more than one to tell apart. One who's put away counts: their records are still here, and may be what's shown.</summary>
+    public async Task<int?> OneOfSeveralAsync() => (await BabiesAsync()).Count > 1 ? await WhoseAsync() : null;
+
+    /// <summary>For the end of an address, when it has to say which.</summary>
+    public async Task<string> AddressAsync() => await OneOfSeveralAsync() is { } baby ? $"{CurrentBaby.Field}={baby}" : "";
+
+    /// <summary>To a page of the same child's: another tab may have gone on to another since.</summary>
+    public async Task<string> ToAsync(string address) => await AddressAsync() is { Length: > 0 } which ? $"{address}{(address.Contains('?', StringComparison.Ordinal) ? '&' : '?')}{which}" : address;
+
+    /// <summary>For a form that only looks, to carry. Known once the page has been answered.</summary>
+    public int? OneOfSeveral => whose.OneOfSeveral;
+
+    /// <summary>The same for a link, once the page has been answered about its child, which it has when there's anything to draw.</summary>
+    public string To(string address)
+    {
+        // One that says already, or that isn't Feeding's own, is left as it is.
+        if (whose.OneOfSeveral is not { } baby || !address.StartsWith("/feeding", StringComparison.Ordinal) || address.Contains($"?{CurrentBaby.Field}=", StringComparison.Ordinal) || address.Contains($"&{CurrentBaby.Field}=", StringComparison.Ordinal)) return address;
+        var (path, part) = address.Split('#', 2) is [var before, var after] ? (before, "#" + after) : (address, "");
+        return $"{path}{(path.Contains('?', StringComparison.Ordinal) ? '&' : '?')}{CurrentBaby.Field}={baby}{part}";
+    }
+
+    /// <summary>What the child is called where it has to be said, or nothing.</summary>
+    public async Task<string> NameAsync() => await OneOfSeveralAsync() is { } id && await BabiesAsync() is var all && all.FirstOrDefault(b => b.Id == id) is { } baby ? Words.Name(all, baby) + (baby.PutAway ? ", put away" : "") : "";
+
+    public async Task<IReadOnlyList<Baby>> BabiesWithDeletedAsync(CancellationToken ct) => (await base.SendAsync<ListBabiesResponse>(HttpMethod.Get, At + "babies?show_deleted=true", null, ct)).Babies;
+    public Task<Baby> AddAsync(Baby baby, CancellationToken ct) => base.SendAsync<Baby>(HttpMethod.Post, At + "babies", baby, ct);
+    public Task DeleteBabyAsync(int id, CancellationToken ct) => base.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, $"{At}babies/{id}", null, ct);
+    public Task<Baby> RestoreBabyAsync(int id, CancellationToken ct) => base.SendAsync<Baby>(HttpMethod.Post, $"{At}babies/{id}:restore", null, ct);
+
     public Task<GetTodayResponse> TodayAsync(string zone, CancellationToken ct) => SendAsync<GetTodayResponse>(HttpMethod.Get, $"{At}today?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     /// <summary>However long ago it was, and nothing else of the day.</summary>
     public async Task<Feed?> LastFeedAsync(CancellationToken ct) => (await SendAsync<ListFeedsResponse>(HttpMethod.Get, At + "feeds?latest=1", null, ct)).Feeds.FirstOrDefault();
     public async Task<IReadOnlyList<TimelineEntry>> TimelineAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
-        (await SendAsync<ListTimelineResponse>(HttpMethod.Get, $"{At}timeline?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Entries;
+        (await TimelineAnswerAsync(from, to, zone, deleted, ct)).Entries;
+    public Task<ListTimelineResponse> TimelineAnswerAsync(DateOnly from, DateOnly to, string zone, bool deleted, CancellationToken ct) =>
+        SendAsync<ListTimelineResponse>(HttpMethod.Get, $"{At}timeline?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct);
 
     public async Task<IReadOnlyList<Medicine>> MedicinesAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines", null, ct)).Medicines;
 
@@ -36,7 +92,9 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public Task<Event> AddAsync(Event happened, CancellationToken ct) => SendAsync<Event>(HttpMethod.Post, At + "events", happened, ct);
     public async Task<IReadOnlyList<Event>> EventsAsync(string words, CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?query={Uri.EscapeDataString(words)}", null, ct)).Events;
     public async Task<IReadOnlyList<Event>> EventsAsync(CancellationToken ct) => (await SendAsync<ListEventsResponse>(HttpMethod.Get, $"{At}events?all_time=true", null, ct)).Events;
-    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct) => SendAsync<Medicine>(HttpMethod.Post, At + "medicines", medicine, ct);
+    /// <summary><paramref name="also"/>: other children who have it too.</summary>
+    public Task<Medicine> AddAsync(Medicine medicine, CancellationToken ct, IReadOnlyList<int>? also = null) =>
+        SendAsync<Medicine>(HttpMethod.Post, At + "medicines" + (also is { Count: > 0 } ? "?" + string.Join('&', also.Select(id => $"also_baby_ids={id}")) : ""), medicine, ct);
     public async Task<IReadOnlyList<Medicine>> MedicinesWithDeletedAsync(CancellationToken ct) => (await SendAsync<ListMedicinesResponse>(HttpMethod.Get, At + "medicines?show_deleted=true", null, ct)).Medicines;
 
     /// <summary>A list of records from an instant until now: 92 days at most.</summary>
@@ -65,7 +123,13 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     /// <summary>The zone decides which day a changed time falls on.</summary>
     public Task ChangeAsync<T>(string kind, int id, T record, string zone, CancellationToken ct) where T : IMessage, new() =>
         PutAsync<T>(One(kind, id) + (kind is "solids" or "meal" or "reaction" ? $"?time_zone={Uri.EscapeDataString(zone)}" : ""), record, ct);
-    public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct) => PutAsync<PlannedMeal>(At + "plans", planned, ct);
+    /// <param name="also">Other children to plan it for too.</param>
+    /// <param name="yes">What they've reacted to and it's to be planned anyway, as the refusal gave it.</param>
+    public Task SetPlanAsync(PlannedMeal planned, CancellationToken ct, IEnumerable<int>? also = null, IEnumerable<string>? yes = null)
+    {
+        var more = string.Join('&', (also ?? []).Select(id => $"also_for={id}").Concat((yes ?? []).Select(y => $"also_if_reacted={Uri.EscapeDataString(y)}")));
+        return PutAsync<PlannedMeal>(At + "plans" + (more.Length > 0 ? "?" + more : ""), planned, ct);
+    }
 
     public async Task<IReadOnlyList<Food>> FoodsAsync(string zone, CancellationToken ct, bool deleted = false) =>
         (await SendAsync<ListFoodsResponse>(HttpMethod.Get, $"{At}foods?time_zone={Uri.EscapeDataString(zone)}{(deleted ? "&show_deleted=true" : "")}", null, ct)).Foods;
@@ -76,7 +140,9 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
     public async Task<IReadOnlyList<Serving>> ServingsAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListServingsResponse>(HttpMethod.Get, $"{At}servings?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).Servings;
     public async Task<IReadOnlyList<PlannedMeal>> PlanAsync(DateOnly first, DateOnly last, CancellationToken ct) => (await SendAsync<ListPlannedMealsResponse>(HttpMethod.Get, $"{At}plans?first={first:yyyy-MM-dd}&last={last:yyyy-MM-dd}", null, ct)).PlannedMeals;
     public async Task<IReadOnlyList<Reaction>> ReactionsAsync(CancellationToken ct) => (await SendAsync<ListReactionsResponse>(HttpMethod.Get, At + "reactions", null, ct)).Reactions;
-    public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await SendAsync<CreateServingsResponse>(HttpMethod.Post, At + "servings", sitting, ct)).Servings;
+    public async Task<IReadOnlyList<Serving>> AddAsync(CreateServingsRequest sitting, CancellationToken ct) => (await AddForAllAsync(sitting, ct)).Servings;
+    /// <summary>With what was made for each of the others it's also for.</summary>
+    public Task<CreateServingsResponse> AddForAllAsync(CreateServingsRequest sitting, CancellationToken ct) => SendAsync<CreateServingsResponse>(HttpMethod.Post, At + "servings", sitting, ct);
     /// <summary>Everything eaten along with a serving, which is named as food-12 or meal-7.</summary>
     public Task<Sitting> SittingAsync(string serving, CancellationToken ct) => SendAsync<Sitting>(HttpMethod.Get, Sat(serving), null, ct);
     public Task<Sitting> ChangeAsync(UpdateSittingRequest sitting, CancellationToken ct) => PutAsync<Sitting>(Sat(sitting.Id), sitting, ct);
@@ -99,7 +165,7 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
         }
     }
 
-    /// <summary>There's one baby, so that has no number.</summary>
+    /// <summary>The child's own details have no number: they're of whichever child the call is about.</summary>
     private static string One(string kind, int id) => kind == "baby" ? At + "baby" : At + kind switch
     {
         "feed" => "feeds/", "nappy" => "nappies/", "sleep" => "sleeps/", "dose" => "doses/", "measurement" => "measurements/", "event" => "events/", "medicine" => "medicines/", "reaction" => "reactions/",
@@ -113,30 +179,31 @@ public sealed class FeedingClient(HttpClient http) : ApiClient(http)
 
     public async Task<(byte[] Data, string Type)> ExportAsync(FileKind kind, string first, string last, string zone, CancellationToken ct)
     {
-        var url = $"{At}files/export?kind={(int)kind}&first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}";
+        var url = await ForAsync($"{At}files/export?kind={(int)kind}&first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}");
         using var response = await files.GetAsync(url, ct);
         // What it refuses is said as for any other call.
-        if (!response.IsSuccessStatusCode) await SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Get, url, null, ct);
+        if (!response.IsSuccessStatusCode) await base.SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Get, url, null, ct);
         return (await response.Content.ReadAsByteArrayAsync(ct), response.Content.Headers.ContentType?.MediaType ?? "");
     }
 
     public Task<GetExportCountsResponse> ExportCountsAsync(string first, string last, string zone, CancellationToken ct) =>
         SendAsync<GetExportCountsResponse>(HttpMethod.Get, $"{At}files/counts?first={Uri.EscapeDataString(first)}&last={Uri.EscapeDataString(last)}&time_zone={Uri.EscapeDataString(zone)}", null, ct);
 
-    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept", null, ct);
+    public Task<GetRecordsKeptResponse> RecordsKeptAsync(CancellationToken ct, int only = 0) => SendAsync<GetRecordsKeptResponse>(HttpMethod.Get, At + "files/kept" + (only == 0 ? "" : $"?only_baby_id={only}"), null, ct);
 
-    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, CancellationToken ct) =>
-        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { Confirm = confirm, DeletedBefore = before }, ct);
+    public Task<ClearDeletedResponse> ClearDeletedAsync(string confirm, Google.Protobuf.WellKnownTypes.Timestamp? before, int only, CancellationToken ct) =>
+        SendAsync<ClearDeletedResponse>(HttpMethod.Post, At + "files:clearDeleted", new ClearDeletedRequest { OnlyBabyId = only, Confirm = confirm, DeletedBefore = before }, ct);
 
     public async Task<ImportRecordsResponse> ImportAsync(byte[] file, bool save, string zone, CancellationToken ct)
     {
         using var content = new ByteArrayContent(file) { Headers = { ContentType = new("application/octet-stream") } };
-        using var response = await files.PostAsync($"{At}files:import?save={(save ? "true" : "false")}&time_zone={Uri.EscapeDataString(zone)}", content, ct);
+        using var response = await files.PostAsync(await ForAsync($"{At}files:import?save={(save ? "true" : "false")}&time_zone={Uri.EscapeDataString(zone)}"), content, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
             case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
+            case HttpStatusCode.NotFound: throw new ApiNotFoundException();
             case HttpStatusCode.BadRequest: throw new ApiValidationException(System.Text.Json.Nodes.JsonNode.Parse(text)?["message"]?.GetValue<string>() ?? "That file can't be read.", new Dictionary<string, string>());
         }
 

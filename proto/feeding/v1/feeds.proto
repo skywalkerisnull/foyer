@@ -90,19 +90,23 @@ message ListFeedsRequest {
   bool show_deleted = 3;
   // Only so many, the latest of them. Then what's left out of the two above is no limit, and there may be any number of days between. 0 for all.
   int32 latest = 4;
+  // Whose, as BabyService says.
+  int32 baby_id = 5;
 }
 message ListFeedsResponse { repeated Feed feeds = 1; }
-message GetFeedRequest { int32 id = 1; }
+message GetFeedRequest { int32 id = 1; int32 baby_id = 2; }
 message GetFeedResponse { Feed feed = 1; }
 message CreateFeedRequest {
   Feed feed = 1;
   // Refuse it, under this field's name, when its vitamin D is too soon or more than the most of a medicine called that.
   bool only_if_due = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message CreateFeedResponse { Feed feed = 1; }
-message UpdateFeedRequest { Feed feed = 1; }
+message UpdateFeedRequest { Feed feed = 1; int32 baby_id = 2; }
 message UpdateFeedResponse { Feed feed = 1; }
-message DeleteFeedRequest { int32 id = 1; }
+message DeleteFeedRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteFeedResponse {}
-message RestoreFeedRequest { int32 id = 1; }
+message RestoreFeedRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreFeedResponse { Feed feed = 1; }

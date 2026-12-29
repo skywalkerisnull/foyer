@@ -21,6 +21,8 @@ service TodayService {
 message GetTodayRequest {
   // An IANA name, such as Australia/Sydney: it decides when today began.
   string time_zone = 1;
+  // Whose, as BabyService says.
+  int32 baby_id = 2;
 }
 
 message GetTodayResponse {
@@ -44,6 +46,8 @@ message GetTodayResponse {
   // Sleeps that ended today, each counted whole, and one under way, up to now.
   int32 sleeps = 14;
   int32 sleep_minutes = 15;
-  // The active ones.
+  // The medicines this child is given.
   repeated Medicine medicines = 16;
+  // What's turned off for this child, by id, such as feeding.sleep. Nothing is said of it above, which isn't the same as there being none.
+  repeated string turned_off = 17;
 }

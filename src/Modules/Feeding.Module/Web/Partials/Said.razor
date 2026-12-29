@@ -1,10 +1,11 @@
+@inject FeedingClient Api
 @* What was just done to an entry opened from a page other than the timeline, and the way back from deleting it. *@
 @if (said is not null)
 {
     <div class="done" role="status"><Icon Name="check" /><span>@said</span>
         @if (undo is { } gone)
         {
-            <UndoButton Kind="@gone.Kind" Id="gone.Id" At="TimelineAt.FromPage(Back)" Name="@(Done!.StartsWith("less", StringComparison.Ordinal) ? "Put it back" : "Undo")" />
+            <UndoButton Kind="@gone.Kind" Id="gone.Id" At="TimelineAt.FromPage(Back, whose)" Name="@(Done!.StartsWith("less", StringComparison.Ordinal) ? "Put it back" : "Undo")" />
         }
     </div>
 }
@@ -15,6 +16,9 @@
     /// <summary>The page, as TimelineAt has it.</summary>
     [Parameter, EditorRequired] public string Back { get; set; } = "";
     private string? said;
+    private int? whose;
+
+    protected override async Task OnInitializedAsync() => whose = await Api.OneOfSeveralAsync();
     private (string Kind, int Id)? undo;
 
     protected override void OnParametersSet() => (said, undo) = Corrections.Done(Done);

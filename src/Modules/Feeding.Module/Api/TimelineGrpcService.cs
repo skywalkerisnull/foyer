@@ -12,8 +12,8 @@ using TimelineEntry = Feeding.Contracts.V1.TimelineEntry;
 
 namespace Feeding.Module.Api;
 
-[Authorize(Policy = Policies.Member)]
-internal sealed class TimelineGrpcService(TimelineDataService timeline, Records records, ZonedSession session, TimeProvider clock) : TimelineService.TimelineServiceBase
+[Authorize(Policy = Policies.Member), NoFeature("Of all of them: it leaves out what's off, and says so.")]
+internal sealed class TimelineGrpcService(TimelineDataService timeline, Records records, ZonedSession session, IFeatures features, TimeProvider clock) : TimelineService.TimelineServiceBase
 {
     private const int MostDays = 93;
     private const string Iso = "yyyy-MM-dd";
@@ -35,21 +35,30 @@ internal sealed class TimelineGrpcService(TimelineDataService timeline, Records 
         var found = await timeline.GetEntriesAsync(from.AddDays(-2), to.AddDays(2), request.ShowDeleted);
         // Today's app leaves these out of its timeline.
         var others = await records.ListAsync<BaseMeasurement>(m => (m.MeasurementType == "Temperature" || m.MeasurementType == "HeadCircumference") && m.DateTime >= from && m.DateTime < to, m => m.DateTime, request.ShowDeleted, context.CancellationToken);
+        var used = features.Here();
         return new()
         {
             Entries =
             {
                 found.Where(e => e.When >= from && e.When < to).Concat(others.Select(m => new Feeding.Components.Shared.V4.Timeline.TimelineEntry(TimelineEntryType.Measurement, m.Id, m.DateTime, m, m.IsDeleted, m.DeletedAt)))
-                    .OrderByDescending(e => e.When).Select(e => new TimelineEntry
+                    .Where(e => used[Switches.Of(Kind(e.Type))]).OrderByDescending(e => e.When).Select(e => new TimelineEntry
                 {
                     Kind = Kind(e.Type), Id = e.EntityId, Time = e.When.ToTimestamp(), Date = LocalTimes.DayOf(e.When, zone).ToString(Iso, CultureInfo.InvariantCulture),
-                    Title = e.Payload is BaseMeasurement m ? MeasurementGrpcService.Name(m) : EntryLabelHelper.Label(e), Detail = e.Payload is BaseMeasurement n ? Web.Words.Of(MeasurementGrpcService.ToContract(n)) : EntryLabelHelper.Sub(e, session), Deleted = e.IsDeleted,
+                    Title = e.Payload is BaseMeasurement m ? MeasurementGrpcService.Name(m) : EntryLabelHelper.Label(e), Detail = e.Payload is BaseMeasurement n ? Web.Words.Of(MeasurementGrpcService.ToContract(n)) : Sub(e, used), Deleted = e.IsDeleted,
                     StartTime = (e.Payload as SleepSession)?.StartTime.ToTimestamp(), UnderWay = e.Payload is SleepSession s && IsUnderWay(s), DeleteTime = e.IsDeleted ? e.DeletedAt?.ToTimestamp() : null,
                     EventCategory = e.Payload is Models.Events.BabyEvent happened ? EventGrpcService.Category(happened) : default, MeasurementKind = e.Payload is BaseMeasurement of ? MeasurementGrpcService.Kind(of) : default,
                     CreateTime = (e.Payload as IRecord)?.CreatedAt.ToTimestamp(),
                 }),
             },
+            TurnedOff = { used.Off(Switches.All.Select(f => f.Id)) },
         };
+    }
+
+    /// <summary>As today's app has it, but for vitamin D when that's off.</summary>
+    private string Sub(Feeding.Components.Shared.V4.Timeline.TimelineEntry e, Used used)
+    {
+        var says = EntryLabelHelper.Sub(e, session);
+        return e.Type != TimelineEntryType.Feed || used[Switches.VitaminD] ? says : string.Join(" · ", says.Split(" · ").Where(s => s != "+Vit D"));
     }
 
     private bool IsUnderWay(SleepSession s) => s is { EndTime: null, IsDeleted: false } && clock.GetUtcNow().UtcDateTime - s.StartTime <= SleepGrpcService.Longest;

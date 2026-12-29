@@ -106,7 +106,7 @@ public class SolidsService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.SolidFoods.IgnoreQueryFilters()
+            ? context.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.SolidFoods.AsQueryable();
 
         return await query
@@ -190,7 +190,7 @@ public class SolidsService
     public async Task RestoreFoodAsync(int id)
     {
         using var context = _contextFactory.CreateDbContext();
-        var food = await context.SolidFoods.IgnoreQueryFilters().FirstOrDefaultAsync(f => f.Id == id);
+        var food = await context.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(f => f.Id == id);
         if (food == null) return;
         food.IsDeleted = false;
         food.DeletedAt = null;
@@ -245,7 +245,7 @@ public class SolidsService
         // Per-food stats across all time (use IgnoreQueryFilters so
         // soft-deleted logs still count toward intro date)
         var allLogs = await context.SolidFoodLogs
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .Where(l => !l.IsDeleted)
             .GroupBy(l => l.FoodId)
             .Select(g => new
@@ -383,7 +383,7 @@ public class SolidsService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = context.SolidFoodLogs
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .Include(l => l.Food)
             .AsQueryable();
 
@@ -441,7 +441,7 @@ public class SolidsService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.SolidFoodLogs.IgnoreQueryFilters()
+            ? context.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.SolidFoodLogs.AsQueryable();
         query = query.Where(l => l.LogDate >= start && l.LogDate <= end);
         if (excludeMealComponents)
@@ -462,7 +462,7 @@ public class SolidsService
     {
         using var context = _contextFactory.CreateDbContext();
         var log = await context.SolidFoodLogs
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .FirstOrDefaultAsync(l => l.Id == id);
         if (log == null) return;
         log.IsDeleted = false;

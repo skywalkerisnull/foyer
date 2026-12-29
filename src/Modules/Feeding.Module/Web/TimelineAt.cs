@@ -8,7 +8,8 @@ namespace Feeding.Module.Web;
 /// <summary>What the timeline shows. It's all in the address, so a reload, Back or a shared link shows the same.</summary>
 /// <param name="From">The first day, where someone chose one. Otherwise it's <paramref name="Days"/> up to <paramref name="Day"/>.</param>
 /// <param name="Kinds">Only these. Empty is every kind, and 0 alone is none of them.</param>
-public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted)
+/// <param name="Baby">Whose, when there are several: another tab may be about another child.</param>
+public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted, int? Baby)
 {
     private const int Most = 90;
 
@@ -16,7 +17,7 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
     public string? Back { get; private init; }
 
     /// <summary>To an entry, from a page other than the timeline.</summary>
-    public static TimelineAt FromPage(string page) => new(null, null, Stretches[0], "ribbon", [], false) { Back = page };
+    public static TimelineAt FromPage(string page, int? baby) => new(null, null, Stretches[0], "ribbon", [], false, baby) { Back = page };
 
     public static readonly IReadOnlyList<(string Id, string Name)> Views = [("list", "List"), ("ribbon", "Ribbon"), ("lanes", "Lanes")];
     public static readonly IReadOnlyList<int> Stretches = [7, 30, Most];
@@ -27,7 +28,8 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         int.TryParse(query["days"], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && Stretches.Contains(days) ? days : Stretches[0],
         Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : "ribbon",
         KindsOf(query["kind"]),
-        query["deleted"] == "true") { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null };
+        query["deleted"] == "true",
+        int.TryParse(query[CurrentBaby.Field], NumberStyles.None, CultureInfo.InvariantCulture, out var baby) ? baby : null) { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null };
 
     /// <summary>The form always sends a 0, as ticks taken off aren't sent: with nothing else it's none, and not everything.</summary>
     private static IReadOnlyList<int> KindsOf(IEnumerable<string?> sent)
@@ -64,7 +66,8 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         {
             var (page, only) = Back.Split('.') is [var p, var o] ? (p, $"{(p == "events" ? "category" : "kind")}={o}") : (Back, "");
             var said = done is null ? "" : $"done={done}";
-            return path == "/feeding/timeline" ? Joined($"/feeding/{page}", only, said) : Joined(path, $"back={Back}", said);
+            var whose = Baby is { } whom ? $"{CurrentBaby.Field}={whom}" : "";
+            return path == "/feeding/timeline" ? Joined($"/feeding/{page}", only, whose, said) : Joined(path, $"back={Back}", whose, said);
         }
 
         List<string> query = [];
@@ -74,6 +77,7 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         query.Add($"view={View}");
         query.AddRange(Kinds.Select(k => $"kind={k}"));
         if (Deleted) query.Add("deleted=true");
+        if (Baby is { } baby) query.Add($"{CurrentBaby.Field}={baby}");
         if (done is not null) query.Add($"done={done}");
         return path + "?" + string.Join('&', query);
     }

@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 namespace Feeding.Services;
 
 /// <summary>
-/// Service for managing formula feeding settings and preferences
+/// How each child's formula is worked out, kept with the child
 /// </summary>
 public class FormulaSettingsService
 {
@@ -27,10 +27,7 @@ public class FormulaSettingsService
     {
         using var context = _contextFactory.CreateDbContext();
         
-        var settingsJson = await context.AppSettings
-            .Where(s => s.Key == "FormulaSettings")
-            .Select(s => s.Value)
-            .FirstOrDefaultAsync();
+        var settingsJson = await Ui.Children.This(context).Select(b => b.FormulaSettings).SingleAsync();
 
         if (string.IsNullOrEmpty(settingsJson))
         {
@@ -55,27 +52,8 @@ public class FormulaSettingsService
     {
         using var context = _contextFactory.CreateDbContext();
         
-        var settingsJson = JsonSerializer.Serialize(settings);
-        
-        var existingSetting = await context.AppSettings
-            .FirstOrDefaultAsync(s => s.Key == "FormulaSettings");
-
-        if (existingSetting != null)
-        {
-            existingSetting.Value = settingsJson;
-            existingSetting.UpdatedAt = DateTime.UtcNow;
-        }
-        else
-        {
-            context.AppSettings.Add(new AppSetting
-            {
-                Key = "FormulaSettings",
-                Value = settingsJson,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            });
-        }
-
+        // Not a change of who the child is, so its own version stays.
+        (await Ui.Children.This(context).SingleAsync()).FormulaSettings = JsonSerializer.Serialize(settings);
         await context.SaveChangesAsync();
     }
 
