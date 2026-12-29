@@ -55,6 +55,8 @@
     [Parameter] public string? Action { get; set; }
     [Parameter] public string Back { get; set; } = "/feeding/today";
     public bool Editing => Action is not null;
+    /// <summary>One of the things there are to give, new.</summary>
+    public bool Adding => Action?.Split('?')[0].EndsWith("/new", StringComparison.Ordinal) == true;
     /// <summary>What's on for its child.</summary>
     public Used On => on!;
     private Used? on;

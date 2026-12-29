@@ -7,9 +7,13 @@
 }
 else
 {
-    <a class="fname" href="@Api.To($"/feeding/{(Of.Meal is null ? "foods" : "meals")}/{Of.Id}")">@Of.Name</a>
+    <a class="fname" href="@Api.To(At(List, Of))">@Of.Name</a>
 }
 
 @code {
+    [CascadingParameter] private FoodsAt? List { get; set; }
+    /// <summary>Its own page, and with a list to come from, the way back to it.</summary>
+    public static string At(FoodsAt? list, FoodItem of) => At(list, of.Meal is null ? "foods" : "meals", of.Id);
+    public static string At(FoodsAt? list, string kind, int id) => $"/feeding/{kind}/{id}" is var path && list is not null ? list.To(path) : path;
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
 }

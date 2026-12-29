@@ -454,9 +454,35 @@
     if (event.key === ' ' && asks(event.target) && pressed !== event.target) event.preventDefault();
   }, true);
 
+  // Where someone was in a list, for when what they opened from it has been saved or deleted, or that undone: the address then says what was done.
+  // What was typed to find one is as it was, too. Without this script it's the same list, from its top.
+  const LISTS = /^\/feeding\/(foods|timeline|today|solids|sleep|observations|events|medicines)$/;
+  const range = () => { const says = new URLSearchParams(location.search); return `${says.get('from') ?? ''} ${says.get('day') ?? ''}`; };
+  document.addEventListener('click', () => {
+    if (!LISTS.test(location.pathname)) return;
+    const place = { path: location.pathname, range: range(), top: window.feedingScrolls()?.scrollTop ?? 0, find: document.querySelector('.fd.finds > .sift input')?.value ?? '' };
+    try { sessionStorage.setItem('feeding-place', JSON.stringify(place)); } catch { /* Then it begins at the top. */ }
+  }, true);
+  const back = () => {
+    if (!LISTS.test(location.pathname) || !new URLSearchParams(location.search).has('done') || document.querySelector('#main [data-land]')) return;
+    let was = null;
+    try { was = JSON.parse(sessionStorage.getItem('feeding-place')); } catch { /* As above. */ }
+    if (was?.path !== location.pathname || was.range !== range()) return;
+    // After the shell has gone to the top.
+    requestAnimationFrame(() => {
+      const find = document.querySelector('.fd.finds > .sift input');
+      if (find && was.find) { find.value = was.find; find.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (!was.top) return;
+      window.feedingScrolls().scrollTop = was.top;
+      // What was done, and its Undo, are at the top of the page.
+      document.querySelector('.wrap.fd > div.done')?.classList.add('stays');
+    });
+  };
+
   const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();
-  document.addEventListener('foyer:page', came);
+  back();
+  document.addEventListener('foyer:page', () => { came(); back(); });
   document.addEventListener('feeding:fresh', () => changes(document));
   // Kept with the page it was in, where it can't be open as it was.
   document.addEventListener('htmx:historyRestore', () => { sheet()?.remove(); came(); });

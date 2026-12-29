@@ -142,7 +142,9 @@
   });
   // Logged from here, it comes back to what's shown now, and not what was when the page came.
   document.addEventListener('htmx:configRequest', event => {
-    if (event.detail.elt.id === 'log-now' && location.pathname === '/feeding/foods') event.detail.path = '/feeding/foods/log' + location.search;
+    if (location.pathname !== '/feeding/foods') return;
+    const path = event.detail.path.split('?')[0];
+    if (event.detail.elt.id === 'log-now' || /^\/feeding\/foods\/(food|recipe)\/\d+\/restore$/.test(path)) event.detail.path = path + location.search;
   });
   document.addEventListener('change', event => event.target.closest?.('.fd .sift-by form')?.requestSubmit());
   document.addEventListener('submit', event => {

@@ -35,7 +35,7 @@
     }
     else
     {
-        <a class="fname" href="@Api.To($"/feeding/foods/{f.FoodId}")">@f.Name</a>
+        <a class="fname" href="@Api.To(FoodName.At(List, "foods", f.FoodId))">@f.Name</a>
     }<small> @f.Amount</small>
     @if (allergens.Contains(f.FoodId))
     {
@@ -44,13 +44,14 @@
 }</p>
 
 @code {
+    [CascadingParameter] private FoodsAt? List { get; set; }
     [Parameter, EditorRequired] public Meal Meal { get; set; } = null!;
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
     /// <summary>All there are, by their keys.</summary>
     [Parameter, EditorRequired] public IReadOnlyDictionary<string, FoodItem> Items { get; set; } = null!;
     /// <summary>On its own page, which has its name at the top and the form to change it below.</summary>
     [Parameter] public bool Page { get; set; }
-    private string Edit => (Page ? "" : $"/feeding/meals/{Meal.Id}") + "#change";
+    private string Edit => (Page ? "" : FoodName.At(List, "meals", Meal.Id)) + "#change";
     private HashSet<int> allergens = [];
     protected override void OnParametersSet() => allergens = [.. Meal.Foods.Where(f => f.Allergens.Count > 0).Select(f => f.FoodId)];
 }

@@ -32,7 +32,7 @@
                             }
                             else
                             {
-                                <a href="@Api.To($"/feeding/foods/{f.FoodId}")">@f.Name</a>
+                                <a href="@Api.To(FoodName.At(At, "foods", f.FoodId))">@f.Name</a>
                             }<small> @f.Amount</small>@if (f.Allergen)
                             {
                                 <small><b class="alg">Allergen</b></small>
