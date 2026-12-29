@@ -351,7 +351,7 @@ public class ChildrenPagesTests(Containers containers)
         var (baby, name, other) = several ? (await ChildrenTests.SecondAsync(api, "Jay"), "Jay", "Wren") : (1, "Wren", "Jay");
         var medicine = await api.PostAsync<Medicine>($"medicines?baby_id={baby}", new Medicine { Name = "Panadol", IntervalHours = 6, Active = true });
         await api.PostAsync<Dose>($"doses?baby_id={baby}", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(5) });
-        await api.PostAsync<Feed>($"feeds?baby_id={baby}", new Feed { BreastMinutes = 12, Time = Rest.Ago(3) });
+        await api.PostAsync<Feed>($"feeds?baby_id={baby}", new Feed { Breast = true, BreastMinutes = 12, Time = Rest.Ago(3) });
         var browser = await app.SignInAsync("sam");
         var (dose, files) = (await browser.PageAsync($"/feeding/log/dose?medicine={medicine.Id}&baby={baby}"), await browser.PageAsync($"/feeding/files?baby={baby}"));
 
@@ -405,23 +405,24 @@ public class ChildrenPagesTests(Containers containers)
         var gone = await ChildrenTests.SecondAsync(api, "Robin");
         await api.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, $"babies/{gone}");
         upload["baby"] = $"{gone}";
-        await RoundAsync("/feeding/files", upload, null);
+        await RoundAsync("/feeding/files", upload, null, HttpStatusCode.NotFound);
         Assert.Equal("", heard.ToString());
 
-        async Task RoundAsync(string to, IEnumerable<KeyValuePair<string, string>> sent, string? whose)
+        async Task RoundAsync(string to, IEnumerable<KeyValuePair<string, string>> sent, string? whose, HttpStatusCode status = HttpStatusCode.OK)
         {
             await browser.PageAsync("/feeding/today?baby=1");
             var (row, side) = ("", "");
-            for (var turn = 0; turn < 10 && (row.Length == 0 || whose is not null && !(row.Contains(whose, StringComparison.Ordinal) && side.Contains(whose, StringComparison.Ordinal))); turn++)
+            for (var turn = 0; turn < (status == HttpStatusCode.OK ? 10 : 1) && (row.Length == 0 || whose is not null && !(row.Contains(whose, StringComparison.Ordinal) && side.Contains(whose, StringComparison.Ordinal))); turn++)
             {
                 using var got = await browser.PostAsync(to, new FormUrlEncodedContent(sent), Ct);
                 var html = await got.Content.ReadAsStringAsync(Ct);
-                Assert.True(got.StatusCode == HttpStatusCode.OK, $"{to}: {(int)got.StatusCode}");
+                Assert.True(got.StatusCode == status, $"{to}: {(int)got.StatusCode}");
                 (row, side) = (Regex.Match(html, "<div class=\"fd round\".*?</nav>", RegexOptions.Singleline).Value, Regex.Match(html, "<a class=\"whose\".*?</a>", RegexOptions.Singleline).Value);
                 Assert.DoesNotContain("Wren", row + side, StringComparison.Ordinal);
             }
 
-            Assert.NotEqual("", row);
+            // A page that isn't there may have nothing round it.
+            if (status == HttpStatusCode.OK) Assert.NotEqual("", row);
             if (whose is not null)
             {
                 Assert.Contains(whose, row, StringComparison.Ordinal);
