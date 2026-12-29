@@ -37,6 +37,9 @@ internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Gu
 
     /// <summary>What they add to its balance, or take off when it is less than zero.</summary>
     public long FilledCents { get; init; }
+
+    /// <summary>For an item that comes to another amount now, its latest payment.</summary>
+    public Guid? LatestId { get; init; }
 }
 
 /// <summary>What a loan with terms is repaid in a year: by those, and by recurring transfers.</summary>

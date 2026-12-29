@@ -168,14 +168,12 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         await PayAsync(home, old, 4_000_00);
         await home.SpendAsync(bank, Day(2026, 12, 4), 4_000_00, "Employer");
 
-        // That of the 18th is nowhere, so it is taken to have come. The item has the old account, so it doesn't know the one in the new bank: that is in the average of other money too, 4,000 / 13 = 307.69 a week,
-        // on the account the budget uses most.
-        Assert.Equal([("Employer", old.Id, 4_000_00), ("Other money in", old.Id, 307_69)], await FirstDayAsync(home));
+        // That of the 18th is nowhere, so it is taken to have come. The one in the new bank is the item's, so it isn't in an average as well.
+        Assert.Equal([("Employer", old.Id, 4_000_00)], await FirstDayAsync(home));
 
         await home.SpendAsync(bank, Day(2026, 12, 18), 4_000_00, "Employer");
 
-        // Neither is made up, and both are in that average: 8,000 / 13.
-        Assert.Equal([("Other money in", old.Id, 615_38)], await FirstDayAsync(home));
+        Assert.Empty(await FirstDayAsync(home));
         // 20,000 less 13 weeks at 700, and the two pays.
         Assert.Equal(18_900_00, (await RunAsync(home)).Points[0].NetWorthCents);
     }

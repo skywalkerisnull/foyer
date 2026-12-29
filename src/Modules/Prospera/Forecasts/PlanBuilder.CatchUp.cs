@@ -151,6 +151,7 @@ public sealed partial class PlanBuilder
 
         var matched = due.SelectMany(d => new[] { d.Occurrence.TransactionId, d.Occurrence.Other?.Id }).OfType<Guid>().ToHashSet();
         var elsewhere = await ElsewhereAsync(items, records, matched, ct);
+        var atAnother = await PaidAtAnotherAmountAsync(items, due, matched, start, ct);
         foreach (var (item, occurrence) in due.Where(d => ours.Contains(d.Item.Id)))
         {
             if (occurrence.State == OccurrenceState.Paid) Shown(item, occurrence);
@@ -203,6 +204,8 @@ public sealed partial class PlanBuilder
 
         void NotShown(RecurringItemEntity item, DueOccurrence unpaid)
         {
+            // It was paid, at an amount that the item doesn't have.
+            if (atAnother.Contains((item.Id, unpaid.Due))) return;
             var ends = item.OtherAccountId is { } end ? new[] { item.AccountId, end } : [item.AccountId];
             var kept = ends.Where(records.Of.ContainsKey).ToList();
             if (kept.All(a => records.Has(a, unpaid.Due)) || kept.Any(a => open[a].OpeningDate > unpaid.Due)) return;
@@ -307,6 +310,20 @@ public sealed partial class PlanBuilder
         void Post(Guid id, string name, Guid account, long cents) => flows.Add(OnFirstDay(id, name, cents < 0 ? FlowKind.Bill : FlowKind.Income, account, null, cents));
 
         Flow OnFirstDay(Guid id, string name, FlowKind kind, Guid account, Guid? to, long cents) => PlanBuilder.OnFirstDay(id, name, kind, account, to, cents, start);
+    }
+
+    /// <summary>The dates before the start that were paid at another amount, as a bill whose price went up.</summary>
+    private async Task<HashSet<(Guid Item, DateOnly Due)>> PaidAtAnotherAmountAsync(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<ItemOccurrence> due, HashSet<Guid> matched, DateOnly start, CancellationToken ct)
+    {
+        var late = due.Where(d => d.Item.Kind != RecurringKind.Transfer && d.Occurrence.Due < start && d.Occurrence.State is not (OccurrenceState.Paid or OccurrenceState.Skipped)).Select(d => d.Item.Id).ToHashSet();
+        var its = items.Where(i => late.Contains(i.Id) && i.MatchText.Length > 0).ToList();
+        if (its.Count == 0) return [];
+        var (accounts, first) = (its.Select(i => i.AccountId).Distinct().ToList(), start.AddDays(-ShownDays));
+        var rows = await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= first && t.Date < start && t.TransferId == null && t.TransferAccountId == null && !db.PaymentAnswers.Any(a => a.TransactionId == t.Id))
+            .Select(t => new Recurring.Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct);
+        var paid = due.Where(d => d.Occurrence.PaidOn is not null).Select(d => (d.Item.Id, d.Occurrence.PaidOn)).ToHashSet();
+        // In the averages one may be weeks from its date. That is too far to say that a bill isn't late: a council's other fee is no rates.
+        return [.. AtAnotherAmount(its, rows, matched, paid, start.AddDays(-1)).Where(s => s.On >= s.Due.AddDays(-occurrences.Match.EarliestDays) && s.On <= s.Due.AddDays(occurrences.Match.DaysAfter)).Select(s => (s.Item, s.Due))];
     }
 
     /// <summary>

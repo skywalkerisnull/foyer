@@ -1089,6 +1089,9 @@ enum ForecastGapKind {
   // Transfers between two accounts that nothing else was like aren't repeated. The
   // account is the one the money went to, or the one it left when the other has no transactions here.
   FORECAST_GAP_KIND_ONE_OFF_TRANSFER_LEFT_OUT = 33;
+  // The latest payments of a recurring item were another amount than it says. They aren't counted besides it, and the forecast goes on with
+  // what it says.
+  FORECAST_GAP_KIND_ITEM_AMOUNT_CHANGED = 34;
 }
 
 // Something a forecast lacks, took for granted or left out.
@@ -1103,7 +1106,8 @@ message ForecastGap {
   string item_id = 4;
   // What was done about it and what to enter instead, in plain words. Empty for an assistant.
   string message = 5;
-  // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
+  // For an average, what it comes to a week. Spending whose months differ in the same way each year has each month's part of it
+  // in the forecast, and this is a usual week of the year. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;
   // For an average, the first day it is of. Not set otherwise.
   google.type.Date history_from = 7;
@@ -1122,6 +1126,8 @@ message ForecastGap {
   int32 days_filled = 12;
   // What those days add to the account's balance on the first day, by what was due and what is usual; negative when they take off.
   int64 filled_cents = 13;
+  // For a recurring item whose latest payments were another amount, the id of the latest one. Empty otherwise, and for an assistant.
+  string latest_transaction_id = 14;
 }
 
 // A payment or transfer that a forecast doesn't repeat, or that it can't tell of.
