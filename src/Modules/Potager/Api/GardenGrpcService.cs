@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The garden's map (docs/adr/0016).</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts) : GardenService.GardenServiceBase
+public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, GardenConditions conditions, Frosts frosts, Supports supports) : GardenService.GardenServiceBase
 {
     private const string Moved = "Someone moved this while you had it open.";
 
@@ -26,20 +26,24 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         if (on is { } then)
         {
             var those = await AreaNames.ReadAsync(db, ct);
-            return new() { On = then.Day(), Areas = { those.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], then, those)) } };
+            var was = new GetGardenResponse { On = then.Day(), Areas = { those.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], then, those)) } };
+            AddSupports(was, await supports.NowAsync(ct, then), supports.Which(request.Shade), then);
+            return was;
         }
 
         var wicking = await boxes.NowAsync(ct);
         var due = await DueAsync(wicking, ct);
         var cold = (await frosts.TonightAsync(ct))?.Frost.Beds ?? [];
         var areas = wicking.Areas;
-        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id))) } };
+        var response = new GetGardenResponse { Areas = { areas.All.Select(ToContract) }, Beds = { beds.Select(b => BedGrpcService.ToContract(b, growing[b.Id], today, areas, Marks(due, cold, b.Id, growing[b.Id]), Water(wicking, b.Id), supports.Needs)) } };
         if (wicking.Weather is { } home)
         {
             (response.WeatherLine, response.WeatherStale, response.Credit, response.CreditUrl) = (WeatherLine.Of(home, now, today), home.Oldest is { } at && now - at >= HomeWeather.Stale, home.Credit, home.CreditUrl);
             response.WeatherAsOf = home.Oldest?.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture) ?? "";
         }
 
+        AddSupports(response, await supports.NowAsync(ct, home: wicking.Weather), supports.Which(request.Shade), today);
+        if (await supports.WindAsync(ct) is { Length: > 0 } wind) response.Notes.Add(wind);
         if (await gardeners.WhoAsync(context.User(), ct) is { } who)
         {
             var since = now - MapPlaces.Undoable;
@@ -48,6 +52,19 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         }
 
         return response;
+    }
+
+    private static void AddSupports(GetGardenResponse response, SupportsNow now, ShadeDay shade, DateOnly day)
+    {
+        response.Shade = now.Latitude is null ? ShadeDay.Unspecified : shade;
+        response.Supports.AddRange(now.All.Select(s => SupportGrpcService.ToContract(s, now)));
+        if (shade == ShadeDay.Off || now.Latitude is not { } latitude) return;
+        var of = shade == ShadeDay.Midwinter ? Shade.Midwinter(latitude, day.Year) : day;
+        static int Whole(double cm) => (int)Math.Round(cm, MidpointRounding.AwayFromZero);
+        response.Shadows.AddRange(from s in now.All
+                                  let shadow = now.ShadowOf(s, of, shade == ShadeDay.Midwinter ? null : day)
+                                  where shadow is not null
+                                  select new SupportShadow { SupportId = s.Id.ToString(), AcrossCm = Whole(shadow.Value.AcrossCm), DownCm = Whole(shadow.Value.DownCm), LengthCm = Whole(shadow.Value.Length) });
     }
 
     /// <summary>What the map marks is what Jobs says: something picked yesterday isn't marked again today.</summary>
@@ -73,7 +90,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var areas = wicking.Areas;
         return new()
         {
-            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing), Water(wicking, id)),
+            Bed = BedGrpcService.ToContract(bed, growing, today, areas, Marks(await DueAsync(wicking, ct), (await frosts.TonightAsync(ct))?.Frost.Beds ?? [], id, growing), Water(wicking, id), supports.Needs),
             Free = { bed.Kind == (short)BedKind.Tree ? [] : BedPlots.Free(bed, growing, areas) },
             Before = { all.Where(p => p.FinishedOn is not null).OrderByDescending(p => p.FinishedOn).ThenByDescending(p => p.StartedOn).Select(p => PlantingGrpcService.ToContract(p, today, areas)) },
             Families = { !Rotation.In((BedKind)bed.Kind) ? [] : Rotation.Waiting(today, BedPlots.Grown(all), conditions.Rest).Select(g => new FamilyHere { Family = g.Family, FamilyName = Rotation.Name(g.Family), PlantName = g.Plant, LastOn = g.To.Day(), ClearOn = Rotation.Clear(g, conditions.Rest).Day() }) },
@@ -100,6 +117,8 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         Say(area, said);
         if (await db.Beds.Where(b => b.AreaId == area.Id && (b.XCm > said.WidthCm || b.YCm > said.LengthCm)).OrderBy(b => b.NameKey).Select(b => new { b.Name, Across = b.XCm > said.WidthCm }).FirstOrDefaultAsync(ct) is { } outside)
             Problems.Throw(outside.Across ? "width_cm" : "length_cm", $"{outside.Name} would be outside it. Move that first.");
+        if (await db.Supports.AsNoTracking().Where(s => s.AreaId == area.Id && (s.X1Cm > said.WidthCm || s.X2Cm > said.WidthCm || s.Y1Cm > said.LengthCm || s.Y2Cm > said.LengthCm)).OrderBy(s => s.AddedAt).FirstOrDefaultAsync(ct) is { } past)
+            Problems.Throw(past.X1Cm > said.WidthCm || past.X2Cm > said.WidthCm ? "width_cm" : "length_cm", $"{SupportText.The(past, new([area]), start: true)} would be outside it. Move that first.");
         await db.SaveNamedAsync("Area", area.Name, ct);
         await held.CommitAsync(ct);
         return new() { Area = ToContract(area) };
@@ -113,6 +132,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         await using var held = await db.Database.BeginTransactionAsync(ct);
         var area = await HeldAreaAsync(request.Id, ct);
         if (await db.Beds.CountAsync(b => b.AreaId == area.Id, ct) is > 0 and var there) Problems.Throw("id", $"There {(there == 1 ? "is a bed" : $"are {there} beds")} on its map. Move {(there == 1 ? "it" : "them")} to another area, or take {(there == 1 ? "it" : "them")} off the map, first.");
+        if (await db.Supports.AnyAsync(s => s.AreaId == area.Id, ct)) Problems.Throw("id", "There's something to climb standing in it. Move or remove that first.");
         db.Areas.Remove(area);
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
@@ -172,6 +192,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
         var why = bed.UpdatedAt != move.MadeRevision || MapPlaces.IsKept(move) ? "It's been changed since, so that can't be undone."
             : !Fits(move.Before, areas) ? "Its area has been made smaller since, so that can't be undone."
             : move.Added && await db.Plantings.AnyAsync(p => p.BedId == bed.Id, ct) ? "Something has been planted there since, so it stays."
+            : move.Added && await db.Supports.AnyAsync(s => s.BedId == bed.Id, ct) ? "There's something to climb on it since, so it stays."
             : move.Added && await db.Fills.AnyAsync(f => f.BedId == bed.Id, ct) ? "Its water has been recorded since, so it stays." : "";
         if (why.Length > 0)
         {

@@ -18,10 +18,20 @@
         </div>
         @if (area is not null)
         {
-            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" On="@now.On" /><GardenMap On="@now.On" Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" MayPlant="@(may && then is null)" /></div>
+            <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" On="@now.On" /><GardenMap On="@now.On" Area="area" Several="its is not null" Beds="[.. here.Where(b => b.Placement is not null)]" Zoom="Zoom ?? 1" Supports="now.Supports" Shadows="now.Shadows" MayPlant="@(may && then is null)" />
+            @if (climbing.Count > 0 && now.Shade != ShadeDay.Unspecified)
+            {
+                <div class="shades">
+                    <p class="n" id="shade">Shade at midday, on the map</p>
+                    @foreach (var shadow in now.Shadows) { @if (climbing.FirstOrDefault(s => s.Id == shadow.SupportId) is { } s) { <p>@s.Called shades @GardenText.Length(shadow.LengthCm).</p> } }
+                    <div class="btns" role="group" aria-labelledby="shade">@foreach (var (which, name) in Shades) { <a class="btn @(which == now.Shade ? "p" : null)" href="@($"{Here}?{(now.On.Length > 0 ? $"on={now.On}&" : "")}shade={which.ToString().ToLowerInvariant()}")" aria-current="@(which == now.Shade ? "true" : null)">@name</a> }</div>
+                </div>
+            }
+            </div>
         }
         <div class="col">
         @if (then is { } that) { <section><h2>The garden on @that.ToString("d MMMM yyyy", CultureInfo.GetCultureInfo("en-AU"))</h2><p class="n">What was in the ground, in the beds as they are now.</p><a href="@Here">Back to today</a></section> }
+        @if (now.Notes.Count > 0) { <section>@foreach (var note in now.Notes) { <p class="marked">@note</p> }</section> }
         @if (now.Beds.Count == 0)
         {
             <section class="empty">
@@ -70,6 +80,13 @@
                 }
             </section>
         }
+        @if (climbing.Count > 0)
+        {
+            <section>
+                <h2>To climb</h2>
+                @foreach (var s in climbing) { <SupportRow Its="s" Shade="@Shaded(s)" /> }
+            </section>
+        }
         @if (past.Count > 0)
         {
             <section>
@@ -98,7 +115,12 @@
     [SupplyParameterFromQuery] private int? Zoom { get; set; }
     /// <summary>A day before today, to see what was in then.</summary>
     [SupplyParameterFromQuery] private string? On { get; set; }
+    /// <summary>Whose shade: "off", "today" or "midwinter". The home's choice when it isn't said.</summary>
+    [SupplyParameterFromQuery(Name = "shade")] private string? ShadeOf { get; set; }
     [Parameter] public Guid? AreaId { get; set; }
+    private static readonly (ShadeDay, string)[] Shades = [(ShadeDay.Today, "Today"), (ShadeDay.Midwinter, "Midwinter"), (ShadeDay.Off, "Off")];
+    private IReadOnlyList<Support> climbing = [];
+    private string Shaded(Support s) => now!.Shadows.FirstOrDefault(x => x.SupportId == s.Id) is { } shadow ? $"Shades {GardenText.Length(shadow.LengthCm)} at midday{(now.Shade == ShadeDay.Midwinter ? " at midwinter" : "")}" : "";
     private DateOnly? then;
     private (string Name, string On)[] seasons = [];
     private GetGardenResponse? now;
@@ -121,12 +143,14 @@
         var season = GardenSeason.Of(Clock.Today);
         seasons = [(season.Name, ""), .. Enumerable.Range(1, 3).Select(back => season.From.AddMonths(1 - 3 * back).AddDays(14)).Select(middle => (GardenSeason.Of(middle).Name, Iso(middle)))];
         var all = then is null ? Api.PlantingsAsync(ct: Context.RequestAborted) : null;
-        var found = then is { } that ? await Api.GardenOnAsync(Iso(that), Context.RequestAborted) : await Api.GardenAsync(Context.RequestAborted);
+        var shade = Enum.TryParse<ShadeDay>(ShadeOf, true, out var said) && Enum.IsDefined(said) ? said : ShadeDay.Unspecified;
+        var found = await Api.GardenOnAsync(then is { } that ? Iso(that) : "", Context.RequestAborted, shade);
         if (all is not null) past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(8)];
         area = AreaPages.Shown(Context, found.Areas, AreaId?.ToString());
         its = found.Areas.Count > 1 ? area!.Id : null;
         if (AreaId is not null) AreaPages.Remember(Context, its, Clock.Now);
         here = [.. found.Beds.Where(b => b.Placement is null || b.Placement.AreaId == area?.Id)];
+        climbing = [.. found.Supports.Where(s => s.AreaId.Length == 0 || area is null || s.AreaId == area.Id)];
         now = found;
     }
 }

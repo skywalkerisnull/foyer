@@ -8,6 +8,7 @@
 <PanelPage Title="Stop envelope" Subtitle="@read.Envelope.Name" Back="@($"/prospera/week/envelopes/{Id}")">
     <PostForm Action="@($"/prospera/week/envelopes/{Id}/stop")" Submit="Stop envelope" Danger="true" Keep="@($"Keep {read.Envelope.Name}")" Said="@($"{read.Envelope.Name} stops")">
         <input type="hidden" name="version" value="@read.Envelope.Version" />
+        <input type="hidden" name="week_number" value="@read.At.Budget.WeekNumber" />
         <p>Its history stays. What it holds then, or owes, goes back to @BudgetText.NoJob.ToLowerInvariant(), and later spending is in no envelope.</p>
         @if (goals > 0) { <p>@(goals == 1 ? "Its goal stays" : "Its goals stay") too, but without anything to follow.</p> }
         <Field Name="from_week" Label="First week without it" Type="date" Value="@DayText.ForInput(read.NextStart)" Hint="Any day in it." />

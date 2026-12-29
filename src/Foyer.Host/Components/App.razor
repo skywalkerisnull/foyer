@@ -1,7 +1,7 @@
 @inject Assets Files
 @inject ShellData Shell
 <!DOCTYPE html>
-<html lang="en-AU" data-theme="@(Context.Request.Cookies[HomeEndpoints.ThemeCookie] is "light" or "dark" ? Context.Request.Cookies[HomeEndpoints.ThemeCookie] : null)">
+<html lang="en-AU" data-theme="@(Settings.Get(HouseSettings.Theme, Whom.Asking(Context)) is var theme and not "auto" ? theme : null)" data-clock="@(Wording.Is24Hours ? "24" : null)">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -48,6 +48,7 @@
 </html>
 
 @code {
+    [Inject] private ISettings Settings { get; set; } = null!;
     [Inject] private BuildId Build { get; set; } = null!;
     [Inject] private ModuleSet Modules { get; set; } = null!;
     [CascadingParameter] private HttpContext Context { get; set; } = null!;

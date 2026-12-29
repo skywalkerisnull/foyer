@@ -1,7 +1,14 @@
 @* ASCIA's signs of anaphylaxis and what to do, in its order: allergy.org.au/hp/anaphylaxis/first-aid-for-anaphylaxis *@
+@inject ISettings Settings
 <section class="clash" id="phone-first">
-    <h2>Phone 000 if it could be anaphylaxis</h2>
+    <h2>Phone @number if it could be anaphylaxis</h2>
     <p>Any one of these: difficult or noisy breathing, a swollen tongue, a swollen or tight throat, a wheeze or a cough that won't stop, a hoarse voice or cry, collapse, or a young child going pale and floppy.</p>
-    <ol><li>Hold your baby lying flat, not upright.</li><li>Give the adrenaline device, if you have one.</li><li>Phone <a href="tel:000">000</a>.</li></ol>
+    <ol><li>Hold your baby lying flat, not upright.</li><li>Give the adrenaline device, if you have one.</li><li>Phone <a href="@("tel:" + number)">@number</a>.</li></ol>
     <p class="n">For any reaction, stop giving that food and ask your doctor about it.</p>
 </section>
+
+@code {
+    private string number = "";
+
+    protected override void OnInitialized() => number = Settings.Get(HouseSettings.Emergency);
+}

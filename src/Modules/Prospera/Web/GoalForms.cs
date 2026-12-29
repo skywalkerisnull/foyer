@@ -48,7 +48,10 @@ internal static class GoalForms
         {
             var typed = new TypedFields();
             // From this week on.
-            var request = new SetEnvelopeAmountRequest { Id = form["envelope_id"].ToString(), WeeklyCents = typed.PositiveCents("weekly_cents", form["weekly_cents"], orZero: true) };
+            var request = new SetEnvelopeAmountRequest
+            {
+                Id = form["envelope_id"].ToString(), WeeklyCents = typed.PositiveCents("weekly_cents", form["weekly_cents"], orZero: true), WeekNumber = BudgetForms.WeekNumber(form),
+            };
             typed.ThrowIfWrong();
             await api.SetEnvelopeAmountAsync(request, ct);
         });

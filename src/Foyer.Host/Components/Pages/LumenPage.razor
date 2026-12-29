@@ -128,5 +128,5 @@
         }
     }
 
-    private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM, h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+    private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone).ToString("d MMMM, " + Wording.Time, System.Globalization.CultureInfo.InvariantCulture);
 }

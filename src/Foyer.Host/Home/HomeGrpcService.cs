@@ -12,7 +12,7 @@ namespace Foyer.Host.Home;
 
 /// <summary>What spans every part, as data: the web pages show the same (ADR-0002).</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, AssistantStore assistants, ClearedAttention cleared, Notices notices) : HomeService.HomeServiceBase
+internal sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, AssistantStore assistants, ClearedAttention cleared, Notices notices, SettingsReader settings, IZones zones, TimeProvider clock) : HomeService.HomeServiceBase
 {
     public override async Task<GetMeResponse> GetMe(GetMeRequest request, ServerCallContext context)
     {
@@ -31,6 +31,13 @@ internal sealed class HomeGrpcService(HomeDbContext db, PartsGateway gateway, As
         var parts = await gateway.AttentionAsync(http.User, context.CancellationToken, request.Parts);
         // A part may tell an assistant less than its person, and what it told the person has passed that already. So an assistant gets only what's waiting.
         var told = assistant || me is not { } person ? [] : await notices.OfAsync(person, http.User, request.Parts, context.CancellationToken);
+        // Foyer's own is about what's theirs alone, so an assistant isn't told of it either.
+        if (!assistant && me is { } own && (request.Parts.Count == 0 || request.Parts.Contains(ModuleSet.Home)))
+        {
+            var ours = await Lumen.LumenKeeping.TellAsync(db, settings, own, clock.GetUtcNow(), await zones.OfAsync(http.User, context.CancellationToken), context.CancellationToken);
+            parts = [new(ShellData.HomeArea, ours is null ? [] : [ours]), .. parts];
+        }
+
         var (waiting, off, gone) = ClearedAttention.Sort(parts, told, said, cleared.Oldest);
         // An assistant may be told less than its person, so what's missing from its answer may well still be there.
         if (!assistant) await cleared.ForgetAsync(gone, context.CancellationToken);

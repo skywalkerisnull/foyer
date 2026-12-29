@@ -18,8 +18,8 @@ internal static class RunningLook
 
     public static string Words(RunningSetting s, string value) => SettingsLook.Words(s.Kind, value, s.Choices, s.Measure);
 
-    /// <summary>One line: what it is, and where that came from.</summary>
-    public static string Now(RunningSetting s) => $"{Capital(Words(s, s.Value))}. " + (s.FixedInFiles ? "Fixed by the server's files." : s.Source switch
+    /// <summary>One line: what it is, and where that came from. What a part keeps itself isn't known here, so it's only said where to look.</summary>
+    public static string Now(RunningSetting s) => s.Takes == SettingTakes.Converts ? $"Kept with its part's records: Settings has what it is now. Usually {Words(s, s.BuiltIn)}." : $"{Capital(Words(s, s.Value))}. " + (s.FixedInFiles ? "Fixed by the server's files." : s.Source switch
     {
         SettingSource.Household => "The home's choice.",
         SettingSource.Platform => "Set here.",

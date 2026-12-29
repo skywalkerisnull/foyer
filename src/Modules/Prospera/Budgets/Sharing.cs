@@ -7,7 +7,7 @@ namespace Prospera.Server.Budgets;
 /// Which budget a purchase is for, wherever it was paid. The first that says so decides: the purchase itself, its category, its
 /// account, and otherwise the budget that owns the account. While shared spending is off, and before the day it starts, that last one always does.
 /// </summary>
-/// <param name="From">The Monday shared spending starts; null while it is off.</param>
+/// <param name="From">The day shared spending starts, the first of a week; null while it is off.</param>
 /// <param name="BudgetByAccount">The budget each budget account is in.</param>
 /// <param name="Starts">The day each budget starts. Nothing is for a budget before it, or it would be nobody's spending.</param>
 /// <param name="ForAccounts">What is bought on an account is usually for, where someone has said.</param>

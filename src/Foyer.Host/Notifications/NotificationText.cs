@@ -44,7 +44,7 @@ internal static class NotificationText
         if (device.LastSentTime is { } sent)
         {
             var local = TimeZoneInfo.ConvertTime(sent.ToDateTimeOffset(), zone);
-            parts.Add($"last sent {local.ToString("h:mm tt", Au).ToLowerInvariant()} {local.ToString("d MMM", Au)}");
+            parts.Add($"last sent {local.ToString(Wording.Time, Au).ToLowerInvariant()} {local.ToString("d MMM", Au)}");
         }
 
         if (!device.Enabled) parts.Add("turned off");

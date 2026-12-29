@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261228215314_SignInUsername")]
-partial class _20261228215314_SignInUsername
+[Migration("20261228213857_HeldInQuiet")]
+partial class _20261228213857_HeldInQuiet
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -914,11 +914,26 @@ partial class _20261228215314_SignInUsername
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("due_at");
 
+                b.Property<bool>("Held")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("held");
+
+                b.Property<string>("Item")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("item");
+
                 b.Property<DateTimeOffset>("SentAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("sent_at");
 
                 b.HasKey("PersonId", "Kind", "About", "DueAt");
+
+                b.HasIndex("PersonId")
+                    .HasDatabaseName("ix_notifications_sent_held")
+                    .HasFilter("held");
 
                 b.HasIndex("SentAt");
 
@@ -1456,11 +1471,6 @@ partial class _20261228215314_SignInUsername
                     .HasColumnType("boolean")
                     .HasDefaultValue(false)
                     .HasColumnName("unconfirmed");
-
-                b.Property<string>("Username")
-                    .HasMaxLength(320)
-                    .HasColumnType("character varying(320)")
-                    .HasColumnName("username");
 
                 b.HasKey("Id");
 

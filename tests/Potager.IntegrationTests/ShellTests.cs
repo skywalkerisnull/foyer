@@ -74,7 +74,13 @@ public partial class ShellTests(Services services)
         Assert.Equal(first, await OnlyAsync());
         // Its page offers every bed, so another bed changes it.
         await api.BedAsync("Second");
-        Assert.NotEqual(first.Stamp, (await OnlyAsync()).Stamp);
+        var second = await OnlyAsync();
+        Assert.NotEqual(first.Stamp, second.Stamp);
+        // Nor is it the same page with its times written another way.
+        (await api.PutAsJsonAsync("/v1/settings/home.clock", new { value = "24" }, Ct)).EnsureSuccessStatusCode();
+        // The part's own container asks what's new every two seconds.
+        for (var i = 0; i < 40 && (await OnlyAsync()).Stamp == second.Stamp; i++) await Task.Delay(150, Ct);
+        Assert.NotEqual(second.Stamp, (await OnlyAsync()).Stamp);
 
         await api.AddAsync("/potager/v1/seed-packets:add", new { packets = new[] { new { plantName = "Basil" } } });
         Assert.Single((await alex.ReadAsync("/potager/offline/data")).All("saves"), s => ((string)s!["url"]!).StartsWith("/potager/seeds/", StringComparison.Ordinal));

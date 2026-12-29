@@ -11,13 +11,40 @@ internal static class HomeSettings
 
     /// <summary>The home's, and anyone's own. Ask <see cref="IZones"/>: someone who hasn't chosen goes by where their browser is.</summary>
     public static Setting<string> TimeZone { get; } =
-        Setting.Zone("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", "Australia/Brisbane") with { Lowest = SettingLevel.Person, Children = true, Guests = true };
+        Setting.Zone("home.time_zone", "Home:TimeZone", "Time zone", "When a day starts here, and what time things are due.", "Australia/Brisbane") with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Where home is", Everyday = true };
+
+    /// <summary>How far the calendar's list goes.</summary>
+    public static Setting<int> CalendarDays { get; } =
+        Setting.Number("home.calendar_days", "Home:CalendarDays", "Calendar: days in the list", "How many the list shows at once. A week and a month are always whole.", 7, 1, 31)
+            with { Lowest = SettingLevel.Person, Children = true, Guests = true, Measure = "days", Group = "Calendar and weather" };
+
+    public static Setting<int> WeatherHours { get; } =
+        Setting.Number("home.weather_hours_shown", "Home:WeatherHoursShown", "Weather: hours shown", "How far ahead the hour by hour table goes.", 48, 12, 72) with { Measure = "hours", Group = "Calendar and weather" };
+
+    /// <summary>As many as are fetched, at most.</summary>
+    public static Setting<int> WeatherDays { get; } =
+        Setting.Number("home.weather_days_shown", "Home:WeatherDaysShown", "Weather: days shown", "Today is one of them.", 7, 3, 8) with { Measure = "days", Group = "Calendar and weather" };
+
+    public static Setting<int> ClearedFor { get; } =
+        Setting.Number("home.cleared_for", "Home:ClearedFor", "Cleared from Needs a look", "What someone clears comes back after this long, if it still needs a look.", 60, 7, 365) with { Measure = "days", Group = "Needs a look" };
+
+    /// <summary>What's offered first when an assistant asks, in hours; "0" is until it's taken back.</summary>
+    public static Setting<string> AssistantGrant { get; } =
+        Setting.Choice("home.assistant_grant", "Home:AssistantGrant", "Assistants: how long to offer first", "What's chosen to begin with when one asks to use a part. You can always choose another.", "720", [("1", "an hour"), ("24", "a day"), ("720", "30 days"), ("0", "until I take it back")])
+            with { Lowest = SettingLevel.Person, Group = "Assistants" };
 
     public static IReadOnlyList<Setting> All { get; } =
     [
         TimeZone,
+        CalendarDays,
+        WeatherHours,
+        WeatherDays,
+        ClearedFor,
+        AssistantGrant,
+        .. Notifications.QuietHours.All,
         HouseWeeks.Setting,
-        Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true),
+        .. HouseSettings.All,
+        Setting.Flag("home.assistants", AssistantsOn, "Assistants", "Off, none can connect or do anything. What each was allowed is kept for when it's back on.", on: true) with { Group = "Assistants", Everyday = true },
         .. Lumen.LumenSettings.Ours,
         .. Infrastructure.RequestLimits.All,
     ];
@@ -362,9 +389,14 @@ internal sealed partial class HouseholdSettings(NpgsqlDataSource data, ModuleSet
     /// <summary>Takes back the home's choice, if it's still the one that was seen. Looked at with the version held, so nothing newer slips in between.</summary>
     /// <param name="seen">Null when it doesn't matter what it was.</param>
     /// <param name="subject">Whose, or null for the home's.</param>
-    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct, string? subject = null) =>
-        WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen ? said with { Value = null }
-            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting, said.Value)} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
+    public Task PutBackAsync(Setting setting, string? seen, Asker who, CancellationToken ct, string? subject = null)
+    {
+        // An order as they were shown it, which may name fewer (OrderSeen).
+        return WriteAsync([new(setting.Id, subject is null ? From.Household : From.Subject, said => seen is null || said.Value is null || said.Value == seen || Shown(said.Value) == seen ? said with { Value = null }
+            : throw new SettingRefusedException($"{setting.Title} was changed to {SettingWords.Of(setting, Shown(said.Value))} since that page was opened, so it wasn't put back."), null, subject ?? "")], who, ct);
+
+        string Shown(string value) => setting.Kind == SettingKind.Order ? setting.Read(value) ?? "" : value;
+    }
 
     /// <summary>Everything chosen for a subject that's gone, features this version no longer has among them.</summary>
     public async Task ForgetAsync(string part, string subject, CancellationToken ct)

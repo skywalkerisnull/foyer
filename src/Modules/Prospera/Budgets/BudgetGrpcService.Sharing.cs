@@ -48,7 +48,7 @@ public sealed partial class BudgetGrpcService
             response.Passing.AddRange(await PassingAsync(then, today, ct));
         }
 
-        var week = BudgetCalendar.WeekStart(today);
+        var week = await weekRule.WeekStartAsync(today, ct);
         foreach (var budget in (await db.Budgets.AsNoTracking().Include(b => b.Person).ToListAsync(ct)).OrderBy(b => b.PersonId is not null).ThenBy(b => b.Person?.CreatedAt).ThenBy(b => b.Id))
         {
             var scheme = await lines.SchemeAsync(budget, ct);
@@ -82,6 +82,8 @@ public sealed partial class BudgetGrpcService
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Turning it off names no week.
+        if (request.Choice is { On: true } drawn) await weekRule.HoldAsync(drawn.WeekNumber, ct);
         var joint = await LockBudgetAsync(BudgetEntity.JointId, ct);
         if (joint.Version != request.Version) throw RpcErrors.Stale();
         var now = await lines.SharingAsync(ct);
@@ -241,7 +243,7 @@ public sealed partial class BudgetGrpcService
     {
         if (choice is not { On: true }) return now with { From = null };
         var read = new Fields();
-        var from = ReadWeek(read, "from", choice.From, "Choose the Monday it starts on.");
+        var asked = ReadDay(read, "from", choice.From, "Choose the week it starts in.");
         var (accounts, categories, opening) = (now.ForAccounts.ToDictionary(), now.ForCategories.ToDictionary(), now.Opening.ToDictionary());
         Read(choice.Accounts, "accounts", accounts);
         Read(choice.Categories, "categories", categories);
@@ -254,8 +256,11 @@ public sealed partial class BudgetGrpcService
         }
 
         read.ThrowIfInvalid();
-        if (from < now.Starts[BudgetEntity.JointId]) throw RpcErrors.Invalid("from", "This is before the joint budget starts.");
-        if (from > BudgetCalendar.WeekStart(clock.Today())) throw RpcErrors.Invalid("from", "Choose this week or an earlier one.");
+        var (starts, earliest) = ((await weekRule.ReadAsync(ct)).Starts, now.Starts[BudgetEntity.JointId]);
+        // The day it starts on now is kept as it is, wherever weeks are cut since.
+        var from = asked == now.From ? asked!.Value : WeekOf(asked!.Value, starts, earliest);
+        if (from < earliest) throw RpcErrors.Invalid("from", "This is before the joint budget starts.");
+        if (from > clock.Today()) throw RpcErrors.Invalid("from", "Choose this week or an earlier one.");
         var (accountIds, categoryIds) = (choice.Accounts.Select(a => Guid.Parse(a.Id)).ToArray(), choice.Categories.Select(c => Guid.Parse(c.Id)).ToArray());
         if (await db.Accounts.CountAsync(a => accountIds.Contains(a.Id), ct) != accountIds.Distinct().Count()) throw RpcErrors.NotFound("Account");
         if (await db.Categories.CountAsync(c => categoryIds.Contains(c.Id) && c.Kind == CategoryKind.Spending, ct) != categoryIds.Distinct().Count()) throw RpcErrors.NotFound("Category");

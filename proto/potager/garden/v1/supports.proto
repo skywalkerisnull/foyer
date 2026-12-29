@@ -1,0 +1,140 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// What plants climb: a trellis, a fence, stakes. Anyone who can open the garden may look; changing one needs the permission "potager.plan".
+service SupportService {
+  // Every support, by its bed or area and then the first made first, with what's growing on it.
+  rpc ListSupports(ListSupportsRequest) returns (ListSupportsResponse) {
+    option (google.api.http) = {get: "/v1/supports"};
+  }
+
+  // Adds one, on a bed or standing by itself in an area.
+  rpc CreateSupport(CreateSupportRequest) returns (CreateSupportResponse) {
+    option (google.api.http) = {
+      post: "/v1/supports"
+      body: "support"
+      response_body: "support"
+    };
+  }
+
+  // Changes one. Everything is as sent, but for a side left unspecified on the same bed, which stays.
+  rpc UpdateSupport(UpdateSupportRequest) returns (UpdateSupportResponse) {
+    option (google.api.http) = {
+      put: "/v1/supports/{support.id}"
+      body: "support"
+      response_body: "support"
+    };
+  }
+
+  // Removes one. What was climbing it stays, with nothing to climb.
+  rpc DeleteSupport(DeleteSupportRequest) returns (DeleteSupportResponse) {
+    option (google.api.http) = {delete: "/v1/supports/{id}"};
+  }
+}
+
+enum SupportKind {
+  SUPPORT_KIND_UNSPECIFIED = 0;
+  SUPPORT_KIND_TRELLIS = 1;
+  SUPPORT_KIND_FENCE = 2;
+  SUPPORT_KIND_ARCH = 3;
+  // Stakes, canes or a teepee.
+  SUPPORT_KIND_STAKES = 4;
+  SUPPORT_KIND_WALL = 5;
+}
+
+// Which side of its bed something is along.
+enum Edge {
+  EDGE_UNSPECIFIED = 0;
+  // By the compass, so its bed has to be on the map.
+  EDGE_NORTH = 1;
+  EDGE_EAST = 2;
+  EDGE_SOUTH = 3;
+  EDGE_WEST = 4;
+  // Down the middle, the long way. The only one for a round bed.
+  EDGE_MIDDLE = 5;
+}
+
+message Support {
+  // Identifier (UUID). On create, empty or the caller's own: sent twice under that, it's added once.
+  string id = 1;
+  // Up to 60 characters. Empty is fine.
+  string name = 2;
+  // What to call it: its name, or "Trellis, north edge of Back fence". Output only.
+  string called = 3;
+  SupportKind kind = 4;
+  // The bed it's on: it moves, turns and grows with it. Empty for one standing by itself.
+  string bed_id = 5;
+  // Output only.
+  string bed_name = 6;
+  Edge along = 7;
+  // The area it stands in, when it isn't on a bed. May be left out when there's only one. Output only for one on a bed.
+  string area_id = 8;
+  // Its two ends in centimetres from the area's top left corner. The same twice for a teepee. Output only for one on a bed; all zero when that isn't on the map.
+  int32 x1_cm = 9;
+  int32 y1_cm = 10;
+  int32 x2_cm = 11;
+  int32 y2_cm = 12;
+  // How long, worked out. Zero when it isn't known. Output only.
+  int32 length_cm = 13;
+  // 10 to 600.
+  int32 height_cm = 14;
+  // Nothing gets through it. A wall always does.
+  bool blocks_sun = 15;
+  // Up to 500 characters.
+  string note = 16;
+  // Which state of it this is, as a planting's.
+  string revision = 17;
+  // What's climbing it now. Output only.
+  repeated Climbing climbing = 18;
+}
+
+// Something growing on a support.
+message Climbing {
+  string planting_id = 1;
+  string plant_name = 2;
+  string bed_name = 3;
+}
+
+// A support's shadow at midday.
+message SupportShadow {
+  string support_id = 1;
+  // From the support to where the shadow ends, across the map and down it. Below zero is to the left, or up.
+  int32 across_cm = 2;
+  int32 down_cm = 3;
+  int32 length_cm = 4;
+}
+
+message ListSupportsRequest {}
+
+message ListSupportsResponse {
+  repeated Support supports = 1;
+}
+
+message CreateSupportRequest {
+  Support support = 1;
+  // What's growing that it's for: set to climb it in the same go. Refused, with nothing added, when that's gone or has something to climb already.
+  string planting_id = 2;
+}
+
+message CreateSupportResponse {
+  Support support = 1;
+}
+
+message UpdateSupportRequest {
+  Support support = 1;
+}
+
+message UpdateSupportResponse {
+  Support support = 1;
+}
+
+message DeleteSupportRequest {
+  string id = 1;
+}
+
+message DeleteSupportResponse {}

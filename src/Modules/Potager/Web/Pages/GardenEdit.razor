@@ -16,7 +16,7 @@
             }
             <a class="btn p" href="@AreaPages.View(area, its is not null)">Done</a>
         </div>
-        <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" Edit="true" /><GardenMap Area="area" Several="its is not null" Beds="placed" Edit="true" Chosen="@Bed" New="@(Add is null ? null : Drawn())" Zoom="Zoom ?? 1" /></div>
+        <div class="maps"><AreaTabs Areas="now.Areas" Shown="area" Edit="true" /><GardenMap Area="area" Several="its is not null" Beds="placed" Supports="now.Supports" Edit="true" Chosen="@Bed" New="@(Add is null ? null : Drawn())" Zoom="Zoom ?? 1" /></div>
         <section class="sheet">
             @if (said is not null && Add is null) { <p class="wrong" role="alert" data-wrong>@said</p> }
             @if (Add is not null)
@@ -65,6 +65,11 @@
                     @if (Error("count") is { } most) { <p class="wrong" role="alert">@most</p> }
                 </form>
                 <BedSheet Bed="chosen" Area="area" Several="its is not null" Form="Form!" Errors="errors" OnSave="PlaceAsync" />
+                @if (chosen.Kind != BedKind.Tree)
+                {
+                    @foreach (var s in now.Supports.Where(s => s.BedId == chosen.Id)) { <SupportRow Its="s" /> }
+                    <div class="btns"><a class="btn" href="/potager/supports/new?bed=@chosen.Id">Add a trellis or the like</a></div>
+                }
                 @if (chosen.Placement is not null && its is not null)
                 {
                     <form method="post" action="@AreaPages.Edit(its, "bed=" + chosen.Id)" @formname="to" @onsubmit="ToAsync" class="to">
@@ -78,6 +83,7 @@
                 <p class="n">@(placed.Count == 0 ? "Nothing's on the map yet." : "Tap something on the map to move, turn or measure it.")</p>
                 <div class="btns">
                     @foreach (var (what, name) in Adds) { <a class="btn" href="@AreaPages.Edit(its, "add=" + what)"><Icon Name="plus" />@name</a> }
+                    <a class="btn" href="/potager/supports/new?area=@area.Id"><Icon Name="plus" />Trellis or fence</a>
                 </div>
                 @if (off.Count > 0)
                 {
