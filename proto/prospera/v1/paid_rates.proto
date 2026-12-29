@@ -1,0 +1,221 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/forecast.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// The yearly rate that an account's own interest shows it has paid, worked out from its rows of interest and what it held each night,
+// 365 days to the year. It is worked out each time it is asked for, and never changes what the forecast goes by until somebody accepts it.
+//
+// Nothing is told where the records don't show it: a balance that isn't known, a month that is missing, tax taken out, interest that
+// goes to another account, a balance too small for its cents to say much, or months that agree on no rate. An account that is paid no
+// interest has no rate here, which isn't a rate of 0%.
+//
+// No message here carries a row's words or a balance, and no assistant may call any of these methods.
+//
+// Every method needs the "member" role. Every change also needs the right to change records and a sign-in linked to a person.
+//
+// Rates are in whole basis points.
+service PaidRatesService {
+  // Works out what one account has paid, beside its terms. NOT_FOUND for an account that doesn't hold cash. Changes nothing.
+  rpc GetPaidRate(GetPaidRateRequest) returns (GetPaidRateResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/paidRate"
+      response_body: "rate"
+    };
+  }
+
+  // Lists the open savings accounts whose rate was entered and no longer fits: those whose state is DIFFERS. Changes nothing, and never
+  // needs a forecast.
+  rpc ListPaidRates(ListPaidRatesRequest) returns (ListPaidRatesResponse) {
+    option (google.api.http) = {get: "/v1/paidRates"};
+  }
+
+  // Puts the rate in the account's terms from the first night it was paid for, as SetAccountTerms would. Rates from before stay, and so
+  // does a bonus that was entered: the rate is then what is left of it. FAILED_PRECONDITION when the account is closed or can't use it.
+  // ABORTED when the terms or the rate changed since they were read.
+  rpc UsePaidRate(UsePaidRateRequest) returns (UsePaidRateResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/paidRate:use"
+      body: "*"
+      response_body: "rate"
+    };
+  }
+
+  // Puts back the rates from before the last UsePaidRate, read from the change record, for as long as they are exactly what it left.
+  // FAILED_PRECONDITION after that. ABORTED when the terms changed since the version given. The rate then counts as dismissed.
+  rpc UndoPaidRate(UndoPaidRateRequest) returns (UndoPaidRateResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/paidRate:undo"
+      body: "*"
+      response_body: "rate"
+    };
+  }
+
+  // Stops offering this rate, for everyone, until the account pays another. It is kept in the change record, and the terms stay as they
+  // are. ABORTED when the rate changed since it was read. Dismissing again does nothing.
+  rpc DismissPaidRate(DismissPaidRateRequest) returns (DismissPaidRateResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/paidRate:dismiss"
+      body: "*"
+      response_body: "rate"
+    };
+  }
+}
+
+// How what an account pays stands beside its terms.
+enum PaidRateState {
+  // Its records show no rate. Nothing is to be said of one.
+  PAID_RATE_STATE_UNSPECIFIED = 0;
+  // The terms fit it.
+  PAID_RATE_STATE_FITS = 1;
+  // The account has no rate entered, so this one is offered.
+  PAID_RATE_STATE_OFFERED = 2;
+  // The rate entered no longer fits it, by the home's setting for how far out that is.
+  PAID_RATE_STATE_DIFFERS = 3;
+  // The same as one of the two before, but somebody dismissed or undid it.
+  PAID_RATE_STATE_DISMISSED = 4;
+  // The forecast takes no rate for an account of this kind.
+  PAID_RATE_STATE_ONLY_TOLD = 5;
+}
+
+// How one payment of interest compares with the rate.
+enum PaidMonthState {
+  // Not given.
+  PAID_MONTH_STATE_UNSPECIFIED = 0;
+  // It goes by the rate.
+  PAID_MONTH_STATE_AGREES = 1;
+  // It is far less, as when a bonus wasn't earned.
+  PAID_MONTH_STATE_LESS = 2;
+  // It is from before the rate, or the rate changed part-way through.
+  PAID_MONTH_STATE_OTHER = 3;
+  // The records or the balance say too little.
+  PAID_MONTH_STATE_UNKNOWN = 4;
+}
+
+// One payment of interest, with a bonus of the same days.
+message PaidMonth {
+  // The day it was paid.
+  google.type.Date paid_on = 1;
+  // The first night it is for.
+  google.type.Date from = 2;
+  // The last night it is for.
+  google.type.Date to = 3;
+  // How much was paid.
+  int64 paid_cents = 4;
+  // The yearly rate it comes to is from this, in basis points. Not set when the records don't show it.
+  optional int32 lowest_bp = 5;
+  // The yearly rate it comes to is up to this. Set when lowest_bp is.
+  optional int32 highest_bp = 6;
+  // How it compares with the rate.
+  PaidMonthState state = 7;
+}
+
+// What undoing would put back.
+message PaidRateUndo {
+  // The rates, in date order. Empty when there were no terms.
+  repeated RateStep rates = 1;
+}
+
+// What an account has paid.
+message PaidRate {
+  // The account's id.
+  string account_id = 1;
+  // How it stands beside the terms. When it is UNSPECIFIED, only the account, the version and what can be undone are set.
+  PaidRateState state = 2;
+  // The yearly rate it has lately paid, any bonus included, in basis points.
+  int32 rate_bp = 3;
+  // The first night that the payments show it for.
+  google.type.Date from = 4;
+  // The last night.
+  google.type.Date through = 5;
+  // How many payments go by it.
+  int32 agreeing = 6;
+  // How many since the first of those were far less.
+  int32 less = 7;
+  // What it paid before and from when, in date order, as far back as the payments tell it plainly.
+  repeated RateStep earlier = 8;
+  // Each payment in date order, but the first in the records: nothing says which nights that is for.
+  repeated PaidMonth months = 9;
+  // The yearly rate the terms give for the last night, any bonus that they count then included, in basis points. Not set without terms.
+  optional int32 entered_bp = 10;
+  // The bonus in the terms, which stays when this is accepted.
+  int32 bonus_bp = 11;
+  // The rate that accepting would enter, without the bonus. Not set when it can't be accepted with one tap, such as when it is less than the bonus.
+  optional int32 use_bp = 12;
+  // Which rate this is. Send it back to accept or dismiss it.
+  string offer = 13;
+  // The version of the account's terms; 0 when it has none. Send it back to accept or undo.
+  uint32 version = 14;
+  // Not set when there is nothing to undo.
+  PaidRateUndo undo = 15;
+}
+
+// Asks what an account has paid.
+message GetPaidRateRequest {
+  // The account's id.
+  string account_id = 1;
+}
+
+// What it has paid.
+message GetPaidRateResponse {
+  // The rate.
+  PaidRate rate = 1;
+}
+
+// Asks for the accounts whose rate no longer fits.
+message ListPaidRatesRequest {}
+
+// The accounts whose rate no longer fits.
+message ListPaidRatesResponse {
+  // One for each, in the order of the accounts, without the months.
+  repeated PaidRate rates = 1;
+}
+
+// Accepts a rate.
+message UsePaidRateRequest {
+  // The account's id.
+  string account_id = 1;
+  // The version of the terms that it was shown with.
+  uint32 version = 2;
+  // The rate that was shown.
+  string offer = 3;
+}
+
+// The account after accepting.
+message UsePaidRateResponse {
+  // The rate, with what undoing would put back.
+  PaidRate rate = 1;
+}
+
+// Puts back the rates from before.
+message UndoPaidRateRequest {
+  // The account's id.
+  string account_id = 1;
+  // The version of the terms.
+  uint32 version = 2;
+}
+
+// The account after undoing.
+message UndoPaidRateResponse {
+  // The rate, now dismissed.
+  PaidRate rate = 1;
+}
+
+// Stops offering a rate.
+message DismissPaidRateRequest {
+  // The account's id.
+  string account_id = 1;
+  // The rate that was shown.
+  string offer = 2;
+}
+
+// The account after dismissing.
+message DismissPaidRateResponse {
+  // The rate, now dismissed.
+  PaidRate rate = 1;
+}

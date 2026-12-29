@@ -39,9 +39,9 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
         await host.DisposeAsync();
     }
 
-    internal static Task<Account> AddLoanAsync(Household home)
+    internal static Task<Account> AddLoanAsync(Household home, AccountKind kind = AccountKind.Mortgage)
     {
-        var request = home.NewAccount(AccountKind.Mortgage, -40_000_000);
+        var request = home.NewAccount(kind, -40_000_000);
         (request.Name, request.Source) = ("Home loan", BalanceSource.Transactions);
         return home.AddAsync(request);
     }
@@ -104,6 +104,23 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
         await home.PostRawAsync(Address + ":undo", new UndoNotedTermsRequest { Version = undone.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
         // Dismissed or undone, they can still be used.
         Assert.Equal(Typed, (await UseAsync(undone, 1, 2, 3)).Undo.Rates.Select(r => (r.From, r.RateBp)));
+    }
+
+    /// <summary>$400,000 for the 30 nights of November at 5.10% is $1,676.71.</summary>
+    [Theory]
+    [InlineData(AccountKind.CarLoan), InlineData(AccountKind.OtherLoan)]
+    public async Task A_car_or_any_other_loan_has_its_banks_rates_and_its_interest_checked_too(AccountKind kind)
+    {
+        var car = await AddLoanAsync(home, kind);
+        await ImportAsync(home, car, "2026-09-07,0.00,PLEASE NOTE FROM 07 Sep 2026 YOUR DEBIT INT RATE IS 5.10%\n2026-11-01,-1732.60,INTEREST CHARGED\n2026-11-01,1732.60,REPAYMENT\n2026-12-01,-1676.71,INTEREST CHARGED\n");
+        await EnterAsync(home, car, everyday, 0, (Day(2026, 1, 1), 610));
+
+        var seen = await home.GetAsync<NotedTerms>($"/prospera/v1/accounts/{car.Id}/notedTerms");
+        Assert.Equal((NotedTermsState.Offered, 510), (seen.State, seen.NotedNowBp));
+        await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{car.Id}/notedTerms:use", new UseNotedTermsRequest { Version = seen.Version, Offer = seen.Offer, Lines = { seen.Lines } });
+
+        var check = await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{car.Id}/interestCheck");
+        Assert.Equal([InterestChargeState.Right, InterestChargeState.Right], check.Charges.Select(c => c.State));
     }
 
     [Fact]

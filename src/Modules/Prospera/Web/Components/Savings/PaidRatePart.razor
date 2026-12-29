@@ -1,0 +1,57 @@
+@inject ProsperaApiClient Api
+@inject PageState State
+@* What an account's own interest shows it has paid, and the way to have the forecast go by it. Nothing at all where its records show no rate. *@
+@if (rate is null || (rate.State == PaidRateState.Unspecified && rate.Undo is null)) { return; }
+<section class="part" id="paid-rate" aria-labelledby="paid-rate-head">
+    <div class="part-head"><h2 id="paid-rate-head">What it pays</h2></div>
+    @if (State.MayChange && Said == "used" && rate.Undo is not null) { <p>The forecast goes by this now.</p> }
+    else if (Said == "undone") { <p>The forecast's rate is as it was.</p> }
+    else if (Said == "dismissed") { <p>You won't be told again unless it pays another rate.</p> }
+    @if (rate.State != PaidRateState.Unspecified)
+    {
+        <p><strong>@PaidRateText.Paid(rate)</strong> @string.Join(" ", new[] { PaidRateText.Besides(rate), PaidRateText.Beside(rate) }.OfType<string>())</p>
+        @if (State.MayChange && rate.State is PaidRateState.Offered or PaidRateState.Differs or PaidRateState.Dismissed)
+        {
+            <div class="actions">
+                @if (rate.HasUseBp)
+                {
+                    <PostForm Action="@($"{Address}/use")" Submit="Use it for the forecast">
+                        <input type="hidden" name="version" value="@rate.Version" />
+                        <input type="hidden" name="offer" value="@rate.Offer" />
+                    </PostForm>
+                }
+                else { <PanelLink Href="@($"/prospera/accounts/{AccountId}/terms")" Query="false" Class="btn">Change its interest rate</PanelLink> }
+                @if (rate.State != PaidRateState.Dismissed) { <PostButton Action="@($"{Address}/dismiss")" Label="@(rate.State == PaidRateState.Differs ? "Keep mine" : "Don't offer this")" Quiet="true"><input type="hidden" name="offer" value="@rate.Offer" /></PostButton> }
+            </div>
+        }
+        <details class="data-table">
+            <summary>Which months go by it<Icon Name="down" /></summary>
+            <p class="small soft">Worked out from each payment of interest and what the account held each night.</p>
+            @if (PaidRateText.Before(rate) is { } before) { <p class="small">@before</p> }
+            <StackedTable Caption="Each payment of interest" Columns="@([new("Paid on"), new("Interest", Right: true), new("A year"), new("Goes by it")])">
+                @foreach (var month in rate.Months.Reverse())
+                {
+                    <tr>
+                        <th scope="row">@DayText.Short(month.PaidOn)</th>
+                        <Cell Label="Interest" Right="true"><Money Cents="month.PaidCents" /></Cell>
+                        <Cell Label="A year">@PaidRateText.Range(month)</Cell>
+                        <Cell Label="Goes by it">@PaidRateText.Words(month.State)</Cell>
+                    </tr>
+                }
+            </StackedTable>
+        </details>
+    }
+    @if (State.MayChange && rate.Undo is not null) { <PostButton Action="@($"{Address}/undo")" Label="Undo using what it paid" Quiet="true"><input type="hidden" name="version" value="@rate.Version" /></PostButton> }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public string AccountId { get; set; } = "";
+    /// <summary>"used", "undone" or "dismissed" just after that was done.</summary>
+    [Parameter] public string? Said { get; set; }
+
+    private PaidRate? rate;
+
+    private string Address => $"/prospera/accounts/{AccountId}/paid-rate";
+
+    protected override async Task OnInitializedAsync() => rate = await Api.GetPaidRateAsync(AccountId);
+}

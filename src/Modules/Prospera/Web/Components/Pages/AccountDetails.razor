@@ -166,6 +166,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     </div>
     <div class="sheet">
         @if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
+        @if (account.ClosedOn is null && account.Kind.HoldsCash() && HasTransactions) { <Prospera.Server.Web.Components.Savings.PaidRatePart AccountId="@account.Id" Said="@Paid" /> }
         @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" Noted="noted" SaysUndo="!JustUsed" IsChosen="IsChosen" /> }
         @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" /> }
         <section class="part" aria-labelledby="about">
@@ -214,6 +215,8 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 
     /// <summary>"used", "undone" or "dismissed" just after that was done with the rates in the bank's notes.</summary>
     [SupplyParameterFromQuery] private string? Notes { get; set; }
+    /// <summary>"used", "undone" or "dismissed" just after that was done with the rate its interest shows.</summary>
+    [SupplyParameterFromQuery] private string? Paid { get; set; }
     /// <summary>The offer whose <see cref="Lines"/>, with dots between them, somebody asked to have worked out.</summary>
     [SupplyParameterFromQuery] private string? Offer { get; set; }
     [SupplyParameterFromQuery] private string? Lines { get; set; }

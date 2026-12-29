@@ -619,6 +619,21 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<CheckLoanInterestResponse> CheckLoanInterestAsync(string accountId, CancellationToken ct = default) =>
         SendAsync<CheckLoanInterestResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/interestCheck", null, ct);
 
+    /// <summary>What an account's own interest shows it has paid.</summary>
+    public Task<PaidRate> GetPaidRateAsync(string accountId, CancellationToken ct = default) => SendAsync<PaidRate>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/paidRate", null, ct);
+
+    /// <summary>Those that no longer fit what was entered.</summary>
+    public async Task<IReadOnlyList<PaidRate>> ListPaidRatesAsync(CancellationToken ct = default) => (await SendAsync<ListPaidRatesResponse>(HttpMethod.Get, "v1/paidRates", null, ct)).Rates;
+
+    public Task<PaidRate> UsePaidRateAsync(UsePaidRateRequest request, CancellationToken ct = default) =>
+        SendAsync<PaidRate>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/paidRate:use", request, ct);
+
+    public Task<PaidRate> UndoPaidRateAsync(UndoPaidRateRequest request, CancellationToken ct = default) =>
+        SendAsync<PaidRate>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/paidRate:undo", request, ct);
+
+    public Task<PaidRate> DismissPaidRateAsync(DismissPaidRateRequest request, CancellationToken ct = default) =>
+        SendAsync<PaidRate>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/paidRate:dismiss", request, ct);
+
     /// <summary>What the bank's rows on a loan say of its rate and offsets.</summary>
     public Task<NotedTerms> GetNotedTermsAsync(string accountId, CancellationToken ct = default) => GetNotedTermsAsync(accountId, "", [], ct);
 
