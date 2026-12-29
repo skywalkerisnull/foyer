@@ -54,6 +54,12 @@ internal static class SettingsLook
            select new Group(part.Key, few, [.. all.Except(few)], [.. part.Where(s => s.Feature)])
     ];
 
+    /// <summary>A long list, under its groups' names. What has no group comes first, under none, and a short list or one of a single group needs no names.</summary>
+    public static IReadOnlyList<(string Name, IReadOnlyList<T> Settings)> Under<T>(IReadOnlyList<T> settings, Func<T, string> groupOf) =>
+        settings.Count > Few && settings.Select(groupOf).Distinct(StringComparer.Ordinal).Skip(1).Any()
+            ? [.. settings.GroupBy(groupOf, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => (g.Key, (IReadOnlyList<T>)[.. g]))]
+            : [("", settings)];
+
     /// <summary>Something was chosen, for the home or for one of what its part looks after.</summary>
     public static bool IsChanged(Contract s) => s.HasChosen || s.Subjects.Any(o => o.HasChosen);
 
@@ -71,6 +77,10 @@ internal static class SettingsLook
 
     /// <summary>Turned off, or open to others than it was to begin with.</summary>
     public static bool IsChanged(Part p, ModuleInfo info) => !p.On || p.LetInOnly != info.StartsClosed || !p.LetInOnly && p.AdultsOnly != info.AdultsOnly;
+
+    /// <summary>What's said under a part's name. One that isn't as it starts says how it does: it could be so without anyone having chosen it here.</summary>
+    public static string Says(Part p, ModuleInfo info) => (p.On && !p.Answering ? "Not running just now" : p.About)
+        + (!IsChanged(p, info) ? "" : !p.On ? ". Usually on." : $". Usually {(info.StartsClosed ? "only for those let in" : info.AdultsOnly ? "for adults" : "for everyone")}.");
 
     /// <summary>The models chosen and the yeses given: none of either is there until somebody says so.</summary>
     public static int Changes(ListModelsResponse models) =>

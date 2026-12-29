@@ -22,6 +22,10 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     /// <summary>Days that may have more on than was read: a part didn't answer, or a calendar's copy doesn't reach them.</summary>
     public IReadOnlySet<DateOnly> Unsure { get; init; } = new HashSet<DateOnly>();
 
+    /// <summary>How many the list goes over, which is a setting.</summary>
+    public int Listed { get; init; } = 7;
+    private int Days => View == CalendarViews.List ? Listed : 7;
+
     public DateOnly Today => DateOnly.FromDateTime(Now);
 
     public static string Key(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -31,9 +35,10 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public static string NameOf(CalendarViews view) => view switch { CalendarViews.Month => "month", CalendarViews.Week => "week", _ => "list" };
 
     /// <summary>The first and last day a page shows.</summary>
-    public static (DateOnly First, DateOnly Last) DaysOf(CalendarViews view, DateOnly first, DayOfWeek starts) => view switch
+    public static (DateOnly First, DateOnly Last) DaysOf(CalendarViews view, DateOnly first, DayOfWeek starts, int listed = 7) => view switch
     {
         CalendarViews.Month when CalendarGrid.Weeks(first, starts) is var weeks => (weeks[0], weeks[^1].AddDays(6)),
+        CalendarViews.List => (first, first.AddDays(listed - 1)),
         _ => (first, first.AddDays(6)),
     };
 
@@ -64,8 +69,8 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     /// <summary>Another view of the day chosen. js/foyer.js changes the day in these as another is chosen.</summary>
     public string As(CalendarViews view) => $"/calendar?view={NameOf(view)}&day={Key(Day)}";
 
-    public string Previous => To(View == CalendarViews.Month ? First.AddMonths(-1) : First.AddDays(-7));
-    public string Next => To(View == CalendarViews.Month ? First.AddMonths(1) : First.AddDays(7));
+    public string Previous => To(View == CalendarViews.Month ? First.AddMonths(-1) : First.AddDays(-Days));
+    public string Next => To(View == CalendarViews.Month ? First.AddMonths(1) : First.AddDays(Days));
 
     /// <summary>"December 2026", "21 to 27 December 2026", "28 December 2026 to 3 January 2027".</summary>
     public string Period
@@ -73,7 +78,8 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
         get
         {
             if (View == CalendarViews.Month) return First.ToString("MMMM yyyy", Words);
-            var last = First.AddDays(6);
+            var last = First.AddDays(Days - 1);
+            if (last == First) return First.ToString("d MMMM yyyy", Words);
             var from = First.Year != last.Year ? "d MMMM yyyy" : First.Month != last.Month ? "d MMMM" : "%d";
             return $"{First.ToString(from, Words)} to {last.ToString("d MMMM yyyy", Words)}";
         }
@@ -101,8 +107,8 @@ public sealed record CalendarLook(CalendarViews View, DateOnly First, DateOnly D
     public static string Whose(CalendarEntry e) => e.CalendarName.Length > 0 ? e.CalendarName : e.PersonName;
 
     /// <summary>"6 pm" or "6:30 pm", for a line on a grid.</summary>
-    public static string Short(DateTime at) => at.ToString(at.Minute == 0 ? "h tt" : "h:mm tt", Words);
-    private static string Clock(DateTime at) => at.ToString("h:mm tt", Words);
+    public static string Short(DateTime at) => at.ToString(at.Minute == 0 ? Wording.Hour : Wording.Time, Words);
+    private static string Clock(DateTime at) => at.ToString(Wording.Time, Words);
 
     /// <summary>As it is on one day, when it goes over several.</summary>
     public static string When(Shown one, DateOnly day)

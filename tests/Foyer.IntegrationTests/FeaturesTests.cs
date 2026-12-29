@@ -285,6 +285,35 @@ public sealed partial class FeaturesTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/chores/jobs", Ct)).StatusCode);
     }
 
+    /// <summary>Nor does the order of the parts, or its history, name one that's closed to them. What they choose leaves it where it was.</summary>
+    [Fact]
+    [Setting("home.parts_order")]
+    public async Task The_order_of_parts_names_none_thats_closed()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["alpha", "beta", "chores"], () => [new Alpha(), new Beta(), new ChoresPart { Info = new ChoresPart().Info with { StartsClosed = true } }], null, "--Home:FirstIn=alex");
+        using var outside = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var me = (await outside.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().First(p => p.GetProperty("name").GetString() == "alex").GetProperty("id").GetString()!;
+        await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", TokenField().Match(await alex.GetStringAsync("/people/" + me, Ct)).Groups[1].Value), new("id", me), new("shown", "chores"), new("on", "chores")]), Ct);
+        await Arrangement.SettleAsync();
+        const string order = "home.parts_order";
+        var house = foyer.Front.Services.GetRequiredService<Foyer.Host.Home.HouseholdSettings>();
+        await house.WriteAsync([Foyer.Host.Home.SettingChange.Value(order, Foyer.Host.Home.From.Household, "chores,beta,alpha")], null, Ct);
+        async Task<string> KeptAsync() { await house.TakeUpAsync(Ct); return foyer.Front.Services.GetRequiredService<Foyer.Host.Home.SettingsReader>().Kept.Says(order, Foyer.Host.Home.From.Household)!.Value!; }
+
+        var said = (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == order);
+        Assert.Equal("beta,alpha", said.GetProperty("value").GetString());
+        (await outside.PutAsJsonAsync("/v1/settings/" + order, new { value = "alpha,beta" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal("chores,alpha,beta", await KeptAsync());
+        foreach (var path in new[] { "/v1/settings", "/v1/people/me/settings" }) Assert.DoesNotContain("chores", await outside.GetStringAsync(path, Ct), StringComparison.OrdinalIgnoreCase);
+        var history = (await outside.GetFromJsonAsync<JsonElement>("/v1/setting-changes?id=" + order, Ct)).GetRawText();
+        Assert.Contains("Beta, Alpha", history, StringComparison.Ordinal);
+        Assert.DoesNotContain("chores", history, StringComparison.OrdinalIgnoreCase);
+        // Put back by what they were shown.
+        (await outside.PostAsJsonAsync($"/v1/settings/{order}:reset", new { chosen = "alpha,beta" }, Ct)).EnsureSuccessStatusCode();
+        Assert.Contains("Chores", await alex.GetStringAsync("/settings", Ct), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task With_the_part_down_the_households_ticks_are_there_alone()
     {

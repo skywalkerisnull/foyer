@@ -38,7 +38,11 @@
         {
             <section>
                 <h2>@NameOf(group.Part)</h2>
-                @foreach (var s in group.Settings) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }
+                @foreach (var (name, under) in SettingsLook.Under(group.Settings, s => s.Group))
+                {
+                    if (name.Length > 0) { <h3>@name</h3> }
+                    foreach (var s in under) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }
+                }
             </section>
         }
         @if (view.IsAll)

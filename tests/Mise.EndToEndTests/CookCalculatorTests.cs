@@ -286,5 +286,23 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    [Theory, InlineData("12"), InlineData("24")]
+    public async Task Times_are_said_by_the_same_clock(string clock)
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        using (Wording.For(new Foyer.Tests.Chosen().With(HouseSettings.Clock, clock), default))
+        {
+            // Midnight, a morning, noon and an evening.
+            foreach (var at in new[] { 0, 9 * 60 + 5, 12 * 60, 18 * 60 + 30 }.Select(m => new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.FromHours(10)).AddMinutes(m)))
+            {
+                Assert.Equal(CookPlanText.Clock(at, Zone), await page.EvaluateAsync<string>("([ways, at]) => { window.miseCalc.use(JSON.parse(ways)); return window.miseCalc.clock(at); }",
+                    new object[] { CookWays.Usual.ToJson().ToJsonString(), at.ToUnixTimeMilliseconds() }));
+            }
+        }
+
+        await page.Context.CloseAsync();
+    }
+
     private static IEnumerable<string?> Texts(JsonElement element, string name) => element.GetProperty(name).EnumerateArray().Select(x => x.GetString());
 }

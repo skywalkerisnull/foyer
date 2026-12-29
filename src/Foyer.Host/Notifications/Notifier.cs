@@ -11,7 +11,7 @@ namespace Foyer.Host.Notifications;
 /// Tells people things, from whichever container has something to say: on their list (<see cref="Notices"/>), and on their devices. One that's due is first claimed in
 /// <c>home.notifications_sent</c>, and only the claim that gets in goes on, so a restart or a second container never repeats it.
 /// </summary>
-internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
+internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures features, SettingsReader settings, HouseholdSettings house, IPushTransport transport, Notices notices, IZones zones, TimeProvider clock, IConfiguration configuration, ILogger<Notifier> log) : INotifier
 {
     /// <summary>How long what was sent is remembered.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(30);
@@ -59,22 +59,31 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         var key = listed ? Notices.KeyOf(module, notice, at) : null;
         // "Off" holds from the moment it was said, whichever container was told: what's sent can't be had back. Before it's claimed, or one that failed here would never be sent.
         await house.TakeUpAsync(ct);
+        // "Off" is off the phone. In quiet hours it's marked as held, and AfterQuiet says that there was something.
+        var push = settings.Get(NotificationSettings.IsOn(choice, kind), person.Id);
+        var held = push && !kind.AnyHour && await IsQuietAsync(person.Id, ct);
         // Claimed and kept as one: a container that stops here has done both or neither.
         var claimed = key is null
-            ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}) ON CONFLICT DO NOTHING", ct)
+            ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}) ON CONFLICT DO NOTHING", ct)
             : await db.Database.ExecuteSqlAsync($"""
-                WITH claimed AS (INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}) ON CONFLICT DO NOTHING RETURNING person_id)
+                WITH replaced AS (UPDATE home.notifications_sent s SET held = false FROM home.notices n
+                        WHERE n.person_id = {person.Id} AND n.part = {module} AND n.tag = {Short(notice.Tag)} AND s.person_id = n.person_id AND s.item = n.item AND s.held),
+                    claimed AS (INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held, item) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}, {key.Item}) ON CONFLICT DO NOTHING RETURNING person_id)
                 INSERT INTO home.notices (id, person_id, part, kind, tag, item, about, occasion, words, at, until)
                 SELECT {Guid.CreateVersion7()}, person_id, {module}, {kind.Id}, {Short(notice.Tag)}, {key.Item}, {notice.About}::text, {notice.Occasion}::text, {notices.Close(notice)}, {now}, {now + kind.Listed} FROM claimed
                 ON CONFLICT (person_id, part, tag) DO UPDATE SET id = EXCLUDED.id, kind = EXCLUDED.kind, item = EXCLUDED.item, about = EXCLUDED.about, occasion = EXCLUDED.occasion, words = EXCLUDED.words, at = EXCLUDED.at, until = EXCLUDED.until
                 """, ct);
         if (claimed == 0) return false;
-        // "Off" is off the phone.
-        if (settings.Get(NotificationSettings.IsOn(choice, kind), person.Id)) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
+        if (push && !held) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
         return true;
 
         static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
     }
+
+    /// <summary>Whether it's quiet hours for them, by their own clock.</summary>
+    private async Task<bool> IsQuietAsync(Guid person, CancellationToken ct) => settings.Get(QuietHours.On, person)
+        && await db.People.AsNoTracking().Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct) is { } subject
+        && QuietHours.IsNow(settings, person, clock.GetUtcNow(), await zones.OfAsync(subject, ct));
 
     /// <summary>What's withdrawn: exactly that, never what only starts the same. One child's dose isn't another's.</summary>
     internal static Expression<Func<NoticeEntity, bool>> Told(string module, string about, string? occasion) =>
@@ -84,7 +93,9 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
     {
         try
         {
-            await db.Notices.Where(Told(module, about, occasion)).ExecuteDeleteAsync(ct);
+            var told = db.Notices.Where(Told(module, about, occasion));
+            await db.NotificationsSent.Where(s => s.Held && told.Any(n => n.PersonId == s.PersonId && n.Item == s.Item)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+            await told.ExecuteDeleteAsync(ct);
         }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
@@ -144,7 +155,7 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         kind.Lead is null ? null : new(settings.Get(NotificationSettings.DaysAhead(key, kind), person), settings.Get(NotificationSettings.At(key, kind), person));
 }
 
-/// <summary>Forgets, once an hour, what was sent long ago. The front's work.</summary>
+/// <summary>Forgets, once an hour, what was sent long ago, and what Lumen was asked longer ago than the home keeps. The front's work.</summary>
 internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimeProvider clock, ILogger<SentNotificationsTidy> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -161,6 +172,9 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, TimePro
                         await using var scope = scopes.CreateAsyncScope();
                         var before = clock.GetUtcNow() - Notifier.Kept;
                         await scope.ServiceProvider.GetRequiredService<HomeDbContext>().NotificationsSent.Where(n => n.SentAt < before).ExecuteDeleteAsync(stoppingToken);
+                        // Put back a moment ago, nothing goes.
+                        await scope.ServiceProvider.GetRequiredService<HouseholdSettings>().TakeUpAsync(stoppingToken);
+                        await Lumen.LumenKeeping.TidyAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), scope.ServiceProvider.GetRequiredService<SettingsReader>(), clock.GetUtcNow(), stoppingToken);
                         await scope.ServiceProvider.GetRequiredService<Assistants.AssistantStore>().TidyAsync(stoppingToken);
                     });
                 }

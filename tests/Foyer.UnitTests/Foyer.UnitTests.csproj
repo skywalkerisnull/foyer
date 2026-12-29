@@ -21,7 +21,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../Support/MockGateway.cs" Link="MockGateway.cs" />
-    <Compile Include="../Support/SettingAttribute.cs" Link="SettingAttribute.cs" />
+    <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs" LinkBase="Support" />
     <Compile Include="../Support/Family.cs" Link="Family.cs" />
   </ItemGroup>
 </Project>
