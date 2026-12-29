@@ -4,7 +4,7 @@
 @* One date something recurring is due, and whether it happened. It opens what paid it; what can be done at once is in its menu. *@
 <li>
     <DateMark Day="Day" />
-    <span class="row-main"><PanelLink Class="row-name" Href="@Address">@Due.Name</PanelLink><span class="row-meta">@About@(Awaited && RecurringRead.LastTime(Item) is { } last ? $", {last}" : "")</span></span>
+    <span class="row-main"><PanelLink Class="row-name" Href="@Address">@Due.Name</PanelLink><span class="row-meta">@About@(Awaited && RecurringRead.LastTimeInList(Item) is { } last ? $", {last}" : "")</span></span>
     <span class="row-end">
         <span class="@($"amount {(Cents > 0 ? "amount--in" : "")}".TrimEnd())">@MoneyText.Format(Cents, plus: true)</span>
         @if (Look is { } look) { <span class="@($"badge {look.Css}".TrimEnd())"><Icon Name="@look.Icon" />@look.Words</span> }

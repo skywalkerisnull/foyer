@@ -89,7 +89,7 @@ else
                     @foreach (var item in group)
                     {
                         <li>
-                            <span class="row-main"><PanelLink Class="row-name" Href="@RecurringForms.Item(item.Id)">@item.Name</PanelLink><span class="row-meta">@item.Frequency.Words()@(RecurringRead.NextOf(item) is { } next ? $", next {BudgetText.Day(next)}" : "")@(RecurringRead.LastTime(item) is { } last ? $", {last}" : "")</span></span>
+                            <span class="row-main"><PanelLink Class="row-name" Href="@RecurringForms.Item(item.Id)">@item.Name</PanelLink><span class="row-meta">@item.Frequency.Words()@(RecurringRead.NextOf(item) is { } next ? $", next {BudgetText.Day(next)}" : "")@(RecurringRead.LastTimeInList(item) is { } last ? $", {last}" : "")</span></span>
                             <span class="amount">@(item.Varies ? "About " : "")@MoneyText.Format(Math.Abs(item.AmountCents))</span>
                         </li>
                     }
