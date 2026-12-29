@@ -186,6 +186,8 @@ public partial class MapJourneyTests(Services services, Browser browser)
 
         await LinkAsync("Wicking box");
         await ButtonAsync("WaterUps Square Planter");
+        // The form is drawn again with its litres: a tick before that would be lost.
+        await Expect(page.GetByLabel("How much water it holds, litres")).ToHaveValueAsync("18");
         await PressAsync(page.GetByLabel("It has a float that shows its level"));
         await ButtonAsync("Put it on the map");
         await Expect(page.Locator(".sheet h2")).ToHaveTextAsync("Box 4");
