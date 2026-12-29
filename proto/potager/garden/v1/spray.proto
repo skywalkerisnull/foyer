@@ -127,7 +127,7 @@ message GetSprayOutlookRequest {
 
 message GetSprayOutlookResponse {
   Suits now = 1;
-  // "Looks suitable now, until about 10 am.", "Doesn't look suitable now: too windy.", "Can't say: the forecast has no gusts."
+  // "Looks suitable now, until about 10 am on Tuesday.", "Doesn't look suitable now: too windy.", "Can't say: the forecast has no gusts."
   string says = 2;
   // Everything in the way now, or everything that's missing, in words with its figures.
   repeated string reasons = 3;

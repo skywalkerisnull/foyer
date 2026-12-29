@@ -64,4 +64,9 @@ public class SprayWindowsTests
         public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => throw new InvalidOperationException();
         public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => throw new InvalidOperationException();
     }
+
+    /// <summary>With its day, so a page that's read another day is known for an old one.</summary>
+    [Fact]
+    public void Until_when_says_which_day() =>
+        Assert.Equal(("3 pm on Tuesday", "noon on Wednesday"), (SprayRules.Until(new(2026, 12, 29, 15, 0, 0, TimeSpan.FromHours(10))), SprayRules.Until(new(2026, 12, 30, 12, 0, 0, TimeSpan.FromHours(10)))));
 }

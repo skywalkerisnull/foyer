@@ -190,9 +190,9 @@
     const [then, been, hour] = [+outlook.dataset.worked, Date.now() - seen.get(outlook), 3600000];
     if (Math.floor(then / hour) === Math.floor((then + been) / hour) && !(back && been > 60000)) return;
     if (!foyer.offline()) return void location.reload();
-    outlook.querySelector('h2').textContent = "Can't say: this was worked out earlier, and there's no connection.";
-    outlook.querySelector('ul')?.remove();
-    document.getElementById('next')?.remove();
+    outlook.querySelector('.lapsed h2').textContent = "Can't say: this was worked out earlier, and there's no connection.";
+    // Its time is up, by the style sheet's own rule.
+    for (const its of document.querySelectorAll('.holds, .lapsed')) its.style.animation = 'none';
   }
   document.addEventListener('visibilitychange', () => again(true));
   window.addEventListener('pageshow', event => { if (event.persisted) again(true); });

@@ -179,10 +179,52 @@ public class SprayJourneyTests(Services services, Browser browser)
         }
 
         await LeftAsync();
-        await Expect(page.Locator("#outlook h2")).ToContainTextAsync("Can't say: nobody has said");
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("Can't say: nobody has said");
         await context.SetOfflineAsync(true);
         await LeftAsync();
-        await Expect(page.Locator("#outlook h2")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+    }
+
+    /// <summary>With none of the page's scripts started, its answer still comes down when its time is up, for a screen reader as well.</summary>
+    [Fact]
+    public async Task Without_its_scripts_an_answer_doesnt_outlast_its_hour()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        (foyer.Weather.Rain, foyer.Weather.Gust) = (0, 15);
+        using var api = await foyer.ApiAsync("parent");
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 150 && ((string?)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/spray-outlook", Ct))!["weatherAsOf"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+        var context = await browser.Chromium.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block, ReducedMotion = ReducedMotion.Reduce });
+        context.SetDefaultTimeout(10_000);
+        await context.RouteAsync("**/*.js*", route => route.AbortAsync());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        await page.GotoAsync(new Uri(foyer.Address, "/potager/spray").ToString());
+        Assert.Equal("undefined", await page.EvaluateAsync<string>("typeof foyer"));
+
+        var old = page.GetByRole(AriaRole.Heading, new() { Name = "Can't say: this was worked out earlier. Load the page again." });
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("The weather");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Next", Exact = true })).ToBeVisibleAsync();
+        await Expect(old).ToHaveCountAsync(0);
+        // To the turn of the hour, and then there, with nobody touching the page.
+        var left = await page.EvaluateAsync<double[]>("[...document.querySelectorAll('.holds, .lapsed')].map(its => parseFloat(getComputedStyle(its).animationDuration))");
+        Assert.All(left, seconds => Assert.InRange((seconds + DateTimeOffset.UtcNow.ToUnixTimeSeconds()) % 3600, 0, 60));
+        await page.EvaluateAsync("document.getAnimations().forEach(its => its.currentTime = its.effect.getTiming().duration - 1500)");
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("The weather");
+        await Expect(old).ToBeVisibleAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveCountAsync(1);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Next", Exact = true })).ToHaveCountAsync(0);
+        if (Environment.GetEnvironmentVariable("SHOTS") is { } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "spray-lapsed-1280.png"), FullPage = true });
+
+        // Asked again, there's an answer again. One whose animation a browser drops has none.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Load the page again" }).ClickAsync();
+        await Expect(old).ToHaveCountAsync(0);
+        await page.EvaluateAsync("document.querySelectorAll('.holds, .lapsed').forEach(its => its.style.animation = 'none')");
+        await Expect(old).ToBeVisibleAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveCountAsync(1);
     }
 
     /// <summary>On a phone and a desk, light and dark, nothing runs off the side. SHOTS names a folder to keep pictures in.</summary>

@@ -33,9 +33,12 @@ else if (outlook is not null)
             </nav>
         }
         <section id="outlook" data-worked="@Clock.Now.ToUnixTimeMilliseconds()">
-            <h2>@outlook.Says</h2>
-            @if (Labels.Length > 0) { <p class="n">@Labels</p> }
-            @if (outlook.Reasons.Count > 0) { <ul>@foreach (var reason in outlook.Reasons) { <li>@reason</li> }</ul> }
+            <div class="holds" style="@Left">
+                <h2>@outlook.Says</h2>
+                @if (Labels.Length > 0) { <p class="n">@Labels</p> }
+                @if (outlook.Reasons.Count > 0) { <ul>@foreach (var reason in outlook.Reasons) { <li>@reason</li> }</ul> }
+            </div>
+            <div class="lapsed" style="@Left"><h2>Can't say: this was worked out earlier. <a href="/potager/spray@(product is null ? "" : "?for=" + product.Id)">Load the page again</a>.</h2></div>
             @Decides
             @if (outlook.NeedsWeather && Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/weather/place">Choose where the weather comes from</a></div> }
             @if (may)
@@ -60,11 +63,11 @@ else if (outlook is not null)
         }
         @if (outlook.Next.Count > 0 || outlook.None.Length > 0)
         {
-            <section id="next">
+            <div class="holds" style="@Left"><section id="next">
                 <h2>Next</h2>
                 @foreach (var w in outlook.Next) { <div class="li"><span class="grow"><strong>@w.When</strong><small>@w.Says</small></span></div> }
                 @if (outlook.None.Length > 0) { <p>@outlook.None</p>@Decides }
-            </section>
+            </section></div>
         }
         <p class="n">Worked out at @Here.ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant() on @Here.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")).@if (outlook.WeatherAsOf.Length > 0) { @(" ")<a href="/weather">@HomeWeather.Age(DateTimeOffset.Parse(outlook.WeatherAsOf, System.Globalization.CultureInfo.InvariantCulture), Clock.Now, Clock.Zone)</a> }</p>
         <section id="worked-out">
@@ -120,6 +123,8 @@ else if (outlook is not null)
     private string DayOf(string at) => Potager.Api.Rpc.Day(Clock.DayOf(Read(at)));
     private static DateTimeOffset Read(string at) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture);
     private string At(string at) => GardenText.Moment(at, Clock);
+    // The answer goes by the hour, so it stands until the hour turns. The style sheet takes it down, as no script may have started.
+    private string Left => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"--left:{3600 - Clock.Now.ToUnixTimeSeconds() % 3600}s");
     private DateTimeOffset Here => TimeZoneInfo.ConvertTime(Clock.Now, Clock.Zone);
 
     private string Labels => product is null ? "" : string.Join(" ", new[] { product.RainFreeHours > 0 ? $"Its label asks for {product.RainFreeHours} hours without rain." : "Check its label for how long it needs without rain.", product.MaxC > 0 ? $"Not above {product.MaxC}°." : "" }.Where(t => t.Length > 0));

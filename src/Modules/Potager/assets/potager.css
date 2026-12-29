@@ -73,3 +73,7 @@ html:not(.js) .js{display:none}
  .wrap.garden{grid-template-columns:minmax(0,2fr) minmax(320px,1fr);align-items:start}.garden>.maps{position:sticky;top:0}.garden .frame{max-height:calc(100dvh - 190px)}.garden>.col{display:grid;gap:16px}
  #garden-edit{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 360px}#garden-edit>.head{grid-column:1/-1}#garden-edit .sheet{max-height:none}
 }
+/* An answer shows only while its time runs (--left), and what says it's old is hidden only as long: with no animation at all, it's old. */
+.holds{visibility:hidden;height:0;animation:holds var(--left) step-end}.lapsed{animation:lapsed var(--left) step-end}
+@keyframes holds{from,to{visibility:visible;height:auto}}
+@keyframes lapsed{from,to{visibility:hidden;height:0}}

@@ -47,7 +47,7 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         // Bees fly in all the hours there are here, so it's never said plainly of what harms them.
         var suitable = product?.BeeWarning == true ? "The weather looks suitable, but bees are about by day: do as the label says." : $"The weather looks suitable. {SprayWeather.Label}";
         response.Now = first.Suits switch { true => Suits.Yes, false => Suits.No, null => Suits.CantSay };
-        response.Says = on is { } open ? (product?.BeeWarning == true ? $"The weather looks suitable until about {weather.Clock(open.To)}, but bees are about by day: do as the label says." : $"The weather looks suitable now, until about {weather.Clock(open.To)}.")
+        response.Says = on is { } open ? (product?.BeeWarning == true ? $"The weather looks suitable until about {weather.Until(open.To)}, but bees are about by day: do as the label says." : $"The weather looks suitable now, until about {weather.Until(open.To)}.")
             : first.Suits == false ? $"The weather doesn't look suitable now: {SprayRules.Word(first.Fails[0])}." : $"Can't say for now: the forecast doesn't give {JobRules.List(first.Missing)}.";
         response.Reasons.AddRange(first.Suits == false ? first.Fails.Select(f => Reason(f, first, limits)) : first.Missing.Select(m => $"The forecast doesn't give {m}."));
         response.Next.AddRange(windows.Skip(on is null ? 0 : 1).Take(SprayRules.Windows).Select(w => new SprayWindow { From = Iso(w.From), To = Iso(w.To), When = Capital(weather.When(w)), Says = suitable }));
