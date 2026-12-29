@@ -1,3 +1,5 @@
+using Potager.Api;
+using Potager.Notifications;
 using Potager.Rules;
 
 namespace Potager.UnitTests;
@@ -35,4 +37,31 @@ public class SprayWindowsTests
     [Theory]
     [InlineData(21), InlineData(23), InlineData(3), InlineData(5)]
     public void Nobody_is_woken_for_it(int hour) => Assert.Null(Tell(At(5, hour), Window(5, hour, hour + 1), Window(6, 7, 11)));
+
+    [Fact]
+    [Setting("home.clock")]
+    public void Each_is_told_by_a_clock_of_their_own()
+    {
+        var (settings, clock) = (new Theirs(), new GardenClock(new Morning(), new Zones()));
+        var notices = new SprayNotices(null!, null!, clock, new(null!, settings, clock), settings);
+        Assert.Equal("The weather looks suitable to spray today, 9 am to noon", notices.Words("robin", Window(5, 9, 12), null).Title);
+        Assert.Equal("The weather looks suitable to spray today, 09:00 to 12:00", notices.Words("alex", Window(5, 9, 12), null).Title);
+    }
+
+    private sealed class Theirs : ISettings
+    {
+        public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Of(setting.Id == HouseSettings.Clock.Id && whom.SignIn == "alex" ? "24" : setting.Usual);
+    }
+
+    private sealed class Morning : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => At(5, 8);
+    }
+
+    private sealed class Zones : IZones
+    {
+        public TimeZoneInfo Home => SprayWindowsTests.Home;
+        public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => throw new InvalidOperationException();
+        public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => throw new InvalidOperationException();
+    }
 }

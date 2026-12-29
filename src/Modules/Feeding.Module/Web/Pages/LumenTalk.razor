@@ -2,6 +2,7 @@
 @inject FeedingClient Api
 @inject Household Home
 @inject LumenSettings Lumen
+@inject ISettings Settings
 @inject NavigationManager Nav
 @inject Rights Rights
 <PageTitle>@(all?.Summary.Title ?? "Lumen")</PageTitle>
@@ -30,7 +31,7 @@
                 </form>
             </section>
         }
-        <p class="n">Lumen offers guidance, not medical advice. Talk to your doctor or child health nurse about any worry. In an emergency phone 000.</p>
+        <p class="n">Lumen offers guidance, not medical advice. Talk to your doctor or child health nurse about any worry. In an emergency phone @Settings.Get(HouseSettings.Emergency).</p>
         <div class="btns"><a class="btn" href="/feeding/lumen">All conversations</a>
             @if (Rights.Lumen)
             {

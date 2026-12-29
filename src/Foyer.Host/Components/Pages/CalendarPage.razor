@@ -3,6 +3,7 @@
 @inject HomeClient Api
 @inject CalendarDesk Desk
 @inject IZones Zones
+@inject ISettings Settings
 @if (look is not null)
 {
     <PageTitle>Calendar, @look.Period</PageTitle>
@@ -24,7 +25,7 @@
         }
         @foreach (var b in behind)
         {
-            <p class="note">@(b.ReadTime is null ? $"{Whose(b)} hasn't all been read yet. Look again in a few minutes." : $"{Whose(b)} couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString("h:mm tt, d MMMM", CalendarLook.Words)}.")</p>
+            <p class="note">@(b.ReadTime is null ? $"{Whose(b)} hasn't all been read yet. Look again in a few minutes." : $"{Whose(b)} couldn't be read just now. This is how it was at {Local(b.ReadTime).ToString(Wording.Time + ", d MMMM", CalendarLook.Words)}.")</p>
         }
         @foreach (var part in gone) { <CalendarGone Of="part" /> }
         @if (look.View == CalendarViews.Month)
@@ -37,7 +38,7 @@
         }
         else
         {
-            @for (var i = 0; i < 7; i++)
+            @for (var i = 0; i < look.Listed; i++)
             {
                 var day = look.First.AddDays(i);
                 <section aria-labelledby="d-@CalendarLook.Key(day)">
@@ -80,13 +81,14 @@
         var view = chosen ?? (From is null ? CalendarLook.ViewOf(Context.Request.Cookies[CalendarLook.Cookie]) ?? CalendarViews.Month : CalendarViews.List);
         (var begun, at) = await Desk.BeginAsync(Context.User, Context.RequestAborted);
         var (today, starts) = (begun.Today, begun.Starts);
+        var listed = Settings.Get(HomeSettings.CalendarDays, Whom.Person(Context.User));
         var first = CalendarLook.FirstOf(view, CalendarLook.Read(First ?? From ?? Day, today) ?? today, starts);
-        var (from, to) = CalendarLook.DaysOf(view, first, starts);
+        var (from, to) = CalendarLook.DaysOf(view, first, starts, listed);
         // The one asked for if it's on the page, else today, else the period's first.
         var day = CalendarLook.Read(Day, today) is { } said && said >= from && said <= to ? said : today >= first && today <= to && (view != CalendarViews.Month || today.Month == first.Month) ? today : first;
         // First: a calendar just connected is read here, and then it's in what's on.
         await Api.CalendarsAsync(Context.RequestAborted);
-        (look, gone, behind) = await Desk.ReadAsync(begun with { View = view, First = first, Day = day, WholeDay = Hours == "all" }, from, to, Context.RequestAborted);
+        (look, gone, behind) = await Desk.ReadAsync(begun with { View = view, First = first, Day = day, WholeDay = Hours == "all", Listed = listed }, from, to, Context.RequestAborted);
     }
 
     /// <summary>Midnight, by their clock: today is another day then.</summary>

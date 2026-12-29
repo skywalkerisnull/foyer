@@ -14,7 +14,7 @@
     <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Support/SettingAttribute.cs" Link="SettingAttribute.cs" />
+    <Compile Include="../Support/SettingAttribute.cs;../Support/Chosen.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

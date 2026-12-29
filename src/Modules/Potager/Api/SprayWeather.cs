@@ -1,4 +1,3 @@
-using System.Globalization;
 using Potager.Data;
 using Potager.Rules;
 
@@ -16,12 +15,7 @@ public sealed class SprayWeather(IWeather weather, ISettings settings, GardenClo
 
     public bool TooOld(HomeWeather home) => home.Oldest is not { } at || clock.Now - at >= HomeWeather.Stale;
 
-    /// <summary>"9 am", "noon", "6:30 am".</summary>
-    public string Clock(DateTimeOffset at)
-    {
-        var time = TimeZoneInfo.ConvertTime(at, clock.Zone);
-        return time is { Hour: 12, Minute: 0 } ? "noon" : time.ToString(time.Minute == 0 ? "h tt" : "h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
-    }
+    public string Clock(DateTimeOffset at) => SprayRules.Clock(TimeZoneInfo.ConvertTime(at, clock.Zone));
 
     /// <summary>"tomorrow, 9 am to noon".</summary>
     public string When(SpraySpell w) => $"{JobRules.Day(clock.DayOf(w.From), clock.Today)}, {Clock(w.From)} to {Clock(w.To)}";

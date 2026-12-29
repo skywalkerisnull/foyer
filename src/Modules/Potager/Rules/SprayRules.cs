@@ -144,6 +144,11 @@ public static class SprayRules
         return figure.ToString("F" + decimals, System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>"9 am", "noon", "6:30 am"; "09:00", "12:00", "06:30" for whoever has the 24-hour clock.</summary>
+    /// <param name="at">By the clock at home.</param>
+    public static string Clock(DateTimeOffset at) => at is { Hour: 12, Minute: 0 } && !Wording.Is24Hours ? "noon"
+        : at.ToString(at.Minute == 0 ? Wording.Hour : Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
+
     /// <summary>In a few words, after "Mostly".</summary>
     public static string Word(SprayRule rule) => rule switch
     {
