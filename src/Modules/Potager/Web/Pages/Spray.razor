@@ -39,7 +39,7 @@ else if (outlook is not null)
                 @if (outlook.None.Length > 0) { <p>@outlook.None</p>@Decides }
             </section>
         }
-        <p class="n">Worked out at @Here.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant() on @Here.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")).@if (outlook.WeatherAsOf.Length > 0) { @(" ")<a href="/weather">@HomeWeather.Age(DateTimeOffset.Parse(outlook.WeatherAsOf, System.Globalization.CultureInfo.InvariantCulture), Clock.Now, Clock.Zone)</a> }</p>
+        <p class="n">Worked out at @Here.ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant() on @Here.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")).@if (outlook.WeatherAsOf.Length > 0) { @(" ")<a href="/weather">@HomeWeather.Age(DateTimeOffset.Parse(outlook.WeatherAsOf, System.Globalization.CultureInfo.InvariantCulture), Clock.Now, Clock.Zone)</a> }</p>
         <section id="worked-out">
             <details>
                 <summary class="opens">How this is worked out</summary>

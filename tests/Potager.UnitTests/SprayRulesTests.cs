@@ -35,6 +35,17 @@ public class SprayRulesTests
         return SprayRules.Assess(new("Mallee Hollow", Climate.WarmTemperate, -30.1, 150, Now, all, days, [], null, null, "", "", ""), Now, Home, limits ?? Limits);
     }
 
+    [Fact]
+    [Setting("home.clock")]
+    public void Times_are_said_by_the_clock_of_whoever_is_asking()
+    {
+        var day = new DateTimeOffset(2026, 1, 3, 0, 0, 0, TimeSpan.FromHours(10));
+        string[] Said() => [SprayRules.Clock(day.AddHours(9)), SprayRules.Clock(day.AddHours(12)), SprayRules.Clock(day.AddHours(15.5))];
+        Assert.Equal(["9 am", "noon", "3:30 pm"], Said());
+        using var words = Wording.For(new Foyer.Tests.Chosen().With(HouseSettings.Clock, "24"), default);
+        Assert.Equal(["09:00", "12:00", "15:30"], Said());
+    }
+
     private static SprayRule[] Fails(Func<WeatherHour, WeatherHour> change, SprayLimits? limits = null) => [.. Assess((_, w) => change(w), limits)[0].Fails];
     private static string[] Missing(Func<WeatherHour, WeatherHour> change, SprayLimits? limits = null, double? max = 28, bool sun = true) => [.. Assess((_, w) => change(w), limits, max, sun)[0].Missing];
 

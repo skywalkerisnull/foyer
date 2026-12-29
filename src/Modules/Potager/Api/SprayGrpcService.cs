@@ -70,12 +70,7 @@ public sealed class SprayGrpcService(PotagerDbContext db, GardenClock clock, IWe
 
     private static string Iso(DateTimeOffset at) => at.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    /// <summary>"9 am", "noon", "6:30 am".</summary>
-    private string Clock(DateTimeOffset at)
-    {
-        var time = TimeZoneInfo.ConvertTime(at, clock.Zone);
-        return time is { Hour: 12, Minute: 0 } ? "noon" : time.ToString(time.Minute == 0 ? "h tt" : "h:mm tt", CultureInfo.InvariantCulture).ToLowerInvariant();
-    }
+    private string Clock(DateTimeOffset at) => SprayRules.Clock(TimeZoneInfo.ConvertTime(at, clock.Zone));
 
     private string When(SpraySpell w)
     {

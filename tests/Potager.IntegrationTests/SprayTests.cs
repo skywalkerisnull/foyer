@@ -104,6 +104,20 @@ public sealed partial class SprayTests(Services services)
         Assert.DoesNotContain("The weather", gone, StringComparison.Ordinal);
     }
 
+    [Fact, Setting("home.clock")]
+    public async Task On_the_24_hour_clock_every_time_is()
+    {
+        var (foyer, api) = await StartAsync();
+        await using var _1 = foyer;
+        Assert.All((await api.ReadAsync(Outlook)).All("next"), w => Assert.Matches(" [ap]m|noon", (string)w!["when"]!));
+        (await api.PutAsJsonAsync("/v1/settings/home.clock", new { value = "24" }, Ct)).EnsureSuccessStatusCode();
+        Assert.All((await api.ReadAsync(Outlook)).All("next"), w => Assert.Matches(@", \d\d:\d\d to \d\d:\d\d$", (string)w!["when"]!));
+        using var alex = await foyer.SignInAsync("alex");
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/spray", Ct));
+        Assert.Matches(@"Worked out at \d\d:\d\d on ", page);
+        Assert.DoesNotMatch(@"\d [ap]m\b", page);
+    }
+
     [Fact]
     public async Task A_windy_week_says_what_stood_in_the_way()
     {
