@@ -751,7 +751,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         visit.Away = true;
         await app.GoAsync();
         await page.GotoAsync(app.Address + "feeding/log/sleep");
-        await page.Locator("form:has([name=ended]) button").First.ClickAsync();
+        await Button(page, "Asleep").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
         // As if Foyer had answered so. Its own answers never have such an address.
         await page.EvaluateAsync("""
