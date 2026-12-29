@@ -117,7 +117,7 @@ internal static partial class ProsperaSettings
 
     // No less than RecentPayments.LeastToSpreadCents: a smaller one always counts as it is, and has no buttons to say that it will happen again.
     public static readonly Setting<int> OneOffSize = Homes(Setting.Number("prospera.one_off_size", Section + nameof(OneOffSize), "A large one-off is from",
-        "A payment or transfer this big isn't repeated in forecasts if it's more than four weeks of all the rest and nothing like it came before. Smaller ones can still be left out as unusual.",
+        "A payment or transfer this big isn't repeated in forecasts if it's more than four weeks of all the rest and nothing like it came before. This matters most while unusual payments aren't left out, as otherwise smaller ones can be left out too.",
         (int)(Server.Forecasts.RecentPayments.UsualOnceCents / 100), (int)(Server.Forecasts.RecentPayments.LeastToSpreadCents / 100), 20_000)) with { Measure = "dollars", Group = Forecasts };
 
     // The values are the names in Caution: four, three and two and a half spreads.
