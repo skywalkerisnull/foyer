@@ -31,6 +31,8 @@ public class SwitchJourneyTests(Services services, Browser browser)
         using var api = await foyer.ApiAsync("parent");
         var tomatoes = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == "Tomatoes")!["id"]!;
         var area = await AddAsync(api, "areas", new { name = "Back", widthCm = 900, lengthCm = 600 });
+        // A bed says which area it's in once there are two.
+        await AddAsync(api, "areas", new { name = "Front", widthCm = 400, lengthCm = 300 });
         var box = await AddAsync(api, "beds", new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 200, lengthCm = 100, reservoirLitres = 100, placement = new { areaId = area, xCm = 300, yCm = 200 } });
         var planting = await AddAsync(api, "plantings", new { plantId = tomatoes, bedId = box, startedOn = Day(-95), readyOn = Day(0) });
         var product = await AddAsync(api, "spray-products", new { name = "Shed spray", withholdingDays = 7 });
