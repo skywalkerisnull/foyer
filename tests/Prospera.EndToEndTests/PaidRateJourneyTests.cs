@@ -63,7 +63,7 @@ public sealed class PaidRateJourneyTests(E2eFixture fixture)
         await Assertions.Expect(said).ToHaveCountAsync(0);
     }
 
-    /// <summary>Interest on each 1st up to December, each for the month before at its own rate, on $20,000 and what was paid before.</summary>
+    /// <summary>Interest on each 1st up to December, each for the month before at its own rate, on $20,000 and what was paid before, and a finished statement of the last.</summary>
     private static async Task PayAsync(Scene scene, Account account, params int[] rates)
     {
         var balance = 2_000_000L;
@@ -74,6 +74,13 @@ public sealed class PaidRateJourneyTests(E2eFixture fixture)
             await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(on), AmountCents = cents, Description = "Interest paid" });
             balance += cents;
         }
+
+        var address = $"/prospera/v1/accounts/{account.Id}/reconciliation";
+        var open = await scene.Api.CallAsync<Reconciliation>(HttpMethod.Post, address, new StartReconciliationRequest { StatementDate = Scene.Day(new(2026, 12, 1)), ClosingCents = balance });
+        var lines = (await scene.Api.CallAsync<AccountReconciliation>(HttpMethod.Get, address)).Lines.Select(l => l.TransactionId);
+        await scene.Api.CallAsync<TickTransactionsResponse>(HttpMethod.Post, $"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { lines } });
+        var version = (await scene.Api.CallAsync<AccountReconciliation>(HttpMethod.Get, address)).Open.Version;
+        await scene.Api.CallAsync<FinishReconciliationResponse>(HttpMethod.Post, $"/prospera/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = version });
     }
 
     private static async Task NothingSidewaysAsync(IPage page)

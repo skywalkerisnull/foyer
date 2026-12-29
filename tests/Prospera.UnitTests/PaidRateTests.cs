@@ -6,6 +6,7 @@ using Prospera.Server.Loans;
 using Prospera.Server.Savings;
 using Prospera.Server.Web;
 using Prospera.Server.Web.Components.Savings;
+using PaidMove = Prospera.Forecasting.Checks.PaidMove;
 using PaidRate = Prospera.Forecasting.Checks.PaidRate;
 using RateStep = Prospera.Forecasting.RateStep;
 
@@ -66,7 +67,7 @@ public sealed class PaidRateTests
         Assert.Equal([new Entry(Day, 100)], InterestReceived.Find([Part(60, "Alex"), Part(40, "Sam")]).Paid);
     }
 
-    private static PaidRate Paid(int bp, params RateStep[] earlier) => new(bp, October, LastNight, 2, 0, earlier, []);
+    private static PaidRate Paid(int bp, params RateStep[] earlier) => new(bp, October, LastNight, 2, 0, earlier, [], [], true);
 
     private static EnteredTerms Entered(int bp, int bonus = 0, BonusRule rule = BonusRule.Never) => new([new(new(2026, 1, 1), bp)], bonus, rule);
 
@@ -123,6 +124,21 @@ public sealed class PaidRateTests
     }
 
     [Fact]
+    public void While_the_rate_moves_one_answer_is_for_all_of_it_until_it_stays()
+    {
+        static PaidRate Moving(int bp, int month, params PaidMove[] before) => new(bp, new(2026, month, 1), new DateOnly(2026, month, 1).AddMonths(1).AddDays(-1), 1, 0, [], [], [.. before, new(new(2026, month, 1), bp, false)], true);
+        PaidMove steady = new(new(2026, 2, 1), 450, false), september = new(new(2026, 9, 1), 470, true);
+
+        Assert.Equal(PaidRateState.Differs, Beside(Moving(470, 9, steady), Entered(450)).State);
+        // What was dismissed or used in September isn't asked about again in October, and October's can be used.
+        Assert.Equal(new(PaidRateState.Dismissed, 470, 500), Beside(Moving(500, 10, steady, september), Entered(470), new(new(2026, 9, 1), 470)));
+        // Something answered while it still stayed was about another rate.
+        Assert.Equal(PaidRateState.Differs, Beside(Moving(500, 10, steady, september), Entered(450), new(new(2026, 2, 1), 450)).State);
+        // It stays from October on, far from what was used.
+        Assert.Equal(PaidRateState.Differs, Beside(Paid(500), Entered(470), new(new(2026, 9, 1), 470)).State);
+    }
+
+    [Fact]
     public void Used_it_counts_from_its_first_night_and_what_was_before_stays()
     {
         EnteredRate January = new(new(2026, 1, 1), 500), Midway = new(new(2026, 11, 1), 490);
@@ -141,6 +157,39 @@ public sealed class PaidRateTests
         rate.Months.Add(new PaidMonth { PaidOn = new DateOnly(2026, 11, 1).ToProtoDate(), From = October.ToProtoDate(), To = new DateOnly(2026, 10, 31).ToProtoDate(), PaidCents = 80_68, LowestBp = 474, HighestBp = 477, State = PaidMonthState.Agrees });
         rate.Months.Add(new PaidMonth { PaidOn = new DateOnly(2026, 12, 1).ToProtoDate(), From = new DateOnly(2026, 11, 1).ToProtoDate(), To = LastNight.ToProtoDate(), PaidCents = 8_22, State = PaidMonthState.Unknown });
         return rate;
+    }
+
+    [Fact]
+    public async Task A_rate_that_moves_is_said_as_the_last_months_with_those_before()
+    {
+        var rate = Shown(PaidRateState.Differs);
+        (rate.RateBp, rate.From, rate.Agreeing, rate.Less) = (490, new DateOnly(2026, 11, 1).ToProtoDate(), 1, 0);
+        rate.Earlier.Clear();
+        Contracts.V1.PaidMove Move(int month, int bp, bool between = false) => new() { From = new DateOnly(2026, month, 1).ToProtoDate(), RateBp = bp, IsBetween = between };
+        rate.Moving.Add([Move(3, 450), Move(9, 465, true), Move(10, 478, true), Move(11, 490)]);
+
+        Assert.Contains("Paid 4.9% a year in November 2026.</strong> The rate has been moving: about 4.65%, about 4.78%, 4.9%. The forecast goes by 5%.", await DrawAsync(rate), StringComparison.Ordinal);
+        Assert.Contains("until the rate stops moving", await DrawAsync(rate, said: "dismissed"), StringComparison.Ordinal);
+        Assert.Equal("It paid 4.9% in November 2026, and the forecast goes by 5%.", PaidRateText.Both(rate));
+        // The next month's is the same thing to be told of.
+        var next = rate.Clone();
+        next.From = new DateOnly(2026, 12, 1).ToProtoDate();
+        next.Moving.Add(Move(12, 505));
+        Assert.Equal(PaidRateText.Occasion(rate), PaidRateText.Occasion(next));
+
+        rate.Moving.RemoveAt(1);
+        rate.Moving.RemoveAt(1);
+        Assert.Equal("Before that it paid 4.5%.", PaidRateText.Besides(rate));
+    }
+
+    [Fact]
+    public async Task Without_a_balance_of_the_banks_it_only_says_how_to_see_it()
+    {
+        var unproven = await DrawAsync(new() { AccountId = "one", State = PaidRateState.Unproven });
+
+        Assert.Contains("Reconcile a statement to see what it pays.", unproven, StringComparison.Ordinal);
+        Assert.DoesNotContain("<form", unproven, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", unproven, StringComparison.Ordinal);
     }
 
     private static Task<string> DrawAsync(Contracts.V1.PaidRate rate, bool mayChange = true, string? said = null)

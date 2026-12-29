@@ -7,16 +7,26 @@ namespace Prospera.Server.Web;
 /// <summary>What an account's own interest shows it has paid, in words.</summary>
 internal static class PaidRateText
 {
-    /// <summary>"Has paid about 4.75% a year since October 2026".</summary>
-    public static string Paid(PaidRate rate) => $"Has paid about {RateText.Format(rate.RateBp)} a year since {Month(rate.From)}.";
+    /// <summary>Where no balance of the bank's own agrees with the account's yet. It has to name something that <see cref="Savings.BankBalances"/> goes by.</summary>
+    public const string Unproven = "Reconcile a statement to see what it pays.";
+
+    /// <summary>The most of a moving rate that is said: the last few tell which way it goes.</summary>
+    private const int MostMoves = 3;
+
+    /// <summary>"Has paid about 4.75% a year since October 2026", or "Paid 4.9% a year in November 2026" while it moves.</summary>
+    public static string Paid(PaidRate rate) => rate.Moving.Count > 0 ? $"Paid {RateText.Format(rate.RateBp)} a year in {Month(rate.From)}." : $"Has paid about {RateText.Format(rate.RateBp)} a year since {Month(rate.From)}.";
 
     /// <summary>What makes the figure less than plain; null when nothing does.</summary>
     public static string? Besides(PaidRate rate) => rate.Less switch
     {
+        _ when rate.Moving.Count > 2 => $"The rate has been moving: {string.Join(", ", rate.Moving.TakeLast(MostMoves).Select(Move))}.",
+        _ when rate.Moving.Count == 2 => $"Before that it paid {RateText.Format(rate.Moving[0].RateBp)}.",
         0 => null,
         1 => $"1 of those {rate.Agreeing + 1} payments was much less, as when a bonus isn't earned.",
         var less => $"{less} of those {rate.Agreeing + less} payments were much less, as when a bonus isn't earned.",
     };
+
+    private static string Move(PaidMove move) => $"{(move.IsBetween ? "about " : "")}{RateText.Format(move.RateBp)}";
 
     /// <summary>What it paid before; null when the payments don't tell it.</summary>
     public static string? Before(PaidRate rate) => rate.Earlier.Count == 0 ? null
@@ -34,10 +44,10 @@ internal static class PaidRateText
     /// <summary>For "Needs a look": it says no balance, and stays the same while the rate does.</summary>
     public static string NoLongerFits(string account) => $"{account}: the rate you entered no longer fits its interest";
 
-    public static string Both(PaidRate rate) => $"It has paid about {RateText.Format(rate.RateBp)} since {Month(rate.From)}, and the forecast goes by {RateText.Format(rate.EnteredBp)}.";
+    public static string Both(PaidRate rate) => $"It {(rate.Moving.Count > 0 ? $"paid {RateText.Format(rate.RateBp)} in" : $"has paid about {RateText.Format(rate.RateBp)} since")} {Month(rate.From)}, and the forecast goes by {RateText.Format(rate.EnteredBp)}.";
 
-    /// <summary>What two people asking at different times are told is the same thing: which rate no longer fits, and since when.</summary>
-    public static string Occasion(PaidRate rate) => $"{rate.EnteredBp} {DayText.ForInput(rate.From.ToDay())}";
+    /// <summary>What two people asking at different times are told is the same thing: which rate no longer fits, and since when. One that moves is the same thing for as long as it does.</summary>
+    public static string Occasion(PaidRate rate) => $"{rate.EnteredBp} {DayText.ForInput((rate.Moving.Count > 1 ? rate.Moving[1].From : rate.From).ToDay())}";
 
     /// <summary>The month a payment is mostly for: many are for the last night of a month to the one before the last of the next.</summary>
     public static string Month(Google.Type.Date from) => from.ToDay().AddDays(14).ToString("MMMM yyyy", CultureInfo.InvariantCulture);

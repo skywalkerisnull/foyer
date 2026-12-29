@@ -9,7 +9,7 @@ namespace Prospera.IntegrationTests;
 
 /// <summary>
 /// The rate that a savings account's interest shows, on 5 December 2026: offered, used, undone and dismissed. $20,000 from 1 January 2026, paid on each 1st from
-/// July for the month before. Every figure is invented.
+/// July for the month before, with a finished statement on the last. Every figure is invented.
 /// </summary>
 public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>, IAsyncLifetime
 {
@@ -42,7 +42,21 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
     }
 
     /// <summary>Interest on each 1st, from July to December, each for the month before at its own rate.</summary>
-    private async Task PayAsync(Account account, params int[] rates)
+    private async Task PayAsync(Account account, params int[] rates) => await ReconcileAsync(account, await PayAloneAsync(account, rates));
+
+    /// <summary>A finished statement of 1 December with all there is on it.</summary>
+    private async Task ReconcileAsync(Account account, long cents)
+    {
+        var address = $"/prospera/v1/accounts/{account.Id}/reconciliation";
+        var open = await home.PostAsync<Reconciliation>(address, new StartReconciliationRequest { StatementDate = Day(2026, 12, 1), ClosingCents = cents });
+        var lines = (await home.GetAsync<AccountReconciliation>(address)).Lines.Select(l => l.TransactionId);
+        await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { lines } });
+        var version = (await home.GetAsync<AccountReconciliation>(address)).Open.Version;
+        await home.PostAsync<FinishReconciliationResponse>($"/prospera/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = version });
+    }
+
+    /// <returns>What it holds then, from an opening of $20,000.</returns>
+    private async Task<long> PayAloneAsync(Account account, params int[] rates)
     {
         var balance = Opening;
         foreach (var (i, bp) in rates.Index())
@@ -52,6 +66,8 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
             await home.SpendAsync(account, Day(on.Year, on.Month, on.Day), cents, "Interest paid");
             balance += cents;
         }
+
+        return balance;
     }
 
     private Task<AccountTerms> EnterAsync(Account account, uint version, int bp, int bonus = 0, BonusRule rule = BonusRule.Never) =>
@@ -139,6 +155,43 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
         Assert.Contains("1 of those 5 payments was much less", await browser.ReadPageAsync($"/prospera/accounts/{savings.Id}"), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Until_a_finished_statement_agrees_it_only_says_how_to_see_the_rate()
+    {
+        var savings = await AddAsync();
+        var held = await PayAloneAsync(savings, 500, 500, 500, 475, 475, 475);
+        await EnterAsync(savings, 0, 500);
+        // A balance that somebody typed is no statement.
+        await home.RecordAsync(savings, Day(2026, 12, 1), held);
+
+        var seen = await ReadAsync(savings);
+        Assert.Equal((PaidRateState.Unproven, 0, "", 0), (seen.State, seen.RateBp, seen.Offer, await ListedAsync()));
+        Assert.Empty(seen.Months);
+        var page = await browser.ReadPageAsync($"/prospera/accounts/{savings.Id}");
+        Assert.Contains("Reconcile a statement to see what it pays.", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("/paid-rate/use", page, StringComparison.Ordinal);
+
+        await ReconcileAsync(savings, held);
+        Assert.Equal((PaidRateState.Differs, 475, 1), ((await ReadAsync(savings)).State, (await ReadAsync(savings)).RateBp, await ListedAsync()));
+    }
+
+    [Fact]
+    public async Task While_the_rate_moves_the_last_months_is_offered_as_that()
+    {
+        var savings = await AddAsync();
+        await PayAsync(savings, 450, 450, 450, 465, 478, 490);
+        await EnterAsync(savings, 0, 450);
+
+        var seen = await ReadAsync(savings);
+        Assert.Equal((PaidRateState.Differs, 490, Day(2026, 11, 1), 1), (seen.State, seen.RateBp, seen.From, await ListedAsync()));
+        Assert.Equal([(465, true), (478, true), (490, false)], seen.Moving.TakeLast(3).Select(m => (m.RateBp, m.IsBetween)));
+        Assert.Contains("The rate has been moving: about 4.65%, about 4.78%, 4.9%.", await browser.ReadPageAsync($"/prospera/accounts/{savings.Id}"), StringComparison.Ordinal);
+
+        await UseAsync(savings, seen);
+        Assert.Equal([(Day(2026, 1, 1), 450), (Day(2026, 11, 1), 490)], await RatesAsync(savings));
+        Assert.Equal(0, await ListedAsync());
+    }
+
     [Theory]
     [InlineData("Withholding tax", -30_00)]
     [InlineData("Interest adjustment", 1_00)]
@@ -155,7 +208,7 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
     public async Task An_opening_nobody_gave_a_missing_month_or_a_statement_that_differs_offers_nothing()
     {
         var unknown = await AddAsync(opening: 0);
-        await PayAsync(unknown, 475, 475, 475, 475, 475, 475);
+        await PayAloneAsync(unknown, 475, 475, 475, 475, 475, 475);
         await NothingAsync(unknown);
 
         var differs = await AddAsync();

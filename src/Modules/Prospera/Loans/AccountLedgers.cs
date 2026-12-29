@@ -8,10 +8,11 @@ namespace Prospera.Server.Loans;
 /// <summary>What some accounts held and what moved in them, as the engine's checks of interest take it.</summary>
 internal sealed class AccountLedgers
 {
-    private readonly ILookup<Guid, Entry> entries, stated;
+    private readonly ILookup<Guid, Entry> entries, stated, finished;
     private readonly Dictionary<(Guid, DateOnly), long> carried;
 
-    private AccountLedgers(ILookup<Guid, Entry> entries, ILookup<Guid, Entry> stated, Dictionary<(Guid, DateOnly), long> carried) => (this.entries, this.stated, this.carried) = (entries, stated, carried);
+    private AccountLedgers(ILookup<Guid, Entry> entries, ILookup<Guid, Entry> stated, ILookup<Guid, Entry> finished, Dictionary<(Guid, DateOnly), long> carried) =>
+        (this.entries, this.stated, this.finished, this.carried) = (entries, stated, finished, carried);
 
     public static async Task<AccountLedgers> ReadAsync(ProsperaDbContext db, IReadOnlyList<Guid> ids, DateOnly today, CancellationToken ct)
     {
@@ -23,7 +24,8 @@ internal sealed class AccountLedgers
         // The check holds a statement against the end of its day. What a reconciliation left for the next statement, though
         // dated by then, is added back, or the two would look apart when they aren't.
         var carried = new Dictionary<(Guid, DateOnly), long>();
-        foreach (var statement in (await db.StatementsAsync(ids, ct)).SelectMany(s => s))
+        var statements = (await db.StatementsAsync(ids, ct)).SelectMany(s => s).ToList();
+        foreach (var statement in statements)
         {
             var from = DateOnly.FromDayNumber(Math.Max(0, statement.Date.DayNumber - DifferenceFinder.RepeatDays));
             carried[(statement.AccountId, statement.Date)] = await db.Transactions
@@ -32,11 +34,14 @@ internal sealed class AccountLedgers
                 .SumAsync(t => (long?)t.AmountCents, ct) ?? 0;
         }
 
-        return new(entries, stated, carried);
+        return new(entries, stated, statements.Where(s => s.Date <= today).ToLookup(s => s.AccountId, s => new Entry(s.Date, s.ClosingCents + carried[(s.AccountId, s.Date)])), carried);
     }
 
     /// <summary>The day of an account's last transaction. It has one.</summary>
     public DateOnly LastEntry(Guid account) => entries[account].Max(e => e.On);
+
+    /// <summary>The balances of its finished statements, with what each left for the next.</summary>
+    public IEnumerable<Entry> FinishedOf(Guid account) => finished[account];
 
     public Ledger Of(AccountEntity account)
     {

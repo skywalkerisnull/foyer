@@ -34,8 +34,15 @@ internal sealed record InventedSavings(PaidOn PaidOn, long Opening, IReadOnlyLis
     /// <summary>What the last month's balance earns a year on average, with the bonus and the rate at its end.</summary>
     public decimal TrueBp { get; private set; }
 
-    public PaidRecords Records(long wrongBy = 0, IReadOnlyList<DateOnly>? doubtful = null, IReadOnlyList<Entry>? stated = null) =>
-        new(new(Sample.Cash, Opened, Opening + wrongBy, [.. Moves.Where(m => m.On <= LastPaid), .. Paid], null, stated), Paid, doubtful ?? [], LastPaid.AddDays(3));
+    /// <summary>The rate with its bonus, below any cap, on the day somebody looks.</summary>
+    public int NowBp => Rates.Last(r => r.From <= LastPaid.AddDays(3) || r == Rates[0]).RateBp + BonusBp;
+
+    /// <summary>What the bank says that it holds at the end of a day.</summary>
+    public Entry BankOn(DateOnly day) => new(day, Opening + Moves.Concat(Paid).Where(e => e.On <= day).Sum(e => e.Cents));
+
+    /// <param name="banks">The bank's own balances; on the last day when none are given.</param>
+    public PaidRecords Records(long wrongBy = 0, IReadOnlyList<DateOnly>? doubtful = null, IReadOnlyList<Entry>? stated = null, IReadOnlyList<Entry>? banks = null) =>
+        new(new(Sample.Cash, Opened, Opening + wrongBy, [.. Moves.Where(m => m.On <= LastPaid), .. Paid], null, stated), Paid, doubtful ?? [], LastPaid.AddDays(3), banks ?? [BankOn(LastPaid)]);
 
     public InventedSavings Run()
     {

@@ -5,8 +5,8 @@ namespace Prospera.Forecasting.Checks;
 /// <param name="Paid">The interest that was paid into it, positive.</param>
 /// <param name="Doubtful">Days with something else about its interest, such as tax taken out or a correction: the payment there says nothing.</param>
 /// <param name="Today">A payment long before it says nothing of what is paid now.</param>
-/// <param name="OpeningIsKnown">Whether somebody or a file gave the balance it opened with. Without it, only a statement or a balance that moved while the rate stayed shows that it is right.</param>
-public sealed record PaidRecords(Ledger Account, IReadOnlyList<Entry> Paid, IReadOnlyList<DateOnly> Doubtful, DateOnly Today, bool OpeningIsKnown = true);
+/// <param name="Banks">Balances that are the bank's own, on the days they are for. A rate is only as right as the balance, so one of these has to agree with it.</param>
+public sealed record PaidRecords(Ledger Account, IReadOnlyList<Entry> Paid, IReadOnlyList<DateOnly> Doubtful, DateOnly Today, IReadOnlyList<Entry> Banks);
 
 public enum PaidState
 {
@@ -26,6 +26,11 @@ public enum PaidState
 /// <param name="LowestBp">The yearly rate it comes to is between this and <paramref name="HighestBp"/>, as far as rounding lets it be told. Null when it can't be.</param>
 public sealed record PaidPeriod(DateOnly On, DateOnly From, DateOnly To, long Cents, int? LowestBp, int? HighestBp, PaidState State);
 
+/// <summary>What some payments in a row came to a year, while the rate kept moving.</summary>
+/// <param name="From">The first night they are for.</param>
+/// <param name="IsBetween">It lies between the one before and the one after, so it may be some nights of each.</param>
+public sealed record PaidMove(DateOnly From, int RateBp, bool IsBetween);
+
 /// <summary>The yearly rate that an account has lately paid.</summary>
 /// <param name="RateBp">To within five basis points of what the payments show.</param>
 /// <param name="From">The first night that the payments show it for.</param>
@@ -34,7 +39,10 @@ public sealed record PaidPeriod(DateOnly On, DateOnly From, DateOnly To, long Ce
 /// <param name="Less">How many since the first of those were far less.</param>
 /// <param name="Earlier">What it paid before that and since when, in date order, as far back as the payments tell it plainly.</param>
 /// <param name="Periods">Every payment but the first, whose days nothing says.</param>
-public sealed record PaidRate(int RateBp, DateOnly From, DateOnly Through, int Agreeing, int Less, IReadOnlyList<RateStep> Earlier, IReadOnlyList<PaidPeriod> Periods);
+/// <param name="Moving">Empty for a rate that stays. While it moves from month to month the rate is only the last payment's, and this is what it came from, in date order and itself included:
+/// from the last that three payments or more went by, if there was one.</param>
+/// <param name="IsProven">Whether a balance of the bank's own agrees with the account's, on a day of these payments or after.</param>
+public sealed record PaidRate(int RateBp, DateOnly From, DateOnly Through, int Agreeing, int Less, IReadOnlyList<RateStep> Earlier, IReadOnlyList<PaidPeriod> Periods, IReadOnlyList<PaidMove> Moving, bool IsProven);
 
 public static partial class InterestChecker
 {
@@ -57,7 +65,8 @@ public static partial class InterestChecker
     /// <summary>
     /// The rate an account has lately paid, or null where its records don't show one. Each payment is for the nights since the one before it,
     /// by the same sum as a loan's charge, and leaves a range that the rate is in. A rate is told only when two payments or more leave
-    /// one in common, and four when it is far below what was paid before, because a bonus that wasn't earned looks the same. Of
+    /// one in common, and four when it is far below what was paid before, because a bonus that wasn't earned looks the same. While
+    /// no two do because the rate keeps moving, it is the last payment's own. Of
     /// the ways banks count the nights, the one under which most payments agree is taken; where two do as well and come to different rates, nothing is told.
     /// </summary>
     public static PaidRate? Paid(PaidRecords records)
@@ -82,11 +91,15 @@ public static partial class InterestChecker
         if (IsMonthly(usual) && payments.TrueForAll(p => p.On.Day is <= 7 or >= 25)) ways.Add(new(Told(first, p => (MonthOf(p.Charge.On), MonthOf(p.Charge.On).AddMonths(1)))));
 
         var most = ways.Max(w => w.Fit);
-        var told = ways.Where(w => w.Fit == most).Select(w => (Way: w, Level: w.Latest())).ToList();
+        var told = ways.Where(w => w.Fit == most).Select(w => (Way: w, Level: w.Latest() ?? w.LastAlone())).ToList();
         if (told.Exists(t => t.Level is null) || told.Max(t => t.Level!.RateBp) - told.Min(t => t.Level!.RateBp) > RateMoveBp) return null;
         var (way, level) = told[0];
-        if (level!.RateBp is < LeastPaidBp or > MostPaidBp) return null;
-        return records.OpeningIsKnown || mirrored.Stated!.Any(s => first.Closed(mirrored.Id, s.On) == s.Cents) || way.HasMoved(level) ? way.Describe(level) : null;
+        // While the rate moves, one pair of months can agree by chance under the wrong way.
+        if (level!.Agreeing == 1 && ways.Exists(w => w.Fit >= most - 1 && (w.LastAlone() is not { } other || Math.Abs(other.RateBp - level.RateBp) > RateMoveBp))) return null;
+        if (level.RateBp is < LeastPaidBp or > MostPaidBp) return null;
+        var rate = way.Describe(level);
+        var since = rate.Moving.Count > 0 ? rate.Moving[0].From : rate.From;
+        return rate with { IsProven = records.Banks.Any(b => b.On >= since && first.Closed(mirrored.Id, b.On) == -b.Cents) };
 
         static Entry Owed(Entry entry) => entry with { Cents = -entry.Cents };
         static DateOnly MonthOf(DateOnly paid) => paid.Day <= 7 ? new DateOnly(paid.Year, paid.Month, 1).AddMonths(-1) : new(paid.Year, paid.Month, 1);
@@ -213,11 +226,66 @@ public static partial class InterestChecker
             return before.Count >= 2 && before.TakeLast(2).All(i => Run(i).Agreeing < 2) ? 4 : 2;
         }
 
-        /// <summary>Whether what it held moved by a fifth among the payments that agree: with a balance that is out they wouldn't.</summary>
-        public bool HasMoved(Level level)
+        /// <summary>
+        /// The last payment by itself, or null where it is far from those before it: then it is a bonus that was earned again or wasn't. After far more, it takes as many
+        /// payments as a rate that stays.
+        /// </summary>
+        public Level? LastAlone()
         {
-            var held = all.Skip(level.First).Where(t => t.Counts && !level.IsFarAbove(t)).Select(t => t.HeldCents).ToList();
-            return held.Max() * 5 >= held.Min() * 6;
+            var end = all.Count - 1;
+            if (end < 0 || !all[end].Counts || Alone(end) is not { Room: <= WidestSaid } last) return null;
+            var near = Near(end).At;
+            if (near.Count < 2) return null;
+            var before = Enumerable.Range(0, near[0]).Where(i => all[i].Counts).TakeLast(3).ToList();
+            if (before.Exists(i => Alone(i).IsFarAbove(all[near[0]])) && near.Count < (Near(before[^1]).Less > 0 ? 6 : 4)) return null;
+            return last;
+        }
+
+        private Level Alone(int at) => new(all[at].Low, all[at].High, at, at, 1, 0);
+
+        /// <summary>The payments up to one that are each not far from the next, in date order. One or two that are far less are passed over, and counted.</summary>
+        private (List<int> At, int Less) Near(int end)
+        {
+            var (near, less, passed) = (new List<int> { end }, 0, 0);
+            for (var i = end - 1; i >= 0; i--)
+            {
+                if (!all[i].Counts) continue;
+                var next = Alone(near[0]);
+                if (next.IsFarAbove(all[i]))
+                {
+                    if (++passed > 2) break;
+                }
+                else if (Alone(i).IsFarAbove(all[near[0]])) break;
+                else
+                {
+                    near.Insert(0, i);
+                    (less, passed) = (less + passed, 0);
+                }
+            }
+
+            return (near, less);
+        }
+
+        /// <summary>What led to the last payment's rate, those in a row that agree as one, back to the last that three did.</summary>
+        private IReadOnlyList<PaidMove> Moves(int end)
+        {
+            var groups = new List<(Level Level, int Count)>();
+            foreach (var i in Enumerable.Reverse(Near(end).At))
+            {
+                var own = Alone(i);
+                if (groups.Count > 0 && groups[0].Level is var next && Math.Max(next.Low, own.Low) <= Math.Min(next.High, own.High))
+                {
+                    groups[0] = (next with { Low = Math.Max(next.Low, own.Low), High = Math.Min(next.High, own.High), First = i }, groups[0].Count + 1);
+                    continue;
+                }
+
+                if (groups.Count > 1 && groups[0].Count >= 3) break;
+                groups.Insert(0, (own, 1));
+            }
+
+            return [.. groups.Select((g, i) => new PaidMove(all[g.Level.First].From, g.Level.RateBp, i > 0 && i < groups.Count - 1 && IsBetween(groups[i - 1].Level.RateBp, g.Level.RateBp, groups[i + 1].Level.RateBp)))];
+
+            static bool IsBetween(int before, int rate, int after) => (before < rate && rate < after) || (before > rate && rate > after);
         }
 
         private static bool IsPlain(Level level) => level.Room <= WidestSaid && level.Agreeing > level.Less;
@@ -240,10 +308,11 @@ public static partial class InterestChecker
 
         public PaidRate Describe(Level level)
         {
+            var isAlone = level.Agreeing == 1;
             var periods = all.Select((t, i) => new PaidPeriod(t.Charge.On, t.From, t.End.AddDays(-1), t.Charge.Cents, t.IsKnown ? (int)(t.Low / PartsOfBp) : null, t.IsKnown ? (int)((t.High + PartsOfBp - 1) / PartsOfBp) : null, StateOf(t, i)));
-            return new(level.RateBp, all[level.First].From, all[level.Last].End.AddDays(-1), level.Agreeing, level.Less, Earlier(level), [.. periods]);
+            return new(level.RateBp, all[level.First].From, all[level.Last].End.AddDays(-1), level.Agreeing, level.Less, isAlone ? [] : Earlier(level), [.. periods], isAlone ? Moves(level.Last) : [], false);
 
-            PaidState StateOf(Told told, int at) => !told.Counts ? PaidState.Unknown : at < level.First ? PaidState.Other : told.High >= level.Low && told.Low <= level.High ? PaidState.Agrees : PaidState.Less;
+            PaidState StateOf(Told told, int at) => !told.Counts ? PaidState.Unknown : at < level.First ? isAlone && level.IsFarAbove(told) ? PaidState.Less : PaidState.Other : told.High >= level.Low && told.Low <= level.High ? PaidState.Agrees : PaidState.Less;
         }
 
         /// <summary>

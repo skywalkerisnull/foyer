@@ -37,8 +37,10 @@ internal sealed record PaidRateComparison(PaidRateState State, int? EnteredBp, i
         if (Math.Abs(paid.RateBp - entered) < limitBp || terms.Rates.Any(r => r.From > paid.From && r.From.AddMonths(1) > paid.Through)) return new(PaidRateState.Fits, entered, null);
         return new(IsAnswered() ? PaidRateState.Dismissed : PaidRateState.Differs, entered, use);
 
-        // It is asked about again once the account has paid another rate since, even if that is over.
-        bool IsAnswered() => answered is { } told && Math.Abs(paid.RateBp - told.RateBp) < limitBp && !paid.Earlier.Any(e => e.From > told.From && Math.Abs(e.RateBp - told.RateBp) >= limitBp);
+        // It is asked about again once the account has paid another rate since, even if that is over. While it moves nearly every month, one answer is
+        // for all of it until it stays: another each month would be a nuisance.
+        bool IsAnswered() => (answered is { } told && paid.Moving.Count > 1 && told.From >= paid.Moving[1].From) || IsTheSame();
+        bool IsTheSame() => answered is { } told && Math.Abs(paid.RateBp - told.RateBp) < limitBp && !paid.Earlier.Any(e => e.From > told.From && Math.Abs(e.RateBp - told.RateBp) >= limitBp);
     }
 
     /// <summary>The rates with this one from the first night it was paid for. Those from before stay, and those from while it was paid go.</summary>

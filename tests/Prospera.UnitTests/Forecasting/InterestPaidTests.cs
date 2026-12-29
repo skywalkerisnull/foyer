@@ -104,18 +104,27 @@ public sealed class InterestPaidTests
     }
 
     [Fact]
-    public void Right_after_a_change_nothing_is_told()
+    public void Right_after_a_change_it_is_the_last_month_alone_and_two_later_it_stays()
     {
-        Assert.Null(InterestChecker.Paid(Savings(At(500, (D(2026, 8, 1), 475))).Run().Records()));
-        Assert.Null(InterestChecker.Paid(Savings(At(500, (D(2026, 8, 11), 475))).Run().Records()));
+        var whole = InterestChecker.Paid(Savings(At(500, (D(2026, 8, 1), 475))).Run().Records())!;
+        Assert.Equal((475, 1), (whole.RateBp, whole.Agreeing));
+        Assert.Equal([new(D(2026, 2, 1), 500, false), new(D(2026, 8, 1), 475, false)], whole.Moving);
+
+        // Ten nights at 5% and 21 at 4.75%.
+        Assert.InRange(InterestChecker.Paid(Savings(At(500, (D(2026, 8, 11), 475))).Run().Records())!.RateBp, 482, 484);
+        Assert.Empty(InterestChecker.Paid(Savings(At(500, (D(2026, 7, 1), 475))).Run().Records())!.Moving);
     }
 
     [Fact]
-    public void Where_less_is_paid_above_a_balance_nothing_is_told_while_the_balance_moves()
+    public void Where_less_is_paid_above_a_balance_that_moves_it_is_what_the_last_month_earned()
     {
         Entry[] grows = [.. Enumerable.Range(1, 8).Select(m => new Entry(D(2026, m, 5), 4_000_00))];
+        var account = (Savings(At(500), moves: grows) with { CapCents = 15_000_00, AboveBp = 100 }).Run();
 
-        Assert.Null(InterestChecker.Paid((Savings(At(500), moves: grows) with { CapCents = 15_000_00, AboveBp = 100 }).Run().Records()));
+        var rate = InterestChecker.Paid(account.Records())!;
+
+        Assert.InRange(rate.RateBp, account.TrueBp - 5, account.TrueBp + 5);
+        Assert.Equal(1, rate.Agreeing);
     }
 
     [Fact]
@@ -141,15 +150,47 @@ public sealed class InterestPaidTests
     public void A_small_balance_says_too_little() => Assert.Null(InterestChecker.Paid(Savings(At(475), opening: 300_00, moves: []).Run().Records()));
 
     [Fact]
-    public void An_opening_nobody_gave_is_not_taken_for_nothing()
+    public void A_rate_is_proven_only_by_a_balance_of_the_banks_that_agrees_from_its_first_night_on()
     {
-        var steady = Savings(At(475), moves: []).Run();
-        Assert.Null(InterestChecker.Paid(steady.Records() with { OpeningIsKnown = false }));
+        var account = Savings(At(500, (D(2026, 6, 1), 475))).Run();
+        bool IsProven(PaidRecords records) => InterestChecker.Paid(records)!.IsProven;
 
-        // A statement that agrees shows that it is right, and so does a balance that moves while the rate stays.
-        Entry closed = new(D(2026, 8, 31), 20_000_00 + steady.Paid.Where(p => p.On < D(2026, 9, 1)).Sum(p => p.Cents));
-        Assert.Equal(475, InterestChecker.Paid(steady.Records(stated: [closed]) with { OpeningIsKnown = false })!.RateBp);
-        Assert.Equal(475, InterestChecker.Paid(Savings(At(475), moves: [new(D(2026, 4, 9), 9_000_00)]).Run().Records() with { OpeningIsKnown = false })!.RateBp);
+        Assert.False(IsProven(account.Records(banks: [])));
+        Assert.True(IsProven(account.Records(banks: [account.BankOn(D(2026, 6, 30))])));
+        // One from before the months that show it says nothing of what has been left out since.
+        Assert.False(IsProven(account.Records(banks: [account.BankOn(D(2026, 5, 31))])));
+        // An opening that is out by a tenth makes the rate as wrong, though every month agrees.
+        Assert.False(IsProven(Savings(At(475), moves: []).Run().Records(wrongBy: 2_000_00)));
+    }
+
+    [Fact]
+    public void While_it_moves_nearly_every_month_the_last_one_is_told_with_those_before()
+    {
+        var rate = InterestChecker.Paid(Savings(At(450, (D(2026, 6, 1), 465), (D(2026, 7, 12), 485), (D(2026, 8, 1), 490))).Run().Records())!;
+
+        // July is 11 nights at 4.65% and 20 at 4.85%: 4.78%, which the bank never paid.
+        Assert.Equal((490, D(2026, 8, 1), D(2026, 8, 31), 1), (rate.RateBp, rate.From, rate.Through, rate.Agreeing));
+        Assert.Equal([new(D(2026, 2, 1), 450, false), new(D(2026, 6, 1), 465, true), new(D(2026, 7, 1), 478, true), new(D(2026, 8, 1), 490, false)], rate.Moving);
+        Assert.Empty(rate.Earlier);
+        Assert.True(rate.IsProven);
+    }
+
+    [Fact]
+    public void A_slow_slide_is_a_change_and_a_bonus_missed_on_the_way_is_no_part_of_it()
+    {
+        RateStep[] slide = At(250, (D(2026, 4, 9), 225), (D(2026, 5, 9), 200), (D(2026, 6, 9), 175), (D(2026, 7, 9), 150), (D(2026, 8, 9), 125));
+        var account = Savings(slide) with { BonusBp = 250 };
+
+        var rate = InterestChecker.Paid((account with { Missed = [5] }).Run().Records())!;
+        Assert.InRange(rate.RateBp, 375, 385);
+        Assert.All(rate.Moving, m => Assert.InRange(m.RateBp, 375, 500));
+        Assert.Equal(PaidState.Less, rate.Periods.Single(p => p.From == D(2026, 6, 1)).State);
+
+        // Missed in the last month, that month is no rate, and neither is one that is earned again after three without.
+        Assert.Null(InterestChecker.Paid((account with { Missed = [7] }).Run().Records()));
+        Assert.Null(InterestChecker.Paid((account with { Missed = [4, 5, 6] }).Run().Records()));
+        // Nor are months without it while its base moves.
+        Assert.Null(InterestChecker.Paid((account with { Missed = [5, 6, 7] }).Run().Records()));
     }
 
     [Fact]
@@ -201,8 +242,8 @@ public sealed class InterestPaidTests
     [Fact]
     public void No_interest_is_no_rate_and_not_a_rate_of_nothing()
     {
-        Assert.Null(InterestChecker.Paid(new(new(Cash, D(2026, 1, 1), 20_000_00, [new(D(2026, 3, 1), 5_00)]), [], [], D(2026, 9, 3))));
-        Assert.Null(InterestChecker.Paid(new(new(Cash, D(2026, 1, 1), 20_000_00, []), [], [], D(2026, 9, 3))));
+        Assert.Null(InterestChecker.Paid(new(new(Cash, D(2026, 1, 1), 20_000_00, [new(D(2026, 3, 1), 5_00)]), [], [], D(2026, 9, 3), [])));
+        Assert.Null(InterestChecker.Paid(new(new(Cash, D(2026, 1, 1), 20_000_00, []), [], [], D(2026, 9, 3), [])));
     }
 
     [Fact]
@@ -225,6 +266,6 @@ public sealed class InterestPaidTests
             balance += paid[^1].Cents;
         }
 
-        Assert.Equal(400, InterestChecker.Paid(new(new(Cash, D(2026, 1, 1), 20_000_00, paid), paid, [], D(2027, 1, 3)))!.RateBp);
+        Assert.Equal(400, InterestChecker.Paid(new(new(Cash, D(2026, 1, 1), 20_000_00, paid), paid, [], D(2027, 1, 3), []))!.RateBp);
     }
 }

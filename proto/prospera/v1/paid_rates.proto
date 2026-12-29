@@ -12,7 +12,8 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // 365 days to the year. It is worked out each time it is asked for, and never changes what the forecast goes by until somebody accepts it.
 //
 // Nothing is told where the records don't show it: a balance that isn't known, a month that is missing, tax taken out, interest that
-// goes to another account, a balance too small for its cents to say much, or months that agree on no rate. An account that is paid no
+// goes to another account, or a balance too small for its cents to say much. A rate is only as right as the balance, so none is given either
+// until a balance of the bank's own agrees with the account's. An account that is paid no
 // interest has no rate here, which isn't a rate of 0%.
 //
 // No message here carries a row's words or a balance, and no assistant may call any of these methods.
@@ -77,10 +78,13 @@ enum PaidRateState {
   PAID_RATE_STATE_OFFERED = 2;
   // The rate entered no longer fits it, by the home's setting for how far out that is.
   PAID_RATE_STATE_DIFFERS = 3;
-  // The same as one of the two before, but somebody dismissed or undid it.
+  // The same as one of the two before, but somebody dismissed or undid it, or answered another while the rate kept moving: then it is quiet
+  // until the rate stays, and can still be used.
   PAID_RATE_STATE_DISMISSED = 4;
   // The forecast takes no rate for an account of this kind.
   PAID_RATE_STATE_ONLY_TOLD = 5;
+  // Its interest comes to a rate, but no balance of the bank's own agrees with the account's, so the rate may be wrong and isn't given.
+  PAID_RATE_STATE_UNPROVEN = 6;
 }
 
 // How one payment of interest compares with the rate.
@@ -115,6 +119,16 @@ message PaidMonth {
   PaidMonthState state = 7;
 }
 
+// What some payments in a row came to a year, while the rate kept moving.
+message PaidMove {
+  // The first night they are for.
+  google.type.Date from = 1;
+  // The yearly rate, in basis points.
+  int32 rate_bp = 2;
+  // It lies between the one before and the one after, so it may be some nights of each.
+  bool is_between = 3;
+}
+
 // What undoing would put back.
 message PaidRateUndo {
   // The rates, in date order. Empty when there were no terms.
@@ -125,7 +139,7 @@ message PaidRateUndo {
 message PaidRate {
   // The account's id.
   string account_id = 1;
-  // How it stands beside the terms. When it is UNSPECIFIED, only the account, the version and what can be undone are set.
+  // How it stands beside the terms. When it is UNSPECIFIED or UNPROVEN, only the account, the version and what can be undone are set.
   PaidRateState state = 2;
   // The yearly rate it has lately paid, any bonus included, in basis points.
   int32 rate_bp = 3;
@@ -153,6 +167,9 @@ message PaidRate {
   uint32 version = 14;
   // Not set when there is nothing to undo.
   PaidRateUndo undo = 15;
+  // Empty for a rate that stays. While it moves from month to month, the rate is only the last payment's, and this is what it came from, in
+  // date order and itself included.
+  repeated PaidMove moving = 16;
 }
 
 // Asks what an account has paid.
