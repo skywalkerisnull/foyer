@@ -48,8 +48,10 @@ public sealed partial class TransactionGrpcService
         var ids = sides.Select(s => s.Id).ToList();
         var stored = await db.PaymentAnswers.Where(a => ids.Contains(a.TransactionId)).ToListAsync(ct);
         var now = First(sides, stored);
+        // Kept for the history, as the row itself is changed below.
+        var was = now?.Answer;
         // Someone who asks for what is so already has it, whatever they saw.
-        if (now?.Answer != said && (now?.Version ?? 0) != request.Version) throw RpcErrors.Stale();
+        if (was != said && (now?.Version ?? 0) != request.Version) throw RpcErrors.Stale();
         foreach (var side in sides)
         {
             var its = stored.Find(a => a.TransactionId == side.Id);
@@ -59,7 +61,7 @@ public sealed partial class TransactionGrpcService
             else its.Answer = answer;
         }
 
-        if (now?.Answer != said) changes.Record(RecordTypes.Transaction, id, "answered", FieldChange.Between([new("answer", Words(now?.Answer))], [new("answer", Words(said))]));
+        if (was != said) changes.Record(RecordTypes.Transaction, id, "answered", FieldChange.Between([new("answer", Words(was))], [new("answer", Words(said))]));
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Answer = ToMessage(id, await AnswerOfAsync(sides, ct)) };

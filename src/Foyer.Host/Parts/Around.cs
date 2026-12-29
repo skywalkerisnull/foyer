@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace Foyer.Host.Parts;
 
@@ -45,6 +46,8 @@ internal sealed partial class Around(ModuleSet modules, IServiceScopeFactory sco
         foreach (var (name, value) in from.RouteValues) to.RouteValues[name] = value;
         foreach (var (key, value) in page.Items) like.Items[key] = value;
         (like.Connection.RemoteIpAddress, like.Connection.RemotePort) = (page.Connection.RemoteIpAddress, page.Connection.RemotePort);
+        // A form that was sent has been read by the page, and can't be read twice. Its fields only: a file is a stream, which is for one.
+        if (page.Features.Get<IFormFeature>()?.Form is { } form) like.Features.Set<IFormFeature>(new FormFeature(new FormCollection(form.ToDictionary(f => f.Key, f => f.Value, StringComparer.OrdinalIgnoreCase))));
         like.SetEndpoint(page.GetEndpoint());
         AccessTokenHandler.Keep(like, token);
         return like;

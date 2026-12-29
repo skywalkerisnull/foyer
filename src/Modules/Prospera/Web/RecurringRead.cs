@@ -56,6 +56,16 @@ internal static class RecurringRead
         return closed is { } day && (item.LastDue is null || item.LastDue.ToDay() > day) ? $"Its account is closed, since {DayText.Short(day)}" : $"Last due {DayText.Short(item.LastDue)}";
     }
 
+    /// <summary>"Sam isn't reminded until they sign in.", of those the bill is for; empty when everyone can be, or nobody is to be. Notices go to a sign-in, so nothing else would say it.</summary>
+    /// <param name="owners">Whose the account is that pays it.</param>
+    public static string NotReminded(RecurringItem item, IEnumerable<AccountOwner> owners, IReadOnlyList<Person> people)
+    {
+        if (item.Kind != RecurringKind.Bill || item is { HasRemindDays: true, RemindDays: < 0 }) return "";
+        var ids = owners.Select(o => o.PersonId).ToHashSet();
+        var unseen = people.Where(p => ids.Contains(p.Id) && !p.HasSignIn).Select(p => p.DisplayName).ToList();
+        return unseen.Count == 0 ? "" : $"{AccountText.List(unseen)} {(unseen.Count == 1 ? "isn't" : "aren't")} reminded until they sign in.";
+    }
+
     /// <summary>"Everyday to Savings", the way the money goes.</summary>
     public static string Route(RecurringItem item, HouseholdNames names)
     {

@@ -45,7 +45,7 @@
             @if (names.People.Any(p => p.Id == item.PersonId)) { <dt>Whose</dt><dd class="sums-words">@names.PersonName(item.PersonId)</dd> }
             @if (item.LastDue is { } last) { <dt>Last due</dt><dd>@DayText.Short(last)</dd> }
             @if (item.TimeZone.Length > 0) { <dt>Time zone</dt><dd class="sums-words">@item.TimeZone.Replace('_', ' ')</dd> }
-            @if (item.Kind == RecurringKind.Bill) { <dt>Remind us</dt><dd class="sums-words">@(item.HasRemindDays ? RecurringForms.RemindWords(item.RemindDays) : "By its size")</dd> }
+            @if (item.Kind == RecurringKind.Bill) { <dt>Remind us</dt><dd class="sums-words">@(item.HasRemindDays ? RecurringForms.RemindWords(item.RemindDays) : "By its size")@if (untold.Length > 0) { <br /><small class="soft">@untold</small> }</dd> }
             <dt>Recognised by</dt><dd class="sums-words">@(item.MatchText.Length == 0 ? "Its amount" : item.MatchText)</dd>
         </dl>
         @if (item is { Kind: RecurringKind.Income, PersonId.Length: > 0 }) { <PayPanel Item="item" Names="names" /> }
@@ -64,6 +64,7 @@
     private HouseholdNames? names;
     private RecurringItem? item;
     private Recognition? by;
+    private string untold = "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -71,6 +72,7 @@
         var known = await HouseholdNames.LoadAsync(Api, ct);
         item = await RecurringRead.ItemAsync(Api, Id.ToString(), ct);
         by = await RecurringRead.RecogniseAsync(Api, item, Clock.Today(), Home.Get(ProsperaSettings.RecurringAhead), ct);
+        untold = RecurringRead.NotReminded(item, known.Accounts.FirstOrDefault(a => a.Id == item.AccountId)?.Owners ?? [], known.People);
         names = known;
     }
 }
