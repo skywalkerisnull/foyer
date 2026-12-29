@@ -67,6 +67,11 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Press("More: Weight, kg").ClickAsync();
         await Expect(weight).ToHaveValueAsync("5.25");
         await Expect(page.Locator("#log form")).ToContainTextAsync("50 g more than last time");
+        await weight.FillAsync("5.195");
+        await Expect(page.Locator("#log .says:visible").First).ToHaveTextAsync("No change");
+        await Expect(page.Locator("#log .says.lost")).ToHaveCountAsync(0);
+        await weight.FillAsync("5.1");
+        await Expect(page.Locator("#log .says.lost")).ToHaveTextAsync("100 g less than last time");
         await weight.FillAsync("");
         await Expect(page.Locator("#log form")).Not.ToContainTextAsync("than last time");
         // One at a time, and a temperature by itself.
@@ -74,6 +79,10 @@ public class QuickFormJourneyTests(Containers containers, Browsers browsers) : J
         await Press("Length").ClickAsync();
         await Expect(page.Locator("#log [data-measure]:visible")).ToHaveCountAsync(2);
         await Expect(Button(page, "Save")).ToBeInViewportAsync();
+        // Never measured, so there's nothing to start from, and a press doesn't make one up.
+        await Press("More: Length, cm").ClickAsync();
+        await Expect(page.GetByLabel("Length, cm", new() { Exact = true })).ToHaveValueAsync("");
+        await Expect(page.GetByLabel("Length, cm", new() { Exact = true })).ToBeFocusedAsync();
         // What's been typed isn't put away for it.
         await weight.FillAsync("5.3");
         await Press("Temperature").ClickAsync();

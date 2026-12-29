@@ -37,7 +37,8 @@ internal static class FileEndpoints
             {
                 var brought = await api.ImportAsync(file.Data, save: true, home.Zone.Id, ct);
                 held.Remove(key);
-                return Results.LocalRedirect(await api.ToAsync($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}"));
+                var told = brought.ProblemCount > 0 ? "&told=" + Tell(held, http.User, brought) : "";
+                return Results.LocalRedirect(await api.ToAsync($"/feeding/files?added={brought.Kinds.Sum(k => k.Added)}{told}"));
             }
             catch (ApiValidationException)
             {
@@ -50,7 +51,8 @@ internal static class FileEndpoints
             var chart = await maker.MakeAsync(at, ct);
             var child = await api.NameAsync();
             // Said in the file as well, whose name may be changed or lost.
-            var (columns, rows) = child.Length == 0 ? (chart.Columns, chart.Rows) : ((IReadOnlyList<string>)["Child", .. chart.Columns], [.. chart.Rows.Select(r => (IReadOnlyList<string>)[child, .. r])]);
+            var (columns, rows) = ChartFigures.For(chart.Columns, chart.Rows);
+            if (child.Length > 0) (columns, rows) = (["Child", .. columns], [.. rows.Select(r => (IReadOnlyList<string>)[child, .. r])]);
             return File(http, Csv.Of(columns, rows), Csv.ContentType, name, "csv", home, child);
         }).WithMetadata(new ByChartAttribute());
     }
@@ -62,6 +64,17 @@ internal static class FileEndpoints
         held.Set(Key(person), (id, file), TimeSpan.FromMinutes(10));
         return id;
     }
+
+    /// <summary>Which rows weren't brought in, held as long, to be said on the page that follows.</summary>
+    private static string Tell(IMemoryCache held, ClaimsPrincipal person, ImportRecordsResponse brought)
+    {
+        var id = Guid.NewGuid().ToString("N");
+        held.Set((Key(person), "told"), (id, brought), TimeSpan.FromMinutes(10));
+        return id;
+    }
+
+    public static ImportRecordsResponse? Told(IMemoryCache held, ClaimsPrincipal person, string? id) =>
+        id is not null && held.TryGetValue((Key(person), "told"), out (string Id, ImportRecordsResponse Brought) told) && told.Id == id ? told.Brought : null;
 
     private static object Key(ClaimsPrincipal person) => ("feeding.file", SignInKey.Of(person) ?? throw new ApiUnauthorizedException());
 

@@ -70,11 +70,13 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
-    public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context) => new()
+    public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context)
     {
-        Sleep = ToContract(await records.ChangeAsync<SleepSession>(await WhichAsync(request, context.CancellationToken), What, Any, s =>
+        DateTime? replaced = null;
+        // In turn with a start, or this could end a sleep after another that's being saved had begun.
+        var sleep = ToContract(await turns.TakeAsync("sleep", async () => await records.ChangeAsync<SleepSession>(await WhichAsync(request, context.CancellationToken), What, Any, async (db, s) =>
         {
-            if (s.EndTime is not null) return false;
+            if (s.EndTime is { } ended && !(request.EndTime?.ToDateTime() is { } woke && woke > ended && await IsByALateOneAsync(db, s, ended, woke, context.CancellationToken))) return false;
             var now = records.Now;
             if ((request.EndTime?.ToDateTime() ?? now) - s.StartTime > Longest) throw Problems.NotNow("This sleep began more than a day ago. Change it to say when it ended.");
             var end = now < s.StartTime ? s.StartTime : now;
@@ -86,10 +88,13 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
                 problems.ThrowIfAny();
             }
 
+            replaced = s.EndTime;
             SetTimes(s, s.StartTime, end);
             return true;
-        }, context.CancellationToken)),
-    };
+        }, context.CancellationToken), context.CancellationToken));
+        sleep.ReplacedEndTime = replaced?.ToTimestamp();
+        return new() { Sleep = sleep };
+    }
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateSleepResponse> UpdateSleep(UpdateSleepRequest request, ServerCallContext context)
@@ -136,6 +141,19 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
         var earliest = end - Longest;
         return id is null ? 0 : await db.SleepSessions.Where(s => s.ClientId == id).Select(s => s.Id).FirstOrDefaultAsync(ct) is > 0 and var mine ? mine
             : await db.SleepSessions.Where(s => s.EndTime == null && s.StartTime < end && s.StartTime >= earliest).OrderByDescending(s => s.StartTime).Select(s => s.Id).FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>
+    /// Whether it ended only because a feed or nappy a phone had kept arrived, and no other sleep began before they're said to have woken. That was
+    /// a guess, and somebody who was there knows better. One logged as it was had ended it before everybody's eyes, and an end somebody typed is what they said.
+    /// </summary>
+    private static async Task<bool> IsByALateOneAsync(FeedingContext db, SleepSession s, DateTime ended, DateTime woke, CancellationToken ct)
+    {
+        // It's recorded in the moment after it ends the sleep, and by then that end is past.
+        if (s.UpdatedAt is not { } changed || changed - ended < TimeSpan.FromSeconds(30)) return false;
+        var (from, until, had) = (changed, changed.AddSeconds(30), ended.AddMinutes(-6));
+        return await db.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(e => e.CreatedAt >= from && e.CreatedAt <= until && e.DateTime >= had && e.DateTime <= ended, ct)
+            && !await db.SleepSessions.AnyAsync(o => o.Id != s.Id && o.StartTime >= ended && o.StartTime < woke, ct);
     }
 
     /// <summary>A sleep that's over, but not before this. Null when one is under way: that one is the answer. To the minute, as times are typed.</summary>

@@ -163,7 +163,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
             var book = await FoodBook.OpenAsync(db, day, ct);
             // What's typed may be a food there is, or something new that's called after one.
             var (text, about) = book.Question([.. foods, .. added.SelectMany(a => FoodRules.OnlyNamedIn(a.Name, [], book.All, book.Reacted)).Select(f => f.Id),
-                .. book.All.Where(f => !f.IsDeleted && added.Any(a => string.Equals(a.Name, f.Name, StringComparison.OrdinalIgnoreCase))).Select(f => f.Id)]);
+                .. added.Select(a => FoodNames.Find(a.Name, book.All)).OfType<SolidFood>().Select(f => f.Id)]);
             asked.Add(new(child, text, about));
         }
 
@@ -172,7 +172,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
 
     private static List<(string Name, bool Allergen)> Called(IEnumerable<NewFood> sent, Problems problems)
     {
-        var added = sent.Select(f => (Name: f.Name.Trim(), f.Allergen)).Where(f => f.Name.Length > 0).DistinctBy(f => f.Name.ToLowerInvariant()).ToList();
+        var added = sent.Select(f => (Name: f.Name.Trim(), f.Allergen)).Where(f => f.Name.Length > 0).DistinctBy(f => FoodNames.Key(f.Name)).ToList();
         problems.Unless(added.All(f => f.Name.Length <= 200), "new_foods", "Use 200 characters or fewer.");
         return added;
     }
@@ -182,13 +182,13 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
     {
         var foods = new List<SolidFood>();
         if (added.Count == 0) return foods;
-        var names = added.Select(f => f.Name.ToLowerInvariant()).ToList();
-        var known = await db.SolidFoods.Where(f => names.Contains(f.Name.ToLower())).OrderBy(f => f.Id).ToListAsync(ct);
+        // However it's spelt: another would have none of what's known of the first.
+        var known = await db.SolidFoods.OrderBy(f => f.Id).ToListAsync(ct);
         var order = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).MaxAsync(f => (int?)f.SortOrder, ct) ?? 0;
         var n = 0;
         foreach (var (name, allergen) in added)
         {
-            if (known.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) is { } same)
+            if (FoodNames.Find(name, known) is { } same)
             {
                 foods.Add(same);
                 continue;
