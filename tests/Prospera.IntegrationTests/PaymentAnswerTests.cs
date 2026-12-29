@@ -5,7 +5,6 @@ using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
-using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -348,7 +347,7 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(HttpStatusCode.Forbidden, (await assistant.CallRawAsync(HttpMethod.Put, Address(car.Id), Saying(car, PaymentAnswerKind.OneOff))).StatusCode);
 
         var own = await RunAsync(scene.Home);
-        var told = (await new ProsperaApiClient(assistant).CompareScenariosAsync(new() { Years = 1 }, Ct)).Baseline.Forecast;
+        var told = (await assistant.CallAsync<CompareScenariosResponse>(HttpMethod.Post, "/prospera/v1/scenarios:compare", new CompareScenariosRequest { Years = 1 })).Baseline.Forecast;
         Assert.Equal((car.Id, boat.Id), (Assert.Single(own.Answered).TransactionId, Assert.Single(own.Gaps.SelectMany(g => g.OneOffs)).TransactionId));
         Assert.Equal(own.Points[^1].NetWorthCents, told.Points[^1].NetWorthCents);
         Assert.Empty(told.Answered);
