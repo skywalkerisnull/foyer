@@ -40,7 +40,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
             await Expect(Switch(page, name)).ToBeCheckedAsync(new() { Checked = on });
         }
 
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/chores");
         await Expect(Switch(page, "Stars")).Not.ToBeCheckedAsync();
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Save rota", Exact = true })).ToBeVisibleAsync(new() { Visible = !script });
         await SetAsync("Rota for Robin", "Save rota for Robin", on: false);
@@ -51,7 +51,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "chores/jobs");
         await Expect(page.Locator("nav.tabs")).ToContainTextAsync("Rota");
 
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/chores");
         await SetAsync("Rota", "Save rota", on: false);
         await Expect(Switch(page, "Rota for Juno")).ToHaveCountAsync(0);
         await Expect(page.Locator("main")).ToContainTextAsync("What was chosen for each child is kept");
@@ -60,13 +60,13 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "chores/rota");
         await Expect(page.Locator("main")).Not.ToContainTextAsync("Whose turn");
 
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/chores");
         await SetAsync("Rota", "Save rota", on: true);
         await Expect(Switch(page, "Rota for Robin")).Not.ToBeCheckedAsync();
         await Expect(Switch(page, "Rota for Juno")).ToBeCheckedAsync();
     }
 
-    /// <summary>A setting found, changed and put back, coming back each time to the list it was found in.</summary>
+    /// <summary>A setting found, changed where it lives, and put back. Going back is to what was found.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -77,19 +77,28 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "settings");
         await page.GetByLabel("Find a setting").FillAsync("seats");
         await page.GetByRole(AriaRole.Button, new() { Name = "Find", Exact = true }).ClickAsync();
-        await Expect(page.Locator("main form.setting")).ToHaveCountAsync(1);
+        await Expect(page.Locator("main form.setting")).ToHaveCountAsync(0);
+        var found = page.GetByRole(AriaRole.Link, new() { NameRegex = new("^Seats.*Alpha") });
         var seats = page.Locator("[id='alpha.seats']");
+        await found.ClickAsync();
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/settings/apps/alpha\\?at=alpha\\.seats"));
+        await Expect(seats).ToBeInViewportAsync();
+        if (script) await Expect(seats).ToBeFocusedAsync();
+        await page.GoBackAsync();
+        await Expect(page.GetByLabel("Find a setting")).ToHaveValueAsync("seats");
+        await found.ClickAsync();
         await page.GetByLabel("Seats", new() { Exact = true }).FillAsync("6");
         await page.Keyboard.PressAsync("Enter");
         await Expect(seats).ToContainTextAsync("Changed by alex on");
         await Expect(seats.GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
-        await Expect(page.Locator("main form.setting")).ToHaveCountAsync(1);
         if (script) await Expect(page.Locator("[id='alpha.seats-save']")).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Changed (1)" }).ClickAsync();
         // The page before it has the same row, so it's this list that has to be there.
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Changed (1)" })).ToHaveAttributeAsync("aria-current", "true");
+        await found.ClickAsync();
         await Expect(page.GetByLabel("Seats", new() { Exact = true })).ToHaveValueAsync("6");
         await page.GetByRole(AriaRole.Button, new() { Name = "Put back to 4: seats" }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Changed (0)" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Nothing has been changed");
         await page.GetByRole(AriaRole.Link, new() { Name = "Past changes" }).ClickAsync();
         await Expect(page.Locator("ol.changes li").First).ToContainTextAsync("From 6 to usual, by alex");
@@ -118,7 +127,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
             }
         }
 
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/chores");
         var most = page.Locator("[id='chores.most-value']");
         await most.FillAsync("8");
         await page.Locator("[id='chores.most-save']").ClickAsync();
@@ -139,7 +148,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         await why.ScrollIntoViewIfNeededAsync();
         await PicturesAsync("away");
         await why.GetByRole(AriaRole.Link, new() { Name = "Rota" }).ClickAsync();
-        await Expect(page).ToHaveURLAsync(foyer.Address + "settings#chores.rota");
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/settings/apps/chores\\?at=chores\\.rota"));
         await Switch(page, "Rota").ClickAsync();
         if (!script) await page.GetByRole(AriaRole.Button, new() { Name = "Save rota", Exact = true }).ClickAsync();
         await Expect(most).ToHaveValueAsync("8");
@@ -156,7 +165,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         var alex = await SignInAsync(foyer, script: true);
         foreach (var (id, value) in new[] { ("alpha.seats", "6"), ("alpha.style", "curry"), ("home.week_starts", "Saturday") })
         {
-            await alex.GotoAsync(foyer.Address + "settings");
+            await alex.GotoAsync(foyer.Address + "settings/at/" + id);
             var control = alex.Locator($"[id='{id}-value']");
             if (id == "alpha.seats") await control.FillAsync(value);
             else await control.SelectOptionAsync(value);
@@ -165,13 +174,13 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         }
 
         var chose = await SignInAsync(foyer, script: true, "child-robin");
-        await chose.GotoAsync(foyer.Address + "settings");
+        await chose.GotoAsync(foyer.Address + "settings/at/home.week_starts");
         await chose.GetByLabel("Weeks start on, for you", new() { Exact = true }).SelectOptionAsync("Sunday");
         await chose.GetByRole(AriaRole.Button, new() { Name = "Save weeks start on, for you" }).ClickAsync();
         await Expect(chose.Locator("main")).ToContainTextAsync("You: Sunday.");
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
         {
-            foreach (var (who, paths) in new[] { ("alex", new[] { "settings", "settings?show=changed", "settings?q=seats", "settings/changes" }), ("child-robin", ["settings"]) })
+            foreach (var (who, paths) in new[] { ("alex", new[] { "settings", "settings/shared", "settings/apps", "settings/apps/alpha", "settings/apps/chores", "settings?show=changed", "settings?q=seats", "settings/changes" }), ("child-robin", ["settings"]) })
             {
                 var page = await SignInAsync(foyer, script: true, who, width, scheme);
                 foreach (var path in paths)
@@ -195,7 +204,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
     {
         await using var foyer = await StartAsync();
         var page = await SignInAsync(foyer, script: true);
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/chores");
         await Switch(page, "Rota").ClickAsync();
         await Expect(Switch(page, "Rota")).Not.ToBeCheckedAsync();
         await page.EvaluateAsync("""
@@ -235,7 +244,7 @@ public class FeaturesJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, script: true);
         var errors = new List<string>();
         page.PageError += (_, error) => errors.Add(error);
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/chores");
         await Switch(page, "Rota").ClickAsync();
         await Expect(Switch(page, "Rota")).Not.ToBeCheckedAsync();
         await page.EvaluateAsync("""

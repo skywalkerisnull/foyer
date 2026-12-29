@@ -73,9 +73,9 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
     public async Task What_it_links_by_itself_is_chosen_on_the_settings_page(bool split, bool javaScript)
     {
         await using var foyer = await StartAsync(split);
-        var page = await SignInAsync(foyer, "alex", javaScript, "settings");
+        var page = await SignInAsync(foyer, "alex", javaScript, "settings/apps/prospera");
         var here = foyer.Of("prospera").Services.GetRequiredService<Foyer.ISettings>();
-        foreach (var (setting, usual, title) in new[] { (TransferSettings.LinkBothSides, true, "Link transfers by themselves"), (TransferSettings.MarkOneSide, false, "Take one side for a transfer by its words") })
+        foreach (var (setting, usual, title) in new[] { (TransferSettings.LinkBothSides, true, "Link transfers by themselves"), (TransferSettings.MarkOneSide, false, "Take one side for a transfer by its words"), (TransferSettings.PairStraightThrough, false, "Zero out money that went straight through") })
         {
             var row = page.Locator($"[id='{setting.Id}']");
             await UnfoldAsync();
@@ -96,10 +96,10 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
             await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync(new() { Checked = usual });
             await InUseAsync(usual);
 
-            // It's behind "More in Prospera", which stays open only for what was just saved.
+            // It's in its group, which stays open only for what was just saved.
             async Task UnfoldAsync()
             {
-                if (!await row.IsVisibleAsync()) await page.Locator("summary", new() { HasText = "More in Prospera" }).ClickAsync();
+                if (!await row.IsVisibleAsync()) await page.Locator("details.group", new() { Has = row }).Locator("summary").First.ClickAsync();
                 await Expect(row).ToBeVisibleAsync();
             }
 
@@ -213,7 +213,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
 
         async Task TurnAsync(bool on)
         {
-            await page.GotoAsync(foyer.Address + "settings");
+            await page.GotoAsync(foyer.Address + "settings/apps");
             await page.GetByRole(AriaRole.Switch, new() { Name = "Prospera on" }).ClickAsync();
             await Expect(page.Locator("#switcher nav a", new() { HasText = "Prospera" })).ToHaveCountAsync(on ? 1 : 0);
             await Arrangement.SettleAsync();
@@ -279,7 +279,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         var found = new List<string>();
         foreach (var (address, other) in (IEnumerable<(string, string)>)
         [
-            ("/", "prospera"), ("/search", "prospera"), ("/attention", "prospera"), ("/people", "prospera"), ("/settings", "prospera"), ("/mise/plan", "prospera"), ("/mise/recipes", "prospera"), ("/mise/shopping", "prospera"),
+            ("/", "prospera"), ("/search", "prospera"), ("/attention", "prospera"), ("/people", "prospera"), ("/settings", "prospera"), ("/settings/apps/mise", "prospera"), ("/mise/plan", "prospera"), ("/mise/recipes", "prospera"), ("/mise/shopping", "prospera"),
             ("/prospera/overview", "mise"), ("/prospera/accounts", "mise"), ("/prospera/people", "mise"), ("/prospera/people/add", "mise"), ("/prospera/transactions", "mise"),
             ("/settings", "feeding"), ("/mise/plan", "feeding"), ("/mise/recipes", "feeding"), ("/prospera/overview", "feeding"), ("/prospera/categories", "feeding"), ("/prospera/people", "feeding"),
             ("/feeding", "prospera"), ("/feeding", "mise"), ("/feeding/timeline", "prospera"),

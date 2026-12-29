@@ -46,6 +46,20 @@
                 <a class="btn" href="/prospera/transfers?show=linked">See or undo them</a>
             </Notice>
         }
+        @if (import.StraightThroughCount > 0)
+        {
+            <Notice Icon="transfer">
+                <p><strong>@TransferText.WentStraightOut(import.StraightThroughCount).</strong> Prospera zeroed @(import.StraightThroughCount == 1 ? "it" : "them") out.</p>
+                <a class="btn" href="@(new TransfersAsked(TransfersAsked.Through).Url())">See or undo @(import.StraightThroughCount == 1 ? "it" : "them")</a>
+            </Notice>
+        }
+        @if (import.EarlierChangedCount > 0)
+        {
+            <Notice Icon="alert">
+                <p><strong>Figures from @DayText.Short(import.EarlierChangedFrom) on have changed.</strong> With this file, @(import.EarlierChangedCount == 1 ? "1 earlier transaction counts" : $"{import.EarlierChangedCount:N0} earlier transactions count") differently: money that Prospera thought went straight through an account and didn't, or the other way round.</p>
+                <a class="btn" href="@TransfersAsked.Page">See Transfers</a>
+            </Notice>
+        }
         @if (import.RepeatCount > 0)
         {
             <Notice Tone="Notice.NoticeTone.Warn">

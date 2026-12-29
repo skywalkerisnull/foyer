@@ -175,6 +175,40 @@ public sealed class MoneyFlowTests
         Assert.Equal([450_00L, 70_00L, 0L], path.Movements.Select(m => m.OneWayCents));
     }
 
+    [Theory]
+    [InlineData(5, 5)]
+    [InlineData(5, 11)]
+    [InlineData(6, 5)] // Out before in.
+    public void What_went_straight_through_an_account_is_in_no_movement(int came, int left)
+    {
+        var joint = Add("Joint everyday", 100_00);
+        Line(joint, 3, -20_00, Food);
+        Through(joint, new(2026, 11, came), new(2026, 11, left), 13_50);
+
+        var flow = MoneyFlow.Of(accounts, lines, From, To);
+
+        Assert.Equal(["Joint everyday > Food -20_00"], flow.Movements.Select(m => $"{m.From.Name} > {m.To.Name} {-m.Cents / 100}_00"));
+        Assert.Equal((100_00L, 0L, 20_00L, 80_00L), flow.Accounts.Select(a => (a.StartedCents, a.InCents, a.OutCents, a.EndedCents)).Single());
+    }
+
+    [Fact]
+    public void One_that_left_after_the_period_is_on_its_way_and_the_account_still_balances()
+    {
+        var joint = Add("Joint everyday", 100_00);
+        Through(joint, To, To.AddDays(1), 13_50);
+
+        var flow = MoneyFlow.Of(accounts, [.. lines.Where(l => l.Date <= To)], From, To);
+
+        Assert.Equal(113_50, Assert.Single(flow.Accounts).EndedCents);
+        Assert.Equal(FlowEndKind.OnItsWay, Assert.Single(flow.Movements).From.Kind);
+    }
+
+    private void Through(Guid account, DateOnly came, DateOnly left, long cents)
+    {
+        lines.Add(new(account, came, cents, Pair: (account, left)));
+        lines.Add(new(account, left, -cents, Pair: (account, came)));
+    }
+
     private static CardPaid Paid(Guid card, Guid from, long cents, params FlowLine[] purchases) => new(card, from, From.AddDays(8), cents, purchases);
 
     private static string Told(Movement m) => $"{m.From.Name} > {m.To.Name} {m.Cents}";

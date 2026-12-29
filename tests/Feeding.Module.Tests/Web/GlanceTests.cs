@@ -59,7 +59,7 @@ public class GlanceTests(Containers containers)
         var main = page[page.IndexOf("id=\"live-more\"", StringComparison.Ordinal)..];
         Assert.Equal(["Monitor", "Tracking", "Measurements", "Settings"], Regex.Matches(main, "<h2>([^<]+)</h2>").Select(m => m.Groups[1].Value));
         Assert.Equal(["/feeding/baby", "/feeding/camera", "/feeding/lumen", "/feeding/events", "/feeding/solids", "/feeding/reactions", "/feeding/solids/plan", "/feeding/foods", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/formula",
-            "/feeding/sleep", "/feeding/observations", "/feeding/charts", "/feeding/baby", "/feeding/files", "/settings"], Regex.Matches(main, "<a class=\"over-row\" href=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
+            "/feeding/sleep", "/feeding/observations", "/feeding/charts", "/feeding/baby", "/feeding/files", "/settings/apps/feeding"], Regex.Matches(main, "<a class=\"over-row\" href=\"([^\"]+)\"").Select(m => m.Groups[1].Value));
     }
 
     [Fact]

@@ -161,8 +161,8 @@ public class ModelTests(Services services)
         Assert.Contains("saved=1", await PostAsync(alex, "/people/" + me, "/people/access", ("id", me), ("shown", "gamma"), ("on", "gamma")));
         await Arrangement.SettleAsync();
 
-        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/model", ("of", "gamma.chat"), ("model", "far")));
-        foreach (var to in new[] { Far, Near }) Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "gamma"), ("to", to), ("agreed", "true")));
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings/shared", "/settings/model", ("of", "gamma.chat"), ("model", "far")));
+        foreach (var to in new[] { Far, Near }) Assert.EndsWith("#models", await PostAsync(alex, "/settings/shared", "/settings/agree", ("part", "gamma"), ("to", to), ("agreed", "true")));
 
         async Task SeesNothingAsync(string home)
         {
@@ -172,7 +172,7 @@ public class ModelTests(Services services)
             // Nor who receives it, by way of what Alpha could be looked in from there for.
             var alpha = JsonDocument.Parse(listed).RootElement.GetProperty("parts")[0];
             Assert.Equal(home, alpha.GetProperty("recipients").EnumerateArray().Single().GetProperty("sentTo").GetString());
-            var page = await gran.GetStringAsync("/settings", Ct);
+            var page = await gran.GetStringAsync("/settings/shared", Ct);
             foreach (var hint in new[] { "model-gamma", "Sorting lessons", "look in Gamma", "Lumen in Gamma", "looks things up in Gamma" }) Assert.DoesNotContain(hint, page);
             Assert.DoesNotContain("gamma.sort", (await outside.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetRawText());
         }
@@ -182,21 +182,21 @@ public class ModelTests(Services services)
         foreach (var to in new[] { Near, Far }) Assert.Equal(HttpStatusCode.NotFound, (await AgreeAsync(outside, "gamma", to)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await outside.PutAsJsonAsync("/v1/settings/gamma.sort_daily", new { value = "500" }, Ct)).StatusCode);
 
-        var inside = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        var inside = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct));
         Assert.Contains("Sorting lessons", inside);
         Assert.DoesNotContain("Stopped, because", inside);
         // The home's model is any adult's to change. What followed it there stops: it isn't sent to somebody the part may not send to.
-        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "gamma"), ("to", Far), ("agreed", "false")));
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings/shared", "/settings/agree", ("part", "gamma"), ("to", Far), ("agreed", "false")));
         (await ChooseAsync(outside, "home", "far")).EnsureSuccessStatusCode();
         await SeesNothingAsync(Far);
-        Assert.Contains($"<li>Sorting lessons in Gamma, now {Far}</li>", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        Assert.Contains($"<li>Sorting lessons in Gamma, now {Far}</li>", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct)));
         (await ChooseAsync(outside, "home", "")).EnsureSuccessStatusCode();
-        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "gamma"), ("to", Far), ("agreed", "true")));
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings/shared", "/settings/agree", ("part", "gamma"), ("to", Far), ("agreed", "true")));
         // What this adult can't see goes on being so: nothing says that nothing goes to them, nor from where it does.
         (await AgreeAsync(outside, "alpha", Near)).EnsureSuccessStatusCode();
-        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", ("part", "alpha"), ("to", Far), ("agreed", "true")));
-        Assert.Contains("Goes to them now: Lumen (asked from Gamma).", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
-        var hers = WebUtility.HtmlDecode(await gran.GetStringAsync("/settings", Ct));
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings/shared", "/settings/agree", ("part", "alpha"), ("to", Far), ("agreed", "true")));
+        Assert.Contains("Goes to them now: Lumen (asked from Gamma).", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct)));
+        var hers = WebUtility.HtmlDecode(await gran.GetStringAsync("/settings/shared", Ct));
         Assert.Contains("Nothing you can see here goes to them now.", hers);
         (await AgreeAsync(outside, "alpha", Far, false)).EnsureSuccessStatusCode();
 
@@ -366,7 +366,7 @@ public class ModelTests(Services services)
         using var alex = await foyer.SignInAsync("alex");
         foyer.Gateway.Listing = ct => Task.Delay(Timeout.Infinite, ct);
         var began = System.Diagnostics.Stopwatch.StartNew();
-        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct));
         Assert.InRange(began.Elapsed.TotalSeconds, 0, 4);
         Assert.Contains("The gateway isn't answering just now", page);
         Assert.Contains("Far away", page);
@@ -387,7 +387,7 @@ public class ModelTests(Services services)
         var alpha = models.GetProperty("parts").EnumerateArray().First(p => p.GetProperty("id").GetString() == "alpha");
         Assert.Equal(("gamma", Far), (alpha.GetProperty("leftOut")[0].GetProperty("part").GetString(), alpha.GetProperty("leftOut")[0].GetProperty("sentTo")[0].GetString()));
         using var alex = await foyer.SignInAsync("alex");
-        var settings = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        var settings = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct));
         Assert.Contains($"Asked from Alpha, Lumen can't look in Gamma, whose records may only go to {Far}.", settings);
         Assert.Contains($"Asked from Gamma, Lumen can't look in Alpha, whose records may only go to {Near}.", settings);
 
@@ -430,15 +430,15 @@ public class ModelTests(Services services)
         bool May(string use) => choices.Agreed(foyer.Front.Services.GetRequiredService<Foyer.Host.Parts.ModuleSet>().ModelUses.First(u => u.Id == use), Near);
         Assert.Equal((true, true, false), (May("gamma.chat"), May("gamma.sort"), May("gamma.nightly")));
 
-        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct));
         Assert.Contains("For everything Gamma uses models for: Lumen, Sorting lessons and Nightly look (by itself, with nobody asking).", page);
         Assert.Contains("Added since this was agreed: Sorting lessons, which it covers, and Nightly look, which runs by itself and waits until you agree again.", page);
         // The page names all of it, and pressing its button is a yes to that.
         var again = System.Text.RegularExpressions.Regex.Match(page, "<form[^>]*id=\"again-gamma-0\".*?</form>", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
         var said = System.Text.RegularExpressions.Regex.Matches(again, "name=\"(part|to|uses|agreed)\" value=\"([^\"]*)\"").Select(m => (m.Groups[1].Value, m.Groups[2].Value)).ToArray();
-        Assert.EndsWith("#models", await PostAsync(alex, "/settings", "/settings/agree", said));
+        Assert.EndsWith("#models", await PostAsync(alex, "/settings/shared", "/settings/agree", said));
         Assert.True(May("gamma.nightly"));
-        Assert.DoesNotContain("Added since", await alex.GetStringAsync("/settings", Ct));
+        Assert.DoesNotContain("Added since", await alex.GetStringAsync("/settings/shared", Ct));
     }
 
     [Fact]
@@ -448,9 +448,9 @@ public class ModelTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         foreach (var part in new[] { "alpha", "gamma" }) (await AgreeAsync(parent, part, Near)).EnsureSuccessStatusCode();
         using var alex = await foyer.SignInAsync("alex");
-        Assert.DoesNotContain("Stopped, because", await alex.GetStringAsync("/settings", Ct));
+        Assert.DoesNotContain("Stopped, because", await alex.GetStringAsync("/settings/shared", Ct));
         (await ChooseAsync(parent, "home", "far")).EnsureSuccessStatusCode();
-        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/shared", Ct));
         foreach (var said in new[] { "Lumen in Alpha", "Tidying notes in Alpha", "Lumen in Gamma" }) Assert.Contains($"<li>{said}, now {Far}</li>", page);
         Assert.Empty((await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("parts").EnumerateArray());
         (await AgreeAsync(parent, "gamma", Far)).EnsureSuccessStatusCode();

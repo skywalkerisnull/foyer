@@ -8,7 +8,7 @@ public static class HouseSettings
     /// <summary>How times are written, on every page and in what's sent to a phone. Feeding's own has 24 hours whatever this says.</summary>
     public static Setting<string> Clock { get; } =
         Setting.Choice("home.clock", "Home:Clock", "Clock", "How times are shown. Feeding has its own.", "12", [("12", "12 hours, 5:30 pm"), ("24", "24 hours, 17:30")])
-            with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "How it looks", Everyday = true };
+            with { Lowest = SettingLevel.Person, Children = true, Guests = true, Group = "Clock and dates", Everyday = true };
 
     /// <summary>Only what's said beside an amount the home typed itself. A shop's price or a bank's figure has a currency of its own.</summary>
     public static Setting<string> Currency { get; } =
@@ -17,7 +17,7 @@ public static class HouseSettings
     /// <summary>Never empty, and only from the list: a wrong one here could cost a life.</summary>
     public static Setting<string> Emergency { get; } =
         Setting.Choice("home.emergency_number", "Home:EmergencyNumber", "Emergency number", "The one to phone for an ambulance where home is. It's on the pages that say when to.", "000",
-            [("000", "000, Australia"), ("111", "111, New Zealand"), ("999", "999, the UK and Ireland"), ("911", "911, the US and Canada"), ("112", "112, Europe")]) with { HoldsAlways = true, Group = "Where home is", Everyday = true };
+            [("000", "000, Australia"), ("111", "111, New Zealand"), ("999", "999, the UK and Ireland"), ("911", "911, the US and Canada"), ("112", "112, Europe")]) with { HoldsAlways = true, Group = "Emergency number", Everyday = true };
 
     /// <summary>Someone's own, and a phone's or a computer's when it has chosen from the menu. Asked for <see cref="Whom.Asking"/>.</summary>
     public static Setting<string> Theme { get; } =

@@ -1,14 +1,35 @@
+using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Web;
 
-/// <summary>The choice of a period in the money flow page's menu.</summary>
+/// <summary>Whether the money flow is drawn net, or both ways with what came back beside what went.</summary>
+internal static class FlowDrawn
+{
+    public const string Net = "net", Both = "both";
+
+    public static bool IsBoth(ISettings settings, HttpContext context) => settings.Get(ProsperaSettings.FlowWays, context) == Both;
+
+    /// <summary>Keeps it for the screen. Anything else changes nothing.</summary>
+    public static void Save(HttpContext context, string? chosen)
+    {
+        if (chosen is not (Net or Both)) return;
+        context.Response.Cookies.Append(ProsperaSettings.FlowWays.Cookie!, chosen, new() { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, IsEssential = true });
+    }
+}
+
+/// <summary>What is chosen on the money flow page and remembered: a period in its menu, and which way it is drawn.</summary>
 internal static class FlowForms
 {
-    public const string Period = FlowText.Page + "/period";
+    public const string Period = FlowText.Page + "/period", Ways = FlowText.Page + "/ways";
+    /// <summary>The id of the form that <see cref="Ways"/> is, for a button elsewhere on the page.</summary>
+    public const string Switch = "flow-ways";
 
-    public static void MapFlowForms(this IEndpointRouteBuilder app) =>
+    public static void MapFlowForms(this IEndpointRouteBuilder app)
+    {
+        // Back to the page as it was, which the form's address has.
+        app.MapForm(Ways, FlowText.Page, (HttpContext context, [FromForm] string? ways) => FlowDrawn.Save(context, ways), changes: false);
         // A post, because it is remembered: opening a page changes nothing, whatever its address says. It goes on to the same view and account.
         app.MapForm(Period, FlowText.Page, async (HttpContext context, IFormCollection form, HouseholdClock clock, ProsperaApiClient api, CancellationToken ct) =>
         {
@@ -32,4 +53,5 @@ internal static class FlowForms
             var time = new FlowTime(length?.Slug ?? "", pay, last);
             return Results.Redirect(FlowText.Url(time, view == PlannedView.Name, view == FlowText.Categories, Guid.TryParse(query["account"], out var id) ? id.ToString() : ""));
         }, changes: false);
+    }
 }

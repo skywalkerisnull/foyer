@@ -66,10 +66,10 @@ internal static class LumenSettings
         Setting.Choice("home.lumen_talks_kept", null, "Lumen: conversations kept", "How long after the last question. Then they're deleted, everyone's, but none until a week after this is changed. Each person can delete their own at any time.", Forever,
             [(Forever, "Until they're deleted"), ("730", "2 years"), ("365", "A year"), ("180", "6 months"), ("90", "3 months"), ("30", "30 days")]) with { Takes = Takes.NextRound, Group = "Lumen", AsksFirst = true };
 
-    public static Setting<bool> On { get; } = Setting.Flag("home.lumen", OnKey, "AI models", "Off, nothing is sent to any model, whatever is on in the parts, and Lumen answers nobody. Conversations are kept.", on: false);
-    public static Setting<int> Rounds { get; } = Setting.Number("home.lumen_rounds", "Lumen:Rounds", "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12) with { Measure = "times", Highest = SettingLevel.Platform };
-    public static Setting<int> Length { get; } = Setting.Number("home.lumen_length", "Lumen:Length", "Lumen: longest answer", "In tokens, about four letters each. Models that think first use it for that too.", 8000, 500, 16000) with { Measure = "tokens", Highest = SettingLevel.Platform };
-    public static Setting<int> Daily { get; } = Setting.Number("home.lumen_daily", "Lumen:AnswersADay", "Lumen: questions a day", "For each person. One that was sent and not answered counts too.", 30, 1, 500) with { Measure = "a day", Highest = SettingLevel.Platform };
+    public static Setting<bool> On { get; } = Setting.Flag("home.lumen", OnKey, "AI models", "Off, nothing is sent to any model, whatever is on in the parts, and Lumen answers nobody. Conversations are kept.", on: false) with { Group = "Lumen" };
+    public static Setting<int> Rounds { get; } = Setting.Number("home.lumen_rounds", "Lumen:Rounds", "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12) with { Measure = "times", Highest = SettingLevel.Platform, Group = "Lumen" };
+    public static Setting<int> Length { get; } = Setting.Number("home.lumen_length", "Lumen:Length", "Lumen: longest answer", "In tokens, about four letters each. Models that think first use it for that too.", 8000, 500, 16000) with { Measure = "tokens", Highest = SettingLevel.Platform, Group = "Lumen" };
+    public static Setting<int> Daily { get; } = Setting.Number("home.lumen_daily", "Lumen:AnswersADay", "Lumen: questions a day", "For each person. One that was sent and not answered counts too.", 30, 1, 500) with { Measure = "a day", Highest = SettingLevel.Platform, Group = "Lumen" };
 
     public static IReadOnlyList<Setting> Ours { get; } =
     [

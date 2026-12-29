@@ -1,5 +1,6 @@
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Flows;
 
@@ -40,6 +41,8 @@ internal sealed record MoneyFlow(IReadOnlyList<AccountFlow> Accounts, IReadOnlyL
     public static MoneyFlow Of(IReadOnlyCollection<FlowingAccount> accounts, IReadOnlyCollection<FlowLine> lines, DateOnly from, DateOnly to)
     {
         var byId = accounts.ToDictionary(a => a.Id);
+        // What went straight through an account in the period stayed nowhere. Where only one side is in it, the money was there when it began or ended, so that is on its way.
+        lines = [.. lines.Where(l => !(l.Pair is { } same && StraightThrough.Is(l.AccountId, same.AccountId) && same.Date >= from && same.Date <= to))];
         var moved = new Dictionary<(End From, End To), List<FlowLine>>();
         foreach (var line in lines)
         {
@@ -104,6 +107,13 @@ internal sealed record MoneyFlow(IReadOnlyList<AccountFlow> Accounts, IReadOnlyL
         var loops = new List<Loop>();
         foreach (var there in inOrder)
         {
+            // What went from an account to itself went nowhere.
+            if (there.From == there.To)
+            {
+                flows[there] = 0;
+                continue;
+            }
+
             var back = (there.To, there.From);
             var cents = Math.Min(flows[there], flows.GetValueOrDefault(back));
             // What isn't sorted, or is on its way, isn't known to be the same money coming back.

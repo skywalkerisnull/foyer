@@ -1,8 +1,9 @@
+using Frequency = Prospera.Forecasting.Frequency;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
-using Frequency = Prospera.Forecasting.Frequency;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Recurring;
 
@@ -71,7 +72,7 @@ public sealed class ComingBills(ProsperaDbContext db, RecurringOccurrences occur
         // What pays another date, or was chosen for one, is nobody's to ask about.
         var spoken = (await db.RecurringExceptions.Where(x => x.TransactionId != null).Select(x => x.TransactionId!.Value).ToListAsync(ct)).ToHashSet();
         foreach (var paid in all.Select(o => o.Occurrence.Ahead ?? o.Occurrence)) spoken.UnionWith(new[] { paid.TransactionId, paid.Other?.Id }.OfType<Guid>());
-        var payments = await db.Transactions.Where(t => accounts.Contains(t.AccountId) && t.AmountCents < 0 && t.Date >= since && t.Date <= today)
+        var payments = await db.Transactions.WithoutStraightThrough(db).Where(t => accounts.Contains(t.AccountId) && t.AmountCents < 0 && t.Date >= since && t.Date <= today)
             .Select(t => new Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, null, null, false)).ToListAsync(ct);
         return EarlyPayments.Find(owing, payments.FindAll(p => !spoken.Contains(p.Id)));
     }

@@ -24,7 +24,7 @@ public class PermissionTests(Services services)
         CheckLoanInterest GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPlan GetImportPreview
         GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetNotedTerms GetPayDetail GetPaymentAnswer GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetShareReport GetSharing GetStartAgain GetTransaction GetUnlinkedPayments GetWeekStart PreviewWeekStart
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
-        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListMissingSides ListMoves ListNotedTerms ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
+        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListStraightThrough ListMissingSides ListMoves ListNotedTerms ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListShareReports ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
@@ -38,14 +38,15 @@ public class PermissionTests(Services services)
         DeleteEntry DeleteGoal DeleteMove DeletePerson DeletePrice DeleteRecurringItem DeleteRule DeleteScenario DeleteSecurity DeleteSplit DeleteTransaction DeleteValue DiscardImport
         DiscardReconciliation DismissNotedTerms DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers LinkLearntTransfers UndoLinkedLot UndoNotedTerms UseNotedTerms MarkTransferToAccount MatchOccurrence MoveChange MoveGoal
         MoveMoney MoveRule RecordPrice RecordPrices RecordSplit RecordValue RemoveChange RenamePerson ReopenAccount ResetAssumptions RestoreCategory RestoreEnvelope SetAccountTerms SetAssumptions
-        SetBudgetAccount SetCsvMapping SetEnvelopeAmount SetFor SetImportAccount SetPayDetail SetPaymentAnswer SetPersonTax SetRentalDetail SetSharing SetUsualFor SettlePurchases SkipOccurrence SplitTransaction
+        SetBudgetAccount SetCsvMapping SetEnvelopeAmount SetFor SetImportAccount SetPayDetail SetPaymentAnswer SetPersonTax SetRentalDetail SetSharing SetStraightThrough SetUsualFor SettlePurchases SkipOccurrence SplitTransaction
         StartImport StartReconciliation TickTransactions UndoImport UndoReconciliation UndoSettling UnlinkPerson UnlinkTransfer UnsplitTransaction UpdateAccount UpdateBudget UpdateCategory
         UpdateChange UpdateEntry UpdateEnvelope UpdateGoal UpdateReconciliation UpdateRecurringItem UpdateRule UpdateScenario UpdateSecurity UpdateTransaction
         """;
 
     private static readonly string[] FreeForms =
     [
-        "/prospera/accounts/group", "/prospera/choose/link", "/prospera/flow/period", "/prospera/forecast/people", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/search/show",
+        "/prospera/accounts/group", "/prospera/choose/link", "/prospera/flow/period", "/prospera/flow/ways", "/prospera/forecast/people", "/prospera/profile/assistant/allow", "/prospera/profile/assistant/stop", "/prospera/search/show",
+        "/prospera/transfers/tick-all",
     ];
 
     private static HashSet<string> Listed(string names) => [.. names.Split((char[])[' ', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
