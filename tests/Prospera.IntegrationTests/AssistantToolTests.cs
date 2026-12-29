@@ -164,7 +164,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
             DueFigures: name, kind, due, amount, late
             EnvelopeFigures: id, name, kind, carried_in, budget, spent, moved_in, left, over, shortfall
             ForecastFigures: estimate, note, from, to, by_year, lowest_cash, lowest_cash_on, debts, warnings, assumed_per_year, taken_for_granted
-            GapFigures: kind, name
+            GapFigures: kind, name, days_filled_in
             GoalAhead: estimate, reached_on, short_by, extra_per_week_needed
             GoalFigures: name, kind, target, wanted_by, now, part_done, status, ahead
             GoalList: note, forecast_missing, goals

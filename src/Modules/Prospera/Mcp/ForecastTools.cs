@@ -14,7 +14,7 @@ internal sealed record YearFigures(string Date, Money NetWorth, Money Owned, Mon
 internal sealed record DebtFigures(string Name, string? ClearedOn);
 internal sealed record WarningFigures(string Kind, string Date, string? Name, Money? Amount);
 internal sealed record AssumptionFigures(string Inflation, string WageGrowth, string PropertyGrowth, string SharesGrowth, string SuperGrowth, string VehicleGrowth);
-internal sealed record GapFigures(string Kind, string Name);
+internal sealed record GapFigures(string Kind, string Name, int? DaysFilledIn);
 
 internal sealed record WhatIfList(IReadOnlyList<WhatIfSaved> WhatIfs);
 internal sealed record WhatIfSaved(string Id, string Name, IReadOnlyList<WhatIfPart> Changes);
@@ -51,7 +51,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantNote note, H
             Warnings(forecast),
             new(Said.Percent(a.InflationBp), Said.Percent(a.WageGrowthBp), Said.Percent(a.PropertyGrowthBp), Said.Percent(a.SharesGrowthBp), Said.Percent(a.SuperGrowthBp), Said.Percent(a.VehicleGrowthBp)),
             // What it is, never the message, which has amounts in it.
-            [.. forecast.Gaps.Select(g => new GapFigures(Said.Words(g.Kind), Said.Name(g.Name)))]);
+            [.. forecast.Gaps.Select(g => new GapFigures(Said.Words(g.Kind), Said.Name(g.Name), g.DaysFilled > 0 ? g.DaysFilled : null))]);
     }
 
     [McpServerTool(Name = "list_what_ifs", Title = "What-ifs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
