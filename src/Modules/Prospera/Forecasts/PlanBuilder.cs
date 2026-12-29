@@ -29,6 +29,9 @@ internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Gu
     /// <summary>For one-offs, each of them.</summary>
     public IReadOnlyList<LargeOnce> OneOffs { get; init; } = [];
 
+    /// <summary>For an average, each payment in it that may have been a one-off: the records are too short to tell.</summary>
+    public IReadOnlyList<LargeOnce> Unsure { get; init; } = [];
+
     /// <summary>For old records, how many of the days without any are filled in.</summary>
     public int DaysFilled { get; init; }
 }

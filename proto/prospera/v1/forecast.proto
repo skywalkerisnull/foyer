@@ -1114,12 +1114,15 @@ message ForecastGap {
   int32 transfer_suggestions = 9;
   // For one-offs, each of them, oldest first.
   repeated ForecastOneOff one_offs = 10;
+  // For an average, each payment or transfer in it that is far bigger than the rest, oldest first, when the records are too short to tell
+  // whether it was a one-off. It is taken to go on until someone says. Empty for an assistant.
+  repeated ForecastOneOff unsure = 11;
   // For an account with old records, how many of the days since its latest transaction or recorded balance are filled in with what is usual. Zero
   // when nothing is, as after months without any.
   int32 days_filled = 12;
 }
 
-// A payment or transfer that a forecast doesn't repeat.
+// A payment or transfer that a forecast doesn't repeat, or that it can't tell of.
 message ForecastOneOff {
   // When it was.
   google.type.Date date = 1;
@@ -1129,7 +1132,7 @@ message ForecastOneOff {
   string category = 3;
   // Whether it is left out for being far more than is usual for its category. Otherwise it is far bigger than all the rest.
   bool unusual = 4;
-  // The transaction's id, to say that it will happen again. Of a transfer it is the one the money left, or the one that arrived when only
+  // The transaction's id, to say whether it will happen again. Of a transfer it is the one the money left, or the one that arrived when only
   // that is here. A split payment that is left out in several categories is there for each, with the same id: the answer is about all of it.
   // Empty for an amount that is no transaction by itself.
   string transaction_id = 5;
