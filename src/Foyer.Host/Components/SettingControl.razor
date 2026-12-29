@@ -4,38 +4,38 @@
 {
     case Kind.Flag:
         <input type="hidden" name="value" value="false" />
-        <label class="onoff"><input class="sw2" id="@Input" type="checkbox" role="switch" name="value" value="true" checked="@(Value == "true")" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" /></label>
+        <label class="onoff"><input class="sw2" id="@Input" type="checkbox" role="switch" name="value" value="true" checked="@(Value == "true")" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@Said" aria-invalid="@Invalid" /></label>
         break;
     case Kind.Choice or Kind.Weekday or Kind.TimeZone:
-        <select id="@Input" name="value" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About">
+        <select id="@Input" name="value" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@Said" aria-invalid="@Invalid">
             @foreach (var (value, name) in Options) { <option value="@value" selected="@(value == Value)">@name</option> }
         </select>
         break;
     case Kind.Order:
-        <span class="places" role="group" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About">
+        <span class="places" role="group" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@Said">
             @foreach (var (at, i) in (Typed?.Order(Options.Select(o => o.Value)) ?? Value).Split(',').Select((v, i) => (v, i)))
             {
-                <select id="@(i == 0 ? Input : $"{Input}-{i + 1}")" name="order" aria-label="@($"Place {i + 1}")">
+                <select id="@(i == 0 ? Input : $"{Input}-{i + 1}")" name="order" aria-label="@($"Place {i + 1}")" aria-describedby="@WrongBy" aria-invalid="@Invalid">
                     @foreach (var (value, name) in Options) { <option value="@value" selected="@(value == at)">@name</option> }
                 </select>
             }
         </span>
         break;
     case Kind.Number:
-        <input class="box" id="@Input" type="number" name="value" value="@(Typed?.Box(Of, Least, Most) ?? Value)" min="@Least" max="@Most" required aria-label="@(Name is null || Measure.Length == 0 ? Name : $"{Name}, {Measure}")" aria-labelledby="@(Name is null && Measure.Length > 0 ? $"{Title} {Input}-unit" : TitledBy)" aria-describedby="@About" />
+        <input class="box" id="@Input" type="number" name="value" value="@(Typed?.Box(Of, Least, Most) ?? Value)" min="@Least" max="@Most" required aria-label="@(Name is null || Measure.Length == 0 ? Name : $"{Name}, {Measure}")" aria-labelledby="@(Name is null && Measure.Length > 0 ? $"{Title} {Input}-unit" : TitledBy)" aria-describedby="@Said" aria-invalid="@Invalid" />
         @if (Measure.Length > 0) { <span id="@(Input)-unit">@Measure</span> }
         break;
     case Kind.Duration or Kind.Size when SettingWords.Figure(Value) is { } n:
         var (each, unit) = SettingWords.Unit(Of, n, Least, Most);
         <input type="hidden" name="unit" value="@each" />
-        <input class="box" id="@Input" type="number" name="value" value="@(Typed?.Box(Of, Least, Most, each) ?? $"{n / each}")" min="@(Least / each)" max="@(Most / each)" required aria-label="@(Name is null ? null : $"{Name}, in {(Kind == Kind.Size ? unit : unit + "s")}")" aria-labelledby="@(Name is null ? $"{Title} {Input}-unit" : null)" aria-describedby="@About" />
+        <input class="box" id="@Input" type="number" name="value" value="@(Typed?.Box(Of, Least, Most, each) ?? $"{n / each}")" min="@(Least / each)" max="@(Most / each)" required aria-label="@(Name is null ? null : $"{Name}, in {(Kind == Kind.Size ? unit : unit + "s")}")" aria-labelledby="@(Name is null ? $"{Title} {Input}-unit" : null)" aria-describedby="@Said" aria-invalid="@Invalid" />
         <span id="@(Input)-unit">@(Kind == Kind.Size ? unit : unit + "s")</span>
         break;
     case Kind.TimeOfDay:
-        <input class="box" id="@Input" type="time" name="value" value="@(Typed?.Box(Of, Least, Most) ?? Value)" min="@Clock(Least)" max="@Clock(Most)" required aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" />
+        <input class="box" id="@Input" type="time" name="value" value="@(Typed?.Box(Of, Least, Most) ?? Value)" min="@Clock(Least)" max="@Clock(Most)" required aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@Said" aria-invalid="@Invalid" />
         break;
     default:
-        <input class="box" id="@Input" type="text" name="value" value="@(Typed?.Box(Of, Least, Most) ?? Value)" maxlength="@(Kind == Kind.Text ? Most : Foyer.Setting.Longest)" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@About" />
+        <input class="box" id="@Input" type="text" name="value" value="@(Typed?.Box(Of, Least, Most) ?? Value)" maxlength="@(Kind == Kind.Text ? Most : Foyer.Setting.Longest)" aria-label="@Name" aria-labelledby="@TitledBy" aria-describedby="@Said" aria-invalid="@Invalid" />
         break;
 }
 
@@ -57,6 +57,11 @@
     /// <summary>What was typed here and refused.</summary>
     [Parameter] public TypedSetting? Typed { get; set; }
 
+    /// <summary>The id of the line that says what's wrong with it, when something is.</summary>
+    [Parameter] public string? WrongBy { get; set; }
+
+    private string Said => WrongBy is null ? About : $"{WrongBy} {About}";
+    private string? Invalid => WrongBy is null ? null : "true";
     private Foyer.SettingKind Of => (Foyer.SettingKind)((int)Kind - 1);
     private string? TitledBy => Name is null ? Title : null;
     private IEnumerable<(string Value, string Name)> Options => Kind == Kind.TimeZone ? Foyer.Setting.TimeZones.Order(StringComparer.Ordinal).Select(id => (id, id.Replace('_', ' '))) : Choices.Select(c => (c.Value, c.Name));

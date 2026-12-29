@@ -69,11 +69,73 @@ public sealed partial class SettingsPageTests
         Assert.Equal(1, await PickedAsync("y,x", "x"));
     }
 
+    /// <summary>js/foyer.js goes to the first box that's marked, and says what describes it; what can't be typed in by the line itself.</summary>
+    [Fact]
+    public async Task Why_it_was_refused_is_beside_its_box()
+    {
+        static Contract Of(Setting s, string value) => new()
+        {
+            Id = s.Id, Part = "alpha", Title = s.Title, Kind = (Kind)((int)s.Kind + 1), Value = value, UsualValue = s.Usual, Least = s.Least, Most = s.Most, YoursToChange = true,
+            Choices = { (s.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) },
+        };
+        var days = Of(Setting.Number("alpha.days", null, "Days", "", 7, 1, 30), "7");
+        var refused = SettingsView.All with { At = "alpha.days", Wrong = "Not that.", Typed = TypedSetting.Of("45", null, null) };
+        var row = await RowAsync(days, refused);
+        Assert.Matches("<p class=\"wrong\" id=\"alpha.days-wrong\">Not that.</p>\\s*<input[^>]* id=\"alpha.days-value\"[^>]* aria-describedby=\"alpha.days-wrong alpha.days-about\" aria-invalid=\"true\"", row);
+        // The row isn't where they're sent: the box is.
+        Assert.DoesNotContain("data-land", row);
+        Assert.Contains("data-land", await RowAsync(days, SettingsView.All with { At = "alpha.days" }));
+
+        foreach (var s in new[]
+        {
+            Of(Setting.Flag("alpha.days", null, "On", "", true), "true"), Of(Setting.TimeOfDay("alpha.days", null, "At", "", new(18, 0)), "18:00"), Of(Setting.Numbers("alpha.days", null, "Few", "", [5], 1, 9), "5"),
+            Of(Setting.Duration("alpha.days", null, "Wait", "", TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(9)), "300"),
+            Of(Setting.Choice("alpha.days", null, "Style", "", "a", [("a", "A"), ("b", "B")]), "a"), Of(Setting.Order("alpha.days", null, "Order", "", [("x", "X"), ("y", "Y")]), "x,y"),
+        })
+        {
+            Assert.Matches("<(input|select)[^>]*aria-describedby=\"alpha.days-wrong[^>]*aria-invalid=\"true\"", await RowAsync(s, refused));
+        }
+
+        // Emptied is typed in too.
+        Assert.Matches("value=\"\"[^>]*aria-invalid", await RowAsync(days, refused with { Typed = TypedSetting.Of("", null, null) }));
+        // Nothing's wrong in the box of one that was put back too late, nor in any other row's.
+        row = await RowAsync(days, refused with { Typed = null });
+        Assert.Contains("Not that.", row);
+        Assert.DoesNotContain("aria-invalid", row);
+        row = await RowAsync(days, refused with { At = "alpha.other" });
+        Assert.DoesNotContain("Not that.", row);
+        Assert.DoesNotContain("aria-invalid", row);
+        // One that turns out not to be theirs says so where it is.
+        days.YoursToChange = false;
+        Assert.Contains("id=\"alpha.days-wrong\">Not that.", await RowAsync(days, refused with { Typed = null }));
+    }
+
+    [Fact]
+    public async Task A_refused_model_is_told_of_in_its_own_row()
+    {
+        ListModelsResponse models = new() { On = true, Parts = { new PartModels { Id = "mise", Name = "Mise", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Id = "mise.reads", Title = "Reading recipes" } } } } };
+        Task<string> At(string row) => DrawAsync<ModelSettings>(new() { ["Of"] = models, ["View"] = SettingsView.All with { At = row, Wrong = "Not that one." } });
+        Assert.Equal(["models-mise", "model-mise.reads", "model-home"], ModelSettings.IdsOf(models));
+        foreach (var row in ModelSettings.IdsOf(models))
+        {
+            var html = await At(row);
+            Assert.Single(Regex.Matches(html, "Not that one\\."));
+            Assert.Contains($"id=\"{row}-wrong\">Not that one.", html);
+            Assert.Contains("<details class=\"group\" id=\"models\" open", html);
+            Assert.DoesNotContain("data-land", html);
+            // Who may receive it is a switch among others, so it's said over them all.
+            Assert.Equal(row == "models-mise" ? 0 : 1, Regex.Count(html, $"<select id=\"{row}-value\"[^>]*aria-describedby=\"{row}-wrong {row}-about\" aria-invalid=\"true\""));
+            Assert.Equal(row == "models-mise" ? 0 : 1, Regex.Count(html, "aria-invalid"));
+        }
+
+        Assert.DoesNotContain("Not that one.", await At("model-nothing"));
+    }
+
     [Fact]
     public void What_was_typed_goes_back_in_the_address()
     {
         static TypedSetting? Sent(params (string, string)[] fields) => TypedSetting.Of(new FormCollection(fields.ToDictionary(f => f.Item1, f => new StringValues(f.Item2))));
-        Assert.Equal("/settings?at=a.b&error=No.&typed=2%2C5", (SettingsView.All with { At = "a.b", Typed = Sent(("value", " 2,5 "), ("unit", "60")) }).Address("No."));
+        Assert.Equal("/settings?at=a.b&error=No.&typed=2%2C5#a.b-wrong", (SettingsView.All with { At = "a.b", Typed = Sent(("value", " 2,5 "), ("unit", "60")) }).Address("No."));
         Assert.Equal("/settings?error=No.&typed=5&least=9&most=3", (SettingsView.All with { Typed = Sent(("value", "5"), ("least", "9"), ("most", "3")) }).Address("No."));
         Assert.Null(Sent(("id", "a.b")));
         Assert.Null(Sent(("value", new string('9', 201))));
@@ -452,7 +514,7 @@ public sealed partial class SettingsPageTests
         Assert.Equal("/settings", SettingsView.All.Address());
         Assert.Equal("/settings?q=a%26b%3D%2F%2F&show=changed&error=No%21", SettingsView.Of("a&b=//", "changed").Address("No!"));
         Assert.Equal("/settings?q=seats&saved=alpha.seats#alpha.seats", SettingsView.Of("seats", null).Address(saved: "alpha.seats"));
-        Assert.Equal("/running?error=No%21&refused=alpha.seats#alpha.seats", (SettingsView.All with { Page = "/running" }).Address("No!", refused: "alpha.seats"));
+        Assert.Equal("/running?error=No%21&refused=alpha.seats#alpha.seats-wrong", (SettingsView.All with { Page = "/running" }).Address("No!", refused: "alpha.seats"));
         Assert.Equal(80, SettingsView.Of(new('x', 300), "else").Search!.Length);
     }
 

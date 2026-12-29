@@ -48,9 +48,11 @@ public class RunningJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, script);
         // A value typed without the tick is told of, not dropped.
         await SayAsync(page, foyer, Seats, "5");
-        await Expect(Of(page, Seats).GetByRole(AriaRole.Alert)).ToContainTextAsync("Nothing was changed.");
-        await Expect(page.GetByRole(AriaRole.Alert)).ToBeInViewportAsync();
-        if (script) await Expect(page.GetByRole(AriaRole.Alert)).ToBeFocusedAsync();
+        var why = Of(page, Seats + "-wrong");
+        await Expect(why).ToContainTextAsync("Nothing was changed.");
+        await Expect(why).ToBeInViewportAsync(new() { Ratio = 1 });
+        await Expect(Of(page, Seats + "-value")).ToBeInViewportAsync(new() { Ratio = 1 });
+        if (script) await Expect(why).ToBeFocusedAsync();
         await SayAsync(page, foyer, Seats, "4", most: "8");
         await Expect(Of(page, Seats).GetByRole(AriaRole.Status)).ToHaveTextAsync("Saved.");
         await Expect(Of(page, Seats)).ToContainTextAsync("Here: at most 8.");
@@ -122,7 +124,7 @@ public class RunningJourneyTests(Services services, Browser browser)
             await page.GotoAsync(foyer.Address + "running/changes");
             await PictureAsync("changes");
             await SayAsync(page, foyer, Seats, "5");
-            await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("Nothing was changed.");
+            await Expect(Of(page, Seats + "-wrong")).ToContainTextAsync("Nothing was changed.");
             await PictureAsync("slip", whole: false);
         }
 

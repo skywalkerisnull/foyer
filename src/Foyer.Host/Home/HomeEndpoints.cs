@@ -118,7 +118,7 @@ internal static class HomeEndpoints
                 }
 
                 if (!asks) await act();
-            }, PageOf(id, modules));
+            }, PageOf(id, modules), typed: value is not null);
             if (!asks) return saved;
             var query = new List<string> { "id=" + Uri.EscapeDataString(id), value is null ? "back=true" : "value=" + Uri.EscapeDataString(value) };
             if (subject is not null) query.Add("subject=" + Uri.EscapeDataString(subject));
@@ -127,7 +127,7 @@ internal static class HomeEndpoints
         }
 
         app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct), SettingsPlace.Yours)).RequireAuthorization(Policies.Member);
-        app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct), SettingsPlace.Yours)).RequireAuthorization(Policies.Member);
+        app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct), SettingsPlace.Yours, typed: false)).RequireAuthorization(Policies.Member);
 
         // From a page opened before features were among the settings. For one release.
         app.MapPost("/settings/feature", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ChooseSettingAsync(id, form["on"].LastOrDefault() == "true" ? "true" : "false", SubjectOf(form), ct), PageOf(id, modules))).RequireAuthorization(Policies.Adult);
@@ -140,17 +140,16 @@ internal static class HomeEndpoints
 
         // Back to where it was in the list it was changed in, or to the top with why it wasn't.
         app.MapPost("/running/say", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, RunningLook.Posted(form), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
-        app.MapPost("/running/back", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, new(), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
+        app.MapPost("/running/back", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, new(), RunningLook.Seen(form["seen"]), ct), RunningLook.Page, typed: false)).RequireAuthorization(Policies.RunsFoyer);
         app.MapPost("/running/keep", ([FromForm] string id, [FromForm] string trial, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.KeepRunningAsync(id, trial, ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
 
-        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page)
+        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page, string? row = null, bool typed = true)
         {
             // On Settings what was found is only led to, so there's no list to go back to but Running Foyer's.
             var view = (page == RunningLook.Page ? SettingsView.Of(form["q"], form["show"]) : SettingsView.All) with { Page = page };
-            // On a page as long as Running Foyer, whose rows are folded, it's said in the row.
+            // Either says it in the row, and opens what that's folded under.
             var refused = page == RunningLook.Page ? saved : null;
-            // Settings says it at the top, and has the row open under it.
-            var stays = page == RunningLook.Page ? view : view with { At = saved };
+            var stays = page == RunningLook.Page ? view : view with { At = row ?? saved };
             try
             {
                 await act();
@@ -158,7 +157,7 @@ internal static class HomeEndpoints
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect((stays with { Typed = TypedSetting.Of(form) }).Address(ex.Message, refused: refused));
+                return Results.LocalRedirect((stays with { Typed = typed ? TypedSetting.Of(form) : null }).Address(ex.Message, refused: refused));
             }
             catch (ApiForbiddenException)
             {
@@ -170,9 +169,9 @@ internal static class HomeEndpoints
             }
         }
 
-        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.ChooseModelAsync(of, model ?? "", ct), SettingsPlace.Shared)).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.ChooseModelAsync(of, model ?? "", ct), SettingsPlace.Shared, "model-" + of)).RequireAuthorization(Policies.Adult);
         // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
-        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct), SettingsPlace.Shared)).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct), SettingsPlace.Shared, "models-" + part)).RequireAuthorization(Policies.Adult);
 
         // One day of a month, when it's chosen: only that day is asked of the parts.
         app.MapGet("/calendar/day", (string? day) => new RazorComponentResult<Components.CalendarPiece>(new { Day = day })).RequireAuthorization(Policies.Member);

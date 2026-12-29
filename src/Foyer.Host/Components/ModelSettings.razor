@@ -16,19 +16,20 @@
     <form class="li part setting" id="model-home" method="post" action="/settings/model">
         <AntiforgeryToken /><input type="hidden" name="of" value="home" />
         <span class="grow"><strong id="model-home-title">For the home</strong><small id="model-home-about">What every part goes by unless it has its own, and what answers a question asked from Home.</small><small>@Answers(Of.Model)</small></span>
-        @Pick("home", Of.Chosen, "What Foyer was set up with")
+        @Wrong("model-home") @Pick("home", Of.Chosen, "What Foyer was set up with")
         <button class="btn save" aria-label="Save the home's model">Save</button>
     </form>
     @if (Of.LeftOut.Count > 0) { <p class="n">Asked from Home, Lumen can't look in @NotIn(Of.LeftOut).</p> }
     @foreach (var part in Of.Parts)
     {
-        <h3 id="@("models-" + part.Id)" tabindex="@(View.At == "models-" + part.Id ? -1 : null)" data-land="@(View.At == "models-" + part.Id)">@part.Name</h3>
+        <h3 id="@("models-" + part.Id)" tabindex="@(View.At == "models-" + part.Id ? -1 : null)" data-land="@View.Lands("models-" + part.Id)">@part.Name</h3>
+        @Wrong("models-" + part.Id)
         @if (part.Uses.Count > 1 || part.Chosen.Length > 0)
         {
             <form class="li part setting" id="@("model-" + part.Id)" method="post" action="/settings/model">
                 <AntiforgeryToken /><input type="hidden" name="of" value="@part.Id" />
                 <span class="grow"><strong id="@($"model-{part.Id}-title")">For all of @part.Name</strong><small id="@($"model-{part.Id}-about")">Unless something below has its own.</small></span>
-                @Pick(part.Id, part.Chosen, "The home's")
+                @Wrong("model-" + part.Id) @Pick(part.Id, part.Chosen, "The home's")
                 <button class="btn save" aria-label="@($"Save the model for all of {part.Name}")">Save</button>
             </form>
         }
@@ -37,7 +38,7 @@
             <form class="li part setting" id="@("model-" + use.Id)" method="post" action="/settings/model">
                 <AntiforgeryToken /><input type="hidden" name="of" value="@use.Id" />
                 <span class="grow"><strong id="@($"model-{use.Id}-title")">@use.Title</strong><small id="@($"model-{use.Id}-about")">@use.Description @(use.Background ? "It's sent by itself, with nobody asking." : "")</small><small>@Answers(use.Model)</small></span>
-                @Pick(use.Id, use.Chosen, part.Uses.Count > 1 || part.Chosen.Length > 0 ? $"{part.Name}'s" : "The home's")
+                @Wrong("model-" + use.Id) @Pick(use.Id, use.Chosen, part.Uses.Count > 1 || part.Chosen.Length > 0 ? $"{part.Name}'s" : "The home's")
                 <button class="btn save" aria-label="@($"Save the model for {Called(part, use)}")">Save</button>
             </form>
         }
@@ -112,8 +113,14 @@
 
     private static string Listed(IReadOnlyList<string> names) => names.Count < 2 ? string.Concat(names) : $"{string.Join(", ", names.SkipLast(1))} and {names[^1]}";
 
+    private RenderFragment? Wrong(string row) => View.WrongAt(row) is { } says ? @<Refused Id="@row" Says="@says" /> : null;
+
+    /// <summary>The rows a refusal can be said in.</summary>
+    internal static IEnumerable<string> IdsOf(ListModelsResponse of) =>
+        [.. of.Parts.SelectMany(p => p.Uses.Select(u => "model-" + u.Id).Prepend("models-" + p.Id).Concat(p.Uses.Count > 1 || p.Chosen.Length > 0 ? ["model-" + p.Id] : Array.Empty<string>())), "model-home"];
+
     private RenderFragment Pick(string of, string chosen, string otherwise) =>
-        @<select id="@($"model-{of}-value")" name="model" aria-labelledby="@($"model-{of}-title")" aria-describedby="@($"model-{of}-about")">
+        @<select id="@($"model-{of}-value")" name="model" aria-labelledby="@($"model-{of}-title")" aria-describedby="@($"{(View.WrongAt("model-" + of) is null ? "" : Refused.IdOf("model-" + of) + " ")}model-{of}-about")" aria-invalid="@(View.WrongAt("model-" + of) is null ? null : "true")">
             <option value="" selected="@(chosen.Length == 0)">@otherwise</option>
             @foreach (var m in Of.Models.Where(m => !m.Gone || m.Alias == chosen)) { <option value="@m.Alias" selected="@(m.Alias == chosen)">@m.Title (@m.SentTo)@(m.Gone ? ", gone" : "")</option> }
             @if (chosen.Length > 0 && Of.Models.All(m => m.Alias != chosen)) { <option value="@chosen" selected>@chosen, gone</option> }

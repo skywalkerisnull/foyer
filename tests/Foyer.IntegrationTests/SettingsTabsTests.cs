@@ -135,7 +135,7 @@ public sealed partial class SettingsTabsTests(Services services)
         {
             foreach (var id in ids)
             {
-                foreach (var ask in new[] { "/settings/at/{0}", "/settings/apps/{1}?at={0}", "/settings/apps/{1}?saved={0}", "/settings?at={0}", "/settings/shared?at={0}", "/settings/shared?saved={0}", "/settings?q={0}", "/settings?show=changed&at={0}" })
+                foreach (var ask in new[] { "/settings/at/{0}", "/settings/apps/{1}?at={0}", "/settings/apps/{1}?saved={0}", "/settings/apps/{1}?at={0}&error=No&typed=9", "/settings?at=yours-{0}&error=No&typed=9", "/settings/shared?at={0}&error=No&typed=9", "/settings?at={0}", "/settings/shared?at={0}", "/settings/shared?saved={0}", "/settings?q={0}", "/settings?show=changed&at={0}" })
                 {
                     Assert.Equal(await AskedAsync(who, ask, never), await AskedAsync(who, ask, id));
                 }
@@ -212,6 +212,17 @@ public sealed partial class SettingsTabsTests(Services services)
         var (_, page) = await GoAsync(alex, refused.Headers.Location.ToString());
         Assert.Contains("“Seats” has to be a whole number, from ", page);
         Assert.Contains("value=\"many\"", page);
+        // In its row, where the address goes without JavaScript too, and not at the top as well.
+        Assert.EndsWith("#alpha.seats-wrong", refused.Headers.Location.ToString());
+        Assert.Matches("id=\"alpha.seats-wrong\">“Seats”(?s:.*)aria-describedby=\"alpha.seats-wrong [^>]*aria-invalid=\"true\"", page);
+        Assert.DoesNotContain("role=\"alert\"", page);
+        // Whatever isn't on the page is said at the top.
+        Assert.Contains("<p class=\"note wrong\" role=\"alert\" tabindex=\"-1\">No.</p>", (await GoAsync(alex, "/settings/apps/alpha?at=alpha.nothing&error=No.")).Page);
+
+        // One's own.
+        var own = (await ConnectionTests.PostAsync(alex, "/settings/yours", ("id", "home.week_starts"), ("value", "Noday"))).Headers.Location!.ToString();
+        Assert.EndsWith("#yours-home.week_starts-wrong", own);
+        Assert.Contains("id=\"yours-home.week_starts-wrong\">", (await GoAsync(alex, own)).Page);
     }
 
     [GeneratedRegex("href=\"((?:/settings|/running)(?:[/?#][^\"]*)?)\"")] private static partial Regex Link();

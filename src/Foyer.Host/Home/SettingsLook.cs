@@ -10,9 +10,16 @@ namespace Foyer.Host.Home;
 /// <param name="Page">The page it's on: one of Settings', or Running Foyer.</param>
 /// <param name="At">The id on the page of what they came for.</param>
 /// <param name="Typed">What was in the boxes of the one that was refused.</param>
-public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings", string? At = null, TypedSetting? Typed = null)
+/// <param name="Wrong">Why it was, said in the row at <paramref name="At"/>.</param>
+public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings", string? At = null, TypedSetting? Typed = null, string? Wrong = null)
 {
     public static readonly SettingsView All = new(null, false);
+
+    /// <summary>Why the change to that row was refused, or null when it wasn't.</summary>
+    public string? WrongAt(string row) => At == row ? Wrong : null;
+
+    /// <summary>They're sent to that row, and to nothing in it.</summary>
+    public bool Lands(string row) => At == row && Wrong is null;
 
     public bool IsAll => Search is null && !Changed;
 
@@ -32,7 +39,10 @@ public sealed record SettingsView(string? Search, bool Changed, string Page = "/
         if (Typed?.Most is { } most) said.Add("most=" + Uri.EscapeDataString(most));
         if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
         if (refused is not null) said.Add("refused=" + Uri.EscapeDataString(refused));
-        return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + ((saved ?? refused) is { } at ? "#" + Uri.EscapeDataString(at) : "");
+        return (said.Count == 0 ? Page : Page + "?" + string.Join('&', said)) + (Lands() is { } there ? "#" + Uri.EscapeDataString(there) : "");
+
+        // What was refused is gone to where it says why. When the row isn't there it's said at the top, which is where a browser stays.
+        string? Lands() => error is not null && (refused ?? At) is { } row ? Components.Refused.IdOf(row) : saved ?? refused;
     }
 }
 
