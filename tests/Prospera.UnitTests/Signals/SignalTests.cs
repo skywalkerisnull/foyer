@@ -457,25 +457,20 @@ public class SignalTests
     [Fact]
     public void Ten_years_add_little_to_a_forecast()
     {
-        var random = new Random(1);
-        var read = Today.AddDays(-7 * Hindsight.WeeksRead);
-        Payment One() => Paid(Today.AddDays(-1 - random.Next(3_650)), -(random.Next(12) == 0 ? random.Next(200_00, 3_000_00) : random.Next(5_00, 200_00)), $"Shop {(char)('A' + random.Next(26))}{(char)('A' + random.Next(26))} {random.Next(10_000)}");
-        var spent = Enumerable.Range(0, 60).Select(f => Enumerable.Range(0, 1_600).Select(_ => One()).ToList()).ToList();
-        List<PaymentFlow> flows = [.. spent.Select((s, i) => Out([.. s.Where(p => p.On >= read)], 520) with { Name = $"{i}", Group = $"{i / 20}" }),
-            .. Enumerable.Range(0, 10).Select(i => new PaymentFlow($"t{i}", false, [.. Weekly(400, 0, 200_00 + i, "")], Recent, Today.AddDays(-3_650), IsTransfer: true))];
-        List<Payment> records = [.. spent.SelectMany(s => s).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)];
-        SignalFinder.Find(flows[..2], records);
+        var (quarter, whole) = (Household(5), Household(20));
 
-        var (off, on) = (Time(false), Time(true));
+        Growth.StaysEven(() => SignalFinder.Find(quarter.Flows, quarter.Records), () => SignalFinder.Find(whole.Flows, whole.Records));
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"ten years, {flows.Sum(f => f.Payments.Count)} of {spent.Sum(s => s.Count)} payments summed: {off.TotalMilliseconds:0} ms as it was, {on.TotalMilliseconds:0} ms with this");
-        Assert.True(on < TimeSpan.FromSeconds(3), $"It took {on}.");
-
-        TimeSpan Time(bool isOn)
+        // Three groups of flows and transfers, ten years of them, of which only as much is summed as is read.
+        (List<PaymentFlow> Flows, List<Payment> Records) Household(int each)
         {
-            var timer = Stopwatch.StartNew();
-            SignalFinder.Find(flows, records, isOn: isOn);
-            return timer.Elapsed;
+            var random = new Random(1);
+            var read = Today.AddDays(-7 * Hindsight.WeeksRead);
+            Payment One() => Paid(Today.AddDays(-1 - random.Next(3_650)), -(random.Next(12) == 0 ? random.Next(200_00, 3_000_00) : random.Next(5_00, 200_00)), $"Shop {(char)('A' + random.Next(26))}{(char)('A' + random.Next(each * 26 / 20))} {random.Next(9_999)}");
+            var spent = Enumerable.Range(0, 3 * each).Select(f => Enumerable.Range(0, 1_600).Select(_ => One()).ToList()).ToList();
+            return ([.. spent.Select((s, i) => Out([.. s.Where(p => p.On >= read)], 520) with { Name = $"{i}", Group = $"{i / each}" }),
+                .. Enumerable.Range(0, each / 2).Select(i => new PaymentFlow($"t{i}", false, [.. Weekly(400, 0, 200_00 + i, "")], Recent, Today.AddDays(-3_650), IsTransfer: true))],
+                [.. spent.SelectMany(s => s).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)]);
         }
     }
 

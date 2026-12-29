@@ -67,10 +67,20 @@ internal static class SignalFinder
         var stands = isOn ? Hindsight.Stands(flows) : [];
         Dictionary<Step, Estimator> ways = Enum.GetValues<Step>().ToDictionary(s => s, s => Estimators.Of(s, caution, rule));
         List<Step> judged = [.. ways.Keys];
-        var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(j => ways[j])])).ToList();
+        var asked = new Dictionary<object, Dictionary<(Step, DateOnly), Estimate?>>(ReferenceEqualityComparer.Instance);
+        var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(Past)])).ToList();
         var past = judged.Select((step, i) => (step, i)).ToDictionary(j => j.step, j => errors.ConvertAll(e => e[j.i]));
         var (used, steps) = isOn ? Choice.Of(stands, past) : (Step.Recent, []);
-        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count, isOn ? Likely.Of([.. now, .. Now(planned ?? [])], ways[used]) : null);
+        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count, isOn ? Likely.Of([.. now, .. Now(planned ?? [])], Past(used)) : null);
+
+        // What was said on a past day is asked for twice: to choose by, and for the likely range.
+        Estimator Past(Step step) => known =>
+        {
+            if (!asked.TryGetValue(known.Flow, out var its)) asked[known.Flow] = its = [];
+            if (its.TryGetValue((step, known.Before), out var had)) return had;
+            // Only what it comes to is asked of a past day, and which payments made it would be much to keep.
+            return its[(step, known.Before)] = ways[step](known) is { } said ? new(said.Over, new(said.Goes.Cents, [], [], new Dictionary<Guid, long>(), []), []) : null;
+        };
 
         List<Known> Now(IReadOnlyList<PaymentFlow> some)
         {
