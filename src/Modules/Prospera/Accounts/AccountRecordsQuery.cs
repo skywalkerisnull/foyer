@@ -19,7 +19,7 @@ public static class AccountRecordsQuery
         if (latest.Count == 0) return opened.ToDictionary(a => a.Id, a => AccountRecords.Of(a.OpeningDate, [], today, by));
 
         // Enough for the account whose latest is the earliest; the rule leaves out what the others don't need.
-        var from = DateOnly.FromDayNumber(Math.Max(0, latest.Min().DayNumber - by.Window));
+        var from = DateOnly.FromDayNumber(Math.Max(0, latest.Min().DayNumber - Math.Max(by.Window, AccountRecords.SlowWindow)));
         var days = (await past.Where(t => t.Date >= from).Select(t => new { t.AccountId, t.Date }).Distinct().ToListAsync(ct)).ToLookup(t => t.AccountId, t => t.Date);
         return opened.ToDictionary(a => a.Id, a => AccountRecords.Of(a.OpeningDate, days[a.Id], today, by));
     }

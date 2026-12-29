@@ -34,7 +34,7 @@ public sealed record AccountRecords(DateOnly? Latest, int DaysAgo, int UsualDays
         var gaps = window.Zip(window.Skip(1), (a, b) => b.DayNumber - a.DayNumber).ToList();
         var usual = window.Count < by.Fewest ? by.Unknown : gaps.Max();
         var ago = today.DayNumber - latest.DayNumber;
-        return new(latest, ago, usual, by.Quiet) { IsMissingSome = window.Count >= by.Fewest && (IsEven(gaps) || ChanceOf(gaps, ago) <= LeastChance) };
+        return new(latest, ago, usual, by.Quiet) { IsMissingSome = window.Count >= by.Fewest && (IsEven(gaps) || IsEvenSlowly(past) || ChanceOf(gaps, ago) <= LeastChance) };
     }
 
     /// <summary>With less than this it isn't taken for chance.</summary>
@@ -42,6 +42,22 @@ public sealed record AccountRecords(DateOnly? Latest, int DaysAgo, int UsualDays
 
     /// <summary>Like clockwork, as weekly shopping or a monthly repayment, so that one that didn't come is missed at once.</summary>
     private static bool IsEven(List<int> gaps) => gaps.Count >= 3 && gaps.Max() <= 2 * gaps.Min();
+
+    /// <summary>
+    /// How far back to look for payments that are weeks apart: four monthly ones are 89 to 92 days from the first to the last, so 13 weeks seldom have them all.
+    /// </summary>
+    internal const int SlowWindow = 182;
+
+    private const int Slow = 14;
+
+    /// <summary>The same of the last four, when each came two weeks or more after the one before.</summary>
+    private static bool IsEvenSlowly(List<DateOnly> past)
+    {
+        var last = past.TakeLast(4).ToList();
+        if (last.Count < 4 || last[^1].DayNumber - last[0].DayNumber > SlowWindow) return false;
+        var gaps = last.Zip(last.Skip(1), (a, b) => b.DayNumber - a.DayNumber).ToList();
+        return gaps.Min() >= Slow && IsEven(gaps);
+    }
 
     /// <summary>
     /// How likely an account whose payments come by chance is to go so long without one, when so many gaps came to so many days: (sum / (sum + days)) ^ gaps. Two gaps of 28 days in all and then 52 days

@@ -37,7 +37,7 @@ public class AccountRecordsTests
 
     /// <summary>
     /// A card used on 6 and 8 October and on 3 November, and never since: 28 days in two gaps, and (28 / 80)^2 = 12 in a hundred go 52 days more. A busy one is missing some as soon as it is old, one that
-    /// is used each week or month like clockwork too, and one of four gaps in 8 days after 17: (8 / 25)^4 = 1 in a hundred.
+    /// is used each week or month like clockwork too, though four months are 92 days and not 91, and one of four gaps in 8 days after 17: (8 / 25)^4 = 1 in a hundred.
     /// </summary>
     [Theory]
     [InlineData(52, false, 26, 28)]
@@ -45,6 +45,10 @@ public class AccountRecordsTests
     [InlineData(8, true, 1, 4, 5, 7, 9, 10, 12, 15, 16, 20)]
     [InlineData(8, true, 7, 14, 21, 28)]
     [InlineData(32, true, 31, 62, 91)]
+    [InlineData(32, true, 31, 61, 92)]
+    [InlineData(32, false, 31, 61)]
+    [InlineData(32, false, 5, 31, 61, 92)]
+    [InlineData(36, false, 60, 120, 180)]
     [InlineData(17, true, 2, 4, 6, 8)]
     [InlineData(36, false, 10)]
     public void A_card_used_now_and_then_is_old_and_nobody_knows_that_it_misses_some(int days, bool misses, params int[] before)
