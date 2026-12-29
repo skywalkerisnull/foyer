@@ -67,10 +67,10 @@ internal sealed class FeedingSearch(FeedingClient api, Uses uses, Household home
 }
 
 /// <summary>
-/// Who Feeding's features can also be turned off for, in Foyer's settings. With one child there's nobody to tell them from, and each switch would be there twice: so none, unless something was
-/// turned off for them while there were others, which would otherwise be off with nothing to say so.
+/// Who Feeding's features can also be turned off for, and some of its settings be another value for, in Foyer's settings. With one child there's nobody to tell them from, and each switch would be there twice: so none, unless something was
+/// turned off or set for them while there were others, which would otherwise hold with nothing to say so.
 /// </summary>
-internal sealed class FeedingChildren(FeedingClient api, IFeatures features) : IFeatureSubjects
+internal sealed class FeedingChildren(FeedingClient api, IFeatures features, Ways ways) : IFeatureSubjects
 {
     public string Module => FeedingModule.Id;
     public string Noun => "child";
@@ -79,7 +79,7 @@ internal sealed class FeedingChildren(FeedingClient api, IFeatures features) : I
     public async Task<IReadOnlyList<FeatureSubject>> GetAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var all = await api.BabiesAsync();
-        return all is [var only] && !Differs(features, only.Id) ? [] : [.. all.Select(b => new FeatureSubject(IdOf(b.Id), Words.Name(all, b)))];
+        return all is [var only] && !Differs(features, only.Id) && !ways.Differ(only.Id) ? [] : [.. all.Select(b => new FeatureSubject(IdOf(b.Id), Words.Name(all, b)))];
     }
 
     public static string IdOf(int baby) => baby.ToString(System.Globalization.CultureInfo.InvariantCulture);

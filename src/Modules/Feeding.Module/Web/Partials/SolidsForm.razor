@@ -1,5 +1,6 @@
 @inject FeedingClient Api
 @inject Household Home
+@inject Ways Ways
 @* What was eaten: any foods and meals at once. One already recorded has only when it was, and its notes, unless it's the whole sitting that's being changed. *@
 <LogShell Name="@(Whole ? Sittings.Kind : "log-solids")" More="@(Of.Editing ? null : ThenReaction)"><ChildContent>
     @if (short_ is not null)
@@ -10,7 +11,7 @@
     @if (!Of.Editing)
     {
         @* Whether it's the one for the time, or was chosen: feeding.js shows which that is, and keeps to the time until someone chooses. *@
-        <input type="hidden" name="meal_by_time" value="@Of.Posted["meal_by_time"]" />
+        <input type="hidden" name="meal_by_time" data-ends="@Ways.Meals.Text" value="@Of.Posted["meal_by_time"]" />
     }
     @if (Of.Editing && !Whole)
     {
@@ -63,7 +64,6 @@
     /// <summary>The food whose square of the tracker was pressed. What else there is to say is folded.</summary>
     private Food? short_;
     private string OnDay => DateOnly.TryParseExact(Of.Posted["date"], "yyyy-MM-dd", out var day) ? Home.Day(day) is { Length: > 0 } said ? $", {said}" : ", today" : "";
-    private const int Lately = 12;
     private static readonly RenderFragment ThenReaction = @<button class="btn" name="then" value="reaction"><Icon Name="bell" />Save, then log a reaction</button>;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     /// <summary>What's been reacted to, or is called after it, is below and not put first.</summary>
@@ -85,7 +85,7 @@
         if (!Of.Editing && Of.Posted.Ids("short") is [var pressed]) short_ = foods.FirstOrDefault(f => f.Id == pressed && May(f));
         var planned = (await plan).SelectMany(m => m.Items).Where(i => !i.Given && !Whole).ToList();
         var was = Of.Posted.Before();
-        var since = $"{Home.Today.AddDays(-14):yyyy-MM-dd}";
+        var since = $"{Home.Today.AddDays(-Ways.Get(FeedingSettings.LatelyDays)):yyyy-MM-dd}";
         if (!Of.Editing && Of.Posted.Form.Length == 0 && Of.Posted.Ids("food_ids") is [var one] && foods.FirstOrDefault(f => f.Id == one) is { } come && May(come) && (come.Allergen || come.EveryDays > 0))
             why = $"{come.Name} is {Words.And([.. new[] { come.Allergen ? "an allergen" : "" }.Where(w => w.Length > 0)])}{(come.Allergen && come.EveryDays > 0 ? ", " : "")}{(come.EveryDays > 0 ? $"to be given every {Words.Count(come.EveryDays, "day", "days")}" : "")}.";
         first =
@@ -95,7 +95,7 @@
             new("Eaten then", [.. foods.Where(f => Whole && was.Ids("food_ids").Contains(f.Id))], [.. meals.Where(m => Whole && was.Ids("meal_ids").Contains(m.Id))]),
             // Planned before a reaction to it, it's no longer to be offered: it's below, with that said.
             new("Planned for today", [.. foods.Where(f => May(f) && planned.Any(i => i.HasFoodId && i.FoodId == f.Id))], [.. meals.Where(m => !m.Reacted && !m.NamedReacted && !m.WithinReacted && planned.Any(i => i.HasMealId && i.MealId == m.Id))]),
-            new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0 && May(f)).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Lately)], []),
+            new("Lately", [.. foods.Where(f => string.CompareOrdinal(f.LastGiven, since) >= 0 && May(f)).OrderByDescending(f => f.LastGiven, StringComparer.Ordinal).ThenByDescending(f => f.TimesGiven).Take(Ways.Get(FeedingSettings.LatelyFoods))], []),
         ];
     }
 }

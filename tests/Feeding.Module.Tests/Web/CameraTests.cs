@@ -112,7 +112,7 @@ public class CameraTests(Containers containers)
         // Nobody can keep or end another's.
         Assert.Equal(HttpStatusCode.NotFound, (await alex.PostAsync(still, null, Ct)).StatusCode);
         Assert.False((await alex.DeleteAsync("/feeding/camera/whep/5e55-10", Ct)).IsSuccessStatusCode);
-        Assert.Equal(0, await EndedAsync(CameraWatchers.Longest));
+        Assert.Equal(0, await EndedAsync(TimeSpan.FromSeconds(150)));
         // Shut out, they can't say so, and it's ended once.
         await using (var data = Npgsql.NpgsqlDataSource.Create(app.Database))
         await using (var off = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'feeding'")) await off.ExecuteNonQueryAsync(Ct);
@@ -180,7 +180,7 @@ public class CameraTests(Containers containers)
         Assert.Contains("data-camera", await alex.PageAsync("/feeding/camera"));
         if (split) return;
         // The picture they had is ended the next time anybody looks, and not only once it's been quiet.
-        await app.Services.GetRequiredService<CameraWatchers>().EndAsync(CameraWatchers.Longest, Ct);
+        await app.Services.GetRequiredService<CameraWatchers>().EndAsync(TimeSpan.FromSeconds(150), Ct);
         Assert.Equal(1, gateway.Asked.Count(a => a.StartsWith("DELETE /nursery/whep/5e55-10", StringComparison.Ordinal)));
     }
 }

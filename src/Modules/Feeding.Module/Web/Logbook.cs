@@ -17,7 +17,7 @@ public sealed record Reacting(IReadOnlyList<int> Foods, string Date, string Time
 }
 
 /// <summary>Turns the logging forms into calls to the API, for the page and for the panel alike.</summary>
-public sealed class Logbook(FeedingClient api, Household home, Forms forms)
+public sealed class Logbook(FeedingClient api, Household home, Forms forms, Ways ways)
 {
     public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "feed", "nappy", "sleep", "dose", "measurement", "event", "solids", "reaction" };
     public static readonly IReadOnlyDictionary<string, string> NoErrors = new Dictionary<string, string>();
@@ -33,9 +33,9 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     /// For a food or a meal, on a day from the grid, or for what was eaten at a time, when it's a reaction to it. A day that's no day, still to come or
     /// long past is as if it weren't said, but one with a time is always of something recorded.
     /// </summary>
-    public Posted Fresh(IEnumerable<int>? foods, string? date, string? time = null, int? meal = null)
+    public async Task<Posted> FreshAsync(IEnumerable<int>? foods, string? date, string? time = null, int? meal = null)
     {
-        var fresh = Fresh();
+        var fresh = Fresh(await api.WhoseAsync());
         if (foods?.Where(id => id > 0).ToList() is { Count: > 0 } ids) fresh = fresh.With("food_ids", Posted.Text(ids));
         if (meal is > 0 and var whole) fresh = fresh.With("meal_ids", Posted.Text([whole]));
         // Empty is that nobody wrote the time down.
@@ -46,15 +46,15 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
         return timed ? fresh.With("time", time!) : fresh.Ids("food_ids") is [var one] && meal is null ? fresh.With("short", Posted.Text([one])) : fresh;
     }
 
-    /// <summary>What a form starts with. The amounts are those today's app offers.</summary>
-    public Posted Fresh()
+    /// <summary>What a form starts with.</summary>
+    private Posted Fresh(int? baby)
     {
         var now = home.Now;
         var (date, time) = (now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), now.ToString("HH:mm", CultureInfo.InvariantCulture));
         return new(new Dictionary<string, string>
         {
             ["date"] = date, ["time"] = time, ["start_date"] = date, ["end_date"] = date, ["end_time"] = time,
-            ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = "60", ["formula_ml"] = "110",
+            ["category"] = "1", ["meal_of_day"] = "0", ["breast"] = "true", ["ebm_ml"] = $"{ways.Of(FeedingSettings.ExpressedStarts, baby)}", ["formula_ml"] = $"{ways.Of(FeedingSettings.FormulaStarts, baby)}",
             ["clothing_grams"] = "0", ["temperature_site"] = "1", ["scale"] = "0", ["length_method"] = "0", ["length_posture"] = "0", ["wet"] = "0", ["dirty"] = "0", ["bowels"] = "1", ["colour"] = ((int)NappyColour.Brown).ToString(CultureInfo.InvariantCulture),
         });
     }

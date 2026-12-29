@@ -13,9 +13,10 @@ using TimelineEntry = Feeding.Contracts.V1.TimelineEntry;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member), NoFeature("Of all of them: it leaves out what's off, and says so.")]
-internal sealed class TimelineGrpcService(TimelineDataService timeline, Records records, ZonedSession session, IFeatures features, TimeProvider clock) : TimelineService.TimelineServiceBase
+internal sealed class TimelineGrpcService(TimelineDataService timeline, Records records, ZonedSession session, IFeatures features, TimeProvider clock, Ways ways) : TimelineService.TimelineServiceBase
 {
-    private const int MostDays = 93;
+    /// <summary>The page asks for a day more at each end.</summary>
+    private int MostDays => Math.Max(93, ways.Get(FeedingSettings.TimelineLongest) + 3);
     private const string Iso = "yyyy-MM-dd";
 
     public override async Task<ListTimelineResponse> ListTimeline(ListTimelineRequest request, ServerCallContext context)

@@ -11,7 +11,10 @@ namespace Feeding.Module.Web;
 /// <param name="Baby">Whose, when there are several: another tab may be about another child.</param>
 public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days, string View, IReadOnlyList<int> Kinds, bool Deleted, int? Baby)
 {
-    private const int Most = 90;
+    /// <summary>How many days it opens on, for whoever is asking. That's said by saying nothing.</summary>
+    private int Opens { get; init; } = Stretches[0];
+    /// <summary>The most that can be shown at once.</summary>
+    public int Most { get; private init; } = FeedingSettings.TimelineLongest.Of(FeedingSettings.TimelineLongest.Usual);
 
     /// <summary>The page an entry was opened from, when that isn't the timeline: "sleep", or "observations.weight" for one kind of them.</summary>
     public string? Back { get; private init; }
@@ -20,16 +23,24 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
     public static TimelineAt FromPage(string page, int? baby) => new(null, null, Stretches[0], "ribbon", [], false, baby) { Back = page };
 
     public static readonly IReadOnlyList<(string Id, string Name)> Views = [("list", "List"), ("ribbon", "Ribbon"), ("lanes", "Lanes")];
-    public static readonly IReadOnlyList<int> Stretches = [7, 30, Most];
+    private static readonly IReadOnlyList<int> Stretches = [.. FeedingSettings.TimelineDays.Choices!.Select(c => int.Parse(c.Value, CultureInfo.InvariantCulture))];
+    public static int Shortest => Stretches[0];
+    /// <summary>Those there's room for.</summary>
+    public IReadOnlyList<int> Offered => [.. Stretches.Where(d => d <= Most)];
 
     /// <summary>Anything may be missing or nonsense: then it's as if it weren't said.</summary>
-    public static TimelineAt Of(IQueryCollection query) => new(
-        Date(query["from"]), Date(query["day"]),
-        int.TryParse(query["days"], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && Stretches.Contains(days) ? days : Stretches[0],
-        Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : "ribbon",
-        KindsOf(query["kind"]),
-        query["deleted"] == "true",
-        int.TryParse(query[CurrentBaby.Field], NumberStyles.None, CultureInfo.InvariantCulture, out var baby) ? baby : null) { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null };
+    public static TimelineAt Of(IQueryCollection query, Ways ways)
+    {
+        var most = ways.Get(FeedingSettings.TimelineLongest);
+        var opens = Math.Min(int.Parse(ways.Mine(FeedingSettings.TimelineDays), CultureInfo.InvariantCulture), Stretches.Last(d => d <= most));
+        return new(
+            Date(query["from"]), Date(query["day"]),
+            int.TryParse(query["days"], NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days <= most && Stretches.Contains(days) ? days : opens,
+            Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : ways.Mine(FeedingSettings.TimelineView),
+            KindsOf(query["kind"]),
+            query["deleted"] == "true",
+            int.TryParse(query[CurrentBaby.Field], NumberStyles.None, CultureInfo.InvariantCulture, out var baby) ? baby : null) { Back = Backs().IsMatch(query["back"].ToString()) ? query["back"].ToString() : null, Opens = opens, Most = most };
+    }
 
     /// <summary>The form always sends a 0, as ticks taken off aren't sent: with nothing else it's none, and not everything.</summary>
     private static IReadOnlyList<int> KindsOf(IEnumerable<string?> sent)
@@ -73,7 +84,7 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         List<string> query = [];
         if (From is { } from) query.Add($"from={from:yyyy-MM-dd}");
         if (Day is { } day) query.Add($"day={day:yyyy-MM-dd}");
-        if (From is null && Days != Stretches[0]) query.Add($"days={Days}");
+        if (From is null && Days != Opens) query.Add($"days={Days}");
         query.Add($"view={View}");
         query.AddRange(Kinds.Select(k => $"kind={k}"));
         if (Deleted) query.Add("deleted=true");

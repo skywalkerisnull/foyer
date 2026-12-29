@@ -55,7 +55,7 @@
 }
 
 @code {
-    private const int Days = 14;
+    private int Days => Ways.Get(FeedingSettings.PlanDays);
     [SupplyParameterFromQuery] private string? Done { get; set; }
     /// <summary>The others it was just saved for.</summary>
     [SupplyParameterFromQuery] private int[]? Also { get; set; }

@@ -18,7 +18,7 @@
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />
-    <Compile Include="../Support/ApiOnly.cs;../Support/Ports.cs" LinkBase="Support" />
+    <Compile Include="../Support/ApiOnly.cs;../Support/Chosen.cs;../Support/Ports.cs;../Support/SettingAttribute.cs" LinkBase="Support" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -31,7 +32,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         [new("/feeding/today", "Today", "home"), new("/feeding/timeline", "Timeline", "list"), new("/feeding/log", "Log", "plus", Needs: FeedingPolicies.Log, Plus: true),
             new("/feeding/camera", "Camera", "camera", Needs: FeedingPolicies.Camera, Feature: Feeding.Module.Switches.Camera), new("/feeding/charts", "Charts", "up", GivesWay: true, Under: [.. ChartAt.All.Select(c => new Under($"/feeding/charts/{c.Name}", c.Title, Feature: Feeding.Module.Switches.OfChart(c.Name)))]),
             new("/feeding/more", "More", "book", Covers: ["/feeding/solids", "/feeding/foods", "/feeding/meals", "/feeding/reactions", "/feeding/medicines", "/feeding/vitamin-d", "/feeding/sleep", "/feeding/observations", "/feeding/formula", "/feeding/lumen", "/feeding/events", "/feeding/baby", "/feeding/files"])], [], AdultsOnly: true,
-        Stylesheets: ["/feeding/_assets/feeding.css", "/feeding/_assets/foods.css"], Ongoing: ["/feeding/camera/whep"], Scripts: ["/feeding/_assets/children.js", "/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js", "/feeding/_assets/formula.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All, Switches: Feeding.Module.Switches.All);
+        Stylesheets: ["/feeding/_assets/feeding.css", "/feeding/_assets/foods.css"], Ongoing: ["/feeding/camera/whep"], Scripts: ["/feeding/_assets/children.js", "/feeding/_assets/feeding.js", "/feeding/_assets/waits.js", "/feeding/_assets/signalr.min.js", "/feeding/_assets/live.js", "/feeding/_assets/charts.js", "/feeding/_assets/foods.js", "/feeding/_assets/camera.js", "/feeding/_assets/lumen.js", "/feeding/_assets/formula.js"], Worker: "/feeding/_assets/worker.js", Permissions: FeedingPolicies.All, Switches: Feeding.Module.Switches.All, Settings: FeedingSettings.All);
 
     /// <summary>For the tests of Feeding's own Lumen, which nothing else starts (<see cref="LumenSettings"/>).</summary>
     internal bool LumenStarts { get; init; }
@@ -53,11 +54,12 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         });
         services.AddDbContextFactory<FeedingContext>((sp, o) => o.UseNpgsql(sp.GetRequiredKeyedService<NpgsqlDataSource>(Id), n => n.MigrationsHistoryTable("__EFMigrationsHistory", Id)));
         services.AddFeedingCore();
+        services.AddSingleton(sp => new SubmissionDedupService(sp.GetRequiredService<IMemoryCache>()) { TimeToLive = () => TimeSpan.FromMinutes(sp.GetRequiredService<Ways>().Get(FeedingSettings.SameRecord)) });
         services.AddChangeSignal();
         services.AddSingleton<IRealTimeService, ModuleChanges>();
         services.AddSignalR();
         // A file of everything is more than the 4 MB a call may otherwise bring.
-        var grpc = services.AddGrpc().AddServiceOptions<FileGrpcService>(o => o.MaxReceiveMessageSize = FileGrpcService.Most + 1024);
+        var grpc = services.AddGrpc().AddServiceOptions<FileGrpcService>(o => o.MaxReceiveMessageSize = FeedingSettings.LargestFile + 1024);
         // Which child each call is about, for these alone: other parts' calls aren't touched.
         ForAChild<FeedGrpcService>(grpc);
         ForAChild<NappyGrpcService>(grpc);
@@ -92,13 +94,13 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.AddSingleton<Turns>();
         services.AddSingleton<FoodBook>();
         services.Configure<EcowittOptions>(configuration.GetSection(EcowittOptions.SectionName));
-        services.AddHttpClient<IEcowittClient, EcowittClient>((sp, c) => (c.BaseAddress, c.Timeout, c.MaxResponseContentBufferSize) = (new(sp.GetRequiredService<IOptions<EcowittOptions>>().Value.BaseUrl), TimeSpan.FromSeconds(10), 256 * 1024));
+        services.AddHttpClient<IEcowittClient, EcowittClient>((sp, c) => (c.BaseAddress, c.Timeout, c.MaxResponseContentBufferSize) = (new(sp.GetRequiredService<IOptions<EcowittOptions>>().Value.BaseUrl), sp.GetRequiredService<Ways>().Get(FeedingSettings.SensorWait), 256 * 1024));
         services.AddSingleton<RoomReadings>();
         services.AddHostedService(sp => sp.GetRequiredService<RoomReadings>());
         AddClient(services, configuration);
-        services.AddHttpClient(CameraEndpoints.Client, c =>
+        services.AddHttpClient(CameraEndpoints.Client, (sp, c) =>
         {
-            c.Timeout = TimeSpan.FromSeconds(10);
+            c.Timeout = sp.GetRequiredService<Ways>().Get(FeedingSettings.CameraWait);
             // Foyer's own name at the gateway, which answers nobody else.
             if (configuration["Camera:Password"] is { Length: > 0 } password) c.DefaultRequestHeaders.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes($"{configuration["Camera:User"]}:{password}")));
         }).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
@@ -127,6 +129,7 @@ public sealed partial class FeedingModule : IModule, IHasCard, IHasAround
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<CurrentBaby>();
         services.AddFoyerApiClient<FeedingClient>(configuration);
+        services.AddSingleton<Ways>();
         services.AddSingleton<Household>();
         services.AddScoped<Uses>();
         services.AddScoped<Telling>();
