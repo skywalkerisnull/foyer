@@ -1,0 +1,32 @@
+@* How far off the averages would have been before, each way there is. Folded away: it is for who wants to know why a figure is what it is. *@
+@if (Of is null) { return; }
+<details class="data-table"><summary>How well this would have done</summary>
+    <p>On @Of.Days days in the past, four weeks apart, each way worked out the weeks ahead from the payments dated before that day, in the categories they have today. Some may only have been imported later. This is how far it was from what came in the next 13 weeks, over all averages together.</p>
+    <StackedTable Caption="How far off each way would have been" Columns="@([new("Way"), new("Off by, a week", Right: true), new("Used")])">
+        @foreach (var way in Of.Ways)
+        {
+            <tr>
+                <th scope="row">@Name(way.Kind)</th>
+                <Cell Label="Off by, a week" Right="true">@MoneyText.Dollars(way.WeeklyOffCents)</Cell>
+                <Cell Label="Used">@Used(way)</Cell>
+            </tr>
+        }
+    </StackedTable>
+    <p class="soft">Each way does what the one above it does too, and is used unless it was worse by a tenth. One-offs nobody could know of are in what came, so none is ever right to the dollar.</p>
+</details>
+
+@code {
+    /// <summary>Null when there is nothing to say.</summary>
+    [Parameter, EditorRequired] public ForecastHindsight? Of { get; set; }
+
+    private static string Name(HindsightKind kind) => kind switch
+    {
+        HindsightKind.PlainAverage => "The plain average of 13 weeks",
+        HindsightKind.SeldomAndLarge => "What comes seldom counts for less, and very large one-offs don't",
+        HindsightKind.UsualSizes => "What is far more than usual for its category doesn't count",
+        _ => "Another way",
+    };
+
+    private static string Used(HindsightWay way) => way.Kind == HindsightKind.PlainAverage ? "Only to compare"
+        : (way.Used ? "Yes" : "No") + (way.Since is null ? "" : $", since {DayText.Short(way.Since)}");
+}
