@@ -45,6 +45,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<Frosts>();
         services.AddScoped<Supports>();
         services.AddScoped<ReadyNotices>();
+        services.AddScoped<PantryHeldBack>();
         services.AddScoped<FillNotices>();
         services.AddScoped<FrostNotices>();
         services.AddScoped<SowNotices>();

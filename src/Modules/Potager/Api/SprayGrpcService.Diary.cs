@@ -204,17 +204,7 @@ public sealed partial class SprayGrpcService
     {
         var now = await sprayings.NowAsync(CancellationToken.None);
         foreach (var p in now.ByPlanting.Where(p => p.Any(s => s.ProductId == product) && Withholding.On(now.Today, p) is not null)) await notifier.WithdrawAsync(PotagerModule.Id, ReadyNotices.About(p.Key.ToString()), ct: CancellationToken.None);
-
-        // Mise goes by the last one it was told of. It's saved here already, so when Mise doesn't answer the spray says it may still be listed there.
-        var told = await db.Harvests.AsNoTracking().Include(h => h.Plant).Where(h => h.InPantryAt != null).ToListAsync(CancellationToken.None);
-        foreach (var last in told.GroupBy(h => h.PlantId).Select(g => g.OrderBy(h => h.PickedOn).ThenBy(h => h.InPantryAt).Last()).Where(now.Withheld))
-        {
-            await using var held = await db.Database.BeginTransactionAsync(CancellationToken.None);
-            await HarvestGrpcService.AloneAsync(db, last.PlantId, CancellationToken.None);
-            var ours = await HarvestGrpcService.OursAsync(db, last.PlantId, CancellationToken.None);
-            if (await pantry.NotReadyAsync(user, last.Plant.Name, ours.Contains, CancellationToken.None)) await db.Harvests.Where(h => h.PlantId == last.PlantId).ExecuteUpdateAsync(s => s.SetProperty(h => h.PantryWanted, false).SetProperty(h => h.InPantryAt, (DateTimeOffset?)null), CancellationToken.None);
-            await held.CommitAsync(CancellationToken.None);
-        }
+        await heldBack.TellAsync(user);
     }
 
     /// <summary>None is an answer, so zero is kept.</summary>
@@ -272,24 +262,23 @@ public sealed partial class SprayGrpcService
     {
         var (user, ct, today) = (context.User(), context.CancellationToken, clock.Today);
         var (everyone, areas, now, may) = (await gardeners.EveryoneAsync(ct), await AreaNames.ReadAsync(db, ct), await sprayings.NowAsync(ct), user.May(PotagerPolicies.Spray));
-        var told = await db.Harvests.Where(h => h.InPantryAt != null).Select(h => h.PlantId).Distinct().ToListAsync(ct);
+        var told = await PantryHeldBack.Told(db).Include(h => h.Plant).Where(h => h.Planting == null || h.Planting.FinishedOn == null).ToListAsync(ct);
+        var listed = sprays.ToDictionary(s => s.Id, s => told.Where(now.Only(s.Id).Withheld).Select(h => h.Plant.Name).Distinct().Order(StringComparer.CurrentCulture).Select(n => JobRules.Name(n)).ToList());
         // Only asked when there's something it might still say.
-        var listed = told.Count > 0 && sprays.Any(s => Holding(s).Any(p => told.Contains(p.PlantId))) && await pantry.StateAsync(user, ct) != Pantry.Unspecified;
+        var asked = listed.Values.Any(n => n.Count > 0) && await pantry.StateAsync(user, ct) != Pantry.Unspecified;
         return [.. sprays.Select(s =>
         {
-            var names = Holding(s).Where(p => told.Contains(p.PlantId)).Select(p => p.Plant.Name).Distinct().Order(StringComparer.CurrentCulture).ToList();
             var its = new Spray
             {
                 Id = s.Id.ToString(), ProductId = s.ProductId.ToString(), ProductName = s.Product.Name, SprayedAt = Iso(s.SprayedAt), Note = s.Note, SprayedBy = everyone.Find(s.SprayedBy)?.Name ?? "", MayDelete = may,
                 BedIds = { s.Beds.Select(b => b.BedId.ToString()) }, PlantingIds = { s.Plantings.Select(p => p.PlantingId.ToString()) }, Where = Where(s),
-                NoPicking = Mine(s)?.Says(today) ?? "", AskedToCheck = s.AskedToCheck, Plants = { s.Plantings.Select(p => p.Planting.Plant.Name).Distinct().Order(StringComparer.CurrentCulture) }, PantryNote = listed && names.Count > 0 ? $"Mise may still list {JobRules.List([.. names.Select(n => JobRules.Name(n))])} as ready in the garden." : "",
+                NoPicking = Mine(s)?.Says(today) ?? "", AskedToCheck = s.AskedToCheck, Plants = { s.Plantings.Select(p => p.Planting.Plant.Name).Distinct().Order(StringComparer.CurrentCulture) }, PantryNote = asked && listed[s.Id].Count > 0 ? $"Mise may still list {JobRules.List(listed[s.Id])} as ready in the garden." : "",
             };
             if (s.WithholdingDays is { } days) its.WithholdingDays = days;
-            if (s.AskedDays is { } asked) its.AskedDays = asked;
+            if (s.AskedDays is { } longer) its.AskedDays = longer;
             return its;
         })];
 
-        IEnumerable<PlantingEntity> Holding(SprayEntity s) => s.Plantings.Select(p => p.Planting).Where(p => p.FinishedOn is null && now.ByPlanting[p.Id].Any(x => x.SprayId == s.Id && Withholding.On(today, [x]) is not null));
         Held? Mine(SprayEntity s) => Withholding.On(today, s.Plantings.Where(p => p.Planting.FinishedOn is null).SelectMany(p => now.ByPlanting[p.PlantingId]).Concat(s.Beds.SelectMany(b => now.Trees.TryGetValue(b.BedId, out var tree) ? tree.Its : [])).Where(x => x.SprayId == s.Id));
         // By bed, and whatever was sprayed by itself.
         string Where(SprayEntity s) => string.Join(", ", s.Beds.Count > 0

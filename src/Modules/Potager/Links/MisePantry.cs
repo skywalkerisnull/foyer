@@ -12,6 +12,10 @@ namespace Potager.Links;
 /// <param name="Ours">Whether a note that's there is one of this part's own.</param>
 public sealed record ForPantry(string Plant, string Note, bool Newer, Func<string, bool> Ours);
 
+/// <summary>An item as proto/mise/pantry/v1/pantry.proto has it.</summary>
+public sealed record PantryItem([property: JsonPropertyName("id")] string? Id, [property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Key,
+    [property: JsonPropertyName("location")] string? Location, [property: JsonPropertyName("note")] string? Note, [property: JsonPropertyName("inSeason")] bool InSeason);
+
 /// <summary>
 /// The garden's one link to Mise: what's been picked, put in its pantry. Mise is asked through its API as the person, and only when it's there for them. The
 /// harvest is always saved before this is called, and nothing here can undo it.
@@ -23,11 +27,7 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
     /// <summary>For each call, so a page waits twice this at most.</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
 
-    // As proto/mise/pantry/v1/pantry.proto has them.
-    private sealed record Item([property: JsonPropertyName("id")] string? Id, [property: JsonPropertyName("name")] string? Name, [property: JsonPropertyName("key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Key,
-        [property: JsonPropertyName("location")] string? Location, [property: JsonPropertyName("note")] string? Note, [property: JsonPropertyName("inSeason")] bool InSeason);
-
-    private sealed record List([property: JsonPropertyName("items")] List<Item>? Items);
+    private sealed record List([property: JsonPropertyName("items")] List<PantryItem>? Items);
 
     /// <summary>Whether to offer it to this person.</summary>
     public async Task<Pantry> StateAsync(ClaimsPrincipal user, CancellationToken ct) => user.IsAssistant() ? Pantry.Unspecified : await parts.StateAsync(Mise, user, ct: ct) switch
@@ -48,14 +48,14 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
         {
             using var asked = await http.GetAsync(Items, ct);
             if (No(asked) is { } no) return no;
-            var there = (await asked.Content.ReadFromJsonAsync<List>(ct))?.Items?.FirstOrDefault(i => i is { Id.Length: > 0, Location: Garden } && i.Key == Key(what.Plant));
+            var there = Find((await asked.Content.ReadFromJsonAsync<List>(ct))?.Items ?? [], what.Plant);
             if (there is not null && what.Newer) return Pantry.Ready;
-            var item = new Item(there?.Id, there?.Name ?? what.Plant, null, Garden, there?.Note is { Length: > 0 } note && !what.Ours(note) ? note : what.Note, true);
+            var item = new PantryItem(there?.Id, there?.Name ?? what.Plant, null, Garden, there?.Note is { Length: > 0 } note && !what.Ours(note) ? note : what.Note, true);
             using var put = there is null ? await http.PostAsJsonAsync(Items, item, ct) : await http.PutAsJsonAsync($"{Items}/{Uri.EscapeDataString(there.Id!)}", item, ct);
             // Removed from the pantry since it was read: that's for trying again, which adds it.
             if (there is not null && put.StatusCode == HttpStatusCode.NotFound) return Pantry.NotAnswering;
             if (No(put) is { } refused) return refused;
-            return await put.Content.ReadFromJsonAsync<Item>(ct) is { Id.Length: > 0 } ? Pantry.Ready : Pantry.NotAnswering;
+            return await put.Content.ReadFromJsonAsync<PantryItem>(ct) is { Id.Length: > 0 } ? Pantry.Ready : Pantry.NotAnswering;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -64,21 +64,34 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
         }
     }
 
-    /// <summary>Says it isn't ready after all, on an item with a note of ours: anyone else's is theirs. Whether Mise now has none of ours that says it is.</summary>
-    public async Task<bool> NotReadyAsync(ClaimsPrincipal user, string plant, Func<string, bool> ours, CancellationToken ct)
+    /// <summary>All that's there. Null when Mise didn't say.</summary>
+    public async Task<IReadOnlyList<PantryItem>?> ItemsAsync(CancellationToken ct)
     {
-        if (await StateAsync(user, ct) != Pantry.Ready) return false;
         try
         {
             using var asked = await http.GetAsync(Items, ct);
-            if (No(asked) is not null || (await asked.Content.ReadFromJsonAsync<List>(ct))?.Items is not { } items) return false;
-            var there = items.FirstOrDefault(i => i is { Id.Length: > 0, Location: Garden } && i.Key == Key(plant));
-            if (there is not { InSeason: true }) return true;
-            if (!ours(there.Note ?? "")) return false;
-            using var put = await http.PutAsJsonAsync($"{Items}/{Uri.EscapeDataString(there.Id!)}", there with { Key = null, InSeason = false }, ct);
-            return put.StatusCode == HttpStatusCode.NotFound || No(put) is null;
+            return No(asked) is null ? (await asked.Content.ReadFromJsonAsync<List>(ct))?.Items : null;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning(ex, "Mise didn't say what's in its pantry.");
+            return null;
+        }
+    }
+
+    /// <summary>The one for a plant in the garden.</summary>
+    public static PantryItem? Find(IEnumerable<PantryItem> items, string plant) => items.FirstOrDefault(i => i is { Id.Length: > 0, Location: Garden } && i.Key == Key(plant));
+
+    /// <summary>Says it isn't ready after all, and whether Mise heard. One that's been removed isn't either.</summary>
+    public async Task<bool> NotReadyAsync(PantryItem item, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        try
+        {
+            using var put = await http.PutAsJsonAsync($"{Items}/{Uri.EscapeDataString(item.Id!)}", item with { Key = null, InSeason = false }, ct);
+            return put.StatusCode == HttpStatusCode.NotFound || No(put) is null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
         {
             log.LogWarning(ex, "Mise wasn't told that something can't be picked.");
             return false;

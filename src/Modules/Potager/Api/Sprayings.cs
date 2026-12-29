@@ -14,6 +14,14 @@ public sealed record SpraysNow(DateOnly Today, ILookup<Guid, Sprayed> ByPlanting
     public string Says(PlantingEntity p) => Of(p)?.Says(Today) ?? "";
     public string SaysTree(Guid bed) => Trees.TryGetValue(bed, out var tree) ? Withholding.On(Today, tree.Its)?.Says(Today) ?? "" : "";
 
+    /// <summary>As if there'd been no other spray.</summary>
+    public SpraysNow Only(Guid spray) => this with
+    {
+        ByPlanting = ByPlanting.SelectMany(p => p, (p, s) => (p.Key, Its: s)).Where(p => p.Its.SprayId == spray).ToLookup(p => p.Key, p => p.Its),
+        ByPlant = ByPlant.SelectMany(p => p, (p, s) => (p.Key, Its: s)).Where(p => p.Its.Its.SprayId == spray).ToLookup(p => p.Key, p => p.Its),
+        Trees = Trees.Where(t => t.Value.Its.Any(s => s.SprayId == spray)).ToDictionary(t => t.Key, t => t.Value with { Its = [.. t.Value.Its.Where(s => s.SprayId == spray)] }),
+    };
+
     /// <summary>Whether what a harvest came from couldn't be picked again now.</summary>
     public bool Withheld(HarvestEntity h)
     {

@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports, Sprayings sprayings) : PlantingService.PlantingServiceBase
+public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, INotifier notifier, GardenConditions conditions, Supports supports, Sprayings sprayings, PantryHeldBack heldBack) : PlantingService.PlantingServiceBase
 {
     private const string Gone = "It's been removed. Choose another.";
 
@@ -58,7 +58,14 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             planting = await BeforeAsync(id, said, ct) ?? throw Rpc.NotFound("Planting");
         }
 
-        return new() { Planting = await AnswerAsync(planting, ct) };
+        return new() { Planting = await HeldBackAsync(planting, await AnswerAsync(planting, ct), context) };
+    }
+
+    /// <summary>A spray it's only now known to have had is in the way of what Mise says of its plant too.</summary>
+    private async Task<Planting> HeldBackAsync(PlantingEntity planting, Planting answer, ServerCallContext context)
+    {
+        if (answer.NoPicking.Length > 0) await heldBack.TellAsync(context.User(), planting.PlantId);
+        return answer;
     }
 
     private async Task<Planting> AnswerAsync(PlantingEntity planting, CancellationToken ct) => ToContract(planting, clock.Today, await AreaNames.ReadAsync(db, ct), (await BedPlots.WarningsAsync(db, [planting], conditions.Rest, supports, ct))[planting.Id], supports.Needs(planting), (await sprayings.NowAsync(ct)).Says(planting));
@@ -86,6 +93,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         var answer = await AnswerAsync(planting, context.CancellationToken);
         // A spray it's only now known to have had takes "ready to pick" back too.
         if (planting.ReadyOn != was || planting.FinishedOn is not null || answer.NoPicking.Length > 0) await WithdrawAsync(planting.Id);
+        await HeldBackAsync(planting, answer, context);
         if (from is not null && planting.Bed is { } bed && bed.Id != from.Id && request.Planting.MovedOn.Length == 0 && !request.Planting.AlwaysThere)
         {
             var since = await db.PlantingMoves.Where(m => m.PlantingId == planting.Id).OrderByDescending(m => m.MovedAt).ThenByDescending(m => m.Id).Select(m => m.ArrivedOn).FirstAsync(context.CancellationToken);
