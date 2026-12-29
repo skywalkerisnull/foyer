@@ -3,7 +3,7 @@
 @attribute [Panel(Modal = true)]
 <PanelPage Title="Start with nothing in it" Back="@ScenarioForms.Page">
     <PostForm Action="/prospera/whatif/add" Submit="Create what-if" Cancel="true">
-        <Field Name="name" Label="Name" Hint="Say what changes, such as: Rates rise half a point." maxlength="60" />
+        <Field Name="name" Label="Name" Hint="Say what changes, such as: Rates rise half a point. AI assistants you allow can see the names in a what-if, so leave pay out of them." maxlength="60" />
         <Field Name="note" Label="Note (optional)" maxlength="500" />
     </PostForm>
 </PanelPage>

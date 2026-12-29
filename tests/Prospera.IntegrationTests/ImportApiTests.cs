@@ -311,8 +311,181 @@ public class ImportApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         Assert.Equal(3, (await PreviewAsync(home, await StartAsync(home, account, February))).Counts.NewRows);
     }
 
+    /// <summary>What a person says the balance is always wins: the import takes its own move back, and not the correction.</summary>
     [Fact]
-    public async Task Removing_leaves_an_opening_that_was_changed_since()
+    public async Task Removing_goes_back_to_the_earlier_opening_date_and_keeps_a_balance_corrected_since()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        await home.SpendAsync(account, Day(2026, 3, 5), -10_00);
+        var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
+        await CorrectAsync(home, account, 60_00);
+
+        var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{done.Id}")).Keeping;
+        await UndoAsync(home, done);
+
+        Assert.Equal((true, false, 60_00L, 60_00L), (keeping.OpeningRestored, keeping.OpeningStays, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
+        var after = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 3, 1), 70_00L, 60_00L), (after.OpeningDate, after.OpeningBalanceCents, after.BalanceCents));
+    }
+
+    /// <summary>Two that each moved it, and a correction before, between or after them, taken out in either order.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    public async Task A_corrected_balance_stays_whichever_import_goes_first(int after, bool latestFirst)
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount();
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var february = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
+        if (after == 1) await CorrectAsync(home, account, 60_00);
+        // Its opening leads up to the one there is, as a bank's balances do.
+        var there = (await home.AccountAsync(account.Id)).OpeningBalanceCents;
+        var january = await ConfirmAsync(home, await StartAsync(home, account, Header + "10/01/2026,-9.00,Earlier,\n10/02/2026,-4.00,Between,\n"), new OpeningBalance { Date = Day(2026, 1, 1), BalanceCents = there + 9_00 });
+        if (after == 2) await CorrectAsync(home, account, 60_00);
+
+        foreach (var import in latestFirst ? new[] { january, february } : [february, january]) await UndoAsync(home, import);
+
+        var left = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 3, 1), 60_00L, 60_00L), (left.OpeningDate, left.OpeningBalanceCents, left.BalanceCents));
+    }
+
+    /// <summary>One that moved nothing, with a row from before the old opening, that the person had or hadn't seen when they said what the balance was.</summary>
+    [Theory]
+    [InlineData(true, true, 60_00)]
+    [InlineData(true, false, 60_00)]
+    [InlineData(false, true, 60_00)]
+    [InlineData(false, false, 60_00)]
+    public async Task An_import_that_moved_nothing_is_no_part_of_a_balance_corrected_without_it(bool seen, bool moverFirst, long expected)
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount(opening: 100_00);
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var mover = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 130_00 });
+        if (!seen) await CorrectAsync(home, account, 60_00);
+        var plain = await ImportAsync(home, account, Header + "11/02/2026,-4.00,Later,\n");
+        if (seen) await CorrectAsync(home, account, 60_00);
+
+        foreach (var import in moverFirst ? new[] { mover, plain } : [plain, mover]) await UndoAsync(home, import);
+
+        var left = await home.AccountAsync(account.Id);
+        Assert.Equal((Day(2026, 3, 1), expected), (left.OpeningDate, left.BalanceCents));
+    }
+
+    [Fact]
+    public async Task A_row_added_by_hand_since_is_no_part_of_the_corrected_balance_whatever_is_removed_meanwhile()
+    {
+        using var home = await CreateAsync(fixture);
+        var request = home.NewAccount(opening: 100_00);
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        var mover = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1), BalanceCents = 130_00 });
+        await CorrectAsync(home, account, 60_00);
+        var april = await ImportAsync(home, account, Header + "08/04/2026,-7.00,Unrelated,\n");
+        var typed = await home.SpendAsync(account, Day(2026, 2, 11), -4_00);
+        await UndoAsync(home, april);
+        (await home.DeleteRawAsync($"/prospera/v1/transactions/{typed.Id}")).EnsureSuccessStatusCode();
+
+        await UndoAsync(home, mover);
+
+        Assert.Equal(60_00, (await home.AccountAsync(account.Id)).BalanceCents);
+    }
+
+    /// <summary>Anything in any order, against what it should come to: what the person last said, and what came or went since after the old opening.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public async Task In_any_order_the_balance_comes_to_what_was_said_and_what_came_since(int seed)
+    {
+        var random = new Random(seed);
+        using var home = await CreateAsync(fixture);
+        var opened = new DateOnly(2026, 3, 1);
+        var request = home.NewAccount(opening: 100_00);
+        request.OpeningDate = Day(2026, 3, 1);
+        var account = await home.AddAsync(request);
+        // What the account had on its first opening's day, as last said, and what is dated from then on.
+        long level = 100_00;
+        var said = new List<string>();
+        var imports = new List<(Import Import, long Since)>();
+        var typed = new List<(Transaction Row, long Since)>();
+        long Since() => imports.Sum(i => i.Since) + typed.Sum(t => t.Since);
+
+        for (var step = 0; step < 14; step++)
+        {
+            var (now, cents) = (await home.AccountAsync(account.Id), -(step * 100L + random.Next(1, 99))); // no two alike, which would be asked about
+            var from = new DateOnly(now.OpeningDate.Year, now.OpeningDate.Month, now.OpeningDate.Day);
+            // None from before the opening there is, unless it's the one that moves it.
+            var day = from.AddDays(random.Next(0, new DateOnly(2026, 4, 30).DayNumber - from.DayNumber));
+            switch (random.Next(5))
+            {
+                case 0 when from > new DateOnly(2025, 12, 1):
+                    // As a bank has it: the balances lead up to the ones there are.
+                    day = from.AddDays(-random.Next(2, 20));
+                    var start = day.AddDays(-1);
+                    imports.Add((await ConfirmAsync(home, await StartAsync(home, account, Row(step, day, cents)), new OpeningBalance { Date = Day(start.Year, start.Month, start.Day), BalanceCents = now.OpeningBalanceCents - cents }), 0));
+                    said.Add($"moved to {start}");
+                    break;
+                case 1:
+                    imports.Add((await ImportAsync(home, account, Row(step, day, cents)), day < opened ? 0 : cents));
+                    said.Add($"imported {day}");
+                    break;
+                case 2:
+                    typed.Add((await home.SpendAsync(account, Day(day.Year, day.Month, day.Day), cents, $"Typed {step}"), day < opened ? 0 : cents));
+                    said.Add($"typed {day}");
+                    break;
+                case 3:
+                    var balance = random.Next(-500, 500) * 100L;
+                    await CorrectAsync(home, account, balance);
+                    level = balance - Since();
+                    said.Add($"corrected to {balance}");
+                    break;
+                case 4 when imports.Count > 0 && typed.All(t => t.Since != 0): // a row typed before the old opening keeps the one there is for good
+                    await RemoveAsync(random.Next(imports.Count));
+                    break;
+                case 4 when typed.Count > 0:
+                    await DeleteAsync(random.Next(typed.Count));
+                    break;
+            }
+        }
+
+        while (typed.Count > 0) await DeleteAsync(random.Next(typed.Count));
+        while (imports.Count > 0) await RemoveAsync(random.Next(imports.Count));
+
+        var left = await home.AccountAsync(account.Id);
+        Assert.True((Day(2026, 3, 1), level).Equals((left.OpeningDate, left.BalanceCents)), $"{left.OpeningDate} {left.BalanceCents}, not {level}: {string.Join(", ", said)}");
+
+        static string Row(int step, DateOnly day, long cents) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Header}{day:dd/MM/yyyy},{cents / 100m:0.00},Row {(char)('A' + step)},\n");
+
+        async Task RemoveAsync(int at)
+        {
+            await UndoAsync(home, imports[at].Import);
+            imports.RemoveAt(at);
+            said.Add($"removed import {at}");
+        }
+
+        async Task DeleteAsync(int at)
+        {
+            (await home.DeleteRawAsync($"/prospera/v1/transactions/{typed[at].Row.Id}")).EnsureSuccessStatusCode();
+            typed.RemoveAt(at);
+            said.Add($"deleted typed {at}");
+        }
+    }
+
+    [Fact]
+    public async Task Removing_leaves_an_opening_whose_date_a_person_changed_since()
     {
         using var home = await CreateAsync(fixture);
         var request = home.NewAccount();
@@ -320,15 +493,24 @@ public class ImportApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         var account = await home.AddAsync(request);
         var done = await ConfirmAsync(home, await StartAsync(home, account, February), new OpeningBalance { Date = Day(2026, 2, 1) });
         var edit = Edit(await home.AccountAsync(account.Id));
-        edit.OpeningBalanceCents = 100_00;
+        (edit.OpeningDate, edit.OpeningBalanceCents) = (Day(2026, 1, 15), 100_00);
         await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
 
         var keeping = (await home.GetAsync<GetImportResponse>($"/prospera/v1/imports/{done.Id}")).Keeping;
         await UndoAsync(home, done);
 
-        Assert.Equal((false, true, 70_00L, 100_00L), (keeping.OpeningRestored, keeping.OpeningStays, keeping.BalanceBeforeCents, keeping.BalanceAfterCents));
+        Assert.Equal((false, true), (keeping.OpeningRestored, keeping.OpeningStays));
         var after = await home.AccountAsync(account.Id);
-        Assert.Equal((Day(2026, 2, 1), 100_00, 100_00L), (after.OpeningDate, after.OpeningBalanceCents, after.BalanceCents));
+        Assert.Equal((Day(2026, 1, 15), 100_00L), (after.OpeningDate, after.OpeningBalanceCents));
+    }
+
+    /// <summary>As "Correct the balance" on the account's page does.</summary>
+    private static async Task CorrectAsync(Household home, Account account, long balance)
+    {
+        var now = await home.AccountAsync(account.Id);
+        var edit = Edit(now);
+        edit.OpeningBalanceCents += balance - now.BalanceCents;
+        await home.PutAsync<Account>($"/prospera/v1/accounts/{account.Id}", edit);
     }
 
     [Fact]

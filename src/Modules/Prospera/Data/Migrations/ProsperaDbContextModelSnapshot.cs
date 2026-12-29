@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228221629_WeekStartsOn";
+    public override string LastMigrationId => "20261228234603_SavesOfAnotherHousehold";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1167,6 +1167,16 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("LeftOutCount")
                     .HasColumnType("integer")
                     .HasColumnName("left_out_count");
+
+                b.Property<DateTimeOffset?>("LinkDue")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("link_due");
+
+                b.Property<short>("LinkTries")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("link_tries");
 
                 b.Property<bool>("MadeAccount")
                     .ValueGeneratedOnAdd()
@@ -2438,6 +2448,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid?>("CopyOf")
                     .HasColumnType("uuid")
                     .HasColumnName("copy_of");
+
+                b.Property<DateTimeOffset>("DoneAt")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("done_at")
+                    .HasDefaultValueSql("clock_timestamp()");
 
                 b.Property<DateTimeOffset?>("GoneAt")
                     .HasColumnType("timestamp with time zone")
