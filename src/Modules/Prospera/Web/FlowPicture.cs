@@ -28,14 +28,28 @@ public sealed record FlowNode(FlowSide Side, BandKind Kind, double X, double Y, 
 /// <param name="Look">Whether it was seen, when it is a planned one.</param>
 public sealed record FlowBand(BandKind Kind, string Path, bool IsFilled, double Thickness, double LabelX, double LabelY, string Label, string Name, string Told, string? Href, BandLook Look = BandLook.Seen)
 {
+    /// <summary>Whether it goes back to an account that comes before, against the way the picture runs.</summary>
+    public bool IsBack { get; init; }
+    /// <summary>Which way it goes; none where money only runs one way.</summary>
+    public IReadOnlyList<FlowArrow> Arrows { get; init; } = [];
+    /// <summary>Which part of its label is at its place, as SVG's <c>text-anchor</c>.</summary>
+    public string LabelAnchor { get; init; } = "start";
     public string Title => $"{Name}: {Told}";
 }
+
+/// <summary>An arrowhead on a band.</summary>
+/// <param name="X">Where its point is.</param>
+/// <param name="Angle">Which way it points, in degrees from the right.</param>
+/// <param name="Half">Half its height.</param>
+public sealed record FlowArrow(double X, double Y, double Angle, double Half);
 
 /// <summary>
 /// The flow picture (a Sankey): where every node and band goes. Money runs left to right, from income through the accounts, in the
 /// order it reached them, to where it ended. Each band is as thick as its money, and no thinner than can be seen. What each box
 /// took in and what left it are equal, with the change in its balance drawn beside it. The narrow one, for a phone, is the same
 /// turned to run from top to bottom: a row takes as many as it has room for, and what ends does so right under where it left.
+/// It is drawn net, or both ways: then what came back has a lane of its own beside what went, each as thick as its own amount, and the
+/// accounts are those of the net one in the same order, with a circle opened at the step that leads back to an account before it.
 /// </summary>
 public sealed record FlowPicture(double Width, double Height, IReadOnlyList<FlowNode> Nodes, IReadOnlyList<FlowBand> Bands, IReadOnlyList<string> Notes)
 {
@@ -51,6 +65,8 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
     private const double Tall = 330, LineHeight = 15, SlotLeast = 17, Between = 14, Thinnest = 2, Filled = 8, StubLength = 16;
     // The narrow one: its money's whole width, the space between two boxes and between two bands that pass a row, and a letter's width.
     private const double NarrowThick = 120, BoxesApart = 10, BandsApart = 4, NarrowStub = 12, Letter = 7.4, Finger = 44;
+    // Both ways: the least a lane takes of a box's side, so that its arrowhead is over no amount; a letter of an amount; and how far apart the arrowheads are.
+    private const double LaneLeast = 10, AmountLetter = 6.6, ArrowsApart = 22;
 
     /// <summary>How many of each are drawn before the smallest are made one.</summary>
     private sealed record Limits(int Boxes, int Spending, int Kept, int Sources);
@@ -67,14 +83,20 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         public List<Piece> In { get; } = [];
         public List<Piece> Out { get; } = [];
         public bool IsBend => end is null;
+        /// <summary>Whether a way back bends here.</summary>
+        public bool IsBack { get; init; }
+        /// <summary>The middle of what was left in it, when that is drawn among what leaves.</summary>
+        public double StubAt { get; set; }
         public double Y { get; set; }
         public double Height { get; set; }
         public double Middle => Y + (Height / 2);
     }
 
     /// <summary>A band's way from one column to the next.</summary>
-    private sealed class Piece(Node from, Node to, double thickness)
+    private sealed class Piece(Node from, Node to, double thickness, bool isBack)
     {
+        /// <summary>Whether its money goes the other way.</summary>
+        public bool IsBack => isBack;
         public Node From => from;
         public Node To => to;
         public double Thickness => thickness;
@@ -82,70 +104,87 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         public double ToY { get; set; }
     }
 
-    private sealed record Flow(long Cents, IReadOnlyList<FlowMovement> Movements);
+    /// <summary>Money between two ends, the one the picture has first and the one after it.</summary>
+    /// <param name="IsBack">Whether it went from the second to the first.</param>
+    private sealed record Flow(End First, End Second, bool IsBack, long Cents, IReadOnlyList<FlowMovement> Movements)
+    {
+        public End From => IsBack ? Second : First;
+        public End To => IsBack ? First : Second;
+    }
+
+    /// <param name="Flows">What there is to draw.</param>
+    /// <param name="Boxes">The accounts money goes through.</param>
+    /// <param name="GivenBack">Both ways, how much of what came into each was a refund and so is in what left it too. The bands have it as less spent.</param>
+    /// <param name="Among">What moved among the accounts drawn as one.</param>
+    private sealed record Gathered(IReadOnlyList<Flow> Flows, IReadOnlySet<End> Boxes, IReadOnlyDictionary<End, long> GivenBack, long Among);
 
     /// <summary>Null when nothing moved, so there is nothing to draw.</summary>
     /// <param name="flow">What to draw.</param>
     /// <param name="planned">When it is what was planned, the same movements with what became of each.</param>
-    public static FlowPicture? Of(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned = null) => Of(flow, planned, Roomy, narrow: false);
+    /// <param name="both">Whether what came back is drawn too.</param>
+    public static FlowPicture? Of(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned = null, bool both = false) => Of(flow, planned, Roomy, narrow: false, both);
 
     /// <summary>The same for a phone, from top to bottom.</summary>
-    public static FlowPicture? Narrow(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned = null)
+    public static FlowPicture? Narrow(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned = null, bool both = false)
     {
         FlowPicture? picture = null;
         foreach (var limits in Tighter)
         {
-            picture = Of(flow, planned, limits, narrow: true);
-            if (picture is null || picture.Width <= NarrowWidth) break;
+            // As thick as the net one if it fits. Much that went round is drawn thinner, before any account is left out.
+            foreach (var thinner in both ? [0, 0.3, 1] : (double[])[0])
+            {
+                picture = Of(flow, planned, limits, narrow: true, both, thinner);
+                if (picture is null || picture.Width <= NarrowWidth) return picture;
+            }
         }
 
         return picture;
     }
 
     // Written for the wide one: a column is a row of the narrow one, and up and down are across it.
-    private static FlowPicture? Of(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned, Limits limits, bool narrow)
+    private static FlowPicture? Of(GetFlowResponse flow, IReadOnlyList<PlannedMovement>? planned, Limits limits, bool narrow, bool both, double thinner = 0)
     {
         var notes = new List<string>();
-        var flows = Gather(flow, limits, notes);
+        var (flows, paysOn, givenBack, among) = Gather(flow, limits, notes, both);
         if (flows.Count == 0) return null;
 
-        var paysOn = flows.Keys.Where(k => k.From.Kind == FlowEndKind.Account).Select(k => k.From).ToHashSet();
         var nodes = new Dictionary<(End End, FlowSide Side), Node>();
         var steps = new Dictionary<End, int>();
         var last = paysOn.Select(StepOf).DefaultIfEmpty(0).Max() + 1;
-        var ways = new List<(End From, End To, Flow Flow, List<Piece> Pieces)>();
-        var most = Math.Max(flows.Where(f => !paysOn.Contains(f.Key.From)).Sum(f => f.Value.Cents), paysOn.GroupBy(StepOf).Select(g => g.Sum(e => Math.Max(In(e), Out(e)))).DefaultIfEmpty(1).Max());
-        // However its rows fall, no more passes between two of them than came in or was drawn from a balance.
-        if (narrow) most = flows.Where(f => !paysOn.Contains(f.Key.From)).Sum(f => f.Value.Cents) + paysOn.Sum(e => Math.Max(0, -Change(e)));
+        var ways = new List<(Flow Flow, List<Piece> Pieces)>();
+        var sources = flows.Where(f => !f.IsBack && !paysOn.Contains(f.First)).Sum(f => f.Cents);
+        var most = Math.Max(flows.Where(f => !paysOn.Contains(f.First)).Sum(f => f.Cents), paysOn.GroupBy(StepOf).Select(g => g.Sum(e =>
+            Math.Max(flows.Where(f => f.Second == e).Sum(f => f.Cents) + Math.Max(0, -Change(e)), flows.Where(f => f.First == e).Sum(f => f.Cents) + Math.Max(0, Change(e))))).DefaultIfEmpty(1).Max());
+        // However its rows fall, no more passes between two of them than came in or was drawn from a balance. What came back passes twice more: there, and back.
+        if (narrow) most = Math.Max(sources + paysOn.Sum(e => Math.Max(0, -Change(e))), both ? flows.Max(f => f.Cents) : 0) + (long)(thinner * 2 * flows.Where(f => f.IsBack).Sum(f => f.Cents));
         double Scale(long cents) => Math.Max(Thinnest, cents * (narrow ? NarrowThick : Tall) / most);
         if (narrow) last = Rows();
 
-        foreach (var ((from, to), each) in flows.OrderByDescending(f => f.Value.Cents).ThenBy(f => f.Key.From.Name, StringComparer.Ordinal).ThenBy(f => f.Key.To.Name, StringComparer.Ordinal))
+        foreach (var each in InOrder())
         {
             // One that passes a column goes between that column's boxes, never behind one.
-            var (at, target, pieces) = (NodeOf(from, isFrom: true), NodeOf(to, isFrom: false), new List<Piece>());
+            var (at, target, pieces) = (NodeOf(each.First, isFirst: true), NodeOf(each.Second, isFirst: false), new List<Piece>());
             while (true)
             {
-                var next = at.Column + 1 == target.Column ? target : new Node(null!, FlowSide.Box, at.Column + 1) { Height = Scale(each.Cents) };
-                pieces.Add(new(at, next, Scale(each.Cents)));
+                var next = at.Column + 1 == target.Column ? target : new Node(null!, FlowSide.Box, at.Column + 1) { Height = Scale(each.Cents), IsBack = each.IsBack };
+                pieces.Add(new(at, next, Scale(each.Cents), each.IsBack));
                 at.Out.Add(pieces[^1]);
                 next.In.Add(pieces[^1]);
                 if (next == target) break;
                 at = next;
             }
 
-            ways.Add((from, to, each, pieces));
+            ways.Add((each, pieces));
         }
 
         var columns = nodes.Values.Concat(ways.SelectMany(w => w.Pieces).Select(p => p.To).Where(n => n.IsBend)).GroupBy(n => n.Column).OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
         foreach (var node in nodes.Values.Where(_ => !narrow))
         {
-            var words = node.Side == FlowSide.Box ? 3 : 1;
-            node.Height = Math.Max(((Words(node).Count + words) * LineHeight) + (node.Side == FlowSide.Box ? 12 : 2),
-                Math.Max(OutSlots(node), node.In.Sum(p => p.Thickness + 1) + DrawnOn(node)));
+            node.Height = Math.Max(((Words(node).Count + Amounts(node).Length) * LineHeight) + (node.Side == FlowSide.Box ? 12 : 2), Math.Max(OutSlots(node), InSlots(node)));
         }
 
         Order(columns);
+        if (both) Untangle(columns, narrow ? [.. ways.Where(w => w.Flow.IsBack).Select(w => w.Pieces.SkipLast(1).Select(p => p.To).ToList())] : []);
         var height = narrow ? Place(columns, Apart, NarrowWidth) : Place(columns, (_, _) => Between);
         foreach (var node in columns.SelectMany(c => c)) Ports(node);
 
@@ -154,27 +193,29 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         // Rows are further apart where a band goes further across, so that none lies flat. Over the first is room for what is drawn from a balance.
         var tops = new List<double> { nodes.Values.Any(n => n.Column == 0 && DrawnOn(n) > 0) ? NarrowStub : 0 };
         if (narrow) foreach (var column in columns) tops.Add(tops[^1] + DeepOf(column) + Math.Clamp(28 + (0.2 * column.SelectMany(n => n.Out).Select(p => Math.Abs(p.FromY - p.ToY)).DefaultIfEmpty(0).Max()), 36, 72));
-        double LeftOf(int column) => narrow ? tops[column] : column == 0 ? NameWidth : NameWidth + BarWidth + gap + ((column - 1) * (BoxWidth + gap));
+        var lefts = new List<double> { NameWidth };
+        if (!narrow) for (var i = 1; i <= last; i++) lefts.Add(lefts[^1] + WidthOf(i - 1) + GapAfter(i - 1));
+        double LeftOf(int column) => narrow ? tops[column] : lefts[column];
         double WidthOf(int column) => narrow ? DeepOf(columns[column]) : column == 0 || column == last ? BarWidth : BoxWidth;
 
         var bands = new List<FlowBand>();
-        foreach (var (from, to, each, pieces) in ways)
+        foreach (var (each, pieces) in ways)
         {
             var thickness = pieces[0].Thickness;
             var filled = thickness >= Filled;
-            // Drawn round its edge, a thick one is as thick going up as going across, and starts and ends straight.
-            var path = filled
+            // Drawn round its edge, a thick one is as thick going up as going across, and starts and ends straight. So is a way back, whose edge is what is seen of it.
+            var path = filled || each.IsBack
                 ? $"M{Line(-thickness / 2, false)}L{Line(thickness / 2, true)}Z"
                 : $"M{Line(0, false)}";
 
-            var kind = !paysOn.Contains(from) ? BandKind.In : IsOutside(to) ? BandKind.Out : BandKind.Between;
-            // Beside a source that has only this one, the amount is there already.
-            var dues = DuesOf(each);
-            var look = PlannedView.Look(dues);
-            var labelled = paysOn.Contains(from) || look == BandLook.NotSeen || nodes[(from, FlowSide.Source)].Out.Count > 1;
-            var unseen = look != BandLook.NotSeen ? "" : dues.Count == 1 ? " not seen" : $", {PlannedView.Words(dues).ToLowerInvariant()}";
-            bands.Add(new(kind, path, filled, thickness, LeftOf(pieces[0].From.Column) + WidthOf(pieces[0].From.Column) + 4, pieces[0].FromY, labelled && !narrow ? MoneyText.Format(each.Cents) + unseen : "",
-                $"{Name(from, true)} to {Name(to, false)}", Told(from, to, each), Link(from, to, each), look));
+            var kind = each.IsBack ? BandKind.Between : !paysOn.Contains(each.From) ? BandKind.In : IsOutside(each.To) ? BandKind.Out : BandKind.Between;
+            // An amount is where its money leaves.
+            var (labelX, labelY) = each.IsBack ? (LeftOf(pieces[^1].To.Column) - 4, pieces[^1].ToY) : (LeftOf(pieces[0].From.Column) + WidthOf(pieces[0].From.Column) + 4, pieces[0].FromY);
+            bands.Add(new(kind, path, filled || each.IsBack, thickness, labelX, labelY, narrow ? "" : LabelOf(each),
+                $"{Name(each.From, true)} to {Name(each.To, false)}", Told(each), Link(each.From, each.To, each), PlannedView.Look(DuesOf(each)))
+            {
+                IsBack = each.IsBack, LabelAnchor = each.IsBack ? "end" : "start", Arrows = both && kind == BandKind.Between ? Arrows(pieces, thickness, each.IsBack) : [],
+            });
 
             // From one end to the other, this far above or below its middle.
             string Line(double off, bool back)
@@ -198,7 +239,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             var change = Change(box.End);
             var thickness = Scale(Math.Abs(change));
             var stub = narrow ? NarrowStub : StubLength;
-            var (x, y) = change > 0 ? (LeftOf(box.Column) + WidthOf(box.Column), box.Y + box.Height - Pad(box, OutSlots(box)) - (Slot(thickness) / 2)) : (LeftOf(box.Column) - stub, box.Y + Pad(box, box.In.Sum(p => p.Thickness + 1) + DrawnOn(box)) + (thickness / 2));
+            var (x, y) = both && change > 0 ? (LeftOf(box.Column) + WidthOf(box.Column), box.StubAt) : change > 0 ? (LeftOf(box.Column) + WidthOf(box.Column), box.Y + box.Height - Pad(box, OutSlots(box)) - (Slot(thickness) / 2)) : (LeftOf(box.Column) - stub, box.Y + Pad(box, InSlots(box)) + (thickness / 2));
             bands.Add(new(BandKind.Balance, $"M{At(x, y)}{(narrow ? "v" : "h")}{stub}", false, thickness, x, y, "", (change > 0, planned is null) switch
             {
                 (true, true) => $"Left in {box.End.Name}",
@@ -208,63 +249,145 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             }, MoneyText.Format(Math.Abs(change)) + (planned is not null ? "" : change > 0 ? ", added to its balance" : ", more went out than came in"), null));
         }
 
+        // No arrowhead is under an amount.
+        if (both && !narrow) bands = [.. bands.Select(b => b with { Arrows = [.. b.Arrows.Where(a => !bands.Any(l => l.Label.Length > 0 && IsUnder(a, l)))] })];
+
         if (narrow) return new(height, LeftOf(last) + WidthOf(last) + (nodes.Values.Any(n => n.Column == last && n.Side == FlowSide.Box && Change(n.End) > 0) ? NarrowStub : 0), [.. nodes.Values.Select(Draw)], bands, notes);
         return new(LeftOf(last) + BarWidth + EndWidth, height, [.. nodes.Values.Select(Draw)], bands, notes);
 
-        long In(End end) => flows.Where(f => f.Key.To == end).Sum(f => f.Value.Cents);
-        long Out(End end) => flows.Where(f => f.Key.From == end).Sum(f => f.Value.Cents);
+        IEnumerable<Flow> InOrder() => flows.OrderByDescending(f => f.Cents).ThenBy(f => f.First.Name, StringComparer.Ordinal).ThenBy(f => f.Second.Name, StringComparer.Ordinal).ThenBy(f => f.IsBack);
+        long In(End end) => flows.Where(f => f.To == end).Sum(f => f.Cents);
+        long Out(End end) => flows.Where(f => f.From == end).Sum(f => f.Cents);
+        // What isn't an account money goes through can be both a source and an ending, each with its own.
+        long There(Node node) => flows.Where(f => !f.IsBack && (node.Side == FlowSide.Source ? f.First : f.Second) == node.End).Sum(f => f.Cents);
+        long Back(Node node) => flows.Where(f => f.IsBack && (node.Side == FlowSide.Source ? f.First : f.Second) == node.End).Sum(f => f.Cents);
         long Change(End box) => In(box) - Out(box);
         double DrawnOn(Node node) => node.Side == FlowSide.Box && Change(node.End) < 0 ? Scale(-Change(node.End)) + 1 : 0;
         // Beside each that leaves is its amount, unless it is narrow.
         double Slot(double thickness) => narrow ? thickness + 1 : Math.Max(SlotLeast, thickness);
-        double OutSlots(Node node) => node.Out.Sum(p => Slot(p.Thickness)) + (node.Side == FlowSide.Box && Change(node.End) > 0 ? Slot(Scale(Change(node.End))) : 0);
+        double RightSlot(Piece piece) => piece.IsBack ? Math.Max(narrow ? 0 : LaneLeast, piece.Thickness) + 2 : Slot(piece.Thickness);
+        double LeftSlot(Piece piece) => piece.IsBack ? Slot(piece.Thickness) + 1 : Math.Max(both && !narrow ? LaneLeast : 0, piece.Thickness) + 1;
+        double InSlots(Node node) => node.In.Sum(LeftSlot) + DrawnOn(node);
+        double OutSlots(Node node) => node.Out.Sum(RightSlot) + (node.Side == FlowSide.Box && Change(node.End) > 0 ? Slot(Scale(Change(node.End))) : 0);
         string At(double along, double across) => narrow ? Invariant($"{across:0.#} {along:0.#}") : Invariant($"{along:0.#} {across:0.#}");
         static double Pad(Node node, double used) => (node.Height - used) / 2;
 
         int StepOf(End box)
         {
             if (steps.TryGetValue(box, out var known)) return known;
-            return steps[box] = 1 + flows.Keys.Where(k => k.To == box && paysOn.Contains(k.From)).Select(k => StepOf(k.From)).DefaultIfEmpty(0).Max();
+            return steps[box] = 1 + flows.Where(f => f.Second == box && paysOn.Contains(f.First)).Select(f => StepOf(f.First)).DefaultIfEmpty(0).Max();
         }
 
-        Node NodeOf(End end, bool isFrom)
+        Node NodeOf(End end, bool isFirst)
         {
-            var side = paysOn.Contains(end) ? FlowSide.Box : isFrom ? FlowSide.Source : FlowSide.Ending;
+            var side = paysOn.Contains(end) ? FlowSide.Box : isFirst ? FlowSide.Source : FlowSide.Ending;
             if (!nodes.TryGetValue((end, side), out var node)) nodes[(end, side)] = node = new(end, side, side switch { FlowSide.Box => StepOf(end), FlowSide.Source => 0, _ => last });
             return node;
         }
 
-        // What leaves is in the order of where it goes, so that bands from one box don't cross. A change in balance is at the top coming in and at the bottom going out.
+        // What leaves is in the order of where it goes, so that bands from one box don't cross. A change in balance is at the top coming in and at the bottom going out;
+        // both ways, what was left is instead between what goes up and what goes down, where nothing bends over it.
         void Ports(Node node)
         {
             var y = node.Y + Pad(node, node.IsBend ? node.Height : OutSlots(node));
-            foreach (var piece in node.Out.OrderBy(p => p.To.Middle))
+            var isStubNext = both && node.Side == FlowSide.Box && !node.IsBend && Change(node.End) > 0;
+            foreach (var piece in node.Out.OrderBy(p => p.To.Middle).ThenBy(p => p.IsBack))
             {
-                var slot = node.IsBend ? node.Height : Slot(piece.Thickness);
+                if (isStubNext && piece.To.Middle > node.Middle) Stub();
+                var slot = node.IsBend ? node.Height : RightSlot(piece);
                 piece.FromY = y + (slot / 2);
                 y += slot;
             }
 
-            y = node.Y + (node.IsBend ? 0 : Pad(node, node.In.Sum(p => p.Thickness + 1) + DrawnOn(node)) + DrawnOn(node));
-            foreach (var piece in node.In.OrderBy(p => p.From.Middle))
+            if (isStubNext) Stub();
+            y = node.Y + (node.IsBend ? 0 : Pad(node, InSlots(node)) + DrawnOn(node));
+            foreach (var piece in node.In.OrderBy(p => p.From.Middle).ThenBy(p => p.IsBack))
             {
-                piece.ToY = y + (piece.Thickness / 2);
-                y += piece.Thickness + 1;
+                piece.ToY = y + ((node.IsBend ? node.Height : LeftSlot(piece) - 1) / 2);
+                y += LeftSlot(piece);
+            }
+
+            void Stub()
+            {
+                var slot = Slot(Scale(Change(node.End)));
+                node.StubAt = y + (slot / 2);
+                y += slot;
+                isStubNext = false;
             }
         }
 
+        // Room after a column for the amounts beside what leaves its boxes, and both ways for those of what comes back to it too, whether or not they are level.
+        double GapAfter(int column)
+        {
+            var pieces = ways.SelectMany(w => w.Pieces.Select(p => (Piece: p, w.Flow))).Where(p => p.Piece.From.Column == column).ToList();
+            if (!pieces.Any(p => p.Flow.IsBack)) return gap;
+            var there = pieces.Where(p => !p.Flow.IsBack && !p.Piece.From.IsBend).Select(p => (Wide: Wide(p.Flow), Y: p.Piece.FromY)).ToList();
+            var back = pieces.Where(p => p.Flow.IsBack && !p.Piece.To.IsBend).Select(p => (Wide: Wide(p.Flow), Y: p.Piece.ToY)).ToList();
+            var level = there.SelectMany(t => back.Where(b => Math.Abs(b.Y - t.Y) < LineHeight).Select(b => t.Wide + b.Wide + 16)).DefaultIfEmpty(0).Max();
+            // With few columns there is room to spare for more of a way back's arrowheads.
+            return Math.Max(gap, Math.Max(level, there.Concat(back).Select(l => l.Wide + (last > 4 ? 24 : 56)).DefaultIfEmpty(0).Max()));
+
+            double Wide(Flow each) => LabelOf(each).Length * AmountLetter;
+        }
+
+        string LabelOf(Flow each)
+        {
+            var dues = DuesOf(each);
+            var look = PlannedView.Look(dues);
+            // Beside a source that has only this one, the amount is there already.
+            if (!each.IsBack && !paysOn.Contains(each.From) && look != BandLook.NotSeen && nodes[(each.From, FlowSide.Source)].Out.Count <= 1) return "";
+            return MoneyText.Format(each.Cents) + (each.IsBack ? " back" : "") + (look != BandLook.NotSeen ? "" : dues.Count == 1 ? " not seen" : $", {PlannedView.Words(dues).ToLowerInvariant()}");
+        }
+
+        // Its middle, from the first to the second, in points close enough to be straight between.
+        List<(double Along, double Across)> Middle(IEnumerable<Piece> pieces) => [.. pieces.SelectMany(p =>
+        {
+            var (start, stop) = (LeftOf(p.From.Column) + WidthOf(p.From.Column), LeftOf(p.To.Column));
+            var middle = (start + stop) / 2;
+            return Enumerable.Range(0, 25).Select(i => i / 24.0).Select(t => (Curve(start, middle, middle, stop, t), Curve(p.FromY, p.FromY, p.ToY, p.ToY, t)));
+        })];
+
+        static double Curve(double a, double b, double c, double d, double t) => ((1 - t) * (1 - t) * (1 - t) * a) + (3 * (1 - t) * (1 - t) * t * b) + (3 * (1 - t) * t * t * c) + (t * t * t * d);
+
+        // What goes on has its arrowhead where it arrives. What comes back has them all the way, the one where it arrives first.
+        List<FlowArrow> Arrows(List<Piece> pieces, double thickness, bool isBack)
+        {
+            var points = Middle(pieces);
+            if (isBack) points.Reverse();
+            var length = new double[points.Count];
+            for (var i = 1; i < points.Count; i++) length[i] = length[i - 1] + Math.Sqrt(Math.Pow(points[i].Along - points[i - 1].Along, 2) + Math.Pow(points[i].Across - points[i - 1].Across, 2));
+            var (arrows, half) = (new List<FlowArrow>(), Math.Clamp((thickness / 2) - 2.5, 3.5, 7));
+            for (var at = length[^1] - 4; at > 8; at -= ArrowsApart)
+            {
+                var i = Math.Max(1, Array.FindIndex(length, l => l >= at));
+                var (a, b, share) = (points[i - 1], points[i], (at - length[i - 1]) / (length[i] - length[i - 1]));
+                var (along, across) = (a.Along + (share * (b.Along - a.Along)), a.Across + (share * (b.Across - a.Across)));
+                arrows.Add(narrow ? new(across, along, Math.Atan2(b.Along - a.Along, b.Across - a.Across) * 180 / Math.PI, half) : new(along, across, Math.Atan2(b.Across - a.Across, b.Along - a.Along) * 180 / Math.PI, half));
+                if (!isBack) break;
+            }
+
+            return arrows;
+        }
+
+        static bool IsUnder(FlowArrow arrow, FlowBand label)
+        {
+            var wide = label.Label.Length * AmountLetter;
+            var left = label.LabelX - (label.LabelAnchor switch { "end" => wide, _ => 0 });
+            return arrow.X + arrow.Half > left - 2 && arrow.X - arrow.Half < left + wide + 2 && arrow.Y + arrow.Half > label.LabelY - 8 && arrow.Y - arrow.Half < label.LabelY + 7;
+        }
+
         // How far down a row of the narrow one goes: a name, an amount, and room for a finger.
-        double DeepOf(List<Node> row) => Math.Max(Finger, row.Where(n => !n.IsBend).Select(n => ((Words(n).Count + 1) * LineHeight) + 12).DefaultIfEmpty(0).Max());
+        double DeepOf(List<Node> row) => Math.Max(Finger, row.Where(n => !n.IsBend).Select(n => ((Words(n).Count + Drawn(n).Length) * LineHeight) + 12).DefaultIfEmpty(0).Max());
         IReadOnlyList<string> Words(Node node) => narrow ? Wrap(NameOf(node), 14, most: 3) : Wrap(NameOf(node), node.Side == FlowSide.Ending ? 22 : 17);
 
         // Gives each node of the narrow one its row, from the top: under all that pays into it, and as soon as there is room beside what only passes. Says which is the last.
         int Rows()
         {
-            foreach (var (from, to) in flows.OrderByDescending(f => f.Value.Cents).ThenBy(f => f.Key.From.Name, StringComparer.Ordinal).ThenBy(f => f.Key.To.Name, StringComparer.Ordinal).Select(f => f.Key)) (NodeOf(from, isFrom: true).Column, NodeOf(to, isFrom: false).Column) = (-1, -1);
-            var ways = flows.Select(f => (From: NodeOf(f.Key.From, isFrom: true), To: NodeOf(f.Key.To, isFrom: false), Thickness: Scale(f.Value.Cents))).ToList();
+            foreach (var each in InOrder()) (NodeOf(each.First, isFirst: true).Column, NodeOf(each.Second, isFirst: false).Column) = (-1, -1);
+            var ways = flows.Select(f => (From: NodeOf(f.First, isFirst: true), To: NodeOf(f.Second, isFirst: false), Thickness: Scale(f.Cents))).ToList();
             foreach (var node in nodes.Values)
             {
-                var (into, outOf) = (ways.Where(w => w.To == node).Sum(w => w.Thickness + 1), ways.Where(w => w.From == node).Sum(w => w.Thickness + 1));
+                var (into, outOf) = (ways.Where(w => w.To == node).Sum(w => w.Thickness + (both ? 2 : 1)), ways.Where(w => w.From == node).Sum(w => w.Thickness + (both ? 2 : 1)));
                 var change = node.Side == FlowSide.Box && Change(node.End) != 0 ? Scale(Math.Abs(Change(node.End))) + 1 : 0;
                 node.Height = Math.Max((Words(node).Concat(Drawn(node)).Max(l => l.Length) * Letter) + (node.Side == FlowSide.Box ? 12 : 4), Math.Max(into, outOf) + change);
             }
@@ -295,8 +418,31 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         // What the narrow one has under a name. The rest is told on a touch.
         string[] Drawn(Node node)
         {
-            var (into, outOf) = (In(node.End), Out(node.End));
-            return node.Side != FlowSide.Box ? [MoneyText.Format(node.Side == FlowSide.Source ? outOf : into)] : [into > 0 ? $"In {MoneyText.Format(into)}" : $"Out {MoneyText.Format(outOf)}"];
+            if (node.Side != FlowSide.Box) return [MoneyText.Format(There(node)), .. Back(node) is > 0 and var back ? [$"{MoneyText.Format(back)} back"] : Array.Empty<string>()];
+            var (into, outOf) = Moved(node.End);
+            if (!both || into == 0) return [into > 0 ? $"In {MoneyText.Format(into)}" : $"Out {MoneyText.Format(outOf)}"];
+            // There is no room beside a band for its amount, so what goes back is said by the box it leaves.
+            var goesBack = flows.Where(f => f.IsBack && f.From == node.End).Sum(f => f.Cents);
+            return [$"In {MoneyText.Format(into)}", .. goesBack == outOf ? Array.Empty<string>() : [$"Out {MoneyText.Format(outOf)}"], .. goesBack == 0 ? Array.Empty<string>() : [$"{MoneyText.Format(goesBack)} back"]];
+        }
+
+        // As the table under the picture has it: both ways, with what was given back.
+        (long In, long Out) Moved(End box) => (In(box) + givenBack.GetValueOrDefault(box), Out(box) + givenBack.GetValueOrDefault(box));
+
+        string[] Amounts(Node node)
+        {
+            var (into, outOf) = Moved(node.End);
+            var (there, back) = (There(node), Back(node));
+            var account = flow.Accounts.FirstOrDefault(a => a.AccountId == node.End.AccountId?.ToString());
+            return node.Side switch
+            {
+                FlowSide.Box => [$"In {MoneyText.Format(into)}", $"Out {MoneyText.Format(outOf)}", into == outOf ? planned is null ? "All of it went on" : "All of it goes on" : account?.Kind.IsDebt() == true ? $"Owing {MoneyText.Format(outOf - into, plus: true)}" : into > outOf ? $"{(planned is null ? "Left" : "Leaves")} {MoneyText.Format(into - outOf)}" : $"{(planned is null ? "Drew" : "Draws")} {MoneyText.Format(outOf - into)}"],
+                FlowSide.Source when back > 0 => [MoneyText.Format(there), $"{MoneyText.Format(back)} went back"],
+                FlowSide.Source => [MoneyText.Format(there)],
+                _ when back > 0 => [$"{MoneyText.Format(there)} there", $"{MoneyText.Format(back)} back"],
+                _ when planned is not null => [MoneyText.Format(there)],
+                _ => [MoneyText.Format(there) + (node.End.Kind switch { FlowEndKind.Spending => " spent", FlowEndKind.ValuedAccount => " put in", FlowEndKind.Account when account?.Kind.IsLoan() == true => " repaid", FlowEndKind.Account => " left there", _ => "" })],
+            };
         }
 
         List<Occurrence> DuesOf(Flow each) => planned is null ? [] : [.. planned.Where(p => each.Movements.Contains(p.Movement)).SelectMany(p => p.Dues)];
@@ -305,21 +451,21 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
 
         FlowNode Draw(Node node)
         {
-            var (into, outOf) = (In(node.End), Out(node.End));
             var name = NameOf(node);
             var account = flow.Accounts.FirstOrDefault(a => a.AccountId == node.End.AccountId?.ToString());
-            string[] amounts = node.Side switch
+            var amounts = Amounts(node);
+            var told = amounts.ToList();
+            if (both && node.Side == FlowSide.Box)
             {
-                FlowSide.Box => [$"In {MoneyText.Format(into)}", $"Out {MoneyText.Format(outOf)}", into == outOf ? planned is null ? "All of it went on" : "All of it goes on" : account?.Kind.IsDebt() == true ? $"Owing {MoneyText.Format(outOf - into, plus: true)}" : into > outOf ? $"{(planned is null ? "Left" : "Leaves")} {MoneyText.Format(into - outOf)}" : $"{(planned is null ? "Drew" : "Draws")} {MoneyText.Format(outOf - into)}"],
-                FlowSide.Source => [MoneyText.Format(outOf)],
-                _ when planned is not null => [MoneyText.Format(into)],
-                _ => [MoneyText.Format(into) + (node.End.Kind switch { FlowEndKind.Spending => " spent", FlowEndKind.ValuedAccount => " put in", FlowEndKind.Account when account?.Kind.IsLoan() == true => " repaid", FlowEndKind.Account => " left there", _ => "" })],
-            };
+                if (givenBack.GetValueOrDefault(node.End) is > 0 and var refunds) told.Add($"{MoneyText.Format(refunds)} of both was refunds, drawn as less spent");
+                if (among > 0 && node.End.AccountId == Guid.Empty) told.Add($"Without {MoneyText.Format(among)} that moved among them");
+            }
+
             var kind = node.Side switch { FlowSide.Source => BandKind.In, FlowSide.Ending when node.End.Kind == FlowEndKind.Account && account?.Kind.IsDebt() == false => BandKind.Balance, _ => IsOutside(node.End) ? BandKind.Out : BandKind.Between };
             var href = account is null ? null : planned is null ? CardLink(account.AccountId) : PlannedList;
             return narrow
-                ? new(node.Side, kind, node.Y, LeftOf(node.Column), node.Height, WidthOf(node.Column), Words(node), Drawn(node), name, amounts, href)
-                : new(node.Side, kind, LeftOf(node.Column), node.Y, WidthOf(node.Column), node.Height, Words(node), amounts, name, amounts, href);
+                ? new(node.Side, kind, node.Y, LeftOf(node.Column), node.Height, WidthOf(node.Column), Words(node), Drawn(node), name, told, href)
+                : new(node.Side, kind, LeftOf(node.Column), node.Y, WidthOf(node.Column), node.Height, Words(node), amounts, name, told, href);
         }
 
         // What a card's payments were for may be from another time, so its line says it and no list of the period's transactions would.
@@ -330,14 +476,30 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
 
         string? ExactCard(End end) => end.Kind == FlowEndKind.Account ? flow.Followed?.Cards.FirstOrDefault(c => c.Exact && c.AccountId == $"{end.AccountId}")?.AccountId : null;
 
-        string Told(End from, End to, Flow each)
+        string Told(Flow each)
         {
             var (count, first, until) = (new FlowMovement(each.Movements[0]) { Count = each.Movements.Sum(m => m.Count) }, each.Movements.Min(m => m.FirstDate.ToDay()), each.Movements.Max(m => m.LastDate.ToDay()));
             var there = each.Movements.Sum(m => m.AmountCents);
             var back = flow.Movements.Where(m => each.Movements.Any(e => e.From.Equals(m.To) && e.To.Equals(m.From))).Sum(m => m.AmountCents);
             var why = there == each.Cents ? "" : there - back == each.Cents ? $", {MoneyText.Format(there)} there and {MoneyText.Format(back)} back" : $", {MoneyText.Format(there)} less what came back";
-            return $"{(planned is null ? "" : "Planned ")}{MoneyText.Format(each.Cents)}{why}, {FlowText.Count(flow, count)}, {FlowText.Days(first, until)}{(planned is null ? "" : $". {PlannedView.Words(DuesOf(each))}")}";
+            // Both ways, the lane beside it has the rest. Of accounts drawn as one, each lane is what went to or came from any of them.
+            var other = flows.FirstOrDefault(f => f.From == each.To && f.To == each.From);
+            var rest = !both ? "" : each.IsBack ? " back" : other is null ? "" : $", and {MoneyText.Format(other.Cents)} came back";
+            var any = !both || (each.From.AccountId != Guid.Empty && each.To.AccountId != Guid.Empty) ? "" : each.From.AccountId == Guid.Empty ? $". All that any of the {each.From.Name} sent there" : $". All that went to any of the {each.To.Name}";
+            var round = !each.IsBack || other is not null ? null : flow.Loops.FirstOrDefault(l => l.AccountIds.Count > 2 && l.AccountIds.All(id => NameOfAccount(id) is not null) && l.AccountIds.Zip(l.AccountIds.Skip(1).Append(l.AccountIds[0])).Any(s => s.First == $"{each.From.AccountId}" && s.Second == $"{each.To.AccountId}"));
+            var circle = round is null ? "" : $". {MoneyText.Format(round.AmountCents)} went round {string.Join(" → ", RoundFrom(round, $"{each.To.AccountId}"))}";
+            return $"{(planned is null ? "" : "Planned ")}{MoneyText.Format(each.Cents)}{why}{rest}, {FlowText.Count(flow, count)}, {FlowText.Days(first, until)}{circle}{any}{(planned is null ? "" : $". {PlannedView.Words(DuesOf(each))}")}";
         }
+
+        // The circle's accounts from this one and back to it.
+        IEnumerable<string> RoundFrom(FlowLoop loop, string first)
+        {
+            var at = loop.AccountIds.IndexOf(first);
+            return loop.AccountIds.Skip(at).Concat(loop.AccountIds.Take(at + 1)).Select(id => NameOfAccount(id)!);
+        }
+
+        // Null for one that nothing here went to or came from: the account followed can be on part of a circle only.
+        string? NameOfAccount(string id) => flow.Movements.SelectMany(m => new[] { m.From, m.To }).FirstOrDefault(e => e.AccountId == id)?.Name;
     }
 
     /// <summary>Where the planned payments are told one by one.</summary>
@@ -353,42 +515,149 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
 
     private static string Name(End end, bool from) => FlowText.End(new() { Kind = end.Kind, Name = end.Name }, from);
 
-    /// <summary>What there is to draw, one way only, with the least of what there is too much of made one.</summary>
-    private static Dictionary<(End From, End To), Flow> Gather(GetFlowResponse flow, Limits limits, List<string> notes)
+    /// <summary>What there is to draw, with the least of what there is too much of made one. Between a box and what is outside it is always one way only: a refund is less spent.</summary>
+    private static Gathered Gather(GetFlowResponse flow, Limits limits, List<string> notes, bool both)
     {
-        var moved = flow.Movements.Where(m => m.OneWayCents > 0).Select(m => (From: EndOf(m.From), To: EndOf(m.To), Movement: m)).ToList();
-        var passed = moved.Where(m => m.From.Kind == FlowEndKind.Account).Select(m => m.From).ToHashSet();
+        // One that isn't on the way of the account followed is told apart by where it stands: money can have come from it and gone to it.
+        var ids = flow.Followed?.AccountIds.ToHashSet();
+        bool IsOnTheWay(End end) => ids is null || ids.Contains($"{end.AccountId}");
+        End EndOf(FlowEnd end) => new(both && end.Kind == FlowEndKind.OtherAccount ? FlowEndKind.Account : end.Kind, Guid.TryParse(end.AccountId, out var id) ? id : null, end.Name);
+        var read = flow.Movements.Select(m => (From: EndOf(m.From), To: EndOf(m.To), Movement: m)).Where(m => m.From != m.To).ToList();
+        var ends = read.Select(m => (m.From, m.To)).ToHashSet();
+        var seen = read.Select(m => (m.From, m.To, m.Movement, Cents: both && !IsRefund(m.From, m.To) ? m.Movement.AmountCents : m.Movement.OneWayCents)).Where(m => m.Cents > 0).ToList();
+        var passed = seen.Where(m => m.From.Kind == FlowEndKind.Account && (!both || IsOnTheWay(m.From))).Select(m => m.From).ToHashSet();
+        var onwards = seen.Where(m => m.Movement.OneWayCents > 0).Select(m => (m.From, m.To)).ToHashSet();
+        // Which of two is first: by where the difference went, and where there is none the box. Two boxes are put in order once the small ones are one.
+        var moved = seen.Select(m => IsBack(m.From, m.To) ? (First: m.To, Second: m.From, IsBack: true, m.Movement, m.Cents) : (First: m.From, Second: m.To, IsBack: false, m.Movement, m.Cents)).ToList();
         var renamed = new Dictionary<(End End, FlowSide Side), End>();
 
         Fold(FlowSide.Ending, e => e.Kind == FlowEndKind.Spending, limits.Spending, n => new(FlowEndKind.Spending, Name: limits == Roomy ? $"Other spending, {n} groups" : $"{n} other kinds of spending"));
-        Fold(FlowSide.Source, e => e.Kind is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.OtherAccount, limits.Sources, n => new(FlowEndKind.Income, Name: $"{n} other sources"));
+        Fold(FlowSide.Source, e => e.Kind is FlowEndKind.Income or FlowEndKind.Spending or FlowEndKind.OtherAccount or FlowEndKind.Account, limits.Sources, n => new(FlowEndKind.Income, Name: $"{n} other sources"));
         Fold(FlowSide.Ending, e => e.Kind is FlowEndKind.Account or FlowEndKind.ValuedAccount, limits.Kept, n => new(FlowEndKind.ValuedAccount, Guid.Empty, $"{n} other accounts"));
         var others = Fold(FlowSide.Box, e => e.Kind == FlowEndKind.Account, limits.Boxes, n => new(FlowEndKind.Account, Guid.Empty, $"{n} other accounts"));
         if (others > 0)
         {
-            notes.Add($"The {others} accounts with the least moving through them are drawn as one, without what moved among them, or what went there and came back. Each has its own figures below.");
+            notes.Add($"The {others} accounts with the least moving through them are drawn as one, without what moved among them{(both ? "" : ", or what went there and came back")}. Each has its own figures below.");
         }
 
-        var gathered = moved.Select(m => (From: Now(m.From, isFrom: true), To: Now(m.To, isFrom: false), m.Movement)).Where(m => m.From != m.To).GroupBy(m => (m.From, m.To))
-            .ToDictionary(g => g.Key, g => new Flow(g.Sum(m => m.Movement.OneWayCents), [.. g.Select(m => m.Movement)]));
+        var now = moved.Select(m => (First: Now(m.First, isFirst: true), Second: Now(m.Second, isFirst: false), m.IsBack, m.Movement, m.Cents)).ToList();
+        var gathered = now.Where(m => m.First != m.Second).GroupBy(m => (m.First, m.Second, m.IsBack)).ToDictionary(g => g.Key, g => new Flow(g.Key.First, g.Key.Second, g.Key.IsBack, g.Sum(m => m.Cents), [.. g.Select(m => m.Movement)]));
+        var boxes = gathered.Values.Where(f => f.From.Kind == FlowEndKind.Account && (f.From.AccountId == Guid.Empty || passed.Contains(f.From))).Select(f => f.From).ToHashSet();
         // Making one of several accounts can close a loop that none of them was in.
-        var left = gathered.ToDictionary(g => g.Key, g => g.Value.Cents);
+        var left = now.Where(m => m.First != m.Second && !m.IsBack).GroupBy(m => (m.First, m.Second)).ToDictionary(g => g.Key, g => g.Sum(m => m.Movement.OneWayCents));
         if (others > 0) MoneyFlow.TakeOffLoops(left);
-        return left.Where(l => l.Value > 0).ToDictionary(l => l.Key, l => gathered[l.Key] with { Cents = l.Value });
+        if (!both) return new([.. left.Where(l => l.Value > 0).Select(l => gathered[(l.Key.First, l.Key.Second, false)] with { Cents = l.Value })], left.Where(l => l.Value > 0 && l.Key.First.Kind == FlowEndKind.Account).Select(l => l.Key.First).ToHashSet(), new Dictionary<End, long>(), 0);
 
-        FlowSide SideOf(End end, bool isFrom) => passed.Contains(end) ? FlowSide.Box : isFrom ? FlowSide.Source : FlowSide.Ending;
-        End Now(End end, bool isFrom) => renamed.GetValueOrDefault((end, SideOf(end, isFrom)), end);
-        static End EndOf(FlowEnd end) => new(end.Kind, Guid.TryParse(end.AccountId, out var id) ? id : null, end.Name);
+        var givenBack = read.Where(m => IsRefund(m.From, m.To) && passed.Contains(m.To)).GroupBy(m => Now(m.To, isFirst: false)).ToDictionary(g => g.Key, g => g.Sum(m => m.Movement.AmountCents - m.Movement.OneWayCents));
+        return new(InOrder(gathered.Values, boxes, left.Where(l => l.Value > 0).Select(l => l.Key)), boxes, givenBack, now.Where(m => m.First == m.Second).Sum(m => m.Cents));
+
+        // Bought and given back, or the other way about, between the same two.
+        bool IsRefund(End from, End to) => !(IsKept(from) && IsKept(to)) && ends.Contains((to, from));
+        // What can come back and is known to be the same household's: from an account to an account.
+        static bool IsKept(End end) => end.Kind is FlowEndKind.Account or FlowEndKind.ValuedAccount;
+        bool IsBack(End from, End to) => both && IsKept(from) && IsKept(to) && !(passed.Contains(from) && passed.Contains(to)) && !onwards.Contains((from, to)) && (onwards.Contains((to, from)) || passed.Contains(to));
+        FlowSide SideOf(End end, bool isFirst) => passed.Contains(end) ? FlowSide.Box : isFirst ? FlowSide.Source : FlowSide.Ending;
+        End Now(End end, bool isFirst) => renamed.GetValueOrDefault((end, SideOf(end, isFirst)), end);
 
         int Fold(FlowSide side, Func<End, bool> which, int most, Func<int, End> into)
         {
-            var sizes = moved.SelectMany(m => new[] { (End: m.From, Side: SideOf(m.From, true), m.Movement.OneWayCents), (End: m.To, Side: SideOf(m.To, false), m.Movement.OneWayCents) })
-                .Where(x => x.Side == side && which(x.End)).GroupBy(x => x.End).OrderByDescending(g => g.Sum(x => x.OneWayCents)).ThenBy(g => g.Key.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.Key).ToList();
+            var sizes = moved.SelectMany(m => new[] { (End: m.First, Side: SideOf(m.First, true), m.Cents), (End: m.Second, Side: SideOf(m.Second, false), m.Cents) })
+                .Where(x => x.Side == side && which(x.End)).GroupBy(x => x.End).OrderByDescending(g => g.Sum(x => x.Cents)).ThenBy(g => g.Key.Name, StringComparer.OrdinalIgnoreCase).Select(g => g.Key).ToList();
             if (sizes.Count <= most) return 0;
             var rest = sizes.Skip(most - 1).ToList();
             foreach (var end in rest) renamed[(end, side)] = into(rest.Count);
             return rest.Count;
         }
+    }
+
+    /// <summary>
+    /// Says which way between two boxes is on and which is back. The way that is on in the net picture stays so. What went round in full isn't there:
+    /// it is on from the account nearer to where money came in, and back where that would close a circle.
+    /// </summary>
+    private static List<Flow> InOrder(IReadOnlyCollection<Flow> flows, HashSet<End> boxes, IEnumerable<(End, End)> onwards)
+    {
+        var between = flows.Where(f => boxes.Contains(f.First) && boxes.Contains(f.Second)).ToList();
+        var on = onwards.Where(o => boxes.Contains(o.Item1) && boxes.Contains(o.Item2)).ToHashSet();
+        var ranks = new Dictionary<End, int>();
+        foreach (var start in boxes.OrderByDescending(b => flows.Where(f => f.To == b && !boxes.Contains(f.From)).Sum(f => f.Cents)).ThenByDescending(b => flows.Where(f => f.From == b).Sum(f => f.Cents)).ThenBy(b => b.Name, StringComparer.Ordinal).ThenBy(b => b.AccountId))
+        {
+            var queue = new Queue<End>([start]);
+            while (queue.TryDequeue(out var at))
+            {
+                if (!ranks.TryAdd(at, ranks.Count)) continue;
+                foreach (var next in between.Where(f => f.From == at).OrderByDescending(f => f.Cents).ThenBy(f => f.To.Name, StringComparer.Ordinal).ThenBy(f => f.To.AccountId)) queue.Enqueue(next.To);
+            }
+        }
+
+        foreach (var (first, second) in between.Select(f => ranks[f.First] < ranks[f.Second] ? (f.First, f.Second) : (f.Second, f.First)).Distinct().OrderBy(p => ranks[p.Item1]).ThenBy(p => ranks[p.Item2]))
+        {
+            if (!on.Contains((first, second)) && !on.Contains((second, first))) on.Add(Leads(second, first) ? (second, first) : (first, second));
+        }
+
+        return [.. flows.Select(f => between.Contains(f) && !on.Contains((f.First, f.Second)) ? f with { First = f.Second, Second = f.First, IsBack = true } : f)];
+
+        bool Leads(End from, End to)
+        {
+            var (reached, queue) = (new HashSet<End> { from }, new Queue<End>([from]));
+            while (queue.TryDequeue(out var at)) foreach (var (_, next) in on.Where(o => o.Item1 == at)) if (reached.Add(next)) queue.Enqueue(next);
+            return reached.Contains(to);
+        }
+    }
+
+    /// <summary>For both ways: moves the ways back to the outer edge, the one that passes most the furthest out, and then changes neighbours about while fewer bands cross.</summary>
+    /// <param name="outermost">Where each way back that is to be at the edge passes a column.</param>
+    private static void Untangle(List<List<Node>> columns, List<List<Node>> outermost)
+    {
+        foreach (var bends in outermost.Where(b => b.Count > 0).OrderBy(b => b.Count))
+        {
+            Put(bends, isLast: false);
+            var first = Crossed(columns);
+            Put(bends, isLast: true);
+            if (first < Crossed(columns)) Put(bends, isLast: false);
+        }
+
+        var (kept, fewest) = (outermost.SelectMany(b => b).ToHashSet(), Crossed(columns));
+        for (var (turn, isBetter) = (0, true); isBetter && turn < 10; turn++)
+        {
+            isBetter = false;
+            foreach (var column in columns)
+            {
+                for (var i = 1; i < column.Count; i++)
+                {
+                    if (kept.Contains(column[i - 1]) || kept.Contains(column[i])) continue;
+                    (column[i - 1], column[i]) = (column[i], column[i - 1]);
+                    var crossed = Crossed(columns);
+                    if (crossed < fewest - 0.001) (fewest, isBetter) = (crossed, true);
+                    else (column[i - 1], column[i]) = (column[i], column[i - 1]);
+                }
+            }
+        }
+
+        void Put(List<Node> bends, bool isLast)
+        {
+            foreach (var bend in bends)
+            {
+                var column = columns.Single(c => c.Contains(bend));
+                column.Remove(bend);
+                column.Insert(isLast ? column.Count : 0, bend);
+            }
+        }
+    }
+
+    // A thick band crossed is worse than a thin one.
+    private static double Crossed(List<List<Node>> columns)
+    {
+        var total = 0.0;
+        for (var i = 1; i < columns.Count; i++)
+        {
+            var left = columns[i - 1].Index().ToDictionary(n => n.Item, n => n.Index);
+            var pieces = columns[i].SelectMany((n, to) => n.In.Select(p => (From: left[p.From], To: to, p.Thickness))).ToList();
+            for (var a = 0; a < pieces.Count; a++)
+                for (var b = a + 1; b < pieces.Count; b++)
+                    if ((pieces[a].From - pieces[b].From) * (pieces[a].To - pieces[b].To) < 0) total += 1 + Math.Min(pieces[a].Thickness, pieces[b].Thickness);
+        }
+
+        return total;
     }
 
     /// <summary>Puts each column in the order of what it is joined to, back and forth, and keeps the order in which the fewest bands cross.</summary>
@@ -413,7 +682,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
                 column.AddRange(sorted);
             }
 
-            var crossed = Crossed();
+            var crossed = Crossed(columns);
             if (crossed >= fewest) continue;
             (best, fewest) = ([.. columns.Select(c => c.ToList())], crossed);
         }
@@ -421,22 +690,6 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         for (var i = 0; i < columns.Count; i++) columns[i] = best[i];
 
         static double Size(Node node) => Math.Max(node.In.Sum(p => p.Thickness), node.Out.Sum(p => p.Thickness));
-
-        // A thick band crossed is worse than a thin one.
-        double Crossed()
-        {
-            var total = 0.0;
-            for (var i = 1; i < columns.Count; i++)
-            {
-                var (left, right) = (columns[i - 1], columns[i]);
-                var pieces = right.SelectMany((n, to) => n.In.Select(p => (From: left.IndexOf(p.From), To: to, p.Thickness))).ToList();
-                for (var a = 0; a < pieces.Count; a++)
-                    for (var b = a + 1; b < pieces.Count; b++)
-                        if ((pieces[a].From - pieces[b].From) * (pieces[a].To - pieces[b].To) < 0) total += 1 + Math.Min(pieces[a].Thickness, pieces[b].Thickness);
-            }
-
-            return total;
-        }
     }
 
     /// <summary>Moves each node towards what it is joined to, keeping its column's order and the space between. Gives the picture's height.</summary>

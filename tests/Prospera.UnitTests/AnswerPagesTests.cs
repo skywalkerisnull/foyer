@@ -19,7 +19,7 @@ namespace Prospera.UnitTests;
 /// <summary>Where a person says whether a payment will happen again. The pages are drawn whole, from an API that is only what it answers. With PROSPERA_LOOK naming a folder, each is left there to look at.</summary>
 public sealed class AnswerPagesTests
 {
-    private static readonly string Everyday = Guid.NewGuid().ToString(), Savings = Guid.NewGuid().ToString(), Alex = Guid.NewGuid().ToString(), Fuel = Guid.NewGuid().ToString();
+    private static readonly string Everyday = Guid.NewGuid().ToString(), Savings = Guid.NewGuid().ToString(), Alex = PageDrawing.Person, Fuel = Guid.NewGuid().ToString();
     private static readonly Transaction Service = new()
     {
         Id = Guid.NewGuid().ToString(), AccountId = Everyday, Date = Day(2026, 12, 1), AmountCents = -900_00, Description = "Any Motors", CategoryId = Fuel, Version = 5, Imported = true,
@@ -30,7 +30,7 @@ public sealed class AnswerPagesTests
     private static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false) where T : IComponent
     {
         var closed = isClosed ? Day(2026, 12, 20) : null;
-        using var api = new Answers(new()
+        return await PageDrawing.DrawAsync<T>(path, look, new()
         {
             ["accounts"] = new ListAccountsResponse { Accounts = { new Account { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction, ClosedOn = closed }, new Account { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } } },
             ["people"] = new ListPeopleResponse { People = { new Person { Id = Alex, DisplayName = "Alex" } } },
@@ -40,40 +40,7 @@ public sealed class AnswerPagesTests
             ["forecast:run"] = run ?? new(),
             [$"transactions/{row?.Id}"] = row ?? new(),
             [$"transactions/{row?.Id}/answer"] = answer ?? new() { Kind = PaymentAnswerKind.None },
-        });
-        using var http = new HttpClient(api) { BaseAddress = new("http://localhost/") };
-        var context = new DefaultHttpContext { Request = { Path = path, Method = "GET" } };
-        await using var services = new ServiceCollection().AddSingleton<ISettings>(new Chosen()).AddSingleton<HomeChoices>().AddSingleton(new PageState { MayChange = mayChange, Me = new() { Person = new() { Id = Alex, DisplayName = "Alex" } } }).AddSingleton(new ProsperaApiClient(http, new Chosen()))
-            .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = context }).AddSingleton<AntiforgeryStateProvider, Token>().AddSingleton<IZones, Zones>().AddSingleton(TimeProvider.System).AddSingleton<HouseholdClock>().AddSingleton<PersonClock>()
-            .BuildServiceProvider();
-        context.RequestServices = services;
-        await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
-        var parameters = row is null ? new Dictionary<string, object?>() : new() { ["Id"] = Guid.Parse(row.Id) };
-        RenderFragment page = b =>
-        {
-            b.OpenComponent<CascadingValue<HttpContext>>(0);
-            b.AddComponentParameter(1, "Value", context);
-            b.AddComponentParameter(2, "ChildContent", (RenderFragment)(inner =>
-            {
-                inner.OpenComponent<T>(0);
-                inner.AddMultipleAttributes(1, parameters!);
-                inner.CloseComponent();
-            }));
-            b.CloseComponent();
-        };
-        var (html, icons) = await renderer.Dispatcher.InvokeAsync(async () => ((await renderer.RenderComponentAsync<Drawn>(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Page"] = page }))).ToHtmlString(),
-            (await renderer.RenderComponentAsync<IconSprite>()).ToHtmlString()));
-        if (Environment.GetEnvironmentVariable("PROSPERA_LOOK") is { Length: > 0 } folder)
-        {
-            var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
-            var css = new[] { "src/Foyer.Host/assets/css/foyer.css" }.Concat(new[] { "tokens", "app", "home", "accounts", "activity", "budget", "plan", "setup" }.Select(n => $"src/Modules/Prospera/assets/css/{n}.css"));
-            await File.WriteAllTextAsync(Path.Combine(folder, look + ".html"), $"""
-                <!DOCTYPE html><html lang="en-AU"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">{string.Concat(css.Select(c => $"<link rel=\"stylesheet\" href=\"file://{root}/{c}\">"))}</head>
-                <body>{icons}<main class="prospera">{html}</main></body></html>
-                """, TestContext.Current.CancellationToken);
-        }
-
-        return WebUtility.HtmlDecode(html);
+        }, row is null ? null : new() { ["Id"] = Guid.Parse(row.Id) }, mayChange: mayChange);
     }
 
     [Fact]
@@ -158,38 +125,5 @@ public sealed class AnswerPagesTests
         Assert.Contains("<span>One-off</span>", html);
         Assert.DoesNotContain(">Undo<", html);
         Assert.Contains(">Will happen again<", await DrawAsync<TransactionDetails>(path, "transfer-closed", row: new(Service) { CategoryId = "", TransferAccountId = Savings, TransferTransactionId = Guid.NewGuid().ToString() }, isClosed: true));
-    }
-
-    private sealed class Drawn : ComponentBase
-    {
-        [Parameter] public RenderFragment? Page { get; set; }
-
-        protected override void BuildRenderTree(Microsoft.AspNetCore.Components.Rendering.RenderTreeBuilder builder) => builder.AddContent(0, Page);
-    }
-
-    private sealed class Token : AntiforgeryStateProvider
-    {
-        public override AntiforgeryRequestToken? GetAntiforgeryToken() => new("token", "__RequestVerificationToken");
-    }
-
-    private sealed class Zones : IZones
-    {
-        public TimeZoneInfo Home => TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
-
-        public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(Home);
-
-        public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => Task.FromResult(Home);
-    }
-
-    /// <summary>One message for each address.</summary>
-    private sealed class Answers(Dictionary<string, IMessage> known) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            var path = request.RequestUri!.AbsolutePath;
-            var name = path[(path.IndexOf("v1/", StringComparison.Ordinal) + 3)..];
-            return Task.FromResult(known.TryGetValue(name, out var message) ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonFormatter.Default.Format(message), Encoding.UTF8, "application/json") }
-                : throw new InvalidOperationException($"Nothing is known of {name}."));
-        }
     }
 }

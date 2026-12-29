@@ -102,6 +102,42 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         ILocator Heading(string dates) => page.GetByRole(AriaRole.Heading, new() { Name = dates });
     }
 
+    /// <summary>What came back is drawn once it is asked for, and the next time too.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task Both_ways_shows_what_came_back_and_is_kept(bool phone, bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        var savings = await scene.AddAccountAsync("My savings", AccountKind.Savings, 5_000);
+        await scene.TransferAsync(scene.Everyday, savings, new(2026, 12, 14), 50_000);
+        await scene.TransferAsync(savings, scene.Everyday, new(2026, 12, 21), 20_000);
+        var page = await scene.SignInAsync(javaScript, phone);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow?period=28-days");
+        var picture = page.Locator(phone ? ".flow-narrow > svg" : ".flow-picture > svg");
+        await Assertions.Expect(picture).ToBeVisibleAsync();
+        await Assertions.Expect(picture.Locator(".flow-back")).ToHaveCountAsync(0);
+        await Assertions.Expect(Way("Net")).ToHaveAttributeAsync("aria-current", "true");
+
+        await Way("Both ways").ClickAsync();
+        await Assertions.Expect(Way("Both ways")).ToHaveAttributeAsync("aria-current", "true");
+        await Assertions.Expect(picture.Locator("a", new() { HasText = "My savings to Everyday: $200.00 back, 1 transfer, 21 Dec" })).ToHaveCountAsync(1);
+        await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "28 Nov to 25 Dec" })).ToBeVisibleAsync();
+        Assert.True((await Way("Net").BoundingBoxAsync())!.Height >= 44);
+        Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));
+
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow");
+        await Assertions.Expect(picture.Locator(".flow-back").First).ToBeVisibleAsync();
+        await Way("Net").ClickAsync();
+        await Assertions.Expect(Way("Net")).ToHaveAttributeAsync("aria-current", "true");
+        await Assertions.Expect(picture.Locator(".flow-back")).ToHaveCountAsync(0);
+
+        ILocator Way(string name) => page.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+    }
+
     /// <summary>The switcher keeps the address of the page it left, and a period that ends today isn't over a week later.</summary>
     [Fact]
     public async Task Coming_back_from_another_part_a_week_on_shows_the_period_that_ends_then()

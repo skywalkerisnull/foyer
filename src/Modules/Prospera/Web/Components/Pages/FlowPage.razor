@@ -63,6 +63,15 @@
             @if (!Pays.Any()) { <p>To see it from one pay to the next, <PanelLink Query="false" Words="true" Href="/prospera/recurring/add?kind=income">add the pay as recurring income</PanelLink>.</p> }
         </nav>
     </details>
+    @if (!IsByCategory)
+    {
+        @* Remembered as the period is, so it is sent too, and comes back to the same address. *@
+        <form class="switch" method="post" action="@(FlowForms.Ways + Context.Request.QueryString)" aria-label="Money that came back">
+            <AntiforgeryToken />
+            <button type="submit" name="ways" value="@FlowDrawn.Net" aria-current="@(isBoth ? null : "true")">Net</button>
+            <button type="submit" name="ways" value="@FlowDrawn.Both" aria-current="@(isBoth ? "true" : null)">Both ways</button>
+        </form>
+    }
     </div>
 </div>
 @if (IsFollowing && !IsWhatHappened)
@@ -87,7 +96,7 @@
                 @if (!flow.Ongoing) { <a class="more" href="@Url(Latest)">@(length is null ? "Latest pay" : IsPlanned && length.Next.Length > 0 ? length.Next : length.Last)</a> }
             </nav>
         </div>
-        @if (IsPlanned) { <PlannedPanel Flow="PlannedView.For(flow, Mine)" Names="names" /> }
+        @if (IsPlanned) { <PlannedPanel Flow="PlannedView.For(flow, Mine)" Names="names" IsBoth="isBoth" /> }
         else if (IsByCategory) { <CategoryAmounts Flow="flow" Now="byCategory!" Then="before" ThenName="@beforeName" /> }
         else if (IsFollowing && flow.Followed is null) { <p>Nothing moved through @names.AccountName(Followed) in this time. <a class="tap tap--after" href="@FlowText.Url(Shown)">See every account</a></p> }
         else if (flow.Accounts.Count == 0) { <p>Nothing moved through your accounts. If that isn't right, <PanelLink Query="false" Words="true" Href="/prospera/import">import their files</PanelLink>.</p> }
@@ -109,7 +118,7 @@
             </ol>
             @foreach (var loop in shown.Loops)
             {
-                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)). The picture leaves it out.</p>
+                <p class="chart-notes">Went round and came back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(names.AccountName)).@(isBoth ? "" : " The picture leaves it out.")</p>
             }
             @if (flow.Followed is null && flow.QuietAccountIds.Count > 0) { <p class="chart-notes">Nothing moved through @AccountText.List([.. flow.QuietAccountIds.Select(names.AccountName)]).</p> }
         }
@@ -171,6 +180,8 @@
     private GetFlowResponse shown = null!;
     private HouseholdNames? names;
     private FlowPicture? picture, narrow;
+    /// <summary>Whether what came back is drawn too.</summary>
+    private bool isBoth;
     private IReadOnlyList<FlowRouteLine> route = [];
     private IReadOnlyList<BudgetAccountSuggestion> holding = [];
     private IReadOnlyList<AccountShortfall> shortfalls = [];
@@ -221,7 +232,8 @@
         flow = await asking;
         length = FlowPeriods.Of(flow);
         shown = FlowText.Around(flow);
-        (picture, narrow) = (FlowPicture.Of(shown), FlowPicture.Narrow(shown));
+        isBoth = FlowDrawn.IsBoth(Settings, Context);
+        (picture, narrow) = (FlowPicture.Of(shown, both: isBoth), FlowPicture.Narrow(shown, both: isBoth));
         route = FlowRoute.Of(shown);
         if (IsByCategory)
         {
