@@ -7,20 +7,20 @@ using Potager.Rules;
 namespace Potager.Web;
 
 /// <summary>The garden in Foyer's search: plants, beds with what's in them, packets of seed and what's sprayed.</summary>
-internal sealed class GardenSearch(PotagerClient api) : ISearch
+internal sealed class GardenSearch(PotagerClient api, IFeatures features) : ISearch
 {
     public string Module => PotagerModule.Id;
 
     [Rpc("ListPlants", "ListBeds", "ListSeedPackets", "ListSupports", "ListSprayProducts")]
     public async Task<IReadOnlyList<SearchHit>> FindAsync(string words, ClaimsPrincipal user, CancellationToken ct)
     {
-        var (plants, beds, seeds, supports) = (api.PlantsAsync(ct), api.BedsAsync(ct), api.SeedsAsync(ct: ct), api.SupportsAsync(ct));
+        var (plants, beds, seeds, supports) = (api.PlantsAsync(ct), api.BedsAsync(ct), features.On(Switches.Seeds) ? api.SeedsAsync(ct: ct) : Task.FromResult<IReadOnlyList<SeedPacket>>([]), api.SupportsAsync(ct));
         bool Has(string text) => text.Contains(words, StringComparison.OrdinalIgnoreCase);
         var found = (await beds).Where(b => Has(b.Name) || b.Growing.Any(g => Has(g.PlantName)))
             .Select(b => new SearchHit(b.Name, $"{(b.AreaName.Length > 0 ? b.AreaName : "In the garden")}{(b.Growing.Count == 0 ? "" : ": ")}{string.Join(", ", b.Growing.Select(g => g.PlantName).Distinct())}", "/potager/beds/" + b.Id));
         found = found.Concat((await supports).Where(s => Has(s.Called)).Select(s => new SearchHit(s.Called, GardenText.Support(s), "/potager/supports/" + s.Id)));
         // Its page is for whoever looks after spraying.
-        if (user.May(PotagerPolicies.Spray)) found = found.Concat((await api.SprayProductsAsync(ct)).Where(p => !p.PutAway && Has(p.Name)).Select(p => new SearchHit(p.Name, "Something you spray, " + GardenText.Withheld(p), "/potager/spray/products/" + p.Id)));
+        if (user.May(PotagerPolicies.Spray) && features.On(Switches.Spraying)) found = found.Concat((await api.SprayProductsAsync(ct)).Where(p => !p.PutAway && Has(p.Name)).Select(p => new SearchHit(p.Name, "Something you spray, " + GardenText.Withheld(p), "/potager/spray/products/" + p.Id)));
         return [.. found.Concat((await plants).Where(p => Has(p.Name)).Select(p => new SearchHit(p.Name, GardenText.Window(p) is { Length: > 0 } w ? $"Plant, {char.ToLowerInvariant(w[0])}{w[1..]}" : "Plant", "/potager/plants/" + p.Id)))
             .Concat((await seeds).Where(p => Has(p.PlantName) || Has(p.Variety)).Select(p => new SearchHit(p.Variety.Length > 0 ? p.Variety : p.PlantName, $"Seed: {p.PlantName}, {GardenText.Of(GardenText.Lefts, p.Left).ToLowerInvariant()}{(p.Left == SeedLeft.Some ? " left" : "")}", "/potager/seeds/" + p.Id))).Take(8)];
     }

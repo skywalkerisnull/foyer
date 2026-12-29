@@ -1,3 +1,4 @@
+@inject ISettings Settings
 @* One bed's place, in numbers. Dragging it (assets/map.js) fills these in and sends the same form. *@
 <form method="post" action="@AreaPages.Edit(Several ? Area.Id : null, "bed=" + Bed.Id)" @formname="place" @onsubmit="OnSave" data-place novalidate>
     <AntiforgeryToken />
@@ -10,8 +11,8 @@
             <TurnButtons Name="Form.Do" />
         </div>
         <div class="moves">
-            <button class="btn" name="Form.Do" value="left" id="go-left" aria-label="Left 5 cm">←</button><button class="btn" name="Form.Do" value="up" id="go-up" aria-label="Up 5 cm">↑</button>
-            <button class="btn" name="Form.Do" value="down" id="go-down" aria-label="Down 5 cm">↓</button><button class="btn" name="Form.Do" value="right" id="go-right" aria-label="Right 5 cm">→</button>
+            <button class="btn" name="Form.Do" value="left" id="go-left" aria-label="Left @step cm">←</button><button class="btn" name="Form.Do" value="up" id="go-up" aria-label="Up @step cm">↑</button>
+            <button class="btn" name="Form.Do" value="down" id="go-down" aria-label="Down @step cm">↓</button><button class="btn" name="Form.Do" value="right" id="go-right" aria-label="Right @step cm">→</button>
         </div>
         <p class="n">Or drag it. <span data-turned>Turned @Form.Turn°.</span></p>
     }
@@ -63,14 +64,16 @@
 
         public static Rect On(Bed bed) => new(bed.Placement.XCm, bed.Placement.YCm, bed.WidthCm, bed.LengthCm, bed.Placement.TurnDeg);
 
-        public PlaceBedRequest Ask(Area area)
+        /// <param name="step">How far an arrow goes, in centimetres.</param>
+        /// <param name="by">How far a turn does, in degrees.</param>
+        public PlaceBedRequest Ask(Area area, int step = MapGeometry.Step, int by = 15)
         {
             if (Do == "off") return new() { Id = Id.ToString(), Revision = Revision ?? "" };
             var (x, y, turn) = (Numbers.Cm(X) ?? -1, Numbers.Cm(Y) ?? -1, Turn);
             if (x >= 0 && y >= 0) (x, y, turn) = Do switch
             {
-                "left" => (MapGeometry.Nudge(x, -1), y, turn), "right" => (MapGeometry.Nudge(x, 1), y, turn), "up" => (x, MapGeometry.Nudge(y, -1), turn), "down" => (x, MapGeometry.Nudge(y, 1), turn),
-                "back" => (x, y, MapGeometry.SnapTurn(turn - 15)), "on" => (x, y, MapGeometry.SnapTurn(turn + 15)), "quarter" => (x, y, MapGeometry.SnapTurn(turn + 90)), _ => (x, y, turn),
+                "left" => (MapGeometry.Nudge(x, -1, step), y, turn), "right" => (MapGeometry.Nudge(x, 1, step), y, turn), "up" => (x, MapGeometry.Nudge(y, -1, step), turn), "down" => (x, MapGeometry.Nudge(y, 1, step), turn),
+                _ => (x, y, MapGeometry.Turn(turn, Do, by)),
             };
             // An arrow stops at the edge. What's typed is told it's outside.
             if (x >= 0 && y >= 0 && Do is "left" or "right" or "up" or "down") (x, y) = MapGeometry.Keep(x, y, area.WidthCm, area.LengthCm);
@@ -82,6 +85,7 @@
         private static string? Box(int cm) => cm == 0 ? null : Numbers.Metres(cm);
     }
 
+    private int step => Settings.Get(GardenSettings.MapSteps);
     [Parameter, EditorRequired] public Bed Bed { get; set; } = new();
     [Parameter, EditorRequired] public Area Area { get; set; } = new();
     [Parameter] public bool Several { get; set; }

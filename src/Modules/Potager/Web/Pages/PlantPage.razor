@@ -4,6 +4,7 @@
 @using System.Text.Json.Nodes
 @using System.Text.Json.Serialization
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
@@ -11,7 +12,7 @@
     <div class="wrap narrow">
         <div class="head"><h1>@title</h1></div>
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
-        @if (Kept is not null) { <p class="wrong">It's been planted or picked, or there's seed of it, so it's part of the garden's history. Take it off your list instead.</p> }
+        @if (Kept is not null) { <p class="wrong">@Switches.InUse(Features)</p> }
         @if (plant is not null)
         {
             <section>
@@ -66,7 +67,7 @@
             {
                 <section>
                     <h2>Remove @plant.Name</h2>
-                    <p class="n">Only one that's never been planted or picked, with no seed of it.</p>
+                    <p class="n">Only one that's never been planted or picked, with no seed of it@(Features.On(Switches.Seeds) ? "" : " in the seed bank, which is turned off").</p>
                     <form method="post" action="/potager/plants/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@plant.Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
                 </section>
             }

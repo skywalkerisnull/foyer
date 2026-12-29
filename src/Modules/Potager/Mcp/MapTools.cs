@@ -9,7 +9,7 @@ namespace Potager.Mcp;
 
 /// <summary>The garden's map for assistants.</summary>
 [McpServerToolType]
-internal sealed class MapTools(PotagerClient api)
+internal sealed class MapTools(PotagerClient api, IFeatures features)
 {
     private static string Of(IMessage message) => JsonFormatter.Default.Format(message);
 
@@ -17,7 +17,12 @@ internal sealed class MapTools(PotagerClient api)
 
     [Rpc("GetGarden")]
     [McpServerTool(Name = "get_garden_map", Title = "The garden's map", ReadOnly = true, OpenWorld = false), Description("The garden's areas with their sizes and which way each faces, every bed with where it is on the map and what it needs today, what there is to climb and the shade it throws at midday, the weather in a line, and the change last_move that undo_map_change would undo. All in centimetres from its area's top left corner.")]
-    public async Task<string> Map([Description("A day before today, YYYY-MM-DD, for what was in the ground then. Leave out for today.")] string? on = null, [Description("Which day's shade. Leave out for the home's own choice.")] ShadeOn? shade = null, CancellationToken ct = default) => Of(await api.GardenOnAsync(on ?? "", ct, (ShadeDay)(shade ?? 0)));
+    public async Task<string> Map([Description("A day before today, YYYY-MM-DD, for what was in the ground then. Leave out for today.")] string? on = null, [Description("Which day's shade. Leave out for the home's own choice.")] ShadeOn? shade = null, CancellationToken ct = default)
+    {
+        // The Garden tab reads the same for its list, so the method itself goes on answering.
+        if (!features.On(Switches.Map)) throw new ApiValidationException(Switches.Says(Switches.Map) + " list_beds has the beds.", new Dictionary<string, string>());
+        return Of(await api.GardenOnAsync(on ?? "", ct, (ShadeDay)(shade ?? 0)));
+    }
 
     [Rpc("CreateArea")]
     [McpServerTool(Name = "add_area", Title = "Add an area", Destructive = false, OpenWorld = false), Description("Adds an area of the garden with a map of its own: a back yard, a patio. One is all most gardens need. Never guess a size.")]
@@ -50,7 +55,7 @@ internal sealed class MapTools(PotagerClient api)
 
     [Rpc("PlaceBed", "GetGarden")]
     [McpServerTool(Name = "place_bed", Title = "Put a bed on the map", Destructive = true, Idempotent = true, OpenWorld = false), Description("Puts a bed on the map, or moves, turns or measures it, moves it to another area, or takes it off. Only what's given changes. undo_map_change undoes it.")]
-    public async Task<string> Place([Description("From get_garden_map.")] string bedId, [Description("Its middle, across from the left.")] int? xCm = null, [Description("Its middle, down from the top.")] int? yCm = null, [Description("Clockwise, 0 to 345 in steps of 15.")] int? turnDeg = null,
+    public async Task<string> Place([Description("From get_garden_map.")] string bedId, [Description("Its middle, across from the left.")] int? xCm = null, [Description("Its middle, down from the top.")] int? yCm = null, [Description("Clockwise, 0 to 359.")] int? turnDeg = null,
         [Description("10 to 5000, before it's turned. A round one's is its diameter.")] int? widthCm = null, [Description("10 to 5000.")] int? lengthCm = null, bool? round = null, [Description("To put it in another area, or the first time when there are several.")] string? areaId = null, bool takeOff = false, CancellationToken ct = default)
     {
         var bed = GardenTools.Find((await api.GardenAsync(ct)).Beds, b => b.Id, bedId, "get_garden_map");

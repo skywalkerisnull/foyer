@@ -3,12 +3,6 @@ namespace Potager.Rules;
 /// <summary>When something in the ground is ready, and what may be said of its dates.</summary>
 public static class PlantingRules
 {
-    /// <summary>How long after picking before it's worth looking again.</summary>
-    public const int PickAgainAfter = 7;
-
-    /// <summary>How long ahead "harvest soon" is.</summary>
-    public const int Soon = 7;
-
     /// <summary>The first day it could be ready: from the soonest its plant is known to take. Null when that isn't known.</summary>
     public static DateOnly? ExpectedReady(DateOnly started, int? soonestDays) => soonestDays is > 0 and var days ? started.AddDays(days) : null;
 

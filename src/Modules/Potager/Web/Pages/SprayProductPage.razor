@@ -1,6 +1,7 @@
 @page "/potager/spray/products/new"
 @page "/potager/spray/products/{Id:guid}"
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>@title</PageTitle>
@@ -91,6 +92,8 @@
     protected override async Task OnInitializedAsync()
     {
         if (!Context.User.May(PotagerPolicies.Spray)) throw new ApiForbiddenException();
+        // What's there already can still be put right.
+        if (Id is null && !Features.On(Switches.Spraying)) throw new ApiNotFoundException();
         var saved = Id is null ? null : await ReadAsync();
         Form ??= saved ?? new();
     }

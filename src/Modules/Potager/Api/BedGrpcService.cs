@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings, IFeatures features, ISettings settings) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
@@ -27,6 +27,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var bed = new BedEntity { Id = Guid.CreateVersion7(), AddedOn = clock.Today };
         var problems = new Problems();
         Say(bed, said, problems);
+        problems.Check(said.Placement is null || features.On(Switches.Map), "placement", Switches.Says(Switches.Map));
         var round = said.Shape == BedShape.Unspecified && said.Kind is BedKind.Pot or BedKind.Tree;
         bed.Place = MapPlaces.Read(problems, "", bed.Place with { Shape = (short)(round ? BedShape.Round : BedShape.Rectangle) }, said.Shape, said.WidthCm, said.LengthCm, said.Placement, said.Placement is null ? [] : await MapPlaces.AreasAsync(db, ct));
         problems.Throw();
@@ -34,7 +35,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         db.Beds.Add(bed);
         await db.SaveNamedAsync("Bed", bed.Name, ct);
         // Put on the map as it's made, it can be undone like any other change to it.
-        if (bed.XCm is not null) await MapPlaces.RememberAsync(db, bed, bed.UpdatedAt, bed.Place, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct, added: true);
+        if (bed.XCm is not null) await MapPlaces.RememberAsync(db, settings, bed, bed.UpdatedAt, bed.Place, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct, added: true);
         await held.CommitAsync(ct);
         return new() { Bed = ToContract(bed, [], clock.Today, await AreaNames.ReadAsync(db, ct)) };
     }
@@ -53,22 +54,23 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         if (await db.Beds.AnyAsync(b => b.Id == first, ct)) return new();
         var all = await db.Beds.AsNoTracking().ToListAsync(ct);
         IReadOnlyList<(int X, int Y)>? places = null;
-        if (areas.FirstOrDefault(a => a.Id == bed.AreaId) is { } area && On(bed) is { } its)
+        if (features.On(Switches.Map) && areas.FirstOrDefault(a => a.Id == bed.AreaId) is { } area && On(bed) is { } its)
         {
-            places = Copies.Places(its, all.Where(b => b.AreaId == area.Id).Select(On).OfType<Rect>(), area.WidthCm, area.LengthCm, count);
+            places = Copies.Places(its, all.Where(b => b.AreaId == area.Id).Select(On).OfType<Rect>(), area.WidthCm, area.LengthCm, count, settings.Get(GardenSettings.CopyGap));
             if (places.Count < count) Problems.Throw("count", places.Count == 0 ? "There's no room in line with it. Move it first." : $"There's only room for {places.Count} more in line with it.");
         }
 
+        var wicking = features.On(Switches.Wicking);
         var (now, who) = (Revisions.At(clock.Now), await gardeners.WhoAsync(context.User(), ct));
         BedEntity[] more = [.. Copies.Names(bed.Name, all.Select(b => b.NameKey).ToHashSet(), count).Select((name, i) => new BedEntity
         {
-            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, ReservoirLitres = bed.ReservoirLitres, HasFloat = bed.HasFloat, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
+            Id = i == 0 ? first : Guid.CreateVersion7(), Name = name, NameKey = Problems.Tidy(name).Key, Kind = bed.Kind, Size = bed.Size, Sun = bed.Sun, ReservoirLitres = wicking ? bed.ReservoirLitres : null, HasFloat = wicking && bed.HasFloat, WaterEveryDays = bed.WaterEveryDays, FeedEveryWeeks = bed.FeedEveryWeeks,
             Place = bed.Place with { AreaId = places is null ? null : bed.AreaId, XCm = places?[i].X, YCm = places?[i].Y, TurnDeg = places is null ? null : bed.TurnDeg }, AddedOn = clock.Today, UpdatedAt = now,
         })];
         db.Beds.AddRange(more);
         await db.SaveNamedAsync("Bed", more[0].Name, ct);
         // A moment apart, so Undo takes the last of them first.
-        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true);
+        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, settings, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true, together: more.Length);
         await held.CommitAsync(ct);
         var names = await AreaNames.ReadAsync(db, ct);
         return new() { Beds = { more.Select(b => ToContract(b, [], clock.Today, names)) } };
@@ -117,7 +119,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
     /// <summary>It may be named among the boxes to fill. The others are still in "Needs a look".</summary>
     private Task WithdrawAsync() => notifier.WithdrawAsync(PotagerModule.Id, Notifications.FillNotices.About, ct: CancellationToken.None);
 
-    private static void Say(BedEntity bed, Bed said, Problems problems)
+    private void Say(BedEntity bed, Bed said, Problems problems)
     {
         (bed.Name, bed.NameKey) = problems.Name(said.Name, "Give it a name.");
         problems.Check(Enum.IsDefined(said.Kind), "kind", "Choose a bed, a raised bed, a pot or a tree.");
@@ -128,6 +130,14 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         bed.Note = problems.Text(said.Note, "note", 500);
         bed.WaterEveryDays = problems.Number(said.WaterEveryDays, "water_every_days", 60);
         bed.FeedEveryWeeks = problems.Number(said.FeedEveryWeeks, "feed_every_weeks", 52);
+        if (!features.On(Switches.Wicking))
+        {
+            // What it holds is kept for when it's on again, and nothing new is taken.
+            problems.Check(said.ReservoirLitres == 0 || said.ReservoirLitres == bed.ReservoirLitres, "reservoir_litres", Switches.Says(Switches.Wicking));
+            problems.Check(!said.HasFloat || bed.HasFloat, "has_float", Switches.Says(Switches.Wicking));
+            return;
+        }
+
         problems.Check(said.ReservoirLitres is 0 or (>= 5 and <= 2000), "reservoir_litres", "Between 5 and 2,000 litres, or leave it empty.");
         problems.Check(said.ReservoirLitres == 0 || said.Kind != BedKind.Tree, "reservoir_litres", "A tree doesn't hold water underneath.");
         bed.ReservoirLitres = said.ReservoirLitres is >= 5 and <= 2000 ? (short)said.ReservoirLitres : null;

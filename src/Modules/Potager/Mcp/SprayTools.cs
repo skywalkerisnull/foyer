@@ -98,7 +98,7 @@ internal sealed class SprayTools(PotagerClient api)
     }
 
     [Rpc("AskForSprayWindow")]
-    [McpServerTool(Name = "tell_me_when_to_spray", Title = "Tell me when to spray", Destructive = false, Idempotent = true, OpenWorld = false), Description("Has Foyer tell this person, once, when the weather next looks suitable. It lasts two weeks. Only when they ask for it.")]
+    [McpServerTool(Name = "tell_me_when_to_spray", Title = "Tell me when to spray", Destructive = false, Idempotent = true, OpenWorld = false), Description("Has Foyer tell this person, once, when the weather next looks suitable. It lasts two weeks, unless the home has it otherwise. Only when they ask for it.")]
     public async Task<string> Ask([Description(FromProducts + " Leave out for anything.")] string? productId = null, CancellationToken ct = default) => Of(await api.AskForSprayWindowAsync(productId ?? "", ct));
 
     [Rpc("StopAskingForSprayWindow")]

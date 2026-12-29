@@ -339,6 +339,20 @@ public sealed partial class SprayDiaryTests(Services services)
         Assert.DoesNotContain((await api.ReadAsync("/mise/v1/pantry-items")).All("items"), i => ((string)i!["name"]!).StartsWith("Tomato", StringComparison.OrdinalIgnoreCase) && (bool?)i["inSeason"] == true);
     }
 
+    [Fact, Setting("potager.spray_waits")]
+    public async Task Tell_me_when_waits_as_long_as_the_home_has_it_from_the_next_time_its_asked()
+    {
+        await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
+        using var api = await foyer.ApiAsync("parent");
+        async Task<double> DaysAsync() => (DateTimeOffset.Parse((string)(await api.AddAsync(Waits, new { }))["until"]!, System.Globalization.CultureInfo.InvariantCulture) - DateTimeOffset.UtcNow).TotalDays;
+        Assert.Equal(14, await DaysAsync(), 0.01);
+        (await api.PutAsJsonAsync("/v1/settings/potager.spray_waits", new { value = "5" }, Ct)).EnsureSuccessStatusCode();
+        await Arrangement.SettleAsync();
+        var asked = Assert.Single((await api.ReadAsync("/potager/v1/spray-outlook")).All("waits"))!;
+        Assert.Equal(14, (DateTimeOffset.Parse((string)asked["until"]!, System.Globalization.CultureInfo.InvariantCulture) - DateTimeOffset.UtcNow).TotalDays, 0.01);
+        Assert.Equal(5, await DaysAsync(), 0.01);
+    }
+
     [Fact]
     public async Task Nobody_is_told_of_a_window_who_didnt_ask_and_asked_once_is_told_once()
     {

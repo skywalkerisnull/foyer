@@ -10,9 +10,9 @@ namespace Potager.Notifications;
 /// Tells whoever wants to know that wicking boxes need filling, at the time they chose: once when a box is low, or will be by the next day, and once more when it's
 /// probably empty. All of a morning's boxes are said together. What's been said is remembered with the fill it follows, so filling a box starts it again, and so does its being well above low for any other reason.
 /// </summary>
-public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Boxes boxes)
+public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenClock clock, Boxes boxes, IFeatures features)
 {
-    public static NotificationKind Kind { get; } = new("fill", "A wicking box needs filling", "When we think it's low, and again if it's probably empty.", Lead: new(0, new TimeOnly(7, 0)), GoodFor: TimeSpan.FromHours(12));
+    public static NotificationKind Kind { get; } = new("fill", "A wicking box needs filling", "When we think it's low, and again if it's probably empty.", Lead: new(0, new TimeOnly(7, 0)), GoodFor: TimeSpan.FromHours(12), Feature: Switches.Wicking);
 
     /// <summary>What boxes to fill are, all of them together, to Foyer: in "Needs a look" and in what people are told.</summary>
     public const string About = "boxes";
@@ -29,6 +29,12 @@ public sealed class FillNotices(PotagerDbContext db, INotifier notifier, GardenC
     public async Task<int> RunOnceAsync(CancellationToken ct)
     {
         if (!await db.Beds.AnyAsync(b => b.ReservoirLitres != null, ct)) return 0;
+        if (!features.On(Switches.Wicking))
+        {
+            await boxes.UnwatchAsync(ct);
+            return 0;
+        }
+
         var (at, today) = (clock.Now, clock.Today);
         var now = await boxes.NowAsync(ct);
         var all = now.All.Values.Where(b => b is { Began: not null, Level: not null }).OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).ToList();
