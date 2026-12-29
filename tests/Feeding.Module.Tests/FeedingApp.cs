@@ -5,6 +5,7 @@ using Foyer;
 using Foyer.Host;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Feeding.Module.Tests;
 
@@ -54,8 +55,8 @@ public sealed class FeedingApp : IAsyncDisposable
         var port = Ports.Free();
         var (front, own) = (f.ServeAsync(f.port, ["--Modules=foyer", $"--Remote:feeding=http://127.0.0.1:{port}", .. extra]), f.ServeAsync(port, ["--Modules=feeding", $"--Self:FrontUrl=http://127.0.0.1:{f.port}/", .. extra]));
         (f.app, f.own) = (await front, await own);
-        // Longer than each keeps what it knows of the parts.
-        await Task.Delay(TimeSpan.FromSeconds(1.2));
+        // As long as each keeps what it knows of the parts, and a little, as a timer may be early.
+        await Task.Delay(Foyer.Host.Parts.PartsStore.LagOf(f.app.Services.GetRequiredService<ISettings>()) + TimeSpan.FromMilliseconds(50));
         return f;
     }
 

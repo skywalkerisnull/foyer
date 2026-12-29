@@ -710,6 +710,41 @@ message RunForecastResponse {
   repeated ForecastSpending spending = 14;
   // Each person's part, in the order they were added, when by_person asks for it.
   repeated ForecastPart people = 15;
+  // How far off the averages would have been on past days. Not set for a person, for an assistant, when the household turned off
+  // leaving out what is unusual, or when the records are too short to say.
+  ForecastHindsight hindsight = 16;
+}
+
+// How far off each way of going by the records would have been, on past days, for the 13 weeks after each.
+message ForecastHindsight {
+  // How many days were tried, four weeks apart.
+  int32 days = 1;
+  // The ways, each with what the one before it does too.
+  repeated HindsightWay ways = 2;
+}
+
+// A way of going by the records.
+enum HindsightKind {
+  // Not given.
+  HINDSIGHT_KIND_UNSPECIFIED = 0;
+  // All of the last 13 weeks, divided by 13. It is only shown beside the others.
+  HINDSIGHT_KIND_PLAIN_AVERAGE = 1;
+  // What comes seldom counts for as often as it comes, and a very large one-off doesn't count.
+  HINDSIGHT_KIND_SELDOM_AND_LARGE = 2;
+  // What is far more than usual for its category, and like nothing before, doesn't count either.
+  HINDSIGHT_KIND_USUAL_SIZES = 3;
+}
+
+// How far off one way would have been.
+message HindsightWay {
+  // Which.
+  HindsightKind kind = 1;
+  // Whether the forecast goes by it now.
+  bool used = 2;
+  // The day it last stopped being used or began again. Not set when it is as it was at first.
+  google.type.Date since = 3;
+  // How far off it would have been a week, over all of the household's averages together.
+  int64 weekly_off_cents = 4;
 }
 
 // One person's part of the household's forecast, by what they own of each account. Every figure of everyone's parts adds up to
@@ -746,9 +781,9 @@ message ForecastLeftOut {
   string scenario_id = 1;
   // The change's id.
   string change_id = 2;
-  // What it was to do, in a few words.
+  // What it was to do, in a few words. Empty for an assistant.
   string summary = 3;
-  // Why it could not be made, in plain words.
+  // Why it could not be made, in plain words. Empty for an assistant.
   string reason = 4;
 }
 
@@ -1034,7 +1069,7 @@ message ForecastGap {
   string account_id = 3;
   // The recurring item's id, or empty.
   string item_id = 4;
-  // What was done about it and what to enter instead, in plain words.
+  // What was done about it and what to enter instead, in plain words. Empty for an assistant.
   string message = 5;
   // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;
@@ -1045,6 +1080,20 @@ message ForecastGap {
   // For spending, how many payments are suggested as transfers but not linked. Those that can be only one transfer are taken as
   // that. A loan or card repayment that could be several is in the average, and counted twice until it is linked.
   int32 transfer_suggestions = 9;
+  // For one-offs, each of them, oldest first.
+  repeated ForecastOneOff one_offs = 10;
+}
+
+// A payment or transfer that a forecast doesn't repeat.
+message ForecastOneOff {
+  // When it was.
+  google.type.Date date = 1;
+  // How much, without a sign.
+  int64 cents = 2;
+  // Its category's name, or empty.
+  string category = 3;
+  // Whether it is left out for being far more than is usual for its category. Otherwise it is far bigger than all the rest.
+  bool unusual = 4;
 }
 
 // What happened in an event.
