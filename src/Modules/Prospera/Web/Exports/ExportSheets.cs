@@ -139,7 +139,7 @@ internal static class ExportSheets
         var capConfirmed = tables.Count > 0 && tables[0].ConcessionalCapSource?.Standing == FigureStanding.Confirmed;
         foreach (var warning in run.Warnings)
         {
-            var (kind, _, what, details) = WorthALook.Say(new(warning) { Label = Name(warning.AccountId, warning.Label) }, personId.Length > 0, capConfirmed);
+            var (kind, _, what, details) = WorthALook.Say(new(warning) { Label = Name(warning.AccountId, warning.Label) }, personId.Length > 0, capConfirmed, run.Gaps);
             look.AddRow(Day(warning.Date), Cell.Text(kind), Cell.Text(what), Cell.Text(details));
         }
 

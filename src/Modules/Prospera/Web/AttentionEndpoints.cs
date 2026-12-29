@@ -24,7 +24,7 @@ internal static class AttentionEndpoints
         {
             var run = await api.RunForecastAsync(new(), ct);
             return [.. run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label))
-                .Select(g => Components.Forecast.WorthALook.Say(g.First(), ofPerson: false, capConfirmed: true)).Where(w => w.Urgent)
+                .Select(g => Components.Forecast.WorthALook.Say(g.First(), ofPerson: false, capConfirmed: true, run.Gaps)).Where(w => w.Urgent)
                 .Select(w => new AttentionItem(AttentionAbout.Plan, false, "plan", w.Title, w.More, "/prospera/forecast#look", "See it"))];
         }
         catch (ApiPreconditionException)
