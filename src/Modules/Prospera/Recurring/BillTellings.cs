@@ -59,6 +59,6 @@ public static class BillTellings
     }
 
     /// <summary>Theirs, or joint with them; everyone's where the account has no owner.</summary>
-    public static bool IsTheirs(this ComingBill bill, Guid person, TellingChoices choices) => 
+    public static bool IsTheirs(this ComingBill bill, Guid person, TellingChoices choices) =>
         choices.Everyones || bill.Owners.Count == 0 || bill.Owners.Contains(person);
 }
