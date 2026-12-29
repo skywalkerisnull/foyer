@@ -205,16 +205,19 @@
         // Without the clothes, as the last one is.
         const worn = box.name === 'weight_kg' ? Number(box.form.querySelector('[name=clothing_grams]:checked')?.value ?? 0) / 1000 : 0;
         const by = now - worn - box.dataset.last, amount = box.name === 'weight_kg' ? Math.round(Math.abs(by) * 1000) : Math.round(Math.abs(by) * 10) / 10;
-        words = amount === 0 ? 'The same as last time' : `${amount} ${box.name === 'weight_kg' ? 'g' : 'cm'} ${by > 0 ? 'more' : 'less'} than last time`;
+        words = amount === 0 ? 'The same as last time' : box.name === 'weight_kg' && amount < 10 ? 'No change' : `${amount} ${box.name === 'weight_kg' ? 'g' : 'cm'} ${by > 0 ? 'more' : 'less'} than last time`;
       }
     }
     if (says.textContent !== words) says.textContent = words;
+    says.classList.toggle('lost', / less than last time$/.test(words));
   };
   document.addEventListener('click', event => {
     const press = event.target.closest?.('.fd .steps button');
     if (!press) return;
     const box = press.parentElement.querySelector('input'), empty = !box.value.trim(), now = number(box);
     if (!empty && !Number.isFinite(now)) return;
+    // Of something measured there's no usual figure: nothing is filled in that nobody measured.
+    if (empty && !box.dataset.from && box.inputMode === 'decimal') { box.focus(); return; }
     // An empty one starts from what it was, and moves from there.
     const next = empty && box.dataset.from ? Number(box.dataset.from) : (empty ? 0 : now) + press.dataset.by * box.dataset.step;
     box.value = Math.min(Number(box.dataset.most || 9999), Math.max(Number(box.dataset.least || 0), next)).toFixed(places(box));
@@ -427,7 +430,29 @@
   document.addEventListener('feeding:heard', slept);
   document.addEventListener('focusout', event => { if (event.target.closest?.('.fd [data-sleeping][data-told]:not([data-typed])')) setTimeout(slept); });
 
-  const came = () => { ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
+  // "Record it anyway" comes up by Save, or under it. A second tap, or a key still down from the first, was for Save and is no yes.
+  const seen = new WeakMap(), asks = el => el.matches?.('[data-asks]');
+  let pressed = null;
+  const asked = () => {
+    for (const box of document.querySelectorAll('[data-asks]')) {
+      if (seen.has(box)) continue;
+      seen.set(box, performance.now());
+      // Once the reason has been put in the middle: in large text it can push its box under the tabs.
+      requestAnimationFrame(() => setTimeout(() => (box.closest('label') ?? box).scrollIntoView({ block: 'nearest' })));
+    }
+  };
+  document.addEventListener('click', event => {
+    if (!asks(event.target) || performance.now() - seen.get(event.target) > 800) return;
+    event.preventDefault();
+    // It took the focus all the same, and the next Space with it.
+    event.target.form?.querySelector('[data-land]')?.focus({ preventScroll: true });
+  }, true);
+  for (const kind of ['keydown', 'keyup']) document.addEventListener(kind, event => {
+    if (kind === 'keydown' && !event.repeat) pressed = event.target;
+    if (event.key === ' ' && asks(event.target) && pressed !== event.target) event.preventDefault();
+  }, true);
+
+  const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);
   document.addEventListener('feeding:fresh', () => changes(document));
@@ -435,6 +460,8 @@
   document.addEventListener('htmx:historyRestore', () => { sheet()?.remove(); came(); });
   document.addEventListener('htmx:afterSettle', e => {
     came();
+    // The question and its box both: focus alone goes no further than the first of them.
+    if (e.detail.target?.id === 'log') e.detail.target.querySelector('[data-land]')?.scrollIntoView({ block: 'center' });
     // What's just opened, or come back with a mistake, is where to read on from.
     // Unless they're already in it.
     if (e.detail.target?.id === 'log' && !e.detail.target.contains(document.activeElement)) {

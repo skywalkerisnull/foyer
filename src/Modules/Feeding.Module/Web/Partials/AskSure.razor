@@ -1,9 +1,10 @@
 @inject FeedingClient Api
-@* Shown again with a form for something given too soon, or more than the most. *@
+@* Shown again with a form for something given too soon, or more than the most. Gone to when it is: it's by Save, out of sight on a phone, and the form looks as it did.
+   The reason has the focus and never the box, or a second Space on Save would tick it; and a second tap doesn't (data-asks, feeding.js). *@
 @if (Of.Error("sure") is { } against)
 {
-    <div class="wrong" role="alert" id="sure-error"><p>@(name.Length > 0 ? $"For {name}: " : "")@Before@against</p><p>Nothing has been recorded.</p></div>
-    <label class="pick"><input type="checkbox" name="sure" value="@Of.Error("sure_of")" aria-describedby="sure-error" />@Label@(name.Length > 0 ? $" to {name}" : ""). Record it anyway</label>
+    <div class="wrong" role="alert" id="sure-error" tabindex="-1" data-land autofocus><p>@(name.Length > 0 ? $"For {name}: " : "")@Before@against</p><p>@(Of.Editing ? "Nothing has been changed." : "Nothing has been recorded.")</p></div>
+    <label class="pick"><input type="checkbox" name="sure" value="@Of.Error("sure_of")" aria-describedby="sure-error" data-asks />@Label@(name.Length > 0 ? $" to {name}" : ""). @(Of.Editing ? "Save" : "Record") it anyway</label>
 }
 
 @code {

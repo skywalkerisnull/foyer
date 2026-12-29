@@ -144,7 +144,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
                         </li>
                     }
                 </ul>
-                @if (total > 0) { <a class="more" href="@FlowText.Url("", recent[0].Transaction.Date, account: account.Id)">Where its money came from and went</a> }
+                @if (total > 0) { <a class="more" href="@FlowText.Url(FlowTime.With(recent[0].Transaction.Date.ToDay(), today, FlowPeriods.OpensOn(Settings, Context), FlowPeriods.PayIn(Context)), account: account.Id)">Where its money came from and went</a> }
             </section>
         }
     </div>
@@ -183,6 +183,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 </div>
 
 @code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private const int Recent = 10, FewRecent = 5, ChartMonths = 3;
     private int most;
 

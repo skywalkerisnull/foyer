@@ -141,8 +141,129 @@ public sealed partial class FlowPictureTests
         Assert.Equal("repaid", FlowRoute.Received(route.Single(l => l.Account.Name == "Car loan").Account));
     }
 
+    /// <summary>On a phone it runs from top to bottom, with every account and as much money as the wide one has.</summary>
     [Fact]
-    public void Nothing_moved_draws_nothing() => Assert.Null(FlowPicture.Of(flow));
+    public void The_narrow_one_runs_down_and_has_every_account()
+    {
+        Described();
+        var picture = FlowPicture.Narrow(flow)!;
+
+        Fits(picture);
+        AllOfItIsThere(picture);
+        Assert.Equal(["Aubrey everyday", "Bills holding", "Joint everyday", "Loan holding", "Rewards card", "Sam everyday", "Savings holding"], picture.Nodes.Where(n => n.Side == FlowSide.Box).Select(n => n.Name).Order(StringComparer.Ordinal));
+        var joint = Named("Joint everyday");
+        Assert.Equal(["In $11,039.81"], joint.Amounts);
+        Assert.Equal(["In $11,039.81", "Out $10,233.99", "Left $805.82"], joint.Told);
+        Assert.True(Named("Salary").Y < Named("Sam everyday").Y && Named("Sam everyday").Y < joint.Y && joint.Y < Named("Loan holding").Y && Named("Loan holding").Y < Named("Home loan").Y);
+        // 210 for health, 90 for gifts, 330 for fun: the least of six kinds, when five are drawn.
+        Assert.Contains(picture.Nodes, n => n.Side == FlowSide.Ending && n.Name.EndsWith("other kinds of spending", StringComparison.Ordinal));
+        Assert.Contains(picture.Bands, b => b.Title == "Joint everyday to Loan holding: $3,900.00, 1 transfer, 28 Nov");
+        Assert.Contains(picture.Bands, b => b is { Kind: BandKind.Balance, Title: "From Bills holding's balance: $516.20, more went out than came in" });
+
+        FlowNode Named(string name) => picture.Nodes.Single(n => n.Name == name);
+    }
+
+    /// <summary>Whatever moved, nothing is outside the narrow one or over anything else, and none of the money is left out.</summary>
+    [Fact]
+    public void The_narrow_one_fits_a_phone_whatever_moved()
+    {
+        for (var seed = 1; seed <= 300; seed++)
+        {
+            var random = new Random(seed);
+            flow.Movements.Clear();
+            flow.Accounts.Clear();
+            accounts.Clear();
+            var names = Enumerable.Range(1, random.Next(1, 16)).Select(i => $"Account {i} {new[] { "", "for the household", "Supercalifragilisticexpialidocious", "that pays for the boat and its mooring" }[random.Next(4)]}".Trim()).ToList();
+            foreach (var name in names) Add(name, random.Next(4) == 0 ? AccountKind.Mortgage : AccountKind.Savings);
+            // From a cent to millions, and only ever onwards, as it is once loops are off.
+            for (var i = 0; i < names.Count; i++)
+            {
+                if (i == 0 || random.Next(3) == 0) In($"Income {random.Next(8)}", names[i], Cents());
+                for (var next = i + 1; next < names.Count; next++) if (random.Next(4) == 0) Move(names[i], names[next], Cents());
+                for (var group = 0; group < 9; group++) if (random.Next(5) == 0) Out(names[i], $"Group {group}", Cents());
+            }
+
+            var picture = FlowPicture.Narrow(flow)!;
+            try
+            {
+                Fits(picture);
+                AllOfItIsThere(picture);
+            }
+            catch (Exception e)
+            {
+                throw new InvalidOperationException($"With seed {seed}: {e.Message}", e);
+            }
+
+            long Cents() => (long)Math.Pow(10, random.NextDouble() * 8) + 1;
+        }
+    }
+
+    [Fact]
+    public void One_flow_alone_and_an_account_that_only_pays_are_drawn_on_a_phone()
+    {
+        Add("Everyday", AccountKind.Transaction);
+        Out("Everyday", "Food", 1);
+        var picture = FlowPicture.Narrow(flow)!;
+
+        Fits(picture);
+        Assert.Equal(["Out $0.01"], picture.Nodes.Single(n => n.Side == FlowSide.Box).Amounts);
+        Assert.Equal(2, picture.Bands.Count);
+    }
+
+    private static void Fits(FlowPicture picture)
+    {
+        Assert.Equal(FlowPicture.NarrowWidth, picture.Width);
+        foreach (var node in picture.Nodes)
+        {
+            Assert.True(node.X >= -0.01 && node.Y >= -0.01 && node.X + node.Width <= picture.Width + 0.01 && node.Y + node.Height <= picture.Height + 0.01, $"{node.Title} is outside the picture.");
+            Assert.True(node.Width >= 44 && node.Height >= 44, $"{node.Title} is too small to touch.");
+            // At 13px no letter that is often used is wider than this, and a line has 15 of height.
+            Assert.All(node.Lines.Concat(node.Amounts), line => Assert.True(line.Length * 7 <= node.Width, $"{line} is wider than its place."));
+            Assert.True((node.Lines.Count + node.Amounts.Count) * 15 <= node.Height, $"The words of {node.Title} are higher than their place.");
+            Assert.All(picture.Nodes.Where(n => n != node), other => Assert.False(node.X < other.X + other.Width && other.X < node.X + node.Width && node.Y < other.Y + other.Height && other.Y < node.Y + node.Height, $"{node.Title} is over {other.Title}."));
+        }
+
+        foreach (var band in picture.Bands)
+        {
+            Assert.Equal("", band.Label);
+            var half = band.IsFilled ? 0 : band.Thickness / 2;
+            if (band.Kind == BandKind.Balance)
+            {
+                var from = Numbers(band.Path);
+                Assert.True(from[0] - half >= -0.1 && from[0] + half <= picture.Width + 0.1 && from[1] >= -0.1 && from[1] + from[2] <= picture.Height + 0.1, $"{band.Title} is outside the picture.");
+                continue;
+            }
+
+            var places = Numbers(band.Path).Chunk(2).ToList();
+            Assert.All(places, p => Assert.True(p[0] - half >= -0.1 && p[0] + half <= picture.Width + 0.1 && p[1] >= -0.1 && p[1] <= picture.Height + 0.1, $"{band.Title} goes outside the picture."));
+            // It passes a row between what is in it, so it is never behind a box or over a word.
+            Assert.All(picture.Nodes.Where(n => !band.Name.StartsWith(n.Name + " to ", StringComparison.Ordinal) && !band.Name.EndsWith(" to " + n.Name, StringComparison.Ordinal)),
+                node => Assert.DoesNotContain(places, p => p[0] + half > node.X + 0.1 && p[0] - half < node.X + node.Width - 0.1 && p[1] >= node.Y - 0.1 && p[1] <= node.Y + node.Height + 0.1));
+        }
+
+        static double[] Numbers(string path) => [.. Number().Matches(path).Select(m => double.Parse(m.Value, System.Globalization.CultureInfo.InvariantCulture))];
+    }
+
+    /// <summary>All that came in is at a source and all that ended is at an ending, on its own or in one of several.</summary>
+    private void AllOfItIsThere(FlowPicture picture)
+    {
+        var pay = flow.Movements.Where(m => m.From.Kind == FlowEndKind.Account).Select(m => m.From.AccountId).ToHashSet();
+        Assert.Equal(flow.Movements.Where(m => m.From.Kind != FlowEndKind.Account).Sum(m => m.OneWayCents), Sum(n => n.Side == FlowSide.Source));
+        Assert.Equal(flow.Movements.Where(m => m.To.Kind == FlowEndKind.Spending).Sum(m => m.OneWayCents), Sum(n => n is { Side: FlowSide.Ending, Kind: BandKind.Out }));
+        // Accounts made one can make a loop with another. Once that is off, the other may only have received, and is an ending too.
+        if (picture.Notes.Count == 0) Assert.Equal(flow.Movements.Where(m => m.To.Kind != FlowEndKind.Account || !pay.Contains(m.To.AccountId)).Sum(m => m.OneWayCents), Sum(n => n.Side == FlowSide.Ending));
+        // And what is drawn between them is as much as the boxes say.
+        Assert.All(picture.Nodes.Where(n => n.Side == FlowSide.Box), n => Assert.Contains(picture.Bands, b => b.Name.StartsWith(n.Name + " to ", StringComparison.Ordinal)));
+
+        long Sum(Func<FlowNode, bool> which) => picture.Nodes.Where(which).Sum(n => long.Parse(string.Concat(n.Amounts[0].Where(char.IsDigit)), System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [Fact]
+    public void Nothing_moved_draws_nothing()
+    {
+        Assert.Null(FlowPicture.Of(flow));
+        Assert.Null(FlowPicture.Narrow(flow));
+    }
 
     [Fact]
     public async Task The_drawing_passes_the_content_security_policy_and_escapes_names()
@@ -151,12 +272,19 @@ public sealed partial class FlowPictureTests
         In("Salary", "<script>alert(1)</script> \" onload=\"x", 1_000_00);
         Out("<script>alert(1)</script> \" onload=\"x", "Food", 400_00);
 
-        var html = await Rendering.RenderRawAsync<FlowChart>(new() { ["Picture"] = FlowPicture.Of(flow) });
+        var html = await Rendering.RenderRawAsync<FlowChart>(new() { ["Picture"] = FlowPicture.Of(flow), ["Narrow"] = FlowPicture.Narrow(flow) });
 
         Assert.DoesNotContain("<script", html, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("style=", html, StringComparison.Ordinal);
-        Assert.DoesNotMatch(Handler(), html);
+        // What is inside an attribute's quotes is a name, whatever it looks like.
+        Assert.DoesNotMatch(Handler(), Quoted().Replace(html, "=\"\""));
         Assert.Contains("<title>Salary to &lt;script&gt;", html, StringComparison.Ordinal);
+        // Two drawings, and each has patterns of its own: those of the one that is hidden can't be used.
+        var ids = Ids().Matches(html).Select(m => m.Groups[1].Value).ToList();
+        Assert.Equal(6, ids.Count);
+        Assert.Equal(ids.Count, ids.Distinct().Count());
+        // On a touch the narrow one says a box's figures a line each.
+        Assert.Contains("data-told=\"In $1,000.00\nOut $400.00\nLeft $600.00\"", System.Net.WebUtility.HtmlDecode(html), StringComparison.Ordinal);
         // Its links are for a mouse; the figures below have the same for a keyboard.
         Assert.Equal(html.Split("<a ").Length, html.Split("tabindex=\"-1\"").Length);
     }
@@ -170,6 +298,15 @@ public sealed partial class FlowPictureTests
 
     [GeneratedRegex("<[^>]*\\son\\w+=")]
     private static partial Regex Handler();
+
+    [GeneratedRegex("-?\\d+(\\.\\d+)?")]
+    private static partial Regex Number();
+
+    [GeneratedRegex(" id=\"([^\"]+)\"")]
+    private static partial Regex Ids();
+
+    [GeneratedRegex("=\"[^\"]*\"")]
+    private static partial Regex Quoted();
 
     private static Google.Type.Date Day(int day) => new() { Year = 2026, Month = 11, Day = day };
 

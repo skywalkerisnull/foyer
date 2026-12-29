@@ -21,6 +21,7 @@
     <Using Include="Xunit" />
     <Compile Include="../Support/*.cs" LinkBase="Support" />
     <Compile Include="../Foyer.EndToEndTests/BrowserServer.cs" Link="Support/BrowserServer.cs" />
+    <Compile Include="../Potager.IntegrationTests/Pantry.cs" Link="Support/Pantry.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../../deploy/mock-oidc.json" Link="mock-oidc.json" CopyToOutputDirectory="PreserveNewest" />

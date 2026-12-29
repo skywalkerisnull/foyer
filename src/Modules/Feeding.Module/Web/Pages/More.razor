@@ -68,7 +68,7 @@
             Say("baby", async () =>
             {
                 var b = await Api.GetAsync<Baby>("baby", 0, limit.Token);
-                baby = (b.Name.Length > 0 ? b.Name : baby.Name, DateOnly.TryParseExact(b.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born) ? Words.Age(born, today) : baby.About);
+                baby = (b.Name.Length > 0 ? b.Name : baby.Name, DateOnly.TryParseExact(b.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born) ? Words.AgeToTheDay(born, today) : baby.About);
                 return "";
             }),
             Say("solids", async () => Allergens(await Api.AllergensAsync(Home.Zone.Id, limit.Token))),
@@ -97,7 +97,9 @@
                 var from = LocalTimes.StartOf(today.AddDays(-90), Home.Zone);
                 var measured = On[Switches.Measurements] ? Api.SinceAsync<ListMeasurementsResponse>("measurements", from, limit.Token) : null;
                 var doses = On[Switches.Medicines] ? Api.SinceAsync<ListDosesResponse>("doses", from, limit.Token) : null;
-                var some = new[] { measured is null ? "" : Words.Count((await measured).Measurements.Count, "measurement", "measurements"), doses is null ? "" : Words.Count((await doses).Doses.Count, "dose", "doses") }.Where(w => w.Length > 0).ToList();
+                var feeds = On[Switches.Feeds] ? Api.SinceAsync<ListFeedsResponse>("feeds", from, limit.Token) : null;
+                var noted = feeds is null ? 0 : (await feeds).Feeds.Count(f => f.Notes.Length > 0);
+                var some = new[] { measured is null ? "" : Words.Count((await measured).Measurements.Count, "measurement", "measurements"), doses is null ? "" : Words.Count((await doses).Doses.Count, "dose", "doses"), noted == 0 ? "" : Words.Count(noted, "feed with notes", "feeds with notes") }.Where(w => w.Length > 0).ToList();
                 return some.Count == 0 ? "What was noted" : $"{Words.And(some)} in 90 days";
             }),
             Say("events", async () => await Api.EventsAsync(limit.Token) is { Count: > 0 } all ? $"{all.Count} recorded, the last {Home.When(all.MaxBy(e => e.Time.ToDateTime())!.Time)}" : "None yet"));

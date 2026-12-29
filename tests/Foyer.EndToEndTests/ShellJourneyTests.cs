@@ -233,6 +233,35 @@ public class ShellJourneyTests(Services services, Browser browser)
         Assert.Empty(problems);
     }
 
+    /// <summary>A page may say which address the switcher comes back to, but only one of its own part's.</summary>
+    [Fact]
+    public async Task An_area_comes_back_to_the_address_its_page_asks_for()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var page = await SignInAsync(foyer, "alex");
+        var own = foyer.Address.GetLeftPart(UriPartial.Authority);
+        foreach (var (asked, remembered) in new[]
+        {
+            ("/alpha/plan?week=now", "/alpha/plan?week=now"), (own + "/alpha/plan#top", "/alpha/plan"),
+            // Anything else is as if it hadn't asked.
+            (null, null), ("", null), ("https://elsewhere.example/alpha/plan", null), ("//elsewhere.example/alpha/plan", null), ("/\\elsewhere.example/alpha/plan", null), ("javascript:alert(1)", null), ("https://", null),
+            ("/beta/costs", null), ("/alpha/../beta/costs", null), ("/alpha/%2e%2e/beta/costs", null), ("/alphabet", null), ("/", null),
+        })
+        {
+            var at = "/alpha/notes" + (asked is null ? "" : "?remember=" + Uri.EscapeDataString(asked));
+            await page.GotoAsync(own + at);
+            await Expect(page.Locator("h1")).ToHaveTextAsync("Notes");
+            await Expect(Area(page, "Alpha")).ToHaveAttributeAsync("href", remembered ?? at);
+        }
+
+        // From another area.
+        await page.GotoAsync(own + "/alpha/notes?remember=" + Uri.EscapeDataString("/alpha/plan"));
+        await SwitchAsync(page, "Beta");
+        await Expect(page.Locator("#switcher summary")).ToContainTextAsync("Beta");
+        await SwitchAsync(page, "Alpha");
+        await Expect(page).ToHaveURLAsync(own + "/alpha/plan");
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Turning_a_part_off_in_settings_takes_it_away_everywhere(bool split)
     {

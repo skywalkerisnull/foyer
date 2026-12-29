@@ -49,7 +49,7 @@
                     {
                         <a href="@((at with { From = null, Days = days }).Url())" aria-label="@days days" aria-current="@(at.From is null && at.Days == days ? "page" : null)">@(days)d</a>
                     }
-                    <a href="@((at with { From = first, Day = last < Home.Today ? last : null }).Url())" aria-current="@(at.From is not null ? "page" : null)">Dates</a>
+                    <a href="@((at with { From = at.From ?? last.AddDays(1 - Math.Max(Days, 14)), Day = last < Home.Today ? last : null }).Url())" aria-current="@(at.From is not null ? "page" : null)">Dates</a>
                 </nav>
                 <details class="sift-by" open="@(at.Kinds.Count > 0 || Filter == "open")">
                     <summary><Icon Name="search" /><span id="sift-says"><span class="@(at.Kinds.Count > 0 ? "unseen" : null)">Filter@(at.Kinds.Count > 0 ? ": " : "")</span>@(at.Kinds.Count > 0 ? $"{(at.ShowsNone ? 0 : at.Kinds.Count)} of {kinds.Count}" : "")</span></summary>
@@ -82,7 +82,7 @@
                 </div>
             }
         </form>
-        <div class="wrap" id="live-days" data-fresh>
+        <div class="wrap" id="live-days" data-days="@Days" data-fresh>
         @if (kinds.Count == 0)
         {
             <section><p class="n">Everything that's recorded here is turned off.</p></section>
@@ -106,7 +106,7 @@
                     }
                 </p>
             }
-            foreach (var each in Enumerable.Range(0, Days).Select(n => last.AddDays(-n)))
+            foreach (var each in Enumerable.Range(0, Days).Select(n => last.AddDays(-n)).Where(Has))
             {
                 <TimelineDay Day="each" Entries="entries" At="at" On="On" />
             }
@@ -144,6 +144,9 @@
 
     /// <summary>On a day that's shown: a day either side was asked for too.</summary>
     private bool Shown(TimelineEntry e) => DateOnly.FromDateTime(Home.Local(e.StartTime ?? e.Time)) <= last && DateOnly.FromDateTime(e.UnderWay ? Home.Now : Home.Local(e.Time)) >= first;
+
+    /// <summary>Whether there's anything that day, a sleep that was only part of it included.</summary>
+    private bool Has(DateOnly day) => entries!.Any(e => DateOnly.FromDateTime(Home.Local(e.StartTime ?? e.Time)) <= day && DateOnly.FromDateTime(e.UnderWay ? Home.Now : Home.Local(e.Time)) >= day);
 
     /// <summary>The marks there are and what each is. A lane says which kind it is, so only what differs within one is left to say.</summary>
     private List<(string Shape, string Name)> Drawn()

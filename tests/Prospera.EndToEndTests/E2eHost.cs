@@ -20,14 +20,20 @@ public sealed class E2eHost : IAsyncDisposable
     private readonly E2eFixture fixture;
     private readonly WebApplicationFactory<Program> factory;
 
-    private E2eHost(E2eFixture fixture, WebApplicationFactory<Program> factory, string baseUrl) => (this.fixture, this.factory, BaseUrl) = (fixture, factory, baseUrl);
+    private readonly Noon noon;
+
+    private E2eHost(E2eFixture fixture, WebApplicationFactory<Program> factory, string baseUrl, Noon noon) => (this.fixture, this.factory, BaseUrl, this.noon) = (fixture, factory, baseUrl, noon);
 
     public string BaseUrl { get; }
+
+    /// <summary>Goes on to another date, where it was started on one.</summary>
+    public void GoOnTo(DateOnly today) => noon.Day = today;
 
     /// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
     internal static async Task<E2eHost> StartAsync(E2eFixture fixture, string database, DateOnly? today = null)
     {
         var baseUrl = $"http://localhost:{Foyer.Tests.Ports.Free()}";
+        var noon = new Noon { Day = today ?? default };
         var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
             b.UseEnvironment("Testing");
@@ -37,12 +43,12 @@ public sealed class E2eHost : IAsyncDisposable
             b.UseSetting("Self:BaseUrl", baseUrl + "/");
             b.UseUrls(baseUrl);
             b.ConfigureTestServices(s => Foyer.Tests.ProsperaOpen.OpenProsperaToAdults(s));
-            if (today is not { } day) return;
+            if (today is null) return;
             b.UseSetting("Modules", "foyer,prospera"); // a new database is ready sooner
             foreach (var (key, value) in AssistantDoor.Settings) b.UseSetting(key, value);
             b.ConfigureTestServices(s =>
             {
-                s.AddSingleton(sp => new HouseholdClock(new Noon(day), sp.GetRequiredService<Foyer.IZones>()));
+                s.AddSingleton(sp => new HouseholdClock(noon, sp.GetRequiredService<Foyer.IZones>()));
                 s.AddAssistantDoor();
             });
         });
@@ -51,7 +57,7 @@ public sealed class E2eHost : IAsyncDisposable
         await Task.Run(factory.StartServer);
         using var probe = new HttpClient();
         (await probe.GetAsync(baseUrl + "/health/live")).EnsureSuccessStatusCode();
-        return new(fixture, factory, baseUrl);
+        return new(fixture, factory, baseUrl, noon);
     }
 
     public IServiceProvider Services => factory.Services;
@@ -123,8 +129,9 @@ public sealed class E2eHost : IAsyncDisposable
     }
 
     /// <summary>Midday in Sydney's winter time, which is the same date there all year.</summary>
-    private sealed class Noon(DateOnly day) : TimeProvider
+    private sealed class Noon : TimeProvider
     {
-        public override DateTimeOffset GetUtcNow() => new(day, new TimeOnly(2, 0), TimeSpan.Zero);
+        public DateOnly Day { get; set; }
+        public override DateTimeOffset GetUtcNow() => new(Day, new TimeOnly(2, 0), TimeSpan.Zero);
     }
 }

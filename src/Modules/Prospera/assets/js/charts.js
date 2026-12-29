@@ -3,6 +3,8 @@
 // - The server wrote every date and amount into the page already, and this only shows them: no sums and no rounding here. A date's
 //   figures are in the <title> of its .hit column, as "Jan 2027: Forecast $15,820; Goal $18,000". A small chart has them in data-dates
 //   and data-values instead. Where a line is at each date is read back from its path.
+// - The narrow money flow picture (FlowChart.razor) has no dates: what is touched or pointed at says its own name and amounts, from its
+//   data-name and data-told.
 // - Without this script those <title>s are the browser's own tooltips. Here they are taken away once read, so there is only ever one.
 // - Names come from people: they are only ever set as text, or copied from the legend.
 (function () {
@@ -207,6 +209,27 @@
     tip.style.top = parseFloat(tip.style.top) + top - seen + 'px';
     seen = top;
   }, { capture: true, passive: true });
+
+  // The band or box of a money flow picture that is under the pointer or finger, which may have moved off what it first touched.
+  function flowAt(svg, event, by) {
+    var under = document.elementFromPoint(event.clientX, event.clientY), mark = under && svg.contains(under) ? under.closest('[data-flow]') : null;
+    if (!mark) { hide(); return; }
+    // What finds a thin band is drawn apart from the band, under everything.
+    var both = Array.from(svg.querySelectorAll('[data-flow="' + mark.dataset.flow + '"]')), said = both.find(function (el) { return el.dataset.name; });
+    var home = svg.closest('#over') || window.prosperaBeside();
+    if (tip.parentNode !== home) home.append(tip, spoken);
+    unmark();
+    svg.querySelectorAll('title').forEach(function (title) { title.remove(); });
+    current = { plot: svg, svg: svg, at: mark.dataset.flow, by: by };
+    both.forEach(function (el) { el.classList.add('is-at'); });
+    tip.replaceChildren();
+    make('p', 'chart-tip-date', tip).textContent = said.dataset.name;
+    make('p', 'chart-tip-said', tip).textContent = said.dataset.told;
+    // A box is left to be seen. A band can be as long as the picture, so there it is by the finger.
+    var box = svg.getBoundingClientRect(), wide = svg.viewBox.baseVal.width, scale = box.width / wide, node = said.querySelector('.flow-box, .flow-reach-box');
+    var part = node ? node.getBBox() : { x: (event.clientX - box.left) / scale, y: (event.clientY - box.top) / scale - EDGE, width: 0, height: 2 * EDGE };
+    place({ wide: wide, top: part.y, bottom: part.y + part.height }, { x: part.x + part.width / 2, half: part.width / 2 }, []);
+  }
 
   function unmark() {
     if (!current) return;
@@ -633,10 +656,11 @@
 
   // ---- Pointer ----
 
-  function plotOf(target) { return target instanceof Element ? target.closest('[data-plot]') : null; }
+  function plotOf(target) { return target instanceof Element ? target.closest('[data-plot], .flow-narrow > svg') : null; }
   function point(event, by) {
     var plot = plotOf(event.target);
-    if (plot) show(plot, plot.querySelector('svg'), nearest(plot.querySelector('svg'), event.clientX), by);
+    if (plot && plot.matches('.flow-narrow > svg')) flowAt(plot, event, by);
+    else if (plot) show(plot, plot.querySelector('svg'), nearest(plot.querySelector('svg'), event.clientX), by);
     return plot;
   }
 

@@ -6,7 +6,11 @@
 @($" {Rest}")
 
 @code {
-    private string Rest => Of.Meal is null ? Words.List([.. Of.Kinds.Select(id => Kinds.GetValueOrDefault(id, "")).Take(3)]) : Of.Inside;
+    private string Rest => Of.Meal is null ? Tags : Of.Inside;
+    private const int Few = 3;
+    private string Tags => Words.List([.. Of.Kinds.Select(id => Kinds.GetValueOrDefault(id, "")).Where(k => k.Length > 0).Take(All ? int.MaxValue : Few)]) + (!All && Of.Kinds.Count > Few ? $" +{Of.Kinds.Count - Few}" : "");
+    /// <summary>Every one of them, where there's only this food to say it of.</summary>
+    [Parameter] public bool All { get; set; }
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
     [Parameter, EditorRequired] public IReadOnlyDictionary<int, string> Kinds { get; set; } = null!;
 }

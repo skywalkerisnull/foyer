@@ -133,6 +133,17 @@ public class AlsoForTests(Containers containers)
             Assert.Equal($"{home.Jay}-{home.Egg}", (await api.RefusedAsync(HttpMethod.Post, "servings", named))[Yes]);
         }
 
+        // Nor does spelling it another way get past it, as the food there is is what's recorded.
+        var yoghurt = (await api.PostAsync<Food>("foods?baby_id=1", new Food { Name = "Yoghurt", Tier = FoodTier.Ingredient })).Id;
+        await ReactedAsync(api, home.Jay, yoghurt);
+        foreach (var name in (string[])["Yogurt", "yoghourt", "Strawberry yogurt"])
+        {
+            var named = Eaten(1);
+            named.NewFoods.Add(new NewFood { Name = name });
+            named.AlsoFor.Add(home.Jay);
+            Assert.Equal($"{home.Jay}-{yoghurt}", (await api.RefusedAsync(HttpMethod.Post, "servings", named))[Yes]);
+        }
+
         // For Jay alone it's as it always was.
         await api.PostAsync<CreateServingsResponse>("servings", Eaten(home.Jay, home.Egg));
     }

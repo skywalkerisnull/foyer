@@ -113,7 +113,7 @@ public class TimelineTests(Containers containers)
         // The mix is carried to an entry and back, and to other days.
         Assert.Contains($"/feeding/timeline/feed/{feed.Id}?day=2026-07-02&amp;view=list&amp;kind=1&amp;kind=2", both);
 
-        int Shown(string html) => System.Text.RegularExpressions.Regex.Count(html, "<section data-day=");
+        int Shown(string html) => int.Parse(System.Text.RegularExpressions.Regex.Match(html, "data-days=\"(\\d+)\"").Groups[1].Value);
         Assert.Equal(7, Shown(both));
         var month = await browser.PageAsync("/feeding/timeline?day=2026-07-31&view=list&days=30");
         Assert.Equal(30, Shown(month));
@@ -127,7 +127,7 @@ public class TimelineTests(Containers containers)
         Assert.Equal(7, Shown(await browser.PageAsync("/feeding/timeline?day=2026-07-02&days=12&from=never&kind=77")));
     }
 
-    /// <summary>Days with nothing among days with something say so each. With nothing at all it's said once, and what to do.</summary>
+    /// <summary>Days with nothing among days with something aren't drawn. With nothing at all it's said once, and what to do.</summary>
     [Fact]
     public async Task An_empty_view_says_what_to_try()
     {
@@ -147,7 +147,7 @@ public class TimelineTests(Containers containers)
 
             var some = Browsing.Words(await browser.PageAsync($"/feeding/timeline?day=2026-07-02&view={view}"));
             Assert.DoesNotContain(Said, some);
-            Assert.Contains("Nothing recorded", some);
+            Assert.DoesNotContain("Nothing recorded", some);
         }
     }
 
