@@ -135,7 +135,8 @@ internal static class HomeEndpoints
         // Sent with no subject in it, it's the household's. An empty one is a mistake, and the API says so.
         static string? SubjectOf(IFormCollection form) => form.TryGetValue("subject", out var subject) ? subject.ToString() : null;
 
-        static string PageOf(string setting, ModuleSet modules) => SettingsPlace.Of(setting, modules, adult: true, runs: false)?.Page ?? SettingsPlace.Shared;
+        // An app's go to its page, whatever they are and whether or not they are: being refused doesn't say which.
+        static string PageOf(string setting, ModuleSet modules) => SettingsPlace.Of(setting, modules, adult: true, runs: false, closed: modules.Known.Select(m => m.Id).ToHashSet(StringComparer.Ordinal))?.Page ?? SettingsPlace.Shared;
 
         // Back to where it was in the list it was changed in, or to the top with why it wasn't.
         app.MapPost("/running/say", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, RunningLook.Posted(form), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);

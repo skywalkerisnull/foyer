@@ -291,7 +291,7 @@
 
     private void Page(string address, string title, string about, bool differs)
     {
-        Find(differs, address, title, about, "Yours", []);
+        Find(differs, address, title, about, "Yours", [about]);
         pages.Add((address, title, about));
     }
 

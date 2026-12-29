@@ -122,14 +122,16 @@ public sealed partial class SettingsTabsTests(Services services)
         (await alex.GetAsync("/settings", Ct)).EnsureSuccessStatusCode();
         await PostAsync(alex, "/settings/apps", "/settings/part", [("id", "chores"), ("on", "false")]);
         await Arrangement.SettleAsync();
-        foreach (var who in new[] { alex, gran, robin }) await SameAsync(who, theirs, "chores.nothing");
+        foreach (var who in new[] { gran, robin }) await SameAsync(who, theirs, "chores.nothing");
+        // Whoever's in it knows what it has, and may still choose for when it's on again.
+        await SameAsync(alex, theirs, "chores.nothing", posts: false);
         Assert.DoesNotContain("Most jobs", await ReadAsync(alex, "/settings?q=most+jobs"));
         Assert.DoesNotContain("Most jobs", await ReadAsync(alex, "/settings?show=changed"));
         // And one this installation hasn't got is as one nobody ever made.
         string[] others = [.. new Beta().Info.Switches?.Select(s => s.Id) ?? [], .. new Beta().Info.Settings?.Select(s => s.Id) ?? [], "beta.anything"];
         foreach (var who in new[] { alex, gran, robin }) await SameAsync(who, others, "gone.nothing");
 
-        async Task SameAsync(HttpClient who, string[] ids, string never)
+        async Task SameAsync(HttpClient who, string[] ids, string never, bool posts = true)
         {
             foreach (var id in ids)
             {
@@ -138,7 +140,7 @@ public sealed partial class SettingsTabsTests(Services services)
                     Assert.Equal(await AskedAsync(who, ask, never), await AskedAsync(who, ask, id));
                 }
 
-                foreach (var to in new[] { "/settings/value", "/settings/reset", "/settings/feature", "/settings/yours", "/settings/yours/reset" })
+                foreach (var to in posts ? ["/settings/value", "/settings/reset", "/settings/feature", "/settings/yours", "/settings/yours/reset"] : Array.Empty<string>())
                 {
                     Assert.Equal((await PostAsync(who, "/settings", to, [("id", never), ("value", "false")])).Replace(never, "it", StringComparison.Ordinal), (await PostAsync(who, "/settings", to, [("id", id), ("value", "false")])).Replace(id, "it", StringComparison.Ordinal));
                 }

@@ -273,7 +273,7 @@ public sealed class SettingsCascadeTests(Services services)
     /// <summary>The page that comes back.</summary>
     private static async Task<string> PostAsync(HttpClient who, string to, params (string, string)[] fields)
     {
-        var token = System.Text.RegularExpressions.Regex.Match(await who.GetStringAsync("/settings/apps/chores", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        var token = System.Text.RegularExpressions.Regex.Match(await who.GetStringAsync("/settings", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
         var answer = await who.PostAsync(to, new FormUrlEncodedContent([KeyValuePair.Create("__RequestVerificationToken", token), .. fields.Select(f => KeyValuePair.Create(f.Item1, f.Item2))]), Ct);
         return answer.Headers.Location is { } there ? await who.GetStringAsync(there, Ct) : await answer.Content.ReadAsStringAsync(Ct);
     }
@@ -316,7 +316,8 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("Rota, for Robin", page);
         // Only what's not as usual is left in "Changed".
         var changed = await alex.GetStringAsync("/settings?show=changed", Ct);
-        Assert.Contains("chores.rota-1", changed);
+        Assert.Contains("/settings/apps/chores?at=chores.rota#chores.rota", changed);
+        Assert.Contains("Robin: off", changed);
         // A part opened to fewer is changed too, and search finds what isn't a setting.
         Assert.Contains("part-chores", changed);
         Assert.DoesNotContain("part-alpha", changed);
