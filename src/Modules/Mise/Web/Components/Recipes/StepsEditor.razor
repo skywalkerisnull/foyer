@@ -3,7 +3,7 @@
    works as a plain form post; htmx re-posts the same form and swaps in only #steps-editor. Rendered inside the
    recipe EditForm: the fields are named Form.Steps[i].… for its form binding. *@
 <section id="steps-editor" class="steps-editor" aria-labelledby="steps-heading">
-    @if (Error is not null) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+    @if (Error is not null) { <Alert Tone="AlertTone.Error" data-about>@Error</Alert> }
     <div class="steps-editor__head">
         <h2 class="t-h2" id="steps-heading">Steps</h2>
         <span class="t-small muted only-phone">Tap a timer to change it</span>

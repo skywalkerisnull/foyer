@@ -212,5 +212,11 @@ public class RecipeJourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("#source-error")).ToBeVisibleAsync();
         await page.LandsOnAsync("#source");
+
+        // A step's is about the steps, and comes before the line above the whole form.
+        await page.FillAsync("#source", "");
+        await page.EvaluateAsync("() => document.getElementById('step-1').value = 'Stir. '.repeat(700)");
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await page.LandsOnAsync("#steps-editor [data-about]");
     }
 }

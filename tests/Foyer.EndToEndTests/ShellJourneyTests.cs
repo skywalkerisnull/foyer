@@ -73,6 +73,62 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("#main [tabindex='-1']:focus, #main input:focus")).ToHaveCountAsync(0);
     }
 
+    /// <summary>The page has something wrong on it whatever was sent: Home Assistant can't be reached.</summary>
+    [Fact]
+    public async Task A_standing_warning_isnt_taken_for_a_refusal_and_one_folded_away_goes_to_the_first_thing_wrong()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false);
+        using (var api = await foyer.ApiAsync("parent"))
+        {
+            foreach (var (path, body) in new (string, object)[]
+            {
+                ("connections/home-assistant", new { address = "http://192.168.1.20:8123", token = Outside.HouseToken }),
+                ("weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }),
+            })
+            {
+                using var answer = await api.PutAsJsonAsync("/v1/" + path, body, TestContext.Current.CancellationToken);
+                Assert.True(answer.IsSuccessStatusCode, await answer.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+            }
+        }
+
+        foyer.Outside.Answering = false;
+        var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = Landing.Width, Height = Landing.Height }, HasTouch = true, ServiceWorkers = ServiceWorkerPolicy.Block });
+        var (main, standing) = (page.Locator("#main"), page.Locator("#main .wrong[data-standing]"));
+        await page.GotoAsync(new Uri(foyer.Address, "weather/place").ToString());
+        await Expect(standing).Not.ToHaveCountAsync(0);
+
+        // A search that finds something.
+        await page.GetByLabel("Town", new() { Exact = true }).FillAsync("Dubbo");
+        await main.GetByRole(AriaRole.Button, new() { Name = "Find", Exact = true }).ClickAsync();
+        await Expect(main.GetByText("Which one?")).ToBeInViewportAsync();
+        await Expect(standing).Not.ToHaveCountAsync(0);
+        await Expect(main).ToBeFocusedAsync();
+        // A good save.
+        await main.Locator("input[name=town]").First.CheckAsync();
+        await main.GetByRole(AriaRole.Button, new() { Name = "Use this town" }).ClickAsync();
+        await Expect(main.Locator(".note[role=status]")).ToBeInViewportAsync();
+        await Expect(standing).Not.ToHaveCountAsync(0);
+        await Expect(main).ToBeFocusedAsync();
+
+        // A real one, in a part of the page that comes back folded away.
+        await page.RouteAsync("**/weather/place", async route =>
+        {
+            if (route.Request.Method != "POST") { await route.ContinueAsync(); return; }
+            var got = await route.FetchAsync();
+            await route.FulfillAsync(new() { Response = got, Body = (await got.TextAsync()).Replace("<details open", "<details", StringComparison.Ordinal) });
+        });
+        await main.GetByText("Not in the list").ClickAsync();
+        await page.Locator("#name").FillAsync("Mallee Hollow");
+        await page.Locator("#latitude").FillAsync("up a bit");
+        await page.Locator("#longitude").FillAsync("150");
+        await main.GetByRole(AriaRole.Button, new() { Name = "Use this place" }).ClickAsync();
+        await page.LandsOnAsync("#main details[open] .wrong:not(:empty)");
+
+        // And one that its address tells of, which the page opened by itself has too.
+        await page.GotoAsync(new Uri(foyer.Address, "weather/place?problem=That+didn%27t+work").ToString());
+        await page.LandsOnAsync("#main .note.wrong");
+    }
+
     private static ILocator Area(IPage page, string name) => page.Locator("#switcher nav a").Filter(new() { HasText = name });
 
     private static async Task SwitchAsync(IPage page, string name)

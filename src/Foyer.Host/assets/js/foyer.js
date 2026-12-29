@@ -188,24 +188,39 @@
   let stay = null;
   document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.dataset.stay || e.submitter?.id || stay; });
 
-  // A form that comes back refused: the first thing wrong. What names a field comes before a line about the whole form, which stands
-  // above them all. Never a tick or a button, which a second press of Save with Space would press; nor an alarm going off, which has a name.
-  const NAMED = '#main :is([aria-invalid]:not([aria-invalid=false],[type=checkbox],[type=radio],button), .wrong:not([role=alert]), .field__error)';
-  const seen = el => el.closest('details:not([open])') || el.checkVisibility();
-  const worded = el => el.matches('[aria-invalid]') || el.textContent.trim() !== '';
-  const firstWrong = (named = NAMED) => {
-    const first = all => [...document.querySelectorAll(all)].find(el => worded(el) && seen(el));
-    const wrong = first(named) || (named === NAMED && first('#main [role=alert]:not([aria-labelledby])'));
+  // A form that comes back refused: the first thing wrong. What's about a field, or a part of the form (data-about), comes before a line
+  // about the whole form, which stands above them all. Never a tick or a button, which a second press of Save with Space would press; nor
+  // an alarm going off, which has a name, or a warning that's there whatever was sent (data-standing).
+  const MARKED = '#main [aria-invalid]:not([aria-invalid=false],[type=checkbox],[type=radio],button)';
+  const NAMED = MARKED + ', #main :is(.wrong:not([role=alert]), .field__error, [data-about]):not([data-standing])';
+  const shown = el => el.checkVisibility?.() ?? el.getClientRects().length > 0; // Safari has it from 17.4
+  const seen = el => el.closest('details:not([open])') || shown(el);
+  const worded = el => el.textContent.trim() !== '';
+  const firstOf = all => [...document.querySelectorAll(all)].find(el => (el.matches('[aria-invalid]') || worded(el)) && seen(el));
+  const byItself = () => [...document.querySelectorAll('#main [autofocus]')].find(shown);
+  // Space opens these.
+  const PICKERS = 'select, input:is([type=time],[type=date],[type=datetime-local],[type=month],[type=week],[type=color],[type=file])';
+  const firstWrong = (all = NAMED) => {
+    const wrong = firstOf(all) || (all === NAMED && firstOf('#main [role=alert]:not([aria-labelledby],[data-standing])')) || null;
+    if (!wrong) return null;
+    if (wrong.matches(PICKERS)) {
+      const its = (wrong.getAttribute('aria-describedby') ?? '').split(/\s+/).map(id => id && document.getElementById(id)), around = wrong.closest('.field, fieldset');
+      return [...its, ...(around?.querySelectorAll('.wrong, .field__error') ?? [])].find(el => el?.matches('.wrong, .field__error') && worded(el)) || around || wrong;
+    }
     // Some fields only name their message.
-    const box = wrong?.id && document.querySelector(`#main :is(input:not([type=checkbox],[type=radio]), select, textarea)[aria-describedby~="${CSS.escape(wrong.id)}"]`);
-    return box && seen(box) ? box : wrong;
+    const box = wrong.id && document.querySelector(`#main :is(input:not([type=checkbox],[type=radio]), textarea)[aria-describedby~="${CSS.escape(wrong.id)}"]`);
+    return box && !box.matches(PICKERS) && seen(box) ? box : wrong;
   };
-  // Where the answer to a form is another page, its address says that it was refused.
-  const saysNo = url => [...new URL(url, location.href).searchParams.keys()].some(k => /error$|^(problem|wrong|refused|kept|gone|changed|said|unsaid|unfinished)$/i.test(k));
+  // Where the answer to a form is another page, its address says whether it was refused.
+  const says = (url, what) => [...new URL(url, location.href).searchParams.keys()].some(k => what.test(k));
+  const NO = /error$|^(problem|wrong|refused|kept|gone|changed|said|unsaid|unfinished)$/i, YES = /^(saved|done|added)$/i;
   const isRefused = ({ requestConfig, xhr }) => {
     if (!requestConfig || requestConfig.verb === 'get') return false;
+    if (!xhr?.responseURL) return true;
+    if (says(xhr.responseURL, NO)) return true;
     const path = url => new URL(url, location.href).pathname;
-    return !xhr?.responseURL || path(xhr.responseURL) === path(requestConfig.path) || saysNo(xhr.responseURL);
+    // A form without an action goes to the address it's on, which can still have the last one's "saved".
+    return path(xhr.responseURL) === path(requestConfig.path) && (!says(xhr.responseURL, YES) || says(requestConfig.path, YES));
   };
   const land = el => {
     for (let folded; (folded = el.closest('details:not([open])'));) folded.open = true;
@@ -215,8 +230,8 @@
     requestAnimationFrame(() => el.scrollIntoView({ block: 'center' }));
   };
   // Where the browser opened the answer itself, and neither the page nor its address says where to look.
-  if (!location.hash && !document.querySelector('#main :is([autofocus], [data-land])') && (document.activeElement ?? document.body) === document.body) {
-    const wrong = saysNo(location.href) ? firstWrong() : firstWrong('#main [aria-invalid]:not([aria-invalid=false],[type=checkbox],[type=radio],button)');
+  if (!location.hash && !byItself() && !document.querySelector('#main [data-land]') && (document.activeElement ?? document.body) === document.body) {
+    const wrong = firstWrong(says(location.href, NO) ? NAMED : MARKED);
     if (wrong) land(wrong);
   }
 
@@ -229,7 +244,7 @@
     // Or where the page says to look: htmx is never told what came after an address's #.
     // Why it was refused comes before where they were: that could be a long way from it.
     const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]')
-      || (isRefused(e.detail) && (document.querySelector('#main [autofocus]') || firstWrong()));
+      || (isRefused(e.detail) && (byItself() || firstWrong()));
     stay = null;
     if (back) land(back); else document.getElementById('main')?.focus({ preventScroll: true });
   });

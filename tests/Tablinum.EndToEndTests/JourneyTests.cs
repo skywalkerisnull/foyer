@@ -239,5 +239,16 @@ public class JourneyTests(Services services, Browser browser)
         await page.GotoAsync(new Uri(foyer.Address, "tablinum/things/new").ToString());
         await Press(page.Locator("#main"), "Save").ClickAsync();
         await page.LandsOnAsync("#form-name");
+
+        // Space opens a list, and Save pressed twice with it would: what's wrong with it has the focus, and not the list.
+        await page.Locator("#form-name").FillAsync("Dishwasher");
+        await Press(page.Locator("#main"), "Save").ClickAsync();
+        await Expect(page.Locator("h1")).ToHaveTextAsync("Dishwasher");
+        await page.GotoAsync(new Uri(foyer.Address, "tablinum/upkeep/new").ToString());
+        await page.Locator("#form-name").FillAsync("Clean the filter");
+        await page.Locator("#form-thing").EvaluateAsync("list => list.options[list.selectedIndex].value = 'none of them'");
+        await Press(page.Locator("#main"), "Save").ClickAsync();
+        await Expect(page.Locator("#form-thing-error")).Not.ToBeEmptyAsync();
+        await page.LandsOnAsync("#form-thing-error");
     }
 }

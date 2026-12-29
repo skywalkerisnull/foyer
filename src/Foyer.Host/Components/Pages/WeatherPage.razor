@@ -17,9 +17,9 @@
             else
             {
                 <p><strong>@weather.Town</strong></p>
-                <p class="@(Old(days, HomeWeather.Stale) ? "wrong" : "n")">@HomeWeather.Age(days, Clock.GetUtcNow(), Zones.Home)</p>
-                @if (hours is not null && hours != days) { <p class="@(Old(hours, HomeWeather.Stale) ? "wrong" : "n")">By the hour: @HomeWeather.Age(hours, Clock.GetUtcNow(), Zones.Home)</p> }
-                @if (weather.Trouble.Length > 0) { <p class="wrong">@weather.Trouble</p> }
+                <p class="@(Old(days, HomeWeather.Stale) ? "wrong" : "n")" data-standing>@HomeWeather.Age(days, Clock.GetUtcNow(), Zones.Home)</p>
+                @if (hours is not null && hours != days) { <p class="@(Old(hours, HomeWeather.Stale) ? "wrong" : "n")" data-standing>By the hour: @HomeWeather.Age(hours, Clock.GetUtcNow(), Zones.Home)</p> }
+                @if (weather.Trouble.Length > 0) { <p class="wrong" data-standing>@weather.Trouble</p> }
                 <p class="n">@(weather.Source switch { WeatherSourceKind.HomeAssistant => "From your Home Assistant.", WeatherSourceKind.OpenMeteo => "From Open-Meteo.", _ => "Nobody has chosen where it comes from yet." })@(" ")
                     @if (Context.User.IsAdult()) { <a href="/weather/place">Where home is, and where the weather comes from</a> }</p>
             }
