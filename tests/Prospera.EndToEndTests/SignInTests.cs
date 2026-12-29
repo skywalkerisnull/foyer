@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using Microsoft.Playwright;
 
 namespace Prospera.EndToEndTests;
@@ -86,5 +87,18 @@ public class SignInTests(E2eFixture fixture)
 
         await page.GotoAsync(fixture.BaseUrl + "/prospera/people");
         Assert.DoesNotContain(fixture.BaseUrl + "/prospera/people", page.Url);
+    }
+
+    /// <summary>The shell leaves these where they are: Prospera's form has a list of what's wrong at its top, a link to each, with the focus.</summary>
+    [Fact]
+    public async Task A_refused_form_goes_to_the_list_of_whats_wrong()
+    {
+        var page = await fixture.SignInAsync($"alex-{Guid.NewGuid():N}", width: Landing.Width, height: Landing.Height);
+        await page.GotoAsync(fixture.BaseUrl + "/prospera/people/add");
+        var form = page.Locator("form[action='/prospera/people/add']");
+        await form.GetByLabel("Name").FillAsync(new string('x', 101));
+        await form.GetByRole(AriaRole.Button, new() { Name = "Add person" }).ClickAsync();
+        await Assertions.Expect(form.Locator(".field-error")).ToBeVisibleAsync();
+        await page.LandsOnAsync("form[action='/prospera/people/add'] .notice--error");
     }
 }
