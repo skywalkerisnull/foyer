@@ -104,7 +104,7 @@ public sealed class AnswerPagesTests
 
         var html = await DrawAsync<ForecastDetails>("/prospera/forecast/details", "details", run);
 
-        foreach (var id in new[] { car, Service.Id, moved }) Assert.Contains($"action=\"/prospera/forecast/details/{id}\"", html);
+        foreach (var id in new[] { car, Service.Id, moved }) Assert.Contains($"action=\"/prospera/forecast/details/{id}/again\"", html);
         Assert.Contains("aria-label=\"Will happen again: $900.00 on 1 December 2026\"", html);
         Assert.DoesNotContain("aria-label=\"One-off", html);
         Assert.Matches("(?s)What was said.*?\\$1,300\\.00 on 20 October 2026, Holidays.*?One-off, so it isn't repeated.*?>Undo<.*?Rainy day to Everyday.*?Will happen again: \\$50 a week.*?value=\"12\".*?>Undo<", html);
@@ -120,10 +120,10 @@ public sealed class AnswerPagesTests
     {
         var path = $"/prospera/transactions/{Service.Id}";
         var html = await DrawAsync<TransactionDetails>(path, "transaction", row: Service);
-        Assert.Matches($"(?s)In the forecast.*?action=\"{path}/answer\".*?name=\"kind\" value=\"2\".*?>One-off<.*?name=\"kind\" value=\"3\".*?>Will happen again<", html);
+        Assert.Matches($"(?s)In the forecast.*?action=\"{path}/answer/one-off\".*?>One-off<.*?action=\"{path}/answer/again\".*?>Will happen again<", html);
 
         html = await DrawAsync<TransactionDetails>(path, "transaction-answered", row: Service, answer: new() { Kind = PaymentAnswerKind.Again, Version = 77 });
-        Assert.Matches("(?s)In the forecast.*?<span>Will happen again</span>.*?name=\"kind\" value=\"1\".*?name=\"version\" value=\"77\".*?>Undo<", html);
+        Assert.Matches($"(?s)In the forecast.*?<span>Will happen again</span>.*?action=\"{path}/answer/undo\".*?name=\"version\" value=\"77\".*?>Undo<", html);
         Assert.DoesNotContain(">One-off<", html);
 
         // A coffee needs no answer, and one on a closed account can have none.

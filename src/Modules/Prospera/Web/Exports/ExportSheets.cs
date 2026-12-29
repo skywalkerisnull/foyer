@@ -175,6 +175,7 @@ internal static class ExportSheets
         }
 
         foreach (var gap in run.Gaps) assumed.AddRow(Cell.Text(Name(gap.AccountId, gap.Name)), Cell.Text(gap.Message));
+        foreach (var said in run.Answered) assumed.AddRow(Cell.Text(NextSteps.Which(said, names)), Cell.Text(NextSteps.Became(said)));
     }
 
     public static void AddGoals(this Workbook book, IReadOnlyList<GoalProgress> goals, HouseholdNames names, GoalEnvelopes envelopes, DateOnly today)

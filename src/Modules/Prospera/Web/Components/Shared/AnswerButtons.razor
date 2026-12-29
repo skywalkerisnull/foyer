@@ -3,16 +3,22 @@
 @if (Kind is PaymentAnswerKind.OneOff or PaymentAnswerKind.Again)
 {
     @if (Words) { <span>@Said(Kind)</span> }
-    @if (Can) { @Button(PaymentAnswerKind.None, "Undo", $"Undo {Said(Kind).ToLowerInvariant()}: {About}") }
+    @if (Can) { @Button(Undo, "Undo", $"Undo {Said(Kind).ToLowerInvariant()}: {About}") }
 }
 else if (Can)
 {
-    @if (!OnlyAgain) { @Button(PaymentAnswerKind.OneOff, "One-off", $"One-off: {About}") }
-    @Button(PaymentAnswerKind.Again, "Will happen again", $"Will happen again: {About}")
+    @if (!OnlyAgain) { @Button(OneOff, "One-off", $"One-off: {About}") }
+    @Button(Again, "Will happen again", $"Will happen again: {About}")
 }
 
 @code {
-    /// <summary>The form's address, without a query.</summary>
+    private const string OneOff = "one-off", Again = "again", Undo = "undo";
+
+    /// <summary>What each answer's address ends with, as there is one form for each. Unspecified for anything else, which the API refuses.</summary>
+    public static PaymentAnswerKind KindOf(string answer) =>
+        answer switch { OneOff => PaymentAnswerKind.OneOff, Again => PaymentAnswerKind.Again, Undo => PaymentAnswerKind.None, _ => PaymentAnswerKind.Unspecified };
+
+    /// <summary>The forms' address, without a query, but for its last part (<see cref="KindOf"/>).</summary>
     [Parameter, EditorRequired] public string Action { get; set; } = "";
     [Parameter] public PaymentAnswerKind Kind { get; set; }
     [Parameter] public uint Version { get; set; }
@@ -27,9 +33,8 @@ else if (Can)
 
     public static string Said(PaymentAnswerKind kind) => kind == PaymentAnswerKind.OneOff ? "One-off" : "Will happen again";
 
-    private RenderFragment Button(PaymentAnswerKind kind, string label, string says) =>
-        @<PostButton Action="@Action" Label="@label" Says="@says" Said="@(kind == PaymentAnswerKind.None ? "Taken back" : "Saved")">
-            <input type="hidden" name="kind" value="@((int)kind)" />
+    private RenderFragment Button(string answer, string label, string says) =>
+        @<PostButton Action="@($"{Action}/{answer}")" Label="@label" Says="@says" Said="@(answer == Undo ? "Taken back" : "Saved")">
             <input type="hidden" name="version" value="@Version" />
         </PostButton>;
 }

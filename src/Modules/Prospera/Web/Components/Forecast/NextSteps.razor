@@ -171,7 +171,7 @@
 
     /// <summary>When each one-off was, how much, and why it is left out. Never what it says on the statement.</summary>
     private static RenderFragment Each(ForecastGap gap) =>
-        @<text>
+        @<div class="stack stack--tight">
             @foreach (var one in gap.OneOffs)
             {
                 <div class="actions">
@@ -179,14 +179,22 @@
                     @if (one.TransactionId.Length > 0) { <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" About="@When(one.Cents, one.Date, "")" OnlyAgain="true" /> }
                 </div>
             }
-        </text>;
+        </div>;
 
     private static string When(long cents, Google.Type.Date on, string category) => $"{MoneyText.Format(cents)} on {DayText.Long(on)}{(category.Length > 0 ? $", {category}" : "")}";
 
+    /// <summary>The payment that someone answered about.</summary>
+    internal static string Which(ForecastAnswered one, HouseholdNames names) =>
+        When(one.Cents, one.Date, one.FromAccountId.Length > 0 ? $"{names.AccountName(one.FromAccountId)} to {names.AccountName(one.ToAccountId)}" : one.Category);
+
+    /// <summary>The answer, and what it counts for.</summary>
+    internal static string Became(ForecastAnswered one) =>
+        AnswerButtons.Said(one.Kind) + (one.Kind == PaymentAnswerKind.Again ? $": {MoneyText.Dollars(one.WeeklyCents)} a week" : ", so it isn't repeated");
+
     private RenderFragment Answer(ForecastAnswered one) =>
         @<li>
-            <div class="list-main">@When(one.Cents, one.Date, one.FromAccountId.Length > 0 ? $"{Names.AccountName(one.FromAccountId)} to {Names.AccountName(one.ToAccountId)}" : one.Category)
-                <small>@AnswerButtons.Said(one.Kind)@(one.Kind == PaymentAnswerKind.Again ? $": {MoneyText.Dollars(one.WeeklyCents)} a week" : ", so it isn't repeated")</small>
+            <div class="list-main">@Which(one, Names)
+                <small>@Became(one)</small>
             </div>
             <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" Kind="one.Kind" Version="one.Version" About="@When(one.Cents, one.Date, "")" Words="false" />
         </li>;
