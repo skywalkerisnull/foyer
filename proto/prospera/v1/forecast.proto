@@ -781,9 +781,9 @@ message ForecastLeftOut {
   string scenario_id = 1;
   // The change's id.
   string change_id = 2;
-  // What it was to do, in a few words.
+  // What it was to do, in a few words. Empty for an assistant.
   string summary = 3;
-  // Why it could not be made, in plain words.
+  // Why it could not be made, in plain words. Empty for an assistant.
   string reason = 4;
 }
 

@@ -154,6 +154,25 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.All(told.Gaps, g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));
         Assert.Null(told.Hindsight);
     }
+
+    /// <summary>A saved what-if that ends a bill which was deleted since: a member is told which change and why, and an assistant only that there is one.</summary>
+    [Fact]
+    public async Task An_assistant_hears_of_a_change_that_cannot_be_made_and_not_why()
+    {
+        await using var scene = await AssistantScene.CreateAsync(fixture);
+        var scenario = await scene.Home.PostAsync<Scenario>("/prospera/v1/scenarios", new CreateScenarioRequest { Name = "Cancel" });
+        await scene.Home.PostAsync<Scenario>($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest { Change = new() { EndFlow = new() { FlowId = scene.Power.Id, On = Day(2027, 3, 1) } } });
+        await scene.Home.DeleteRawAsync($"/prospera/v1/recurring/{scene.Power.Id}");
+        await scene.BothAllowAsync();
+        using var assistant = await scene.AssistantAsync(fixture);
+        var request = new CompareScenariosRequest { Years = 1, Combinations = { new Combination { ScenarioIds = { scenario.Id } } } };
+
+        var own = Assert.Single(Assert.Single((await new ProsperaApiClient(scene.Home.Client).CompareScenariosAsync(request, Ct)).Combinations).Forecast.LeftOut);
+        var told = Assert.Single(Assert.Single((await new ProsperaApiClient(assistant).CompareScenariosAsync(request, Ct)).Combinations).Forecast.LeftOut);
+
+        Assert.True(own.Summary.Length > 0 && own.Reason.Length > 0);
+        Assert.Equal((own.ScenarioId, own.ChangeId, "", ""), (told.ScenarioId, told.ChangeId, told.Summary, told.Reason));
+    }
 }
 
 /// <summary>Every forecast waits for this once after a change, so it may not add much to one.</summary>

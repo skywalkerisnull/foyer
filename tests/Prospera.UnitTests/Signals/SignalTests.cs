@@ -141,6 +141,57 @@ public class SignalTests
         Assert.Empty(Now(Out([.. Weekly(25, 0, -50_00), tyres], 25), Step.UsualSizes).Unusual);
     }
 
+    /// <summary>$500 each week, and one of several weeks at once: before the weeks it is for, or after them. The next comes when it would have.</summary>
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(3, false)]
+    public void Several_weeks_paid_at_once_are_no_one_off(int times, bool isEarly)
+    {
+        foreach (var isTransfer in new[] { false, true })
+        {
+            var sign = isTransfer ? 1 : -1;
+            // It stands for the weeks 8 and those before, or those after.
+            var weeks = Enumerable.Range(0, 104).Where(w => isEarly ? w <= 8 - times || w > 8 : w < 8 || w >= 8 + times);
+            var flow = Out([.. weeks.Select(w => Paid(Today.AddDays((-7 * w) - 3), sign * 500_00, "Any Agent")), Paid(Today.AddDays(-59), sign * 500_00 * times, "Any Agent")]) with { MoneyOut = !isTransfer, IsTransfer = isTransfer };
+
+            var said = Now(flow, Step.UsualSizes);
+
+            Assert.Empty(said.Unusual);
+            Assert.Equal(sign * 500_00, said.For(1));
+        }
+    }
+
+    /// <summary>Twice to three times as much in an ordinary week is unusual, by other words or by the same. In a gap it is only for that when the words are the same.</summary>
+    [Theory]
+    [InlineData("Any Motors", 2, false, 1)]
+    [InlineData("Any Agent", 2, false, 1)]
+    [InlineData("Any Agent", 3, false, 1)]
+    [InlineData("Any Motors", 2, true, 1)]
+    [InlineData("Any Agent", 2, true, 0)]
+    // The gap is of two weeks, and it is worth six.
+    [InlineData("Any Agent", 6, true, 1)]
+    public void A_car_of_twice_a_usual_sum_is_still_found(string words, int times, bool isGap, int found)
+    {
+        var flow = Out([.. Weekly(104, 8, -500_00, "Any Agent"), .. Weekly(isGap ? 7 : 8, 0, -500_00, "Any Agent"), Paid(Today.AddDays(-58), -500_00 * times - 1_00, words)]);
+        // The one it would be paid with isn't there.
+        if (isGap) flow = flow with { Payments = [.. flow.Payments.Where(p => p.On != Today.AddDays(-59))] };
+
+        Assert.Equal(found, Now(flow, Step.UsualSizes).Unusual.Count);
+    }
+
+    /// <summary>Paid ahead this week, nobody can say yet: it counts until the next comes, or was due for all that it could be for.</summary>
+    [Fact]
+    public void One_just_paid_ahead_counts_until_it_is_plain()
+    {
+        PaymentFlow Since(int weeks, bool goesOn) => Out([.. Weekly(104, weeks, -500_00, "Any Agent"), Paid(Today.AddDays((-7 * weeks) + 4), -1_500_00, "Any Agent"), .. goesOn ? Weekly(weeks - 1, 0, -500_00, "Any Agent") : []]);
+
+        Assert.Empty(Now(Since(1, false), Step.UsualSizes).Unusual);
+        Assert.Empty(Now(Since(3, false), Step.UsualSizes).Unusual);
+        Assert.Single(Now(Since(2, true), Step.UsualSizes).Unusual);
+    }
+
     /// <summary>Groceries of $100 to $300, whose middle is $200 and whose spread is $74: the limits are $385, $422 and $497 at 2.5, 3 and 4.</summary>
     [Theory]
     [InlineData(-380_00, 0)]

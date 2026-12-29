@@ -205,7 +205,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             {
                 ran.Changes.Where(c => leftOut.ContainsKey(c.Id)).Select(c => new ForecastLeftOut
                 {
-                    ScenarioId = c.ScenarioId.ToString(), ChangeId = c.Id.ToString(), Summary = ChangeMapper.Summary(c, ran.Names), Reason = leftOut[c.Id],
+                    ScenarioId = c.ScenarioId.ToString(), ChangeId = c.Id.ToString(), Summary = built.IsForAssistant ? "" : ChangeMapper.Summary(c, ran.Names), Reason = built.IsForAssistant ? "" : leftOut[c.Id],
                 }),
             },
             ReplacedGrowthRates =
