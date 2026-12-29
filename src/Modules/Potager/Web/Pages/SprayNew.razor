@@ -93,6 +93,24 @@
         Form ??= new() { Id = Guid.CreateVersion7().ToString(), Product = For, At = Now };
     }
 
+    /// <summary>One that waited, and a bed was removed meanwhile: the others are saved all the same, and it says so. With none left it's kept, to be put right.</summary>
+    private async Task<bool> StillThereAsync(Spray spray)
+    {
+        var (named, there) = (spray.BedIds.Count + spray.PlantingIds.Count, (await Api.PlantingsAsync(ct: Context.RequestAborted)).Select(p => p.Id).Concat(beds.Select(b => b.Id)).ToHashSet());
+        foreach (var ids in new[] { spray.BedIds, spray.PlantingIds }) foreach (var gone in ids.Where(id => !there.Contains(id)).ToList()) ids.Remove(gone);
+        var left = spray.BedIds.Count + spray.PlantingIds.Count;
+        if (left == named) return true;
+        const string Gone = "Something else that was sprayed has been removed since.";
+        if (left > 0)
+        {
+            if (spray.Note.Length + Gone.Length < 500) spray.Note = $"{spray.Note} {Gone}".Trim();
+            return true;
+        }
+
+        Nav.NavigateTo(Later.Refused("/potager/spray/new", "What was sprayed has been removed. Choose again.") + "&keep=1");
+        return false;
+    }
+
     private async Task SaveAsync()
     {
         var spray = new Spray { Id = Form!.Id ?? "", ProductId = Form.Product ?? "", Note = Form.Note ?? "", BedIds = { Ticked("beds") }, PlantingIds = { Ticked("plantings") } };
@@ -101,6 +119,7 @@
         // What was typed for another before this one was chosen isn't about it.
         var asks = products.FirstOrDefault(p => p.Id == Form.Product)?.HasWithholdingDays == false;
         if (asks && !string.IsNullOrWhiteSpace(Form.Days)) spray.WithholdingDays = int.TryParse(Form.Days.Trim(), out var days) ? days : -1;
+        if (Later.Is(Context) && !await StillThereAsync(spray)) return;
         try
         {
             var saved = await Api.RecordSprayAsync(spray, asks && Form.Unsaid, Context.RequestAborted);
@@ -108,7 +127,7 @@
         }
         catch (ApiValidationException ex)
         {
-            if (Later.Is(Context)) Nav.NavigateTo(Later.Refused("/potager/spray/new", ex));
+            if (Later.Is(Context)) Nav.NavigateTo(Later.Kept("/potager/spray/new", ex));
             errors = ex.Fields;
             // Sending it again is meant this time.
             if (errors.ContainsKey("id")) Form.Id = Guid.CreateVersion7().ToString();

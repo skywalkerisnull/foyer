@@ -43,7 +43,9 @@ public sealed class ReadyNotices(PotagerDbContext db, INotifier notifier, Garden
             }
 
             // Picked, finished or changed while it was being said: whoever did that had nothing to withdraw yet.
-            if (sent > before && !await db.Plantings.AnyAsync(x => x.Id == p.Id && x.FinishedOn == null && x.ReadyOn == p.Its && !db.Harvests.Any(h => h.PlantingId == x.Id), ct)) await notifier.WithdrawAsync(PotagerModule.Id, About(p.Id.ToString()), ct: ct);
+            // And whoever sprayed it.
+            if (sent > before && (!await db.Plantings.AnyAsync(x => x.Id == p.Id && x.FinishedOn == null && x.ReadyOn == p.Its && !db.Harvests.Any(h => h.PlantingId == x.Id), ct)
+                || !(await sprayings.NowAsync(ct, today.AddDays(-1))).ByPlanting[p.Id].ToHashSet().SetEquals(sprayed.ByPlanting[p.Id]))) await notifier.WithdrawAsync(PotagerModule.Id, About(p.Id.ToString()), ct: ct);
         }
 
         return sent;

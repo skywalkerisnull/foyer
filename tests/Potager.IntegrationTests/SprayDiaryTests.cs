@@ -31,11 +31,13 @@ public sealed partial class SprayDiaryTests(Services services)
     {
         await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
         using var api = await foyer.ApiAsync("parent");
+        // Opening Foyer is what makes someone known.
+        await api.ReadAsync("/v1/assistants");
         var bed = await api.BedAsync();
         var planting = await api.PlantingAsync("Tomatoes", bed, 60, 10);
         var at = Moment(1);
         var saved = await api.AddAsync(Sprays, new { spray = new { productId = await ProductAsync(api), bedIds = new[] { bed }, sprayedAt = at } });
-        Assert.Equal(("Test", "Copper", "Back fence", 3), ((string)saved["sprayedBy"]!, (string)saved["productName"]!, (string)saved["where"]!, (int)saved["withholdingDays"]!));
+        Assert.Equal(("Test", "Copper", "Back fence", 3), (((string)saved["sprayedBy"]!).Split(' ')[0], (string)saved["productName"]!, (string)saved["where"]!, (int)saved["withholdingDays"]!));
         Assert.Equal(DateTimeOffset.Parse(at, CultureInfo.InvariantCulture).ToUnixTimeSeconds(), DateTimeOffset.Parse((string)saved["sprayedAt"]!, CultureInfo.InvariantCulture).ToUnixTimeSeconds());
         // The day of spraying isn't one of the three.
         var until = Assert.Single((await api.ReadAsync(Sprays)).All("noPicking"))!;
@@ -43,10 +45,8 @@ public sealed partial class SprayDiaryTests(Services services)
         Assert.StartsWith("No picking until ", await SaysAsync(api, planting), StringComparison.Ordinal);
         Assert.Contains((await api.ReadAsync("/potager/v1/garden")).All("beds").Single()!.All("marks"), m => (string)m! == "MARK_NO_PICKING");
 
-        // A label's figure put right is for the next one.
-        var product = (await api.ReadAsync(Products)).All("products").Single()!;
-        product["withholdingDays"] = 20;
-        (await api.PutAsJsonAsync($"{Products}/{(string)product["id"]!}", product, Ct)).EnsureSuccessStatusCode();
+        // A label's figure put right is for the next one, until somebody says it was wrong before too.
+        await DaysAsync(api, 20);
         Assert.Equal(3, (int)(await api.ReadAsync(Sprays)).All("sprays").Single()!["withholdingDays"]!);
     }
 

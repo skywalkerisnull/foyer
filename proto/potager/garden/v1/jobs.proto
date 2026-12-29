@@ -72,6 +72,8 @@ message Job {
   string worse_from = 11;
   // For a box to fill: when it was first seen to need it, RFC 3339 in UTC, so two on one day are told apart. Empty until it's been looked at.
   string seen_from = 12;
+  // For something to pick: the bed it's in. Empty when it's in none.
+  string bed_id = 13;
 }
 
 message ListJobsRequest {}

@@ -27,9 +27,10 @@
   function held(change) {
     const days = foyer.field(change, 'label-days');
     if (days === null || days === '') return 'Check the label before picking';
-    if (+days === 0) return '';
+    // This phone's days may be older than the home's, so none here isn't none.
+    if (+days === 0) return 'Check the label before picking: 0 days, by what this phone has';
     const [year, month, day] = foyer.field(change, 'Form.At').slice(0, 10).split('-').map(Number);
-    return 'No picking until ' + new Intl.DateTimeFormat('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(year, month - 1, day + +days + 1));
+    return 'No picking until at least ' + new Intl.DateTimeFormat('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(year, month - 1, day + +days + 1)) + ', by the days this phone has';
   }
 
   foyer.canWait([
@@ -125,6 +126,40 @@
     if (!said) form.append(said = Object.assign(document.createElement('input'), { type: 'hidden', name: 'label-days' }));
     said.value = its ?? days?.value.trim() ?? '';
   }
+
+  // One that was sent and refused, to be put right: its form as it was filled in, with what there still is to choose.
+  const SPRAYS = /^\/potager\/spray(\/new)?$/;
+  function putRight() {
+    if (!SPRAYS.test(location.pathname) || foyer.offline()) return;
+    const asked = new URLSearchParams(location.search);
+    // Saved from its form, under its own id.
+    for (const change of foyer.waiting().filter(c => SPRAY.test(c.url) && asked.has('recorded') && foyer.field(c, 'Form.Id') === asked.get('recorded'))) foyer.forget(change.id);
+    const wrap = document.querySelector('main .wrap');
+    if (!wrap) return;
+    wrap.querySelectorAll('[data-again]').forEach(note => note.remove());
+    for (const change of foyer.waiting().filter(c => SPRAY.test(c.url) && c.why)) {
+      if (asked.get('again') === change.id) { fill(change); continue; }
+      const note = Object.assign(document.createElement('div'), { className: 'note' }), says = Object.assign(document.createElement('p'), { textContent: `Not saved yet: ${change.label}. ${change.why} ` });
+      note.dataset.again = '';
+      says.append(Object.assign(document.createElement('a'), { href: '/potager/spray/new?again=' + change.id, textContent: 'Put it right' }));
+      note.append(says);
+      wrap.querySelector('.head')?.after(note);
+    }
+  }
+  function fill(change) {
+    const form = document.querySelector('main form[data-home]');
+    if (!form || form.dataset.filled) return;
+    form.dataset.filled = '1';
+    for (const box of form.querySelectorAll('[name=beds],[name=plantings]')) box.checked = ticked(change, box.name).includes(box.value);
+    form.querySelector('[name=plantings]:checked')?.closest('details')?.setAttribute('open', '');
+    for (const name of ['Form.Id', 'Form.Product', 'Form.Days', 'Form.At', 'Form.Note']) {
+      const said = foyer.field(change, name), box = form.elements[name];
+      if (box && said !== null) box.value = said;
+    }
+    if (form.elements['Form.Unsaid']) form.elements['Form.Unsaid'].checked = foyer.field(change, 'Form.Unsaid') !== null;
+    form.before(Object.assign(document.createElement('p'), { className: 'wrong', role: 'alert', textContent: change.why }));
+  }
+  foyer.onPage(putRight);
 
   // A form kept earlier has the id of whatever was last recorded from it, and so has one come back to.
   function renew() {

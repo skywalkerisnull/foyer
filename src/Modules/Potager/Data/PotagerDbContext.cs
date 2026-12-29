@@ -26,6 +26,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
     public DbSet<SprayEntity> Sprays => Set<SprayEntity>();
     public DbSet<SprayBedEntity> SprayBeds => Set<SprayBedEntity>();
     public DbSet<SprayPlantingEntity> SprayPlantings => Set<SprayPlantingEntity>();
+    public DbSet<PlantingMoveEntity> PlantingMoves => Set<PlantingMoveEntity>();
     public DbSet<SprayWaitEntity> SprayWaits => Set<SprayWaitEntity>();
 
     protected override void OnModelCreating(ModelBuilder model)
@@ -196,11 +197,16 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
         });
         model.Entity<SprayEntity>(e =>
         {
-            e.ToTable("sprays", t => t.HasCheckConstraint("ck_sprays_withholding", "withholding_days BETWEEN 0 AND 365"));
+            e.ToTable("sprays", t =>
+            {
+                t.HasCheckConstraint("ck_sprays_withholding", "withholding_days BETWEEN 0 AND 365");
+                t.HasCheckConstraint("ck_sprays_asked", "asked_days IS NULL OR (asked_days BETWEEN 0 AND 365 AND withholding_days IS NOT NULL)");
+            });
             e.Property(s => s.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(s => s.ProductId).HasColumnName("product_id");
             e.Property(s => s.SprayedAt).HasColumnName("sprayed_at");
             e.Property(s => s.WithholdingDays).HasColumnName("withholding_days");
+            e.Property(s => s.AskedDays).HasColumnName("asked_days");
             e.Property(s => s.Note).HasColumnName("note").HasMaxLength(500);
             e.Property(s => s.SprayedBy).HasColumnName("sprayed_by");
             e.Property(s => s.RecordedAt).HasColumnName("recorded_at");
@@ -225,6 +231,18 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(p => p.PlantingId).HasColumnName("planting_id");
             e.HasOne(p => p.Spray).WithMany(s => s.Plantings).HasForeignKey(p => p.SprayId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(p => p.Planting).WithMany().HasForeignKey(p => p.PlantingId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<PlantingMoveEntity>(e =>
+        {
+            e.ToTable("planting_moves");
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.PlantingId).HasColumnName("planting_id");
+            e.Property(m => m.FromBedId).HasColumnName("from_bed_id");
+            e.Property(m => m.ToBedId).HasColumnName("to_bed_id");
+            e.Property(m => m.MovedAt).HasColumnName("moved_at");
+            e.HasOne<PlantingEntity>().WithMany(p => p.Moves).HasForeignKey(m => m.PlantingId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<BedEntity>().WithMany().HasForeignKey(m => m.FromBedId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<BedEntity>().WithMany().HasForeignKey(m => m.ToBedId).OnDelete(DeleteBehavior.SetNull);
         });
         model.Entity<SprayWaitEntity>(e =>
         {
@@ -420,6 +438,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.Property(h => h.Id).HasColumnName("id").ValueGeneratedNever();
             e.Property(h => h.PlantId).HasColumnName("plant_id");
             e.Property(h => h.PlantingId).HasColumnName("planting_id");
+            e.Property(h => h.TreeId).HasColumnName("tree_id");
             e.Property(h => h.PickedOn).HasColumnName("picked_on");
             e.Property(h => h.Amount).HasColumnName("amount").HasPrecision(9, 3);
             e.Property(h => h.Unit).HasColumnName("unit");
@@ -431,6 +450,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
             e.HasIndex(h => h.PickedOn);
             e.HasOne(h => h.Plant).WithMany().HasForeignKey(h => h.PlantId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(h => h.Planting).WithMany().HasForeignKey(h => h.PlantingId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(h => h.Tree).WithMany().HasForeignKey(h => h.TreeId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne<PersonRow>().WithMany().HasForeignKey(h => h.PickedBy).OnDelete(DeleteBehavior.SetNull);
         });
     }

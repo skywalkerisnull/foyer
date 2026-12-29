@@ -2,6 +2,7 @@
 @page "/potager/spray/products/{Id:guid}"
 @inject PotagerClient Api
 @inject NavigationManager Nav
+@inject GardenClock Clock
 <PageTitle>@title</PageTitle>
 @if (Form is not null)
 {
@@ -9,6 +10,19 @@
         <div class="head"><h1>@title</h1></div>
         @if (away) { <p class="note">You've removed this. It's kept for what was sprayed.</p> }
         @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
+        @if (asked.Count > 0)
+        {
+            <section id="asked">
+                <h2>Was this wrong before too?</h2>
+                <p>The days before picking are now @now. @(asked.Count == 1 ? "This was" : "These were") sprayed with other days, and the longer goes until you say.</p>
+                @Sprayed(asked)
+                <form method="post" action="/potager/spray/products/days">
+                    <AntiforgeryToken /><input type="hidden" name="id" value="@Id" /><input type="hidden" name="days" value="@now" />
+                    @foreach (var s in asked) { <input type="hidden" name="sprays" value="@s.Id" /> }
+                    <div class="btns"><button class="btn p" name="wrong" value="true">Yes, use @now for @(asked.Count == 1 ? "it" : "them") too</button><button class="btn" name="wrong" value="false">No, @(asked.Count == 1 ? "it was" : "they were") right</button></div>
+                </form>
+            </section>
+        }
         <section>
             <p>Copy these from the label on your own bottle. Foyer doesn't know any product, and never suggests one or an amount.</p>
             <form method="post" @onsubmit="SaveAsync" @formname="product" novalidate>
@@ -27,6 +41,14 @@
                 <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/spray">Cancel</a></div>
             </form>
         </section>
+        @if (others.Count > 0)
+        {
+            <section id="others">
+                <h2>Sprayed with other days</h2>
+                <p class="n">These keep the days they were recorded with.</p>
+                @Sprayed(others)
+            </section>
+        }
         @if (Id is not null && !away)
         {
             <section>
@@ -57,9 +79,13 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
     private bool away;
+    private int now;
+    private IReadOnlyList<Spray> asked = [], others = [];
     private string title = "Something you spray";
 
     private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    private RenderFragment Sprayed(IEnumerable<Spray> sprays) => @<text>@foreach (var s in sprays) { <div class="li"><span class="grow"><strong>@s.Where</strong><small>@GardenText.Moment(s.SprayedAt, Clock) · @(s.WithholdingDays == 1 ? "1 day" : s.WithholdingDays + " days") before picking</small></span></div> }</text>;
 
     protected override async Task OnInitializedAsync()
     {
@@ -72,20 +98,31 @@
     {
         var p = (await Api.SprayProductsAsync(Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
         (title, away) = (p.Name, p.PutAway);
+        if (p.HasWithholdingDays)
+        {
+            now = p.WithholdingDays;
+            var its = await SpraysAsync(p.Id);
+            (asked, others) = ([.. its.Where(s => s.HasAskedDays)], [.. its.Where(s => !s.HasAskedDays && s.HasWithholdingDays && s.WithholdingDays != now)]);
+        }
+
         return new() { Revision = p.Revision, Name = p.Name, UsedFor = p.UsedFor, Rain = p.RainFreeHours > 0 ? p.RainFreeHours.ToString() : "", Hot = p.MaxC > 0 ? p.MaxC.ToString() : "", Picking = p.HasWithholdingDays ? p.WithholdingDays.ToString() : "", Again = p.ReapplyDays > 0 ? p.ReapplyDays.ToString() : "", Bees = p.BeeWarning, Note = p.Note };
     }
 
     /// <summary>Empty is "doesn't say", and what isn't a number, or is none, is refused.</summary>
     private static int Number(string? text) => string.IsNullOrWhiteSpace(text) ? 0 : int.TryParse(text.Trim(), out var n) && n != 0 ? n : -1;
 
+    private async Task<IEnumerable<Spray>> SpraysAsync(string product) => (await Api.SpraysAsync(ct: Context.RequestAborted)).Sprays.Where(s => s.ProductId == product);
+
     private async Task SaveAsync()
     {
+        var ask = false;
         try
         {
             var said = new SprayProduct { Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", UsedFor = Form.UsedFor ?? "", RainFreeHours = Number(Form.Rain), MaxC = Number(Form.Hot), BeeWarning = Form.Bees, ReapplyDays = Number(Form.Again), Note = Form.Note ?? "" };
             // Here none is an answer, and empty is another.
             if (!string.IsNullOrWhiteSpace(Form.Picking)) said.WithholdingDays = int.TryParse(Form.Picking.Trim(), out var days) ? days : -1;
-            _ = Id is null ? await Api.AddSprayProductAsync(said, Context.RequestAborted) : await Api.SaveSprayProductAsync(said, Context.RequestAborted);
+            var saved = Id is null ? await Api.AddSprayProductAsync(said, Context.RequestAborted) : await Api.SaveSprayProductAsync(said, Context.RequestAborted);
+            ask = Id is not null && (await SpraysAsync(saved.Id)).Any(s => s.HasAskedDays);
         }
         catch (ApiValidationException ex)
         {
@@ -94,6 +131,6 @@
             return;
         }
 
-        Nav.NavigateTo("/potager/spray");
+        Nav.NavigateTo(ask ? $"/potager/spray/products/{Id}#asked" : "/potager/spray");
     }
 }

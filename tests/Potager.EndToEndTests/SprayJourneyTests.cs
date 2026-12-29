@@ -122,8 +122,23 @@ public class SprayJourneyTests(Services services, Browser browser)
         await GoAsync("jobs");
         await Expect(page.Locator("main")).ToContainTextAsync("Spray again: Shed oil on Back bed");
         await Expect(page.Locator("main")).Not.ToContainTextAsync("Pick tomatoes");
+        // The days were wrong, and somebody has to say whether they were for that one too.
+        await GoAsync("spray");
+        await page.Locator("a[href^='/potager/spray/products/']").First.TapAsync();
+        await page.GetByLabel("Days before picking").FillAsync("7");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await Expect(page.Locator("#asked")).ToContainTextAsync("Was this wrong before too?");
+        var asking = new Uri(page.Url).AbsolutePath.TrimStart('/');
+        if (script) await EachFitsAsync(foyer, context, "asked", asking, "potager/spray");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Yes, use 7 for it too" }).TapAsync();
+        await Expect(page.Locator("#asked")).ToHaveCountAsync(0);
+        await GoAsync("spray");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Remove Shed oil" }).TapAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Remove this spray?");
+        if (script) await EachFitsAsync(foyer, context, "remove", new Uri(page.Url).AbsolutePath.TrimStart('/'));
         if (!script) return;
         await AddAsync("spray-products", new { name = "Copper" });
+        await AddAsync("beds", new { name = "Corner tree", kind = "BED_KIND_TREE" });
         await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
     }
 

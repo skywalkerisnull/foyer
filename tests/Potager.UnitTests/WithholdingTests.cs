@@ -5,10 +5,10 @@ namespace Potager.UnitTests;
 public class WithholdingTests
 {
     // A Sunday.
-    private static readonly DateOnly Day = new(2027, 1, 3), Planted = new(2026, 10, 1);
+    private static readonly DateOnly Day = new(2027, 1, 3);
 
-    private static Sprayed Spray(int? days, DateOnly? on = null, int hour = 7, DateOnly? planted = null, string product = "Copper") =>
-        new(Guid.NewGuid(), Guid.NewGuid(), product, new DateTimeOffset((on ?? Day).ToDateTime(new(hour, 0)), TimeSpan.Zero), on ?? Day, days, planted ?? Planted);
+    private static Sprayed Spray(int? days, DateOnly? on = null, int hour = 7, string product = "Copper") =>
+        new(Guid.NewGuid(), Guid.NewGuid(), product, new DateTimeOffset((on ?? Day).ToDateTime(new(hour, 0)), TimeSpan.Zero), on ?? Day, days);
 
     [Theory]
     [InlineData(1, "2027-01-05")]
@@ -33,12 +33,15 @@ public class WithholdingTests
         Assert.Equal("Sprayed yesterday with Copper: check the label before picking.", Withholding.On(Day.AddDays(1), [Spray(null)])!.Says(Day.AddDays(1)));
     }
 
+    [Theory]
+    [InlineData(1, 14, 14), InlineData(14, 1, 14), InlineData(0, 3, 3), InlineData(3, null, 3), InlineData(null, null, null)]
+    public void Until_somebody_says_which_days_were_right_the_longer_goes(int? own, int? asked, int? goes) => Assert.Equal(goes, Withholding.Longer(own, asked));
+
     [Fact]
-    public void What_went_in_after_isnt_covered_and_what_went_in_that_day_is()
+    public void Picked_from_nobody_says_where_it_names_the_tree()
     {
-        Assert.Null(Withholding.On(Day.AddDays(1), [Spray(7, planted: Day.AddDays(1))]));
-        Assert.Null(Withholding.On(Day.AddDays(1), [Spray(null, planted: Day.AddDays(1))]));
-        Assert.NotNull(Withholding.On(Day.AddDays(1), [Spray(7, planted: Day)]));
+        Assert.Equal("It doesn't say where from, and Lemon was sprayed yesterday with Copper, 14 days on the label.", Withholding.On(Day.AddDays(1), [Spray(14)])!.PickedPerhaps("Lemon", Day.AddDays(1)));
+        Assert.Equal("It doesn't say where from, and Lemon was sprayed yesterday with Copper, with no days before picking recorded.", Withholding.On(Day.AddDays(1), [Spray(null)])!.PickedPerhaps("Lemon", Day.AddDays(1)));
     }
 
     [Fact]

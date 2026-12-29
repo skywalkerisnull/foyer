@@ -127,8 +127,9 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         var product = await HeldAsync(id, context.CancellationToken) ?? throw Rpc.NotFound("Product");
         if (said.Revision.Length > 0 && said.Revision != Revisions.Of(product.UpdatedAt)) Problems.Throw("revision", Revisions.Changed);
         await SaveAsync(product, said, context.CancellationToken);
-        await FillInAsync(product, context.CancellationToken);
+        await DaysSaidAsync(product, context.CancellationToken);
         await held.CommitAsync(context.CancellationToken);
+        await NotReadyAsync(id);
         return new() { Product = ToContract(product) };
     }
 

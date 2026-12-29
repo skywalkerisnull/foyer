@@ -17,6 +17,12 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var (today, ct) = (clock.Today, context.CancellationToken);
         var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), conditions, clock, sprayings, ct);
         var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom)) } };
+        Guid[] picks = [.. due.Where(j => j.Key.Sort == JobSort.Harvest).Select(j => j.Key.About)];
+        if (picks.Length > 0)
+        {
+            var beds = await db.Plantings.AsNoTracking().Where(p => picks.Contains(p.Id)).ToDictionaryAsync(p => p.Id.ToString(), p => p.BedId, ct);
+            foreach (var job in response.Jobs.Where(j => j.Kind == JobKind.Harvest)) job.BedId = beds.GetValueOrDefault(job.AboutId)?.ToString() ?? "";
+        }
 
         if (await frosts.TonightAsync(ct) is { } frost) response.Frost = frosts.ToContract(frost);
         response.Wind = await supports.WindAsync(ct);

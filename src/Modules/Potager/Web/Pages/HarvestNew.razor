@@ -23,6 +23,15 @@
                         <optgroup label="Anything else">@foreach (var p in plants) { @Option("plant:" + p.Id, p.Name) }</optgroup>
                     </select>
                 </Field>
+                @if (trees.Count > 0)
+                {
+                    <Field Id="tree" Label="From a tree" Hint="For something picked from a tree that nothing is recorded as planted at. Not said, it's held to what each of those was sprayed with." Error="@Error("tree_id")">
+                        <select class="box" id="tree" name="Form.Tree" aria-describedby="tree-hint tree-error">
+                            <option value="">Not said</option>
+                            @foreach (var t in trees) { <option value="@t.Id" data-picks=" @t.Id" selected="@(t.Id == Form.Tree)">@JobRules.In(t.Name, t.AreaName)@(sprays.NoPicking.FirstOrDefault(n => n.PlantingId.Length == 0 && n.BedId == t.Id) is { } held ? " · " + held.Says : "")</option> }
+                        </select>
+                    </Field>
+                }
                 @if (sprays.NoPicking.Count > 0)
                 {
                     <div class="note"><p><strong>Not to be picked yet</strong></p>@foreach (var held in sprays.NoPicking) { <p>@held.Name: @held.Says</p> }<p>If it's been picked already, record it: it's marked, and not put in the pantry.</p></div>
@@ -51,6 +60,7 @@
     {
         public string? Id { get; set; }
         public string? What { get; set; }
+        public string? Tree { get; set; }
         public string? Amount { get; set; }
         public HarvestUnit Unit { get; set; } = HarvestUnit.Gram;
         public string? On { get; set; }
@@ -61,9 +71,11 @@
 
     [SupplyParameterFromForm(FormName = "harvest")] private Input? Form { get; set; }
     [SupplyParameterFromQuery(Name = "planting")] private string? Planting { get; set; }
+    [SupplyParameterFromQuery(Name = "tree")] private string? Tree { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Planting> growing = [];
     private IReadOnlyList<Plant> plants = [];
+    private IReadOnlyList<Bed> trees = [];
     private Pantry pantry;
     private ListSpraysResponse sprays = new();
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
@@ -78,9 +90,10 @@
         // What's ready, then what will be soonest.
         growing = [.. (await g).OrderBy(x => x.ReadyOn.Length == 0).ThenBy(x => x.ReadyOn, StringComparer.Ordinal)];
         plants = await p;
+        trees = [.. (await Api.BedsAsync(Context.RequestAborted)).Where(b => b.Kind == BedKind.Tree && b.Growing.Count == 0).OrderBy(b => b.Name, StringComparer.CurrentCulture)];
         pantry = (await h).Pantry;
         sprays = await Api.SpraysAsync(ct: Context.RequestAborted);
-        Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, On = Today, InPantry = true };
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, Tree = Tree, On = Today, InPantry = true };
     }
 
     private async Task SaveAsync()
@@ -91,7 +104,7 @@
         {
             saved = await Api.RecordAsync(new Harvest
             {
-                Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
+                Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", TreeId = Form.Tree ?? "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
             }, Form.InPantry, Form.Seed, Context.RequestAborted);
         }
         catch (ApiValidationException ex)

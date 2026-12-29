@@ -11,6 +11,7 @@
             @foreach (var mark in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value))) { <p class="marked"><Icon Name="@mark.Icon" />@mark.Name</p> }
             @if (bed.NoPicking.Length > 0) { <p>@bed.NoPicking</p> }
             @if (bed.Note.Length > 0) { <p>@bed.Note</p> }
+            @if (bed.Kind == BedKind.Tree && bed.Growing.Count == 0) { <div data-picks=" @bed.Id"></div> }
             <h2>Growing</h2>
             @foreach (var g in bed.Growing)
             {

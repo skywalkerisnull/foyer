@@ -47,13 +47,21 @@ service SprayService {
     option (google.api.http) = {get: "/v1/sprays"};
   }
 
-  // Records a spray, as the caller. It covers what was in the ground that day in each bed named, or only the plantings named, wherever they go afterwards. Its days before picking are the product's as they are now, and changing
-  // those later doesn't change it. When the product has none they have to be given here, or said not to be on the label.
+  // Records a spray, as the caller. It covers what was in the ground that day in each bed named, or only the plantings named, wherever they go afterwards. Its days before picking are the product's as they are now. Those
+  // changed later, it's asked whether they were wrong for it too (CorrectSprayDays). When the product has none they have to be given here, or said not to be on the label.
   rpc RecordSpray(RecordSprayRequest) returns (RecordSprayResponse) {
     option (google.api.http) = {
       post: "/v1/sprays"
       body: "*"
       response_body: "spray"
+    };
+  }
+
+  // Answers whether a product's days before picking were wrong for sprays recorded before they were changed: each has asked_days. Yes gives them the product's; no leaves them their own. Until it's answered the longer is gone by.
+  rpc CorrectSprayDays(CorrectSprayDaysRequest) returns (CorrectSprayDaysResponse) {
+    option (google.api.http) = {
+      post: "/v1/spray-products/{product_id}:correctDays"
+      body: "*"
     };
   }
 
@@ -202,7 +210,7 @@ message Spray {
   string product_id = 2;
   // Output only.
   string product_name = 3;
-  // ISO 8601. Empty on create means now.
+  // ISO 8601 with its offset. Empty on create means now.
   string sprayed_at = 4;
   // Beds where everything in the ground was sprayed.
   repeated string bed_ids = 5;
@@ -222,6 +230,8 @@ message Spray {
   string no_picking = 12;
   // Mise was told something here was ready, and still says so. Output only.
   string pantry_note = 13;
+  // The product's days before picking, changed since, while nobody has said whether withholding_days was wrong too: the longer is gone by. Unset when there's nothing to ask. Output only.
+  optional int32 asked_days = 14;
 }
 
 // Something that may not be picked yet, by a label, or whose label has to be looked at first.
@@ -260,6 +270,18 @@ message RecordSprayRequest {
 message RecordSprayResponse {
   Spray spray = 1;
 }
+
+message CorrectSprayDaysRequest {
+  string product_id = 1;
+  // Those asked about.
+  repeated string spray_ids = 2;
+  // Their days were wrong before too.
+  bool were_wrong = 3;
+  // The product's days as they were asked about: refused when they've been changed since.
+  optional int32 withholding_days = 4;
+}
+
+message CorrectSprayDaysResponse {}
 
 message DeleteSprayRequest {
   string id = 1;

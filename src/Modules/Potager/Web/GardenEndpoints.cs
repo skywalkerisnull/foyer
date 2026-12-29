@@ -66,6 +66,19 @@ internal static class GardenEndpoints
             await api.RemoveSprayAsync(id, ct);
             return Results.LocalRedirect("/potager/spray#diary");
         }).RequireAuthorization(PotagerPolicies.Spray);
+        routes.MapPost("/spray/products/days", async ([FromForm] string id, [FromForm] int days, [FromForm] bool wrong, [FromForm] string[] sprays, PotagerClient api, CancellationToken ct) =>
+        {
+            try
+            {
+                await api.CorrectSprayDaysAsync(new() { ProductId = id, WithholdingDays = days, WereWrong = wrong, SprayIds = { sprays } }, ct);
+            }
+            catch (ApiValidationException)
+            {
+                // Changed since: its page asks again, about what it is now.
+            }
+
+            return Results.LocalRedirect("/potager/spray/products/" + WebUtility.UrlEncode(id));
+        }).RequireAuthorization(PotagerPolicies.Spray);
         routes.MapPost("/spray/tell", async ([FromForm] string? product, PotagerClient api, CancellationToken ct) =>
         {
             await api.AskForSprayWindowAsync(product ?? "", ct);

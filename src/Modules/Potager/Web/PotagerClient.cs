@@ -30,6 +30,7 @@ public sealed class PotagerClient(HttpClient http) : ApiClient(http)
     public Task<SprayProduct> SaveSprayProductAsync(SprayProduct product, CancellationToken ct = default) => SendAsync<SprayProduct>(HttpMethod.Put, V1 + "spray-products/" + Id(product.Id), product, ct);
     public Task<ListSpraysResponse> SpraysAsync(string bed = "", CancellationToken ct = default) => SendAsync<ListSpraysResponse>(HttpMethod.Get, $"{V1}sprays?bed_id={Id(bed)}", null, ct);
     public Task<Spray> RecordSprayAsync(Spray spray, bool labelDoesntSay, CancellationToken ct = default) => SendAsync<Spray>(HttpMethod.Post, V1 + "sprays", new RecordSprayRequest { Spray = spray, LabelDoesntSay = labelDoesntSay }, ct);
+    public Task CorrectSprayDaysAsync(CorrectSprayDaysRequest request, CancellationToken ct = default) => SendAsync<CorrectSprayDaysResponse>(HttpMethod.Post, $"{V1}spray-products/{Id(request.ProductId)}:correctDays", request, ct);
     public Task RemoveSprayAsync(string id, CancellationToken ct = default) => SendAsync<DeleteSprayResponse>(HttpMethod.Delete, V1 + "sprays/" + Id(id), null, ct);
     public Task<SprayWait> AskForSprayWindowAsync(string product = "", CancellationToken ct = default) => SendAsync<SprayWait>(HttpMethod.Post, V1 + "spray-waits", new AskForSprayWindowRequest { ProductId = product }, ct);
     public Task StopAskingForSprayWindowAsync(string id, CancellationToken ct = default) => SendAsync<StopAskingForSprayWindowResponse>(HttpMethod.Delete, V1 + "spray-waits/" + Id(id), null, ct);

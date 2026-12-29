@@ -216,7 +216,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
             await db.Entry(plant).ReloadAsync(ct);
         }
 
-        var moved = !add && bed?.Id != planting.BedId;
+        if (!add && bed?.Id != planting.BedId) db.PlantingMoves.Add(new() { Id = Guid.CreateVersion7(), PlantingId = planting.Id, FromBedId = planting.BedId, ToBedId = bed?.Id, MovedAt = clock.Now });
         (planting.Plant, planting.PlantId, planting.Bed, planting.BedId) = (plant!, plant!.Id, bed, bed?.Id);
         (planting.Support, planting.SupportId) = (support, support?.Id);
         // Somebody has said it climbs.
@@ -244,7 +244,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
         try
         {
             await db.SaveLinkedAsync("plant_id", Gone, ct);
-            if (!moved) await sprayings.CoverAsync(planting, ct);
+            await sprayings.CoverAsync(planting, ct);
             await held.CommitAsync(ct);
         }
         catch (DbUpdateConcurrencyException)

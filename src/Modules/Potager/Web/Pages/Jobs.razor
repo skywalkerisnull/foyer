@@ -23,7 +23,7 @@
                 {
                     <div class="li part">
                         <Icon Name="@Picture(job.Kind)" />
-                        <span class="grow"><strong>@job.Title</strong><small>@job.Detail</small></span>
+                        <span class="grow" data-picks="@(job.Kind == JobKind.Harvest ? $"{job.AboutId} {job.BedId}" : null)"><strong>@job.Title</strong><small>@job.Detail</small></span>
                         <div class="btns" style="margin-top:0">
                         @if (job.Kind == JobKind.Harvest && Context.User.May(PotagerPolicies.Harvests)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Record it: @job.Title">Record it</a> }
                         else if (job.Kind == JobKind.Sow && Context.User.May(PotagerPolicies.Plan)) { <a class="btn" href="@GardenAttention.Do(job)" aria-label="Plant it: @job.Title">Plant it</a> }

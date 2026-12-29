@@ -299,6 +299,8 @@
     user, saved, queue, live, signedIn, couldnt, field, save, wentOffline,
     offline: () => offline,
     waiting: () => list(OUTBOX),
+    // One that was refused and stayed, once it has been put right and saved.
+    forget: id => { setList(OUTBOX, list(OUTBOX).filter(change => change.id !== id)); bar(); },
     canWait: more => { kinds.push(...more); },
     takes: taker => { takers.push(taker); },
     sends: sender => { senders.push(sender); },

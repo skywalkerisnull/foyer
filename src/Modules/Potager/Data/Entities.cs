@@ -219,6 +219,7 @@ public sealed class PlantingEntity
     public Guid Id { get; set; }
     public Guid PlantId { get; set; }
     public PlantEntity Plant { get; set; } = null!;
+    public List<PlantingMoveEntity> Moves { get; } = [];
     /// <summary>Null once its bed has been removed.</summary>
     public Guid? BedId { get; set; }
     public BedEntity? Bed { get; set; }
@@ -299,6 +300,9 @@ public sealed class HarvestEntity
     public PlantEntity Plant { get; set; } = null!;
     public Guid? PlantingId { get; set; }
     public PlantingEntity? Planting { get; set; }
+    /// <summary>The tree it's from, when nothing is recorded as planted at it.</summary>
+    public Guid? TreeId { get; set; }
+    public BedEntity? Tree { get; set; }
     public DateOnly PickedOn { get; set; }
     public decimal Amount { get; set; }
     public short Unit { get; set; }
@@ -343,6 +347,8 @@ public sealed class SprayEntity
     public DateTimeOffset SprayedAt { get; set; }
     /// <summary>The label's on the day. Null until somebody knows.</summary>
     public short? WithholdingDays { get; set; }
+    /// <summary>The product's, changed since, while nobody has said whether this one's were wrong too. Until then the longer is gone by.</summary>
+    public short? AskedDays { get; set; }
     public string Note { get; set; } = "";
     public Guid? SprayedBy { get; set; }
     public DateTimeOffset RecordedAt { get; set; }
@@ -365,6 +371,16 @@ public sealed class SprayPlantingEntity
     public SprayEntity Spray { get; set; } = null!;
     public Guid PlantingId { get; set; }
     public PlantingEntity Planting { get; set; } = null!;
+}
+
+/// <summary>Something that was moved, so a spray recorded later still finds what was in its bed that day.</summary>
+public sealed class PlantingMoveEntity
+{
+    public Guid Id { get; set; }
+    public Guid PlantingId { get; set; }
+    public Guid? FromBedId { get; set; }
+    public Guid? ToBedId { get; set; }
+    public DateTimeOffset MovedAt { get; set; }
 }
 
 /// <summary>Someone who asked to be told when the weather looks suitable.</summary>

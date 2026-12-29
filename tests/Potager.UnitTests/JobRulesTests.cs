@@ -31,7 +31,7 @@ public class JobRulesTests
         Assert.Equal("Water Back fence", Due(Bed(water: 30, since: 0), tick: (JobSort.Water, 1))[0].Title);
     }
 
-    private static Held Held(int? days) => Withholding.On(Today, [new(Guid.NewGuid(), Guid.NewGuid(), "Copper", new(Today.ToDateTime(new(7, 0)), TimeSpan.Zero), Today, days, Today.AddDays(-60))])!;
+    private static Held Held(int? days) => Withholding.On(Today, [new(Guid.NewGuid(), Guid.NewGuid(), "Copper", new(Today.ToDateTime(new(7, 0)), TimeSpan.Zero), Today, days)])!;
 
     [Fact]
     public void Nothing_is_picked_before_its_labels_days_are_over()

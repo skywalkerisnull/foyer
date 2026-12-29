@@ -21,6 +21,10 @@ else if (outlook is not null)
         {
             <div class="note" role="status"><p>Saved: @saved.ProductName, @saved.Where.</p>@if (saved.NoPicking.Length > 0) { <p><strong>@saved.NoPicking</strong></p> }@if (saved.PantryNote.Length > 0) { <p>@saved.PantryNote</p> }</div>
         }
+        @if (may)
+        {
+            @foreach (var asked in sprays.Sprays.Where(s => s.HasAskedDays).DistinctBy(s => s.ProductId)) { <div class="note"><p>You've changed the days before picking for @asked.ProductName. <a href="/potager/spray/products/@asked.ProductId">Were they wrong before too?</a></p></div> }
+        }
         @if (products.Count > 0)
         {
             <nav class="areas" aria-label="For">
@@ -80,7 +84,7 @@ else if (outlook is not null)
             {
                 <div class="li part">
                     <span class="grow"><strong>@s.ProductName</strong><small>@string.Join(" · ", new[] { At(s.SprayedAt), s.Where, s.SprayedBy, s.HasWithholdingDays ? "" : "no days before picking recorded", s.Note }.Where(t => t.Length > 0))</small></span>
-                    @if (s.MayDelete) { <form method="post" action="/potager/spray/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@s.Id" /><button class="btn" aria-label="Remove @s.ProductName, @At(s.SprayedAt)">Remove</button></form> }
+                    @if (s.MayDelete) { <a class="btn" href="/potager/spray/@s.Id/remove" aria-label="Remove @s.ProductName, @At(s.SprayedAt)">Remove</a> }
                 </div>
             }
             @if (diary.Count > Shown) { <p class="n">And @(diary.Count - Shown) before those.@if (All is null) { @(" ")<a href="/potager/spray?all=1@(product is null ? "" : "&for=" + product.Id)#diary">See them all</a> }</p> }
@@ -115,7 +119,7 @@ else if (outlook is not null)
     private int Shown => All is null ? 10 : int.MaxValue;
     private string DayOf(string at) => Potager.Api.Rpc.Day(Clock.DayOf(Read(at)));
     private static DateTimeOffset Read(string at) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture);
-    private string At(string at) => $"{GardenText.Day(DayOf(at), Clock.Today)}, {TimeZoneInfo.ConvertTime(Read(at), Clock.Zone).ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant()}";
+    private string At(string at) => GardenText.Moment(at, Clock);
     private DateTimeOffset Here => TimeZoneInfo.ConvertTime(Clock.Now, Clock.Zone);
 
     private string Labels => product is null ? "" : string.Join(" ", new[] { product.RainFreeHours > 0 ? $"Its label asks for {product.RainFreeHours} hours without rain." : "Check its label for how long it needs without rain.", product.MaxC > 0 ? $"Not above {product.MaxC}°." : "" }.Where(t => t.Length > 0));

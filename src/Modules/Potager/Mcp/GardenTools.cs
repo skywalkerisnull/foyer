@@ -236,9 +236,9 @@ internal sealed class GardenTools(PotagerClient api)
     public async Task<string> Harvests([Description("Any day in the season, YYYY-MM-DD. Leave out for this one.")] string? on = null, CancellationToken ct = default) => Of(await api.HarvestsAsync(on ?? "", ct));
 
     [Rpc("RecordHarvest")]
-    [McpServerTool(Name = "record_harvest", Title = "Record a harvest", Destructive = false, OpenWorld = false), Description("Records something picked. Give plantingId when it's known what it came from, otherwise plantId. When its answer has a sprayWarning, pass it on as it is.")]
-    public async Task<string> Record(double amount, PickedIn unit, [Description(FromPlantings)] string? plantingId = null, [Description(FromPlants)] string? plantId = null, [Description(Date)] string? pickedOn = null, string? note = null, [Description("They kept seed from it: adds a packet.")] bool keptSeed = false, CancellationToken ct = default) =>
-        Of((await api.RecordAsync(new Harvest { PlantingId = plantingId ?? "", PlantId = plantId ?? "", PickedOn = pickedOn ?? "", Amount = amount, Unit = (HarvestUnit)unit, Note = note ?? "" }, pantry: false, keptSeed, ct)).Harvest);
+    [McpServerTool(Name = "record_harvest", Title = "Record a harvest", Destructive = false, OpenWorld = false), Description("Records something picked. Give plantingId when it's known what it came from, otherwise plantId, with treeId when it's from a tree nothing is recorded as planted at. When its answer has a sprayWarning, pass it on as it is.")]
+    public async Task<string> Record(double amount, PickedIn unit, [Description(FromPlantings)] string? plantingId = null, [Description(FromPlants)] string? plantId = null, [Description("From list_beds: a tree. Not with plantingId.")] string? treeId = null, [Description(Date)] string? pickedOn = null, string? note = null, [Description("They kept seed from it: adds a packet.")] bool keptSeed = false, CancellationToken ct = default) =>
+        Of((await api.RecordAsync(new Harvest { PlantingId = plantingId ?? "", PlantId = plantId ?? "", TreeId = treeId ?? "", PickedOn = pickedOn ?? "", Amount = amount, Unit = (HarvestUnit)unit, Note = note ?? "" }, pantry: false, keptSeed, ct)).Harvest);
 
     [Rpc("DeleteHarvest"), AsksFirst(Says = nameof(SaysDeleteHarvest))]
     [McpServerTool(Name = "delete_harvest", Title = "Remove a harvest", Destructive = true, OpenWorld = false), Description("Removes a harvest recorded by mistake.")]
