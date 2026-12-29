@@ -124,8 +124,9 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var page = await fixture.SignInAsync("aubrey", javaScript, width, 844);
         var shot = javaScript ? "" : "-plain";
 
-        await page.GotoAsync(fixture.BaseUrl + "/settings");
+        await page.GotoAsync(fixture.BaseUrl + "/settings/apps/mise");
         var setting = page.Locator("[id='mise.week_starts']");
+        if (!await setting.IsVisibleAsync()) await page.Locator("details.group", new() { Has = setting }).Locator("summary").First.ClickAsync();
         await Expect(setting).ToContainTextAsync("Saturday");
         await setting.GetByRole(AriaRole.Link, new() { Name = "Change week starts on" }).ClickAsync();
         await Expect(page.Locator("h1")).ToHaveTextAsync("Week starts on");
@@ -159,8 +160,9 @@ public sealed class WeekStartJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await TonightIsAsync(page, title);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{Text(monday)}?view=all");
         await Expect(Item(page, onion)).ToHaveClassAsync(new Regex("checked")); // the list moved whole, with its tick
-        await page.GotoAsync(fixture.BaseUrl + "/settings");
+        await page.GotoAsync(fixture.BaseUrl + "/settings/at/mise.week_starts");
         await Expect(setting).ToContainTextAsync("Monday");
+        await Expect(setting).ToBeInViewportAsync();
 
         await PreviewAsync(page, "Saturday");
         await Expect(what.First).ToHaveTextAsync("Your week will be Saturday to Friday.");

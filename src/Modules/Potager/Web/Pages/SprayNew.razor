@@ -12,7 +12,7 @@
         @if (Error("id") is { } saved) { <p class="wrong" role="alert">@saved</p> }
         @if (products.Count == 0)
         {
-            @if (!Features.On(Switches.Spraying)) { <section><p>There's nothing left in what you spray. To add it again, turn Spraying on in <a href="/settings">Settings</a>.</p></section> }
+            @if (!Features.On(Switches.Spraying)) { <section><p>There's nothing left in what you spray. To add it again, turn Spraying on in <a href="/settings/at/potager.spraying">Settings</a>.</p></section> }
             else {
             <section><p>First add what you spray, from its label. Then a spray can say when to pick.</p><div class="btns"><a class="btn p" href="/potager/spray/products/new">Add one</a></div></section>
             }

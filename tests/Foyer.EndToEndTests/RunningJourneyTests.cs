@@ -32,7 +32,7 @@ public class RunningJourneyTests(Services services, Browser browser)
 
     private static async Task SayAsync(IPage page, Arrangement foyer, string id, string value, string? most = null)
     {
-        await page.GotoAsync(foyer.Address + "running");
+        await page.GotoAsync($"{foyer.Address}running?at={id}");
         if (!await Of(page, id).EvaluateAsync<bool>("e => e.open")) await Of(page, id).Locator("summary").ClickAsync();
         await Of(page, id + "-value").FillAsync(value);
         if (most is not null) await Of(page, id).Locator("input[name=most]").FillAsync(most);
@@ -114,7 +114,7 @@ public class RunningJourneyTests(Services services, Browser browser)
                 await page.SetViewportSizeAsync(width, 844);
             }
 
-            await page.GotoAsync(foyer.Address + "running");
+            await page.GotoAsync($"{foyer.Address}running?at={Seats}");
             await Of(page, Seats).Locator("summary").ClickAsync();
             await PictureAsync("trial");
             await page.GotoAsync(foyer.Address + "running?show=changed");
