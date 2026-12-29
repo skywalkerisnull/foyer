@@ -6,7 +6,7 @@
     <div class="food-alerts">
         @foreach (var (food, group) in allergies)
         {
-            <Alert Tone="AlertTone.Error" class="food-alert"><strong>@WarningText.Headline(food, group)</strong><span class="t-small">@WarningText.Detail(group[0])</span></Alert>
+            <Alert Tone="AlertTone.Error" class="food-alert" data-standing><strong>@WarningText.Headline(food, group)</strong><span class="t-small">@WarningText.Detail(group[0])</span></Alert>
         }
         @foreach (var note in dislikes)
         {

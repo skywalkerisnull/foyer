@@ -9,7 +9,7 @@
 {
     <a class="skip" href="#main" hx-boost="false">Skip to content</a>
     @* What js/foyer.js swaps for the next page's. *@
-    <div class="app" id="app" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{theme}:{Wording.Is24Hours}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Context.User.IsMember() ? me.DeviceZone : null)">
+    <div class="app" id="app" data-posted="@HttpMethods.IsPost(Context.Request.Method)" data-area="@here.Info.Id" data-at="@(Context.Request.Path + Context.Request.QueryString)" data-shell="@($"{Files.ShellHash}:{theme}:{Wording.Is24Hours}:{string.Join(',', areas.Select(a => $"{a.Info.Id}@{a.Files}"))}")" data-failed="@(Failed is null ? null : "")" data-zone="@(Context.User.IsMember() ? me.DeviceZone : null)">
         <header>
             @if (areas.Count == 1)
             {
