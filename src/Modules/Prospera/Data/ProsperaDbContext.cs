@@ -55,6 +55,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<AssistantCallEntity> AssistantCalls => Set<AssistantCallEntity>();
     public DbSet<SentFormEntity> SentForms => Set<SentFormEntity>();
     public DbSet<StartAgainEntity> StartAgains => Set<StartAgainEntity>();
+    public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
     public DbSet<ChangeEntity> Changes => Set<ChangeEntity>();
 
     /// <summary>Each entity's mapping is an <see cref="IEntityTypeConfiguration{TEntity}"/> beside it.</summary>

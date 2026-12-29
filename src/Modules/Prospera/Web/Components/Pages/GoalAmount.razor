@@ -11,8 +11,10 @@
     {
         <PostForm Action="@($"/prospera/goals/{Id}/amount")" Submit="Save amount" Cancel="true" Said="Saved">
             <input type="hidden" name="envelope_id" value="@envelope.Id" />
+            <input type="hidden" name="week_number" value="@budget.WeekNumber" />
             <Field Name="weekly_cents" Label="Each week, from this week on" Money="true" Value="@MoneyText.ForInput(raised.Value)" autocomplete="off"
                    Hint="@($"{envelope.Name} gets {MoneyText.Format(envelope.WeeklyCents)} a week now. {MoneyText.Format(raised.Value)} would make this goal.")" />
+            @foreach (var goes in replaced) { <p>@WeekStartText.Replaces(goes)</p> }
         </PostForm>
     }
 </PanelPage>
@@ -22,6 +24,9 @@
 
     private GoalProgress? goal;
     private Envelope envelope = null!;
+    private Budget budget = null!;
+    /// <summary>What began later in this week, which one amount for the whole of it replaces.</summary>
+    private IReadOnlyList<ReplacedAmount> replaced = [];
     /// <summary>What would make it. Null when a single amount wouldn't.</summary>
     private long? raised;
 
@@ -31,6 +36,8 @@
         var goals = Api.ListGoalsAsync();
         var envelopes = await GoalEnvelopes.LoadAsync(Api, today);
         envelope = envelopes.Find((await goals).FirstOrDefault(g => g.Id == Id.ToString())?.EnvelopeId ?? "") ?? throw new ApiNotFoundException();
+        budget = envelopes.Budget(envelope.BudgetId) ?? throw new ApiNotFoundException();
+        replaced = [.. WeekStartText.Replaced(envelope, budget).Where(r => r.Week <= today && today < r.Week.AddDays(7))];
         // Only an envelope's goals, which need no forecast.
         var found = (await Api.ListGoalProgressAsync(envelope.Id)).Goals.FirstOrDefault(g => g.Goal.Id == Id.ToString()) ?? throw new ApiNotFoundException();
         if (found.ExtraWeeklyCents > 0 && GoalForms.CanRaise(envelope, today)) raised = GoalText.Raised(found, envelope.WeeklyCents);

@@ -183,7 +183,7 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
     }
 
     /// <summary>What each of some of the budget's envelopes had bought on the accounts of each budget, its own too, in each of some weeks. A week without has none.</summary>
-    /// <param name="weeks">The weeks' Mondays, in order and without gaps.</param>
+    /// <param name="weeks">The weeks' first days, in order and without gaps.</param>
     public async Task<IReadOnlyList<BoughtByOther>> BoughtInAsync(BudgetScheme scheme, IReadOnlySet<Guid> envelopes, DateOnly[] weeks, CancellationToken ct) =>
     [
         .. (await WeeklyAsync(scheme, weeks, c => c.Kind != LineKind.PaidFor && c.EnvelopeId is { } id && envelopes.Contains(id), ct))
@@ -200,11 +200,24 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
     private async Task<ILookup<(Guid? Envelope, Guid Other, int Week), long>> WeeklyAsync(BudgetScheme scheme, DateOnly[] weeks, Func<Counted, bool> wanted, CancellationToken ct)
     {
         if (weeks.Length == 0) return Array.Empty<((Guid?, Guid, int) Key, long Cents)>().ToLookup(w => w.Key, w => w.Cents);
+        var (stretches, weekOf) = Stretches(scheme, weeks);
         var sorted = await CategoryLines.Query(db, Others(scheme, weeks[0], weeks[^1].AddDays(6)))
-            .GroupBy(l => new { Week = WidthBucket(l.Date, weeks), l.AccountId, l.CategoryId, l.ForBudgetId })
-            .Select(g => new { g.Key.Week, g.Key.AccountId, g.Key.CategoryId, g.Key.ForBudgetId, Cents = g.Sum(l => l.AmountCents) }).ToListAsync(ct);
-        return sorted.SelectMany(s => scheme.OfPurchase(s.AccountId, s.CategoryId, s.ForBudgetId, weeks[s.Week - 1]).Where(c => wanted(c.Counted))
-            .Select(c => (Key: (c.Counted.EnvelopeId, c.Other ?? scheme.Budget.Id, s.Week - 1), Cents: -s.Cents))).ToLookup(p => p.Key, p => p.Cents);
+            .GroupBy(l => new { Stretch = WidthBucket(l.Date, stretches), l.AccountId, l.CategoryId, l.ForBudgetId })
+            .Select(g => new { g.Key.Stretch, g.Key.AccountId, g.Key.CategoryId, g.Key.ForBudgetId, Cents = g.Sum(l => l.AmountCents) }).ToListAsync(ct);
+        return sorted.SelectMany(s => scheme.OfPurchase(s.AccountId, s.CategoryId, s.ForBudgetId, stretches[s.Stretch - 1]).Where(c => wanted(c.Counted))
+            .Select(c => (Key: (c.Counted.EnvelopeId, c.Other ?? scheme.Budget.Id, weekOf[s.Stretch - 1]), Cents: -s.Cents))).ToLookup(p => p.Key, p => p.Cents);
+    }
+
+    /// <summary>
+    /// Some weeks, cut again wherever what something counts as may change: a budget, an envelope or shared spending can start in the middle of a week, since weeks may have started on
+    /// another day then. With each stretch's first day, which week it is of.
+    /// </summary>
+    /// <param name="scheme">The budget.</param>
+    /// <param name="weeks">The weeks' first days, in order and without gaps.</param>
+    private static (DateOnly[] From, int[] Week) Stretches(BudgetScheme scheme, DateOnly[] weeks)
+    {
+        var from = weeks.Concat(scheme.Turns.Concat(scheme.Sharing.Turns).Where(d => d > weeks[0] && d < weeks[^1].AddDays(7))).Distinct().Order().ToArray();
+        return (from, [.. from.Select(d => (d.DayNumber - weeks[0].DayNumber) / 7)]);
     }
 
     /// <summary>A budget's lines between two dates, newest first. Transfers inside it are left out.</summary>
@@ -302,22 +315,23 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
     public async Task<IReadOnlyList<BudgetSpending>> UncoveredAsync(BudgetScheme scheme, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var weeks = Enumerable.Range(0, (to.DayNumber - from.DayNumber) / 7 + 1).Select(week => from.AddDays(7 * week)).ToArray();
+        var (stretches, weekOf) = Stretches(scheme, weeks);
         var sorted = await CategoryLines.Query(db, Others(scheme, from, to)).Where(l => l.CategoryId != null)
-            .GroupBy(l => new { Week = WidthBucket(l.Date, weeks), l.AccountId, l.CategoryId, l.ForBudgetId })
-            .Select(g => new { g.Key.Week, g.Key.AccountId, g.Key.ForBudgetId, Id = g.Key.CategoryId!.Value, Cents = g.Sum(l => l.AmountCents), Count = g.Count(), Out = g.Count(l => l.AmountCents < 0) }).ToListAsync(ct);
+            .GroupBy(l => new { Stretch = WidthBucket(l.Date, stretches), l.AccountId, l.CategoryId, l.ForBudgetId })
+            .Select(g => new { g.Key.Stretch, g.Key.AccountId, g.Key.ForBudgetId, Id = g.Key.CategoryId!.Value, Cents = g.Sum(l => l.AmountCents), Count = g.Count(), Out = g.Count(l => l.AmountCents < 0) }).ToListAsync(ct);
         var transfers = await Transfers(scheme, from, to)
-            .GroupBy(t => new { Week = WidthBucket(t.Date, weeks), t.AccountId, t.OtherAccountId, t.ForBudgetId })
-            .Select(g => new { g.Key.Week, g.Key.AccountId, g.Key.ForBudgetId, Id = g.Key.OtherAccountId, Cents = g.Sum(t => t.AmountCents), Count = g.Count(), Out = g.Count(t => t.AmountCents < 0) }).ToListAsync(ct);
+            .GroupBy(t => new { Stretch = WidthBucket(t.Date, stretches), t.AccountId, t.OtherAccountId, t.ForBudgetId })
+            .Select(g => new { g.Key.Stretch, g.Key.AccountId, g.Key.ForBudgetId, Id = g.Key.OtherAccountId, Cents = g.Sum(t => t.AmountCents), Count = g.Count(), Out = g.Count(t => t.AmountCents < 0) }).ToListAsync(ct);
         return
         [
-            .. sorted.Where(s => scheme.CanCoverCategory(s.Id, to.AddDays(1)) && IsMine(s.AccountId, s.Id, s.ForBudgetId, s.Week)).GroupBy(s => s.Id)
-                .Select(g => new BudgetSpending(g.Key, null, -g.Sum(s => s.Cents), g.Sum(s => s.Count), g.Where(s => s.Out > 0).DistinctBy(s => s.Week).Count())),
-            .. transfers.Where(t => scheme.CanCoverAccount(t.Id, to.AddDays(1)) && IsMine(t.AccountId, null, t.ForBudgetId, t.Week, t.Id)).GroupBy(t => t.Id)
-                .Select(g => new BudgetSpending(null, g.Key, -g.Sum(t => t.Cents), g.Sum(t => t.Count), g.Where(t => t.Out > 0).DistinctBy(t => t.Week).Count())),
+            .. sorted.Where(s => scheme.CanCoverCategory(s.Id, to.AddDays(1)) && IsMine(s.AccountId, s.Id, s.ForBudgetId, s.Stretch)).GroupBy(s => s.Id)
+                .Select(g => new BudgetSpending(g.Key, null, -g.Sum(s => s.Cents), g.Sum(s => s.Count), g.Where(s => s.Out > 0).DistinctBy(s => weekOf[s.Stretch - 1]).Count())),
+            .. transfers.Where(t => scheme.CanCoverAccount(t.Id, to.AddDays(1)) && IsMine(t.AccountId, null, t.ForBudgetId, t.Stretch, t.Id)).GroupBy(t => t.Id)
+                .Select(g => new BudgetSpending(null, g.Key, -g.Sum(t => t.Cents), g.Sum(t => t.Count), g.Where(t => t.Out > 0).DistinctBy(t => weekOf[t.Stretch - 1]).Count())),
         ];
 
-        bool IsMine(Guid account, Guid? category, Guid? own, int week, Guid? outside = null) => scheme.Budget.Id ==
-            (outside is { } other && scheme.Sharing.ResolveOutside(account, own, weeks[week - 1], other) is var (budget, funder) ? funder ?? budget : scheme.Sharing.Resolve(account, category, own, weeks[week - 1]).Budget);
+        bool IsMine(Guid account, Guid? category, Guid? own, int stretch, Guid? outside = null) => scheme.Budget.Id ==
+            (outside is { } other && scheme.Sharing.ResolveOutside(account, own, stretches[stretch - 1], other) is var (budget, funder) ? funder ?? budget : scheme.Sharing.Resolve(account, category, own, stretches[stretch - 1]).Budget);
     }
 
     /// <summary>PostgreSQL's width_bucket: how many of the ascending dates are on or before this one.</summary>

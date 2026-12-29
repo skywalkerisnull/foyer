@@ -63,7 +63,7 @@ public sealed partial class BudgetGrpcService
         var today = clock.Today();
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var scheme = await SchemeAsync(id, ct);
-        var totals = await lines.TotalsAsync(scheme, [BudgetCalendar.WeekStart(today)], today, ct);
+        var totals = await lines.TotalsAsync(scheme, [await weekRule.WeekStartAsync(today, ct)], today, ct);
         var outlook = await OutlookAsync(scheme, totals, await MovesAsync(scheme, ct), today, ct);
         await WarnAsync(outlook.Safe, scheme, ct);
         await moment.CommitAsync(ct);
@@ -96,7 +96,8 @@ public sealed partial class BudgetGrpcService
     private async Task<Outlook> OutlookAsync(BudgetScheme scheme, IReadOnlyList<BudgetTotal> totals, IReadOnlyList<EnvelopeMoveEntity> moves, DateOnly from, CancellationToken ct)
     {
         var (today, ahead, lateDays) = (clock.Today(), home.Get(ProsperaSettings.SafeWindow), occurrences.Match.LateDays);
-        var (week, lateFrom, last) = (BudgetCalendar.WeekStart(today), today.AddDays(-lateDays), today.AddDays(ahead - 1));
+        var starts = (await weekRule.ReadAsync(ct)).Starts;
+        var (week, lateFrom, last) = (BudgetCalendar.WeekStart(today, starts), today.AddDays(-lateDays), today.AddDays(ahead - 1));
         // A bill paid by a transaction without a category isn't in its envelope's figures yet, however long ago it was.
         var unsorted = scheme.Envelopes.Any(e => e.Kind == EnvelopeKind.SetAside) && totals.Any(t => t.Kind == LineKind.Unsorted) ? await lines.UnsortedAsync(scheme, today, ct) : [];
         var paidFrom = unsorted.Count > 0 ? unsorted.Values.Min().AddDays(-lateDays) : lateFrom;
@@ -178,7 +179,7 @@ public sealed partial class BudgetGrpcService
         bool IsSpending(Due due) => due.Cents < 0 && due.Counted.EnvelopeId is { } id && spends.Contains(id);
 
         EnvelopeShortfall? ToShortfall(long left, EnvelopeInput input, List<Due> bills) =>
-            EnvelopeLedger.Shortfall(left, monday => EnvelopeLedger.WeeklyOn(input, monday), today, [.. bills.Select(b => (b.Date, -b.Cents))]) is var (cents, due)
+            EnvelopeLedger.Shortfall(left, of => EnvelopeLedger.AmountOfWeek(input, of), today, starts, [.. bills.Select(b => (b.Date, -b.Cents))]) is var (cents, due)
                 ? new() { Cents = cents, Bill = ToMessage(bills.Where(b => b.Date == due).MinBy(b => b.Cents)!) } : null;
 
         IReadOnlyList<Due> Next(List<Due> bills) => bills.Exists(b => b.Date <= last) ? [.. bills.Where(b => b.Date <= last)] : [.. bills.Take(1)];
@@ -193,8 +194,8 @@ public sealed partial class BudgetGrpcService
     private async Task<List<Due>> WithExpectedAsync(BudgetScheme scheme, List<Due> scheduled, DateOnly today, DateOnly reservedFrom, IReadOnlyDictionary<Guid, long> unpaid, HashSet<Guid> spends, Func<Guid, DateOnly, long> reserved, CancellationToken ct)
     {
         if (scheme.Sharing.From is not { } start || !scheduled.Exists(d => d.OtherBudget is not null && d.CountedCents != 0)) return scheduled;
-        var week = BudgetCalendar.WeekStart(today);
-        var weeks = Enumerable.Range(1, ExpectedWeeks).Select(back => week.AddDays(-7 * back)).Where(monday => monday >= start && monday >= scheme.Budget.StartWeek).Order().ToArray();
+        var week = await weekRule.WeekStartAsync(today, ct);
+        var weeks = Enumerable.Range(1, ExpectedWeeks).Select(back => week.AddDays(-7 * back)).Where(first => first >= start && first >= scheme.Budget.StartWeek).Order().ToArray();
         var onTheirs = await lines.BoughtInAsync(scheme, spends, weeks, ct);
         var onOurs = await lines.BoughtForOthersAsync(scheme, weeks, ct);
         // What they still owe this one is paid back by those purchases first.

@@ -181,7 +181,7 @@ public class SafeToSpendApiTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Equal(672000, await SafeAsync(BudgetScene.Joint));
 
         // It stops then instead, so only the two days are left; a new one of 700.00 a week takes over.
-        groceries = await scene.Api.SetEnvelopeAmountAsync(new() { Id = groceries.Id, WeeklyCents = 28000, FromWeek = Day(2026, 12, 28) }, Ct);
+        groceries = (await scene.Api.SetEnvelopeAmountAsync(new() { Id = groceries.Id, WeeklyCents = 28000, FromWeek = Day(2026, 12, 28) }, Ct)).Envelope;
         await scene.Api.ArchiveEnvelopeAsync(new() { Id = groceries.Id, Version = groceries.Version, FromWeek = Day(2026, 12, 28) }, Ct);
         Assert.Equal(992000, await SafeAsync(BudgetScene.Joint));
         await scene.Api.CreateEnvelopeAsync(new()

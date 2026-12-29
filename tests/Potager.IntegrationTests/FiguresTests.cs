@@ -157,7 +157,7 @@ public sealed partial class FiguresTests(Services services)
     private static Dictionary<string, string> Fields(string page)
     {
         var form = Form().Match(page).Value;
-        var fields = Box().Matches(form).Where(m => !m.Value.Contains("type=\"checkbox\"", StringComparison.Ordinal) || m.Value.Contains(" checked", StringComparison.Ordinal))
+        var fields = Box().Matches(form).Where(m => !m.Value.Contains("type=\"checkbox\"", StringComparison.Ordinal) && !m.Value.Contains("type=\"radio\"", StringComparison.Ordinal) || m.Value.Contains(" checked", StringComparison.Ordinal))
             .ToDictionary(m => Named().Match(m.Value).Groups[1].Value, m => WebUtility.HtmlDecode(Valued().Match(m.Value).Groups[1].Value));
         foreach (Match s in Select().Matches(form)) fields[s.Groups[1].Value] = Chosen().Match(s.Value) is { Success: true } on ? on.Groups[1].Value : "0";
         return fields;
