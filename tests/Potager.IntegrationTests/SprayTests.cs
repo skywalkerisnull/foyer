@@ -91,9 +91,11 @@ public sealed partial class SprayTests(Services services)
         Assert.Contains("but bees are about by day", page, StringComparison.Ordinal);
         // Once: in the heading of a yes, and under any other answer. When the yes has lapsed it's said there.
         var answer = Regex.Match(page, "(?s)id=\"outlook\".*?</section>").Value;
-        var stands = Regex.Replace(answer, "(?s)<div class=\"lapsed\".*?</div>", "");
+        var lapsed = Regex.Match(answer, "(?s)<div class=\"lapsed\".*?</div>").Value;
+        Assert.NotEmpty(lapsed);
+        var stands = answer.Replace(lapsed, "", StringComparison.Ordinal);
         Assert.Single(Regex.Matches(stands, "about by day"));
-        Assert.Equal(stands.Contains("The weather looks suitable until", StringComparison.Ordinal), answer.Length > stands.Length && Regex.IsMatch(answer, "(?s)class=\"lapsed\".*?warns about bees.*?</div>"));
+        Assert.Equal(stands.Contains("The weather looks suitable until", StringComparison.Ordinal), lapsed.Contains("warns about bees", StringComparison.Ordinal));
         Assert.Contains("How this is worked out", page, StringComparison.Ordinal);
         Assert.Contains("Cold isn't judged", page, StringComparison.Ordinal);
         Assert.Matches(@"Worked out at \d+:\d\d [ap]m on \w+day \d+ \w+\.", page);
