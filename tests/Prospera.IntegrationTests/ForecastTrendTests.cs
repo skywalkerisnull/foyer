@@ -66,7 +66,7 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         // $200 a fortnight less $94.23 a week, and seven of the fortnights fall in the 13 weeks. It was $4,000 a year less.
         Assert.InRange(balances[^1] - balances[0], 400_00, 1_000_00);
         Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.OneOffTransferLeftOut);
-        Assert.Contains("Large withdrawals are counted as often as they came in the last year.", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
+        Assert.Contains("are the average of these weeks, except that large withdrawals are counted as often as they came in the last year.", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
     }
 
     /// <summary>$2,000 a month is recurring, so a year of it doesn't make $5,000 that moved once a habit.</summary>

@@ -118,8 +118,8 @@ public class RecentPaymentsTests
         var into = Moved(Every(14, new DateOnly(2026, 12, 22).AddDays(-14 * 52)).Select(d => (d, 200_00L)));
         var from = Moved(taken.Select(t => (Start.AddDays(-7 * (t.WeeksAgo + later)), t.Cents)));
 
-        // Four in the year, $4,900, are $94.23 a week.
-        Assert.InRange(Recent.Average(from.Cents, moneyOut: true), 94_00, 95_00);
+        // Four in the year, $4,900, are $94.23 a week, and the fifth is a little more than a year ago. It was $184.62.
+        Assert.InRange(Recent.Average(from.Cents, moneyOut: true), 94_00, 105_00);
         Assert.True(RecentPayments.NetMoved(into.Cents, from.Cents, 0, 0) > 0);
         Assert.True(from.IsByYear);
         Assert.Empty(from.Once);
@@ -146,6 +146,32 @@ public class RecentPaymentsTests
 
         Assert.Equal(weekly, Recent.Average(from.Cents, moneyOut: true));
         Assert.False(from.IsByYear);
+    }
+
+    /// <summary>With nothing new, four a year aren't eight a year on the day after the oldest was a year ago. It counts for less day by day until it isn't looked for.</summary>
+    [Fact]
+    public void The_oldest_leaves_the_year_without_a_jump()
+    {
+        long On(int oldest) => Recent.Average(Moved(new[] { oldest, 330, 200, 65, 19 }.Select(d => (Start.AddDays(-d), 1_250_00L))).Cents, moneyOut: true);
+        long[] days = [.. Enumerable.Range(340, 140).Select(On)];
+
+        Assert.All(days.Zip(days.Skip(1)), d => Assert.InRange(d.First - d.Second, -1_00, 1_00));
+        Assert.InRange(days[0], 119_00, 121_00);
+        Assert.InRange(days[^1], 95_00, 97_00);
+    }
+
+    /// <summary>A habit that began part-way through the year goes by how often it came since, and not by the empty months before it. In these weeks alone it was $231 a week.</summary>
+    [Theory]
+    [InlineData(250_00, 250_01, "182 140 98 56 14")]
+    [InlineData(250_00, 250_01, "266 224 182 140 98 56 14")]
+    // Each month since June, with November's missed.
+    [InlineData(280_00, 290_00, "206 176 145 115 84 23")]
+    public void A_habit_begun_within_the_year_goes_by_the_time_since(long least, long most, string daysAgo)
+    {
+        var from = Moved(daysAgo.Split(' ').Select(d => (Start.AddDays(-int.Parse(d)), 1_500_00L)));
+
+        Assert.InRange(Recent.Average(from.Cents, moneyOut: true), least, most);
+        Assert.True(from.IsByYear);
     }
 
     /// <summary>Quarterly ones a few days early or late come twice in 13 weeks now and then, which was $231 a week for $115.</summary>

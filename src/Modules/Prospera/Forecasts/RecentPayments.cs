@@ -38,7 +38,12 @@ internal static class RecentPayments
     private const int RestWeeks = 4;
 
     /// <summary>What large transfers that come a few times a year go by. With shorter records nobody can say how many a year there are.</summary>
-    private const int DaysOfYear = 52 * 7, LeastDaysOfYear = 39 * 7;
+    public const int DaysOfYear = 52 * 7;
+
+    private const int LeastDaysOfYear = 39 * 7;
+
+    /// <summary>How far back they are looked for. It is further than a year, or the day after the oldest was a year ago would have twice as many of them.</summary>
+    private const int DaysBack = 65 * 7;
 
     /// <summary>Two in the weeks that are nearer than this may be a new habit of each month, and those before the weeks that are all nearer than <see cref="DaysSpread"/> were one occasion.</summary>
     private const int DaysOfHabit = 35, DaysSpread = 63;
@@ -191,10 +196,9 @@ internal static class RecentPayments
     private static Dictionary<Guid, long> ByYear(IReadOnlyCollection<Payment> moves, List<Payment> within, Int128 total, Weeks weeks, DateOnly since)
     {
         var counts = new Dictionary<Guid, long>();
-        var from = weeks.To.AddDays(1 - DaysOfYear);
-        if (since > from) from = since;
-        var days = weeks.To.DayNumber - from.DayNumber + 1;
-        if (days < LeastDaysOfYear) return counts;
+        var recorded = weeks.To.DayNumber - since.DayNumber + 1;
+        if (recorded < LeastDaysOfYear) return counts;
+        var from = weeks.To.AddDays(1 - DaysBack);
         foreach (var big in within.Where(m => IsBig(m.Cents, total, weeks)).OrderByDescending(m => m.Cents).ThenBy(m => m.Id))
         {
             if (counts.ContainsKey(big.Id)) continue;
@@ -205,11 +209,25 @@ internal static class RecentPayments
             if (earlier is < LeastEarlier or > MostEarlier || dates[^2] < weeks.From || dates[^3] >= weeks.From) continue;
             if (dates[^1].DayNumber - dates[^2].DayNumber < DaysOfHabit || dates[^3].DayNumber - dates[0].DayNumber < DaysSpread) continue;
             var here = alike.Where(m => m.On >= weeks.From).ToList();
-            var its = Rates.Portion(alike.Sum(m => m.Cents), weeks.Count * 7, days);
+            // Over a year. An oldest one from before that counts for less each day, and so does the time since it, so that nothing jumps when it is a year ago or when it is no longer looked for.
+            var (more, fades) = (Math.Max(0, weeks.To.DayNumber - dates[0].DayNumber + 1 - DaysOfYear), DaysBack - DaysOfYear);
+            var oldest = alike.Where(m => m.On < dates[0].AddDays(DaysApart)).Sum(m => m.Cents);
+            var year = alike.Sum(m => m.Cents) - Rates.Portion(oldest, more, fades);
+            var days = Math.Min(recorded, DaysOfYear) + (more * (fades - more) / fades);
+            var its = IsBegun(big, dates) ? Rates.Portion(alike.Sum(m => m.Cents) / dates.Count, weeks.Count * 7L * (dates.Count - 1), dates[^1].DayNumber - dates[0].DayNumber)
+                : Rates.Portion(year, weeks.Count * 7, days);
             foreach (var one in here) counts[one.Id] = Rates.Portion(its, one.Cents, here.Sum(m => m.Cents));
         }
 
         return counts;
+
+        // Whether they are a habit that began within the year, which a whole year would thin out: the first is less than nine months ago, and for more than twice as long as they were ever apart nothing came before it.
+        bool IsBegun(Payment big, List<DateOnly> dates)
+        {
+            if (weeks.To.DayNumber - dates[0].DayNumber >= LeastDaysOfYear) return false;
+            var before = moves.Where(m => m.On < from && 3 * (Int128)m.Cents >= big.Cents && m.Cents <= 3 * (Int128)big.Cents).Select(m => m.On).Append(since).Max();
+            return dates[0].DayNumber - before.DayNumber > 2 * dates.Zip(dates.Skip(1), (a, b) => b.DayNumber - a.DayNumber).Max();
+        }
     }
 
     /// <summary>Whether it is $1,000 or more, and more than all the rest comes to in four weeks.</summary>
