@@ -52,7 +52,11 @@ public sealed record HomeWeather(string Town, Climate Climate, double Latitude, 
 
 /// <summary>An hour, in UTC. Rain, its chance, the gust and evapotranspiration are of the hour before it. What the service didn't give is null.</summary>
 /// <param name="Forecast">It hadn't happened when it was fetched.</param>
-public sealed record WeatherHour(DateTimeOffset At, double? TemperatureC, int? HumidityPct, double? DewPointC, double? RainMm, int? RainChancePct, double? WindKmh, double? GustKmh, int? WindFromDeg, int? CloudPct, double? Et0Mm, double? SoilC, bool Forecast, bool Daylight);
+public sealed record WeatherHour(DateTimeOffset At, double? TemperatureC, int? HumidityPct, double? DewPointC, double? RainMm, int? RainChancePct, double? WindKmh, double? GustKmh, int? WindFromDeg, int? CloudPct, double? Et0Mm, double? SoilC, bool Forecast, bool Daylight)
+{
+    /// <summary>The wind as it was forecast, up at ten metres, beside <see cref="WindKmh"/>, which is a sensor's at home where there is one, at a height nobody has said.</summary>
+    public double? ForecastWindKmh { get; init; }
+}
 
 /// <summary>A day at home.</summary>
 /// <param name="Et0Rough">Worked out from the day's temperatures alone, for want of better.</param>

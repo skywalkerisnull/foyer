@@ -1,0 +1,92 @@
+@page "/potager/spray"
+@inject PotagerClient Api
+@inject GardenClock Clock
+<PageTitle>Spray</PageTitle>
+@if (removed)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Spray</h1></div>
+        <section id="outlook">
+            <h2>That's no longer in what you spray</h2>
+            <p>So there's no answer for it here.</p>
+            <div class="btns"><a class="btn p" href="/potager/spray">See what's there</a></div>
+        </section>
+    </div>
+}
+else if (outlook is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>Spray</h1></div>
+        @if (products.Count > 0)
+        {
+            <nav class="areas" aria-label="For">
+                <a href="/potager/spray" aria-current="@(product is null ? "page" : null)">Anything</a>
+                @foreach (var p in products) { <a href="/potager/spray?for=@p.Id" aria-current="@(p.Id == product?.Id ? "page" : null)">@p.Name</a> }
+            </nav>
+        }
+        <section id="outlook" data-worked="@Clock.Now.ToUnixTimeMilliseconds()">
+            <h2>@outlook.Says</h2>
+            @if (Labels.Length > 0) { <p class="n">@Labels</p> }
+            @if (outlook.Reasons.Count > 0) { <ul>@foreach (var reason in outlook.Reasons) { <li>@reason</li> }</ul> }
+            @Decides
+            @if (outlook.NeedsWeather && Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/weather/place">Choose where the weather comes from</a></div> }
+        </section>
+        @if (outlook.Next.Count > 0 || outlook.None.Length > 0)
+        {
+            <section id="next">
+                <h2>Next</h2>
+                @foreach (var w in outlook.Next) { <div class="li"><span class="grow"><strong>@w.When</strong><small>@w.Says</small></span></div> }
+                @if (outlook.None.Length > 0) { <p>@outlook.None</p>@Decides }
+            </section>
+        }
+        <p class="n">Worked out at @Here.ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant() on @Here.ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU")).@if (outlook.WeatherAsOf.Length > 0) { @(" ")<a href="/weather">@HomeWeather.Age(DateTimeOffset.Parse(outlook.WeatherAsOf, System.Globalization.CultureInfo.InvariantCulture), Clock.Now, Clock.Zone)</a> }</p>
+        <section id="worked-out">
+            <details>
+                <summary class="opens">How this is worked out</summary>
+                <p>The weather looks suitable in an hour when all of these are so.</p>
+                @foreach (var rule in outlook.Rules)
+                {
+                    <div class="li"><span class="grow"><strong>@rule.Says</strong>@if (rule.Source.Length > 0) { <small>From @if (rule.SourceUrl.Length > 0) { <a href="@rule.SourceUrl" rel="noreferrer">@rule.Source</a> } else { @rule.Source }.</small> }@if (rule.Ours.Length > 0) { <small>@rule.Ours</small> }</span></div>
+                }
+            </details>
+        </section>
+        <section>
+            <h2>What we spray</h2>
+            @if (products.Count == 0) { <p>Nothing here yet.@(may ? " Add what's in the shed, from its label, and this page goes by that." : "")</p> }
+            @foreach (var p in products)
+            {
+                var about = string.Join(" · ", new[] { p.UsedFor, p.RainFreeHours > 0 ? $"{p.RainFreeHours} hours without rain" : "", p.MaxC > 0 ? $"not above {p.MaxC}°" : "", p.BeeWarning ? "warns about bees" : "" }.Where(t => t.Length > 0));
+                @if (may) { <a class="li" href="/potager/spray/products/@p.Id"><span class="grow"><strong>@p.Name</strong><small>@about</small></span><Icon Name="right" /></a> }
+                else { <div class="li"><span class="grow"><strong>@p.Name</strong><small>@about</small></span></div> }
+            }
+            @if (may) { <div class="btns"><a class="btn" href="/potager/spray/products/new">Add one</a></div> }
+        </section>
+        @if (outlook.Credit.Length > 0) { <p class="n credit">@if (outlook.CreditUrl.Length > 0) { <a href="@outlook.CreditUrl" rel="noreferrer">@outlook.Credit</a> } else { @outlook.Credit }</p> }
+    </div>
+}
+
+@code {
+    [SupplyParameterFromQuery] private string? For { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private GetSprayOutlookResponse? outlook;
+    private IReadOnlyList<SprayProduct> products = [];
+    private SprayProduct? product;
+    private bool may, removed;
+    private DateTimeOffset Here => TimeZoneInfo.ConvertTime(Clock.Now, Clock.Zone);
+
+    private string Labels => product is null ? "" : string.Join(" ", new[] { product.RainFreeHours > 0 ? $"Its label asks for {product.RainFreeHours} hours without rain." : "Check its label for how long it needs without rain.", product.MaxC > 0 ? $"Not above {product.MaxC}°." : "" }.Where(t => t.Length > 0));
+
+    /// <summary>Beside every answer.</summary>
+    private RenderFragment Decides => @<text><p><strong>@outlook!.Label</strong></p>@if (outlook.Bees.Length > 0) { <p><strong>@outlook.Bees</strong></p> }</text>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        may = Context.User.May(PotagerPolicies.Spray);
+        products = await Api.SprayProductsAsync(Context.RequestAborted);
+        product = products.FirstOrDefault(p => p.Id == For);
+        // Never the answer for anything in its place, which is looser.
+        removed = product is null && !string.IsNullOrEmpty(For);
+        if (removed) return;
+        outlook = await Api.SprayOutlookAsync(product?.Id ?? "", Context.RequestAborted);
+    }
+}

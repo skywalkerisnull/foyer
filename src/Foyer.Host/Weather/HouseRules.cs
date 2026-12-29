@@ -39,7 +39,7 @@ internal static class HouseRules
             hour.TemperatureC = Figure(said, "temperature", degrees, -60, 60, 1);
             hour.HumidityPct = (short?)Figure(said, "humidity", v => v, 0, 100, 0);
             hour.DewPointC = Figure(said, "dew_point", degrees, -80, 60, 1);
-            hour.WindKmh = Figure(said, "wind_speed", wind, 0, 500, 1);
+            hour.WindKmh = hour.ForecastWindKmh = Figure(said, "wind_speed", wind, 0, 500, 1);
             hour.WindFromDeg = Bearing(said);
             hour.CloudPct = (short?)Figure(said, "cloud_coverage", v => v, 0, 100, 0);
             next.RainMm = Figure(said, "precipitation", rain, 0, 500, 2);
@@ -122,7 +122,7 @@ internal static class HouseRules
         [.. sources.SelectMany(s => s).GroupBy(h => h.At).OrderBy(h => h.Key).Select(all => new WeatherHourEntity
         {
             At = all.Key, Forecast = all.First().Forecast, TemperatureC = First(all, h => h.TemperatureC), HumidityPct = First(all, h => h.HumidityPct), DewPointC = First(all, h => h.DewPointC), RainMm = First(all, h => h.RainMm),
-            RainChancePct = First(all, h => h.RainChancePct), WindKmh = First(all, h => h.WindKmh), GustKmh = First(all, h => h.GustKmh), WindFromDeg = First(all, h => h.WindFromDeg), CloudPct = First(all, h => h.CloudPct),
+            RainChancePct = First(all, h => h.RainChancePct), WindKmh = First(all, h => h.WindKmh), ForecastWindKmh = First(all, h => h.ForecastWindKmh), GustKmh = First(all, h => h.GustKmh), WindFromDeg = First(all, h => h.WindFromDeg), CloudPct = First(all, h => h.CloudPct),
             Et0Mm = First(all, h => h.Et0Mm), SoilC = First(all, h => h.SoilC),
         })];
 

@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228200701_Supports";
+    public override string LastMigrationId => "20261228203118_Spraying";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -985,6 +985,66 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("PlantId", "Subject", "FromOn", "LastWeeks");
 
                 b.ToTable("sow_notices", "potager");
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayProductEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<bool>("BeeWarning")
+                    .HasColumnType("boolean")
+                    .HasColumnName("bee_warning");
+
+                b.Property<short?>("MaxC")
+                    .HasColumnType("smallint")
+                    .HasColumnName("max_c");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("NameKey")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name_key");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<short?>("RainFreeHours")
+                    .HasColumnType("smallint")
+                    .HasColumnName("rain_free_hours");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .IsConcurrencyToken()
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.Property<string>("UsedFor")
+                    .IsRequired()
+                    .HasMaxLength(120)
+                    .HasColumnType("character varying(120)")
+                    .HasColumnName("used_for");
+
+                b.HasKey("Id");
+
+                b.HasIndex("NameKey")
+                    .IsUnique();
+
+                b.ToTable("spray_products", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_spray_products_max", "max_c BETWEEN 10 AND 45");
+
+                        t.HasCheckConstraint("ck_spray_products_rain_free", "rain_free_hours BETWEEN 1 AND 72");
+                    });
             });
 
         modelBuilder.Entity("Potager.Data.SupportEntity", b =>

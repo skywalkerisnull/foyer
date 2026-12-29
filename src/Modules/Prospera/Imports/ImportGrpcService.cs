@@ -25,7 +25,7 @@ namespace Prospera.Server.Imports;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ImportGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
-    PaymentLinker linker, AccountGrpcService accountService, ISettings settings)
+    PaymentLinker linker, AccountGrpcService accountService, ISettings settings, ILogger<ImportGrpcService> logger)
     : ImportService.ImportServiceBase
 {
     private const int MaxColumn = 199;
@@ -236,8 +236,13 @@ public sealed partial class ImportGrpcService(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var import = await LockAsync(id, ct);
-        // The second of a double click: the first one did it.
-        if (import.State == ImportState.Confirmed) return new() { Import = await ToMessageAsync(import, ct) };
+        // The second of a double click: the first one did it, but for the linking when that was cut off or is still going on.
+        if (import.State == ImportState.Confirmed)
+        {
+            await transaction.CommitAsync(ct);
+            return await LinkedAsync(id, ct);
+        }
+
         RequireDraft(import);
         if (import.Version != request.Version) throw RpcErrors.Stale();
         if (import.Format == ImportFormat.Csv && import.Mapping is null) throw RpcErrors.Precondition("Choose what the file's columns hold first.");
@@ -285,6 +290,7 @@ public sealed partial class ImportGrpcService(
         import.State = ImportState.Confirmed;
         import.Content = null;
         import.RecordsShared = true;
+        import.LinkDue = saved.Count > 0 ? time.GetUtcNow() : null;
         import.SavedCount = saved.Count;
         import.AlreadyImportedCount = reading.Plan.Count(p => p.State == RowState.AlreadyImported);
         import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - excluded.Count - saved.Count;
@@ -295,7 +301,25 @@ public sealed partial class ImportGrpcService(
         await db.SaveChangesAsync(ct);
         await ReleaseFileAsync(import, ct);
         await transaction.CommitAsync(ct);
-        await linker.LinkAsync([.. db.Transactions.Local.Where(t => t.ImportId == id).Select(t => t.Id)], ct);
+        // Cut off here, ImportLinker does it soon.
+        return await LinkedAsync(id, ct);
+    }
+
+    /// <summary>The import as it is once it is linked. It is saved already, so linking that fails or takes too long is no failure of it: <see cref="ImportLinker"/> does it later.</summary>
+    private async Task<ConfirmImportResponse> LinkedAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            await linker.LinkImportAsync(id, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Linking the transfers of import {Import} failed as it was confirmed. It is tried again soon.", id);
+            db.ChangeTracker.Clear();
+        }
+
+        // Gone when everything was cleared meanwhile.
+        var import = await db.Imports.AsNoTracking().SingleOrDefaultAsync(i => i.Id == id, ct) ?? throw RpcErrors.NotFound("Import");
         return new() { Import = await ToMessageAsync(import, ct) };
     }
 
@@ -372,6 +396,8 @@ public sealed partial class ImportGrpcService(
         {
             foreach (var row in await db.Transactions.Where(t => kept.Contains(t.Id)).ToListAsync(ct)) row.ImportId = owner;
             await db.ImportRecognised.Where(r => r.ImportId == owner && kept.Contains(r.TransactionId)).ExecuteDeleteAsync(ct);
+            // Not linked yet, they wait with their new import.
+            if (import.LinkDue is { } due) (await db.Imports.SingleAsync(i => i.Id == owner, ct)).LinkDue ??= due;
         }
 
         if (plan.Message.OpeningRestored) SetOpening(account, import.PreviousOpeningDate!.Value, import.PreviousOpeningBalanceCents!.Value);

@@ -19,7 +19,8 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // items, so it follows them as they change. One of its changes that can't be made is left out of a run, with the
 // reason.
 service ScenarioService {
-  // Lists the scenarios by name, with their changes.
+  // Lists the scenarios by name, with their changes. An AI assistant is told only their names, what kind each change is, and the
+  // names of what it adds or buys.
   rpc ListScenarios(ListScenariosRequest) returns (ListScenariosResponse) {
     option (google.api.http) = {get: "/v1/scenarios"};
   }
