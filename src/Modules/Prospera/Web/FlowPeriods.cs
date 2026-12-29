@@ -54,10 +54,10 @@ internal sealed record FlowTime(string Slug = "", string Pay = "", DateOnly? Dat
         pay.Length == 0 && latest >= (opensOn.Period == FlowPeriod.Month ? new(today.Year, today.Month, 1) : today.AddDays(-27)) ? new() : new(Date: latest);
 
     /// <summary>What Foyer's switcher comes back to: a time that isn't over, whatever day it is by then. Null where the address itself will do.</summary>
-    /// <param name="pay">The income asked for, if any.</param>
+    /// <param name="pay">The income asked for, if any. One that has ended was only looked at, so it is the page as it opens.</param>
     /// <param name="kept">What <see cref="FlowPeriods.PayIn"/> says. The page opens on it by itself, and knows when it has ended.</param>
     public static FlowTime? ToComeBackTo(GetFlowResponse flow, string pay, string kept) =>
-        !flow.Ongoing ? null : pay.Length > 0 ? pay == kept ? new() : new("", pay) : new(FlowPeriods.Of(flow)?.Slug ?? "");
+        !flow.Ongoing ? null : pay.Length > 0 ? pay == kept || flow.Pays.Any(p => p.ItemId == pay && p.Past) ? new() : new("", pay) : new(FlowPeriods.Of(flow)?.Slug ?? "");
 
     /// <summary>What an address asks for. A date alone is its calendar month, as it was before there were other lengths, and nothing is what the page opens on. What can't be read is left out.</summary>
     /// <param name="opensOnPay">Before <paramref name="opensOn"/>, where one is kept.</param>

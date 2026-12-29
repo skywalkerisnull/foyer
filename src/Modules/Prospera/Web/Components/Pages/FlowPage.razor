@@ -43,7 +43,7 @@
     <details class="flow-by" name="flow-by">
         <summary><span>Period: <strong>@(length is null ? "from one pay to the next" : PeriodName)</strong></span><Icon Name="down" /></summary>
         <nav aria-label="Period">
-            @* What is chosen here is remembered, so it is sent. *@
+            @* What is chosen here is remembered, so it is sent. A pay that has ended is only looked at, so it is a link. *@
             <form method="post" action="@(FlowForms.Period + Context.Request.QueryString)">
                 <AntiforgeryToken />
                 <input type="hidden" name="date" value="@(flow.Ongoing ? "" : DayText.ForInput(flow.To.ToDay()))" />
@@ -52,7 +52,10 @@
                 {
                     <p id="flow-by-pay">From one pay to the next. Which pay?</p>
                     <ul aria-labelledby="flow-by-pay">
-                        @foreach (var pay in Pays) { <li>@Choose(pay.ItemId, pay.Name, pay.ItemId == flow.PayItemId)</li> }
+                        @foreach (var pay in Pays)
+                        {
+                            <li>@if (pay.Past) { <a href="@Url(new("", pay.ItemId, flow.Ongoing ? null : flow.To.ToDay()))" aria-current="@(pay.ItemId == flow.PayItemId ? "true" : null)">@pay.Name</a> } else { @Choose(pay.ItemId, pay.Name, pay.ItemId == flow.PayItemId) }</li>
+                        }
                     </ul>
                 }
                 @Choose(FlowPeriods.All[^1].Slug, FlowPeriods.All[^1].Name, FlowPeriods.All[^1] == length)

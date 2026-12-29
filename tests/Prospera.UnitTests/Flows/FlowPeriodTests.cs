@@ -188,6 +188,10 @@ public class FlowPeriodTests
         // A pay that is asked for, though none had arrived. The one kept is left to the page, which knows if it has ended by then.
         Assert.Equal(new FlowTime("", Pay), FlowTime.ToComeBackTo(flow, Pay, ""));
         Assert.Equal(new FlowTime(), FlowTime.ToComeBackTo(flow, Pay, Pay));
+        // One that has ended was only looked at: what is come back to is what the page opens on.
+        flow.Pays.Add(new FlowPay { ItemId = Pay, Name = "Old job", Past = true });
+        Assert.Equal(new FlowTime(), FlowTime.ToComeBackTo(flow, Pay, ""));
+        Assert.Equal(new FlowTime("month"), FlowTime.ToComeBackTo(flow, "", ""));
         flow.Ongoing = false;
         Assert.Null(FlowTime.ToComeBackTo(flow, "", ""));
     }

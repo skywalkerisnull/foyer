@@ -339,6 +339,36 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Task<HttpResponseMessage> ChooseAsync(RecurringItem item) => browser.SendFormAsync("/prospera/flow", "/prospera/flow/period", ("period", item.Id));
     }
 
+    /// <summary>It is there to be looked at, by a link beside the pays that go on.</summary>
+    [Fact]
+    public async Task Looking_at_a_pay_that_has_ended_leaves_what_was_remembered()
+    {
+        var pay = await ItemAsync("Employer pay", RecurringKind.Income, everyday, 3_000_00, 17, category: "Salary");
+        var old = await ItemAsync("Old job", RecurringKind.Income, everyday, 2_000_00, 10, category: "Salary");
+        await home.SpendAsync(everyday, Day(2026, 12, 10), 2_000_00, "Old job", categories["Salary"].Id);
+        old = (await home.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring")).Items.Single(i => i.Id == old.Id);
+        await home.PostAsync<RecurringItem>($"/prospera/v1/recurring/{old.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 12, 10), Version = old.Version });
+        await ChooseAsync("28-days");
+
+        var page = await PageAsync("/prospera/flow");
+        Assert.Contains($"<a href=\"/prospera/flow?pay={old.Id}\">Old job</a>", page);
+        Assert.DoesNotContain($"value=\"{old.Id}\"", page);
+        Assert.Contains($"value=\"{pay.Id}\"", page);
+        page = await PageAsync($"/prospera/flow?pay={old.Id}");
+        Assert.Contains("10 Dec 2026 to today", page);
+        Assert.Contains("data-remember=\"/prospera/flow\"", page);
+        Assert.Contains("Period: <strong>28 days", await PageAsync("/prospera/flow"));
+
+        // Sent all the same, as from a page opened before it ended, it is shown and not kept. One that is gone is neither.
+        var sent = await ChooseAsync(old.Id);
+        Assert.Equal($"/prospera/flow?pay={old.Id}", sent.Headers.Location!.OriginalString);
+        Assert.False(sent.Headers.TryGetValues("Set-Cookie", out var cookies) && cookies.Any(c => c.StartsWith("prospera.flow-period=", StringComparison.Ordinal)));
+        Assert.Equal("/prospera/flow", (await ChooseAsync(Guid.NewGuid().ToString())).Headers.Location!.OriginalString);
+        Assert.Contains("Period: <strong>28 days", await PageAsync("/prospera/flow"));
+
+        Task<HttpResponseMessage> ChooseAsync(string period) => browser.SendFormAsync("/prospera/flow", "/prospera/flow/period", ("period", period));
+    }
+
     /// <summary>What the page says for the switcher, and what its menu sends once the page was open past midnight.</summary>
     [Fact]
     public async Task Only_a_time_that_is_over_keeps_its_dates_when_it_is_come_back_to_or_changed()
