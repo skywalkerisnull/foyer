@@ -2,8 +2,10 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
 using Npgsql;
 
 namespace Foyer.Tests;
@@ -11,7 +13,7 @@ namespace Foyer.Tests;
 /// <summary>
 /// A deploy as the household would have it: the version before and this one, each as it's published and with the real parts, one after the other on
 /// one database. Forward, back a version, and forward again. Robin and Pat have no sign-in and are here on the way back: from step 3 on, the ADR says not to go back while anyone is
-/// ("Going back a version"), as that version matches by first name. Nobody of theirs signs in there, so what's shown is only that no data is lost. Everyone in it is made up. Run by <c>scripts/rehearse-deploy.sh</c>, which builds both; no tier runs it but for what it lets by.
+/// ("Going back a version"), as that version matches by first name. Nobody of theirs signs in there, so what's shown is only that no data is lost. Everyone in it is made up. Run by <c>scripts/rehearse-deploy.sh</c>, which builds both; no tier runs it, but for the tests of what it lets by.
 /// </summary>
 public sealed class DeployRehearsalTests(Services services)
 {
@@ -77,7 +79,7 @@ public sealed class DeployRehearsalTests(Services services)
             }
 
             rows = await RowsAsync(data);
-            await NobodyTwiceAsync(data, prospera: "not known yet");
+            await NobodyTwiceAsync(data, prospera: "0");
 
             // Forward.
             await using (var now = await RunningAsync(after, database, keys.FullName, names))
@@ -85,7 +87,7 @@ public sealed class DeployRehearsalTests(Services services)
                 await SameRowsAsync(data, rows);
                 Assert.Equal("1", await SqlAsync(data, "SELECT count(*) FROM home.households"));
                 Assert.Equal("Alex:1,Robin:2,Sam:1", await PlacesAsync(data));
-                Assert.Equal("Alex,Sam", await SqlAsync(data, "SELECT string_agg(p.name, ',' ORDER BY p.name) FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id AND p.subject = s.subject WHERE s.object_id IS NULL AND NOT s.unconfirmed"));
+                Assert.Equal("Alex,Sam", await SqlAsync(data, "SELECT string_agg(p.name, ',' ORDER BY p.name) FROM home.sign_ins s JOIN home.people p ON p.id = s.person_id AND p.subject = s.subject WHERE s.object_id IS NOT NULL AND NOT s.unconfirmed"));
                 await StillThemselvesAsync(now, data, alex, sam, alexs, sams, open);
                 Assert.Equal("2", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE issuer = '{services.LikeEntra}' AND (person_id, object_id) IN (('{alex}', '{Alex.ObjectId}'), ('{sam}', '{Sam.ObjectId}'))"));
                 await NobodyElseAsync(now, data, alex, sam, robin);
@@ -108,7 +110,7 @@ public sealed class DeployRehearsalTests(Services services)
             await using (var old = await RunningAsync(before, database, keys.FullName, names))
             {
                 await SameRowsAsync(data, rows);
-                await StillThemselvesAsync(old, data, alex, sam, alexs, sams, open);
+                await StillThemselvesAsync(old, data, alex, sam, alexs, sams, open, back: true);
                 using (var still = await old.ApiAsync(Alex)) Assert.Equal("true", await ColesAsync(still));
                 jo = await old.SignInAsync(Jo);
                 using var a = await old.ApiAsync(Alex);
@@ -119,10 +121,14 @@ public sealed class DeployRehearsalTests(Services services)
                 await SentAsync(s, HttpMethod.Patch, "/v1/time-zone", new { chosen = "Asia/Tokyo" });
                 await SentAsync(a, HttpMethod.Post, "/mise/v1/recipes", new { title = "Pho", servings = 4 });
                 await Arrangement.SettleAsync();
+                // A record that doesn't say whose it is, from a version that hasn't what this one took away.
+                await SentAsync(s, HttpMethod.Post, "/feeding/v1/nappies", new { time = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), wet = "NAPPY_SIZE_LARGE" });
+                await SentAsync(a, HttpMethod.Post, "/feeding/v1/medicines", new { name = "Given while back", intervalHours = 4, active = true });
                 (alexs, sams) = (await SeenAsync(a), await SeenAsync(s));
+                Assert.Contains("NAPPY_SIZE_LARGE", sams["/feeding/v1/nappies"]);
                 Assert.Contains("Asia/Tokyo", sams["/v1/time-zone"]);
                 Assert.Equal("false", await ColesAsync(a));
-                Assert.Equal("0", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{jo}'"));
+                Assert.Equal("1", await SqlAsync(data, $"SELECT count(*) FROM home.sign_ins WHERE person_id = '{jo}'"));
             }
 
             rows = await RowsAsync(data);
@@ -169,7 +175,7 @@ public sealed class DeployRehearsalTests(Services services)
 
         await SentAsync(a, HttpMethod.Put, "/feeding/v1/baby", new { name = "Wilhelmina", birthDate = "2026-08-01" });
         await SentAsync(s, HttpMethod.Post, "/feeding/v1/nappies", new { time = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"), wet = "NAPPY_SIZE_SMALL" });
-        // One that's given and one that isn't, for GivenAsBefore to tell apart.
+        // One that's given and one that isn't, for GivenAsBeforeAsync to tell apart.
         await SentAsync(a, HttpMethod.Post, "/feeding/v1/medicines", new { name = "Given", intervalHours = 4, active = true });
         await SentAsync(a, HttpMethod.Post, "/feeding/v1/medicines", new { name = "Stopped", intervalHours = 4, active = false });
 
@@ -187,7 +193,7 @@ public sealed class DeployRehearsalTests(Services services)
     }
 
     /// <summary>They see what they saw, and at their next sign-in are the same two people with the same things allowed.</summary>
-    private static async Task StillThemselvesAsync(Running foyer, NpgsqlDataSource data, string alex, string sam, Dictionary<string, string> alexs, Dictionary<string, string> sams, HttpClient open)
+    private static async Task StillThemselvesAsync(Running foyer, NpgsqlDataSource data, string alex, string sam, Dictionary<string, string> alexs, Dictionary<string, string> sams, HttpClient open, bool back = false)
     {
         Assert.Contains("aria-label=\"Sam: your menu\"", await open.GetStringAsync("/", Ct));
         Assert.Contains("Everyday", await open.GetStringAsync("/prospera/accounts", Ct));
@@ -201,7 +207,7 @@ public sealed class DeployRehearsalTests(Services services)
                 using var api = await foyer.ApiAsync(who);
                 Assert.Equal(id, await MeAsync(api));
                 var sees = await SeenAsync(api);
-                foreach (var path in Seen) Assert.Equal(path + " " + InBoth(saw[path], sees[path], Grows(path)), path + " " + InBoth(sees[path], saw[path], Grows(path)));
+                foreach (var path in Seen) SeesTheSame(path, saw[path], sees[path], back);
                 if (i == 0) Assert.Equal(id, await foyer.SignInAsync(who));
             }
         }
@@ -220,7 +226,51 @@ public sealed class DeployRehearsalTests(Services services)
     }
 
     /// <summary>Settings, permissions and kinds of notification, which one version may have more of. Never anything a person has recorded: one of those gone is what this is for.</summary>
-    private static bool Grows(string path) => path is "/v1/people/me/settings" or "/v1/people/me/access" or "/v1/notification-preferences";
+    private static bool Grows(string path) => path is TheirSettings or "/v1/people/me/access" or "/v1/notification-preferences";
+
+    /// <param name="back">Whether what's seen now is by the version before.</param>
+    private static void SeesTheSame(string path, string saw, string sees, bool back)
+    {
+        if (path == TheirSettings)
+        {
+            // One version's words for a setting may be another's. What can be chosen may not go: whatever the version before offers, this one does.
+            var (older, newer) = (Offered(back ? sees : saw), Offered(back ? saw : sees));
+            foreach (var (id, choices) in older) if (newer.TryGetValue(id, out var still)) Assert.True(choices.All(still.Contains), $"{path} {id} lost a choice: {string.Join(", ", choices.Except(still))}");
+            (saw, sees) = (LessWords(saw), LessWords(sees));
+        }
+
+        Assert.Equal(path + " " + InBoth(saw, sees, Grows(path)), path + " " + InBoth(sees, saw, Grows(path)));
+    }
+
+    private const string TheirSettings = "/v1/people/me/settings";
+
+    private static Dictionary<string, HashSet<string>> Offered(string settings) =>
+        JsonNode.Parse(settings)!["settings"]!.AsArray().ToDictionary(s => (string)s!["id"]!, s => (s!["choices"]?.AsArray() ?? []).Select(c => (string?)c!["value"] ?? "").ToHashSet(StringComparer.Ordinal));
+
+    private static string LessWords(string settings)
+    {
+        var all = JsonNode.Parse(settings)!;
+        foreach (var setting in all["settings"]!.AsArray()) foreach (var words in (string[])["title", "description", "group", "choices"]) setting!.AsObject().Remove(words);
+        foreach (var hidden in all["hidden"]?.AsArray() ?? []) hidden!.AsObject().Remove("title");
+        return all.ToJsonString();
+    }
+
+    [Theory]
+    [InlineData("\"Sound\"", "\"How loud timers sound\"", true), InlineData("\"Quiet\"", "\"Softly\"", true), InlineData("\"Cooking\"", "\"Timers\"", true), InlineData("\"All of it\"", "\"More of it\"", true)]
+    [InlineData("\"value\":\"low\",\"chosen\"", "\"value\":\"high\",\"chosen\"", false), InlineData("\"chosen\":\"low\"", "\"chosen\":\"high\"", false), InlineData("{\"value\":\"off\",\"name\":\"Off\"},", "", false)]
+    [InlineData("\"value\":\"off\"", "\"value\":\"none\"", false), InlineData("{\"value\":\"off\"", "{\"value\":\"new\",\"name\":\"New\"},{\"value\":\"off\"", true), InlineData("\"part\":\"mise\"", "\"part\":\"home\"", false)]
+    public void Of_a_setting_the_words_may_change_and_a_choice_or_a_value_may_not_go(string was, string now, bool same)
+    {
+        const string Before = """{"settings":[{"id":"mise.sound","part":"mise","title":"Sound","description":"All of it","group":"Cooking","choices":[{"value":"off","name":"Off"},{"value":"low","name":"Quiet"}],"value":"low","chosen":"low"}]}""";
+        Assert.Contains(was, Before, StringComparison.Ordinal);
+        var after = Before.Replace(was, now, StringComparison.Ordinal);
+        foreach (var back in new[] { false, true })
+        {
+            var (saw, sees) = back ? (after, Before) : (Before, after);
+            if (same) SeesTheSame(TheirSettings, saw, sees, back);
+            else Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => SeesTheSame(TheirSettings, saw, sees, back));
+        }
+    }
 
     /// <summary>What these say, less what those have no word for: a version may say more of a thing. Only where lists may grow is a thing left out that those don't have; elsewhere every one stays, so one lost or added shows.</summary>
     private static string InBoth(string these, string those, bool grows)
@@ -335,15 +385,15 @@ public sealed class DeployRehearsalTests(Services services)
         await SqlAsync(data, "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'feeding' AND table_name = 'Medicines' AND column_name = 'IsActive'") == "0";
 
     /// <summary>
-    /// The one column that may go, Medicines.IsActive (DropTheVersionBefore): only where it said the same as every child's "Given" beforehand, or, for a version
-    /// from before there was one, as what was made of it. It's taken out of the rows of before, and every other column is still compared.
+    /// The one column that may go, Medicines.IsActive (DropTheVersionBefore), and only where it said the same as every child's "Given". It's taken out of the
+    /// rows of before, and every other column is still compared.
     /// </summary>
     private static async Task GivenAsBeforeAsync(NpgsqlDataSource data, Dictionary<string, List<string>> before)
     {
         var had = before[Medicines].Select(r => JsonNode.Parse(r)!.AsObject()).ToList();
         // It had gone already.
         if (!had[0].ContainsKey("IsActive")) return;
-        var given = (before.TryGetValue(ForBabies, out var then) ? [.. then] : await ListAsync(data, $"SELECT to_jsonb(t)::text FROM {ForBabies} t")).Select(r => JsonNode.Parse(r)!).ToLookup(r => (int)r["MedicineId"]!, r => (bool)r["Given"]!);
+        var given = before[ForBabies].Select(r => JsonNode.Parse(r)!).ToLookup(r => (int)r["MedicineId"]!, r => (bool)r["Given"]!);
         foreach (var medicine in had)
         {
             var said = given[(int)medicine["Id"]!].DefaultIfEmpty(false).Distinct().ToList();
@@ -418,9 +468,21 @@ public sealed class DeployRehearsalTests(Services services)
         return made.ConnectionString;
     }
 
-    // These tests are built with the version after.
-    private static bool ReadsIds() => Foyer.Host.Parts.ServersOwn.Names(new Microsoft.Extensions.Configuration.ConfigurationManager { ["Home:FirstIn"] = Alex.ObjectId }, "Home:FirstIn",
-        new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("oid", Alex.ObjectId), new(Roles.ClaimType, Roles.Adult)], "test")));
+    /// <summary>Whether this version's files may name somebody by their id in the directory: asked of the program itself, as either may or may not.</summary>
+    private static bool ReadsIds(string program)
+    {
+        var its = new System.Runtime.Loader.AssemblyLoadContext(null, isCollectible: true);
+        its.Resolving += (all, name) => Path.Combine(Path.GetDirectoryName(program)!, name.Name + ".dll") is var file && File.Exists(file) ? all.LoadFromAssemblyPath(file) : null;
+        try
+        {
+            var names = its.LoadFromAssemblyPath(program).GetType("Foyer.Host.Parts.ServersOwn", true)!.GetMethod("Names", [typeof(IConfiguration), typeof(string), typeof(ClaimsPrincipal)])!;
+            return (bool)names.Invoke(null, [new ConfigurationManager { ["Home:FirstIn"] = Alex.ObjectId }, "Home:FirstIn", new ClaimsPrincipal(new ClaimsIdentity([new("oid", Alex.ObjectId), new(Roles.ClaimType, Roles.Adult)], "test"))])!;
+        }
+        finally
+        {
+            its.Unload();
+        }
+    }
 
     private static string Published(string name)
     {
@@ -441,7 +503,7 @@ public sealed class DeployRehearsalTests(Services services)
         // Nothing outside this machine is asked for anything.
         foreach (var name in new[] { "http_proxy", "https_proxy", "all_proxy" }) start.Environment[name] = "http://127.0.0.1:9";
         start.Environment["no_proxy"] = "localhost,127.0.0.1";
-        var foyer = new Running(Process.Start(start)!, new Uri($"http://localhost:{port}/"), services.LikeEntra) { KnowsBy = named, ReadsIds = program == Published("FOYER_AFTER") && ReadsIds() };
+        var foyer = new Running(Process.Start(start)!, new Uri($"http://localhost:{port}/"), services.LikeEntra) { KnowsBy = named, ReadsIds = ReadsIds(program) };
         try
         {
             await foyer.ReadyAsync();
