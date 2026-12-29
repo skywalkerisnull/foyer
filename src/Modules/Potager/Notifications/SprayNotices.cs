@@ -26,7 +26,7 @@ public sealed class SprayNotices(PotagerDbContext db, INotifier notifier, Garden
             var product = asked.First().Product;
             var limits = weather.Limits(product);
             if (await weather.ReadAsync(limits, ct) is not { } home || weather.TooOld(home)) continue;
-            if (SprayWindows.Tell(now, clock.Zone, SprayRules.In(SprayRules.Assess(home, now, clock.Zone, limits)), settings.Telling()) is not { } window) continue;
+            if (SprayWindows.Tell(now, clock.Zone, SprayRules.In(SprayRules.Assess(home, now, clock.Zone, limits)), settings.SprayHours()) is not { } window) continue;
             foreach (var wait in asked)
             {
                 // Remembered by the wait, so it's said once however the forecast wavers.

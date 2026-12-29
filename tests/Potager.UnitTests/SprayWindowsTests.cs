@@ -41,8 +41,8 @@ public class SprayWindowsTests
     [Fact, Setting("potager.spray_tell_before"), Setting("potager.spray_tell_from"), Setting("potager.spray_tell_evening"), Setting("potager.spray_tell_to")]
     public void The_home_has_its_own_hours_to_be_told_in()
     {
-        Assert.Equal(SprayTelling.Usual, new Chosen().Telling());
-        var theirs = new Chosen((GardenSettings.SprayTellBefore, 3), (GardenSettings.SprayTellFrom, new TimeOnly(8, 0)), (GardenSettings.SprayTellEvening, new TimeOnly(16, 0)), (GardenSettings.SprayTellTo, new TimeOnly(20, 0))).Telling();
+        Assert.Equal(SprayTelling.Usual, new Chosen().SprayHours());
+        var theirs = new Chosen((GardenSettings.SprayTellBefore, 3), (GardenSettings.SprayTellFrom, new TimeOnly(8, 0)), (GardenSettings.SprayTellEvening, new TimeOnly(16, 0)), (GardenSettings.SprayTellTo, new TimeOnly(20, 0))).SprayHours();
         SpraySpell? Told(DateTimeOffset now, SpraySpell window) => SprayWindows.Tell(now, Home, [window], theirs);
         var (morning, noon) = (Window(6, 9, 12), Window(5, 12, 13));
         Assert.Equal((null, noon, noon, null), (Told(At(5, 8, 59), noon), Told(At(5, 9), noon), Told(At(5, 12), noon), Told(At(5, 12, 1), noon)));

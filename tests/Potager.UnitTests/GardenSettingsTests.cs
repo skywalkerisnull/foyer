@@ -51,6 +51,15 @@ public class GardenSettingsTests
         Assert.Equal((null, day.AddDays(10)), (At(new Chosen(), 33, 10).Hot, At(new Chosen((GardenSettings.HotDay, 32)), 33, 10).Hot));
     }
 
+    /// <summary>Settings shows them group by group, closed, with the first two of each and how they're set: "The most wind to spray in: 15 km/h".</summary>
+    [Fact]
+    public void They_are_in_groups_that_can_be_read_closed()
+    {
+        Assert.All(GardenSettings.All.GroupBy(s => s.Group), g => { Assert.NotEmpty(g.Key); Assert.InRange(g.Count(), 2, 8); });
+        Assert.All(GardenSettings.All.Where(s => s.Kind == SettingKind.Number), s => { Assert.NotEmpty(s.Measure); Assert.DoesNotContain(", in ", s.Title, StringComparison.Ordinal); });
+        Assert.InRange(GardenSettings.All.Count(s => s.Everyday), 2, 8);
+    }
+
     [Fact]
     public void However_late_the_home_has_it_a_box_is_filled_the_day_before_the_heat()
     {

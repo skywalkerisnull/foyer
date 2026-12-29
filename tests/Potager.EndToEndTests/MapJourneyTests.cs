@@ -446,7 +446,7 @@ public partial class MapJourneyTests(Services services, Browser browser)
     {
         await using var phone = await StartAsync();
         var page = phone.Page;
-        var settings = new Uri(phone.Foyer.Address, "/settings").ToString();
+        var settings = new Uri(phone.Foyer.Address, "/settings/apps/potager").ToString();
         async Task ChooseAsync(string id, Func<ILocator, Task> choose)
         {
             await page.GotoAsync(settings);
@@ -479,6 +479,7 @@ public partial class MapJourneyTests(Services services, Browser browser)
             await using var context = await browser.Chromium.NewContextAsync(new() { StorageState = state, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 900 } });
             var look = await context.NewPageAsync();
             await look.GotoAsync(settings);
+            await look.ScreenshotAsync(new() { Path = Path.Combine(folder, $"settings-closed-{width}-{scheme}.png") });
             await look.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
             Assert.True(await look.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"Settings runs off the side at {width}");
             await look.SetViewportSizeAsync(width, await look.EvaluateAsync<int>("(() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; })()"));
