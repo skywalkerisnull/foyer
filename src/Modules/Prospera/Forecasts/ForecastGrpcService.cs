@@ -6,6 +6,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Loans;
 
 namespace Prospera.Server.Forecasts;
 
@@ -38,7 +39,8 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     }
 
     /// <summary>Checks and saves an account's terms, in a transaction the caller has begun and commits.</summary>
-    internal async Task<(AccountEntity Account, AccountTermsEntity? Terms)> SaveTermsAsync(Guid id, SetAccountTermsRequest request, CancellationToken ct)
+    /// <param name="told">What the change record calls it instead, and keeps beside what changed.</param>
+    internal async Task<(AccountEntity Account, AccountTermsEntity? Terms)> SaveTermsAsync(Guid id, SetAccountTermsRequest request, CancellationToken ct, (string Action, IReadOnlyList<FieldChange> More)? told = null)
     {
         var account = await LockWithNamedAsync(id, request, ct);
         var stored = await db.AccountTerms.Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().SingleOrDefaultAsync(t => t.AccountId == id, ct);
@@ -74,7 +76,8 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
             fields = [.. fields, .. await TakeOffsetsAsync(wanted.Offsets, account, names, ct)];
         }
 
-        if (fields.Count > 0) changes.Record(RecordTypes.Account, id, wanted is null ? "terms_removed" : "terms_changed", fields);
+        if (told is { } instead) changes.Record(RecordTypes.Account, id, instead.Action, [.. fields, .. instead.More]);
+        else if (fields.Count > 0) changes.Record(RecordTypes.Account, id, wanted is null ? "terms_removed" : "terms_changed", fields);
         await db.SaveChangesAsync(ct);
         return (account, wanted is null ? null : stored);
     }
@@ -98,7 +101,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     }
 
     /// <summary>The offset accounts among these that closed loans still have.</summary>
-    private IQueryable<AccountOffsetEntity> ClosedHolders(Guid[] offsets, Guid but) => db.AccountOffsets.Where(o =>
+    internal IQueryable<AccountOffsetEntity> ClosedHolders(Guid[] offsets, Guid but) => db.AccountOffsets.Where(o =>
         offsets.Contains(o.OffsetId) && o.LoanId != but && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn != null && (o.To == null || o.To >= a.ClosedOn)));
 
     /// <summary>
@@ -288,8 +291,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     {
         string? Name(Guid? id) => id is { } known ? names.GetValueOrDefault(known) : null;
         // The first rate also covers the days before it, so its date is kept like the rest.
-        var rates = new RecordedField("rates", string.Join(", ", terms.RateSteps.OrderBy(s => s.From).Select(s =>
-            $"{RecordedField.Percent("", s.RateBp).Value} from {s.From.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}")));
+        var rates = new RecordedField(RecordedRates.Field, RecordedRates.Write(terms.RateSteps.Select(s => new EnteredRate(s.From, s.RateBp))));
         return terms.Kind switch
         {
             TermsKind.Loan =>
@@ -338,7 +340,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     };
 
     /// <summary>The account's terms. Those of what it used to be are left out, though the version still counts.</summary>
-    private static AccountTerms ToMessage(AccountEntity account, AccountTermsEntity? terms, DateOnly today)
+    internal static AccountTerms ToMessage(AccountEntity account, AccountTermsEntity? terms, DateOnly today)
     {
         var message = new AccountTerms { AccountId = account.Id.ToString(), Version = terms?.Version ?? 0 };
         if (terms is null || terms.Kind != account.Kind.Terms()) return message;
