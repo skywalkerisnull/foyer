@@ -8,6 +8,7 @@ using Prospera.Server.Changes;
 using Prospera.Server.Data;
 using Prospera.Server.Feeds;
 using Prospera.Server.Feeds.Providers.BankSync;
+using Prospera.Server.Feeds.Providers.Redbark;
 using Prospera.Server.Flows;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
@@ -104,9 +105,11 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<KeptCopies>();
         services.AddHostedService<KeptCopyCleaner>();
 
-        // Bank feeds. Off until somebody adds a connection. Another provider is another line here.
+        // Bank feeds. Off until somebody adds a connection. Another provider is another two lines here.
         services.AddHttpClient(BankSyncClient.Name, BankSyncClient.Configure).ConfigurePrimaryHttpMessageHandler(BankSyncClient.CreateHandler).RemoveAllLoggers();
         services.AddSingleton<IBankFeedProvider, BankSyncProvider>();
+        services.AddHttpClient(RedbarkClient.Name, RedbarkClient.Configure).ConfigurePrimaryHttpMessageHandler(RedbarkClient.CreateHandler).RemoveAllLoggers();
+        services.AddSingleton<IBankFeedProvider, RedbarkProvider>();
         services.AddSingleton<FeedProviders>();
         services.AddSingleton<FeedSecrets>();
         services.AddSingleton<FeedRounds>();

@@ -84,13 +84,14 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
         IReadOnlyList<PlannedRow> rows = [.. ImportPlanner.Plan(file.Rows, existing, Math.Max(similarDays, ApartDays), insisted, byCount: true)
             .Select(p => p is { State: RowState.AlreadyImported, GivesId: true, Recognised: { } id } && passedOver?.Contains(id) == true
                 ? p with { State = RowState.PossibleDuplicate, Occurrence = 1, SimilarTo = id, Recognised = null, GivesId = false } : p)];
+        rows = Notes(rows, existing);
         var doubts = new List<FeedDoubt>();
         if (state.IsFirst) doubts.Add(FeedDoubt.First);
         if (state.AmountsTurned is null || (state.BalanceTurned is null && content.BalanceCents is not (null or 0))) doubts.Add(FeedDoubt.Signs);
 
         var repeats = ImportRepeats.Unspecified;
         // Every row came with an id, so one without had an id that can't be gone by: other than where the bank only changed what that payment says.
-        if (rows.Any(p => p.Row.BankId is null && !p.SameBankId)) doubts.Add(FeedDoubt.Ids);
+        if (rows.Any(p => p.Row.BankId is null && !p.SameBankId && p.Row.AmountCents != 0)) doubts.Add(FeedDoubt.Ids);
         else if (rows.Any(p => p.SameBankId)) doubts.Add(FeedDoubt.Changed);
         else if (rows.Any(p => p.State == RowState.PossibleDuplicate))
         {
@@ -102,9 +103,33 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
         // What somebody has already gone on without isn't asked about again each day.
         if (content.Unreadable > state.UnreadableAccepted || file.Problems.Any(p => p.Reason != FeedContent.Gone)) doubts.Add(FeedDoubt.Unreadable);
         if (!content.IsWhole) doubts.Add(FeedDoubt.NotWhole);
-        if (rows.Any(p => p.State != RowState.AlreadyImported && !p.SameBankId && (p.Row.Date < state.CoveredTo?.AddDays(-LateDays) || p.Row.Date < state.OpensOn))) doubts.Add(FeedDoubt.Old);
+        if (rows.Any(p => p.State != RowState.AlreadyImported && !p.SameBankId && ((p.Row.AmountCents != 0 && p.Row.Date < state.CoveredTo?.AddDays(-LateDays)) || p.Row.Date < state.OpensOn))) doubts.Add(FeedDoubt.Old);
         if (state.IsElsewhere) doubts.Add(FeedDoubt.Elsewhere);
         return new(rows, repeats, doubts);
+    }
+
+    /// <summary>
+    /// The rows of no money, which are notes from the bank. The amount says nothing of which is which, so one is here already only when it says the same within the days, and is otherwise new: nobody is asked
+    /// about it. One that had an amount before is still something that the bank changed.
+    /// </summary>
+    private static IReadOnlyList<PlannedRow> Notes(IReadOnlyList<PlannedRow> rows, IReadOnlyList<ExistingRow> existing)
+    {
+        var here = existing.Where(e => !e.IsAnswer).DistinctBy(e => e.Id).ToDictionary(e => e.Id);
+        if (!rows.Any(IsOpen)) return rows;
+        var taken = rows.Where(p => !IsOpen(p)).Select(p => p.Recognised ?? p.SimilarTo).OfType<Guid>().ToHashSet();
+        var free = here.Values.Where(e => e.AmountCents == 0 && !taken.Contains(e.Id)).ToList();
+        return [.. rows.Select(p =>
+        {
+            if (!IsOpen(p)) return p;
+            var words = MatchText.From(p.Row.Description);
+            var same = free.Where(e => e.MatchText == words && Apart(e, p) <= ApartDays).MinBy(e => Apart(e, p));
+            if (same is null) return p with { State = RowState.New, SimilarTo = null, SameBankId = false, IsFar = false };
+            free.Remove(same);
+            return p with { State = RowState.AlreadyImported, Recognised = same.Id, SimilarTo = null, SameBankId = false, IsFar = false, GivesId = same.BankId is null };
+        })];
+
+        bool IsOpen(PlannedRow p) => p.Row.AmountCents == 0 && p.State != RowState.AlreadyImported && !(p.SameBankId && here[p.SimilarTo!.Value].AmountCents != 0);
+        static int Apart(ExistingRow e, PlannedRow p) => Math.Abs(e.Date.DayNumber - p.Row.Date.DayNumber);
     }
 }
 

@@ -4,7 +4,7 @@ namespace Prospera.Server.Feeds;
 
 /// <summary>
 /// A company that reads banks for the people who have accounts there. It only reads: there is nothing here that moves money. Everything outside a provider's own folder goes by this and knows
-/// nothing of its addresses, words or JSON, so another one is a folder and a line in <see cref="ProsperaModule"/>.
+/// nothing of its addresses, words or JSON, so another one is a folder and two lines in <see cref="ProsperaModule"/>.
 /// <para>
 /// Each method throws a <see cref="FeedException"/> when it can't answer, and nothing else but a cancellation. A provider never logs, and takes a turn (<see cref="IFeedPace"/>) before every call.
 /// </para>
@@ -70,7 +70,7 @@ public interface IFeedPace
     Task HoldAsync(TimeSpan time, CancellationToken ct);
 }
 
-/// <param name="CanDoMore">The key is good for more than reading, which Prospera has no use for.</param>
+/// <param name="CanDoMore">The key is good for more than Prospera has a use for, so a lesser one would do.</param>
 /// <param name="LimitedBy">What the provider counts its limit by, when that isn't the key: two keys with the same share a pace. Null when it doesn't say.</param>
 public sealed record FeedCheck(bool CanDoMore, string? LimitedBy);
 

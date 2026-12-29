@@ -13,6 +13,9 @@ public static class FeedIds
     /// <summary>Null when the provider gave none.</summary>
     public static string? Of(string provider, string? id) => string.IsNullOrWhiteSpace(id) ? null : $"{provider}:{Print(id)}";
 
+    /// <summary>For a row of no money that has no id of its own: the bank's notes are told apart by their day and what they say.</summary>
+    public static string OfNote(string provider, DateOnly date, string words) => $"{provider}:{Print($"note {date:yyyy-MM-dd} {Transactions.MatchText.From(words)}")}";
+
     /// <summary>A SHA-256 in hex.</summary>
     public static string Print(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 }

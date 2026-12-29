@@ -187,8 +187,10 @@ public sealed partial class ImportGrpcService
         var leftOut = (await db.FeedLeftOut.Where(l => l.AccountId == account.Id).Select(l => l.FeedId).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var file = content.ToFile(feed.AmountsTurned, feed.BalanceTurned, leftOut, await theirs.LatestAsync(ct));
         var balance = await ComesToAsync(account, content.BalanceOn ?? content.To, ct);
+        // A bank writes the same notes of no money on every loan.
+        var payments = file with { Rows = [.. file.Rows.Where(r => r.AmountCents != 0)] };
         var state = new FeedState(feed.State == FeedAccountState.First, feed.AmountsTurned, feed.BalanceTurned, feed.CoveredTo, account.OpeningDate, feed.UnreadableAccepted,
-            file.Rows.Count > 0 && await FindElsewhereAsync(account.Id, file, ct) is { } elsewhere && elsewhere.Count > file.Rows.Count(r => existing.Any(e => e.BankId == r.BankId)));
+            payments.Rows.Count > 0 && await FindElsewhereAsync(account.Id, payments, ct) is { } elsewhere && elsewhere.Count > payments.Rows.Count(r => existing.Any(e => e.BankId == r.BankId)));
         var plan = FeedPlan.Of(content, file, existing, similarDays, balance, state, insisted, here.Where(e => e.WasPassedOver).Select(e => e.Id).ToHashSet());
         var isFirst = !await db.Transactions.AnyAsync(t => t.AccountId == account.Id, ct);
         return new(feed, content, new(file, plan.Rows, isFirst), plan, await KnownAsync(account.Id, ct));

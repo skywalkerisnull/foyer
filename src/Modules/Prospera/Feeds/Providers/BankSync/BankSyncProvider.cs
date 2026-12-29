@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Prospera.Server.Imports.Parsing;
+using static Prospera.Server.Feeds.Providers.ProviderJson;
 
 namespace Prospera.Server.Feeds.Providers.BankSync;
 
@@ -51,13 +52,13 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
         var client = Client(access);
         using var answer = await client.GetAsync("banks", ct);
         var banks = new List<FeedBank>();
-        foreach (var bank in List(Data(answer)))
+        foreach (var bank in List(answer.RootElement, "data"))
         {
             var (id, name) = (Reference(bank, "id"), FileAccount.Of(null, bank: Text(bank, "name")).Bank);
             try
             {
                 using var its = await client.GetAsync($"banks/{Uri.EscapeDataString(id)}/accounts", ct);
-                banks.Add(new(id, name, [.. List(Data(its)).Select(a => Account(id, name, a))]));
+                banks.Add(new(id, name, [.. List(its.RootElement, "data").Select(a => Account(id, name, a))]));
             }
             catch (FeedException ex) when (ex.Trouble is not (FeedTrouble.KeyRefused or FeedTrouble.KeyTooWeak))
             {
@@ -71,7 +72,8 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
     public async Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct)
     {
         ArgumentOutOfRangeException.ThrowIfGreaterThan(from, to);
-        var read = await ReadDaysAsync(Client(access), $"{Address(account)}/transactions", from, to, ct);
+        var (client, address) = (Client(access), $"{Address(account)}/transactions");
+        var read = await ProviderRows.ReadAsync(from, to, (first, last) => ReadPagesAsync(client, address, first, last, again: true, ct));
         // Only now: a payment that BankSync puts on the wrong side of where a range was halved is still one of these days'.
         return read.Of(from, to);
     }
@@ -100,24 +102,7 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
 
     private BankSyncClient Client(FeedAccess access) => new(clients.CreateClient(BankSyncClient.Name), access.Value(Key), access.Pace, clock);
 
-    /// <summary>All the pages of some days. When there are too many payments for one request, it asks for each half of the days.</summary>
-    private static async Task<BankSyncRows> ReadDaysAsync(BankSyncClient client, string address, DateOnly from, DateOnly to, CancellationToken ct)
-    {
-        try
-        {
-            return await ReadPagesAsync(client, address, from, to, again: true, ct);
-        }
-        catch (RangeTooLargeException)
-        {
-            if (from == to) throw new FeedException(FeedTrouble.NotSupported);
-            var middle = from.AddDays((to.DayNumber - from.DayNumber) / 2);
-            var first = await ReadDaysAsync(client, address, from, middle, ct);
-            var second = await ReadDaysAsync(client, address, middle.AddDays(1), to, ct);
-            return first.And(second, middle);
-        }
-    }
-
-    private static async Task<BankSyncRows> ReadPagesAsync(BankSyncClient client, string address, DateOnly from, DateOnly to, bool again, CancellationToken ct)
+    private static async Task<ProviderRows> ReadPagesAsync(BankSyncClient client, string address, DateOnly from, DateOnly to, bool again, CancellationToken ct)
     {
         var (rows, cursor, asked) = (new BankSyncRows(from, to), (string?)null, new HashSet<string>(StringComparer.Ordinal));
         for (var page = 0; page < MostPages; page++)
@@ -157,29 +142,8 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
 
     private static string Address(FeedAccountRef account) => $"banks/{Uri.EscapeDataString(account.Bank)}/accounts/{Uri.EscapeDataString(account.Account)}";
 
-    /// <summary>Null when it isn't said, and when it is only a day, which says nothing of when on it.</summary>
-    private static DateTimeOffset? Instant(string? text) =>
-        text is { Length: > 10 } && WithZone().IsMatch(text) && DateTimeOffset.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var at) ? at : null;
-
     private static JsonElement Data(JsonDocument answer) => answer.RootElement.TryGetProperty("data", out var data) ? data : throw NotUnderstood();
-
-    private static JsonElement Object(JsonElement element) => element.ValueKind == JsonValueKind.Object ? element : throw NotUnderstood();
-
-    private static IEnumerable<JsonElement> List(JsonElement element) => element.ValueKind == JsonValueKind.Array ? element.EnumerateArray().Select(Object) : throw NotUnderstood();
-
-    /// <summary>An id to ask for something by. It goes in an address, so it is nothing that could lead elsewhere.</summary>
-    private static string Reference(JsonElement element, string name) => Text(element, name) is { } text && ReferenceShape().IsMatch(text) ? text : throw NotUnderstood();
-
-    internal static string? Text(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    internal static FeedException NotUnderstood() => new(FeedTrouble.NotUnderstood);
 
     [GeneratedRegex(@"\Absk_[A-Za-z0-9_\-]{8,200}\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyShape();
-
-    [GeneratedRegex(@"\A(?=.*[A-Za-z0-9])[A-Za-z0-9_\-:.~|=]{1,200}\z", RegexOptions.CultureInvariant)]
-    private static partial Regex ReferenceShape();
-
-    [GeneratedRegex(@"(Z|[+\-]\d\d:?\d\d)\z", RegexOptions.CultureInvariant)]
-    private static partial Regex WithZone();
 }

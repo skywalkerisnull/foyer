@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Web;
 using Prospera.Server.Feeds;
 using Prospera.Server.Feeds.Providers.BankSync;
+using Prospera.Server.Feeds.Providers.Redbark;
 using static Prospera.UnitTests.Feeds.InventedBankSync;
 
 namespace Prospera.UnitTests.Feeds;
@@ -95,5 +96,25 @@ public sealed class BankSyncPromises : FeedProviderPromises
         var next = at + page < all.Count ? $"\"{at + page}\"" : "null";
         return Page(string.Join(',', all.Skip(at).Take(page).Select(p => Row(p.Id, p.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), (p.Cents / 100m).ToString(CultureInfo.InvariantCulture), p.Words))),
             $"\"count\":1,\"hasMore\":{(next == "null" ? "false" : "true")},\"cursor\":{next}");
+    }
+}
+
+public sealed class RedbarkPromises : FeedProviderPromises
+{
+    protected override (IBankFeedProvider Provider, FeedAccess Access) With(IReadOnlyList<(string Id, DateOnly Date, long Cents, string Words)> payments, bool isRefused = false) =>
+        (new RedbarkProvider(new InventedRedbark(r => isRefused ? InventedRedbark.Refused(401) : Answer(r, payments)), TimeProvider.System), new(new Dictionary<string, string> { ["api_key"] = InventedRedbark.Key }, Pace));
+
+    private static HttpResponseMessage Answer(HttpRequestMessage request, IReadOnlyList<(string Id, DateOnly Date, long Cents, string Words)> payments)
+    {
+        const int page = 8;
+        var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
+        // Everything after the first page is in its token.
+        if (query["page"] is { } token) query = HttpUtility.ParseQueryString(token.Replace('.', '&').Replace('_', '='));
+        var (from, to) = (DateOnly.Parse(query["from"]!, CultureInfo.InvariantCulture), DateOnly.Parse(query["to"]!, CultureInfo.InvariantCulture));
+        var all = payments.Where(p => p.Date >= from && p.Date <= to).OrderByDescending(p => p.Date).ToList();
+        var at = int.Parse(query["at"] ?? "0", CultureInfo.InvariantCulture);
+        var next = FormattableString.Invariant($"https://api.redbark.com/v2/transactions?page=from_{from:yyyy-MM-dd}.to_{to:yyyy-MM-dd}.at_{at + page}");
+        return InventedRedbark.Page(string.Join(',', all.Skip(at).Take(page).Select(p => InventedRedbark.Row(p.Id, p.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), p.Cents, p.Words))),
+            at + page < all.Count ? next : null, isTruncated: all.Count > 25);
     }
 }

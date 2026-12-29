@@ -46,6 +46,13 @@ internal static partial class BankNotes
 
     private static readonly string[] Months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
 
+    /// <summary>Whether the words are one of the notes that can be read here, whatever they say and whichever account they are on.</summary>
+    public static bool IsNote(string text)
+    {
+        var words = MatchText.From(text);
+        return Wording().IsMatch(words) || Named().IsMatch(words) || Arranged().IsMatch(words) || Ended().IsMatch(words);
+    }
+
     /// <summary>Null when it isn't a note of a loan's rate, or gives a rate or date that can't be right.</summary>
     /// <param name="kind">What the row's account is. An everyday account's notes are of its overdraft.</param>
     public static RateNote? Rate(AccountKind kind, NoteRow row)
