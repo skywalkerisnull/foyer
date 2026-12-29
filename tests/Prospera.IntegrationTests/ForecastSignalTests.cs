@@ -115,7 +115,8 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
 
         var food = (await home.AddCategoryAsync()).Id;
         for (var week = 89; week >= 0; week--) await home.SpendAsync(accounts[week % 5 == 0 ? 2 : 0], Friday(week), -(300_00 + (week * 37 % 11 * 40_00)), "Any Shop", food);
-        await home.SpendAsync(accounts[0], Day(2026, 12, 27), 1);
+        // Both files go up to yesterday, so nothing is missing and the range starts at nothing.
+        foreach (var account in new[] { accounts[0], accounts[2] }) await home.SpendAsync(account, Day(2026, 12, 27), 1);
 
         var run = await RunAsync(home);
 
