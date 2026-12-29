@@ -48,6 +48,29 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(everyday.Id, said.AccountId);
     }
 
+    /// <summary>$2,000 a month is recurring, so a year of it doesn't make $5,000 that moved once a habit.</summary>
+    [Fact]
+    public async Task A_recurring_transfers_past_does_not_make_a_one_off_a_habit()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await home.AddAsync(opening: 90_000_00);
+        var savings = await home.AddAsync(AccountKind.Savings, opening: 1_000_00);
+        for (var month = 1; month <= 12; month++) await MoveAsync(home, everyday, savings, new(2026, month, 5), 2_000_00);
+        await MoveAsync(home, everyday, savings, new(2026, 11, 18), 5_000_00);
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Saving", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = savings.Id, AmountCents = 2_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 5), MatchText = "Moved",
+        });
+        await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
+
+        var run = await RunAsync(home);
+
+        Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OneOffTransferLeftOut);
+        Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory);
+        Assert.Equal(12 * 2_000_00, BalancesOf(run, savings) is var balances ? balances[^1] - balances[0] : 0);
+    }
+
     /// <summary>$5,000 paid off a loan without terms, once. Both sides have it, so nothing is gained from nowhere.</summary>
     [Fact]
     public async Task A_one_off_to_a_loan_without_terms_is_on_both_sides_or_neither()

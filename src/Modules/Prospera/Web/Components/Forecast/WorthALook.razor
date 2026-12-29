@@ -15,6 +15,7 @@
 
 @code {
     internal const string OldMore = "The forecast starts from that figure.";
+    private const string OneOff = "A large one-off transfer into it isn't repeated, but what that paid for may still be in the average spending.";
     private const int Few = 3, LongName = 70;
 
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
@@ -44,7 +45,9 @@
         warnings = [.. Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)).Select(g => g.ToList()).OrderBy(g => Said(g[0]).Urgent ? 0 : 1)];
     }
 
-    private (string Label, bool Urgent, string Title, string More) Said(ForecastWarning warning) => Say(warning, Ask.PersonId.Length > 0, CapConfirmed);
+    private (string Label, bool Urgent, string Title, string More) Said(ForecastWarning warning) =>
+        Say(warning, Ask.PersonId.Length > 0, CapConfirmed) is var said && warning.Kind == ForecastWarningKind.Shortfall
+            && Run.Gaps.Any(g => g.Kind == ForecastGapKind.OneOffTransferLeftOut && g.AccountId == warning.AccountId) ? said with { More = $"{said.More} {OneOff}" } : said;
 
     private IEnumerable<RenderFragment> Rows => [.. warnings.Select(Row), .. old.Select(Row)];
 
