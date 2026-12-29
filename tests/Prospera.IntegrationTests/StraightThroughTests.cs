@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Google.Protobuf;
 using Prospera.Contracts.V1;
 using static Prospera.IntegrationTests.Household;
@@ -12,6 +13,8 @@ namespace Prospera.IntegrationTests;
 public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private const string Came = "ALEXANDRA M EXAMPLELifeline", Sent = "ONLINE D7217 Lifeline EXAMPLE S", Thanks = "ALEXANDRA M EXAMPLEThanks", Dentist = "ONLINE D7217 Dentist";
+
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
     private static long amounts = 7_300_000;
 
@@ -59,7 +62,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task An_import_sets_aside_what_both_say_and_the_balance_stays()
+    public async Task An_import_zeroes_out_what_both_say_and_the_balance_stays()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync(opening: 100_00);
@@ -97,7 +100,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Assert.Equal(TransferLinker.Person, (await home.ReadAsync(one.In)).LinkedBy);
         // The one that wasn't ticked is still asked about: nobody said anything of it.
         Assert.Equal(left.In.Id, Assert.Single(await AskedAsync(home, joint)).Incoming.Id);
-        Assert.Contains((await home.GetAsync<ListLinkedLotsResponse>("/prospera/v1/transfers:lots")).Lots, l => l.Token == answer.Lot.Token && l.Origin == LinkedLotOrigin.SetAside && l.Count == 2);
+        Assert.Contains((await home.GetAsync<ListLinkedLotsResponse>("/prospera/v1/transfers:lots")).Lots, l => l.Token == answer.Lot.Token && l.Origin == LinkedLotOrigin.ZeroedOut && l.Count == 2);
         // Asked again, it is so already.
         Assert.Equal((0, 0), ((await SetAsync(home, one)).Lot.Count, (await SetAsync(home, one)).LeftCount));
 
@@ -107,7 +110,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task One_undone_is_never_set_aside_by_itself_again()
+    public async Task One_undone_is_never_zeroed_out_by_itself_again()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
@@ -139,7 +142,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task A_purchase_and_its_refund_and_what_pays_a_bill_are_never_set_aside_nor_asked_about()
+    public async Task A_purchase_and_its_refund_and_what_pays_a_bill_are_never_zeroed_out_nor_asked_about()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
@@ -148,7 +151,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await home.SpendAsync(joint, Day(2026, 6, 5), bought, "HARBOUR OUTFITTERS REFUND");
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Kind = RecurringKind.Bill, Name = "Lifeline", AccountId = joint.Id, AmountCents = -billed, Frequency = Frequency.Monthly, FirstDue = Day(2026, 6, 3), MatchText = "Lifeline",
+            Kind = RecurringKind.Bill, Name = "Lifeline", AccountId = joint.Id, AmountCents = -billed, Frequency = Frequency.Monthly, FirstDue = Day(2026, 6, 3), MatchText = "Lifeline", CategoryId = (await home.AddCategoryAsync()).Id,
         });
         var pair = await ThroughAsync(home, joint, billed);
 
@@ -241,7 +244,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Transaction paid = null!;
         if (!throughFirst) paid = await home.SpendAsync(own, Day(2026, 6, 3), -cents, "To joint");
         var pair = await ThroughAsync(home, joint, cents);
-        // Never set aside where another account fits.
+        // Never zeroed out where another account fits.
         Assert.Equal(throughFirst, (await home.ReadAsync(pair.In)).StraightThrough);
         if (throughFirst) paid = await home.SpendAsync(own, Day(2026, 6, 3), -cents, "To joint");
 
@@ -258,7 +261,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task What_prospera_set_aside_gives_way_by_itself_to_a_certain_transfer_and_what_a_person_did_is_asked(bool byPerson)
+    public async Task What_prospera_zeroed_out_gives_way_by_itself_to_a_certain_transfer_and_what_a_person_did_is_asked(bool byPerson)
     {
         using var home = await CreateAsync(fixture);
         var (own, joint) = (await home.AddAsync(), await home.AddAsync());
@@ -291,7 +294,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task A_category_on_what_came_later_says_that_setting_aside_was_right()
+    public async Task A_category_on_what_came_later_says_that_zeroing_out_was_right()
     {
         using var home = await CreateAsync(fixture);
         var (own, joint) = (await home.AddAsync(), await home.AddAsync());
@@ -306,7 +309,7 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task A_monthly_amount_is_asked_about_and_never_set_aside_by_itself()
+    public async Task A_monthly_amount_is_asked_about_and_never_zeroed_out_by_itself()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
@@ -316,5 +319,99 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
         var asked = Assert.Single(await AskedAsync(home, joint));
         Assert.Equal((StraightThroughDoubt.Repeats, false), (asked.Doubt, asked.Likely));
+    }
+
+    /// <summary>Until someone says, it counts as what it looks like. So its row says what it may be, and "Needs a look" has it.</summary>
+    [Fact]
+    public async Task What_may_be_the_other_side_is_in_needs_a_look_and_says_so_on_its_row()
+    {
+        using var home = await CreateAsync(fixture);
+        var (own, joint) = (await home.AddAsync(), await home.AddAsync());
+        var cents = NewAmount();
+        await ThroughAsync(home, joint, cents);
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        var before = await CountAsync();
+
+        var paid = await home.SpendAsync(own, Day(2026, 6, 3), -cents, "To joint");
+
+        Assert.Equal(before + 1, await CountAsync());
+        var name = $"May be a transfer to {joint.Name}";
+        Assert.Contains(name, WebUtility.HtmlDecode(await browser.ReadPageAsync($"/prospera/transactions?account_id={own.Id}")), StringComparison.Ordinal);
+        Assert.Contains(name, WebUtility.HtmlDecode(await browser.ReadPageAsync($"/prospera/transactions/{paid.Id}")), StringComparison.Ordinal);
+
+        async Task<int> CountAsync()
+        {
+            var found = Regex.Match(WebUtility.HtmlDecode(await browser.ReadPageAsync("/prospera/attention")), @"(\d+) movements? looks? like (a transfer|transfers) between your accounts");
+            return found.Success ? int.Parse(found.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        }
+    }
+
+    [Fact]
+    public async Task What_left_the_day_before_is_asked_about_and_starts_ticked()
+    {
+        using var home = await CreateAsync(fixture);
+        var joint = await home.AddAsync();
+        var cents = NewAmount();
+        await home.SpendAsync(joint, Day(2026, 6, 2), -cents, Sent);
+        await home.SpendAsync(joint, Day(2026, 6, 3), cents, Came);
+
+        var asked = Assert.Single(await AskedAsync(home, joint));
+        Assert.Equal((StraightThroughDoubt.DayBefore, true), (asked.Doubt, asked.Likely));
+    }
+
+    /// <summary>One rule leaves the two out everywhere, and undoing puts them back. What is left of income after spending, and every balance, are the same throughout.</summary>
+    [Fact]
+    public async Task Money_in_and_out_and_the_money_flow_leave_it_out_and_nothing_else_changes()
+    {
+        using var home = await CreateAsync(fixture);
+        var joint = await home.AddAsync(opening: 500_00);
+        var cents = NewAmount();
+        // March is this test's own.
+        var pair = (In: await home.SpendAsync(joint, Day(2026, 3, 10), cents, Thanks), Out: await home.SpendAsync(joint, Day(2026, 3, 11), -cents, Dentist));
+        await home.SpendAsync(joint, Day(2026, 3, 12), -20_00);
+        var (money, flow) = await ReadAsync();
+
+        await SetAsync(home, pair);
+
+        var (after, flowAfter) = await ReadAsync();
+        // What went out is below zero there.
+        Assert.Equal((money.UncategorisedInCents - cents, money.UncategorisedOutCents + cents), (after.UncategorisedInCents, after.UncategorisedOutCents));
+        Assert.Equal((flow.InCents - cents, flow.OutCents - cents), (flowAfter.InCents, flowAfter.OutCents));
+        Assert.Equal((flow.StartedCents, flow.EndedCents), (flowAfter.StartedCents, flowAfter.EndedCents));
+        Assert.Equal(480_00, (await home.AccountAsync(joint.Id)).BalanceCents);
+        // The others that leave it out can be asked with one there.
+        await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        await home.GetAsync<SuggestBudgetAccountsResponse>("/prospera/v1/budgets/accounts:suggest");
+        await home.GetAsync<ListAccountShortfallsResponse>("/prospera/v1/budgets/accounts:shortfalls");
+        await home.GetAsync<ListRecurringSuggestionsResponse>("/prospera/v1/recurring/suggestions");
+
+        await UnlinkAsync(home, pair.In);
+
+        var (undone, flowUndone) = await ReadAsync();
+        Assert.Equal((money, flow), (undone, flowUndone));
+
+        async Task<(GetMoneyInOutResponse Money, FlowAccount Joint)> ReadAsync() => (await home.GetAsync<GetMoneyInOutResponse>("/prospera/v1/money-in-out?year=2026&month=3"),
+            Assert.Single((await home.GetAsync<GetFlowResponse>("/prospera/v1/flow?period=FLOW_PERIOD_MONTH&date.year=2026&date.month=3&date.day=1")).Accounts, a => a.AccountId == joint.Id));
+    }
+
+    /// <summary>What paid nothing is never what a bill was paid with, by itself or because someone says so.</summary>
+    [Fact]
+    public async Task A_bill_added_later_isnt_paid_by_it()
+    {
+        using var home = await CreateAsync(fixture);
+        var joint = await home.AddAsync();
+        var cents = NewAmount();
+        var pair = await ThroughAsync(home, joint, cents);
+        Assert.True((await home.ReadAsync(pair.Out)).StraightThrough);
+        var bill = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Kind = RecurringKind.Bill, Name = "Lifeline", AccountId = joint.Id, AmountCents = -cents, Frequency = Frequency.Monthly, FirstDue = Day(2026, 6, 3), MatchText = "Lifeline", CategoryId = (await home.AddCategoryAsync()).Id,
+        });
+
+        var due = Assert.Single((await home.GetAsync<ListOccurrencesResponse>("/prospera/v1/recurring/occurrences?from.year=2026&from.month=6&from.day=1&to.year=2026&to.month=6&to.day=20")).Occurrences, o => o.ItemId == bill.Id);
+
+        Assert.Empty(due.TransactionId);
+        using var refused = await home.PostRawAsync($"/prospera/v1/recurring/{bill.Id}:match", new MatchOccurrenceRequest { Id = bill.Id, Due = due.Due, TransactionId = pair.Out.Id });
+        Assert.Contains("went straight through its account", await refused.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
     }
 }

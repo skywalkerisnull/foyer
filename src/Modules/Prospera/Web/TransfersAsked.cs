@@ -33,7 +33,7 @@ public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked
     /// <param name="linked">How many a person confirmed.</param>
     /// <param name="lot">What Prospera linked, by itself or when asked to.</param>
     /// <param name="undone">How many of such were undone.</param>
-    /// <param name="aside">What a person set aside as gone straight through, and how many of those chosen had changed meanwhile.</param>
+    /// <param name="aside">What a person zeroed out as gone straight through, and how many of those chosen had changed meanwhile.</param>
     public string Url(int? linked = null, LinkedLot? lot = null, int? undone = null, SetStraightThroughResponse? aside = null)
     {
         var query = new Microsoft.AspNetCore.Http.Extensions.QueryBuilder();

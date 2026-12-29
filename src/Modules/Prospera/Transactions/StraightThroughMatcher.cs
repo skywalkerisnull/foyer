@@ -26,9 +26,11 @@ internal enum ThroughDoubt
     None,
     /// <summary>Only the amount and the days say it: neither their words nor an earlier one from the same sender.</summary>
     NoOtherSign,
+    /// <summary>It left the day before it came in, as when somebody is paid back. Nothing else speaks against it.</summary>
+    DayBefore,
     /// <summary>The same amount came in or went out on another day as well, as a regular contribution and regular savings do.</summary>
     Repeats,
-    /// <summary>It left before it came in, or further apart than usual.</summary>
+    /// <summary>It left more than a day before it came in, or they are further apart than usual.</summary>
     Days,
     /// <summary>The bank doesn't say that somebody sent it.</summary>
     HowItLeft,
@@ -44,7 +46,7 @@ internal sealed record ThroughPair(Guid OutId, Guid InId, ThroughDoubt Doubt, st
 {
     public bool IsCertain => Doubt == ThroughDoubt.None;
     /// <summary>Whether it starts ticked where a person is asked about many at once.</summary>
-    public bool IsLikely => Doubt is ThroughDoubt.None or ThroughDoubt.NoOtherSign;
+    public bool IsLikely => Doubt is ThroughDoubt.None or ThroughDoubt.NoOtherSign or ThroughDoubt.DayBefore;
 }
 
 /// <summary>
@@ -94,8 +96,9 @@ internal static class StraightThroughMatcher
             if (arrived.Hold == ThroughHold.Undone || left.Hold == ThroughHold.Undone) return (ThroughDoubt.Undone, "");
             if (Near(arrived, -arrived.AmountCents) > 1 || Near(left, -left.AmountCents) > 1) return (ThroughDoubt.Several, "");
             if (how != Leaving.Sent) return (ThroughDoubt.HowItLeft, "");
-            if (days < 0 || days > usual) return (ThroughDoubt.Days, "");
+            if (days < -1 || days > usual) return (ThroughDoubt.Days, "");
             if (IsRepeated(arrived) || IsRepeated(left)) return (ThroughDoubt.Repeats, "");
+            if (days < 0) return (ThroughDoubt.DayBefore, "");
             if (words.Shared(arrived.Description, left.Description) is { } said) return (ThroughDoubt.None, $"both say {said[0]}{said[1..].ToLowerInvariant()}");
             return words.SenderOf(arrived.Description) is { } sender && confirmed.TryGetValue((arrived.AccountId, sender), out var last)
                 ? (ThroughDoubt.None, $"as on {last.ToString("d MMM", CultureInfo.InvariantCulture)}, from the same sender") : (ThroughDoubt.NoOtherSign, "");

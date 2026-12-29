@@ -10,7 +10,7 @@ namespace Prospera.Server.Transactions;
 /// <summary>
 /// What Prospera links by itself when transactions arrive, and only when it is certain, which is never when there are two ways to pair a transaction that would count differently: a side that was
 /// waiting for this one, a pair there is other evidence for, a recurring transfer whose other side isn't here yet, and what goes where people said the same words go. Each is written down with why,
-/// shown, and undone in one tap. What passed straight through one account is only set aside while neither side fits another, and gives way when one arrives that does: whichever file came first, it ends the same. It moves no money and changes no amount.
+/// shown, and undone in one tap. What passed straight through one account is only zeroed out while neither side fits another, and gives way when one arrives that does: whichever file came first, it ends the same. It moves no money and changes no amount.
 /// </summary>
 public sealed class PaymentLinker(
     ProsperaDbContext db, ChangeRecorder changes, RecurringOccurrences occurrences, PaymentSettler settler, StraightThroughFinder through, HomeChoices home, TimeProvider time)
@@ -110,7 +110,7 @@ public sealed class PaymentLinker(
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Sets aside what came in and went straight out of one account, where it is certain and one of the two just came.</summary>
+    /// <summary>Zeroes out what came in and went straight out of one account, where it is certain and one of the two just came.</summary>
     private async Task PairStraightThroughAsync(HashSet<Guid> fresh, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
         var pairs = (await through.FindAsync(ct)).Where(p => p.IsCertain && (fresh.Contains(p.OutId) || fresh.Contains(p.InId))).ToList();
@@ -130,7 +130,7 @@ public sealed class PaymentLinker(
     }
 
     /// <summary>
-    /// Undoes what Prospera set aside as gone straight through, where one of these is about to be linked to another account: the real transfer wins. The other of the two is an ordinary transaction
+    /// Undoes what Prospera zeroed out as gone straight through, where one of these is about to be linked to another account: the real transfer wins. The other of the two is an ordinary transaction
     /// again. Only Prospera's own: what a person said is theirs to undo.
     /// </summary>
     /// <returns>The reason to give, which says so.</returns>
@@ -138,7 +138,7 @@ public sealed class PaymentLinker(
     {
         var passed = rows.Where(r => r.TransferId is not null).ToList();
         if (passed.Count == 0) return reason;
-        if (passed.Exists(r => r.LinkedBy != LinkSource.Prospera)) throw new InvalidOperationException("What a person set aside is only undone by a person.");
+        if (passed.Exists(r => r.LinkedBy != LinkSource.Prospera)) throw new InvalidOperationException("What a person zeroed out is only undone by a person.");
         await TransferLinks.ClearAsync(db, changes, passed, accounts, ct);
         return reason + ", so it didn't only pass through";
     }
@@ -247,7 +247,7 @@ public sealed class PaymentLinker(
         var free = await db.Transactions
             .Where(t => withTransactions.Contains(t.AccountId) && amounts.Contains(t.AmountCents) && t.Date >= from && t.Date <= to
                 && t.TransferAccountId == null && !t.IsSplit && t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone
-                // What was set aside as gone straight through may be its other side after all.
+                // What was zeroed out as gone straight through may be its other side after all.
                 && (t.TransferId == null || db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId)))
             .ToListAsync(ct);
         var pairs = waiting.SelectMany(w => free
@@ -264,7 +264,7 @@ public sealed class PaymentLinker(
             foreach (var (side, arrived) in near)
             {
                 if (arrived.AccountId != side.TransferAccountId || uses[side.Id] > 1 || uses[arrived.Id] > 1 || suggested.Contains(arrived.Id) || !(fresh.Contains(side.Id) || fresh.Contains(arrived.Id))) continue;
-                if (arrived.TransferId is not null && arrived.LinkedBy != LinkSource.Prospera) continue; // A person set it aside, so a person is asked.
+                if (arrived.TransferId is not null && arrived.LinkedBy != LinkSource.Prospera) continue; // A person zeroed it out, so a person is asked.
                 if (IsSorted(arrived) || refunds.Contains(arrived.Id) || HasAnother(side, arrived) || IsFromElsewhere(side, arrived)) continue;
                 await CompleteOneAsync(side, arrived);
             }

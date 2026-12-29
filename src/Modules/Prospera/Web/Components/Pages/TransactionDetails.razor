@@ -25,7 +25,7 @@
     @if (TransferText.MayBe(Row, Names) is { } maybe)
     {
         <Notice Icon="transfer">
-            <p>@maybe, where the same amount was set aside as gone straight through. Give it a category if it isn't.</p>
+            <p>@maybe, where the same amount passed straight through and was zeroed out. Give it a category if it isn't.</p>
             <a class="btn" href="/prospera/transfers#unsure">Check it</a>
         </Notice>
     }

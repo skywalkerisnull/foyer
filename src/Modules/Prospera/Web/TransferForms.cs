@@ -28,7 +28,7 @@ internal static class TransferForms
         app.MapForm("/prospera/transfers/mark-sure", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, lot: await api.LinkLearntTransfersAsync(oneSide: true, ct)));
 
-        app.MapForm("/prospera/transfers/set-aside", Page, async (HttpContext context, [FromForm] string[]? pairs, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transfers/zero-out", Page, async (HttpContext context, [FromForm] string[]? pairs, ProsperaApiClient api, CancellationToken ct) =>
         {
             // Each tick is what left and what came in.
             var chosen = (pairs ?? []).Select(p => p.Split(':')).Where(p => p.Length == 2).Select(p => new TransactionPair { OutId = p[0], InId = p[1] }).ToList();

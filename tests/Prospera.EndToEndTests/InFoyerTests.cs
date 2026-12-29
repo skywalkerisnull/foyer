@@ -75,7 +75,7 @@ public sealed class InFoyerTests(E2eFixture fixture, Services services) : IClass
         await using var foyer = await StartAsync(split);
         var page = await SignInAsync(foyer, "alex", javaScript, "settings");
         var here = foyer.Of("prospera").Services.GetRequiredService<Foyer.ISettings>();
-        foreach (var (setting, usual, title) in new[] { (TransferSettings.LinkBothSides, true, "Link transfers by themselves"), (TransferSettings.MarkOneSide, false, "Take one side for a transfer by its words"), (TransferSettings.PairStraightThrough, true, "Set aside money that went straight through") })
+        foreach (var (setting, usual, title) in new[] { (TransferSettings.LinkBothSides, true, "Link transfers by themselves"), (TransferSettings.MarkOneSide, false, "Take one side for a transfer by its words"), (TransferSettings.PairStraightThrough, true, "Zeroed out money that went straight through") })
         {
             var row = page.Locator($"[id='{setting.Id}']");
             await UnfoldAsync();

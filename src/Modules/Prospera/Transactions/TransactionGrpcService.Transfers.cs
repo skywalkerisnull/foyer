@@ -82,9 +82,9 @@ public sealed partial class TransactionGrpcService
         var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
         var messages = (await ToMessagesAsync(rows, ct)).ToDictionary(m => m.Id);
         var response = new ListTransferSuggestionsResponse();
-        var setAside = messages.Values.Where(m => m.StraightThrough)
+        var zeroedOut = messages.Values.Where(m => m.StraightThrough)
             .Select(m => m.AmountCents < 0 ? (Out: m.Id, In: m.TransferTransactionId) : (Out: m.TransferTransactionId, In: m.Id)).Distinct().ToDictionary(p => Guid.Parse(p.Out), p => Guid.Parse(p.In));
-        foreach (var ((outId, inId, unambiguous, undone, _), onward) in StraightThrough.Joined(suggestions, setAside))
+        foreach (var ((outId, inId, unambiguous, undone, _), onward) in StraightThrough.Joined(suggestions, zeroedOut))
         {
             // One that was removed in between is left out.
             if (messages.TryGetValue(outId.ToString(), out var outgoing) && messages.TryGetValue(inId.ToString(), out var incoming))
@@ -92,7 +92,7 @@ public sealed partial class TransactionGrpcService
                 response.Suggestions.Add(new TransferSuggestion
                 {
                     Outgoing = outgoing, Incoming = incoming, Undone = undone,
-                    // One that undoes what was set aside is asked about by itself.
+                    // One that undoes what was zeroed out is asked about by itself.
                     Unambiguous = unambiguous && !outgoing.StraightThrough && !incoming.StraightThrough,
                     Onward = onward is not null && messages.TryGetValue(onward.OutId.ToString(), out var went) && messages.TryGetValue(onward.InId.ToString(), out var got) ? new() { Outgoing = went, Incoming = got } : null,
                 });
@@ -128,13 +128,13 @@ public sealed partial class TransactionGrpcService
             return new() { Outgoing = linked[0], Incoming = linked[1] };
         }
 
-        // What was set aside as gone straight through gives way to the real transfer. Whoever asks for that says so.
+        // What was zeroed out as gone straight through gives way to the real transfer. Whoever asks for that says so.
         var passed = await db.Transactions.Where(t => all.Contains(t.Id)).ThatWentStraightThrough(db).ToListAsync(ct);
         Check(outgoing, incoming);
         var (goes, comes) = (rows.SingleOrDefault(r => r.Id == goesId), rows.SingleOrDefault(r => r.Id == comesId));
         if (goes is not null && comes is not null)
         {
-            // Only what was set aside together: anything else is a transfer of its own.
+            // Only what was zeroed out together: anything else is a transfer of its own.
             if (!(passed.Contains(incoming) && incoming.TransferId == goes.TransferId) && !(passed.Contains(outgoing) && outgoing.TransferId == comes.TransferId))
             {
                 throw RpcErrors.Precondition("The two aren't what went straight through one account any more. Link each by itself.");
@@ -181,7 +181,7 @@ public sealed partial class TransactionGrpcService
             }
 
             if (left.IsSplit || came.IsSplit) throw AlreadySplit();
-            if (left.AccountId == came.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts. What went straight through one is set aside instead.");
+            if (left.AccountId == came.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts. What went straight through one is zeroed out instead.");
             if (left.AmountCents >= 0 || left.AmountCents != -came.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
         }
     }

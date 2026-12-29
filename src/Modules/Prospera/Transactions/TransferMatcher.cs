@@ -3,7 +3,7 @@ namespace Prospera.Server.Transactions;
 /// <summary>A transaction that isn't a transfer between two accounts yet.</summary>
 /// <param name="Undone">Whether a person undid a link of it.</param>
 /// <param name="Sorted">Whether a person chose its category.</param>
-/// <param name="Passed">Whether it was set aside as gone straight through its account. The real transfer wins, so it can be the side of one all the same.</param>
+/// <param name="Passed">Whether it was zeroed out as gone straight through its account. The real transfer wins, so it can be the side of one all the same.</param>
 /// <param name="PassedByPerson">Whether a person said so, who is then asked.</param>
 public sealed record Candidate(Guid Id, Guid AccountId, DateOnly Date, long AmountCents, bool Undone = false, bool Sorted = false, bool Passed = false, bool PassedByPerson = false);
 
@@ -41,7 +41,7 @@ public static class TransferMatcher
         var received = candidates.Where(c => c.AmountCents > 0).ToLookup(c => c.AmountCents);
         var pairs = candidates.Where(c => c.AmountCents < 0).OrderByDescending(c => c.Date).ThenBy(c => c.Id)
             .SelectMany(o => received[-o.AmountCents]
-                // Whoever gives a later one a category has said that what was set aside was right.
+                // Whoever gives a later one a category has said that what was zeroed out was right.
                 .Where(i => i.AccountId != o.AccountId && !(o.Passed && i.Sorted) && !(i.Passed && o.Sorted) && Math.Abs(i.Date.DayNumber - o.Date.DayNumber) <= Math.Max(daysApart, rivalDays))
                 .OrderBy(i => Math.Abs(i.Date.DayNumber - o.Date.DayNumber)).ThenBy(i => i.Id)
                 .Select(i => (Out: o, In: i)))

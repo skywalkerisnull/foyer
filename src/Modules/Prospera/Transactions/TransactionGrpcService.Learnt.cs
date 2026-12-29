@@ -104,7 +104,7 @@ public sealed partial class TransactionGrpcService
             older = older.Where(l => l.At < last.At || (l.At == last.At && l.Id.CompareTo(last.Id) < 0));
         }
 
-        var lots = await older.Where(l => db.Transactions.Any(t => t.LinkLotId == l.Id && t.LinkedBy == (l.Origin == LinkLotOrigin.SetAside ? LinkSource.Person : LinkSource.Prospera))).OrderByDescending(l => l.At).ThenByDescending(l => l.Id).Take(LotsListed + 1).ToListAsync(ct);
+        var lots = await older.Where(l => db.Transactions.Any(t => t.LinkLotId == l.Id && t.LinkedBy == (l.Origin == LinkLotOrigin.ZeroedOut ? LinkSource.Person : LinkSource.Prospera))).OrderByDescending(l => l.At).ThenByDescending(l => l.Id).Take(LotsListed + 1).ToListAsync(ct);
         var response = new ListLinkedLotsResponse { NextPageToken = lots.Count > LotsListed ? lots[LotsListed - 1].Id.ToString() : "" };
         foreach (var lot in lots.Take(LotsListed))
         {
@@ -118,7 +118,7 @@ public sealed partial class TransactionGrpcService
                     LinkLotOrigin.Arrived => LinkedLotOrigin.Arrived,
                     LinkLotOrigin.Asked => LinkedLotOrigin.Asked,
                     LinkLotOrigin.Followed => LinkedLotOrigin.Followed,
-                    LinkLotOrigin.SetAside => LinkedLotOrigin.SetAside,
+                    LinkLotOrigin.ZeroedOut => LinkedLotOrigin.ZeroedOut,
                     _ => LinkedLotOrigin.Alike,
                 },
             });
@@ -170,8 +170,8 @@ public sealed partial class TransactionGrpcService
     {
         var transactions = tracked ? db.Transactions : db.Transactions.AsNoTracking();
         var open = transactions.Where(t => db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
-        // What a person has said since is theirs, even where an older version of Prospera left the lot's id on it. What a person set aside together was theirs from the start.
-        var by = lot.Origin == LinkLotOrigin.SetAside ? LinkSource.Person : LinkSource.Prospera;
+        // What a person has said since is theirs, even where an older version of Prospera left the lot's id on it. What a person zeroed out together was theirs from the start.
+        var by = lot.Origin == LinkLotOrigin.ZeroedOut ? LinkSource.Person : LinkSource.Prospera;
         var made = await open.Where(t => t.LinkLotId == lot.Id && t.LinkedBy == by && (t.TransferId != null || t.TransferAccountId != null)).ToListAsync(ct);
         var ids = made.Where(t => t.TransferId is not null).Select(t => t.TransferId).Distinct().ToArray();
         var sides = await open.Where(t => ids.Contains(t.TransferId)).ToListAsync(ct);

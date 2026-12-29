@@ -15,7 +15,7 @@ public enum LinkLotOrigin
     /// <summary>A person said the same of these as of one of them.</summary>
     Alike,
     /// <summary>A person said that these passed straight through. The one kind that a person linked and not Prospera.</summary>
-    SetAside,
+    ZeroedOut,
 }
 
 /// <summary>Transfers that were linked or marked together, so that they can be undone together at any time. Which they are is on the transactions.</summary>

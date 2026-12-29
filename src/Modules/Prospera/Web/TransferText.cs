@@ -3,7 +3,7 @@ using Prospera.Contracts.V1;
 namespace Prospera.Server.Web;
 
 /// <summary>Plain words about one side of a transfer.</summary>
-internal static class TransferText
+internal static partial class TransferText
 {
     /// <summary>Whether it waits for the other side: it names an account with transactions of its own, and none is linked.</summary>
     public static bool IsWaiting(Transaction row, HouseholdNames names) =>
@@ -11,23 +11,23 @@ internal static class TransferText
 
     /// <summary>"Linked by Prospera: pays Card payment, due 14 Dec"; null when a person did it.</summary>
     public static string? ByProspera(Transaction? row) => row is not { LinkedBy: TransferLinker.Prospera } ? null
-        : (row.StraightThrough ? "Set aside by Prospera" : row.TransferTransactionId.Length > 0 ? "Linked by Prospera" : "Marked by Prospera") + (row.LinkedReason.Length > 0 ? $": {row.LinkedReason}" : "");
+        : (row.StraightThrough ? "Zeroed out by Prospera" : row.TransferTransactionId.Length > 0 ? "Linked by Prospera" : "Marked by Prospera") + (row.LinkedReason.Length > 0 ? $": {row.LinkedReason}" : "");
 
     /// <summary>What came into an account and left it again at once, as every list of transactions says it.</summary>
     public const string StraightThrough = "Passed straight through";
 
-    /// <summary>"May be a transfer to Joint everyday", of one that fits what was set aside there; null for any other.</summary>
+    /// <summary>"May be a transfer to Joint everyday", of one that fits what was zeroed out there; null for any other.</summary>
     public static string? MayBe(Transaction row, HouseholdNames names) =>
         row.MayBeTransferWithAccountId.Length == 0 ? null : $"May be a transfer {(row.AmountCents < 0 ? "to" : "from")} {names.AccountName(row.MayBeTransferWithAccountId)}";
 
-    /// <summary>What confirming a suggestion undoes, when one of the two was set aside as gone straight through; null for any other.</summary>
+    /// <summary>What confirming a suggestion undoes, when one of the two was zeroed out as gone straight through; null for any other.</summary>
     public static string? Undoes(TransferSuggestion pair, HouseholdNames names)
     {
         if ((pair.Incoming.StraightThrough ? pair.Incoming : pair.Outgoing.StraightThrough ? pair.Outgoing : null) is not { } passed) return null;
         var on = names.AccountName(passed.AccountId);
         return pair.Onward is not null ? $"It didn't only pass through {on}: both ends are here, so these are two transfers."
-            : passed.AmountCents > 0 ? $"This was set aside as gone straight through {on}. Confirming undoes that, and what went out of {on} counts as spending again."
-            : $"This was set aside as gone straight through {on}. Confirming undoes that, and what came into {on} counts as money in again.";
+            : passed.AmountCents > 0 ? $"This passed straight through {on} and was zeroed out. Confirming undoes that, and what went out of {on} counts as spending again."
+            : $"This passed straight through {on} and was zeroed out. Confirming undoes that, and what came into {on} counts as money in again.";
     }
 
     /// <summary>"Transfer to Savings", or that it passed straight through.</summary>
@@ -37,6 +37,12 @@ internal static class TransferText
     /// <summary>"28 payments came in and went straight out again", as every page that asks about them says it.</summary>
     public static string WentStraightOut(int count) => count == 1 ? "1 payment came in and went straight out again" : FormattableString.Invariant($"{count:N0} payments came in and went straight out again");
 
+    /// <summary>What the bank wrote, cut where a word follows another without a space: "EXAMPLE" and "Lifeline".</summary>
+    public static string[] Parts(string text) => RunTogether().Split(text);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<=\p{Lu})(?=\p{Lu}\p{Ll})|(?<=\p{Ll})(?=\p{Lu})")]
+    private static partial System.Text.RegularExpressions.Regex RunTogether();
+
     /// <summary>Why a pair is asked about, in a few words beside it.</summary>
     public static string Why(StraightThroughPair pair)
     {
@@ -45,6 +51,7 @@ internal static class TransferText
         return pair.Doubt switch
         {
             StraightThroughDoubt.None when pair.Reason.Length > 0 => char.ToUpperInvariant(pair.Reason[0]) + pair.Reason[1..],
+            StraightThroughDoubt.DayBefore => "It left the day before",
             StraightThroughDoubt.Repeats => "The same amount comes or goes on other days too",
             StraightThroughDoubt.Days => $"It left {apart}",
             StraightThroughDoubt.HowItLeft => "The bank doesn't say it was sent on",

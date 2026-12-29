@@ -28,13 +28,13 @@
 @if (State.Refused is null && Aside is { } aside)
 {
     <Notice Icon="check">
-        <p>@(aside switch { 0 => "There was nothing left to set aside.", 1 => "1 payment set aside.", _ => $"{aside:N0} payments set aside." })@(Left switch { null or 0 => "", 1 => " 1 had changed meanwhile, so it was left.", _ => $" {Left:N0} had changed meanwhile, so they were left." })</p>
+        <p>@(aside switch { 0 => "There was nothing left to zero out.", 1 => "1 pair zeroed out.", _ => $"{aside:N0} pairs zeroed out." })@(Left switch { null or 0 => "", 1 => " 1 had changed meanwhile, so it was left.", _ => $" {Left:N0} had changed meanwhile, so they were left." })</p>
         @if (aside > 0 && Lot is { Length: > 0 } && State.MayChange)
         {
             <form method="post" action="@UndoLot" hx-post="@UndoLot" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
                 <AntiforgeryToken />
                 <input type="hidden" name="token" value="@Lot" />
-                <button class="btn" type="submit">Undo @(aside == 1 ? "it" : "them all")</button>
+                <button class="btn" type="submit">Undo</button>
             </form>
         }
     </Notice>
@@ -54,7 +54,7 @@
                     @foreach (var lot in lots)
                     {
                         <li>
-                            <div class="row-main"><span class="row-name">@(lot.Origin == LinkedLotOrigin.SetAside ? $"{lot.Count:N0} set aside" : lot.Count == 1 ? "1 transfer" : $"{lot.Count:N0} transfers")</span><span class="row-meta">@For(lot), @When(lot)</span></div>
+                            <div class="row-main"><span class="row-name">@(lot.Origin == LinkedLotOrigin.ZeroedOut ? lot.Count == 1 ? "1 pair" : $"{lot.Count:N0} pairs" : lot.Count == 1 ? "1 transfer" : $"{lot.Count:N0} transfers")</span><span class="row-meta">@For(lot), @When(lot)</span></div>
                             @if (State.MayChange)
                             {
                                 <form method="post" action="@UndoLot" hx-post="@UndoLot" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
@@ -91,11 +91,11 @@ else
         @if (asked.Show.Length == 0 && straight.Count > 0)
         {
             <section class="part" id="straight">
-                <form method="post" action="@SetAside" hx-post="@SetAside" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                <form method="post" action="@ZeroOut" hx-post="@ZeroOut" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
                     <AntiforgeryToken />
                     <div class="part-head">
-                        <h2>@(WentCount > 0 ? TransferText.WentStraightOut(WentCount) + "." : "You undid these before")<Explain Label="What setting them aside does">Both stay in the account's list, and neither counts as income or spending. Nothing about the balance changes. Those not ticked stay here. Give one a category and it isn't asked about any more.</Explain></h2>
-                        @if (State.MayChange) { <button class="btn btn--primary" type="submit">@(straight.Count == 1 ? "Set it aside" : "Set the ticked ones aside")</button> }
+                        <h2>@(WentCount > 0 ? TransferText.WentStraightOut(WentCount) + "." : "You undid these before")<Explain Label="What zeroing them out does">Both stay in the account's list, and neither counts as income or spending. Nothing about the balance changes. Those not ticked stay here. Give one a category and it isn't asked about any more.</Explain></h2>
+                        @if (State.MayChange) { <button class="btn btn--primary" type="submit">@(straight.Count == 1 ? "Zero it out" : "Zero out the ticked ones")</button> }
                     </div>
                     <ul class="rows tr-straight">@foreach (var pair in straight.Take(TransfersAsked.Most)) { @Straight(pair) }</ul>
                     @if (straight.Count > TransfersAsked.Most) { <p class="part-note">And @(straight.Count - TransfersAsked.Most) more. They show as you deal with these.</p> }
@@ -261,7 +261,7 @@ else
     /// <summary>How many of those were just undone.</summary>
     [SupplyParameterFromQuery(Name = "undone")] private int? Undone { get; set; }
 
-    /// <summary>How many were just set aside, and how many of those ticked had changed by then.</summary>
+    /// <summary>How many were just zeroed out, and how many of those ticked had changed by then.</summary>
     [SupplyParameterFromQuery(Name = "aside")] private int? Aside { get; set; }
     [SupplyParameterFromQuery(Name = "left")] private int? Left { get; set; }
 
@@ -291,7 +291,7 @@ else
 
     private string ConfirmAll => "/prospera/transfers/link-clear" + Context.Request.QueryString;
 
-    private string SetAside => "/prospera/transfers/set-aside" + Context.Request.QueryString;
+    private string ZeroOut => "/prospera/transfers/zero-out" + Context.Request.QueryString;
     private string LinkSure => "/prospera/transfers/link-sure" + Context.Request.QueryString;
     private string UndoLot => "/prospera/transfers/undo-lot" + Context.Request.QueryString;
     private string MarkSure => "/prospera/transfers/mark-sure" + Context.Request.QueryString;
@@ -314,7 +314,7 @@ else
     {
         LinkedLotOrigin.Arrived => "When new transactions came in",
         LinkedLotOrigin.Asked => "When you asked for all it was sure of",
-        LinkedLotOrigin.SetAside => "Passed straight through, one of you said",
+        LinkedLotOrigin.ZeroedOut => "Passed straight through, one of you said",
         LinkedLotOrigin.Followed => "After one of you linked one like them",
         _ => "Said to be the same as another",
     };
@@ -403,7 +403,7 @@ else
     /// <summary>A menu's name, which no other on the page may have: two transfers can be alike in every word.</summary>
     private string Unique(string label) => (menus[label] = menus.GetValueOrDefault(label) + 1) is > 1 and var nth ? $"{label}, {nth}" : label;
 
-    /// <summary>One that may have gone straight through. The row opens what came in; the likely ones are ticked, but not those just left when others were set aside.</summary>
+    /// <summary>One that may have gone straight through. The row opens what came in; the likely ones are ticked, but not those just left when others were zeroed out.</summary>
     private RenderFragment Straight(StraightThroughPair pair) =>
         @<li>
             @if (State.MayChange)
@@ -411,12 +411,15 @@ else
                 <label class="check"><input type="checkbox" name="pairs" value="@($"{pair.Outgoing.Id}:{pair.Incoming.Id}")" checked="@(pair.Likely && Aside is null)" aria-label="@Unique($"{MoneyText.Format(pair.Incoming.AmountCents)} on {DayText.Short(pair.Incoming.Date)}, {pair.Incoming.Description}")" /></label>
             }
             <div class="row-main">
-                <PanelLink Href="@($"/prospera/transactions/{pair.Incoming.Id}")" Query="false" Class="row-name">@pair.Incoming.Description</PanelLink>
-                <span class="row-meta">@DayText.Short(pair.Incoming.Date), @names!.AccountName(pair.Incoming.AccountId). Out: @pair.Outgoing.Description</span>
+                <PanelLink Href="@($"/prospera/transactions/{pair.Incoming.Id}")" Query="false" Class="row-name">@Broken(pair.Incoming.Description)</PanelLink>
+                <span class="row-meta">@DayText.Short(pair.Incoming.Date), @names!.AccountName(pair.Incoming.AccountId). Out: @Broken(pair.Outgoing.Description)</span>
                 <span class="row-meta tr-why">@TransferText.Why(pair)</span>
             </div>
             <span class="amount"><Money Cents="pair.Incoming.AmountCents" /></span>
         </li>;
+
+    /// <summary>What the bank wrote, which can break where its capitals show that two words were run together, and not only in the middle of one.</summary>
+    private static RenderFragment Broken(string text) => @<text>@foreach (var (at, part) in TransferText.Parts(text).Index()) { if (at > 0) { <wbr /> }@part }</text>;
 
     private RenderFragment Item(Transfer transfer)
     {

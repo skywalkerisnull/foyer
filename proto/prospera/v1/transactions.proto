@@ -100,7 +100,7 @@ service TransactionService {
   }
 
   // Links two transactions as a transfer and takes their categories off. FAILED_PRECONDITION unless they are
-  // in different accounts with opposite amounts, and neither is a transfer already. One that was set aside as gone straight through its account
+  // in different accounts with opposite amounts, and neither is a transfer already. One that was zeroed out as gone straight through its account
   // can be linked: that is undone, and the other of the two is an ordinary transaction again. Others that this makes certain are linked too,
   // as LinkLearntTransfers does.
   rpc LinkTransfer(LinkTransferRequest) returns (LinkTransferResponse) {
@@ -328,7 +328,7 @@ message Transaction {
   // Whether it came into its account and went straight out again, or is what went out. It is a transfer whose other transaction is on the same account,
   // which transfer_account_id then gives. It is neither income nor spending.
   bool straight_through = 29;
-  // The id of another account where what may be its other side was set aside as gone straight through. It is waiting to be asked about
+  // The id of another account where what may be its other side was zeroed out as gone straight through. It is waiting to be asked about
   // (ListTransferSuggestions), and until then counts as spending or income. Empty for any other, and once a person gave it a category.
   string may_be_transfer_with_account_id = 30;
 }
@@ -657,8 +657,8 @@ message TransferSuggestion {
   bool unambiguous = 3;
   // Whether a person undid a link of either, so Prospera leaves it to a person.
   bool undone = 4;
-  // The transfer that the money went on in, when one of the two was set aside as gone straight through its account and one transaction in another
-  // account fits what was set aside with it. LinkTransfer links both in one go. Not set for any other.
+  // The transfer that the money went on in, when one of the two was zeroed out as gone straight through its account and one transaction in another
+  // account fits what was zeroed out with it. LinkTransfer links both in one go. Not set for any other.
   Transfer onward = 5;
 }
 
@@ -679,8 +679,8 @@ message LinkTransferRequest {
   string alike_id = 3;
   // Whether no others are linked because of this one. Not used with alike_id.
   bool only_these = 4;
-  // Another transfer to link in the same go, when one of the two was set aside as gone straight through its account: the one that the other
-  // transaction set aside with it is a side of. So money that came from one account and went on to another becomes two transfers. May be left out.
+  // Another transfer to link in the same go, when one of the two was zeroed out as gone straight through its account: the one that the other
+  // transaction zeroed out with it is a side of. So money that came from one account and went on to another becomes two transfers. May be left out.
   TransactionPair onward = 5;
 }
 
@@ -721,7 +721,7 @@ enum LinkedLotOrigin {
   // A person said the same of these as of one of them.
   LINKED_LOT_ORIGIN_ALIKE = 4;
   // A person said that these went straight through their account.
-  LINKED_LOT_ORIGIN_SET_ASIDE = 5;
+  LINKED_LOT_ORIGIN_ZEROED_OUT = 5;
 }
 
 // Asks for what looks like it went straight through an account.
@@ -755,16 +755,18 @@ enum StraightThroughDoubt {
   STRAIGHT_THROUGH_DOUBT_NONE = 1;
   // Only the amount and the days say it: neither the words nor an earlier one from the same sender.
   STRAIGHT_THROUGH_DOUBT_NO_OTHER_SIGN = 2;
+  // It left the day before it came in, as when somebody is paid back, and nothing else speaks against it.
+  STRAIGHT_THROUGH_DOUBT_DAY_BEFORE = 3;
   // The same amount came in or went out on another day too, as a regular contribution does.
-  STRAIGHT_THROUGH_DOUBT_REPEATS = 3;
-  // It left before it came in, or they are further apart than usual.
-  STRAIGHT_THROUGH_DOUBT_DAYS = 4;
+  STRAIGHT_THROUGH_DOUBT_REPEATS = 4;
+  // It left more than a day before it came in, or they are further apart than usual.
+  STRAIGHT_THROUGH_DOUBT_DAYS = 5;
   // The bank doesn't say that somebody sent it on.
-  STRAIGHT_THROUGH_DOUBT_HOW_IT_LEFT = 5;
+  STRAIGHT_THROUGH_DOUBT_HOW_IT_LEFT = 6;
   // Another transaction fits one of the two as well.
-  STRAIGHT_THROUGH_DOUBT_SEVERAL = 6;
+  STRAIGHT_THROUGH_DOUBT_SEVERAL = 7;
   // A person undid a link of one of them before.
-  STRAIGHT_THROUGH_DOUBT_UNDONE = 7;
+  STRAIGHT_THROUGH_DOUBT_UNDONE = 8;
 }
 
 // Pairs what went straight through an account.

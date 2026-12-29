@@ -122,7 +122,8 @@ public class StraightThroughTests
     [Fact]
     public void One_that_left_first_or_by_words_that_do_not_say_how_is_asked()
     {
-        Assert.Equal(ThroughDoubt.Days, DoubtOf([Row(1, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")], Before));
+        Assert.Equal(ThroughDoubt.DayBefore, DoubtOf([Row(1, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")], Before));
+        Assert.Equal(ThroughDoubt.Days, DoubtOf([Row(2, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")], Before));
         Assert.Equal(ThroughDoubt.HowItLeft, DoubtOf([Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "SOMETHING ELSE")], Before));
     }
 
@@ -176,9 +177,24 @@ public class StraightThroughTests
         Assert.Equal(4, Find(rows).Count);
     }
 
+    /// <summary>Paying somebody back looks like this, so it starts ticked, but only while nothing else speaks against it. It is never made by itself.</summary>
+    [Fact]
+    public void What_left_the_day_before_starts_ticked_unless_something_speaks_against_it()
+    {
+        ThroughRow[] rows = [Row(1, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")];
+        var pair = Assert.Single(Find(rows, Before));
+        Assert.Equal((false, true), (pair.IsCertain, pair.IsLikely));
+
+        Assert.Equal(ThroughDoubt.Several, Find([.. rows, Row(2, -13_50, "ONLINE D7219 Lifeline")], Before)[0].Doubt);
+        Assert.Equal(ThroughDoubt.Repeats, Find([.. rows, Row(30, 13_50, "ALEXANDRA M EXAMPLELifeline")], Before)[0].Doubt);
+        Assert.Equal(ThroughDoubt.Undone, DoubtOf([rows[0], rows[1] with { Hold = ThroughHold.Undone }], Before));
+        // Not said to be sent, it may be a purchase whose money came back.
+        Assert.Empty(Find([rows[0], rows[1] with { Description = "LIFELINE SHOP" }], Before));
+    }
+
     /// <summary>Whatever the rows are: each is in one pair at most, both sides are on one account and come to nothing, so every balance and income less spending over all time stay as they were.</summary>
     [Fact]
-    public void Setting_aside_changes_no_balance_and_not_what_is_left_of_income()
+    public void Zeroing_out_changes_no_balance_and_not_what_is_left_of_income()
     {
         var random = new Random(20_261_229);
         string[] texts = ["ALEXANDRA M EXAMPLELifeline", "ALEXANDRA M EXAMPLEDentist", "ONLINE D7217 Lifeline EXAMPLE S", "ONLINE D7217 Dentist", "CORNER STORE 12", "REFUND CORNER STORE", "SAM T INVENTED", ""];
@@ -209,7 +225,7 @@ public class StraightThroughTests
     }
 
     [Fact]
-    public void Both_ends_of_what_was_set_aside_are_one_question()
+    public void Both_ends_of_what_was_zeroed_out_are_one_question()
     {
         var (sent, came, went, got) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
         Dictionary<Guid, Guid> aside = new() { [went] = came };

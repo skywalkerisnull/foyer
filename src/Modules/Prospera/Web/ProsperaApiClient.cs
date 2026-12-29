@@ -256,7 +256,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public async Task<IReadOnlyList<StraightThroughPair>> ListStraightThroughAsync(CancellationToken ct = default) =>
         (await SendAsync<ListStraightThroughResponse>(HttpMethod.Get, "v1/transfers:straightThrough", null, ct)).Pairs;
 
-    /// <summary>Sets aside what went straight through an account, each pair by the ids of what left and what came in.</summary>
+    /// <summary>Zeroes out what went straight through an account, each pair by the ids of what left and what came in.</summary>
     public Task<SetStraightThroughResponse> SetStraightThroughAsync(IEnumerable<TransactionPair> pairs, CancellationToken ct = default) =>
         SendAsync<SetStraightThroughResponse>(HttpMethod.Post, "v1/transfers:setStraightThrough", new SetStraightThroughRequest { Pairs = { pairs } }, ct);
 

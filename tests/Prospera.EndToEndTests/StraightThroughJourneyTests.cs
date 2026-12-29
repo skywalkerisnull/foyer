@@ -4,13 +4,13 @@ using Prospera.IntegrationTests;
 
 namespace Prospera.EndToEndTests;
 
-/// <summary>Setting aside what came into an account and went straight out again, on a phone.</summary>
+/// <summary>Zeroing out what came into an account and went straight out again, on a phone.</summary>
 public sealed class StraightThroughJourneyTests(E2eFixture fixture)
 {
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Those_ticked_are_set_aside_in_one_tap_and_undone_in_another(bool javaScript)
+    public async Task Those_ticked_are_zeroed_out_in_one_tap_and_undone_in_another(bool javaScript)
     {
         await using var scene = await Scene.StartAsync(fixture);
         await ThroughAsync(scene, 7, 41_37, "ALEXANDRA M EXAMPLEThanks", "ONLINE D7217 Dentist");
@@ -22,13 +22,13 @@ public sealed class StraightThroughJourneyTests(E2eFixture fixture)
         await Assertions.Expect(part).ToContainTextAsync("2 payments came in and went straight out again.");
         foreach (var box in await part.GetByRole(AriaRole.Checkbox).AllAsync()) await Assertions.Expect(box).ToBeCheckedAsync();
         await part.GetByRole(AriaRole.Checkbox).First.UncheckAsync();
-        await part.GetByRole(AriaRole.Button, new() { Name = "Set the ticked ones aside" }).ClickAsync();
+        await part.GetByRole(AriaRole.Button, new() { Name = "Zero out the ticked ones" }).ClickAsync();
 
         // The one left is still there, and stays unticked.
-        await Assertions.Expect(page.GetByText("1 payment set aside.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("1 pair zeroed out.")).ToBeVisibleAsync();
         await Assertions.Expect(part).ToContainTextAsync("1 payment came in and went straight out again.");
         await Assertions.Expect(part.GetByRole(AriaRole.Checkbox)).Not.ToBeCheckedAsync();
-        await page.GetByRole(AriaRole.Button, new() { Name = "Undo it" }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Undo", Exact = true }).ClickAsync();
 
         await Assertions.Expect(page.GetByText("Prospera won't link them again by itself.")).ToBeVisibleAsync();
         await Assertions.Expect(part).ToContainTextAsync("One of you undid it before");

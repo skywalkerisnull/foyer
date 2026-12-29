@@ -25,22 +25,22 @@ internal static class StraightThrough
         rows.Where(t => t.TransferId == null || !db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId));
 
     /// <summary>
-    /// The suggestions as they are asked about: where what came in and what went out of a pair that was set aside each have the one other side that fits, both are one question, as the money came from
+    /// The suggestions as they are asked about: where what came in and what went out of a pair that was zeroed out each have the one other side that fits, both are one question, as the money came from
     /// one account and went on to another. The others are as they were.
     /// </summary>
-    /// <param name="suggestions">What looks like a transfer, those with a side that was set aside among them.</param>
-    /// <param name="setAside">What went out of each such pair, with what came in.</param>
-    public static IReadOnlyList<(Suggestion One, Suggestion? Onward)> Joined(IReadOnlyList<Suggestion> suggestions, IReadOnlyDictionary<Guid, Guid> setAside)
+    /// <param name="suggestions">What looks like a transfer, those with a side that was zeroed out among them.</param>
+    /// <param name="zeroedOut">What went out of each such pair, with what came in.</param>
+    public static IReadOnlyList<(Suggestion One, Suggestion? Onward)> Joined(IReadOnlyList<Suggestion> suggestions, IReadOnlyDictionary<Guid, Guid> zeroedOut)
     {
         var (byOut, byIn) = (suggestions.ToLookup(s => s.OutId), suggestions.ToLookup(s => s.InId));
-        var onward = setAside.Where(p => byIn[p.Value].Count() == 1 && byOut[p.Key].Count() == 1)
+        var onward = zeroedOut.Where(p => byIn[p.Value].Count() == 1 && byOut[p.Key].Count() == 1)
             .Select(p => (Came: byIn[p.Value].Single(), Went: byOut[p.Key].Single())).Where(p => !p.Came.Undone && !p.Went.Undone).ToDictionary(p => p.Came, p => p.Went);
         var said = onward.Values.ToHashSet();
         return [.. suggestions.Where(s => !said.Contains(s)).Select(s => (s, onward.GetValueOrDefault(s)))];
     }
 
     /// <summary>
-    /// The transactions that may be the other side of what was set aside, on another account, with the account that is on. They came later, or it wouldn't have been: they are to be asked about, and
+    /// The transactions that may be the other side of what was zeroed out, on another account, with the account that is on. They came later, or it wouldn't have been: they are to be asked about, and
     /// until then count as what they are. One that a person gave a category has been answered.
     /// </summary>
     public static async Task<IReadOnlyDictionary<Guid, Guid>> MayBelongToAsync(ProsperaDbContext db, IReadOnlyCollection<Guid> among, int daysApart, CancellationToken ct) =>
@@ -93,12 +93,12 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
     {
         var ids = rows.Select(r => r.Id).ToArray();
         var taken = rows.Where(r => r.IsTransfer || r.IsSplit || PaymentLinker.IsSorted(r) || r.ForChosenBy != ForSource.None || r.SettledBy is not null).Select(r => r.Id).ToHashSet();
-        // The bank's word can say whom it was for as well, and then setting it aside would change what the budgets owe each other.
+        // The bank's word can say whom it was for as well, and then zeroing it out would change what the budgets owe each other.
         var theirs = (await db.Categories.Where(c => c.ForBudgetId != null).Select(c => c.Id).ToListAsync(ct)).ToHashSet();
         taken.UnionWith(rows.Where(r => r.CategoryId is { } id && theirs.Contains(id)).Select(r => r.Id));
         taken.UnionWith(await db.PaymentAnswers.Where(a => ids.Contains(a.TransactionId)).Select(a => a.TransactionId).ToListAsync(ct));
         taken.UnionWith(await PayingAsync(ids, rows.Min(r => r.Date), rows.Max(r => r.Date), ct));
-        // The real transfer wins: what fits another account is never set aside, on either side. One that a person gave a category is no transfer.
+        // The real transfer wins: what fits another account is never zeroed out, on either side. One that a person gave a category is no transfer.
         var rules = TransferRules.Of(home);
         var free = await TransferCandidates.FreeAsync(db, rules.RivalDays, ct);
         var sorted = free.Where(c => c.Sorted).Select(c => c.Id).ToHashSet();

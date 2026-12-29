@@ -48,7 +48,7 @@
         @if (import.StraightThroughCount > 0)
         {
             <Notice Icon="transfer">
-                <p><strong>@TransferText.WentStraightOut(import.StraightThroughCount).</strong> Prospera set @(import.StraightThroughCount == 1 ? "it" : "them") aside.</p>
+                <p><strong>@TransferText.WentStraightOut(import.StraightThroughCount).</strong> Prospera zeroed @(import.StraightThroughCount == 1 ? "it" : "them") out.</p>
                 <a class="btn" href="@(new TransfersAsked(TransfersAsked.Through).Url())">See or undo @(import.StraightThroughCount == 1 ? "it" : "them")</a>
             </Notice>
         }

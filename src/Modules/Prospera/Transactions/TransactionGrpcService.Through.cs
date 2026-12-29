@@ -34,6 +34,7 @@ public sealed partial class TransactionGrpcService
                     {
                         ThroughDoubt.None => StraightThroughDoubt.None,
                         ThroughDoubt.NoOtherSign => StraightThroughDoubt.NoOtherSign,
+                        ThroughDoubt.DayBefore => StraightThroughDoubt.DayBefore,
                         ThroughDoubt.Repeats => StraightThroughDoubt.Repeats,
                         ThroughDoubt.Days => StraightThroughDoubt.Days,
                         ThroughDoubt.HowItLeft => StraightThroughDoubt.HowItLeft,
@@ -81,7 +82,7 @@ public sealed partial class TransactionGrpcService
                 continue;
             }
 
-            if (lot is null) db.LinkLots.Add(lot = new() { Id = Guid.CreateVersion7(), At = time.GetUtcNow(), Origin = LinkLotOrigin.SetAside });
+            if (lot is null) db.LinkLots.Add(lot = new() { Id = Guid.CreateVersion7(), At = time.GetUtcNow(), Origin = LinkLotOrigin.ZeroedOut });
             Link(outgoing!, incoming!, accounts);
             (outgoing!.LinkLotId, incoming!.LinkLotId) = (lot.Id, lot.Id);
             linked.AddRange([outgoing, incoming]);
@@ -107,7 +108,7 @@ public sealed partial class TransactionGrpcService
             if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) return RpcErrors.Precondition("The same amount has to come in and go out.");
             if (Math.Abs(outgoing.Date.DayNumber - incoming.Date.DayNumber) > OtherHalfDays) return RpcErrors.Precondition($"They are more than {OtherHalfDays} days apart.");
             if (paying.Contains(outgoing.Id) || paying.Contains(incoming.Id)) return RpcErrors.Precondition("One of them pays something recurring. Take it off that first.");
-            // Setting them aside would change what one budget owes the other.
+            // Zeroing them out would change what one budget owes the other.
             return BudgetOf(outgoing) != BudgetOf(incoming) ? RpcErrors.Precondition("The two count for different budgets. Say first that they are for the same one.") : null;
         }
 

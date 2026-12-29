@@ -21,7 +21,7 @@
                     {
                         <li>
                             <div class="row-main"><span class="row-name">@other.Description</span><span class="row-meta">@(other.AmountCents < 0 ? "Went out" : "Came in") @DayText.Short(other.Date) (@Apart(other))</span></div>
-                            <div class="row-end--acts"><PostButton Action="@($"{Self}/through/{other.Id}")" Label="Set aside" Says="@($"Set aside with {other.Description}, {DayText.Short(other.Date)}")" Said="Set aside" /></div>
+                            <div class="row-end--acts"><PostButton Action="@($"{Self}/through/{other.Id}")" Label="Zero these out" Says="@($"Zero these out: {other.Description}, {DayText.Short(other.Date)}")" Said="Zeroed out" /></div>
                         </li>
                     }
                 </ul>
@@ -34,7 +34,7 @@
                 @foreach (var other in others)
                 {
                     <li>
-                        <div class="row-main"><span class="row-name">@Names.AccountName(other.AccountId)</span><span class="row-meta">@DayText.Short(other.Date) (@Apart(other)), @other.Description</span>@if (other.StraightThrough) { <span class="row-meta tr-why">Set aside as gone straight through. Linking undoes that.</span> }</div>
+                        <div class="row-main"><span class="row-name">@Names.AccountName(other.AccountId)</span><span class="row-meta">@DayText.Short(other.Date) (@Apart(other)), @other.Description</span>@if (other.StraightThrough) { <span class="row-meta tr-why">Passed straight through. Linking undoes that.</span> }</div>
                         <div class="row-end--acts"><PostButton Action="@($"{Self}/link/{other.Id}")" Label="Link" Says="@($"Link {Names.AccountName(other.AccountId)}, {DayText.Short(other.Date)}")" Said="Linked as a transfer">@Tick(alikeThere.GetValueOrDefault(other.AccountId, []))</PostButton></div>
                     </li>
                 }

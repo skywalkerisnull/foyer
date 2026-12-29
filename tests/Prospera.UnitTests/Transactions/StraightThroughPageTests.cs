@@ -4,7 +4,7 @@ using Prospera.Server.Web.Components.Pages;
 
 namespace Prospera.UnitTests.Transactions;
 
-/// <summary>Where a person sets aside what went straight through an account. Drawn whole, as <see cref="AnswerPagesTests"/> draws its pages. Every name and amount is invented.</summary>
+/// <summary>Where a person zeroes out what went straight through an account. Drawn whole, as <see cref="AnswerPagesTests"/> draws its pages. Every name and amount is invented.</summary>
 public sealed class StraightThroughPageTests
 {
     private static readonly string Joint = Guid.NewGuid().ToString(), Alexandras = Guid.NewGuid().ToString(), Pot = Guid.NewGuid().ToString();
@@ -38,7 +38,7 @@ public sealed class StraightThroughPageTests
         Pair(9, 9, 42_00, "ALEXANDRA M EXAMPLEThanks", "ONLINE D7217 Dentist EXAMPLE S", StraightThroughDoubt.NoOtherSign, true),
         Pair(14, 15, 128_40, "ALEXANDRA M EXAMPLE", "ONLINE D7220 Swimming term four and the uniform", StraightThroughDoubt.NoOtherSign, true),
         Pair(1, 1, 250_00, "ALEXANDRA M EXAMPLEHousekeeping", "ONLINE D7201 Savings", StraightThroughDoubt.Repeats, false),
-        Pair(12, 11, 18_00, "ALEXANDRA M EXAMPLELunch", "ONLINE D7215 Lunch order", StraightThroughDoubt.Days, false),
+        Pair(12, 11, 18_00, "ALEXANDRA M EXAMPLELunch", "ONLINE D7215 Lunch order", StraightThroughDoubt.DayBefore, true),
         Pair(6, 6, 75_00, "ALEXANDRA M EXAMPLETickets", "ONLINE D7208 Tickets", StraightThroughDoubt.Several, false),
     ];
 
@@ -48,14 +48,17 @@ public sealed class StraightThroughPageTests
         var html = await DrawAsync("through", Asked);
 
         Assert.Contains("6 payments came in and went straight out again.", html, StringComparison.Ordinal);
-        Assert.Contains("Set the ticked ones aside", html, StringComparison.Ordinal);
+        Assert.Contains("Zero out the ticked ones", html, StringComparison.Ordinal);
         foreach (var pair in Asked)
         {
             var box = html[html.LastIndexOf("<input", html.IndexOf($"{pair.Outgoing.Id}:{pair.Incoming.Id}", StringComparison.Ordinal), StringComparison.Ordinal)..];
             Assert.Equal(pair.Likely, box[..box.IndexOf('>')].Contains("checked", StringComparison.Ordinal));
         }
 
-        foreach (var why in new[] { "Both say Lifeline", "The same amount, the same day", "The same amount, the next day", "The same amount comes or goes on other days too", "It left 1 day before", "Another one fits too" }) Assert.Contains(why, html, StringComparison.Ordinal);
+        foreach (var why in new[] { "Both say Lifeline", "The same amount, the same day", "The same amount, the next day", "The same amount comes or goes on other days too", "It left the day before", "Another one fits too" }) Assert.Contains(why, html, StringComparison.Ordinal);
+        // Where the bank runs the name into what was written, a narrow screen breaks there.
+        Assert.Contains("ALEXANDRA M EXAMPLE<wbr", html, StringComparison.Ordinal);
+        Assert.Contains("Housekeeping", html, StringComparison.Ordinal);
         Assert.DoesNotContain("Nothing to confirm", html, StringComparison.Ordinal);
     }
 
@@ -68,7 +71,7 @@ public sealed class StraightThroughPageTests
         Assert.Contains("You undid these before", await DrawAsync("through-undone", [undone]), StringComparison.Ordinal);
         var html = await DrawAsync("through-looking", Asked, mayChange: false);
         Assert.DoesNotContain("type=\"checkbox\"", html, StringComparison.Ordinal);
-        Assert.DoesNotContain("aside</button>", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("the ticked ones</button>", html, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -95,7 +98,7 @@ public sealed class StraightThroughPageTests
         (row.StraightThrough, row.TransferAccountId, row.TransferTransactionId, row.LinkedBy, row.LinkedReason) = (true, Joint, Guid.NewGuid().ToString(), TransferLinker.Prospera, "both say Lifeline");
         var html = await OpenAsync(row, "through-row");
         Assert.Contains("Passed straight through", html, StringComparison.Ordinal);
-        Assert.Contains("Set aside by Prospera", html, StringComparison.Ordinal);
+        Assert.Contains("Zeroed out by Prospera", html, StringComparison.Ordinal);
         Assert.DoesNotContain("/answer/", html, StringComparison.Ordinal);
 
         var later = Row(Alexandras, 3, -13_50, "To joint, Lifeline");

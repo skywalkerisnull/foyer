@@ -135,7 +135,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         // One line for them all. What someone undid is on the page, and nobody is told of it again.
         if ((await straight).Where(p => p.Doubt != StraightThroughDoubt.Undone).ToList() is { Count: > 0 } went)
         {
-            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.WentStraightOut(went.Count), "Until you set them aside, they count as income and spending.", "/prospera/transfers#straight", "Check", Which(went.Select(p => $"{p.Outgoing.Id} {p.Incoming.Id}"))));
+            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.WentStraightOut(went.Count), "Until you zero them out, they count as income and spending.", "/prospera/transfers#straight", "Check", Which(went.Select(p => $"{p.Outgoing.Id} {p.Incoming.Id}"))));
         }
 
         if ((await missing).Count is > 0 and var sides) found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Missing(sides), null, "/prospera/transfers#missing", "Check", Which((await missing).Select(m => m.TransactionId))));

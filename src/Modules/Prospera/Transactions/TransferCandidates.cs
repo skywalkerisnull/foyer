@@ -8,7 +8,7 @@ internal static class TransferCandidates
 {
     /// <summary>
     /// Transactions in open accounts that aren't transfers or split, with the opposite amount close enough in date; TransferMatcher
-    /// checks the rest. What was set aside as gone straight through one is among them. It is one pass over the rows in order of size and date, without a join: after a large import
+    /// checks the rest. What was zeroed out as gone straight through one is among them. It is one pass over the rows in order of size and date, without a join: after a large import
     /// PostgreSQL has no statistics yet, and would compare every row with every other.
     /// </summary>
     public static Task<List<Candidate>> FreeAsync(ProsperaDbContext db, int daysApart, CancellationToken ct) => db.Database.SqlQuery<Candidate>($"""
