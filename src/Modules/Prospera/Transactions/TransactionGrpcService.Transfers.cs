@@ -313,19 +313,22 @@ internal static class TransferLinks
     /// The transactions that go with an import being removed. A side that stays goes on waiting for the account the other was removed from, so it
     /// counts as it did.
     /// </param>
-    public static async Task ClearAsync(
+    /// <param name="why">Why Prospera does it by itself; null when a person asked.</param>
+    /// <returns>Both sides of each.</returns>
+    public static async Task<IReadOnlyList<TransactionEntity>> ClearAsync(
         ProsperaDbContext db, ChangeRecorder changes, IReadOnlyList<TransactionEntity> rows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct,
-        bool undone = false, IReadOnlyCollection<Guid>? waiting = null, IReadOnlyCollection<Guid>? leaving = null, IReadOnlyList<TransactionEntity>? deleted = null)
+        bool undone = false, IReadOnlyCollection<Guid>? waiting = null, IReadOnlyCollection<Guid>? leaving = null, IReadOnlyList<TransactionEntity>? deleted = null, string? why = null)
     {
         var transferIds = rows.Where(r => r.TransferId is not null).Select(r => r.TransferId).Distinct().ToList();
-        if (transferIds.Count == 0) return;
+        if (transferIds.Count == 0) return [];
         var sides = await db.Transactions.Where(t => transferIds.Contains(t.TransferId)).ToListAsync(ct);
         if (sides.Any(s => !accounts.ContainsKey(s.AccountId))) throw RpcErrors.Stale();
         var freed = new List<TransactionEntity>();
         foreach (var pair in sides.GroupBy(s => s.TransferId!.Value).ToList())
         {
             var (outgoing, incoming) = (pair.Single(r => r.AmountCents < 0), pair.Single(r => r.AmountCents > 0));
-            changes.Record(RecordTypes.Transfer, pair.Key, "unlinked", FieldChange.Between(Describe(outgoing, incoming, accounts), []));
+            changes.Record(RecordTypes.Transfer, pair.Key, "unlinked",
+                [.. FieldChange.Between(Describe(outgoing, incoming, accounts), []), .. why is null ? [] : new FieldChange[] { new(PaymentLinker.By, null, PaymentLinker.Name), new("reason", null, why) }]);
             foreach (var (row, other) in new[] { (outgoing, incoming), (incoming, outgoing) })
             {
                 row.TransferId = null;
@@ -342,6 +345,7 @@ internal static class TransferLinks
         await ClearedCategories.RestoreAsync(db, changes, freed, ct);
         // One whose other side only left with its import is a payment still.
         await PaymentSettler.DissolveAsync(db, changes, [.. sides.Where(s => !s.IsTransfer)], ct);
+        return sides;
     }
 
     /// <summary>What the change record keeps about a transfer. One that passed straight through has only the one account.</summary>

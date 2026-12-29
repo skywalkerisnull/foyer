@@ -29,6 +29,18 @@ internal sealed partial class StraightThroughWords
         "DIRECT", "CREDIT", "DEBIT", "DEPOSIT", "WITHDRAWAL", "RECEIVED", "INWARD", "OUTWARD", "REFERENCE", "REF", "FROM", "TO", "FOR", "THE", "AND", "ACCOUNT", "ACC", "MR", "MRS", "MS", "DR",
     ];
 
+    /// <summary>What says when, or for which pot of money, and not what for: two payments that are nothing to do with each other can both say it.</summary>
+    private static readonly HashSet<string> SaysLittle =
+    [
+        "JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER", "JAN", "FEB", "MAR", "APR", "JUN", "JUL", "AUG", "SEP", "SEPT", "OCT", "NOV", "DEC",
+        "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY", "TODAY", "YESTERDAY", "TOMORROW", "DAILY", "WEEK", "WEEKS", "WEEKLY", "WEEKEND", "FORTNIGHT", "FORTNIGHTLY", "MONTH", "MONTHS",
+        "MONTHLY", "QUARTER", "QUARTERLY", "YEAR", "YEARLY", "ANNUAL", "TERM", "SUMMER", "AUTUMN", "WINTER", "SPRING",
+        "INVOICE", "INVOICES", "BILL", "BILLS", "RECEIPT", "ORDER", "NUMBER", "CUSTOMER", "CLIENT", "STATEMENT", "BALANCE", "AMOUNT", "MONEY", "CASH", "FUND", "FUNDS", "BUDGET", "ALLOWANCE", "SHARE", "HALF", "SPLIT",
+        "CONTRIBUTION", "CONTRIBUTIONS", "CONTRIB", "SAVING", "SAVINGS", "SAVER", "HOLIDAY", "HOLIDAYS", "VACATION", "TRAVEL", "GROCERY", "GROCERIES", "SHOPPING", "FOOD", "HOUSE", "HOUSEHOLD", "HOUSEKEEPING", "HOME",
+        "FAMILY", "JOINT", "EVERYDAY", "SPENDING", "EXPENSE", "EXPENSES", "RENT", "MORTGAGE", "LOAN", "REPAYMENT", "REPAYMENTS", "REIMBURSE", "REIMBURSEMENT", "SCHOOL", "KIDS", "CHILDREN", "PRESENT", "PRESENTS", "GIFT",
+        "GIFTS", "BIRTHDAY", "CHRISTMAS", "EASTER", "THANKS", "THANK", "YOU", "THANKYOU", "PLEASE", "EXTRA", "EMERGENCY", "REGULAR", "SCHEDULED", "RECURRING", "AUTOMATIC",
+    ];
+
     /// <summary>Everyone whose name could be told from what they wrote, the longest first.</summary>
     private readonly string[] senders;
 
@@ -65,7 +77,23 @@ internal sealed partial class StraightThroughWords
             before = now;
         }
 
-        return best.Length >= SharedLetters ? best : null;
+        // The words can be run together, or one of them be cut: what is left has to say something.
+        var telling = SaysLittle.Where(w => w.Length >= 4).OrderByDescending(w => w.Length).ThenBy(w => w, StringComparer.Ordinal).Aggregate(best, (left, w) => left.Replace(w, "", StringComparison.Ordinal));
+        return telling.Length >= SharedLetters && !SaysLittle.Any(w => w.Contains(telling, StringComparison.Ordinal)) ? best : null;
+    }
+
+    /// <summary>
+    /// Whether both say what for. One that says nothing, or only when or which pot of money ("February contribution", "Savings"), may be a home's money being shared out.
+    /// </summary>
+    public bool SayWhatFor(string arrived, string left)
+    {
+        var name = SenderOf(arrived) is { } sender ? Words().Matches(sender).Select(m => m.Value).ToHashSet() : [];
+        return new[] { arrived, left }.All(text => Said(text) is { Count: > 0 } said && !said.Exists(SaysLittle.Contains));
+
+        List<string> Said(string text) => [.. Words().Matches(RunTogether().Replace(WithoutName(text), " ").ToUpperInvariant()).Select(m => m.Value).Where(w => w.Length > 1 && !SaysNothing.Contains(w) && !name.Contains(w))];
+
+        // The bank runs the name and the words together, and both can be in capitals.
+        string WithoutName(string text) => SenderOf(text) is { } known && WithoutBank(text) is var plain && plain.StartsWith(known, StringComparison.OrdinalIgnoreCase) ? plain[known.Length..] : text;
     }
 
     /// <summary>Whether somebody sent it or a card bought something.</summary>
@@ -79,11 +107,14 @@ internal sealed partial class StraightThroughWords
     /// <summary>Whether it says that it is money given back.</summary>
     public static bool SaysRefund(string description) => GivenBack().IsMatch(MatchText.From(description));
 
+    /// <summary>Whether it says that it is pay, a pension, or from a company.</summary>
+    public static bool SaysPay(string description) => ByEmployer().IsMatch(MatchText.From(description));
+
     private const char Gap = '|';
 
     /// <summary>The letters in capitals without spaces, with a gap for each word that says nothing.</summary>
     private static string Telling(string text, HashSet<string> name) =>
-        string.Concat(NotSaid().Replace(text.ToUpperInvariant(), $" {Gap} ").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => SaysNothing.Contains(w) || name.Contains(w) ? $"{Gap}" : w));
+        string.Concat(NotSaid().Replace(RunTogether().Replace(text, " ").ToUpperInvariant(), $" {Gap} ").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => SaysNothing.Contains(w) || SaysLittle.Contains(w) || name.Contains(w) ? $"{Gap}" : w));
 
     /// <summary>The name before the first small letter's word; null when there is none, or it is a single word, which can be anything.</summary>
     private static string? Glued(string description) =>
@@ -99,6 +130,10 @@ internal sealed partial class StraightThroughWords
     [GeneratedRegex(@"^[A-Z][A-Z'. -]*[A-Z](?=\s*[A-Z][a-z])")]
     private static partial Regex Name();
 
+    /// <summary>Where a word begins inside another: "KidsSwimming".</summary>
+    [GeneratedRegex(@"(?<=\p{Ll})(?=\p{Lu})")]
+    private static partial Regex RunTogether();
+
     [GeneratedRegex(@"\p{L}+")]
     private static partial Regex Words();
 
@@ -111,6 +146,10 @@ internal sealed partial class StraightThroughWords
 
     [GeneratedRegex(@"\b(?:VISA|MASTERCARD|EFTPOS|POS|PURCHASE|CARD|AUTHORISATION|TAP AND PAY)\b")]
     private static partial Regex ByCard();
+
+    // Not "PAY ANYONE", the bank's word for sending.
+    [GeneratedRegex(@"\b(?:SALARY|SALARIES|WAGE|WAGES|PAYROLL|PAYSLIP|PAY(?! ANYONE)|PTY|LTD|PENSION|CENTRELINK|DIVIDEND)\b")]
+    private static partial Regex ByEmployer();
 
     [GeneratedRegex(@"\b(?:REFUND|REFUNDED|REVERSAL|REVERSED|CHARGEBACK|RETURN|RETURNED|DISHONOUR|DISHONOURED)\b")]
     private static partial Regex GivenBack();

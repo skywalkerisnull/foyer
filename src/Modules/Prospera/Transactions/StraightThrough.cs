@@ -82,10 +82,12 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
             .Where(t => wanted.Contains(new(t.AccountId, Math.Abs(t.AmountCents)))).ToList();
         var words = new StraightThroughWords(await db.Transactions.Where(t => on.Contains(t.AccountId) && t.AmountCents > 0).Select(t => t.Description).Distinct().ToListAsync(ct));
         var taken = await TakenAsync(rows, words, ct);
+        var regular = await RegularAsync(ct);
         return StraightThroughMatcher.Find(
             [.. rows.Select(t => new ThroughRow(t.Id, t.AccountId, t.Date, t.AmountCents, t.Description,
-                taken.Contains(t.Id) ? ThroughHold.Taken : t.LinkedBy == LinkSource.Undone ? ThroughHold.Undone : ThroughHold.None))],
-            words, daysApart, await ConfirmedAsync(on, words, ct));
+                taken.Contains(t.Id) ? ThroughHold.Taken : t.LinkedBy == LinkSource.Undone ? ThroughHold.Undone : ThroughHold.None,
+                t.AmountCents > 0 && IsRegular(regular, t)))],
+            words, daysApart, await ConfirmedAsync(on, words, regular, ct));
     }
 
     /// <summary>Those that are something else already, or that someone has said something about.</summary>
@@ -111,6 +113,15 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
         return taken;
     }
 
+    /// <summary>The income that comes regularly: where, what it says, and from how much on. Someone whose contribution is income also passes small amounts on, so half of what usually comes is the least.</summary>
+    private async Task<IReadOnlyList<RegularIncome>> RegularAsync(CancellationToken ct) =>
+        await db.RecurringItems.AsNoTracking().Where(i => i.Kind == RecurringKind.Income && i.MatchText != "").Select(i => new RegularIncome(i.AccountId, i.MatchText, i.Amounts.Min(a => a.AmountCents) / 2)).ToListAsync(ct);
+
+    private static bool IsRegular(IReadOnlyList<RegularIncome> regular, TransactionEntity row) =>
+        regular.Any(r => r.AccountId == row.AccountId && row.AmountCents >= r.FromCents && row.MatchText.Contains(r.Text, StringComparison.Ordinal));
+
+    private sealed record RegularIncome(Guid AccountId, string Text, long FromCents);
+
     /// <summary>Those of some transactions that pay something recurring.</summary>
     internal async Task<HashSet<Guid>> PayingAsync(IReadOnlyCollection<Guid> ids, DateOnly first, DateOnly last, CancellationToken ct)
     {
@@ -126,11 +137,25 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
         return paying;
     }
 
-    /// <summary>When a person last confirmed one from each sender. Prospera's own say nothing, and as many undone as confirmed take it back.</summary>
-    private async Task<IReadOnlyDictionary<(Guid AccountId, string Sender), DateOnly>> ConfirmedAsync(Guid[] accounts, StraightThroughWords words, CancellationToken ct)
+    /// <summary>Prospera's own pairs of any of these amounts that turn out to be regular, by what came in.</summary>
+    internal async Task<IReadOnlyList<Guid>> CameAgainAsync(IReadOnlyCollection<TransactionEntity> added, CancellationToken ct)
+    {
+        var (accounts, amounts) = (added.Select(t => t.AccountId).Distinct().ToArray(), added.SelectMany(t => new[] { t.AmountCents, -t.AmountCents }).Distinct().ToArray());
+        var made = await (from came in db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && amounts.Contains(t.AmountCents) && t.AmountCents > 0 && t.TransferId != null && t.LinkedBy == LinkSource.Prospera)
+                          join left in db.Transactions on came.TransferId equals left.TransferId
+                          where left.Id != came.Id && left.AccountId == came.AccountId
+                          select new { came.Id, OutId = left.Id }).ToListAsync(ct);
+        if (made.Count == 0) return [];
+        var rows = await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && amounts.Contains(t.AmountCents)).Select(t => new ThroughRow(t.Id, t.AccountId, t.Date, t.AmountCents, "", ThroughHold.None, false)).ToListAsync(ct);
+        return [.. StraightThroughMatcher.CameAgain(rows, [.. made.Select(m => new ThroughPair(m.OutId, m.Id, ThroughDoubt.None))]).Select(p => p.InId)];
+    }
+
+    /// <summary>When a person last confirmed one from each sender, but for pay: an employer passes nothing on. Prospera's own say nothing, and as many undone as confirmed take it back.</summary>
+    private async Task<IReadOnlyDictionary<(Guid AccountId, string Sender), DateOnly>> ConfirmedAsync(
+        Guid[] accounts, StraightThroughWords words, IReadOnlyList<RegularIncome> regular, CancellationToken ct)
     {
         var came = db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.AmountCents > 0);
-        var said = await came.ThatWentStraightThrough(db).Where(t => t.LinkedBy == LinkSource.Person).Select(t => new { t.AccountId, t.Description, t.Date }).ToListAsync(ct);
+        var said = (await came.ThatWentStraightThrough(db).Where(t => t.LinkedBy == LinkSource.Person).ToListAsync(ct)).Where(t => !StraightThroughWords.SaysPay(t.Description) && !IsRegular(regular, t)).ToList();
         if (said.Count == 0) return new Dictionary<(Guid, string), DateOnly>();
         var undone = (await came.Where(t => t.LinkedBy == LinkSource.Undone).Select(t => new { t.AccountId, t.Description }).ToListAsync(ct)).CountBy(t => (t.AccountId, words.SenderOf(t.Description))).ToDictionary();
         return said.Select(t => (t.AccountId, Sender: words.SenderOf(t.Description), t.Date)).Where(t => t.Sender is not null).GroupBy(t => (t.AccountId, Sender: t.Sender!))

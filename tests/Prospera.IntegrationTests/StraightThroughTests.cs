@@ -1,9 +1,14 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using Google.Protobuf;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
+using Prospera.Server.Data;
+using Prospera.Server.Infrastructure;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -291,6 +296,118 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await IsOrdinaryAsync(home, pair.Out);
         await UnlinkAsync(home, paid);
         await IsOrdinaryAsync(home, pair.In);
+        // It was no transfer, so it may have gone straight through after all: asked, and never by itself.
+        var asked = Assert.Single(await AskedAsync(home, joint), p => p.Incoming.Id == pair.In.Id);
+        Assert.Equal((pair.Out.Id, StraightThroughDoubt.NoOtherSign, true), (asked.Outgoing.Id, asked.Doubt, asked.Likely));
+    }
+
+    /// <summary>One file a month. What came and went in an odd amount on the day looks like money that went straight through, until it has come and gone again.</summary>
+    [Fact]
+    public async Task A_new_contribution_that_is_put_by_is_taken_back_when_both_have_come_again_and_the_import_says_so()
+    {
+        using var home = await CreateAsync(fixture);
+        var joint = await home.AddAsync();
+        // A person confirmed one from the same sender.
+        await SetAsync(home, await ThroughAsync(home, joint, NewAmount(), Thanks, Dentist, day: 1));
+        var cents = NewAmount() + 5;
+        const string Kitty = "ALEXANDRA M EXAMPLENest egg", PutBy = "ONLINE D7217 Rainy day";
+
+        Assert.Equal(1, (await ImportAsync(home, joint, (3, cents, Kitty), (3, -cents, PutBy))).StraightThroughCount);
+        var first = (await home.TransactionsAsync(joint)).Where(r => Math.Abs(r.AmountCents) == cents).ToList();
+        // It has only come in again so far: the other half may be in the next file.
+        var second = await ImportAsync(home, joint, (12, cents, Kitty));
+        Assert.Equal((0, 0), (second.StraightThroughCount, second.EarlierChangedCount));
+        Assert.True((await home.ReadAsync(first[0])).StraightThrough);
+
+        var third = await ImportAsync(home, joint, (13, -cents, PutBy));
+
+        Assert.Equal((0, 2, Day(2026, 6, 3)), (third.StraightThroughCount, third.EarlierChangedCount, third.EarlierChangedFrom));
+        foreach (var row in first) await IsOrdinaryAsync(home, row);
+        var asked = (await AskedAsync(home, joint)).Where(p => p.Incoming.AmountCents == cents).ToList();
+        Assert.Equal(2, asked.Count);
+        Assert.All(asked, p => Assert.Equal((StraightThroughDoubt.Repeats, false), (p.Doubt, p.Likely)));
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        Assert.Contains("2 earlier transactions count differently", WebUtility.HtmlDecode(await browser.ReadPageAsync($"/prospera/import/{third.Id}")), StringComparison.Ordinal);
+
+        // Whoever says that it did go straight through is right, whatever comes later.
+        await SetAsync(home, (asked[0].Incoming, asked[0].Outgoing));
+        await ImportAsync(home, joint, (20, cents, Kitty), (20, -cents, PutBy));
+        Assert.True((await home.ReadAsync(asked[0].Incoming)).StraightThrough);
+    }
+
+    [Fact]
+    public async Task From_a_confirmed_sender_only_an_odd_amount_on_the_day_goes_by_itself()
+    {
+        using var home = await CreateAsync(fixture);
+        var joint = await home.AddAsync();
+        await SetAsync(home, await ThroughAsync(home, joint, NewAmount(), Thanks, Dentist, day: 1));
+        var (odd, late) = (NewAmount() + 5, NewAmount() + 5);
+
+        var import = await ImportAsync(home, joint, (3, odd, "ALEXANDRA M EXAMPLETennis"), (3, -odd, "ONLINE D7217 Racquets"),
+            (4, late, "ALEXANDRA M EXAMPLEGroceries"), (6, -late, "ONLINE D7217 Cleaner"), (5, 91_350_00, "ALEXANDRA M EXAMPLETennis"), (5, -91_350_00, "ONLINE D7217 Racquets"));
+
+        Assert.Equal(1, import.StraightThroughCount);
+        Assert.Equal([late, 91_350_00], (await AskedAsync(home, joint)).Select(p => p.Incoming.AmountCents).Order());
+    }
+
+    [Fact]
+    public async Task Pay_that_goes_out_as_rent_starts_unticked_and_teaches_nothing()
+    {
+        using var home = await CreateAsync(fixture);
+        var joint = await home.AddAsync();
+        const string Employer = "EXAMPLE WORKS";
+        var (pay, other) = (NewAmount() + 5, NewAmount() + 5);
+        // By its words it could be anyone's. What comes regularly says what it is, though this isn't one of its days.
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Kind = RecurringKind.Income, Name = "Works", AccountId = joint.Id, AmountCents = 60_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2026, 5, 20), MatchText = Employer, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+        });
+        var pair = await ThroughAsync(home, joint, pay, $"{Employer}Bonus", "ONLINE D7217 Rent");
+
+        var asked = Assert.Single(await AskedAsync(home, joint));
+        Assert.Equal((StraightThroughDoubt.Pay, false), (asked.Doubt, asked.Likely));
+
+        await SetAsync(home, pair);
+        await ThroughAsync(home, joint, other, $"{Employer}Tennis", "ONLINE D7217 Racquets", day: 4);
+        Assert.Equal(other, Assert.Single(await AskedAsync(home, joint)).Incoming.AmountCents);
+    }
+
+    /// <summary>"Needs a look" asks after every change, on every page. The time is said, and only what no person would wait for fails.</summary>
+    [Fact]
+    public async Task It_is_quick_in_a_large_household_and_remembered()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var (own, joint) = (await home.AddAsync(), await home.AddAsync());
+        await home.GetAsync<ListStraightThroughResponse>("/prospera/v1/transfers:straightThrough");
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+        // 24,000 rows over eight years: 400 amounts that came and went, among purchases and round amounts that meet by chance.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO transactions (id, account_id, date, amount_cents, description, match_text, categorised_by, note, occurrence)
+            SELECT gen_random_uuid(), CASE WHEN i % 4 = 0 THEN {Guid.Parse(own.Id)} ELSE {Guid.Parse(joint.Id)} END, DATE '2018-06-01' + i % 2900, cents, said, upper(said), 'None', '', 1
+            FROM (
+                SELECT i, CASE WHEN i % 30 = 1 THEN 300000 + i WHEN i % 30 = 2 THEN -(300000 + i - 1) WHEN i % 10 = 5 THEN 1000 * (i % 37 + 1) ELSE -100 * (i % 211 + 3) END AS cents,
+                    CASE WHEN i % 30 = 1 THEN 'ALEXANDRA M EXAMPLETennis' WHEN i % 30 = 2 THEN 'ONLINE D7217 Racquets' WHEN i % 10 = 5 THEN 'ALEXANDRA M EXAMPLEKitty ' || i % 50 WHEN i % 3 = 0 THEN 'ONLINE D7218 Cleaner ' || i % 90 ELSE 'ANY SHOP ' || i % 700 END AS said
+                FROM generate_series(1, 24000) i
+            ) rows
+            """, Ct);
+        var memory = factory.Services.GetRequiredService<HouseholdMemory>();
+        var before = memory.WorkedOut;
+
+        var (found, first) = await TimeAsync();
+        var (again, second) = await TimeAsync();
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"24,000 rows: {found.Pairs.Count} pairs, {first.TotalMilliseconds:0} ms, then {second.TotalMilliseconds:0} ms.");
+        Assert.NotEmpty(found.Pairs);
+        Assert.Equal((found, 1), (again, memory.WorkedOut - before));
+        Assert.True(first < TimeSpan.FromSeconds(3), $"It took {first.TotalSeconds:0.0} s.");
+
+        async Task<(ListStraightThroughResponse, TimeSpan)> TimeAsync()
+        {
+            var watch = Stopwatch.StartNew();
+            return (await home.GetAsync<ListStraightThroughResponse>("/prospera/v1/transfers:straightThrough"), watch.Elapsed);
+        }
     }
 
     [Fact]

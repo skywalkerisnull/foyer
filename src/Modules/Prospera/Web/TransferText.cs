@@ -53,6 +53,7 @@ internal static partial class TransferText
             StraightThroughDoubt.None when pair.Reason.Length > 0 => char.ToUpperInvariant(pair.Reason[0]) + pair.Reason[1..],
             StraightThroughDoubt.DayBefore => "It left the day before",
             StraightThroughDoubt.Repeats => "The same amount comes or goes on other days too",
+            StraightThroughDoubt.Pay => "It may be pay, or something that comes regularly",
             StraightThroughDoubt.Days => $"It left {apart}",
             StraightThroughDoubt.HowItLeft => "The bank doesn't say it was sent on",
             StraightThroughDoubt.Several => "Another one fits too",

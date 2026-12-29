@@ -21,6 +21,8 @@ public sealed class PaymentLinker(
     /// <summary>What it has linked or marked, and which of those waited for the very account that the other side is on.</summary>
     private readonly List<TransactionEntity> linked = [];
     private readonly HashSet<Guid> waited = [];
+    /// <summary>What it zeroed out, took back, or let give way to a transfer.</summary>
+    private readonly List<TransactionEntity> altered = [];
     /// <summary>The lot that this is done in; null until something is.</summary>
     private LinkLotEntity? lot;
     private LinkLotOrigin origin;
@@ -37,6 +39,7 @@ public sealed class PaymentLinker(
         db.ChangeTracker.Clear();
         linked.Clear();
         waited.Clear();
+        altered.Clear();
         (lot, origin) = (null, why);
     }
 
@@ -74,7 +77,7 @@ public sealed class PaymentLinker(
         if (added.Count == 0) return;
         var accounts = await db.LockAccountsAsync(await db.Accounts.Select(a => a.Id).ToListAsync(ct), ct);
         var fresh = added.ToHashSet();
-        var newRows = await db.Transactions.Where(t => added.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.AccountId }).ToListAsync(ct);
+        var newRows = await db.Transactions.AsNoTracking().Where(t => added.Contains(t.Id)).ToListAsync(ct);
         if (newRows.Count == 0) return;
 
         // The usual rules, whatever the home chose: that changes what is suggested, never what is done without asking.
@@ -87,6 +90,7 @@ public sealed class PaymentLinker(
         var fits = await CompleteAsync(fresh, first, last, suggested, learnt, rules, accounts, ct);
 
         await db.SaveChangesAsync(ct);
+        await TakeBackAsync(newRows, accounts, ct);
         if (home.Get(TransferSettings.PairStraightThrough)) await PairStraightThroughAsync(fresh, accounts, ct);
         var paid = await PaidTransfersAsync(first, last, ct);
         // Off is off: only the other side of what is already marked is still found.
@@ -107,8 +111,35 @@ public sealed class PaymentLinker(
         // A payment can have waited on its card for the account it came from.
         (first, last) = (linked.Select(r => r.Date).Append(first).Min(), linked.Select(r => r.Date).Append(last).Max());
         await settler.SettleCertainAsync([.. accounts.Keys], first.AddDays(-rules.WaitingDays), last.AddDays(rules.SettleDays), ct);
+        SayEarlier(newRows, accounts);
         await db.SaveChangesAsync(ct);
     }
+
+    /// <summary>
+    /// Takes back what Prospera zeroed out by itself, however long ago, where the amount has come in and gone out again since: it is a regular payment, so a person is asked about each. Their figures
+    /// change, which the import says. Whoever zeroes one out after that has said so, and it stays.
+    /// </summary>
+    private async Task TakeBackAsync(IReadOnlyList<TransactionEntity> newRows, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
+    {
+        var again = (await through.CameAgainAsync(newRows, ct)).ToArray();
+        if (again.Length == 0) return;
+        var rows = await db.Transactions.Where(t => again.Contains(t.Id)).ToListAsync(ct);
+        altered.AddRange(await TransferLinks.ClearAsync(db, changes, rows, accounts, ct, why: "the same amount came and went again"));
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Writes down on an import that what was there before it counts differently now, for its page to say.</summary>
+    private void SayEarlier(IReadOnlyList<TransactionEntity> newRows, IReadOnlyDictionary<Guid, AccountEntity> accounts)
+    {
+        var (fresh, import) = (newRows.Select(r => r.Id).ToHashSet(), newRows.Select(r => r.ImportId).FirstOrDefault(id => id is not null));
+        var earlier = altered.Where(r => !fresh.Contains(r.Id)).DistinctBy(r => r.Id).ToList();
+        if (import is not { } id || earlier.Count == 0) return;
+        changes.Record(RecordTypes.Import, id, EarlierChanged,
+            FieldChange.Between([], [new("account", accounts[newRows[0].AccountId].Name), RecordedField.Date("date", earlier.Min(r => r.Date)), new("count", earlier.Count.ToString(CultureInfo.InvariantCulture))]));
+    }
+
+    /// <summary>What the change record calls it on an import, when what was there before it counts differently.</summary>
+    internal const string EarlierChanged = "earlier_changed";
 
     /// <summary>Zeroes out what came in and went straight out of one account, where it is certain and one of the two just came.</summary>
     private async Task PairStraightThroughAsync(HashSet<Guid> fresh, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
@@ -125,6 +156,7 @@ public sealed class PaymentLinker(
         }
 
         linked.AddRange(rows.Values);
+        altered.AddRange(rows.Values);
         await ClearedCategories.ClearAsync(db, changes, rows.Values, ct);
         await db.SaveChangesAsync(ct);
     }
@@ -139,7 +171,7 @@ public sealed class PaymentLinker(
         var passed = rows.Where(r => r.TransferId is not null).ToList();
         if (passed.Count == 0) return reason;
         if (passed.Exists(r => r.LinkedBy != LinkSource.Prospera)) throw new InvalidOperationException("What a person zeroed out is only undone by a person.");
-        await TransferLinks.ClearAsync(db, changes, passed, accounts, ct);
+        altered.AddRange(await TransferLinks.ClearAsync(db, changes, passed, accounts, ct, why: "one of them is a transfer with another account"));
         return reason + ", so it didn't only pass through";
     }
 

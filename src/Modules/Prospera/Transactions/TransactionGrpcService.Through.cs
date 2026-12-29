@@ -15,9 +15,16 @@ public sealed partial class TransactionGrpcService
 {
     private const int ThroughMax = 500;
 
-    public override async Task<ListStraightThroughResponse> ListStraightThrough(ListStraightThroughRequest request, ServerCallContext context)
+    /// <summary>Remembered until any record changes: it reads every row whose amount came and went, and "Needs a look" and the Transfers page both ask.</summary>
+    public override Task<ListStraightThroughResponse> ListStraightThrough(ListStraightThroughRequest request, ServerCallContext context) =>
+        memory.AskAsync<ListStraightThroughResponse>(db, "straight-through", async (services, stopping) =>
+        {
+            var found = await services.GetRequiredService<TransactionGrpcService>().FindStraightThroughAsync(stopping);
+            return () => Task.FromResult(found);
+        }, found => found.CalculateSize() * HouseholdMemory.BytesEach, context.CancellationToken);
+
+    private async Task<ListStraightThroughResponse> FindStraightThroughAsync(CancellationToken ct)
     {
-        var ct = context.CancellationToken;
         var pairs = await through.FindAsync(ct);
         var ids = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToArray();
         var newest = await NewestAsync(ids, ct);
@@ -36,12 +43,13 @@ public sealed partial class TransactionGrpcService
                         ThroughDoubt.NoOtherSign => StraightThroughDoubt.NoOtherSign,
                         ThroughDoubt.DayBefore => StraightThroughDoubt.DayBefore,
                         ThroughDoubt.Repeats => StraightThroughDoubt.Repeats,
+                        ThroughDoubt.Pay => StraightThroughDoubt.Pay,
                         ThroughDoubt.Days => StraightThroughDoubt.Days,
                         ThroughDoubt.HowItLeft => StraightThroughDoubt.HowItLeft,
                         ThroughDoubt.Several => StraightThroughDoubt.Several,
                         _ => StraightThroughDoubt.Undone,
                     },
-                }).OrderBy(p => p.Doubt).ThenBy(p => place[p.Incoming.Id]),
+                }).OrderBy(p => p.Doubt == StraightThroughDoubt.Pay ? StraightThroughDoubt.Repeats : p.Doubt).ThenBy(p => place[p.Incoming.Id]),
             },
         };
     }

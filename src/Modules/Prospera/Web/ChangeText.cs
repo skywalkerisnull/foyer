@@ -30,7 +30,7 @@ internal static class ChangeText
             "transaction" => Transaction(change, fields),
             "rule" => Rule(change, fields),
             // One that went straight through has the one account.
-            "transfer" when fields.ContainsKey("account") => new(change.Action == "unlinked" ? "said that money didn't go straight through an account after all"
+            "transfer" when fields.ContainsKey("account") => new(change.Action == "unlinked" ? Value(fields, "by") is not null ? "had Prospera count money again that it had zeroed out" : "said that money didn't go straight through an account after all"
                 : Value(fields, "by") is null ? "zeroed out money that went straight through an account" : "had Prospera zero out money that went straight through an account", Lines(change, "by")),
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer"
                 : Value(fields, "by") is null ? "linked a transfer" : "had Prospera link a transfer", Lines(change, "by")),
@@ -161,6 +161,12 @@ internal static class ChangeText
     private static ChangeSentence Import(Change change, Dictionary<string, ChangedField> fields)
     {
         var (file, account) = (Value(fields, "file_name") ?? "a file", Value(fields, "account") ?? "an account");
+        if (change.Action == Transactions.PaymentLinker.EarlierChanged)
+        {
+            var count = Value(fields, "count") ?? "0";
+            return new($"changed how {count} earlier {(count == "1" ? "transaction counts" : "transactions count")} with an import into {account}, from {Show("date", Value(fields, "date") ?? "")} on", []);
+        }
+
         return new(change.Action switch
         {
             "confirmed" => $"imported {file} into {account}",

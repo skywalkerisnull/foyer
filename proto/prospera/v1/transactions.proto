@@ -765,8 +765,10 @@ enum StraightThroughDoubt {
   STRAIGHT_THROUGH_DOUBT_HOW_IT_LEFT = 6;
   // Another transaction fits one of the two as well.
   STRAIGHT_THROUGH_DOUBT_SEVERAL = 7;
-  // A person undid a link of one of them before.
+  // A person undid the pair before.
   STRAIGHT_THROUGH_DOUBT_UNDONE = 8;
+  // What came in is worded as pay, or as something recurring that comes in.
+  STRAIGHT_THROUGH_DOUBT_PAY = 9;
 }
 
 // Pairs what went straight through an account.

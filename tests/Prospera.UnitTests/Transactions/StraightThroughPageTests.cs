@@ -1,5 +1,6 @@
 using Google.Protobuf;
 using Prospera.Contracts.V1;
+using Prospera.Server.Web;
 using Prospera.Server.Web.Components.Pages;
 
 namespace Prospera.UnitTests.Transactions;
@@ -109,5 +110,21 @@ public sealed class StraightThroughPageTests
         {
             ["accounts"] = new ListAccountsResponse { Accounts = { new Account { Id = Joint, Name = "Joint everyday", Kind = AccountKind.Transaction }, new Account { Id = Alexandras, Name = "Alexandra everyday", Kind = AccountKind.Transaction } } },
         });
+    }
+
+    /// <summary>What Prospera takes back, and what an import changed before it, is in the change record in words.</summary>
+    [Fact]
+    public void The_change_record_says_what_was_taken_back_and_which_figures_changed()
+    {
+        var back = new Change { RecordType = "transfer", RecordId = "1", Action = "unlinked" };
+        back.Fields.Add([new() { Field = "account", OldValue = "Joint" }, new() { Field = "date", OldValue = "2026-06-03" }, new() { Field = "amount_cents", OldValue = "51235" }, new() { Field = "by", NewValue = "Prospera" },
+            new() { Field = "reason", NewValue = "the same amount came and went again" }]);
+        var import = new Change { RecordType = "import", RecordId = "2", Action = "earlier_changed" };
+        import.Fields.Add([new() { Field = "account", NewValue = "Joint" }, new() { Field = "date", NewValue = "2026-06-03" }, new() { Field = "count", NewValue = "2" }]);
+
+        var said = ChangeText.Describe(back, new Dictionary<string, string>());
+        Assert.Contains("had Prospera count money again that it had zeroed out", said.ToString(), StringComparison.Ordinal);
+        Assert.Contains("the same amount came and went again", string.Join(' ', said.Lines), StringComparison.Ordinal);
+        Assert.Contains("changed how 2 earlier transactions count with an import into Joint, from 3 Jun", ChangeText.Describe(import, new Dictionary<string, string>()).ToString(), StringComparison.Ordinal);
     }
 }

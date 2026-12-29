@@ -17,7 +17,8 @@ internal enum ThroughHold
 
 /// <summary>A transaction on an account that holds cash.</summary>
 /// <param name="Description">As the bank wrote it: capitals tell the sender's name from the rest.</param>
-internal sealed record ThroughRow(Guid Id, Guid AccountId, DateOnly Date, long AmountCents, string Description, ThroughHold Hold = ThroughHold.None);
+/// <param name="IsRegular">Whether it says that it is pay, or comes as something recurring does. The words of a recurring item can fit what isn't one of its dates.</param>
+internal sealed record ThroughRow(Guid Id, Guid AccountId, DateOnly Date, long AmountCents, string Description, ThroughHold Hold = ThroughHold.None, bool IsRegular = false);
 
 /// <summary>Why a pair is asked about and not made by itself.</summary>
 internal enum ThroughDoubt
@@ -30,13 +31,15 @@ internal enum ThroughDoubt
     DayBefore,
     /// <summary>The same amount came in or went out on another day as well, as a regular contribution and regular savings do.</summary>
     Repeats,
+    /// <summary>What came in is pay, or fits something recurring: income, whatever left the same day.</summary>
+    Pay,
     /// <summary>It left more than a day before it came in, or they are further apart than usual.</summary>
     Days,
     /// <summary>The bank doesn't say that somebody sent it.</summary>
     HowItLeft,
     /// <summary>Another transaction fits one of them too.</summary>
     Several,
-    /// <summary>A person undid a link of one of them.</summary>
+    /// <summary>A person undid the pair.</summary>
     Undone,
 }
 
@@ -55,8 +58,11 @@ internal sealed record ThroughPair(Guid OutId, Guid InId, ThroughDoubt Doubt, st
 /// </summary>
 internal static class StraightThroughMatcher
 {
-    /// <summary>In how many days either way the same amount again makes one a regular payment.</summary>
-    public const int RepeatDays = 100;
+    /// <summary>
+    /// An amount in whole tens of dollars says nothing: money to share out and what a person pays are both so, and meet by chance. Measured on invented households, that alone was behind every wrong pair on
+    /// one day from a sender whom somebody had confirmed.
+    /// </summary>
+    private const long RoundCents = 10_00;
 
     /// <summary>The pairs to make or ask about, each transaction in one at most: the certain ones first, then the likeliest.</summary>
     /// <param name="rows">Everything on the accounts, whatever it is by now.</param>
@@ -93,21 +99,37 @@ internal static class StraightThroughMatcher
 
         (ThroughDoubt Doubt, string Reason) Judge(ThroughRow arrived, ThroughRow left, int days, Leaving how)
         {
-            if (arrived.Hold == ThroughHold.Undone || left.Hold == ThroughHold.Undone) return (ThroughDoubt.Undone, "");
+            if (arrived.Hold == ThroughHold.Undone && left.Hold == ThroughHold.Undone) return (ThroughDoubt.Undone, "");
             if (Near(arrived, -arrived.AmountCents) > 1 || Near(left, -left.AmountCents) > 1) return (ThroughDoubt.Several, "");
             if (how != Leaving.Sent) return (ThroughDoubt.HowItLeft, "");
             if (days < -1 || days > usual) return (ThroughDoubt.Days, "");
             if (IsRepeated(arrived) || IsRepeated(left)) return (ThroughDoubt.Repeats, "");
+            if (arrived.IsRegular || StraightThroughWords.SaysPay(arrived.Description)) return (ThroughDoubt.Pay, "");
             if (days < 0) return (ThroughDoubt.DayBefore, "");
+            // Somebody undid a transfer of one of them, so it may well be this. A person says.
+            if (arrived.Hold == ThroughHold.Undone || left.Hold == ThroughHold.Undone) return (ThroughDoubt.NoOtherSign, "");
             if (words.Shared(arrived.Description, left.Description) is { } said) return (ThroughDoubt.None, $"both say {said[0]}{said[1..].ToLowerInvariant()}");
-            return words.SenderOf(arrived.Description) is { } sender && confirmed.TryGetValue((arrived.AccountId, sender), out var last)
+            // Who sent it says only that it can be one. A sender also shares out money and sends presents, so without the words it takes the very day and an amount that isn't there by chance.
+            return days == 0 && arrived.AmountCents % RoundCents != 0 && words.SayWhatFor(arrived.Description, left.Description) && words.SenderOf(arrived.Description) is { } sender && confirmed.TryGetValue((arrived.AccountId, sender), out var last)
                 ? (ThroughDoubt.None, $"as on {last.ToString("d MMM", CultureInfo.InvariantCulture)}, from the same sender") : (ThroughDoubt.NoOtherSign, "");
         }
 
         int Near(ThroughRow row, long cents) => alike[(row.AccountId, cents)].Count(o => Math.Abs(o.Date.DayNumber - row.Date.DayNumber) <= reach);
-        bool IsRepeated(ThroughRow row) => alike[(row.AccountId, row.AmountCents)].Any(o => o.Date != row.Date && Math.Abs(o.Date.DayNumber - row.Date.DayNumber) <= RepeatDays);
+        bool IsRepeated(ThroughRow row) => alike[(row.AccountId, row.AmountCents)].Any(o => o.Date != row.Date); // As far back as the records go: some come every four months.
 
         bool IsShared(ThroughPair pair) => words.Shared(byId[pair.InId].Description, byId[pair.OutId].Description) is not null;
+    }
+
+    /// <summary>
+    /// Those of Prospera's own pairs that turn out to be regular: the same amount has come in on another day since, and gone out on another. The first of a new contribution, and of what is paid from
+    /// it, looks like money that went straight through until the second.
+    /// </summary>
+    public static IReadOnlyList<ThroughPair> CameAgain(IReadOnlyList<ThroughRow> rows, IReadOnlyList<ThroughPair> made)
+    {
+        var (byId, alike) = (rows.ToDictionary(r => r.Id), rows.ToLookup(r => (r.AccountId, r.AmountCents)));
+        return [.. made.Where(p => IsAgain(byId[p.InId]) && IsAgain(byId[p.OutId]))];
+
+        bool IsAgain(ThroughRow row) => alike[(row.AccountId, row.AmountCents)].Any(o => o.Date != row.Date);
     }
 
     private static bool SaysTheSame(ThroughRow arrived, ThroughRow left)
