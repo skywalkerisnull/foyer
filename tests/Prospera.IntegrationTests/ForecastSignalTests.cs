@@ -230,6 +230,38 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
     }
 
     /// <summary>
+    /// $300 a week on a fresh account and $75 on another, a fifth of it all, whose file ended ten or fifteen weeks before. The page asks for a newer file or to close it, and once it is closed today there is a range
+    /// without a condition. What went through it is in the averages still.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(15)]
+    public async Task Closing_the_account_that_the_likely_range_asks_about_settles_it(int weeksAgo)
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var subject = ProsperaFixture.NewSubject();
+        using var home = await CreateAsync(fixture, host, subject);
+        // Nothing is left in it, so it can be closed.
+        var (fresh, old) = (home.NewAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.Transaction, (100 - weeksAgo) * 75_00));
+        fresh.OpeningDate = old.OpeningDate = Day(2025, 1, 1);
+        var (everyday, other) = (await home.AddAsync(fresh), await home.AddAsync(old));
+        for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 1)), -300_00, "Any Shop");
+        for (var week = weeksAgo; week < 100; week++) await home.SpendAsync(other, On(Today.AddDays((-7 * week) - 1)), -75_00, "Other Shop");
+        var run = await RunAsync(home);
+        Assert.Equal([other.Name], weeksAgo == 10 ? run.LikelyWaitsFor : run.LikelyIf.Select(a => a.AccountName));
+
+        await home.CloseAsync(await home.AccountAsync(other.Id));
+
+        run = await RunAsync(home);
+        Assert.Equal((LikelyRangeWait.Unspecified, 0, 0, true), (run.LikelyWaits, run.LikelyWaitsFor.Count, run.LikelyIf.Count, run.AtHand[^1].HasLowCents));
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var page = await browser.ReadPageAsync("/prospera/forecast");
+        Assert.Contains("In 12 months, likely $", page);
+        Assert.DoesNotContain("no longer used", page);
+        Assert.DoesNotContain("Import a newer file", page);
+    }
+
+    /// <summary>
     /// $300 a week on a fresh account and $100 on another whose file ends ten weeks before: with three full weeks nothing says what it went on with. And one account with $100 a week whose last payment is from six
     /// days ago: five days of it, $71.43, aren't in the line, so only the low side is lower. Nothing ever strayed from $100.
     /// </summary>

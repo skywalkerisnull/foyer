@@ -101,11 +101,12 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
     /// and when it is wrong its spending is missing.
     /// </summary>
     /// <param name="some">The payments of each budget, those further back too, with the weeks its averages are of.</param>
+    /// <param name="isOpen">Whether an account is open. What went through one that is closed is in the payments still, but its owner has said that it isn't used any more, so there is nothing to ask of it.</param>
     /// <param name="ends">The last day there are records for, of the accounts whose records are old.</param>
     /// <param name="through">The last day that an old account's balance is known for.</param>
     /// <returns>Those with anything, the oldest first.</returns>
-    public static IReadOnlyList<AccountShare> Shares(IEnumerable<(Weeks Weeks, IEnumerable<Payment> Payments)> some, IReadOnlyDictionary<Guid, DateOnly> ends, Func<Guid, DateOnly> through, DateOnly start) =>
-        [.. some.SelectMany(b => b.Payments.Select(p => (b.Weeks, Payment: p))).GroupBy(p => p.Payment.Account).Select(a =>
+    public static IReadOnlyList<AccountShare> Shares(IEnumerable<(Weeks Weeks, IEnumerable<Payment> Payments)> some, Func<Guid, bool> isOpen, IReadOnlyDictionary<Guid, DateOnly> ends, Func<Guid, DateOnly> through, DateOnly start) =>
+        [.. some.SelectMany(b => b.Payments.Select(p => (b.Weeks, Payment: p))).Where(p => isOpen(p.Payment.Account)).GroupBy(p => p.Payment.Account).Select(a =>
         {
             var (isOld, to) = (ends.TryGetValue(a.Key, out var end), a.Max(p => p.Weeks.To));
             if (isOld && end < to) to = end;
@@ -115,13 +116,15 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
         }).Where(a => a.Cents > 0).OrderBy(a => a.On).ThenBy(a => a.Account)];
 
     /// <summary>The last day that the records of the household's money go to: of several accounts the oldest file decides, unless little goes through it.</summary>
-    /// <returns>With whether the account that decides has too few full weeks to fill in the rest by. Null when no account is in use.</returns>
-    public static (DateOnly On, bool IsThin)? Through(IReadOnlyList<AccountShare> shares)
+    /// <returns>With the accounts up to there that have too few full weeks to fill in the rest by, those that most went through first, when more than a little did. Null when no account is in use.</returns>
+    public static (DateOnly On, IReadOnlyList<Guid> Thin)? Through(IReadOnlyList<AccountShare> shares)
     {
         var accounts = shares.Where(a => !a.IsUnused).ToList();
         if (accounts.Count == 0) return null;
         var on = First(accounts.Select(a => (a.On, a.Cents)));
-        return (on, accounts.Any(a => a.On == on && a.IsThin));
+        // A balance can be known up to yesterday though the payments end long before, and then a fresh account has the same day.
+        var thin = accounts.Where(a => a.On <= on && a.IsThin).ToList();
+        return (on, IsMore(thin, accounts) ? MostFirst(thin) : []);
     }
 
     /// <summary>
@@ -129,13 +132,23 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
     /// year without a payment there is no doubt left.
     /// </summary>
     /// <param name="replaced">Those that the others seem to have taken over from.</param>
-    /// <param name="latest">The day of an account's latest payment.</param>
-    public static IReadOnlyList<Guid> OutOfUse(IReadOnlyList<AccountShare> shares, IReadOnlySet<Guid> replaced, Func<Guid, DateOnly> latest, DateOnly start)
+    /// <param name="latest">The day of an account's latest payment; null when it has none.</param>
+    public static IReadOnlyList<Guid> OutOfUse(IReadOnlyList<AccountShare> shares, IReadOnlySet<Guid> replaced, Func<Guid, DateOnly?> latest, DateOnly start)
     {
-        var known = shares.Where(a => !a.IsUnused || latest(a.Account) >= start.AddYears(-1)).ToList();
-        var its = known.Where(a => a.IsUnused || replaced.Contains(a.Account)).OrderByDescending(a => a.Cents).ThenBy(a => a.Account).ToList();
-        return its.Aggregate((Int128)0, (sum, a) => sum + a.Cents) * Little > known.Aggregate((Int128)0, (sum, a) => sum + a.Cents) ? [.. its.Select(a => a.Account)] : [];
+        var known = shares.Where(a => !IsOut(a) || latest(a.Account) >= start.AddYears(-1)).ToList();
+        var its = known.Where(IsOut).ToList();
+        return IsMore(its, known) ? MostFirst(its) : [];
+
+        bool IsOut(AccountShare a) => a.IsUnused || replaced.Contains(a.Account);
     }
+
+    /// <summary>Whether more than a little of what went through all went through some.</summary>
+    private static bool IsMore(IEnumerable<AccountShare> some, IEnumerable<AccountShare> all) => Sum(some) * Little > Sum(all);
+
+    private static Int128 Sum(IEnumerable<AccountShare> some) => some.Aggregate((Int128)0, (sum, a) => sum + a.Cents);
+
+    /// <summary>The accounts, those that most went through first.</summary>
+    public static IReadOnlyList<Guid> MostFirst(IEnumerable<AccountShare> some) => [.. some.OrderByDescending(a => a.Cents).ThenBy(a => a.Account).Select(a => a.Account)];
 
     /// <summary>The first of some days, in the order they are in, that more than a little of the money has been counted by.</summary>
     /// <param name="some">What moves by each: at least one.</param>

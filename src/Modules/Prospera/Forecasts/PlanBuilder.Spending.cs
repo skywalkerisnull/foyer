@@ -372,7 +372,9 @@ public sealed partial class PlanBuilder
     private static LikelyRange? Completed(LikelyRange? range, FilledIn filled, Records records, DateOnly start) => range is null ? null : range with
     {
         NotYetCents = filled.NotYetCents,
-        If = range.Range is null ? [] : [.. Signals.Likely.OutOfUse(range.Shares, filled.Moved, id => records.Of[id].Latest!.Value, start).Select(id => new OutOfUse(id, records.Open[id].Name, records.Of[id].Latest!.Value, filled.Moved.Contains(id)))],
+        // By what is known of each, so that one which isn't open or has no payments left says nothing instead of failing the forecast.
+        If = range.Range is null ? [] : [.. Signals.Likely.OutOfUse(range.Shares, filled.Moved, id => records.Of.GetValueOrDefault(id)?.Latest, start)
+            .SelectMany(id => records.Open.TryGetValue(id, out var its) && records.Of.GetValueOrDefault(id)?.Latest is { } latest ? new[] { new OutOfUse(id, its.Name, latest, filled.Moved.Contains(id)) } : [])],
     };
 
     /// <summary>The likely range of the money at hand, or what it waits for.</summary>
@@ -731,13 +733,13 @@ public sealed partial class PlanBuilder
             var after = (balances.Of.Where(r => r.Value.Latest is not null && ForecastRunner.IsAtHand(open[r.Key].Kind)).Max(r => (DateOnly?)balances.Through(r.Key)) ?? start.AddDays(-1)).AddDays(1);
             // One that is taken to be used no more is here however seldom it was used.
             var ends = balances.Ends.Where(e => balances.Often.Ends.ContainsKey(e.Key) || balances.Old.GetValueOrDefault(e.Key, 1) == 0).ToDictionary();
-            var shares = Signals.Likely.Shares(sides.Select(s => (s.Budget.History!, s.Earned.Concat(s.Spent).Concat(s.Planned).SelectMany(f => f.Payments))), ends, balances.Through, start);
+            var shares = Signals.Likely.Shares(sides.Select(s => (s.Budget.History!, s.Earned.Concat(s.Spent).Concat(s.Planned).SelectMany(f => f.Payments))), open.ContainsKey, ends, balances.Through, start);
             var through = Signals.Likely.Through(shares);
-            var isThin = false;
-            if (through is { } oldest && oldest.On.AddDays(1) <= after) (after, isThin) = (oldest.On.AddDays(1), oldest.IsThin);
+            IReadOnlyList<Guid> thin = [];
+            if (through is { } oldest && oldest.On.AddDays(1) <= after) (after, thin) = (oldest.On.AddDays(1), oldest.Thin);
             // Nothing is filled in for so many days, so the line itself is off.
-            return isThin || start.DayNumber - after.DayNumber > MissingDays.Most
-                ? new(null, start, LikelyRangeWait.NewerRecords, [.. shares.Where(a => isThin ? !a.IsUnused && a.On < after : a.IsUnused).OrderByDescending(a => a.Cents).ThenBy(a => a.Account).Select(a => open[a.Account].Name)])
+            return thin.Count > 0 || start.DayNumber - after.DayNumber > MissingDays.Most
+                ? new(null, start, LikelyRangeWait.NewerRecords, [.. (thin.Count > 0 ? thin : Signals.Likely.MostFirst(shares.Where(a => a.IsUnused))).Select(a => open.GetValueOrDefault(a)?.Name).OfType<string>()])
                 : new(likely, after, LikelyRangeWait.Unspecified, []) { Shares = shares };
         }
 

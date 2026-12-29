@@ -199,7 +199,10 @@ public class LikelyTests
     {
         var (card, end) = (new Guid(1, 0, 0, new byte[8]), Start.AddDays((-7 * weeksOld) - 1));
 
-        Assert.Equal((Start.AddDays((-7 * counted) - 1), isThin), Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(card, 20_00, weeksOld)])], new Dictionary<Guid, DateOnly> { [card] = end }, _ => end, Start)));
+        var (on, thin) = Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(card, 20_00, weeksOld)])], _ => true, new Dictionary<Guid, DateOnly> { [card] = end }, _ => end, Start))!.Value;
+
+        Assert.Equal(Start.AddDays((-7 * counted) - 1), on);
+        Assert.Equal(isThin ? [card] : [], thin);
     }
 
     /// <summary>Four cards of 8% each decide together, and one alone doesn't.</summary>
@@ -208,11 +211,13 @@ public class LikelyTests
     {
         List<Guid> cards = [.. Enumerable.Range(1, 4).Select(i => new Guid(i, 0, 0, new byte[8]))];
         var end = Start.AddDays((-7 * 10) - 1);
-        (DateOnly, bool)? With(int old) => Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 68_00, 0), .. cards.Index().SelectMany(c => EachWeek(c.Item, 8_00, c.Index < old ? 10 : 0))])], cards.Take(old).ToDictionary(c => c, _ => end), _ => end, Start));
+        (DateOnly On, IReadOnlyList<Guid> Thin) With(int old) => Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 68_00, 0), .. cards.Index().SelectMany(c => EachWeek(c.Item, 8_00, c.Index < old ? 10 : 0))])], _ => true, cards.Take(old).ToDictionary(c => c, _ => end), _ => end, Start))!.Value;
 
-        Assert.Equal((Start.AddDays(-1), false), With(1));
-        Assert.Equal((end, true), With(4));
-        Assert.Null(Likely.Through(Likely.Shares([(Before, [])], new Dictionary<Guid, DateOnly>(), _ => end, Start)));
+        Assert.Equal(Start.AddDays(-1), With(1).On);
+        Assert.Empty(With(1).Thin);
+        Assert.Equal(end, With(4).On);
+        Assert.Equal(cards, With(4).Thin);
+        Assert.Null(Likely.Through(Likely.Shares([(Before, [])], _ => true, new Dictionary<Guid, DateOnly>(), _ => end, Start)));
     }
 
     /// <summary>$71.43 usually went in the days that a file from this week lacks: the line stays, and only the low side is lower. When more came in it is the high one.</summary>
@@ -249,8 +254,49 @@ public class LikelyTests
         IReadOnlyList<Guid> If(int bigs, int smalls, params Guid[] replaced)
         {
             var ends = new[] { (big, bigs), (small, smalls) }.Where(a => a.Item2 > 0).ToDictionary(a => a.Item1, a => Start.AddDays((-7 * a.Item2) - 1));
-            return Likely.OutOfUse(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(big, 10_00, bigs), .. EachWeek(small, 6_00, smalls)])], ends, a => ends[a], Start), replaced.ToHashSet(), a => ends[a], Start);
+            return Likely.OutOfUse(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(big, 10_00, bigs), .. EachWeek(small, 6_00, smalls)])], _ => true, ends, a => ends[a], Start), replaced.ToHashSet(), a => ends[a], Start);
         }
+    }
+
+    /// <summary>
+    /// The payments of an account that was closed are among the others still. It is in none of what is looked up afterwards: not as the one that decides, nor as one that seems out of use, nor as one that needs a newer file,
+    /// though the day its balance is known to is the same as a fresh one's.
+    /// </summary>
+    [Theory]
+    [InlineData(10)]
+    [InlineData(15)]
+    public void A_closed_account_is_asked_nothing(int weeksOld)
+    {
+        var (card, end) = (new Guid(1, 0, 0, new byte[8]), Start.AddDays((-7 * weeksOld) - 1));
+        IReadOnlyList<Payment> paid = [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(card, 20_00, weeksOld)];
+
+        // While it is open it is asked about, one way or the other.
+        var open = Likely.Shares([(Before, paid)], _ => true, new Dictionary<Guid, DateOnly> { [card] = end }, _ => end, Start);
+        Assert.Equal([card], weeksOld == 10 ? Likely.Through(open)!.Value.Thin : Likely.OutOfUse(open, new HashSet<Guid>(), _ => end, Start));
+
+        // Nobody has records of a closed one, so nothing says that it is old.
+        var closed = Likely.Shares([(Before, paid)], a => a != card, new Dictionary<Guid, DateOnly>(), _ => throw new InvalidOperationException("Only an old account is looked up."), Start);
+        Assert.Equal([Guid.Empty], closed.Select(a => a.Account));
+        Assert.Equal(Start.AddDays(-1), Likely.Through(closed)!.Value.On);
+        Assert.Empty(Likely.Through(closed)!.Value.Thin);
+        Assert.Empty(Likely.OutOfUse(closed, new HashSet<Guid>(), _ => null, Start));
+        // Nor of one that has lost all its payments.
+        Assert.Empty(Likely.OutOfUse(open, new HashSet<Guid> { card }, _ => null, Start));
+    }
+
+    /// <summary>
+    /// The card's payments end ten weeks before, and its balance was typed in yesterday. The fresh account is known to the same day and needs no newer file. A card with 5% decides nothing, even then.
+    /// </summary>
+    [Fact]
+    public void Only_the_account_with_too_few_weeks_is_named()
+    {
+        var card = new Guid(1, 0, 0, new byte[8]);
+
+        Assert.Equal([card], With(80_00, 20_00));
+        Assert.Empty(With(95_00, 5_00));
+
+        IReadOnlyList<Guid> With(long fresh, long old) => Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, fresh, 0), .. EachWeek(card, old, 10)])], _ => true,
+            new Dictionary<Guid, DateOnly> { [card] = Start.AddDays(-71) }, _ => Start.AddDays(-1), Start))!.Value.Thin;
     }
 
     /// <summary>A Monday, and the 13 weeks before it.</summary>
