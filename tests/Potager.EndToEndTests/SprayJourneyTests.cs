@@ -195,7 +195,7 @@ public class SprayJourneyTests(Services services, Browser browser)
         Assert.True(mise.Ready("Tomatoes"));
         mise.Down = true;
         var product = (string)(await AddAsync("spray-products", new { name = "Shed oil" }))["id"]!;
-        var spray = (string)(await AddAsync("sprays", new { spray = new { productId = product, bedIds = new[] { bed } }, labelDoesntSay = true }))["spray"]!["id"]!;
+        var spray = (string)(await AddAsync("sprays", new { spray = new { productId = product, bedIds = new[] { bed } }, labelDoesntSay = true }))["id"]!;
 
         var context = await browser.Chromium.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } });
         context.SetDefaultTimeout(10_000);
