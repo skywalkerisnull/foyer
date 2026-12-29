@@ -41,7 +41,7 @@ public class LogPrivacyTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
     {
         await Assert.ThrowsAnyAsync<Exception>(() => fixture.WithDatabaseAsync(db => db.Database.SqlQueryRaw<int>("SELECT CAST('not-a-' || 'number' AS integer) AS \"Value\"").SingleAsync()));
         using var client = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
-        using var failed = await client.GetAsync("/_test/fail", TestContext.Current.CancellationToken);
+        using var failed = await client.GetAsync("/test/fail", TestContext.Current.CancellationToken);
 
         Assert.Equal(System.Net.HttpStatusCode.InternalServerError, failed.StatusCode);
         Assert.DoesNotContain(ProsperaFactory.FailureSecret, await failed.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
