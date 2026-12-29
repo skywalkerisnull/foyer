@@ -100,7 +100,7 @@ message ImportRecordsResponse {
   repeated ImportedKind kinds = 1;
   // What's in the file that isn't brought in, in words. Empty when that's nothing.
   repeated string left_out = 2;
-  // The first 50 rows of a table that can't be brought in.
+  // The first 50 rows that can't be brought in.
   repeated ImportProblem problems = 3;
   // How many there are altogether.
   int32 problem_count = 4;
@@ -109,9 +109,9 @@ message ImportRecordsResponse {
 }
 
 message ImportProblem {
-  // The sheet, or the kind of record in a CSV file.
+  // The sheet, or the kind of record in a CSV or JSON file.
   string table = 1;
-  // As a spreadsheet numbers them: the headings are row 1.
+  // As a spreadsheet numbers them: the headings are row 1. In JSON, its place in its list, from 1.
   int32 row = 2;
   // In words.
   string reason = 3;

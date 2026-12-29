@@ -1,5 +1,6 @@
 @page "/feeding/log/{Kind}"
 @attribute [ByKind]
+@using Microsoft.AspNetCore.WebUtilities
 @inject FeedingClient Api
 @inject Household Home
 @inject Logbook Book
@@ -82,7 +83,8 @@ else if (nobodys is not null)
 
         // The queue takes a page for a success, whatever is written on it.
         if (outcome.Said is null && later) Nav.NavigateTo($"/feeding/log/{Kind}?error={Uri.EscapeDataString(string.Join(" ", outcome.Errors.Values))}");
+        else if (later && outcome.PutBack is { } back) Nav.NavigateTo(QueryHelpers.AddQueryString("/feeding/today", new Dictionary<string, string?> { ["said"] = outcome.Said, ["to"] = await Api.ToAsync(back) }));
         else if (outcome.Said is null) (posted, errors) = (outcome.Left ?? posted, outcome.Errors);
-        else Nav.NavigateTo(await Api.ToAsync(outcome.Next?.Url ?? "/feeding/today"));
+        else Nav.NavigateTo(await Api.ToAsync(outcome.Next?.Url ?? (later ? "/feeding/today" : $"/feeding/today?done=logged-{Kind}")));
     }
 }

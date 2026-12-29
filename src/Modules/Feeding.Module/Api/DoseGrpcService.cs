@@ -35,7 +35,7 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         var problems = new Problems();
         var id = problems.ClientId(request.ClientId);
         var at = request.Time?.ToDateTime() ?? records.Now;
-        var (which, vitaminD, itself, feed) = (request.MedicineId, request.VitaminD, (int?)null, (int?)null);
+        var (which, vitaminD, itself, feed) = (request.MedicineId, request.VitaminD, request.ButId == 0 || request.VitaminD ? (int?)null : request.ButId, request.ButId != 0 && request.VitaminD ? request.ButId : (int?)null);
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
         if (id is not null)
         {
@@ -44,8 +44,8 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
             else throw Problems.NotFound(What);
         }
 
-        // Before it's given, only what can be.
-        if (id is null && features.Here() is var used && (vitaminD ? Switches.VitaminD : Switches.Medicines) is var of && !used[of]) throw Problems.NotNow(await WhoseInterceptor.SaysAsync(features, db, of, context.CancellationToken));
+        // Before it's given, only what can be. On a feed that's recorded, it was.
+        if (id is null && feed is null && features.Here() is var used && (vitaminD ? Switches.VitaminD : Switches.Medicines) is var of && !used[of]) throw Problems.NotNow(await WhoseInterceptor.SaysAsync(features, db, of, context.CancellationToken));
 
         // One recorded may be of a medicine deleted since. One still to be given can't.
         var medicine = vitaminD ? null : await db.Medicines.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == which && (itself != null || !m.IsDeleted), context.CancellationToken);
@@ -90,16 +90,33 @@ internal sealed class DoseGrpcService(Records records, Turns turns, MedicationSe
         var known = await IsMedicineAsync(dose.MedicineId, context.CancellationToken);
         return new()
         {
-            Dose = await ToContractAsync(await records.UpdateAsync<MedicationDose>(dose.Id, dose.UpdateTime, What, Any, row =>
+            // In turn with those being given, as they're counted together.
+            Dose = await ToContractAsync(await turns.TakeAsync("doses", async () =>
             {
+                if (request.OnlyIfDue) await DueAsync(dose, known, context.CancellationToken);
+                return await records.UpdateAsync<MedicationDose>(dose.Id, dose.UpdateTime, What, Any, row =>
+                {
                 var problems = new Problems();
                 var time = problems.Time(dose.Time, "time", records.Now, required: true);
                 var notes = problems.Notes(dose.Notes, row.Notes, 500);
                 problems.Unless(known || dose.MedicineId == row.MedicineId, "medicine_id", "Choose a medicine.");
                 problems.ThrowIfAny();
                 (row.MedicineId, row.AdministeredAt, row.Notes) = (dose.MedicineId, time, notes);
+                }, context.CancellationToken);
             }, context.CancellationToken), context.CancellationToken),
         };
+    }
+
+    /// <summary>Whether it would be all right then, if it's moved or of another medicine. What isn't changed isn't asked about again.</summary>
+    private async Task DueAsync(Dose dose, bool known, CancellationToken ct)
+    {
+        var was = await records.GetAsync<MedicationDose>(dose.Id, What, Any, ct);
+        var (at, another) = (dose.Time?.ToDateTime() ?? was.AdministeredAt, dose.MedicineId != was.MedicineId);
+        if (at == was.AdministeredAt && !another) return;
+        var problems = new Problems();
+        problems.Unless(!another || !known || await IsSaidAsync(dose.MedicineId, ct), "only_if_due", "Nobody has said this child has that medicine.");
+        problems.Unless(await medicines.GetClashAsync(dose.MedicineId, at, was.Id) is null, "only_if_due", "It's too soon, or more than the most.");
+        problems.ThrowIfAny();
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]

@@ -24,7 +24,7 @@ public class RoundPagesTests(Containers containers)
             var page = await browser.PageAsync("/feeding/" + path);
             Assert.Equal(["feed", "nappy", "sleep", "solids", "dose", "measurement"], Kinds(Above(page)));
             Assert.Matches("Last feed.*2h", Browsing.Words(Above(page)));
-            Assert.Matches("Robin.*3 months old", Browsing.Words(Beside(page)));
+            Assert.Matches(@"Robin.*3 months, \d+ days old", Browsing.Words(Beside(page)));
             // The charts are listed while one of them, or the page of them, is open.
             Assert.Equal(path.StartsWith("charts", StringComparison.Ordinal) ? 10 : 0, Regex.Count(Beside(page), "href=\"/feeding/charts/[a-z]+\""));
         }

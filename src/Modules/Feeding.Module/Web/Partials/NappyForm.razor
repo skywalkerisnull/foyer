@@ -18,6 +18,8 @@
     </fieldset>
     <When />
     <Field Name="notes" Label="Notes" Long="true" Placeholder="Such as mucus, or a strong smell" Max="4000" />
+    @* One changed at a feed moves what was given with it. *@
+    <AskSure Before="Vitamin D: " Label="Vitamin D was given" />
 </LogShell>
 
 @code {

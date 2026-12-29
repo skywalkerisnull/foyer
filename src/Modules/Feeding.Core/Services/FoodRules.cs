@@ -64,8 +64,8 @@ public static class FoodRules
             return its.Length > 0 && Enumerable.Range(0, Math.Max(0, words.Length - its.Length + 1)).Any(i => words.AsSpan(i, its.Length).SequenceEqual(its) && (i + its.Length == words.Length || words[i + its.Length] != "free"));
         });
 
-        // One and many alike.
-        static string[] Words(string text) => [.. System.Text.RegularExpressions.Regex.Split(text.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0).Select(w => w.Length > 2 ? w.TrimEnd('s') : w)];
+        // One and many alike, however they're spelt.
+        static string[] Words(string text) => [.. System.Text.RegularExpressions.Regex.Split(FoodNames.Plain(text), @"[^\p{L}\p{N}]+").Where(w => w.Length > 0).Select(w => w.Length > 2 ? w.TrimEnd('s') : w)];
     }
 
     /// <summary>Those of <paramref name="reacted"/> that a food has in its name, and that what it's made from doesn't already count it with.</summary>
