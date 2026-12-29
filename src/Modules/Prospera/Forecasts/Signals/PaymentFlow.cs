@@ -41,14 +41,15 @@ internal sealed class Records
     }
 
     /// <summary>All that any of these could be like by <see cref="RecentPayments.HasSameWords"/> or <see cref="RecentPayments.IsClose"/>, and some more.</summary>
-    public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some, DateOnly before)
+    /// <param name="some">Those in <paramref name="weeks"/> weeks, on which the rule's limit for a far bigger one depends.</param>
+    public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some, int weeks, DateOnly before)
     {
         var large = some.Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastToSpreadCents).ToList();
         var near = new Dictionary<Guid, Payment>();
         foreach (var said in large.GroupBy(p => (Math.Sign(p.Cents), RecentPayments.Words(p.Text)))) Take(bySaying.GetValueOrDefault(said.Key), said, 2, 3);
-        // Only one far bigger than the rest is held against others on its account, and none is that isn't a fifth of them all.
-        var total = some.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
-        foreach (var on in large.Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastOnceCents && (Int128)Math.Abs(p.Cents) * 5 >= total).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
+        // Only one far bigger than the rest is held against others on its account: RecentPayments.IsBig, over those the same way. Refunds aren't among the rest.
+        var total = some.GroupBy(p => Math.Sign(p.Cents)).ToDictionary(g => g.Key, g => g.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents)));
+        foreach (var on in large.Where(p => RecentPayments.IsBig(Math.Abs(p.Cents), total[Math.Sign(p.Cents)], weeks)).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
         return near.Values;
 
         void Take(Payment[]? from, IEnumerable<Payment> like, int part, int whole)
@@ -171,8 +172,8 @@ internal sealed class Known
         return new(all, from, Math.Max(from, Math.Min(Position(all, weeks.To.AddDays(1)), count)) - from);
     }
 
-    /// <summary>All its payments that were known.</summary>
-    public ArraySegment<Payment> Ever => new(all, 0, count);
+    /// <summary>All its payments that were known. For now those since the last full week too, which say that one in the weeks wasn't the only one.</summary>
+    public ArraySegment<Payment> Ever => new(all, 0, isNow ? all.Length : count);
 
     /// <summary>Its group's payments in some weeks, whole.</summary>
     public ArraySegment<Payment> Group(Weeks weeks) => whole.In(weeks, Before);
@@ -188,7 +189,7 @@ internal sealed class Known
         : records.HasLike(one, alikeBefore);
 
     /// <summary>All that some of its payments could be like.</summary>
-    public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some) => records.Near(some, alikeBefore);
+    public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some, Weeks weeks) => records.Near(some, weeks.Count, alikeBefore);
 
     /// <summary>Where the first is that isn't before a day.</summary>
     internal static int Position(Payment[] all, DateOnly day)

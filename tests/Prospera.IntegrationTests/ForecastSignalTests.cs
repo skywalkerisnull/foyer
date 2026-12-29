@@ -146,11 +146,12 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
             var said = Assert.Single(own.Gaps, g => g.Kind == kind);
             Assert.NotEmpty(said.OneOffs);
             Assert.NotEqual("", said.Message);
-            Assert.Equal("", Assert.Single(told.Gaps, g => g.Kind == kind).Message);
+            Assert.Single(told.Gaps, g => g.Kind == kind);
         }
 
         Assert.Equal(own.Points[^1].NetWorthCents, told.Points[^1].NetWorthCents);
-        Assert.DoesNotContain(told.Gaps, g => g.OneOffs.Count > 0);
+        Assert.Contains(told.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory && g.WeeklyCents > 0);
+        Assert.All(told.Gaps, g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));
         Assert.Null(told.Hindsight);
     }
 }

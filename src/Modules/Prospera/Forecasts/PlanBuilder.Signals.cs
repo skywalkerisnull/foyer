@@ -76,7 +76,9 @@ public sealed partial class PlanBuilder
         return taken;
     }
 
-    /// <summary>What an assistant is told of the gaps: neither what is about tax, nor what was left out or why (ADR-0004). That something was left out it may know, not what.</summary>
-    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind))
-        .Select(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut or ForecastGapKind.OneOffTransferLeftOut ? g with { Message = "", OneOffs = [] } : g)];
+    /// <summary>
+    /// What an assistant is told of the gaps: nothing about tax, and of the others the kind, the name and the average, never the sentence or what was left out (ADR-0004). The sentences have
+    /// single payments in them, with why they count or don't.
+    /// </summary>
+    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind)).Select(g => g with { Message = "", OneOffs = [] })];
 }

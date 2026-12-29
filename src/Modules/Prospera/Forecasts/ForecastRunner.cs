@@ -197,7 +197,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 view.Warnings.Where(w => w.Kind == WarningKind.EnvelopeFreed).Select(w => new ForecastGap
                 {
                     Kind = ForecastGapKind.EnvelopeFreed, Name = w.Label, AccountId = $"{w.AccountId}", WeeklyCents = w.Cents,
-                    Message = PlanBuilder.Freed(w.Cents, $"{view.Accounts.Single(a => a.Id == w.AccountId).Name} is cleared", w.Date),
+                    Message = built.IsForAssistant ? "" : PlanBuilder.Freed(w.Cents, $"{view.Accounts.Single(a => a.Id == w.AccountId).Name} is cleared", w.Date),
                 }),
             },
             Assumptions = ForecastGrpcService.ToMessage(built.Assumptions),

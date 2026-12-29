@@ -178,6 +178,65 @@ public class SignalTests
         }
     }
 
+    /// <summary>
+    /// 8,000 households made to be awkward: a few sizes that are just over and under the rule's limits, refunds larger than all spending, budgets whose weeks begin and end apart, and
+    /// pairs of accounts with a transfer after their own last week. Turned off, each average is what <see cref="RecentPayments"/> says of the same payments, to the cent and with the same to
+    /// say of it. Split by category, as when it is on, the amounts and the one-offs are the same too.
+    /// </summary>
+    [Fact]
+    public void Turned_off_it_is_the_same_for_any_household()
+    {
+        long[] sizes = [20_00, 134_00, 150_00, 200_00, 210_00, 300_00, 900_00, 1_000_00, 1_010_00, 1_400_00, 2_000_00, 3_000_00, 5_000_00];
+        string[] words = ["MARKET", "ROOFER", "MARKET MAY 12", "FENCE CO"];
+        Guid[] accounts = [Guid.NewGuid(), Guid.NewGuid()];
+        var (refunded, later, long_) = (0, 0, 0);
+        for (var seed = 0; seed < 8_000; seed++)
+        {
+            var random = new Random(seed);
+            var flows = new List<PaymentFlow>();
+            for (var budget = 0; budget < 3; budget++)
+            {
+                // The last budget's records stop up to eight weeks before the others'.
+                var to = Today.AddDays((budget == 2 ? -7 * random.Next(9) : 0) - 1);
+                var since = to.AddDays(1 - (7 * random.Next(2, 120)) - random.Next(7));
+                var weeks = new Weeks(to.AddDays(1 - (7 * Math.Min(13, (to.DayNumber + 1 - since.DayNumber) / 7))), to);
+                IReadOnlyList<Payment> Some(int most, int sign, bool other) => [.. Enumerable.Range(0, random.Next(1, most)).Select(_ => Paid(
+                    Today.AddDays(-1 - random.Next(Today.DayNumber - since.DayNumber)), (other && random.Next(8) == 0 ? -sign : sign) * sizes[random.Next(sizes.Length)] * (100 + random.Next(3)) / 100,
+                    words[random.Next(4)], accounts[random.Next(2)]))];
+                flows.Add(new($"out {budget}", true, Some(40, -1, true), weeks, since));
+                flows.Add(new($"in {budget}", false, Some(12, 1, true), weeks, since));
+                flows.Add(new($"moved {budget}", false, Some(20, 1, true), weeks, since, IsTransfer: true));
+            }
+
+            List<Payment> records = [.. flows.Where(f => !f.IsTransfer).SelectMany(f => f.Payments).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)];
+            List<PaymentFlow> split = [.. flows.SelectMany(f => f.IsTransfer ? [f] : f.Payments.Select((p, i) => (p, i)).GroupBy(p => p.i % 3).Select(g => f with { Payments = [.. g.Select(p => p.p)], Group = f.Name }))];
+            var (one, parts) = (SignalFinder.Find(flows, records, isOn: false).Flows, SignalFinder.Find(split, records, isOn: false).Flows.ToLookup(f => f.Flow.Name));
+            foreach (var found in one)
+            {
+                var flow = found.Flow;
+                List<Payment> within = [.. flow.Payments.Where(p => p.On >= flow.Weeks.From && p.On <= flow.Weeks.To)];
+                var then = flow.IsTransfer ? RecentPayments.Moved(flow.Payments, flow.Weeks, flow.Since) : RecentPayments.Of(within, records, flow.Weeks, flow.MoneyOut, flow.Since);
+                AssertSame(then, [found], $"{seed} {flow.Name}");
+                AssertSame(then, [.. parts[flow.Name]], $"{seed} {flow.Name}, split");
+                refunded += !flow.IsTransfer && within.Where(p => p.Cents < 0 != flow.MoneyOut).Sum(p => Math.Abs(p.Cents)) > within.Where(p => p.Cents < 0 == flow.MoneyOut).Sum(p => Math.Abs(p.Cents)) ? 1 : 0;
+                later += flow.IsTransfer && flow.Payments.Any(p => p.On > flow.Weeks.To) ? 1 : 0;
+                long_ += then.Once.Count > 0 ? 1 : 0;
+            }
+        }
+
+        // There were many of each.
+        Assert.True(Math.Min(refunded, Math.Min(later, long_)) > 1_000, $"{refunded}, {later} and {long_}");
+
+        static void AssertSame(GoingOn then, IReadOnlyList<FlowSignal> now, string which)
+        {
+            Assert.True(then.Cents == now.Sum(f => f.For(f.Flow.Weeks.Count)), $"{which}: {then.Cents} and {now.Sum(f => f.Goes.Cents)}");
+            Assert.True(then.Once.Order().SequenceEqual(now.SelectMany(f => f.Goes.Once).Order()), which);
+            if (now is [{ Flow.Group: null } whole]) Assert.True(then.Unsure.Order().SequenceEqual(whole.Goes.Unsure.Order()) && then.Seldom.Order().SequenceEqual(whole.Goes.Seldom.Order()), which);
+
+            Assert.All(now.SelectMany(f => f.Goes.Counted), c => Assert.Equal(then.Counted[c.Key], c.Value));
+        }
+    }
+
     /// <summary>One payment of $900 for two things: each category has its part of what the rule says of all of it, to the cent.</summary>
     [Fact]
     public void A_split_payment_is_one_for_the_rule_and_two_for_its_categories()
@@ -324,7 +383,7 @@ public class SignalTests
 
         var (off, on) = (Time(false), Time(true));
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"ten years: {off.TotalMilliseconds:0} ms as it was, {on.TotalMilliseconds:0} ms with this");
+        TestContext.Current.TestOutputHelper?.WriteLine($"ten years, {flows.Sum(f => f.Payments.Count)} of {spent.Sum(s => s.Count)} payments summed: {off.TotalMilliseconds:0} ms as it was, {on.TotalMilliseconds:0} ms with this");
         Assert.True(on < TimeSpan.FromSeconds(3), $"It took {on}.");
 
         TimeSpan Time(bool isOn)

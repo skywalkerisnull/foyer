@@ -1,7 +1,7 @@
 @* How far off the averages would have been before, each way there is. Folded away: it is for who wants to know why a figure is what it is. *@
 @if (Of is null) { return; }
 <details class="data-table"><summary>How well this would have done</summary>
-    <p>On @Of.Days days in the past, four weeks apart, each way worked out the weeks ahead from what was in the records by then. This is how far it was from what came in the next 13 weeks, over all averages together.</p>
+    <p>On @Of.Days days in the past, four weeks apart, each way worked out the weeks ahead from the payments dated before that day, in the categories they have today. Some may only have been imported later. This is how far it was from what came in the next 13 weeks, over all averages together.</p>
     <StackedTable Caption="How far off each way would have been" Columns="@([new("Way"), new("Off by, a week", Right: true), new("Used")])">
         @foreach (var way in Of.Ways)
         {

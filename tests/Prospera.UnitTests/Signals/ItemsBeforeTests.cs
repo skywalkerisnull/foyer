@@ -50,16 +50,23 @@ public class ItemsBeforeTests
         Assert.Equal(16, PlanBuilder.LikeItems([Item(RecurringKind.Bill, -2_000_00), Item(RecurringKind.Bill, -2_000_00)], twice, Usual.Match).Count);
     }
 
+    /// <summary>Every kind there is, so a new one is held to it too: an assistant's answer has the kind and the name, and no sentence, since those have single payments in them.</summary>
     [Fact]
-    public void An_assistant_hears_that_something_was_left_out_and_neither_what_nor_why()
+    public void An_assistant_has_no_sentence_of_any_kind()
     {
-        ForecastGapKind[] once = [ForecastGapKind.OneOffSpendingLeftOut, ForecastGapKind.OneOffIncomeLeftOut, ForecastGapKind.OneOffTransferLeftOut];
-        var other = new Gap(ForecastGapKind.SpendingFromHistory, "Joint", "The average of these weeks.");
+        ForecastGapKind[] never =
+        [
+            ForecastGapKind.PayWithoutPerson, ForecastGapKind.NoPayDetails, ForecastGapKind.PayAmountNotUsed, ForecastGapKind.SuperLeftOut, ForecastGapKind.RentalInterestLeftOut,
+            ForecastGapKind.RentalInterestFromHistory, ForecastGapKind.EarnedBeforeLeftOut,
+        ];
+        foreach (var kind in Enum.GetValues<ForecastGapKind>())
+        {
+            var gap = new Gap(kind, "Joint", "One payment of $900.00 counts for less than it was.", Everyday, WeeklyCents: 123_00) { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel")] };
 
-        var told = PlanBuilder.ForAssistant([.. once.Select(k => new Gap(k, "Joint", "$900.00 is far more than usual.") { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel")] }), other]);
+            var told = PlanBuilder.ForAssistant([gap]);
 
-        Assert.Equal([.. once, other.Kind], told.Select(g => g.Kind));
-        Assert.All(told.SkipLast(1), g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));
-        Assert.Equal(other, told[^1]);
+            Assert.Equal(never.Contains(kind) ? 0 : 1, told.Count);
+            Assert.All(told, g => Assert.Equal((kind, "Joint", "", 0, 123_00, Everyday), (g.Kind, g.Name, g.Message, g.OneOffs.Count, g.WeeklyCents, g.AccountId)));
+        }
     }
 }

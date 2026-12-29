@@ -1069,7 +1069,7 @@ message ForecastGap {
   string account_id = 3;
   // The recurring item's id, or empty.
   string item_id = 4;
-  // What was done about it and what to enter instead, in plain words.
+  // What was done about it and what to enter instead, in plain words. Empty for an assistant.
   string message = 5;
   // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;

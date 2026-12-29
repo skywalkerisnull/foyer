@@ -52,7 +52,7 @@ internal static class Estimators
             // Only this flow's part of a split payment is left out.
             var parts = unusual.ToLookup(p => p.Id, p => p.Cents);
             IReadOnlyCollection<Payment> all = without.Count == 0 ? known.Group(weeks) : [.. known.Group(weeks).Select(p => p with { Cents = p.Cents - parts[p.Id].Sum() }).Where(p => p.Cents != 0)];
-            return ordinary(known.Flow, all, known.Near(all), weeks);
+            return ordinary(known.Flow, all, known.Near(all, weeks), weeks);
         }
     }
 
