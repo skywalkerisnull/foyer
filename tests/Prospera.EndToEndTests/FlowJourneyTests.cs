@@ -128,8 +128,14 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         // Of the two drawings only the wide one has links.
         await Assertions.Expect(picture.Locator(phone ? "g[data-name]" : "a", new() { HasText = "My savings to Everyday: $200.00 back, 1 transfer, 21 Dec" })).ToHaveCountAsync(1);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "28 Nov to 25 Dec" })).ToBeVisibleAsync();
-        Assert.True((await Way("Net").BoundingBoxAsync())!.Height >= 44);
+        // As high as the choices beside it: a finger's width on a phone, and a control's with a mouse.
+        var height = (await Way("Net").BoundingBoxAsync())!.Height;
+        Assert.Equal((await page.Locator(".switch a", new() { HasText = "What happened" }).BoundingBoxAsync())!.Height, height, 1.0);
+        if (phone) Assert.True(height >= 44, $"It is {height} high.");
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));
+        if (phone) Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooSmall));
+        // Nothing lies over the way to an earlier period.
+        await page.GetByRole(AriaRole.Link, new() { Name = "The 28 days before" }).ClickAsync(new() { Trial = true });
 
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow");
         await Assertions.Expect(picture.Locator(".flow-back").First).ToBeVisibleAsync();

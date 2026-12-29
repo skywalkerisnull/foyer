@@ -848,8 +848,8 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-band--missing { --c-flow: var(--c-warn); stroke-dasharray: 9 4; }
 .flow-back { --c-flow: var(--c-s1); fill: var(--c-flow); fill-opacity: .1; stroke: var(--c-flow); stroke-width: 1.25; }
 .flow-back.flow-band--open { stroke-width: 1.75; }
-.flow-head { fill: none; stroke: var(--c-s1); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
-.flow-head--back { stroke: var(--c-ink); stroke-width: 1.75; }
+.flow-arrow { fill: none; stroke: var(--c-s1); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.flow-arrow--back { stroke: var(--c-ink); stroke-width: 1.75; }
 .flow-end { fill: var(--c-flow); }
 .flow-box { fill: var(--c-surface); stroke: var(--c-line-strong); stroke-width: 1.5; }
 .flow-picture a:hover .flow-band { stroke-opacity: .6; fill-opacity: .6; }
