@@ -49,7 +49,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to)
     }
 
     public FeedRead Of(DateOnly first, DateOnly last) =>
-        new([.. rows.Where(r => r.Date >= first && r.Date <= last && (r.Id is null || !removed.Contains(r.Id)))], from, to, isWhole && from <= to, unreadable, signsDisputed);
+        new([.. rows.Where(r => r.Date >= first && r.Date <= last && !removed.Contains(r.Id))], from, to, isWhole && from <= to, unreadable, signsDisputed);
 
     private void Add(JsonElement row, bool instead)
     {
@@ -60,7 +60,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to)
         var isPending = row.TryGetProperty("pending", out var pending) ? pending.ValueKind : JsonValueKind.Undefined;
         if (isPending == JsonValueKind.True) return;
         var words = BankSyncProvider.Text(row, "originalDescription") is { } original && !string.IsNullOrWhiteSpace(original) ? original : BankSyncProvider.Text(row, "description");
-        if (isPending != JsonValueKind.False || Day(BankSyncProvider.Text(row, "date")) is not { } date || Cents(row, "amount") is not { } cents
+        if (id is null || isPending != JsonValueKind.False || Day(BankSyncProvider.Text(row, "date")) is not { } date || Cents(row, "amount") is not { } cents
             || FileCurrency.Other(BankSyncProvider.Text(row, "currency")) is not null || ImportText.Description(words) is not { } description)
         {
             unreadable++;
@@ -76,7 +76,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to)
     /// <summary>Pages can overlap when something came in between them. The same id with something else in it is kept, for whoever plans them to see.</summary>
     private void Take(FeedRow row)
     {
-        if (row.Id is null || taken.Add(row)) rows.Add(row);
+        if (taken.Add(row)) rows.Add(row);
     }
 
     /// <summary>

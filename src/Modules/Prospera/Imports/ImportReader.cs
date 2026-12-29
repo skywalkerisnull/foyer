@@ -37,6 +37,7 @@ internal static class ImportReader
         {
             ImportFormat.Ofx => OfxParser.ParseAll(content, limits),
             ImportFormat.Qif => QifParser.ParseAll(content, limits),
+            ImportFormat.Feed => throw new ArgumentOutOfRangeException(nameof(format), "What a feed fetched isn't a file."),
             _ => ForCsv(content, mapping, limits),
         };
         return [.. files.Select(f => Checked(f, today))];
@@ -77,7 +78,7 @@ internal static class ImportReader
         ProsperaDbContext db, Guid accountId, ParsedFile file, int similarDays, CancellationToken ct, IReadOnlySet<int>? insisted = null, ((DateOnly, long) Opening, long? Balance)? stands = null)
     {
         var (existing, isFirst) = await ExistingAsync(db, accountId, file, similarDays, ct);
-        var plan = ImportPlanner.Plan(file.Rows, existing, similarDays, insisted);
+        var plan = ImportPlanner.Plan(file.Rows, existing, similarDays, insisted, similarDays >= Feeds.FeedPlan.ApartDays);
         return new(file, stands is var (opening, balance) ? ImportPlanner.Separate(file, plan, existing, opening, balance) : plan, isFirst);
     }
 
@@ -142,7 +143,7 @@ internal static class ImportReader
     }
 
     /// <summary>Makes problems of rows an account can't hold, and fits descriptions to their column so they compare as stored.</summary>
-    private static ParsedFile Checked(ParsedFile file, DateOnly today)
+    internal static ParsedFile Checked(ParsedFile file, DateOnly today)
     {
         var rows = new List<ParsedRow>(file.Rows.Count);
         var problems = file.Problems.ToList();

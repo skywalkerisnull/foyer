@@ -1,0 +1,252 @@
+using Prospera.Contracts.V1;
+using Prospera.Server.Imports;
+using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Transactions;
+
+namespace Prospera.Server.Feeds;
+
+/// <summary>Why a fetch waits for somebody instead of being saved by itself.</summary>
+internal enum FeedDoubt
+{
+    /// <summary>It is the account's first, or the first since somebody took out what was fetched.</summary>
+    First,
+    /// <summary>Nobody knows yet which way round the bank signs its amounts, or its balance.</summary>
+    Signs,
+    /// <summary>A payment may be one that is here already, and no balance settles it.</summary>
+    MayBeHere,
+    /// <summary>A payment that is here has another amount now, or a day that is far from the one it had.</summary>
+    Changed,
+    /// <summary>The bank uses its ids for other payments than before.</summary>
+    Ids,
+    /// <summary>Some couldn't be read.</summary>
+    Unreadable,
+    /// <summary>The answer isn't all there was.</summary>
+    NotWhole,
+    /// <summary>A payment turned up in days that were already here whole, or from before the account opens.</summary>
+    Old,
+    /// <summary>Most of them are in another account.</summary>
+    Elsewhere,
+}
+
+/// <summary>A transaction in the account, with the ids that feeds have for it.</summary>
+/// <param name="WasPassedOver">It came from a file, and a fetch since then had its day whole and nothing that was it. So a payment that turns up later and looks just the same is another one, unless somebody says otherwise.</param>
+internal sealed record FeedExisting(Guid Id, DateOnly Date, long AmountCents, string MatchText, int Occurrence, IReadOnlyList<string> FeedIds, bool WasPassedOver = false);
+
+/// <summary>
+/// What a fetch would do. The rows are planned as a file's are (<see cref="ImportPlanner"/>). What is a feed's own is which id a transaction here has: a feed's, never a file's; and that nothing is
+/// saved without somebody unless every row is certain.
+/// </summary>
+/// <param name="Rows">Every row, in the file's order.</param>
+/// <param name="Repeats">What the bank's balance says of the possible repeats.</param>
+/// <param name="Doubts">Why it waits. None, and it can be saved by itself.</param>
+internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Repeats, IReadOnlyList<FeedDoubt> Doubts)
+{
+    /// <summary>
+    /// How far apart a payment may be in a file and in a feed: a bank gives the day of the purchase in one and that of its posting in the other. The household's own choice counts when that is more.
+    /// A protection, not a setting.
+    /// </summary>
+    public const int ApartDays = 7;
+
+    /// <summary>How late a payment may turn up in days that were here whole already.</summary>
+    public const int LateDays = 7;
+
+    /// <summary>
+    /// What the planner compares with. A transaction goes by the feed's id that the fetch has for it. When a whole answer for its day has none of its ids, the provider gave it another, or it's gone: then it
+    /// counts as if it had none, so that the same day, amount and words are still the same payment. So does one whose ids are another provider's.
+    /// </summary>
+    public static IReadOnlyList<ExistingRow> Existing(string provider, FeedContent content, IEnumerable<FeedExisting> here, IEnumerable<ExistingRow> answers)
+    {
+        var fetched = content.Lines.Where(l => !l.IsGone).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        return
+        [
+            .. here.Select(e => new ExistingRow(e.Id, e.Date, e.AmountCents, e.MatchText, IdOf(e), e.Occurrence)),
+            // What was said of a file's row holds for the same words from a feed. A file's id says nothing here.
+            .. answers.Select(a => a.BankId is null || IsIts(a.BankId) ? a : a with { BankId = null }),
+        ];
+
+        bool IsIts(string id) => id.StartsWith(provider + ":", StringComparison.Ordinal);
+
+        string? IdOf(FeedExisting e) => e.FeedIds.FirstOrDefault(fetched.Contains)
+            ?? (content.IsWhole && e.Date >= content.From && e.Date <= content.To ? null : e.FeedIds.FirstOrDefault(IsIts));
+    }
+
+    /// <param name="content">What was fetched.</param>
+    /// <param name="file">It as a file (<see cref="FeedContent.ToFile"/>).</param>
+    /// <param name="existing">What the account has (<see cref="Existing"/>).</param>
+    /// <param name="similarDays">The household's choice.</param>
+    /// <param name="balance">What the account comes to on the day of the bank's balance without this; null when that isn't known.</param>
+    /// <param name="state">What is known of the account at the bank.</param>
+    /// <param name="insisted">Rows to save whatever was said before.</param>
+    /// <param name="passedOver">The transactions that an earlier fetch passed over (<see cref="FeedExisting.WasPassedOver"/>): the same day, amount and words aren't enough to be one of those.</param>
+    public static FeedPlan Of(
+        FeedContent content, ParsedFile file, IReadOnlyList<ExistingRow> existing, int similarDays, long? balance, FeedState state, IReadOnlySet<int>? insisted = null, IReadOnlySet<Guid>? passedOver = null)
+    {
+        IReadOnlyList<PlannedRow> rows = [.. ImportPlanner.Plan(file.Rows, existing, Math.Max(similarDays, ApartDays), insisted, byCount: true)
+            .Select(p => p is { State: RowState.AlreadyImported, GivesId: true, Recognised: { } id } && passedOver?.Contains(id) == true
+                ? p with { State = RowState.PossibleDuplicate, Occurrence = 1, SimilarTo = id, Recognised = null, GivesId = false } : p)];
+        var doubts = new List<FeedDoubt>();
+        if (state.IsFirst) doubts.Add(FeedDoubt.First);
+        if (state.AmountsTurned is null || (state.BalanceTurned is null && content.BalanceCents is not (null or 0))) doubts.Add(FeedDoubt.Signs);
+
+        var repeats = ImportRepeats.Unspecified;
+        // Every row came with an id, so one without had an id that can't be gone by: other than where the bank only changed what that payment says.
+        if (rows.Any(p => p.Row.BankId is null && !p.SameBankId)) doubts.Add(FeedDoubt.Ids);
+        else if (rows.Any(p => p.SameBankId)) doubts.Add(FeedDoubt.Changed);
+        else if (rows.Any(p => p.State == RowState.PossibleDuplicate))
+        {
+            var added = rows.Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents);
+            repeats = AccountFiles.Settle(file.ClosingBalanceCents - balance - added, rows);
+            if (repeats == ImportRepeats.Unspecified) doubts.Add(FeedDoubt.MayBeHere);
+        }
+
+        // What somebody has already gone on without isn't asked about again each day.
+        if (content.Unreadable > state.UnreadableAccepted || file.Problems.Any(p => p.Reason != FeedContent.Gone)) doubts.Add(FeedDoubt.Unreadable);
+        if (!content.IsWhole) doubts.Add(FeedDoubt.NotWhole);
+        if (rows.Any(p => p.State != RowState.AlreadyImported && !p.SameBankId && (p.Row.Date < state.CoveredTo?.AddDays(-LateDays) || p.Row.Date < state.OpensOn))) doubts.Add(FeedDoubt.Old);
+        if (state.IsElsewhere) doubts.Add(FeedDoubt.Elsewhere);
+        return new(rows, repeats, doubts);
+    }
+}
+
+/// <summary>What is known of an account at a bank before a fetch is planned.</summary>
+internal sealed record FeedState(bool IsFirst, bool? AmountsTurned, bool? BalanceTurned, DateOnly? CoveredTo, DateOnly OpensOn, int UnreadableAccepted, bool IsElsewhere);
+
+/// <summary>Which way round a bank signs things, found out from what is here already. Null when that doesn't say.</summary>
+internal static class FeedSigns
+{
+    /// <summary>The fewest payments that must agree, with none against.</summary>
+    public const int Enough = 3;
+
+    /// <summary>Whether the amounts are the other way round. A payment that has something here both ways says nothing.</summary>
+    /// <param name="lines">As the bank signs them.</param>
+    /// <param name="here">The account's, with money in positive.</param>
+    public static bool? Amounts(IEnumerable<FeedLine> lines, IEnumerable<FeedExisting> here)
+    {
+        var free = here.Where(e => e.AmountCents != 0).ToList();
+        var (same, turned) = (0, 0);
+        foreach (var line in lines.Where(l => !l.IsGone && l.Cents != 0))
+        {
+            var (straight, other) = (Near(line, line.Cents), Near(line, -line.Cents));
+            if ((straight is null) == (other is null)) continue;
+            free.Remove((straight ?? other)!);
+            if (straight is not null) same++;
+            else turned++;
+        }
+
+        return same >= Enough && turned == 0 ? false : turned >= Enough && same == 0 ? true : null;
+
+        FeedExisting? Near(FeedLine line, long cents) => free.Where(e => e.AmountCents == cents && Math.Abs(e.Date.DayNumber - line.Date.DayNumber) <= ImportPlanner.AroundDays)
+            .MinBy(e => Math.Abs(e.Date.DayNumber - line.Date.DayNumber));
+    }
+
+    /// <summary>Whether payments known by their ids now come the other way round than they are here, so that it has to be found out again.</summary>
+    public static bool HaveTurned(ParsedFile file, IReadOnlyList<ExistingRow> existing)
+    {
+        var known = existing.Where(e => e is { IsAnswer: false, BankId: not null }).DistinctBy(e => e.BankId).ToDictionary(e => e.BankId!, StringComparer.Ordinal);
+        var pairs = file.Rows.Where(r => r.AmountCents != 0 && known.ContainsKey(r.BankId!)).Select(r => (r.AmountCents, Here: known[r.BankId!].AmountCents)).ToList();
+        return pairs.Count(p => p.AmountCents == -p.Here) >= Enough && !pairs.Exists(p => p.AmountCents == p.Here);
+    }
+
+    /// <summary>Whether the balance is the other way round.</summary>
+    /// <param name="bank">As the bank signs it.</param>
+    /// <param name="ours">What the account comes to here with what was fetched; null when that isn't known.</param>
+    /// <param name="isDebt">On a card or a loan it isn't documented whether what is owed is above or below nothing. Elsewhere it's documented.</param>
+    public static bool? Balance(long? bank, long? ours, bool isDebt) => bank is not { } cents || cents == 0 ? null
+        : ours == cents ? false
+        : ours == -cents ? true
+        : isDebt ? null : false;
+}
+
+/// <summary>Which days to fetch, and how far an account is here whole.</summary>
+internal static class FeedDays
+{
+    /// <summary>How far before what is here whole each fetch begins again, for what was posted late or put right.</summary>
+    public const int LookBack = 21;
+
+    /// <summary>How far before the last payment here the first fetch begins: enough to see how both write the same thing, and few enough to look through.</summary>
+    public const int FirstLookBack = 14;
+
+    /// <summary>How far back an account that has no payments begins, unless somebody chooses.</summary>
+    public const int NewLookBack = 90;
+
+    /// <summary>The most that can be chosen.</summary>
+    public const int Most = 730;
+
+    /// <summary>A bank that shows nothing new anywhere for longer than this may be giving old answers.</summary>
+    public const int Still = 7;
+
+    /// <param name="isFirst">The fetch is shown before it is saved.</param>
+    /// <param name="begins">Before the first fetch, where somebody chose that it begins, or what was taken out began. Afterwards where it did begin: what is before that came some other way, and isn't fetched.</param>
+    /// <param name="last">The account's last payment here.</param>
+    /// <param name="coveredTo">How far it's here whole.</param>
+    /// <param name="today">The day at home.</param>
+    public static DateOnly From(bool isFirst, DateOnly? begins, DateOnly? last, DateOnly? coveredTo, DateOnly today)
+    {
+        DateOnly first;
+        if (isFirst) first = new[] { begins, last?.AddDays(-FirstLookBack) }.Min() ?? today.AddDays(-NewLookBack);
+        else
+        {
+            first = (coveredTo ?? last ?? today).AddDays(-LookBack);
+            if (first < begins) first = begins.Value;
+        }
+
+        return first > today ? today : first < today.AddDays(-Most) ? today.AddDays(-Most) : first;
+    }
+
+    /// <summary>
+    /// How far the account is here whole once a fetch is saved. Null when it says nothing of that: when it isn't all there was, or begins after days that nothing was fetched for. Never today, which isn't
+    /// over. Never past the day the bank's balance is from, nor long past the last time that anything moved at the bank: a provider can go on answering with what it had weeks ago.
+    /// </summary>
+    /// <param name="read">The answer.</param>
+    /// <param name="here">The last day that is here: how far it was whole, or for a first fetch the last payment. Null when there is neither.</param>
+    /// <param name="today">The day at home.</param>
+    /// <param name="balanceOn">The day the bank's balance is from.</param>
+    /// <param name="movedOn">When anything last moved in any account of the bank.</param>
+    public static DateOnly? CoversTo(FeedRead read, DateOnly? here, DateOnly today, DateOnly? balanceOn, DateOnly? movedOn)
+    {
+        if (!read.IsWhole || read.From > here?.AddDays(1) || (balanceOn ?? movedOn) is null) return null;
+        var end = Min(read.To, today.AddDays(-1));
+        end = balanceOn is { } on ? Min(end, on.AddDays(-1)) : Min(end, movedOn!.Value.AddDays(Still));
+        return end < read.From ? null : end;
+
+        static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;
+    }
+}
+
+/// <summary>What saving a fetch comes to, by somebody's ticks or, when there is no doubt, by itself.</summary>
+/// <param name="Saved">The rows that become transactions, by their lines, each with its id.</param>
+/// <param name="Same">The ids of rows that are transactions here, whoever or whatever said so, with those. From then on they're certain.</param>
+/// <param name="SaidSame">The possible repeats that were left out as the transaction they resemble.</param>
+/// <param name="LeftOut">The new rows that somebody didn't want, which no fetch brings back.</param>
+internal sealed record FeedSaving(
+    IReadOnlyList<(PlannedRow Row, string FeedId)> Saved, IReadOnlyList<(string FeedId, Guid Transaction)> Same, IReadOnlyList<(PlannedRow Row, string FeedId)> SaidSame,
+    IReadOnlyList<(PlannedRow Row, string FeedId)> LeftOut)
+{
+    /// <summary>Whether there is anything to write down. A day without news makes no import.</summary>
+    public bool IsEmpty(IReadOnlyDictionary<string, Guid> known) => Saved.Count == 0 && LeftOut.Count == 0 && Same.All(s => known.GetValueOrDefault(s.FeedId) == s.Transaction);
+
+    /// <param name="content">What was fetched, for each row's id: the planner takes away those that can't be gone by.</param>
+    /// <param name="rows">The plan.</param>
+    /// <param name="included">The possible repeats, and rows that were said to be here before, that are separate all the same.</param>
+    /// <param name="excluded">The new rows to leave out.</param>
+    public static FeedSaving Of(FeedContent content, IReadOnlyList<PlannedRow> rows, IReadOnlySet<int> included, IReadOnlySet<int> excluded)
+    {
+        var ids = content.Lines.ToDictionary(l => l.Line, l => l.Id);
+        var saved = ImportPlanner.Choose(rows, p => p.State switch
+        {
+            RowState.New => !excluded.Contains(p.Row.Line),
+            RowState.PossibleDuplicate => included.Contains(p.Row.Line),
+            _ => false,
+        });
+        var saidSame = rows.Where(p => p.State == RowState.PossibleDuplicate && !included.Contains(p.Row.Line)).ToList();
+        return new([.. saved.Select(With)],
+            [.. rows.Where(p => p is { State: RowState.AlreadyImported, Recognised: not null }).Select(p => (ids[p.Row.Line], p.Recognised!.Value)).Concat(saidSame.Select(p => (ids[p.Row.Line], p.SimilarTo!.Value)))],
+            [.. saidSame.Select(With)], [.. rows.Where(p => p.State == RowState.New && excluded.Contains(p.Row.Line)).Select(With)]);
+
+        (PlannedRow, string) With(PlannedRow p) => (p, ids[p.Row.Line]);
+    }
+
+    /// <summary>What goes in by itself, when the plan has no doubts.</summary>
+    public static FeedSaving Alone(FeedContent content, FeedPlan plan) => Of(content, plan.Rows,
+        plan.Repeats == ImportRepeats.Separate ? plan.Rows.Where(p => p.State == RowState.PossibleDuplicate).Select(p => p.Row.Line).ToHashSet() : [], new HashSet<int>());
+}

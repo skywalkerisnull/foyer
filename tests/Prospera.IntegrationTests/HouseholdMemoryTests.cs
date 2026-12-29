@@ -43,6 +43,13 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO share_report_numbers (share_report_id, number_print, key_id) SELECT id, 'example', 999 FROM share_reports LIMIT 1",
         "INSERT INTO share_report_recognised (id, share_report_id, security_id) SELECT gen_random_uuid(), r.id, s.id FROM share_reports r, securities s LIMIT 1",
         "INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, again, at) SELECT id, gen_random_uuid(), '2027-01-14', 'Early', 'bill:example', false, 0, now() FROM people LIMIT 1",
+        "INSERT INTO feed_connections (id, provider, name, added_at, limited_by, can_do_more, is_paused) VALUES (gen_random_uuid(), 'example', 'Example', now(), 'example', false, false)",
+        "INSERT INTO feed_banks (id, connection_id, ref) SELECT gen_random_uuid(), id, 'example' FROM feed_connections LIMIT 1",
+        "INSERT INTO feed_accounts (id, bank_id, ref, is_our_currency, is_there, state, off_count, unreadable_accepted) SELECT gen_random_uuid(), id, 'example', true, true, 'New', 0, 0 FROM feed_banks LIMIT 1",
+        "INSERT INTO feed_ids (account_id, feed_id, transaction_id, import_id) SELECT t.account_id, 'example:1', t.id, i.id FROM imports i, transactions t LIMIT 1",
+        "INSERT INTO feed_left_out (account_id, feed_id, date, amount_cents, description) SELECT id, 'example:2', '2026-12-01', -100, 'EXAMPLE' FROM accounts LIMIT 1",
+        "INSERT INTO feed_paces (limited_by, next_call_at) VALUES ('example', now())",
+        "INSERT INTO feed_turns (connection_id, due_at, failures) SELECT id, now(), 0 FROM feed_connections LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
         "INSERT INTO security_past_codes (security_id, code, until) SELECT id, 'OLD', '2026-01-01' FROM securities LIMIT 1",
@@ -147,7 +154,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
         var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
-        Assert.Equal(["assistant_calls", "bill_reminders", "sent_forms"], HouseholdVersion.LeftOut);
+        Assert.Equal(["assistant_calls", "bill_reminders", "feed_paces", "feed_turns", "sent_forms"], HouseholdVersion.LeftOut);
         foreach (var table in HouseholdVersion.LeftOut)
         {
             // It may be one that only a newer version has. It loses a trigger it was given before it was left out.

@@ -17,6 +17,10 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> DuplicateDays = Homes(Setting.Number("prospera.duplicate_days", "Prospera:DuplicateDays", "Ask about repeats this far apart",
         "When a file has the same amount as something already in the account, this close to it, it may be a repeat, and is left out unless you tick it. More days ask more often.", 3, ImportPlanner.AroundDays, 6)) with { Measure = "days", Group = Importing };
 
+    // Never between two and four, when the backup is made.
+    public static readonly Setting<TimeOnly> FeedsAt = Homes(Setting.TimeOfDay("prospera.feeds_at", "Prospera:FeedsAt", "Fetch from banks at",
+        "Once a day, for the accounts that a bank feed reads. It can start up to twenty minutes later.", new(6, 0), new(4, 0), new(22, 0))) with { Group = Importing };
+
     // Accounts and shares
 
     public static readonly Setting<int> OldValuation = Homes(Setting.Number("prospera.old_valuation", "Prospera:OldValuation", "Values you set yourself are old after",
@@ -136,7 +140,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Records =>
     [
-        DuplicateDays, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
+        DuplicateDays, FeedsAt, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
         ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];

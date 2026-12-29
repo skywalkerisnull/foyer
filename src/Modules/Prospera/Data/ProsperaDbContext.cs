@@ -55,6 +55,13 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<ReconciliationTickEntity> ReconciliationTicks => Set<ReconciliationTickEntity>();
     public DbSet<AssistantAgreementEntity> AssistantAgreements => Set<AssistantAgreementEntity>();
     public DbSet<AssistantCallEntity> AssistantCalls => Set<AssistantCallEntity>();
+    public DbSet<FeedConnectionEntity> FeedConnections => Set<FeedConnectionEntity>();
+    public DbSet<FeedBankEntity> FeedBanks => Set<FeedBankEntity>();
+    public DbSet<FeedAccountEntity> FeedAccounts => Set<FeedAccountEntity>();
+    public DbSet<FeedIdEntity> FeedIds => Set<FeedIdEntity>();
+    public DbSet<FeedLeftOutEntity> FeedLeftOut => Set<FeedLeftOutEntity>();
+    public DbSet<FeedTurnEntity> FeedTurns => Set<FeedTurnEntity>();
+    public DbSet<FeedPaceEntity> FeedPaces => Set<FeedPaceEntity>();
     public DbSet<SentFormEntity> SentForms => Set<SentFormEntity>();
     public DbSet<StartAgainEntity> StartAgains => Set<StartAgainEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();

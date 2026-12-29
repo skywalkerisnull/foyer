@@ -25,7 +25,7 @@ namespace Prospera.Server.Imports;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed partial class ImportGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, AccountBalances balances, ImportSecrets secrets, PersonClock theirs, TimeProvider time,
-    PaymentLinker linker, AccountGrpcService accountService, ISettings settings, ILogger<ImportGrpcService> logger)
+    PaymentLinker linker, AccountGrpcService accountService, HouseholdClock household, ISettings settings, ILogger<ImportGrpcService> logger)
     : ImportService.ImportServiceBase
 {
     private const int MaxColumn = 199;
@@ -165,6 +165,7 @@ public sealed partial class ImportGrpcService(
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var import = RequireDraft(await LockAsync(id, ct));
         if (import.Version != request.Version) throw RpcErrors.Stale();
+        if (import.Format == ImportFormat.Feed) throw RpcErrors.Precondition("This came from a bank feed. Match its account again there.");
         var account = await db.Accounts.AsNoTracking().SingleOrDefaultAsync(a => a.Id == accountId, ct) ?? throw RpcErrors.NotFound("Account");
         account.RequireOpen();
         RequireTransactions(account);
@@ -244,16 +245,23 @@ public sealed partial class ImportGrpcService(
         }
 
         RequireDraft(import);
-        if (import.Version != request.Version) throw RpcErrors.Stale();
+        if (import.Version != request.Version) throw import.Format == ImportFormat.Feed ? RpcErrors.Precondition(Newer) : RpcErrors.Stale();
         if (import.Format == ImportFormat.Csv && import.Mapping is null) throw RpcErrors.Precondition("Choose what the file's columns hold first.");
         if (import.AccountId is not { } accountId) throw RpcErrors.Precondition("Choose which account the file is from first.");
         var account = RequireTransactions((await db.LockAccountAsync(accountId, ct)).RequireOpen());
         if ((await MismatchAsync(import, account, ct)).Length > 0) throw RpcErrors.Precondition(Disagrees);
 
+        if (import.Format == ImportFormat.Feed)
+        {
+            await ConfirmFetchedAsync(import, account, request, newOpening, ct);
+            await transaction.CommitAsync(ct);
+            return await LinkedAsync(id, ct);
+        }
+
         // Planned again under the lock: the account may have changed since the preview.
         var file = ImportReader.Read(import.Format, await ContentAsync(import, ct), ToMapping(import.Mapping), await theirs.LatestAsync(ct), import.Section);
         // Once, for both plans below: the token says whether it is still what they were shown.
-        var similarDays = settings.Get(ProsperaSettings.DuplicateDays);
+        var similarDays = await SimilarDaysAsync(account.Id, ct);
         var reading = await PlanAsync(account, file, similarDays, ct);
         if (request.PlanToken.Length > 0 && request.PlanToken != PlanToken(reading)) throw RpcErrors.Stale();
         var included = request.IncludeLines.ToHashSet();
@@ -261,11 +269,7 @@ public sealed partial class ImportGrpcService(
         // Rows passed over only for what was answered before, and ticked all the same, are planned as if it never was.
         var insisted = reading.Plan.Where(p => p.Answered && included.Contains(p.Row.Line)).Select(p => p.Row.Line).ToHashSet();
         if (insisted.Count > 0) reading = await ImportReader.PlanAsync(db, account.Id, file, similarDays, ct, insisted);
-        if (excluded.Overlaps(included)) throw RpcErrors.Invalid("exclude_lines", "A row can't be both imported and left out.");
-        if (!excluded.IsSubsetOf(reading.Plan.Where(p => p.State == RowState.New).Select(p => p.Row.Line)))
-        {
-            throw RpcErrors.Invalid("exclude_lines", "Only new rows can be left out. Check the rows again.");
-        }
+        RequireSaneChoice(reading, included, excluded);
 
         var saved = ImportPlanner.Choose(reading.Plan, p => p.State switch
         {
@@ -303,6 +307,15 @@ public sealed partial class ImportGrpcService(
         await transaction.CommitAsync(ct);
         // Cut off here, ImportLinker does it soon.
         return await LinkedAsync(id, ct);
+    }
+
+    private static void RequireSaneChoice(ImportReading reading, HashSet<int> included, HashSet<int> excluded)
+    {
+        if (excluded.Overlaps(included)) throw RpcErrors.Invalid("exclude_lines", "A row can't be both imported and left out.");
+        if (!excluded.IsSubsetOf(reading.Plan.Where(p => p.State == RowState.New).Select(p => p.Row.Line)))
+        {
+            throw RpcErrors.Invalid("exclude_lines", "Only new rows can be left out. Check the rows again.");
+        }
     }
 
     /// <summary>The import as it is once it is linked. It is saved already, so linking that fails or takes too long is no failure of it: <see cref="ImportLinker"/> does it later.</summary>
@@ -361,7 +374,7 @@ public sealed partial class ImportGrpcService(
         // A removal can pass the account's opening to another import. So two of them must not each hold their own and wait for
         // the other's: they take all of the account's, in one order, before the account.
         var its = await db.Imports.AsNoTracking().Where(i => i.Id == id).Select(i => i.AccountId).SingleOrDefaultAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {id} OR (account_id = {its} AND state = 'Confirmed') ORDER BY id FOR NO KEY UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE id = {id} OR (account_id = {its} AND (state = 'Confirmed' OR (state = 'Draft' AND format = 'Feed'))) ORDER BY id FOR NO KEY UPDATE", ct);
         var import = await LockAsync(id, ct);
         if (import.State == ImportState.Undone) return import;
         if (import.State != ImportState.Confirmed) throw RpcErrors.Precondition("Only a confirmed import can be removed.");
@@ -416,6 +429,7 @@ public sealed partial class ImportGrpcService(
         about[^1] = new("saved_count", plan.Message.Removed.ToString(CultureInfo.InvariantCulture));
         changes.Record(RecordTypes.Import, id, "undone", FieldChange.Between(about, []));
         await db.SaveChangesAsync(ct);
+        await StopFeedAsync(import, await db.Transactions.Where(t => goingIds.Contains(t.Id)).MinAsync(t => (DateOnly?)t.Date, ct), ct);
         await db.ImportRecognised.Where(r => r.ImportId == id).ExecuteDeleteAsync(ct);
         await MoveTicksAsync(plan.Moves, ct);
         await db.Transactions.Where(t => goingIds.Contains(t.Id)).ExecuteDeleteAsync(ct);
@@ -702,16 +716,16 @@ public sealed partial class ImportGrpcService(
     {
         var rows = await db.Transactions.Where(t => accountIds.Contains(t.AccountId))
             .Select(t => new Held(t.Id, t.AccountId, t.ImportId, t.Date, t.AmountCents, t.CategoryId != null || t.IsSplit, t.IsSplit, t.Note != "",
-                t.TransferId != null || t.TransferAccountId != null))
+                t.TransferId != null || t.TransferAccountId != null, db.FeedIds.Any(i => i.TransactionId == t.Id)))
             .ToListAsync(ct);
         var sums = rows.Where(r => r.ImportId is not null).GroupBy(r => r.ImportId!.Value).ToDictionary(
             g => g.Key, g => (g.Count(), g.Count(r => r.Sorted), g.Count(r => r.Split), g.Count(r => r.Noted), g.Count(r => r.Linked), g.Min(r => r.Date), g.Max(r => r.Date)));
         var (repeats, may) = (new Dictionary<Guid, Dictionary<Guid, Guid>>(), new Dictionary<Guid, Guid>());
         var order = await db.Imports.Where(i => i.AccountId != null && accountIds.Contains(i.AccountId.Value) && i.State == ImportState.Confirmed)
             .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Select(i => i.Id).ToListAsync(ct);
-        var similarDays = settings.Get(ProsperaSettings.DuplicateDays);
         foreach (var account in rows.GroupBy(r => r.AccountId))
         {
+            var similarDays = await SimilarDaysAsync(account.Key, ct);
             var byAmount = account.GroupBy(r => r.AmountCents).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList());
             foreach (var import in account.Where(r => r.ImportId is not null).GroupBy(r => r.ImportId!.Value))
             {
@@ -729,7 +743,7 @@ public sealed partial class ImportGrpcService(
         return new(sums, repeats, may);
     }
 
-    private sealed record Held(Guid Id, Guid AccountId, Guid? ImportId, DateOnly Date, long AmountCents, bool Sorted, bool Split, bool Noted, bool Linked);
+    private sealed record Held(Guid Id, Guid AccountId, Guid? ImportId, DateOnly Date, long AmountCents, bool Sorted, bool Split, bool Noted, bool Linked, bool HasFeedId);
 
     /// <summary>Pairs an import's rows with others of the same amount as near as a file's possible duplicates are, the nearest first, each used once.</summary>
     private static List<(Guid Row, Held Other)> Lookalikes(IEnumerable<Held> rows, Dictionary<long, List<Held>> byAmount, Guid importId, int similarDays)
@@ -755,7 +769,8 @@ public sealed partial class ImportGrpcService(
                 for (var i = low; i < others.Count && others[i].Date.DayNumber <= row.Date.DayNumber + days; i++)
                 {
                     var other = others[i];
-                    if (other.ImportId == importId || used.Contains(other.Id)) continue;
+                    // Two that a feed has an id for each are two: the bank says so.
+                    if (other.ImportId == importId || used.Contains(other.Id) || (row.HasFeedId && other.HasFeedId)) continue;
                     used.Add(other.Id);
                     paired.Add(row.Id, other);
                     break;
@@ -794,7 +809,7 @@ public sealed partial class ImportGrpcService(
         var expiry = ImportDraftCleaner.Expiry(time, settings);
         // Chosen column by column: a draft's content can be megabytes.
         var imports = await which.AsNoTracking()
-            .Where(i => i.State != ImportState.Discarded && (i.State != ImportState.Draft || i.CreatedAt > expiry))
+            .Where(i => i.State != ImportState.Discarded && (i.State != ImportState.Draft || i.Format == ImportFormat.Feed || i.CreatedAt > expiry))
             .OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
             .Select(i => new ImportEntity
             {
@@ -803,7 +818,7 @@ public sealed partial class ImportGrpcService(
                 FileAccountName = i.FileAccountName, FileEndingFromName = i.FileEndingFromName,
                 NewOpeningDate = i.NewOpeningDate, SavedCount = i.SavedCount, AlreadyImportedCount = i.AlreadyImportedCount,
                 DuplicatesLeftOutCount = i.DuplicatesLeftOutCount, LeftOutCount = i.LeftOutCount, ProblemCount = i.ProblemCount, Version = i.Version, BatchId = i.BatchId, MadeAccount = i.MadeAccount,
-                RemovedAt = i.RemovedAt, RemovedBy = i.RemovedBy, RemovedCount = i.RemovedCount, KeptCount = i.KeptCount,
+                RemovedAt = i.RemovedAt, RemovedBy = i.RemovedBy, RemovedCount = i.RemovedCount, KeptCount = i.KeptCount, FeedAccountId = i.FeedAccountId,
             })
             .ToListAsync(ct);
         var holdings = await HoldingsAsync([.. imports.Where(i => i.AccountId is not null).Select(i => i.AccountId!.Value).Distinct()], ct);
@@ -830,7 +845,8 @@ public sealed partial class ImportGrpcService(
     /// <summary>FAILED_PRECONDITION unless this is a draft whose file may still be used, whether or not the cleaner has been by.</summary>
     private ImportEntity RequireDraft(ImportEntity import) => import.State switch
     {
-        ImportState.Draft when import.CreatedAt > ImportDraftCleaner.Expiry(time, settings) => import,
+        ImportState.Draft when import.Format == ImportFormat.Feed || import.CreatedAt > ImportDraftCleaner.Expiry(time, settings) => import,
+        ImportState.Draft or ImportState.Discarded when import.Format == ImportFormat.Feed => throw RpcErrors.Precondition("This fetch doesn’t wait any more. What the bank has is fetched again."),
         ImportState.Draft or ImportState.Discarded => throw RpcErrors.Precondition("This file is no longer held. Upload it again."),
         _ => throw RpcErrors.Precondition("This import was already confirmed."),
     };
@@ -1001,6 +1017,7 @@ public sealed partial class ImportGrpcService(
     private async Task ForgetAsync(ImportEntity import, AccountEntity account, CancellationToken ct)
     {
         await db.ImportAnswers.Where(a => a.ImportId == import.Id).ExecuteDeleteAsync(ct);
+        await db.FeedIds.Where(i => i.ImportId == import.Id).ExecuteDeleteAsync(ct);
         foreach (var given in await db.ImportGivenIds.Where(g => g.ImportId == import.Id).ToListAsync(ct))
         {
             var row = await db.Transactions.SingleAsync(t => t.Id == given.TransactionId, ct);
@@ -1072,7 +1089,8 @@ public sealed partial class ImportGrpcService(
     {
         var mapping = ToMapping(import.Mapping);
         var content = await ContentAsync(import, ct);
-        var file = ImportReader.Read(import.Format, content, mapping, await theirs.LatestAsync(ct), import.Section);
+        var fetch = import.Format == ImportFormat.Feed ? await ReadFetchAsync(import, ct) : null;
+        var file = fetch?.Reading.File ?? ImportReader.Read(import.Format, content, mapping, await theirs.LatestAsync(ct), import.Section);
         var preview = new ImportPreview { Import = ToMessage(import, 0), Summary = Summarise(file) };
         if (import.Format == ImportFormat.Csv)
         {
@@ -1093,7 +1111,8 @@ public sealed partial class ImportGrpcService(
             .Select(a => new ImportAccountSuggestion { AccountId = a.Id.ToString(), Mismatch = AccountMatcher.Mismatch(About(import), a, numbers) }));
         var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == accountId, ct);
         preview.Mismatch = await MismatchAsync(import, account, ct);
-        var reading = await PlanAsync(account, file, settings.Get(ProsperaSettings.DuplicateDays), ct);
+        var reading = fetch?.Reading ?? await PlanAsync(account, file, await SimilarDaysAsync(account.Id, ct), ct);
+        if (fetch is not null) preview.Fetch = ToMessage(fetch);
         var similarIds = reading.Plan.Where(p => p.SimilarTo is not null || p.Answered).Select(p => (p.SimilarTo ?? p.Recognised)!.Value).ToList();
         var similar = await db.Transactions.Where(t => similarIds.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.Description, t.AmountCents }).ToDictionaryAsync(t => t.Id, ct);
 
@@ -1151,7 +1170,7 @@ public sealed partial class ImportGrpcService(
                 preview.SuggestedOpeningCheck = Checked(last, await BalanceAsync(account, (first, opening), true, [], last, ct), newRows.Sum(r => r.AmountCents), file.ClosingBalanceCents);
             }
 
-            preview.Repeats = AccountFiles.Settle(preview.BalanceCheck is { HasDifferenceCents: true } check ? check.DifferenceCents : null, reading.Plan);
+            preview.Repeats = fetch?.Plan.Repeats ?? AccountFiles.Settle(preview.BalanceCheck is { HasDifferenceCents: true } check ? check.DifferenceCents : null, reading.Plan);
             preview.BankCategories.AddRange(await WordsAsync(CountWords(newRows, []), ct));
             if (await FindElsewhereAsync(accountId, file, ct) is { } elsewhere && elsewhere.Count > preview.Counts.AlreadyImported)
             {
@@ -1198,7 +1217,7 @@ public sealed partial class ImportGrpcService(
                 suggestion.Reasons.Add($"Ends {about.LastFour}, as the file does.");
             }
 
-            var reading = await ImportReader.PlanAsync(db, account.Id, file, settings.Get(ProsperaSettings.DuplicateDays), ct);
+            var reading = await ImportReader.PlanAsync(db, account.Id, file, await SimilarDaysAsync(account.Id, ct), ct);
             var there = reading.Plan.Count(p => p.State == RowState.AlreadyImported && !p.RepeatsInFile);
             if (there > 0)
             {
@@ -1404,6 +1423,7 @@ public sealed partial class ImportGrpcService(
         {
             ImportFormat.Csv => ImportFileFormat.Csv,
             ImportFormat.Ofx => ImportFileFormat.Ofx,
+            ImportFormat.Feed => ImportFileFormat.Feed,
             _ => ImportFileFormat.Qif,
         },
         State = import.State,
@@ -1428,6 +1448,7 @@ public sealed partial class ImportGrpcService(
         KeptCount = import.KeptCount,
         BatchId = import.BatchId?.ToString() ?? "",
         MadeAccount = import.MadeAccount,
+        FeedAccountId = import.FeedAccountId?.ToString() ?? "",
         Version = import.Version,
     };
 }

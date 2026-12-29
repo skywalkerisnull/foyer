@@ -51,7 +51,7 @@ public sealed class StandInProvider : IBankFeedProvider
     public async Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var first = from < Goes ? Goes : from;
-        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(Id, p.Id), p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to);
+        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(Id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to);
     }
 
     public async Task<IReadOnlyDictionary<FeedAccountRef, FeedBalance>> BalancesAsync(FeedAccess access, IReadOnlyCollection<FeedAccountRef> accounts, CancellationToken ct)

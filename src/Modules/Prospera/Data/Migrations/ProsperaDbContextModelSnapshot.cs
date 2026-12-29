@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229064457_PaymentAnswers";
+    public override string LastMigrationId => "20261229224423_BankFeeds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -916,6 +916,354 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.FeedAccountEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<bool?>("AmountsTurned")
+                    .HasColumnType("boolean")
+                    .HasColumnName("amounts_turned");
+
+                b.Property<DateTimeOffset?>("BalanceAsOf")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("balance_as_of");
+
+                b.Property<long?>("BalanceCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("balance_cents");
+
+                b.Property<bool?>("BalanceTurned")
+                    .HasColumnType("boolean")
+                    .HasColumnName("balance_turned");
+
+                b.Property<Guid>("BankId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bank_id");
+
+                b.Property<string>("BsbPrint")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("bsb_print");
+
+                b.Property<DateOnly?>("CoveredTo")
+                    .HasColumnType("date")
+                    .HasColumnName("covered_to");
+
+                b.Property<DateOnly?>("FetchFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("fetch_from");
+
+                b.Property<DateTimeOffset?>("FetchedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("fetched_at");
+
+                b.Property<bool>("IsOurCurrency")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_our_currency");
+
+                b.Property<bool>("IsThere")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_there");
+
+                b.Property<string>("Kind")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("kind");
+
+                b.Property<string>("LastFour")
+                    .HasMaxLength(4)
+                    .HasColumnType("character varying(4)")
+                    .HasColumnName("last_four");
+
+                b.Property<DateOnly?>("MovedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("moved_on");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<string>("NumberPrint")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("number_print");
+
+                b.Property<int>("OffCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("off_count");
+
+                b.Property<DateOnly?>("OffSince")
+                    .HasColumnType("date")
+                    .HasColumnName("off_since");
+
+                b.Property<string>("Ref")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ref");
+
+                b.Property<DateTimeOffset?>("SettledAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("settled_at");
+
+                b.Property<string>("State")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("state");
+
+                b.Property<string>("Trouble")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("trouble");
+
+                b.Property<int>("UnreadableAccepted")
+                    .HasColumnType("integer")
+                    .HasColumnName("unreadable_accepted");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AccountId")
+                    .IsUnique()
+                    .HasFilter("account_id IS NOT NULL");
+
+                b.HasIndex("BankId", "Ref")
+                    .IsUnique();
+
+                b.ToTable("feed_accounts");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedBankEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset?>("ApprovedUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("approved_until");
+
+                b.Property<Guid>("ConnectionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("connection_id");
+
+                b.Property<string>("FixAt")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("fix_at");
+
+                b.Property<string>("Name")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Ref")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("ref");
+
+                b.Property<string>("Trouble")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("trouble");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ConnectionId", "Ref")
+                    .IsUnique();
+
+                b.ToTable("feed_banks");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedConnectionEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<Guid?>("AddedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("added_by");
+
+                b.Property<DateTimeOffset?>("AnsweredAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("answered_at");
+
+                b.Property<bool>("CanDoMore")
+                    .HasColumnType("boolean")
+                    .HasColumnName("can_do_more");
+
+                b.Property<bool>("IsPaused")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_paused");
+
+                b.Property<string>("LimitedBy")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("limited_by");
+
+                b.Property<DateTimeOffset?>("ListedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("listed_at");
+
+                b.Property<string>("Name")
+                    .IsRequired()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasColumnName("name");
+
+                b.Property<string>("Provider")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("provider");
+
+                b.Property<byte[]>("Secret")
+                    .HasColumnType("bytea")
+                    .HasColumnName("secret");
+
+                b.Property<string>("Trouble")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)")
+                    .HasColumnName("trouble");
+
+                b.Property<uint>("Version")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AddedBy");
+
+                b.ToTable("feed_connections");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedIdEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("FeedId")
+                    .HasMaxLength(85)
+                    .HasColumnType("character varying(85)")
+                    .HasColumnName("feed_id");
+
+                b.Property<DateOnly?>("GoneOn")
+                    .HasColumnType("date")
+                    .HasColumnName("gone_on");
+
+                b.Property<Guid>("ImportId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("import_id");
+
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("transaction_id");
+
+                b.HasKey("AccountId", "FeedId");
+
+                b.HasIndex("ImportId");
+
+                b.HasIndex("TransactionId");
+
+                b.ToTable("feed_ids");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedLeftOutEntity", b =>
+            {
+                b.Property<Guid>("AccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("account_id");
+
+                b.Property<string>("FeedId")
+                    .HasMaxLength(85)
+                    .HasColumnType("character varying(85)")
+                    .HasColumnName("feed_id");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.HasKey("AccountId", "FeedId");
+
+                b.ToTable("feed_left_out");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedPaceEntity", b =>
+            {
+                b.Property<string>("LimitedBy")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("limited_by");
+
+                b.Property<DateTimeOffset>("NextCallAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("next_call_at");
+
+                b.HasKey("LimitedBy");
+
+                b.ToTable("feed_paces");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedTurnEntity", b =>
+            {
+                b.Property<Guid>("ConnectionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("connection_id");
+
+                b.Property<Guid?>("ClaimedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("claimed_by");
+
+                b.Property<DateTimeOffset?>("ClaimedUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("claimed_until");
+
+                b.Property<DateTimeOffset>("DueAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("due_at");
+
+                b.Property<int>("Failures")
+                    .HasColumnType("integer")
+                    .HasColumnName("failures");
+
+                b.HasKey("ConnectionId");
+
+                b.ToTable("feed_turns");
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.GoalEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1148,6 +1496,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("duplicates_left_out_count");
 
+                b.Property<Guid?>("FeedAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("feed_account_id");
+
                 b.Property<string>("FileAccountName")
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
@@ -1302,6 +1654,8 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex("CreatedAt")
                     .HasFilter("state = 'Draft'");
+
+                b.HasIndex("FeedAccountId");
 
                 b.ToTable("imports", t =>
                     {
@@ -3066,6 +3420,76 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
+        modelBuilder.Entity("Prospera.Server.Data.FeedAccountEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Prospera.Server.Data.FeedBankEntity", null)
+                    .WithMany()
+                    .HasForeignKey("BankId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedBankEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.FeedConnectionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ConnectionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedConnectionEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AddedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedIdEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.ImportEntity", null)
+                    .WithMany()
+                    .HasForeignKey("ImportId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Prospera.Server.Data.TransactionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("TransactionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedLeftOutEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.AccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedTurnEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.FeedConnectionEntity", null)
+                    .WithOne()
+                    .HasForeignKey("Prospera.Server.Data.FeedTurnEntity", "ConnectionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Prospera.Server.Data.GoalEntity", b =>
             {
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
@@ -3125,6 +3549,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("AccountId")
                     .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Prospera.Server.Data.FeedAccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FeedAccountId")
+                    .OnDelete(DeleteBehavior.SetNull);
 
                 b.OwnsOne("Prospera.Server.Data.CsvMappingColumns", "Mapping", b1 =>
                     {

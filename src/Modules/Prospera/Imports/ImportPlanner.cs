@@ -75,7 +75,9 @@ public static class ImportPlanner
     /// <param name="existing">What the account has that they could be.</param>
     /// <param name="similarDays">How far apart the same amount is a possible duplicate. More only adds to them: those with fewer stay.</param>
     /// <param name="insisted">Lines to import whatever was answered before.</param>
-    public static IReadOnlyList<PlannedRow> Plan(IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, int similarDays, IReadOnlySet<int>? insisted = null)
+    /// <param name="byCount">Also ask about a new row when the account has as many of its amount around those days as the file: see <see cref="MarkByCount"/>.</param>
+    public static IReadOnlyList<PlannedRow> Plan(
+        IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, int similarDays, IReadOnlySet<int>? insisted = null, bool byCount = false)
     {
         var byBankId = new Dictionary<string, ExistingRow>(StringComparer.Ordinal);
         foreach (var e in existing.Where(e => !e.IsAnswer && e.BankId is not null)) byBankId.TryAdd(e.BankId!, e);
@@ -173,6 +175,7 @@ public static class ImportPlanner
 
         var planned = plan.Select(p => p!).ToArray();
         MarkSimilar(planned, existing.Where(e => !e.IsAnswer && !matched.Contains(e.Id)), similarDays);
+        if (byCount) MarkByCount(planned, rest.Select(r => r.Index).Where(i => !planned[i].Answered && !planned[i].SameBankId), existing, matched, similarDays);
         return planned;
     }
 
@@ -289,6 +292,56 @@ public static class ImportPlanner
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// Pairs as many rows as can be with a transaction of the same amount, each with one of its own within the days, whatever pairs were made before by the same words or the nearest day. A coffee a day that
+    /// one source has by the day it was bought and the other by the day it was posted looks the same on every day but the last two, which seem new: the two that nothing accounts for are at the other end. Each row
+    /// that seemed new and can be paired after all, once others move along, is a possible duplicate. Those that were found by their words stay found, as another of the same.
+    /// </summary>
+    private static void MarkByCount(PlannedRow[] plan, IEnumerable<int> rows, IReadOnlyList<ExistingRow> existing, HashSet<Guid> matched, int similarDays)
+    {
+        var mine = rows.Where(i => plan[i].Row.AmountCents != 0).GroupBy(i => plan[i].Row.AmountCents).Where(g => g.Any(i => plan[i].State == RowState.New)).ToList();
+        if (mine.Count == 0) return;
+        var here = existing.Where(e => !e.IsAnswer).DistinctBy(e => e.Id).ToLookup(e => e.AmountCents);
+        foreach (var alike in mine)
+        {
+            var taken = alike.Where(i => plan[i].State != RowState.New).ToDictionary(i => (plan[i].Recognised ?? plan[i].SimilarTo)!.Value);
+            var all = here[alike.Key].Where(e => taken.ContainsKey(e.Id) || !matched.Contains(e.Id)).ToList();
+            if (all.Count == taken.Count) continue;
+            foreach (var row in alike.Where(i => plan[i].State == RowState.New).ToList())
+            {
+                // The shortest way from this row to a transaction that nothing accounts for, over rows that could have been paired another way.
+                var (from, next) = (new Dictionary<Guid, int>(), new Queue<int>([row]));
+                Guid? free = null;
+                while (free is null && next.TryDequeue(out var at))
+                {
+                    foreach (var e in all.Where(e => !from.ContainsKey(e.Id) && CouldBe(e, plan[at].Row)).OrderBy(e => Math.Abs(e.Date.DayNumber - plan[at].Row.Date.DayNumber)))
+                    {
+                        from[e.Id] = at;
+                        if (taken.TryGetValue(e.Id, out var other)) next.Enqueue(other);
+                        else
+                        {
+                            free = e.Id;
+                            break;
+                        }
+                    }
+                }
+
+                for (var to = free; to is { } id;)
+                {
+                    var at = from[id];
+                    var before = plan[at].Recognised ?? plan[at].SimilarTo;
+                    var isFar = Math.Abs(all.Find(e => e.Id == id)!.Date.DayNumber - plan[at].Row.Date.DayNumber) > AroundDays;
+                    plan[at] = plan[at].State == RowState.AlreadyImported ? plan[at] with { Recognised = id } : plan[at] with { State = RowState.PossibleDuplicate, SimilarTo = id, IsFar = isFar };
+                    taken[id] = at;
+                    to = before;
+                }
+            }
+        }
+
+        // The bank gave each of two with an id its own.
+        bool CouldBe(ExistingRow e, ParsedRow row) => Math.Abs(e.Date.DayNumber - row.Date.DayNumber) <= similarDays && (row.BankId is null || e.BankId is null);
     }
 
     /// <summary>The transactions identical to some rows, and the occurrence numbers in use among those without a bank id.</summary>

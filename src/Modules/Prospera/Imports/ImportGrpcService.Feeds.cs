@@ -1,0 +1,413 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
+using Prospera.Server.Accounts;
+using Prospera.Server.Categories;
+using Prospera.Server.Data;
+using Prospera.Server.Feeds;
+using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
+
+namespace Prospera.Server.Imports;
+
+/// <summary>What was fetched for one account at a bank.</summary>
+/// <param name="FeedAccountId">Which.</param>
+/// <param name="Claim">The round that fetched it. It may only save while it still has the connection.</param>
+internal sealed record Fetched(Guid FeedAccountId, Guid Claim, FeedRead Read, FeedBalance? Balance);
+
+/// <summary>What became of it.</summary>
+internal enum FetchedState
+{
+    /// <summary>Another round has the connection by now, or the account isn't fetched for any more. Nothing was saved.</summary>
+    Dropped,
+    NothingNew,
+    Saved,
+    Waits,
+}
+
+// What bank feeds fetch, which is saved, shown, matched and undone as files are.
+public sealed partial class ImportGrpcService
+{
+    /// <summary>A post from a page that a later fetch has taken the place of. Its ticks are kept: they go by lines, which stay the same.</summary>
+    internal const string Newer = "There’s a newer fetch now. What you had ticked still is. Look at what’s new, and save it again.";
+
+    /// <summary>A fetch planned against its account.</summary>
+    private sealed record FeedReading(FeedAccountEntity Feed, FeedContent Content, ImportReading Reading, FeedPlan Plan, IReadOnlyDictionary<string, Guid> Known);
+
+    /// <summary>How far apart the same amount is asked about on an account: as far as the household chose, and never less than <see cref="FeedPlan.ApartDays"/> where a feed goes, or went.</summary>
+    private async Task<int> SimilarDaysAsync(Guid accountId, CancellationToken ct)
+    {
+        var chosen = settings.Get(ProsperaSettings.DuplicateDays);
+        return chosen >= FeedPlan.ApartDays || !await HasFeedAsync(accountId, ct) ? chosen : FeedPlan.ApartDays;
+    }
+
+    private async Task<bool> HasFeedAsync(Guid accountId, CancellationToken ct) =>
+        await db.FeedAccounts.AnyAsync(f => f.AccountId == accountId, ct) || await db.FeedIds.AnyAsync(f => f.AccountId == accountId, ct);
+
+    /// <summary>
+    /// Takes in what a round fetched. When every row is certain it is saved, as an import; otherwise all of it waits, in the place of the fetch that waited before. Everything is written in one
+    /// transaction, with how far the account is now here whole, or nothing is.
+    /// </summary>
+    internal async Task<FetchedState> TakeInAsync(Fetched fetched, CancellationToken ct)
+    {
+        Guid? saved = null;
+        FetchedState state;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            (state, saved) = await TakeInLockedAsync(fetched, ct);
+            if (state != FetchedState.Dropped) await transaction.CommitAsync(ct);
+        }
+
+        // Cut off here, ImportLinker does it soon.
+        if (saved is { } id) await LinkedAsync(id, ct);
+        return state;
+    }
+
+    private async Task<(FetchedState State, Guid? Saved)> TakeInLockedAsync(Fetched fetched, CancellationToken ct)
+    {
+        var (feedId, now) = (fetched.FeedAccountId, time.GetUtcNow());
+        // Held until this is written, so that nobody else can take the connection meanwhile.
+        var isOurs = (await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE claimed_by = {fetched.Claim} AND claimed_until > {now} FOR UPDATE").ToListAsync(ct)).Count > 0;
+        if (!isOurs) return (FetchedState.Dropped, null);
+
+        // The import, then the account, then the feed: the order of every write here.
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE feed_account_id = {feedId} AND state = 'Draft' ORDER BY id FOR NO KEY UPDATE", ct);
+        var accountId = await db.FeedAccounts.Where(f => f.Id == feedId).Select(f => f.AccountId).SingleOrDefaultAsync(ct);
+        if (accountId is not { } wanted) return (FetchedState.Dropped, null);
+        var account = await db.LockAccountAsync(wanted, ct);
+        var feed = await LockFeedAsync(feedId, ct);
+        if (feed is null || feed.AccountId != account.Id || feed.State is not (FeedAccountState.First or FeedAccountState.On) || account.ClosedOn is not null || account.Source != BalanceSource.Transactions)
+        {
+            return (FetchedState.Dropped, null);
+        }
+
+        var connection = await (from b in db.FeedBanks join c in db.FeedConnections on b.ConnectionId equals c.Id where b.Id == feed.BankId select c).AsNoTracking().SingleAsync(ct);
+        if (connection.IsPaused) return (FetchedState.Dropped, null);
+
+        var draft = await db.Imports.SingleOrDefaultAsync(i => i.FeedAccountId == feedId && i.State == ImportState.Draft, ct);
+        var before = draft is null ? null : FeedContent.Read(await ContentAsync(draft, ct));
+        var today = theirs.Today;
+        var last = await db.Transactions.Where(t => t.AccountId == account.Id && t.Date <= today).MaxAsync(t => (DateOnly?)t.Date, ct);
+        var known = await KnownAsync(account.Id, ct);
+        if (feed.MovedOn is null || fetched.Balance?.Cents != feed.BalanceCents || fetched.Read.Rows.Any(r => !known.ContainsKey(r.Id) && before?.Lines.Any(l => l.Id == r.Id) != true)) feed.MovedOn = today;
+        var moved = await db.FeedAccounts.Where(f => f.BankId == feed.BankId && f.Id != feed.Id).MaxAsync(f => f.MovedOn, ct) is { } other && other > feed.MovedOn ? other : feed.MovedOn;
+        DateOnly? balanceOn = fetched.Balance?.AsOf is { } at ? DateOnly.FromDateTime(household.Local(at)) : null;
+        var covers = FeedDays.CoversTo(fetched.Read, feed.CoveredTo ?? last, today, balanceOn, moved);
+        var content = FeedContent.Of(fetched.Read, covers, fetched.Balance?.Cents, balanceOn, before);
+        (feed.FetchedAt, feed.Trouble, feed.BalanceCents, feed.BalanceAsOf) = (now, null, fetched.Balance?.Cents, fetched.Balance?.AsOf);
+
+        var similarDays = await SimilarDaysAsync(account.Id, ct);
+        await LearnSignsAsync(feed, account, content, similarDays, ct);
+        var reading = await PlanFeedAsync(feed, account, content, similarDays, null, ct);
+        if (reading.Plan.Doubts.Count > 0)
+        {
+            if (draft is null)
+            {
+                draft = NewFetch(feed, account.Id, connection, now);
+                db.Imports.Add(draft);
+            }
+
+            draft.CreatedAt = now;
+            draft.Content = secrets.Protect(content.ToBytes());
+            await db.SaveChangesAsync(ct);
+            return (FetchedState.Waits, null);
+        }
+
+        var saving = FeedSaving.Alone(content, reading.Plan);
+        if (saving.IsEmpty(reading.Known))
+        {
+            if (draft is not null) (draft.State, draft.Content) = (ImportState.Discarded, null);
+            await AfterFetchAsync(reading, account, isAnswered: false, ct);
+            await db.SaveChangesAsync(ct);
+            return (FetchedState.NothingNew, null);
+        }
+
+        var import = draft ?? NewFetch(feed, account.Id, connection, now);
+        if (draft is null) db.Imports.Add(import);
+        import.CreatedAt = now;
+        await SaveFetchedAsync(import, account, reading, saving, null, isAnswered: false, ct);
+        return (FetchedState.Saved, import.Id);
+    }
+
+    private static ImportEntity NewFetch(FeedAccountEntity feed, Guid accountId, FeedConnectionEntity connection, DateTimeOffset now) => new()
+    {
+        Id = Guid.CreateVersion7(),
+        AccountId = accountId,
+        FeedAccountId = feed.Id,
+        Match = ImportAccountMatch.Chosen,
+        // Somebody matched the two, whatever their numbers say.
+        MismatchAccepted = true,
+        FileNumberPrint = feed.NumberPrint,
+        FileBsbPrint = feed.BsbPrint,
+        FileLastFour = feed.LastFour,
+        FileKind = feed.Kind,
+        FileAccountName = feed.Name,
+        FileName = connection.Name,
+        Format = ImportFormat.Feed,
+        State = ImportState.Draft,
+        CreatedBy = connection.AddedBy ?? Guid.Empty,
+        CreatedAt = now,
+    };
+
+    /// <summary>Locks the account at the bank, after the account here. Null when it's gone.</summary>
+    private async Task<FeedAccountEntity?> LockFeedAsync(Guid id, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE id = {id} FOR NO KEY UPDATE", ct);
+        return await db.FeedAccounts.SingleOrDefaultAsync(f => f.Id == id, ct);
+    }
+
+    /// <summary>The ids that feeds have for an account's transactions.</summary>
+    private async Task<Dictionary<string, Guid>> KnownAsync(Guid accountId, CancellationToken ct) =>
+        await db.FeedIds.Where(i => i.AccountId == accountId).ToDictionaryAsync(i => i.FeedId, i => i.TransactionId, ct);
+
+    /// <summary>What the account has around the days that were fetched, and wherever an id of the fetch's is, with every id that feeds have for it.</summary>
+    private async Task<List<FeedExisting>> HereAsync(FeedAccountEntity feed, Guid accountId, FeedContent content, int similarDays, CancellationToken ct)
+    {
+        var around = Math.Max(similarDays, FeedPlan.ApartDays);
+        var ids = content.Lines.Select(l => l.Id).Distinct().ToList();
+        var from = content.Lines.Select(l => l.Date).Append(content.From).Min().AddDays(-around);
+        var to = content.To.AddDays(around);
+        var rows = await db.Transactions.Where(t => t.AccountId == accountId && ((t.Date >= from && t.Date <= to) || db.FeedIds.Any(i => i.TransactionId == t.Id && ids.Contains(i.FeedId))))
+            .OrderBy(t => t.Date).ThenBy(t => t.Id).Select(t => new { t.Id, t.Date, t.AmountCents, t.MatchText, t.Occurrence, FileAt = db.Imports.Where(i => i.Id == t.ImportId && i.FeedAccountId == null).Select(i => (DateTimeOffset?)i.CreatedAt).FirstOrDefault() }).ToListAsync(ct);
+        var here = rows.Select(r => r.Id).ToList();
+        var theirIds = (await db.FeedIds.Where(i => here.Contains(i.TransactionId)).OrderBy(i => i.FeedId).Select(i => new { i.TransactionId, i.FeedId }).ToListAsync(ct)).ToLookup(i => i.TransactionId, i => i.FeedId);
+        return rows.ConvertAll(r => new FeedExisting(r.Id, r.Date, r.AmountCents, r.MatchText, r.Occurrence, [.. theirIds[r.Id]],
+            !theirIds.Contains(r.Id) && r.FileAt < feed.SettledAt && r.Date <= feed.CoveredTo && !(r.Date < feed.FetchFrom)));
+    }
+
+    private async Task<FeedReading> PlanFeedAsync(FeedAccountEntity feed, AccountEntity account, FeedContent content, int similarDays, IReadOnlySet<int>? insisted, CancellationToken ct)
+    {
+        var provider = await ProviderOfAsync(feed, ct);
+        var here = await HereAsync(feed, account.Id, content, similarDays, ct);
+        var hereIds = here.Select(e => e.Id).ToList();
+        var answers = await db.ImportAnswers.Where(a => hereIds.Contains(a.TransactionId)).OrderBy(a => a.Id)
+            .Select(a => new ExistingRow(a.TransactionId, a.Date, a.AmountCents, a.MatchText, a.BankId, 0, true)).ToListAsync(ct);
+        var existing = FeedPlan.Existing(provider, content, here, answers);
+        var leftOut = (await db.FeedLeftOut.Where(l => l.AccountId == account.Id).Select(l => l.FeedId).ToListAsync(ct)).ToHashSet(StringComparer.Ordinal);
+        var file = content.ToFile(feed.AmountsTurned, feed.BalanceTurned, leftOut, await theirs.LatestAsync(ct));
+        var balance = await ComesToAsync(account, content.BalanceOn ?? content.To, ct);
+        var state = new FeedState(feed.State == FeedAccountState.First, feed.AmountsTurned, feed.BalanceTurned, feed.CoveredTo, account.OpeningDate, feed.UnreadableAccepted,
+            file.Rows.Count > 0 && await FindElsewhereAsync(account.Id, file, ct) is { } elsewhere && elsewhere.Count > file.Rows.Count(r => existing.Any(e => e.BankId == r.BankId)));
+        var plan = FeedPlan.Of(content, file, existing, similarDays, balance, state, insisted, here.Where(e => e.WasPassedOver).Select(e => e.Id).ToHashSet());
+        var isFirst = !await db.Transactions.AnyAsync(t => t.AccountId == account.Id, ct);
+        return new(feed, content, new(file, plan.Rows, isFirst), plan, await KnownAsync(account.Id, ct));
+    }
+
+    private async Task<string> ProviderOfAsync(FeedAccountEntity feed, CancellationToken ct) =>
+        await (from b in db.FeedBanks join c in db.FeedConnections on b.ConnectionId equals c.Id where b.Id == feed.BankId select c.Provider).SingleAsync(ct);
+
+    /// <summary>What an account comes to at the end of a day; null when it wasn't open then.</summary>
+    private async Task<long?> ComesToAsync(AccountEntity account, DateOnly on, CancellationToken ct) =>
+        (await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), on, ct)).GetValueOrDefault(account.Id)?.Cents;
+
+    /// <summary>
+    /// Finds out which way round the bank signs its amounts and its balance, as far as what is here says so. When payments that are known come the other way round than before, it isn't known any more.
+    /// </summary>
+    private async Task LearnSignsAsync(FeedAccountEntity feed, AccountEntity account, FeedContent content, int similarDays, CancellationToken ct)
+    {
+        var here = await HereAsync(feed, account.Id, content, similarDays, ct);
+        if (feed.AmountsTurned is not null)
+        {
+            var existing = FeedPlan.Existing(await ProviderOfAsync(feed, ct), content, here, []);
+            if (FeedSigns.HaveTurned(content.ToFile(feed.AmountsTurned, null, new HashSet<string>(), await theirs.LatestAsync(ct)), existing)) feed.AmountsTurned = null;
+        }
+
+        feed.AmountsTurned ??= FeedSigns.Amounts(content.Lines, here);
+        if (feed.BalanceTurned is not null || content.BalanceCents is null) return;
+        long? ours = null;
+        if (feed.AmountsTurned is not null && (here.Count > 0 || await db.Transactions.AnyAsync(t => t.AccountId == account.Id, ct)))
+        {
+            // As it will be once the new ones are in.
+            var reading = await PlanFeedAsync(feed, account, content, similarDays, null, ct);
+            ours = await ComesToAsync(account, content.BalanceOn ?? content.To, ct) + reading.Plan.Rows.Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents);
+        }
+
+        feed.BalanceTurned = FeedSigns.Balance(content.BalanceCents, ours, account.Kind.IsDebt());
+    }
+
+    /// <summary>
+    /// Saves a fetch: its new rows, with their ids apart from any a file gave; the ids of those that are here already; and what somebody didn't want. The import, the account and the feed are locked.
+    /// </summary>
+    private async Task SaveFetchedAsync(
+        ImportEntity import, AccountEntity account, FeedReading reading, FeedSaving saving, (DateOnly, long)? opening, bool isAnswered, CancellationToken ct)
+    {
+        await MoveOpeningAsync(import, account, opening, reading.Reading, [.. saving.Saved.Select(s => s.Row)], ct);
+        var rules = await db.ActiveRulesAsync(ct);
+        var rows = saving.Saved.Select(s => (Transaction: ToTransaction(s.Row with { Row = s.Row.Row with { BankId = null } }, import, rules, new Dictionary<string, Guid>()), s.FeedId)).ToList();
+        await NumberAsync(account.Id, rows.ConvertAll(r => r.Transaction), ct);
+        db.Transactions.AddRange(rows.Select(r => r.Transaction));
+        await TickOlderAsync(import, rows.ConvertAll(r => r.Transaction), ct);
+
+        var ids = await db.FeedIds.Where(i => i.AccountId == account.Id).ToDictionaryAsync(i => i.FeedId, ct);
+        var recognised = new HashSet<Guid>();
+        foreach (var (id, transaction, isNew) in saving.Same.Select(s => (s.FeedId, s.Transaction, false)).Concat(rows.Select(r => (r.FeedId, r.Transaction.Id, true))))
+        {
+            if (ids.TryGetValue(id, out var given))
+            {
+                // Somebody said that the id is another payment's now, so it goes with that one.
+                if (isNew && given.TransactionId != transaction) (given.TransactionId, given.ImportId, given.GoneOn) = (transaction, import.Id, null);
+                continue;
+            }
+
+            ids[id] = new() { AccountId = account.Id, FeedId = id, TransactionId = transaction, ImportId = import.Id };
+            db.FeedIds.Add(ids[id]);
+            if (!isNew) recognised.Add(transaction);
+        }
+
+        await RememberFetchedAsync(import, saving, recognised, isAnswered, ct);
+        db.FeedLeftOut.AddRange(saving.LeftOut.Select(l => new FeedLeftOutEntity { AccountId = account.Id, FeedId = l.FeedId, Date = l.Row.Row.Date, AmountCents = l.Row.Row.AmountCents, Description = l.Row.Row.Description }));
+        await RememberNumberAsync(import, account, ct);
+
+        import.State = ImportState.Confirmed;
+        import.Content = null;
+        import.RecordsShared = true;
+        import.LinkDue = rows.Count > 0 ? time.GetUtcNow() : null;
+        import.SavedCount = rows.Count;
+        // Not the three weeks that every fetch looks back on.
+        import.AlreadyImportedCount = recognised.Count - saving.SaidSame.Count(s => recognised.Contains(s.Row.SimilarTo!.Value));
+        import.DuplicatesLeftOutCount = saving.SaidSame.Count;
+        import.LeftOutCount = saving.LeftOut.Count;
+        import.ProblemCount = reading.Content.Unreadable;
+        changes.Record(RecordTypes.Import, import.Id, "confirmed", FieldChange.Between([], Describe(import, account)));
+        await db.SaveChangesAsync(ct);
+        await AfterFetchAsync(reading, account, isAnswered, ct);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Gives each its number after the identical ones without a bank's id, which these all are: a feed's id is kept apart.</summary>
+    private async Task NumberAsync(Guid accountId, IReadOnlyList<TransactionEntity> rows, CancellationToken ct)
+    {
+        var (days, amounts) = (rows.Select(r => r.Date).Distinct().ToList(), rows.Select(r => r.AmountCents).Distinct().ToList());
+        var taken = (await db.Transactions.Where(t => t.AccountId == accountId && t.BankId == null && days.Contains(t.Date) && amounts.Contains(t.AmountCents))
+            .Select(t => new { t.Date, t.AmountCents, t.MatchText, t.Occurrence }).ToListAsync(ct)).GroupBy(t => (t.Date, t.AmountCents, t.MatchText)).ToDictionary(g => g.Key, g => g.Max(t => t.Occurrence));
+        foreach (var row in rows)
+        {
+            var key = (row.Date, row.AmountCents, row.MatchText);
+            row.Occurrence = taken[key] = taken.GetValueOrDefault(key) + 1;
+        }
+    }
+
+    /// <summary>
+    /// What this fetch has too, so that undoing the file keeps it. Not what another fetch brought: every fetch has the last three weeks again, and taking one out would then take nothing out.
+    /// </summary>
+    private async Task RememberFetchedAsync(ImportEntity import, FeedSaving saving, HashSet<Guid> recognised, bool isAnswered, CancellationToken ct)
+    {
+        var fromFeeds = (await db.Transactions.Where(t => recognised.Contains(t.Id) && db.Imports.Any(i => i.Id == t.ImportId && i.Format == ImportFormat.Feed)).Select(t => t.Id).ToListAsync(ct)).ToHashSet();
+        var wrote = saving.SaidSame.DistinctBy(s => s.Row.SimilarTo!.Value).ToDictionary(s => s.Row.SimilarTo!.Value, s => s.Row.Row);
+        db.ImportRecognised.AddRange(recognised.Except(fromFeeds).Select(id => wrote.TryGetValue(id, out var row)
+            ? new ImportRecognisedEntity { ImportId = import.Id, TransactionId = id, AsDate = row.Date, AsDescription = row.Description, AsAmountCents = row.AmountCents }
+            : new ImportRecognisedEntity { ImportId = import.Id, TransactionId = id }));
+        if (!isAnswered) return;
+        // The id says it from now on. Only where the bank changed the amount or the day it has to be remembered that this is the same one, under this id.
+        db.ImportAnswers.AddRange(saving.SaidSame.Select(s => new ImportAnswerEntity
+        {
+            Id = Guid.CreateVersion7(), ImportId = import.Id, TransactionId = s.Row.SimilarTo!.Value, Date = s.Row.Row.Date, AmountCents = s.Row.Row.AmountCents,
+            MatchText = MatchText.From(s.Row.Row.Description), BankId = s.Row.SameBankId ? s.FeedId : null,
+        }));
+    }
+
+    /// <summary>What is known of the account at the bank once a fetch is in, or had nothing new: how far it's here whole, what the bank no longer shows, and whether the balances agree.</summary>
+    private async Task AfterFetchAsync(FeedReading reading, AccountEntity account, bool isAnswered, CancellationToken ct)
+    {
+        var (feed, content, today) = (reading.Feed, reading.Content, household.Today());
+        if (feed.State == FeedAccountState.First) (feed.State, feed.FetchFrom) = (FeedAccountState.On, content.From);
+        feed.UnreadableAccepted = isAnswered ? content.Unreadable : Math.Min(feed.UnreadableAccepted, content.Unreadable);
+        if (content.CoversTo > (feed.CoveredTo ?? DateOnly.MinValue)) feed.CoveredTo = content.CoversTo;
+        if (content.IsWhole) feed.SettledAt = feed.FetchedAt;
+
+        if (content.IsWhole)
+        {
+            var provider = await ProviderOfAsync(feed, ct) + ":";
+            var there = content.Lines.Where(l => !l.IsGone).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+            var its = await (from i in db.FeedIds join t in db.Transactions on i.TransactionId equals t.Id
+                             where i.AccountId == account.Id && t.Date >= content.From && t.Date <= content.To && i.FeedId.StartsWith(provider) select i).ToListAsync(ct);
+            foreach (var one in its.GroupBy(i => i.TransactionId))
+            {
+                var isGone = !one.Any(i => there.Contains(i.FeedId));
+                foreach (var id in one) id.GoneOn = isGone ? id.GoneOn ?? today : null;
+            }
+        }
+
+        await CompareAsync(feed, account, content.BalanceCents, content.BalanceOn, today, ct);
+    }
+
+    /// <summary>Counts for how many fetches the bank's balance hasn't been what the account comes to. Nothing is ever changed to make them agree.</summary>
+    private async Task CompareAsync(FeedAccountEntity feed, AccountEntity account, long? bank, DateOnly? on, DateOnly today, CancellationToken ct)
+    {
+        if (feed.BalanceTurned is not { } turned || bank is not { } cents) return;
+        var ours = await ComesToAsync(account, on ?? today, ct);
+        if (ours == (turned ? -cents : cents)) (feed.OffSince, feed.OffCount) = (null, 0);
+        else if (ours is not null) (feed.OffSince, feed.OffCount) = (feed.OffSince ?? today, feed.OffCount + 1);
+    }
+
+    /// <summary>The account at the bank that a waiting fetch is from, locked, after the account here. FAILED_PRECONDITION when it isn't matched to that any more.</summary>
+    private async Task<FeedAccountEntity> RequireFeedAsync(ImportEntity import, CancellationToken ct) =>
+        (import.FeedAccountId is { } id ? await LockFeedAsync(id, ct) : null) is { } feed && feed.AccountId == import.AccountId
+            ? feed : throw RpcErrors.Precondition("This account isn’t fetched from the bank any more.");
+
+    /// <summary>Confirms a waiting fetch as somebody ticked it.</summary>
+    private async Task ConfirmFetchedAsync(ImportEntity import, AccountEntity account, ConfirmImportRequest request, (DateOnly, long)? opening, CancellationToken ct)
+    {
+        var feed = await RequireFeedAsync(import, ct);
+        if (feed.AmountsTurned is null) throw RpcErrors.Precondition("Say first which way round the bank writes its amounts.");
+        var content = FeedContent.Read(await ContentAsync(import, ct));
+        if (feed.BalanceTurned is null && content.BalanceCents is not (null or 0)) throw RpcErrors.Precondition("Say first which way round the bank writes its balance.");
+
+        var (included, excluded) = (request.IncludeLines.ToHashSet(), request.ExcludeLines.ToHashSet());
+        var similarDays = await SimilarDaysAsync(account.Id, ct);
+        var reading = await PlanFeedAsync(feed, account, content, similarDays, null, ct);
+        if (request.PlanToken.Length > 0 && request.PlanToken != PlanToken(reading.Reading)) throw RpcErrors.Stale();
+        var insisted = reading.Plan.Rows.Where(p => p.Answered && included.Contains(p.Row.Line)).Select(p => p.Row.Line).ToHashSet();
+        if (insisted.Count > 0) reading = await PlanFeedAsync(feed, account, content, similarDays, insisted, ct);
+        RequireSaneChoice(reading.Reading, included, excluded);
+        await SaveFetchedAsync(import, account, reading, FeedSaving.Of(content, reading.Plan.Rows, included, excluded), opening, isAnswered: request.PlanToken.Length > 0, ct);
+    }
+
+    /// <summary>Somebody took out what a feed brought: it brings nothing more to that account until somebody starts it again, and then shows it first.</summary>
+    private async Task StopFeedAsync(ImportEntity import, DateOnly? earliest, CancellationToken ct)
+    {
+        if (import.FeedAccountId is not { } id || await LockFeedAsync(id, ct) is not { } feed || feed.AccountId != import.AccountId) return;
+        (feed.State, feed.CoveredTo, feed.SettledAt, feed.OffSince, feed.OffCount) = (FeedAccountState.TakenOut, null, null, null, 0);
+        feed.FetchFrom = earliest;
+        foreach (var draft in await db.Imports.Where(i => i.FeedAccountId == id && i.State == ImportState.Draft).ToListAsync(ct)) (draft.State, draft.Content) = (ImportState.Discarded, null);
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>A waiting fetch and what saving it would do, to show.</summary>
+    private async Task<FeedReading> ReadFetchAsync(ImportEntity import, CancellationToken ct)
+    {
+        var feed = await db.FeedAccounts.AsNoTracking().SingleOrDefaultAsync(f => f.Id == import.FeedAccountId && f.AccountId == import.AccountId, ct)
+            ?? throw RpcErrors.Precondition("This account isn’t fetched from the bank any more.");
+        var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == import.AccountId, ct);
+        return await PlanFeedAsync(feed, account, FeedContent.Read(await ContentAsync(import, ct)), await SimilarDaysAsync(account.Id, ct), null, ct);
+    }
+
+    /// <summary>What a page says of a waiting fetch, beside its rows.</summary>
+    private static ImportFetch ToMessage(FeedReading reading)
+    {
+        var (feed, content) = (reading.Feed, reading.Content);
+        var asked = feed.AmountsTurned is null ? content.Lines.Where(l => !l.IsGone && l.Cents != 0).MaxBy(l => Math.Abs(l.Cents)) : null;
+        var message = new ImportFetch
+        {
+            FeedAccountId = feed.Id.ToString(), From = content.From.ToProto(), To = content.To.ToProto(), IsWhole = content.IsWhole, UnreadableCount = content.Unreadable,
+            Reasons = { reading.Plan.Doubts.Select(d => d switch
+            {
+                FeedDoubt.First => FetchReason.First,
+                FeedDoubt.Signs => FetchReason.Signs,
+                FeedDoubt.MayBeHere => FetchReason.MayBeHere,
+                FeedDoubt.Changed => FetchReason.Changed,
+                FeedDoubt.Ids => FetchReason.Ids,
+                FeedDoubt.Unreadable => FetchReason.Unreadable,
+                FeedDoubt.NotWhole => FetchReason.NotWhole,
+                FeedDoubt.Old => FetchReason.Old,
+                _ => FetchReason.Elsewhere,
+            }) },
+            AsksAmounts = feed.AmountsTurned is null,
+            AsksBalance = feed.BalanceTurned is null && content.BalanceCents is not (null or 0),
+        };
+        if (asked is not null) message.Example = new ImportRow { Line = asked.Line, Date = asked.Date.ToProto(), AmountCents = asked.Cents, Description = asked.Words };
+        if (content.BalanceCents is { } bank) message.BankBalanceCents = bank;
+        return message;
+    }
+}

@@ -6,7 +6,7 @@ namespace Prospera.Server.Accounts;
 /// How far an account's transactions go, and whether that is old for the account: an everyday account that has been silent for a
 /// week probably needs a new file, and one that only gets a transfer each month doesn't.
 /// </summary>
-/// <param name="Latest">The day of the latest transaction up to today; null when there is none.</param>
+/// <param name="Latest">How far it is here: the day of the latest transaction up to today, or the last that a bank feed has whole when that is later; null when there is neither.</param>
 /// <param name="DaysAgo">How long ago that is, or how long ago the account was opened when there is none.</param>
 /// <param name="UsualDays">How long the account can be expected to go without one.</param>
 /// <param name="QuietDays">Never old before this, however busy the account is.</param>
@@ -25,16 +25,19 @@ public sealed record AccountRecords(DateOnly? Latest, int DaysAgo, int UsualDays
     /// <param name="days">Days with transactions, in any order. Those after today, and those too far back, are left out.</param>
     /// <param name="today">The day it is.</param>
     /// <param name="by">What the household goes by.</param>
-    public static AccountRecords Of(DateOnly openedOn, IEnumerable<DateOnly> days, DateOnly today, RecordDays by)
+    /// <param name="coveredTo">The last day that a bank feed has whole, which says that a quiet week was quiet; null without one. What is usual still goes by the transactions.</param>
+    public static AccountRecords Of(DateOnly openedOn, IEnumerable<DateOnly> days, DateOnly today, RecordDays by, DateOnly? coveredTo = null)
     {
+        var covered = coveredTo > today ? today : coveredTo;
         var past = days.Where(d => d <= today).Distinct().Order().ToList();
-        if (past.Count == 0) return new(null, today.DayNumber - openedOn.DayNumber, by.Unknown, by.Quiet);
+        if (past.Count == 0) return new(covered, today.DayNumber - (covered ?? openedOn).DayNumber, by.Unknown, by.Quiet);
         var latest = past[^1];
         var window = past.Where(d => d.DayNumber >= latest.DayNumber - by.Window).ToList();
         var gaps = window.Zip(window.Skip(1), (a, b) => b.DayNumber - a.DayNumber).ToList();
         var usual = window.Count < by.Fewest ? by.Unknown : gaps.Max();
-        var ago = today.DayNumber - latest.DayNumber;
-        return new(latest, ago, usual, by.Quiet) { IsMissingSome = window.Count >= by.Fewest && (IsEven(gaps) || IsEvenSlowly(past) || ChanceOf(gaps, ago) <= LeastChance) };
+        var until = covered > latest ? covered.Value : latest;
+        var ago = today.DayNumber - until.DayNumber;
+        return new(until, ago, usual, by.Quiet) { IsMissingSome = window.Count >= by.Fewest && (IsEven(gaps) || IsEvenSlowly(past) || ChanceOf(gaps, ago) <= LeastChance) };
     }
 
     /// <summary>With less than this it isn't taken for chance.</summary>

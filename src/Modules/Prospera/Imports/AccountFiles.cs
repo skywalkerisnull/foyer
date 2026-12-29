@@ -235,7 +235,7 @@ internal sealed class AccountFiles(AccountNow? account, int similarDays)
         var opens = isOpen ? (first, (closing ?? 0) - rows.Sum(r => r.AmountCents)) : opening;
         // With a file of an account that is here waiting, or one that said the account is out, something may be missing from it, and that can be as much as a row.
         var isInDoubt = !isOpen && (outOn is not null || files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified));
-        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here, similarDays), here, opens, isInDoubt ? null : Now(plan));
+        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here, similarDays, byCount: similarDays >= Feeds.FeedPlan.ApartDays), here, opens, isInDoubt ? null : Now(plan));
         plan.NewRows = planned.Count(p => p.State == RowState.New);
         plan.AlreadyHere = planned.Count(p => p.State == RowState.AlreadyImported);
         plan.Possible = planned.Count - plan.NewRows - plan.AlreadyHere;

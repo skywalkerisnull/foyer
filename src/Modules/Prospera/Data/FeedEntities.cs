@@ -1,0 +1,297 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Prospera.Contracts.V1;
+using Prospera.Server.Feeds;
+
+namespace Prospera.Server.Data;
+
+/// <summary>A connection to a company that reads banks, such as BankSync. Without one, nothing is ever fetched.</summary>
+public sealed class FeedConnectionEntity
+{
+    public const int NameMax = 60;
+    public const int AddressMax = 500;
+
+    public Guid Id { get; set; }
+    /// <summary>The provider's <see cref="FeedProviderInfo.Id"/>.</summary>
+    public required string Provider { get; set; }
+    public required string Name { get; set; }
+    /// <summary>Prospera's own person, and none of Foyer's. Null once they are gone.</summary>
+    public Guid? AddedBy { get; set; }
+    public DateTimeOffset AddedAt { get; set; }
+    /// <summary>What was typed, protected (<see cref="FeedSecrets"/>). Null after it was taken from a kept copy: then it has to be typed again.</summary>
+    public byte[]? Secret { get; set; }
+    /// <summary>What the provider counts its limit by, as a print: connections with the same share a pace.</summary>
+    public required string LimitedBy { get; set; }
+    /// <summary>The key can do more than read, which the page says.</summary>
+    public bool CanDoMore { get; set; }
+    /// <summary>Somebody paused it.</summary>
+    public bool IsPaused { get; set; }
+    /// <summary>What is wrong with all of it; null when nothing is.</summary>
+    public FeedTrouble? Trouble { get; set; }
+    /// <summary>When its banks and accounts were last listed; null until they first were.</summary>
+    public DateTimeOffset? ListedAt { get; set; }
+    /// <summary>When it last answered as it should.</summary>
+    public DateTimeOffset? AnsweredAt { get; set; }
+    /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
+    public uint Version { get; set; }
+}
+
+/// <summary>A bank that a connection reads, once for each login there.</summary>
+public sealed class FeedBankEntity
+{
+    public Guid Id { get; set; }
+    public Guid ConnectionId { get; set; }
+    /// <summary>The provider's id of it.</summary>
+    public required string Ref { get; set; }
+    public string? Name { get; set; }
+    public FeedTrouble? Trouble { get; set; }
+    /// <summary>Where to approve it again, when the provider gave an address of its own.</summary>
+    public string? FixAt { get; set; }
+    public DateTimeOffset? ApprovedUntil { get; set; }
+}
+
+/// <summary>How far an account at a bank has come. The names are stored.</summary>
+public enum FeedAccountState
+{
+    /// <summary>Nobody has said yet what it is here.</summary>
+    New,
+    /// <summary>Somebody said to leave it.</summary>
+    LeftOut,
+    /// <summary>It was matched, and its first fetch has to be looked at before anything is saved.</summary>
+    First,
+    /// <summary>It goes by itself.</summary>
+    On,
+    /// <summary>Somebody took out what it brought. Starting it again shows the next fetch, as the first.</summary>
+    TakenOut,
+}
+
+/// <summary>An account at a bank, and which of ours it is.</summary>
+public sealed class FeedAccountEntity
+{
+    public const int RefMax = 200;
+
+    public Guid Id { get; set; }
+    public Guid BankId { get; set; }
+    /// <summary>The provider's id of it.</summary>
+    public required string Ref { get; set; }
+    public string? Name { get; set; }
+    public string? LastFour { get; set; }
+    public AccountKind? Kind { get; set; }
+    /// <summary>Keyed fingerprints of its number and BSB, as a bank file's are kept: never the numbers.</summary>
+    public string? NumberPrint { get; set; }
+    public string? BsbPrint { get; set; }
+    /// <summary>False when it isn't in Australian dollars.</summary>
+    public bool IsOurCurrency { get; set; } = true;
+    /// <summary>Whether the bank had it when it was last asked.</summary>
+    public bool IsThere { get; set; } = true;
+    /// <summary>The account it is here. No account has two.</summary>
+    public Guid? AccountId { get; set; }
+    public FeedAccountState State { get; set; }
+    /// <summary>Where the first fetch begins, when somebody chose, and afterwards where it did begin: nothing before that is fetched.</summary>
+    public DateOnly? FetchFrom { get; set; }
+    /// <summary>Whether its amounts are the other way round from ours; null until that is known.</summary>
+    public bool? AmountsTurned { get; set; }
+    /// <summary>The same of its balance.</summary>
+    public bool? BalanceTurned { get; set; }
+    public FeedTrouble? Trouble { get; set; }
+    /// <summary>The last day that is known to be here whole. Only a fetch that was whole, and is saved or had nothing new, moves it.</summary>
+    public DateOnly? CoveredTo { get; set; }
+    /// <summary>When what is here was last held against a whole answer: the time of the last fetch that was, and that is saved or had nothing new.</summary>
+    public DateTimeOffset? SettledAt { get; set; }
+    /// <summary>How many payments that couldn't be read somebody has gone on without, so that the same ones aren't asked about each day.</summary>
+    public int UnreadableAccepted { get; set; }
+    public DateTimeOffset? FetchedAt { get; set; }
+    /// <summary>When a fetch last found something else than the one before: a provider can go on giving old answers.</summary>
+    public DateOnly? MovedOn { get; set; }
+    /// <summary>What the bank said last that it comes to, as it was signed there.</summary>
+    public long? BalanceCents { get; set; }
+    public DateTimeOffset? BalanceAsOf { get; set; }
+    /// <summary>Since when, and for how many fetches running, that isn't what it comes to here.</summary>
+    public DateOnly? OffSince { get; set; }
+    public int OffCount { get; set; }
+    public uint Version { get; set; }
+}
+
+/// <summary>
+/// An id that a feed has for a payment that is here, beside whatever id a file gave it (<see cref="TransactionEntity.BankId"/>). With one, the payment is known for certain whatever the words and the
+/// day. A payment has several when the provider changed them.
+/// </summary>
+public sealed class FeedIdEntity
+{
+    public Guid AccountId { get; set; }
+    /// <summary>As <see cref="FeedIds"/> writes it.</summary>
+    public required string FeedId { get; set; }
+    public Guid TransactionId { get; set; }
+    /// <summary>The import that gave it, which takes it off again when it is undone.</summary>
+    public Guid ImportId { get; set; }
+    /// <summary>Since when the bank no longer shows it; null while it does.</summary>
+    public DateOnly? GoneOn { get; set; }
+}
+
+/// <summary>A payment that a person didn't want from a feed, which no fetch brings back. It is by our account, so that it outlives the connection.</summary>
+public sealed class FeedLeftOutEntity
+{
+    public Guid AccountId { get; set; }
+    public required string FeedId { get; set; }
+    public DateOnly Date { get; set; }
+    public long AmountCents { get; set; }
+    public required string Description { get; set; }
+}
+
+/// <summary>When a connection is next asked, and which server is at it.</summary>
+public sealed class FeedTurnEntity
+{
+    public Guid ConnectionId { get; set; }
+    public DateTimeOffset DueAt { get; set; }
+    /// <summary>The round that has it. Nobody else touches the connection until <see cref="ClaimedUntil"/>, and a round that has lost it saves nothing.</summary>
+    public Guid? ClaimedBy { get; set; }
+    public DateTimeOffset? ClaimedUntil { get; set; }
+    /// <summary>How many rounds running didn't get an answer.</summary>
+    public int Failures { get; set; }
+}
+
+/// <summary>When a provider may next be called, by what it counts its limit by.</summary>
+public sealed class FeedPaceEntity
+{
+    public required string LimitedBy { get; set; }
+    public DateTimeOffset NextCallAt { get; set; }
+}
+
+internal sealed class FeedConnectionConfiguration : IEntityTypeConfiguration<FeedConnectionEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedConnectionEntity> e)
+    {
+        e.ToTable("feed_connections");
+        e.HasKey(c => c.Id);
+        e.Property(c => c.Id).HasColumnName("id").ValueGeneratedNever();
+        e.Property(c => c.Provider).HasColumnName("provider").HasMaxLength(FeedIds.ProviderMax);
+        e.Property(c => c.Name).HasColumnName("name").HasMaxLength(FeedConnectionEntity.NameMax);
+        e.Property(c => c.AddedBy).HasColumnName("added_by");
+        e.Property(c => c.AddedAt).HasColumnName("added_at");
+        e.Property(c => c.Secret).HasColumnName("secret");
+        e.Property(c => c.LimitedBy).HasColumnName("limited_by").HasMaxLength(64);
+        e.Property(c => c.CanDoMore).HasColumnName("can_do_more");
+        e.Property(c => c.IsPaused).HasColumnName("is_paused");
+        e.Property(c => c.Trouble).HasColumnName("trouble").HasConversion<string>().HasMaxLength(20);
+        e.Property(c => c.ListedAt).HasColumnName("listed_at");
+        e.Property(c => c.AnsweredAt).HasColumnName("answered_at");
+        e.Property(c => c.Version).IsRowVersion();
+        e.HasOne<PersonEntity>().WithMany().HasForeignKey(c => c.AddedBy).OnDelete(DeleteBehavior.SetNull);
+    }
+}
+
+internal sealed class FeedBankConfiguration : IEntityTypeConfiguration<FeedBankEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedBankEntity> e)
+    {
+        e.ToTable("feed_banks");
+        e.HasKey(b => b.Id);
+        e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
+        e.Property(b => b.ConnectionId).HasColumnName("connection_id");
+        e.Property(b => b.Ref).HasColumnName("ref").HasMaxLength(FeedAccountEntity.RefMax);
+        e.Property(b => b.Name).HasColumnName("name").HasMaxLength(AccountEntity.InstitutionMax);
+        e.Property(b => b.Trouble).HasColumnName("trouble").HasConversion<string>().HasMaxLength(20);
+        e.Property(b => b.FixAt).HasColumnName("fix_at").HasMaxLength(FeedConnectionEntity.AddressMax);
+        e.Property(b => b.ApprovedUntil).HasColumnName("approved_until");
+        e.HasOne<FeedConnectionEntity>().WithMany().HasForeignKey(b => b.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+        e.HasIndex(b => new { b.ConnectionId, b.Ref }).IsUnique();
+    }
+}
+
+internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAccountEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedAccountEntity> e)
+    {
+        e.ToTable("feed_accounts");
+        e.HasKey(a => a.Id);
+        e.Property(a => a.Id).HasColumnName("id").ValueGeneratedNever();
+        e.Property(a => a.BankId).HasColumnName("bank_id");
+        e.Property(a => a.Ref).HasColumnName("ref").HasMaxLength(FeedAccountEntity.RefMax);
+        e.Property(a => a.Name).HasColumnName("name").HasMaxLength(AccountEntity.NameMax);
+        e.Property(a => a.LastFour).HasColumnName("last_four").HasMaxLength(4);
+        e.Property(a => a.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(20);
+        e.Property(a => a.NumberPrint).HasColumnName("number_print").HasMaxLength(AccountNumberEntity.PrintLength);
+        e.Property(a => a.BsbPrint).HasColumnName("bsb_print").HasMaxLength(AccountNumberEntity.PrintLength);
+        e.Property(a => a.IsOurCurrency).HasColumnName("is_our_currency");
+        e.Property(a => a.IsThere).HasColumnName("is_there");
+        e.Property(a => a.AccountId).HasColumnName("account_id");
+        e.Property(a => a.State).HasColumnName("state").HasConversion<string>().HasMaxLength(20);
+        e.Property(a => a.FetchFrom).HasColumnName("fetch_from");
+        e.Property(a => a.AmountsTurned).HasColumnName("amounts_turned");
+        e.Property(a => a.BalanceTurned).HasColumnName("balance_turned");
+        e.Property(a => a.Trouble).HasColumnName("trouble").HasConversion<string>().HasMaxLength(20);
+        e.Property(a => a.CoveredTo).HasColumnName("covered_to");
+        e.Property(a => a.SettledAt).HasColumnName("settled_at");
+        e.Property(a => a.UnreadableAccepted).HasColumnName("unreadable_accepted");
+        e.Property(a => a.FetchedAt).HasColumnName("fetched_at");
+        e.Property(a => a.MovedOn).HasColumnName("moved_on");
+        e.Property(a => a.BalanceCents).HasColumnName("balance_cents");
+        e.Property(a => a.BalanceAsOf).HasColumnName("balance_as_of");
+        e.Property(a => a.OffSince).HasColumnName("off_since");
+        e.Property(a => a.OffCount).HasColumnName("off_count");
+        e.Property(a => a.Version).IsRowVersion();
+        e.HasOne<FeedBankEntity>().WithMany().HasForeignKey(a => a.BankId).OnDelete(DeleteBehavior.Cascade);
+        // An account that is deleted had nothing in it, so its feed only has to be matched again.
+        e.HasOne<AccountEntity>().WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.SetNull);
+        e.HasIndex(a => new { a.BankId, a.Ref }).IsUnique();
+        e.HasIndex(a => a.AccountId).IsUnique().HasFilter("account_id IS NOT NULL");
+    }
+}
+
+internal sealed class FeedIdConfiguration : IEntityTypeConfiguration<FeedIdEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedIdEntity> e)
+    {
+        e.ToTable("feed_ids");
+        e.HasKey(i => new { i.AccountId, i.FeedId });
+        e.Property(i => i.AccountId).HasColumnName("account_id");
+        e.Property(i => i.FeedId).HasColumnName("feed_id").HasMaxLength(FeedIds.Max);
+        e.Property(i => i.TransactionId).HasColumnName("transaction_id");
+        e.Property(i => i.ImportId).HasColumnName("import_id");
+        e.Property(i => i.GoneOn).HasColumnName("gone_on");
+        e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<TransactionEntity>().WithMany().HasForeignKey(i => i.TransactionId).OnDelete(DeleteBehavior.Cascade);
+        e.HasOne<ImportEntity>().WithMany().HasForeignKey(i => i.ImportId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class FeedLeftOutConfiguration : IEntityTypeConfiguration<FeedLeftOutEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedLeftOutEntity> e)
+    {
+        e.ToTable("feed_left_out");
+        e.HasKey(l => new { l.AccountId, l.FeedId });
+        e.Property(l => l.AccountId).HasColumnName("account_id");
+        e.Property(l => l.FeedId).HasColumnName("feed_id").HasMaxLength(FeedIds.Max);
+        e.Property(l => l.Date).HasColumnName("date");
+        e.Property(l => l.AmountCents).HasColumnName("amount_cents");
+        e.Property(l => l.Description).HasColumnName("description").HasMaxLength(TransactionEntity.DescriptionMax);
+        e.HasOne<AccountEntity>().WithMany().HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class FeedTurnConfiguration : IEntityTypeConfiguration<FeedTurnEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedTurnEntity> e)
+    {
+        e.ToTable("feed_turns");
+        e.HasKey(t => t.ConnectionId);
+        e.Property(t => t.ConnectionId).HasColumnName("connection_id").ValueGeneratedNever();
+        e.Property(t => t.DueAt).HasColumnName("due_at");
+        e.Property(t => t.ClaimedBy).HasColumnName("claimed_by");
+        e.Property(t => t.ClaimedUntil).HasColumnName("claimed_until");
+        e.Property(t => t.Failures).HasColumnName("failures");
+        e.HasOne<FeedConnectionEntity>().WithOne().HasForeignKey<FeedTurnEntity>(t => t.ConnectionId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class FeedPaceConfiguration : IEntityTypeConfiguration<FeedPaceEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedPaceEntity> e)
+    {
+        e.ToTable("feed_paces");
+        e.HasKey(p => p.LimitedBy);
+        e.Property(p => p.LimitedBy).HasColumnName("limited_by").HasMaxLength(64);
+        e.Property(p => p.NextCallAt).HasColumnName("next_call_at");
+    }
+}

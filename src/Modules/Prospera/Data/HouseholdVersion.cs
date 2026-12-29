@@ -25,6 +25,9 @@ internal static class HouseholdVersion
         "assistant_calls",
         // Whom Prospera has reminded of which bill: written by its rounds, and nothing anyone sees goes by it.
         "bill_reminders",
+        // Whose turn it is to fetch from a bank, and when it may next be asked: written every few seconds while a feed is read. What was fetched is in tables that count.
+        "feed_paces",
+        "feed_turns",
         // Which forms were sent: two writes for each, besides what the form itself changes.
         "sent_forms",
     ];

@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.DataProtection;
 namespace Prospera.Server.Feeds;
 
 /// <summary>
-/// Protects what somebody typed to connect a feed, with the app's Data Protection keys, which aren't in the database or its backup. Each lot is bound to its connection: put on another's row it
+/// Protects what somebody typed to connect a feed, with Foyer's Data Protection keys, which are not in the database. Each lot is bound to its connection: put on another's row it
 /// opens nothing. Only a round that is about to ask the provider opens it.
 /// </summary>
 public sealed class FeedSecrets(IDataProtectionProvider protection)

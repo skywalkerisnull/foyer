@@ -109,6 +109,10 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddSingleton<IBankFeedProvider, BankSyncProvider>();
         services.AddSingleton<FeedProviders>();
         services.AddSingleton<FeedSecrets>();
+        services.AddSingleton<FeedRounds>();
+        services.AddScoped<ImportGrpcService>(); // what a round fetched is saved through it
+        services.AddSingleton<FeedWorker>(); // the page wakes it
+        services.AddHostedService(s => s.GetRequiredService<FeedWorker>());
 
         // Prospera's own services only: a failure's message can quote what it was about, so it goes neither to the caller nor to the log.
         var grpc = services.AddGrpc();

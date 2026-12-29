@@ -146,6 +146,8 @@ enum ImportFileFormat {
   IMPORT_FILE_FORMAT_OFX = 2;
   // Quicken Interchange Format.
   IMPORT_FILE_FORMAT_QIF = 3;
+  // Not a file: fetched from the bank by a bank feed.
+  IMPORT_FILE_FORMAT_FEED = 4;
 }
 
 // How a draft's account was settled.
@@ -261,6 +263,8 @@ message Import {
   int32 earlier_changed_count = 45;
   // The first of their dates; not set when there are none.
   google.type.Date earlier_changed_from = 46;
+  // The id of the account at a bank that it was fetched from (see BankFeedService); empty for a file, and once that connection is removed.
+  string feed_account_id = 47;
 }
 
 // What a file says about the account it is from.
@@ -491,6 +495,56 @@ message ImportPreview {
   // How much every balance from the account's present opening on would change by, with suggested_opening. Not 0 when something between
   // the file and that opening is missing. Not set on an account without transactions.
   optional int64 suggested_opening_shift_cents = 23;
+  // What there is to say of it when a bank feed fetched it; not set for a file.
+  ImportFetch fetch = 24;
+}
+
+// Why a fetch waits for somebody instead of being saved by itself.
+enum FetchReason {
+  // Not known.
+  FETCH_REASON_UNSPECIFIED = 0;
+  // It is the account's first, or the first since somebody took out what was fetched.
+  FETCH_REASON_FIRST = 1;
+  // Nobody has said which way round the bank writes its amounts, or its balance.
+  FETCH_REASON_SIGNS = 2;
+  // A payment may be one that is here already.
+  FETCH_REASON_MAY_BE_HERE = 3;
+  // A payment that is here has another amount now, or a far date.
+  FETCH_REASON_CHANGED = 4;
+  // The bank uses its ids for other payments than before.
+  FETCH_REASON_IDS = 5;
+  // Some payments couldn't be read.
+  FETCH_REASON_UNREADABLE = 6;
+  // The bank didn't give all there was.
+  FETCH_REASON_NOT_WHOLE = 7;
+  // A payment turned up in days that were already here whole, or from before the account opens.
+  FETCH_REASON_OLD = 8;
+  // Most of them are in another account.
+  FETCH_REASON_ELSEWHERE = 9;
+}
+
+// A waiting fetch, beside its rows.
+message ImportFetch {
+  // The id of the account at the bank.
+  string feed_account_id = 1;
+  // The first day it is an answer for.
+  google.type.Date from = 2;
+  // The last.
+  google.type.Date to = 3;
+  // Whether it is all there was in those days.
+  bool is_whole = 4;
+  // How many payments couldn't be read. They aren't among the rows.
+  int32 unreadable_count = 5;
+  // Why it waits.
+  repeated FetchReason reasons = 6;
+  // Whether it has to be said first which way round the bank writes its amounts (AnswerFeedSigns). Nothing is saved before.
+  bool asks_amounts = 7;
+  // The same of its balance.
+  bool asks_balance = 8;
+  // One of the payments, with its amount as the bank writes it, to ask about. Set with asks_amounts.
+  ImportRow example = 9;
+  // What the bank says the account comes to, as the bank writes it; not set when it doesn't say.
+  optional int64 bank_balance_cents = 10;
 }
 
 // Whether a file's own balance settles what its possible duplicates are.

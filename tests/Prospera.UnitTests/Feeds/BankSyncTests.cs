@@ -24,9 +24,9 @@ public sealed class BankSyncTests
 
     private async Task<FeedRead> ReadAsync(params string[] rows) => await Provider(new(_ => Page(string.Join(',', rows)))).ReadAsync(Access, Account, From, To, Ct);
 
-    private Task<FeedException> RefusedAsync(HttpResponseMessage answer) => RefusedAsync(() => answer);
+    private Task<FeedException> RefusedAsync(HttpResponseMessage answer) => RefusedEachAsync(() => answer);
 
-    private async Task<FeedException> RefusedAsync(Func<HttpResponseMessage> answer) =>
+    private async Task<FeedException> RefusedEachAsync(Func<HttpResponseMessage> answer) =>
         await Assert.ThrowsAsync<FeedException>(() => Provider(new(_ => answer())).ReadAsync(Access, Account, From, To, Ct));
 
     [Theory]
@@ -79,10 +79,10 @@ public sealed class BankSyncTests
     [Fact]
     public async Task Only_what_says_that_it_is_settled_is_given()
     {
-        var read = await ReadAsync(Row("t1", "2026-11-05", "-5", more: "\"pending\":true"), Row("t2", "2026-11-05", "-6", more: "\"pending\":false"), Row("t3", "2026-11-05", "-7", more: "\"type\":\"purchase\""));
+        var read = await ReadAsync(Row("t1", "2026-11-05", "-5", more: "\"pending\":true"), Row("t2", "2026-11-05", "-6", more: "\"pending\":false"), Row("t3", "2026-11-05", "-7", more: "\"type\":\"purchase\""), Row("", "2026-11-05", "-8"));
 
         Assert.Equal(-6_00, Assert.Single(read.Rows).AmountCents);
-        Assert.Equal(1, read.Unreadable);
+        Assert.Equal(2, read.Unreadable);
     }
 
     [Fact]
@@ -121,7 +121,7 @@ public sealed class BankSyncTests
         Assert.Equal(rows[0].Id, rows[1].Id);
         Assert.StartsWith("banksync:", rows[0].Id, StringComparison.Ordinal);
         Assert.DoesNotContain("12345678", rows[0].Id, StringComparison.Ordinal);
-        Assert.True(rows[0].Id!.Length <= FeedIds.Max);
+        Assert.True(rows[0].Id.Length <= FeedIds.Max);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class BankSyncTests
         });
 
         Assert.Equal(-2_00, Assert.Single((await Provider(once).ReadAsync(Access, Account, From, To, Ct)).Rows).AmountCents);
-        Assert.Equal(FeedTrouble.TryLater, (await RefusedAsync(() => Refusal(409))).Trouble);
+        Assert.Equal(FeedTrouble.TryLater, (await RefusedEachAsync(() => Refusal(409))).Trouble);
     }
 
     [Fact]
@@ -180,7 +180,7 @@ public sealed class BankSyncTests
 
         Assert.Equal([1, 16, 16], read.Rows.Select(r => r.Date.Day).Order());
         Assert.Equal((From, To, true), (read.From, read.To, read.IsWhole));
-        Assert.Equal(FeedTrouble.NotSupported, (await RefusedAsync(() => Refusal(400, "\"code\":\"transaction_range_too_large\""))).Trouble);
+        Assert.Equal(FeedTrouble.NotSupported, (await RefusedEachAsync(() => Refusal(400, "\"code\":\"transaction_range_too_large\""))).Trouble);
     }
 
     [Fact]
