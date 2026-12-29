@@ -701,6 +701,8 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .chart .likely { fill: var(--c-who, var(--c-ink)); fill-opacity: .13; }
 /* the band itself is too pale to be told from the page by everyone */
 .chart .likely-edge { fill: none; stroke: var(--c-ink-soft); stroke-width: 1; }
+/* its edge runs behind the last amount */
+.chart .likely-edge ~ g .value-label { paint-order: stroke; stroke: var(--c-surface); stroke-width: 4px; stroke-linejoin: round; }
 .chart .band-gap { fill: none; stroke: var(--c-surface); stroke-width: 6; stroke-linejoin: round; }
 .parts { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
 .chart .col-in { fill: var(--c-who, var(--c-ink)); }
