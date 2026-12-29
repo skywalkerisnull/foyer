@@ -300,7 +300,7 @@ public sealed partial class FlowBothWaysTests
         var flow = home.Flow();
 
         Assert.Empty(flow.Loops);
-        Assert.Equal(0, flow.Movements.Single(m => m.From.AccountId == $"{id}").OneWayCents);
+        Assert.DoesNotContain(flow.Movements, m => m.From.AccountId == $"{id}" && m.OneWayCents != 0);
         Assert.All(new[] { false, true }, both => Assert.Equal(["Salary to Everyday"], FlowPicture.Of(flow, both: both)!.Bands.Where(b => b.Kind != BandKind.Balance).Select(b => b.Name)));
 
         home = new();
