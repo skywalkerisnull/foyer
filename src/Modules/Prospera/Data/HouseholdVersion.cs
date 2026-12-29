@@ -12,6 +12,9 @@ internal static class HouseholdVersion
     /// <summary>The trigger that each table has. Emptying a table changes no single row, so that has one of its own.</summary>
     public const string Trigger = "household_moved";
 
+    /// <summary>What its function refuses the first write of a transaction with that began before Prospera was last cleared or something was put back.</summary>
+    public const string AnotherHousehold = "ZH001";
+
     /// <summary>
     /// The tables that don't count, which nothing remembered may read. Only for one that is written whenever something is asked, so
     /// that nothing would ever stay remembered.
