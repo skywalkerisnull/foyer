@@ -42,6 +42,9 @@ internal static class RecurringRead
     /// <summary>The next date from today on, leaving out what is paid already.</summary>
     public static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();
 
+    /// <summary>"$1,240.00 last time, on 12 Jan 2026"; null when nothing is known to have paid it, and for a transfer.</summary>
+    public static string? LastTime(RecurringItem? item) => item?.LastPaidOn is { } on ? $"{MoneyText.Format(Math.Abs(item.LastPaidCents))} last time, on {DayText.Short(on)}" : null;
+
     /// <summary>Why nothing more is due: its last date has passed, or an account it uses is closed.</summary>
     public static string Ended(RecurringItem item, HouseholdNames names)
     {

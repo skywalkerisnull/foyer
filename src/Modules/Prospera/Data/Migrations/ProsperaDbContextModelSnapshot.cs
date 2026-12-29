@@ -510,7 +510,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(10)")
                     .HasColumnName("telling");
 
-                b.Property<DateTimeOffset>("At")
+                b.Property<DateTimeOffset?>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");
 

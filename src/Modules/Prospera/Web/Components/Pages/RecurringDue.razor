@@ -11,6 +11,7 @@
         else if (choosing.State == OccurrenceState.Skipped) { <p>It was skipped, so it isn't counted as due.</p> }
         else if (choosing.EnteredOn is { } entered) { <p>What pays it is entered for @DayText.Short(entered), and counts from @DueText.CountsFrom(entered, Mine). <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         else { <p>No transaction has paid it yet. <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
+        @if (last is not null) { <p class="soft">@last</p> }
         <section aria-labelledby="paid">
             <h2 id="paid">@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h2>
             <p class="small soft">From @names.AccountName(choosing.AccountId)@(choosing.OtherAccountId.Length > 0 ? $" and {names.AccountName(choosing.OtherAccountId)}" : ""), around that date. The closest amounts are first.</p>
@@ -42,6 +43,8 @@
 
     private HouseholdNames? names;
     private Occurrence? choosing;
+    /// <summary>What it was last time, while nothing has paid this one.</summary>
+    private string? last;
     private List<Transaction> payments = [];
 
     private string Address => $"/prospera/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
@@ -65,6 +68,7 @@
         if (!DayText.TryParse(Due, out var day) || day > Clock.Today().AddYears(Fields.PlanYears)) throw new ApiNotFoundException();
         var known = await HouseholdNames.LoadAsync(Api, ct);
         choosing = (await Api.ListOccurrencesAsync(new() { From = day.ToProto(), To = day.ToProto() }, ct)).FirstOrDefault(o => o.ItemId == Id.ToString()) ?? throw new ApiNotFoundException();
+        if (choosing.State is OccurrenceState.Due or OccurrenceState.Late) last = RecurringRead.LastTime(await RecurringRead.ItemAsync(Api, choosing.ItemId, ct));
         payments = await PaymentsAsync(choosing, ct);
         names = known;
     }

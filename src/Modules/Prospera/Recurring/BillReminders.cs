@@ -27,6 +27,8 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
     private const int DaysKept = 60;
     /// <summary>How far the date of a bill that somebody added can be from the one it was likely on.</summary>
     private const int DaysMoved = 14;
+    /// <summary>What a notice of more than one is about begins with this; what follows tells it from others.</summary>
+    private const string Several = "bills:";
 
     /// <returns>How many notices were sent.</returns>
     public async Task<int> RunOnceAsync(CancellationToken ct)
@@ -41,7 +43,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         var sent = 0;
         foreach (var listener in listeners)
         {
-            if (await TellAsync(listener.Subject, bills, ct)) sent++;
+            sent += await TellAsync(listener.Subject, bills, ct);
         }
 
         return sent;
@@ -57,39 +59,69 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         return bills;
     }
 
-    private async Task<bool> TellAsync(string subject, IReadOnlyList<ComingBill> bills, CancellationToken ct)
+    /// <returns>How many notices were sent.</returns>
+    private async Task<int> TellAsync(string subject, IReadOnlyList<ComingBill> bills, CancellationToken ct)
     {
         // Someone who hasn't opened Prospera yet has nothing in it to be told of.
-        if (await db.People.Where(p => p.Subject == subject).OrderBy(p => p.CreatedAt).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) is not { } person) return false;
+        if (await db.People.Where(p => p.Subject == subject).OrderBy(p => p.CreatedAt).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(ct) is not { } person) return 0;
         var (choices, zone) = (TellingChoices.Of(settings, subject), await zones.OfAsync(subject, ct));
         // From that time to the end of the day, so nothing is lost when nobody looked just then.
-        if (TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime) < choices.At) return false;
+        if (TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime) < choices.At) return 0;
 
         var today = household.TodayIn(zone);
         var told = await db.BillReminders.AsNoTracking().Where(r => r.PersonId == person).ToListAsync(ct);
         var tell = bills.Where(b => b.IsTheirs(person, choices)).Select(b => (Bill: b, Telling: BillTellings.On(TodayFor(b, today), b, choices)))
             .Where(t => t.Telling is { } telling && !told.Exists(r => r.Telling >= telling && IsOf(r, t.Bill)))
             .OrderBy(t => t.Bill.Due).ThenByDescending(t => t.Bill.SizeCents).ThenBy(t => t.Bill.What).ToList();
-        if (tell.Count == 0) return false;
+        await WriteDownAsync(person, tell.ConvertAll(t => (t.Bill, t.Telling!.Value)), ct);
 
-        var ids = string.Join('\n', tell.Select(t => FormattableString.Invariant($"{t.Bill.What:N} {t.Bill.Due:yyyy-MM-dd} {t.Telling}")));
-        var all = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ids)))[..32];
-        var one = tell.Count == 1 ? tell[0].Bill : null;
-        var (title, body) = one is not null ? BillWords.One(one, TodayFor(one, today)) : BillWords.Several([.. tell.Select(t => t.Bill)], today);
-        var about = one is not null ? $"bill:{one.What:N}" : $"bills:{all}";
-        var path = one is null ? $"{RecurringForms.Page}?show=year" : one.IsLikely ? $"{RecurringForms.Page}/found" : RecurringForms.OccurrencePage(one.What.ToString(), one.Due);
-        // Foyer sends the same ones once, whoever asks. Should this stop before they are written down here, they're told again only if another bill has come up beside them meanwhile.
-        var sent = await notifier.SendOnceAsync(ProsperaModule.Id, Kind, subject, all, new(tell[0].Bill.Due, TimeOnly.MinValue, TimeSpan.Zero),
-            new(title, body, path, about, about, one is null ? all : FormattableString.Invariant($"{one.Due:yyyy-MM-dd} {tell[0].Telling}")), ct);
-        var at = clock.GetUtcNow();
-        foreach (var (bill, telling) in tell)
+        // Those of this round, and any that were written down when an earlier one stopped before it had sent them.
+        var waiting = await db.BillReminders.Where(r => r.PersonId == person && r.At == null).ToListAsync(ct);
+        var sent = 0;
+        foreach (var notice in waiting.GroupBy(r => (r.Notice, Occasion: OccasionOf(r))))
         {
-            await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, at) VALUES ({person}, {bill.What}, {bill.Due}, {telling!.Value.ToString()}, {about}, false, {at}) ON CONFLICT DO NOTHING", ct);
+            var said = notice.Select(r => bills.FirstOrDefault(b => IsOf(r, b))).OfType<ComingBill>().Distinct().Where(b => b.Due >= TodayFor(b, today)).OrderBy(b => b.Due).ThenByDescending(b => b.SizeCents).ThenBy(b => b.What).ToList();
+            // Foyer sends the same one once, whoever asks and however often, by what was written down and not by what is still in it.
+            if (said.Count > 0 && await notifier.SendOnceAsync(ProsperaModule.Id, Kind, subject, $"{notice.Key.Notice} {notice.Key.Occasion}", new(notice.Min(r => r.Due), TimeOnly.MinValue, TimeSpan.Zero), Say(said, today, notice.Key.Notice, notice.Key.Occasion), ct)) sent++;
+            foreach (var each in notice) each.At = clock.GetUtcNow();
+            await db.SaveChangesAsync(ct);
         }
 
         return sent;
     }
+
+    /// <summary>All of a round in one notice, and all of them or none: another round at the same time writes down nothing twice, and never sees half.</summary>
+    private async Task WriteDownAsync(Guid person, List<(ComingBill Bill, BillTelling Telling)> tell, CancellationToken ct)
+    {
+        if (tell.Count == 0) return;
+        var ids = string.Join('\n', tell.Select(t => FormattableString.Invariant($"{t.Bill.What:N} {t.Bill.Due:yyyy-MM-dd} {t.Telling}")));
+        var notice = tell.Count == 1 ? $"bill:{tell[0].Bill.What:N}" : Several + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(ids)))[..32];
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach (var (bill, telling) in tell)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO bill_reminders (person_id, what, due, telling, notice, over) VALUES ({person}, {bill.What}, {bill.Due}, {telling.ToString()}, {notice}, false) ON CONFLICT DO NOTHING", ct);
+        }
+
+        await transaction.CommitAsync(ct);
+    }
+
+    private Notice Say(IReadOnlyList<ComingBill> bills, DateOnly today, string about, string occasion)
+    {
+        if (bills is not [var one])
+        {
+            var (many, named) = BillWords.Several(bills, today);
+            // The year has only the ones that come seldom.
+            return new(many, named, $"{RecurringForms.Page}?show={(bills.All(b => b.Frequency.IsSeldom()) ? "year" : "weeks")}", about, about, occasion);
+        }
+
+        var (title, body) = BillWords.One(one, TodayFor(one, today));
+        return new(title, body, one.IsLikely ? $"{RecurringForms.Page}/found" : RecurringForms.OccurrencePage(one.What.ToString(), one.Due), about, about, occasion);
+    }
+
+    /// <summary>Which time it is that a notice says so. A bill's next date, or its second telling, takes the place of the one before on the list, and mustn't go when that does.</summary>
+    private static string OccasionOf(BillReminderEntity told) =>
+        told.Notice.StartsWith(Several, StringComparison.Ordinal) ? told.Notice[Several.Length..] : FormattableString.Invariant($"{told.Due:yyyy-MM-dd} {told.Telling}");
 
     /// <summary>Withdraws each notice that has nothing left in it.</summary>
     private async Task TakeBackAsync(IReadOnlyList<ComingBill> bills, CancellationToken ct)
@@ -98,7 +130,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
         // Whoever is furthest behind still has the day.
         var past = household.Today().AddDays(-1);
         foreach (var each in told.Where(r => r.Due < past || !bills.Any(b => IsOf(r, b)))) each.Over = true;
-        foreach (var notice in told.GroupBy(r => r.Notice).Where(n => n.All(r => r.Over))) await notifier.WithdrawAsync(ProsperaModule.Id, notice.Key, ct: ct);
+        foreach (var (notice, occasion) in told.GroupBy(r => (r.Notice, OccasionOf(r))).Where(n => n.All(r => r.Over)).Select(n => n.Key)) await notifier.WithdrawAsync(ProsperaModule.Id, notice, occasion, ct);
         await db.SaveChangesAsync(ct);
     }
 

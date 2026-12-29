@@ -32,7 +32,8 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
     {
         var today = clock.Today();
         var from = today.AddMonths(-LongHistoryMonths);
-        var rows = await db.Transactions.Where(t => t.Date >= from)
+        // Always in one order, so that of two alike on one day a suggestion is always known by the same one.
+        var rows = await db.Transactions.Where(t => t.Date >= from).OrderBy(t => t.Date).ThenBy(t => t.Id)
             .Select(t => new Row(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.CategoryId, t.TransferId, t.TransferAccountId)).ToListAsync(ct);
         var look = new Look(today, PaymentMatch.Of(home), AmountsAlike.Of(home),
             await db.Accounts.Where(a => a.ClosedOn == null).ToDictionaryAsync(a => a.Id, a => a.Kind, ct),
