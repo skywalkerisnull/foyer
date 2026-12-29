@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Feeding.Contracts.V1;
 using Feeding.Data;
 using Feeding.Models;
@@ -10,55 +9,149 @@ using Foyer;
 using Grpc.Core;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
+using Baby = Feeding.Contracts.V1.Baby;
+using BabyRow = Feeding.Models.Baby;
 
 namespace Feeding.Module.Api;
 
-/// <summary>The profile today's app keeps as one setting. What it holds besides what's here is left as it is.</summary>
-[Authorize(Policy = Policies.Member)]
-internal sealed class BabyGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : BabyService.BabyServiceBase
+/// <summary>The children. Which one GetBaby and UpdateBaby are about is settled as for any other call; the rest are about them all.</summary>
+[Authorize(Policy = Policies.Member), NoFeature("Who they are is always there.")]
+internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes) : BabyService.BabyServiceBase
 {
-    public override async Task<GetBabyResponse> GetBaby(GetBabyRequest request, ServerCallContext context)
+    private const string What = "Child", OneAtATime = "babies";
+
+    public override async Task<GetBabyResponse> GetBaby(GetBabyRequest request, ServerCallContext context) => new() { Baby = await OneAsync(WhoseRecords.Baby, context.CancellationToken) };
+
+    public override async Task<ListBabiesResponse> ListBabies(ListBabiesRequest request, ServerCallContext context)
     {
         await using var db = await contexts.CreateDbContextAsync(context.CancellationToken);
-        return new() { Baby = ToContract(await db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == BabyProfileService.SettingsKey, context.CancellationToken)) };
+        var rows = await db.Babies.AsNoTracking().IgnoreQueryFilters([FeedingContext.Deleted]).Where(b => request.ShowDeleted || !b.IsDeleted).OrderBy(b => b.SortOrder).ThenBy(b => b.Id).ToListAsync(context.CancellationToken);
+        var lost = await LostAsync(db, context.CancellationToken);
+        return new() { Babies = { rows.Select(b => ToContract(b, lost)) } };
     }
 
     [Authorize(Policy = FeedingPolicies.Baby)]
     public override async Task<UpdateBabyResponse> UpdateBaby(UpdateBabyRequest request, ServerCallContext context)
     {
-        var (sent, ct) = (request.Baby ?? new(), context.CancellationToken);
-        await using var db = await contexts.CreateDbContextAsync(ct);
-        await using var held = await db.Database.BeginTransactionAsync(ct);
-        // One at a time, the first save included, when there's no row to hold yet.
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.baby'))", ct);
-        var row = await db.AppSettings.FromSql($"""SELECT * FROM "AppSettings" WHERE "Key" = {BabyProfileService.SettingsKey} FOR UPDATE""").FirstOrDefaultAsync(ct);
-        if (row?.UpdatedAt != sent.UpdateTime?.ToDateTime()) throw Problems.Changed();
-        var profile = Read(row);
-        Apply(profile, sent, ToContract(row));
-        // Kept to the microsecond, and always later than it was.
-        var now = new DateTime(records.Now.Ticks / 10 * 10, DateTimeKind.Utc);
-        if (row is null) db.AppSettings.Add(row = new() { Key = BabyProfileService.SettingsKey, CreatedAt = now });
-        else if (now <= row.UpdatedAt) now = row.UpdatedAt.AddMicroseconds(1);
-        (row.Value, row.UpdatedAt) = (JsonSerializer.Serialize(profile), now);
-        try
+        var (sent, id, ct) = (request.Baby ?? new(), WhoseRecords.Baby, context.CancellationToken);
+        var problems = new Problems();
+        problems.Unless(sent.Id == 0 || sent.Id == id, "id", "These are another child's details.");
+        problems.ThrowIfAny();
+        await turns.TakeAsync(OneAtATime, () => records.ChangeAsync<BabyRow>(id, What, Any, async (db, row) =>
         {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            // Today's app saved its first at the same moment.
-            throw Problems.Changed();
-        }
-
-        await held.CommitAsync(ct);
-        await changes.NotifyDataChanged();
-        return new() { Baby = ToContract(row) };
+            // Null until the first change, which has nothing to go by.
+            if (row.UpdatedAt != sent.UpdateTime?.ToDateTime()) throw Problems.Changed();
+            // Only a name that's new: two who had one before this was asked can still have the rest changed.
+            if (Key(sent.Name) != Key(row.Name)) await NotAnothersAsync(db, sent.Name, id, ct);
+            Apply(row, sent);
+            if (sent.HasPutAway && sent.PutAway && !row.PutAway) await NotTheOnlyOneAsync(db, id, ct);
+            if (sent.HasPutAway) row.PutAway = sent.PutAway;
+            if (sent.HasSortOrder) row.SortOrder = sent.SortOrder;
+            // Typed in again. What couldn't be read is kept all the same.
+            if (row.BirthDate is not null && await LostAsync(db, ct) == id) (await db.AppSettings.SingleAsync(s => s.Key == Children.Unread, ct)).Key = "BabyProfile.unread";
+            return true;
+        }, ct), ct);
+        return new() { Baby = await OneAsync(id, ct) };
     }
 
-    private void Apply(BabyProfileData profile, Baby sent, Baby was)
+    [Authorize(Policy = FeedingPolicies.Baby)]
+    public override async Task<CreateBabyResponse> CreateBaby(CreateBabyRequest request, ServerCallContext context)
+    {
+        var (sent, ct) = (request.Baby ?? new(), context.CancellationToken);
+        var problems = new Problems();
+        // Always one: a file says who they are by it.
+        var clientId = problems.ClientId(sent.ClientId) ?? Guid.NewGuid();
+        problems.Unless(sent.Name.Trim().Length > 0, "name", "Enter a name.");
+        problems.Unless(!sent.PutAway, "put_away", "Add them first.");
+        problems.ThrowIfAny();
+        var made = await turns.TakeAsync(OneAtATime, () => records.MakeOnceAsync(clientId, What, Any, async () =>
+        {
+            await using var db = await contexts.CreateDbContextAsync(ct);
+            await NotAnothersAsync(db, sent.Name, 0, ct);
+            var row = new BabyRow { ClientId = clientId, CreatedAt = records.Now, SortOrder = sent.HasSortOrder ? sent.SortOrder : (await db.Babies.MaxAsync(b => (int?)b.SortOrder, ct) ?? 0) + 10 };
+            Apply(row, sent);
+            db.Add(row);
+            await db.SaveChangesAsync(ct);
+            await changes.NotifyDataChanged();
+            return row;
+        }, ct), ct);
+        return new() { Baby = ToContract(made, null) };
+    }
+
+    [Authorize(Policy = FeedingPolicies.Baby)]
+    public override async Task<DeleteBabyResponse> DeleteBaby(DeleteBabyRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        await turns.TakeAsync(OneAtATime, () => records.ChangeAsync<BabyRow>(request.Id, What, Any, async (db, row) =>
+        {
+            await NotTheOnlyOneAsync(db, row.Id, ct);
+            using (WhoseRecords.Everyone())
+            {
+                // Which medicines they were said to have isn't something that happened, and is there again if they're restored.
+                foreach (var kind in db.Model.GetEntityTypes().Where(e => e.BaseType is null && e.ClrType.IsAssignableTo(typeof(IOfABaby)) && e.ClrType != typeof(Models.Medications.MedicineForBaby)))
+                {
+                    if (await (Task<bool>)Has.MakeGenericMethod(kind.ClrType).Invoke(null, [db, row.Id, ct])!) throw Problems.NotNow("There are records of this child, and they'd be lost from sight. Put them away instead.");
+                }
+            }
+
+            (row.IsDeleted, row.DeletedAt) = (true, records.Now);
+            return true;
+        }, ct), ct);
+        return new();
+    }
+
+    [Authorize(Policy = FeedingPolicies.Baby)]
+    public override async Task<RestoreBabyResponse> RestoreBaby(RestoreBabyRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        await turns.TakeAsync(OneAtATime, () => records.ChangeAsync<BabyRow>(request.Id, What, Any, async (db, row) =>
+        {
+            if (!row.IsDeleted) return false;
+            if (await CalledAsync(db, row.Name, row.Id, ct) is { } other) throw Problems.NotNow($"There's a child called {other} now. Change that name first.");
+            (row.IsDeleted, row.DeletedAt) = (false, null);
+            return true;
+        }, ct, evenDeleted: true), ct);
+        return new() { Baby = await OneAsync(request.Id, context.CancellationToken) };
+    }
+
+    private static readonly System.Reflection.MethodInfo Has = typeof(BabyGrpcService).GetMethod(nameof(HasAsync), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+    /// <summary>Deleted ones too: they can be restored.</summary>
+    private static Task<bool> HasAsync<T>(FeedingContext db, int baby, CancellationToken ct) where T : class, IOfABaby => db.Set<T>().IgnoreQueryFilters([FeedingContext.Deleted]).AnyAsync(r => r.BabyId == baby, ct);
+
+    private static bool Any(BabyRow _) => true;
+
+    private static string Key(string name) => MedicineNames.Key(name);
+
+    /// <summary>What another child is called, if it's this. The name is all that tells them apart on a form.</summary>
+    private static async Task<string?> CalledAsync(FeedingContext db, string name, int but, CancellationToken ct) =>
+        Key(name) is { Length: > 0 } key ? (await db.Babies.Where(b => b.Id != but).Select(b => b.Name).ToListAsync(ct)).FirstOrDefault(n => Key(n) == key) : null;
+
+    private static async Task NotAnothersAsync(FeedingContext db, string name, int but, CancellationToken ct)
     {
         var problems = new Problems();
+        if (await CalledAsync(db, name, but, ct) is { } other) problems.Add("name", $"There's already a child called {other}. Use a name that tells them apart.");
+        problems.ThrowIfAny();
+    }
+
+    /// <summary>There's always one that isn't put away: it's whom a page that's asked for no child shows.</summary>
+    private static async Task NotTheOnlyOneAsync(FeedingContext db, int id, CancellationToken ct)
+    {
+        if (!await db.Babies.AnyAsync(b => b.Id != id && !b.PutAway, ct)) throw Problems.NotNow("There has to be one child. Add another first.");
+    }
+
+    private async Task<Baby> OneAsync(int id, CancellationToken ct)
+    {
+        var row = await records.GetAsync<BabyRow>(id, What, Any, ct);
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        return ToContract(row, await LostAsync(db, ct));
+    }
+
+    /// <summary>The child whose profile couldn't be read when it was brought here: the first there was. Null once it's been typed in again.</summary>
+    private static async Task<int?> LostAsync(FeedingContext db, CancellationToken ct) => await db.AppSettings.AnyAsync(s => s.Key == Children.Unread, ct) ? await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).MinAsync(b => (int?)b.Id, ct) : null;
+
+    private void Apply(BabyRow row, Baby sent)
+    {
+        var (problems, was) = (new Problems(), ToContract(row, null));
         var (name, notes) = (sent.Name.Trim(), sent.Notes.Trim());
         problems.Unless(name.Length <= 60 || name == was.Name, "name", "Use 60 characters or fewer.");
         problems.Unless(notes.Length <= 2000 || notes == was.Notes, "notes", "Use 2000 characters or fewer.");
@@ -81,35 +174,22 @@ internal sealed class BabyGrpcService(Records records, IDbContextFactory<Feeding
         }
 
         problems.ThrowIfAny();
-        (profile.Name, profile.Initial, profile.Notes, profile.DateOfBirth) = (name, name.Length > 0 ? new StringInfo(name).SubstringByTextElements(0, 1).ToUpperInvariant() : "", notes, born);
-        profile.Sex = sent.Sex switch { BabySex.Female => "female", BabySex.Male => "male", BabySex.Other => "other", _ => "unspecified" };
-        profile.BirthWeightGrams = sent.HasBirthWeightKg ? decimal.Round((decimal)sent.BirthWeightKg * 1000, 1) : null;
-        profile.BirthHeightCm = sent.HasBirthLengthCm ? decimal.Round((decimal)sent.BirthLengthCm, 2) : null;
+        (row.Name, row.Notes, row.BirthDate) = (name, notes, born);
+        row.Sex = sent.Sex switch { BabySex.Female => "female", BabySex.Male => "male", BabySex.Other => "other", _ => "unspecified" };
+        row.BirthWeightGrams = sent.HasBirthWeightKg ? decimal.Round((decimal)sent.BirthWeightKg * 1000, 1) : null;
+        row.BirthLengthCm = sent.HasBirthLengthCm ? decimal.Round((decimal)sent.BirthLengthCm, 2) : null;
     }
 
-    private static BabyProfileData Read(AppSetting? row)
+    private static Baby ToContract(BabyRow row, int? lost)
     {
-        try
-        {
-            return row is null ? new() : JsonSerializer.Deserialize<BabyProfileData>(row.Value) ?? new();
-        }
-        catch (JsonException)
-        {
-            // As today's app takes it: as good as nothing saved.
-            return new();
-        }
-    }
-
-    private static Baby ToContract(AppSetting? row)
-    {
-        var kept = Read(row);
         var baby = new Baby
         {
-            Name = kept.Name ?? "", BirthDate = kept.DateOfBirth?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Notes = kept.Notes ?? "", UpdateTime = row?.UpdatedAt.ToTimestamp(),
-            Sex = kept.Sex switch { "female" => BabySex.Female, "male" => BabySex.Male, "other" => BabySex.Other, _ => BabySex.Unspecified },
+            Id = row.Id, Name = row.Name, BirthDate = row.BirthDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "", Notes = row.Notes, UpdateTime = row.UpdatedAt?.ToTimestamp(),
+            Sex = row.Sex switch { "female" => BabySex.Female, "male" => BabySex.Male, "other" => BabySex.Other, _ => BabySex.Unspecified },
+            ClientId = row.ClientId?.ToString() ?? "", PutAway = row.PutAway, SortOrder = row.SortOrder, DetailsLost = lost == row.Id, Deleted = row.IsDeleted,
         };
-        if (kept.BirthWeightGrams is { } grams) baby.BirthWeightKg = (double)(grams / 1000);
-        if (kept.BirthHeightCm is { } length) baby.BirthLengthCm = (double)length;
+        if (row.BirthWeightGrams is { } grams) baby.BirthWeightKg = (double)(grams / 1000);
+        if (row.BirthLengthCm is { } length) baby.BirthLengthCm = (double)length;
         return baby;
     }
 }

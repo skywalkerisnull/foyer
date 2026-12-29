@@ -27,9 +27,9 @@ internal sealed class Names
 
     public static async Task<Names> ReadAsync(FeedingContext db, CancellationToken ct)
     {
-        var foods = await db.SolidFoods.IgnoreQueryFilters().OrderBy(f => f.IsDeleted).ThenBy(f => f.Id).ToListAsync(ct);
-        var meals = await db.Meals.IgnoreQueryFilters().OrderBy(m => m.IsDeleted).ThenBy(m => m.Id).ToListAsync(ct);
-        var medicines = await db.Medicines.IgnoreQueryFilters().OrderBy(m => m.IsDeleted).ThenBy(m => m.Id).ToListAsync(ct);
+        var foods = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).OrderBy(f => f.IsDeleted).ThenBy(f => f.Id).ToListAsync(ct);
+        var meals = await db.Meals.IgnoreQueryFilters([FeedingContext.Deleted]).OrderBy(m => m.IsDeleted).ThenBy(m => m.Id).ToListAsync(ct);
+        var medicines = await db.Medicines.IgnoreQueryFilters([FeedingContext.Deleted]).OrderBy(m => m.IsDeleted).ThenBy(m => m.Id).ToListAsync(ct);
         return new()
         {
             foods = foods.ToDictionary(f => f.Id), medicines = medicines.ToDictionary(m => m.Id),
@@ -84,6 +84,10 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
     public List<string> LeftOut { get; } = [];
     public List<string> Warnings { get; } = [];
 
+    /// <summary>Whose the rows say they are.</summary>
+    public HashSet<string> Children { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool EveryRowSays { get; private set; } = true;
+
     /// <summary>An instant as this file could have said it.</summary>
     public Func<DateTime, DateTime> Told { get; private set; } = t => t;
 
@@ -117,7 +121,7 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                 continue;
             }
 
-            var its = shape < Shape.OldCsv;
+            var (its, whose) = (shape < Shape.OldCsv, headings.IndexOf(Heading(Tables.Child)));
             (ours, old) = (ours || its, old || !its);
             // To the second in its workbook, and whole in its CSV file.
             if (shape > Shape.OldCsv) Told = t => new(t.Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond);
@@ -126,6 +130,8 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
             foreach (var (number, cells) in sheet.Rows.Skip(1))
             {
                 if (cells.All(string.IsNullOrWhiteSpace)) continue;
+                if (whose >= 0 && whose < cells.Length && cells[whose]?.Trim() is { Length: > 0 } child) Children.Add(child);
+                else EveryRowSays = false;
                 try
                 {
                     Add(shape, new(headings, cells, its, its ? home : TimeZoneInfo.Utc, now));

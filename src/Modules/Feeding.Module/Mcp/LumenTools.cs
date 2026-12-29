@@ -13,7 +13,7 @@ namespace Feeding.Module.Mcp;
 public enum LumenOver { LastDay, Week, Month, ThreeMonths, All, Today }
 
 /// <summary>The household's own assistant for these records, which another may read and, if the person agrees, ask.</summary>
-[McpServerToolType]
+[McpServerToolType, NoFeature("Lumen has settings of its own.")]
 internal sealed class LumenTools(FeedingClient api, Telling tell)
 {
     private const string Id = "From list_lumen_conversations.";

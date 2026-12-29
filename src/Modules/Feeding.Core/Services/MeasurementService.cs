@@ -462,7 +462,7 @@ public class MeasurementService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.Measurements.IgnoreQueryFilters()
+            ? context.Measurements.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.Measurements.AsQueryable();
         return await query
             .Where(m => (m.MeasurementType == "Weight" || m.MeasurementType == "Height" || m.MeasurementType == "Growth")
@@ -493,7 +493,7 @@ public class MeasurementService
     public async Task RestoreMeasurementAsync(int measurementId)
     {
         using var context = _contextFactory.CreateDbContext();
-        var measurement = await context.Measurements.IgnoreQueryFilters().FirstOrDefaultAsync(m => m.Id == measurementId);
+        var measurement = await context.Measurements.IgnoreQueryFilters([FeedingContext.Deleted]).FirstOrDefaultAsync(m => m.Id == measurementId);
         if (measurement != null)
         {
             measurement.IsDeleted = false;

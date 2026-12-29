@@ -4,117 +4,75 @@ using Microsoft.EntityFrameworkCore;
 namespace Feeding.Services;
 
 /// <summary>
-/// Singleton service that tracks the current sleep state in memory.
-/// Single source of truth for any UI that needs to know "is baby asleep?" or
-/// "when did this sleep start?" — both NowCard and SleepSheet bind to this
-/// instead of hitting the DB on every refresh.
-///
-/// Synchronised with the DB on startup via <see cref="InitializeAsync"/>;
-/// mutated via <see cref="SetSleeping"/> / <see cref="SetAwake"/> from
-/// <c>SleepSessionService</c> whenever a session starts or ends, regardless of
-/// which circuit triggered the change.
+/// Whether each child is asleep and since when, kept in memory. Read again from the database when any program changes something
+/// (<see cref="ReloadAsync"/>), and set by <c>SleepSessionService</c> as a sleep starts or ends. What's asked and set is the child's whom the work is about.
 /// </summary>
-public class SleepStateSingleton : IKeptInMemory
+public class SleepStateSingleton(IDbContextFactory<FeedingContext> contextFactory) : IKeptInMemory
 {
-    private bool _isCurrentlySleeping;
-    private DateTime? _currentStartTimeUtc;
     private readonly object _lockObject = new();
-    private readonly IDbContextFactory<FeedingContext> _contextFactory;
+    private readonly Dictionary<int, DateTime> _asleepSince = [];
 
-    /// <summary>Raised when sleep state OR start time changes.</summary>
+    /// <summary>Raised when any child's sleep state OR start time changes.</summary>
     public event EventHandler? OnSleepStateChanged;
 
-    public SleepStateSingleton(IDbContextFactory<FeedingContext> contextFactory)
-    {
-        _contextFactory = contextFactory;
-    }
-
-    /// <summary>
-    /// Loads the current sleep state + start time from the DB on startup.
-    /// </summary>
+    /// <summary>Loads it when the program starts. If that fails, everyone's awake.</summary>
     public async Task InitializeAsync()
     {
         try
         {
-            var active = await FindActiveAsync(CancellationToken.None);
-
-            lock (_lockObject)
-            {
-                _isCurrentlySleeping = active is not null;
-                _currentStartTimeUtc = active is DateTime dt
-                    ? DateTime.SpecifyKind(dt, DateTimeKind.Utc)
-                    : (DateTime?)null;
-            }
+            await ReloadAsync(CancellationToken.None);
         }
         catch
         {
-            // If init fails, default to awake / no start.
-            lock (_lockObject)
-            {
-                _isCurrentlySleeping = false;
-                _currentStartTimeUtc = null;
-            }
+            Set([]);
         }
     }
 
-    /// <summary>Reads the state again after another program changed it, raising <see cref="OnSleepStateChanged"/> if it differs.</summary>
+    /// <summary>Reads every child's again, out of any request, raising <see cref="OnSleepStateChanged"/> if one differs.</summary>
     public async Task ReloadAsync(CancellationToken ct)
     {
-        if (await FindActiveAsync(ct) is { } start) SetSleeping(start);
-        else SetAwake();
-    }
-
-    private async Task<DateTime?> FindActiveAsync(CancellationToken ct)
-    {
-        using var context = _contextFactory.CreateDbContext();
-        // 24h freshness window — same safeguard used by
-        // SleepSessionService.EndCurrentSleepSessionAsync. Stops ancient
-        // never-ended orphans (months-old sessions whose EndTime was
-        // never set) from making the dashboard claim "asleep" forever
-        // on every container restart.
+        using var all = WhoseRecords.Everyone();
+        using var context = contextFactory.CreateDbContext();
+        // As SleepSessionService.EndCurrentSleepSessionAsync: one started more than a day ago was only never ended.
         var freshnessThreshold = DateTime.UtcNow.AddHours(-24);
-        return await context.SleepSessions
-            .Where(s => s.EndTime == null && !s.IsDeleted && s.StartTime >= freshnessThreshold)
-            .OrderByDescending(s => s.StartTime)
-            .Select(s => (DateTime?)s.StartTime)
-            .FirstOrDefaultAsync(ct);
+        var asleep = await context.SleepSessions.Where(s => s.EndTime == null && !s.IsDeleted && s.StartTime >= freshnessThreshold)
+            .GroupBy(s => s.BabyId).Select(s => new { Baby = s.Key, Start = s.Max(x => x.StartTime) }).ToDictionaryAsync(s => s.Baby, s => Utc(s.Start), ct);
+        Set(asleep);
     }
 
-    public bool IsCurrentlySleeping
+    private void Set(Dictionary<int, DateTime> asleep)
     {
-        get
+        bool changed;
+        lock (_lockObject)
         {
-            lock (_lockObject) return _isCurrentlySleeping;
+            changed = _asleepSince.Count != asleep.Count || asleep.Any(a => !_asleepSince.TryGetValue(a.Key, out var since) || since != a.Value);
+            _asleepSince.Clear();
+            foreach (var (baby, since) in asleep) _asleepSince[baby] = since;
         }
+
+        if (changed) OnSleepStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// UTC start time of the currently-active sleep session, or null when awake.
-    /// Subscribe to <see cref="OnSleepStateChanged"/> to react to changes.
-    /// </summary>
+    public bool IsCurrentlySleeping => CurrentStartTimeUtc is not null;
+
+    /// <summary>When the sleep under way started, or null when awake.</summary>
     public DateTime? CurrentStartTimeUtc
     {
         get
         {
-            lock (_lockObject) return _currentStartTimeUtc;
+            lock (_lockObject) return _asleepSince.TryGetValue(WhoseRecords.Baby, out var since) ? since : null;
         }
     }
 
-    /// <summary>
-    /// Mark baby as sleeping with a specific session start (UTC). If startTimeUtc
-    /// is null, defaults to now. No-op if state + start time are unchanged.
-    /// </summary>
+    /// <summary>Asleep since then, or since now. Nothing happens when that's known already.</summary>
     public void SetSleeping(DateTime? startTimeUtc = null)
     {
-        var start = (startTimeUtc ?? DateTime.UtcNow);
-        if (start.Kind != DateTimeKind.Utc) start = DateTime.SpecifyKind(start, DateTimeKind.Utc);
-
+        var (baby, start) = (WhoseRecords.Baby, Utc(startTimeUtc ?? DateTime.UtcNow));
         bool changed;
         lock (_lockObject)
         {
-            changed = !_isCurrentlySleeping || _currentStartTimeUtc != start;
-            _isCurrentlySleeping = true;
-            _currentStartTimeUtc = start;
+            changed = !_asleepSince.TryGetValue(baby, out var since) || since != start;
+            _asleepSince[baby] = start;
         }
 
         if (changed) OnSleepStateChanged?.Invoke(this, EventArgs.Empty);
@@ -122,24 +80,18 @@ public class SleepStateSingleton : IKeptInMemory
 
     public void SetAwake()
     {
+        var baby = WhoseRecords.Baby;
         bool changed;
-        lock (_lockObject)
-        {
-            changed = _isCurrentlySleeping || _currentStartTimeUtc is not null;
-            _isCurrentlySleeping = false;
-            _currentStartTimeUtc = null;
-        }
-
+        lock (_lockObject) changed = _asleepSince.Remove(baby);
         if (changed) OnSleepStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>
-    /// Generic state update kept for callers that only know "asleep / awake"
-    /// without a start time. Prefer <see cref="SetSleeping(DateTime?)"/>.
-    /// </summary>
+    /// <summary>For callers that only know "asleep or awake". Prefer <see cref="SetSleeping(DateTime?)"/>.</summary>
     public void UpdateState(bool isAsleep)
     {
         if (isAsleep) SetSleeping();
         else SetAwake();
     }
+
+    private static DateTime Utc(DateTime at) => at.Kind == DateTimeKind.Utc ? at : DateTime.SpecifyKind(at, DateTimeKind.Utc);
 }

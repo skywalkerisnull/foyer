@@ -237,7 +237,7 @@ public class FeedingService
     {
         using var context = _contextFactory.CreateDbContext();
         return await context.FeedingEntries
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .OrderByDescending(x => x.DateTime)
             .ThenByDescending(x => x.Id)
             .ToListAsync();
@@ -247,7 +247,7 @@ public class FeedingService
     {
         using var context = _contextFactory.CreateDbContext();
         var entry = await context.FeedingEntries
-            .IgnoreQueryFilters()
+            .IgnoreQueryFilters([FeedingContext.Deleted])
             .FirstOrDefaultAsync(x => x.Id == id);
 
         if (entry != null)
@@ -266,7 +266,7 @@ public class FeedingService
     {
         using var context = _contextFactory.CreateDbContext();
         var query = includeDeleted
-            ? context.FeedingEntries.IgnoreQueryFilters()
+            ? context.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted])
             : context.FeedingEntries.AsQueryable();
         return await query
             .AsNoTracking()
@@ -283,8 +283,8 @@ public class FeedingService
         using var context = _contextFactory.CreateDbContext();
         
         // Clear existing data
-        var existingMeasurements = await context.Measurements.IgnoreQueryFilters().ToListAsync();
-        var existingEntries = await context.FeedingEntries.IgnoreQueryFilters().ToListAsync();
+        var existingMeasurements = await context.Measurements.IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync();
+        var existingEntries = await context.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted]).ToListAsync();
         context.Measurements.RemoveRange(existingMeasurements);
         context.FeedingEntries.RemoveRange(existingEntries);
         await context.SaveChangesAsync();
@@ -700,7 +700,7 @@ public class FeedingService
     {
         using var context = _contextFactory.CreateDbContext();
         
-        var totalEntries = await context.FeedingEntries.IgnoreQueryFilters().CountAsync();
+        var totalEntries = await context.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted]).CountAsync();
         var activeEntries = await context.FeedingEntries.CountAsync();
         var deletedEntries = totalEntries - activeEntries;
         

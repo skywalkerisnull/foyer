@@ -7,7 +7,8 @@ import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
 
-// Who all of this is about. Today's app uses the same details.
+// The children all of this is about. Every method about one child's records takes baby_id: left out, it's the only child there is; with
+// several (one that's put away counts too) it's INVALID_ARGUMENT, and one there isn't is NOT_FOUND. A record of another child is NOT_FOUND too.
 service BabyService {
   // Empty where nothing has been said.
   rpc GetBaby(GetBabyRequest) returns (GetBabyResponse) {
@@ -22,6 +23,32 @@ service BabyService {
     option (google.api.http) = {
       put: "/v1/baby"
       body: "baby"
+      response_body: "baby"
+    };
+  }
+
+  // In the order they're shown, those put away included.
+  rpc ListBabies(ListBabiesRequest) returns (ListBabiesResponse) {
+    option (google.api.http) = {get: "/v1/babies"};
+  }
+
+  // A child needs no sign-in. The same client_id again answers with the one it made.
+  rpc CreateBaby(CreateBabyRequest) returns (CreateBabyResponse) {
+    option (google.api.http) = {
+      post: "/v1/babies"
+      body: "baby"
+      response_body: "baby"
+    };
+  }
+
+  // FAILED_PRECONDITION when anything was ever recorded for them, or they're the only one: put them away instead, with UpdateBaby.
+  rpc DeleteBaby(DeleteBabyRequest) returns (DeleteBabyResponse) {
+    option (google.api.http) = {delete: "/v1/babies/{id}"};
+  }
+
+  rpc RestoreBaby(RestoreBabyRequest) returns (RestoreBabyResponse) {
+    option (google.api.http) = {
+      post: "/v1/babies/{id}:restore"
       response_body: "baby"
     };
   }
@@ -49,9 +76,29 @@ message Baby {
   string notes = 6;
   // Unset until something is saved.
   google.protobuf.Timestamp update_time = 7;
+  // Output only. UpdateBaby changes the child of its baby_id, and refuses details read of another.
+  int32 id = 8;
+  // A UUID, when creating.
+  string client_id = 9;
+  // Not offered any more, with every record kept. Left out when updating: as it was. The last one that isn't can't be.
+  optional bool put_away = 10;
+  // Lowest first. Left out: as it was, or last.
+  optional int32 sort_order = 11;
+  // Output only. There were details of this child that couldn't be read when they were brought here, so they're missing until typed in again.
+  bool details_lost = 12;
+  // Output only.
+  bool deleted = 13;
 }
 
-message GetBabyRequest {}
+message GetBabyRequest { int32 baby_id = 1; }
 message GetBabyResponse { Baby baby = 1; }
-message UpdateBabyRequest { Baby baby = 1; }
+message UpdateBabyRequest { Baby baby = 1; int32 baby_id = 2; }
 message UpdateBabyResponse { Baby baby = 1; }
+message ListBabiesRequest { bool show_deleted = 1; }
+message ListBabiesResponse { repeated Baby babies = 1; }
+message CreateBabyRequest { Baby baby = 1; }
+message CreateBabyResponse { Baby baby = 1; }
+message DeleteBabyRequest { int32 id = 1; }
+message DeleteBabyResponse {}
+message RestoreBabyRequest { int32 id = 1; }
+message RestoreBabyResponse { Baby baby = 1; }

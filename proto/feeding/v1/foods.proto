@@ -113,6 +113,9 @@ message Food {
 
   // Only sent: a yes to a new name with these foods in it, which have been reacted to, when made_from doesn't say so. As PlannedMeal's.
   repeated int32 even_if_reacted = 19;
+  // Only sent, and in place of even_if_reacted when there are several children, as a food is every child's: each who isn't put away is asked about by their own reactions, and a yes is a child
+  // and a food, such as "2-7". The refusal gives them for this field. A yes is only to those: with another child or food, it's asked again about them all.
+  repeated string also_if_reacted = 25;
 
   // Read only. The allergens it's made from, by name, at any remove: deleted ones too, as deleting egg takes none out of an omelette. Not itself.
   repeated string made_from_allergens = 20;
@@ -155,22 +158,26 @@ message ListFoodsRequest {
   // Whose today it is, such as Australia/Sydney. Left out: UTC.
   string time_zone = 1;
   bool show_deleted = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message GetFoodRequest {
   int32 id = 1;
   string time_zone = 2;
+  // Whose, as BabyService says.
+  int32 baby_id = 3;
 }
 message ListFoodKindsRequest {}
 message ListFoodKindsResponse { repeated FoodKind kinds = 1; }
-message ListAllergensRequest { string time_zone = 1; }
+message ListAllergensRequest { string time_zone = 1; int32 baby_id = 2; }
 message ListAllergensResponse { repeated Allergen allergens = 1; }
 message ListFoodsResponse { repeated Food foods = 1; }
 message GetFoodResponse { Food food = 1; }
-message CreateFoodRequest { Food food = 1; }
+message CreateFoodRequest { Food food = 1; int32 baby_id = 2; }
 message CreateFoodResponse { Food food = 1; }
-message UpdateFoodRequest { Food food = 1; }
+message UpdateFoodRequest { Food food = 1; int32 baby_id = 2; }
 message UpdateFoodResponse { Food food = 1; }
 message DeleteFoodRequest { int32 id = 1; }
 message DeleteFoodResponse {}
-message RestoreFoodRequest { int32 id = 1; }
+message RestoreFoodRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreFoodResponse { Food food = 1; }

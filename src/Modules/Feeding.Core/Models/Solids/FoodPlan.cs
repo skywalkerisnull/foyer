@@ -1,8 +1,9 @@
 namespace Feeding.Models.Solids;
 
-public class FoodPlan : IMadeOnce
+public class FoodPlan : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <summary>Made by whoever records it, before sending. Null for anything today's app recorded.</summary>
     public Guid? ClientId { get; set; }

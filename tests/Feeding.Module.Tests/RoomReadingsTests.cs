@@ -1,6 +1,7 @@
 using Feeding.Contracts.V1;
 using Feeding.Module.Api;
 using Feeding.Module.Tests.Api;
+using Feeding.Module.Tests.Web;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
@@ -56,6 +57,26 @@ public class RoomReadingsTests(Containers containers)
         // The next round, and both servers at once.
         await CountAsync(app, "UPDATE \"EnvironmentReadings\" SET \"RecordedAt\" = \"RecordedAt\" - interval '5 minutes'; ");
         await Task.WhenAll(app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct), other.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct));
+        Assert.Equal(4, await CountAsync(app));
+    }
+
+    [Fact]
+    public async Task Turned_off_the_rooms_arent_read_and_what_was_is_back_when_its_on()
+    {
+        var (server, address) = await SensorAsync();
+        await using var _ = server;
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:NurseryChannel=1", "--Ecowitt:PollMinutes=5", "--Ecowitt:BaseUrl=" + address);
+        await UntilAsync(async () => await CountAsync(app) == 2);
+        await app.TurnAsync(Switches.Room, false);
+        await CountAsync(app, "UPDATE \"EnvironmentReadings\" SET \"RecordedAt\" = \"RecordedAt\" - interval '5 minutes'; ");
+        await app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct);
+        Assert.Equal(2, await CountAsync(app));
+        var browser = await app.SignInAsync("sam");
+        Assert.DoesNotContain("21.5", await browser.PageAsync("/feeding/today"), StringComparison.Ordinal);
+        await app.TurnAsync(Switches.Room, true);
+        using var api = await app.ApiAsync();
+        Assert.Equal(21.5, (await api.GetAsync<GetRoomResponse>("room")).TemperatureC);
+        await app.Services.GetRequiredService<RoomReadings>().TakeAsync(Ct);
         Assert.Equal(4, await CountAsync(app));
     }
 

@@ -55,6 +55,9 @@ public sealed class Posted(IReadOnlyDictionary<string, string> values)
 
     private readonly IReadOnlyDictionary<string, string> values = values;
     private IEnumerable<string> Fields => values.Keys;
+
+    /// <summary>All that was entered, as it's sent, but for what every form has (LogShell).</summary>
+    public IEnumerable<(string Field, string Value)> Typed => values.Where(v => v.Key is not ("_handler" or "__RequestVerificationToken" or "seen" or "opened" or "client_id" or CurrentBaby.Field)).Select(v => (v.Key, v.Value));
     public bool Has(string field) => values.ContainsKey(field);
 
     /// <summary>

@@ -12,6 +12,29 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
     private static readonly LocatorAssertionsToBeHiddenOptions Back = new() { Timeout = 25_000 };
 
     /// <summary>Signed in, with Today and the logging pages kept on the phone.</summary>
+    /// <summary>Asked again until it's so. Not WaitForFunction, which takes a promise itself for a yes.</summary>
+    private static async Task UntilAsync(IPage page, string so)
+    {
+        for (var tries = 0; !await IsAsync(); tries++)
+        {
+            Assert.True(tries < 225, "Never so: " + so);
+            await Task.Delay(200, TestContext.Current.CancellationToken);
+        }
+
+        async Task<bool> IsAsync()
+        {
+            try
+            {
+                return await page.EvaluateAsync<bool>(so);
+            }
+            catch (PlaywrightException e) when (e.Message.Contains("Execution context was destroyed", StringComparison.Ordinal))
+            {
+                // Asked as the page was going to another, which it does by itself once what was kept is sent. Asked again of that one.
+                return false;
+            }
+        }
+    }
+
     private async Task<Visit> ReadyAsync(FeedingApp app)
     {
         var visit = await Visit.StartAsync(Browsers, app, true, 390, false);
@@ -196,6 +219,264 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await BackAsync(app, visit);
         using var after = await app.ApiAsync();
         Assert.Single((await after.GetAsync<ListDosesResponse>("doses")).Doses);
+    }
+
+    [Fact]
+    public async Task What_waits_for_one_child_isnt_among_anothers_records()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        // The form is the first's, by its address, and what's looked at before and after is the second's.
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}", new() { WaitUntil = WaitUntilState.NetworkIdle });
+        await page.GotoAsync(app.Address + "feeding/today", new() { WaitUntil = WaitUntilState.NetworkIdle });
+        await UntilAsync(page, $"async () => (await (await (await caches.open('foyer-pages-v1')).match('/feeding/today')).text()).includes('data-baby=\"{second}\"')");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/dose?baby=1");
+        Assert.Equal("1", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+        await page.Locator("input[name=time]").FillAsync("00:01");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", "1");
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+        // The bar over every page has it, and says whose it is. The other's records don't.
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Wren: Panadol 00:01");
+        await Expect(page.Locator("#today [data-medicine]")).ToContainTextAsync("As of ");
+        await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
+        await BackAsync(app, visit);
+        using var after = await app.ApiAsync();
+        Assert.Single((await after.GetAsync<ListDosesResponse>("doses?baby_id=1")).Doses);
+        Assert.Empty((await after.GetAsync<ListDosesResponse>($"doses?baby_id={second}")).Doses);
+        // Sent meanwhile, and still the child they were looking at.
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+    }
+
+    private static async Task<int> TwoAsync(FeedingApp app)
+    {
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        var second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        // Nobody is offered a medicine till it's said they have it.
+        await api.PutAsync<Medicine>($"medicines/{medicine.Id}?baby_id={second}", medicine);
+        return second;
+    }
+
+    [Fact]
+    public async Task Each_childs_pages_are_kept_and_what_waits_is_theirs()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return (await Promise.all([1, {second}].flatMap(b => ['today', 'log', 'log/feed', 'log/dose', 'log/solids', 'log/reaction'].map(p => kept.match(`/feeding/${{p}}?baby=${{b}}`))))).every(Boolean); }}");
+        // Keeping them wasn't someone looking at them.
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", "1");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + $"feeding/log/dose?baby={second}");
+        await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
+        Assert.Equal($"{second}", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+        await visit.LooksRightAsync("offline-jay-390");
+        await Button(page, "Save").ClickAsync();
+        // Back to the child it was given to, and not to whoever was looked at last when Today was kept.
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#today .waits")).ToContainTextAsync("Jay: Panadol");
+        // The plus has no child in its address, and is for the page's.
+        await page.Locator("nav.tabs a.plus").ClickAsync();
+        await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
+        // To the other, with no connection.
+        await page.Locator("nav.kids").GetByRole(AriaRole.Link, new() { Name = "Wren" }).ClickAsync();
+        await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Wren");
+        await page.GotoAsync(app.Address + "feeding/today?baby=1");
+        await Expect(page.Locator("#today .waits")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#today [data-medicine]")).Not.ToContainTextAsync("Given at");
+        // A page that isn't kept isn't another's instead.
+        await page.GotoAsync(app.Address + "feeding/log/dose?baby=99");
+        await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("form [name=baby]")).ToHaveCountAsync(0);
+        await BackAsync(app, visit);
+        using var after = await app.ApiAsync();
+        Assert.Empty((await after.GetAsync<ListDosesResponse>("doses?baby_id=1")).Doses);
+        Assert.Single((await after.GetAsync<ListDosesResponse>($"doses?baby_id={second}")).Doses);
+    }
+
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task One_kept_until_its_kind_was_turned_off_says_so_and_goes_once_its_on_again(bool household)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await page.GotoAsync(app.Address + $"feeding/log/nappy?baby={second}");
+        await app.TurnAsync(Feeding.Module.Switches.Nappies, false, household ? null : second);
+        visit.Away = true;
+        await app.GoAsync();
+        await page.Locator("#main input[name=wet][value='2']").CheckAsync(new() { Force = true });
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Jay: Nappy");
+        await BackAsync(app, visit);
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Nappies is turned off", new() { Timeout = 20_000 });
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Jay: Nappy");
+        await visit.LooksRightAsync($"features-kept-{(household ? "home" : "child")}-390");
+        using var api = await app.ApiAsync();
+        await app.TurnAsync(Feeding.Module.Switches.Nappies, true, household ? null : second);
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await UntilAsync(page, "() => !JSON.parse(localStorage.getItem('foyer.outbox') ?? '[]').length");
+        Assert.Single((await api.GetAsync<ListNappiesResponse>($"nappies?baby_id={second}")).Nappies);
+        Assert.Empty((await api.GetAsync<ListNappiesResponse>("nappies?baby_id=1")).Nappies);
+    }
+
+    /// <summary>With the one it's off for being the last looked at, which is whose the pages with no child in their address are.</summary>
+    [Fact]
+    public async Task Whats_off_for_one_child_isnt_kept_for_them_and_still_is_for_the_other()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        string Kept(int baby, string kind) => $"!!(await kept.match('/feeding/log/{kind}?baby={baby}'))";
+        await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(second, "solids")}; }}");
+        await app.TurnAsync(Feeding.Module.Switches.Solids, false, second);
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        // As js/offline.js says it, more than once: the first clears away, and the next must put nothing back and take nothing more. After each, the other's are still there: that may be the last with a connection.
+        for (var i = 0; i < 3; i++)
+        {
+            await page.EvaluateAsync("async () => (await navigator.serviceWorker.ready).active.postMessage('save')");
+            await Task.Delay(2500, TestContext.Current.CancellationToken);
+            Assert.True(await page.EvaluateAsync<bool>($"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(1, "reaction")}; }}"), $"after {i + 1}");
+        }
+
+        await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return {Kept(1, "solids")} && {Kept(1, "reaction")} && {Kept(second, "feed")} && !{Kept(second, "solids")} && !{Kept(second, "reaction")}; }}");
+        // The way to the other's is to one that's there.
+        await page.GotoAsync(app.Address + "feeding/log/solids?baby=1");
+        await page.Locator("nav.kids").GetByRole(AriaRole.Link, new() { Name = "Jay" }).ClickAsync();
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+
+        // With no signal the other's open, as theirs, and there's none for the one it's off for.
+        visit.Away = true;
+        await app.GoAsync();
+        foreach (var kind in (string[])["solids", "reaction"])
+        {
+            await page.GotoAsync(app.Address + $"feeding/log/{kind}?baby=1");
+            await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Wren");
+            Assert.Equal("1", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+            await page.GotoAsync(app.Address + $"feeding/log/{kind}?baby={second}");
+            await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+            await Expect(page.Locator("form [name=baby]")).ToHaveCountAsync(0);
+        }
+    }
+
+    /// <summary>The tabs say no child. What's kept under their address is whoever's it was when it was kept, and that isn't anyone choosing.</summary>
+    [Fact]
+    public async Task With_no_signal_a_tab_goes_to_the_child_last_looked_at_or_to_nobody()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await UntilAsync(page, $"async () => {{ const kept = await caches.open('foyer-pages-v1'); return !!(await kept.match('/feeding/today?baby={second}')) && !!(await kept.match('/feeding/today?baby=1')) && !!(await kept.match('/feeding/log/dose?baby={second}')) && (await (await kept.match('/feeding/today'))?.text() ?? '').includes('data-baby=\"1\"'); }}");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await Expect(page.Locator("#today")).ToHaveAttributeAsync("data-baby", $"{second}");
+        // By its address, as from Foyer's own Home, and by the tab.
+        foreach (var plain in (string[])["feeding/today", "feeding/log/dose"])
+        {
+            await page.GotoAsync(app.Address + plain);
+            await page.WaitForURLAsync(app.Address + plain + $"?baby={second}");
+            await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
+        }
+
+        // Theirs isn't there: nobody's, and never the other's in its place.
+        await page.EvaluateAsync($"async () => (await caches.open('foyer-pages-v1')).delete('/feeding/today?baby={second}')");
+        await page.GotoAsync(app.Address + "feeding/today");
+        await page.WaitForURLAsync(app.Address + $"feeding/today?baby={second}");
+        await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#today")).ToHaveCountAsync(0);
+    }
+
+    /// <summary>A meal kept for one, and then the reaction to it: never on a form that's another's.</summary>
+    [Fact]
+    public async Task On_from_a_meal_to_its_reaction_stays_with_the_child()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        var second = await TwoAsync(app);
+        using (var api = await app.ApiAsync()) await api.PostAsync<Food>($"foods?baby_id={second}", new Food { Name = "Egg", Tier = FoodTier.Ingredient });
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        await UntilAsync(page, $"async () => !!(await (await caches.open('foyer-pages-v1')).match('/feeding/log/reaction?baby={second}'))");
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + $"feeding/log/solids?baby={second}");
+        await page.Locator("[name=food_ids]").First.CheckAsync(new() { Force = true });
+        await page.Locator("#main button[name=then]").ClickAsync();
+        await Expect(page.Locator(".kept-meal")).ToBeVisibleAsync();
+        await Expect(page.Locator("nav.kids [aria-current]")).ToHaveTextAsync("Jay");
+        Assert.Equal($"{second}", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+    }
+
+    /// <summary>Kept while there was one child, it says nothing of whose it is. By the time it's opened there may be another it could be taken for.</summary>
+    [Fact]
+    public async Task A_form_kept_before_there_was_a_second_child_says_whose_it_is()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using (var api = await app.ApiAsync())
+        {
+            await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+            await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        }
+
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        // Added on another phone. This one hears of it by opening a page, and keeps the rest again only later.
+        int second;
+        using (var api = await app.ApiAsync()) second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        await page.GotoAsync(app.Address + "feeding/today");
+        await Expect(page.Locator("nav.kids a")).ToHaveCountAsync(2);
+        Assert.DoesNotContain("data-children", await page.EvaluateAsync<string>("async () => (await (await caches.open('foyer-pages-v1')).match('/feeding/log/dose')).text()"), StringComparison.Ordinal);
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/dose");
+        await Expect(page.Locator("#main .head .lead")).ToHaveTextAsync("Wren");
+        Assert.Equal("1", await page.Locator("#main form [name=baby]").First.InputValueAsync());
+        await visit.LooksRightAsync("offline-kept-before-390");
+        // Never for the one it wasn't kept for.
+        await page.GotoAsync(app.Address + $"feeding/log/dose?baby={second}");
+        await Expect(page.Locator("html[data-offline]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("form [name=baby]")).ToHaveCountAsync(0);
+        await page.GotoAsync(app.Address + "feeding/log/dose");
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today")).ToBeVisibleAsync();
+        await Expect(page.Locator("#sync-bar")).ToContainTextAsync("Wren: Panadol");
+        // One that nobody here can name offers nothing.
+        await page.EvaluateAsync("() => localStorage.setItem('feeding.children', JSON.stringify({ 8: 'Jay', 9: 'Ash' }))");
+        await page.GotoAsync(app.Address + "feeding/log/dose");
+        await Expect(page.Locator("#main .wrong")).ToContainTextAsync("can't say whose it is");
+        await Expect(page.Locator("#main form")).ToHaveCountAsync(0);
+        await BackAsync(app, visit);
+        using var after = await app.ApiAsync();
+        Assert.Single((await after.GetAsync<ListDosesResponse>("doses?baby_id=1")).Doses);
+        Assert.Empty((await after.GetAsync<ListDosesResponse>($"doses?baby_id={second}")).Doses);
+    }
+
+    [Fact]
+    public async Task With_one_child_a_kept_page_names_nobody()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using (var api = await app.ApiAsync()) await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        await using var visit = await ReadyAsync(app);
+        visit.Away = true;
+        await app.GoAsync();
+        await visit.Page.GotoAsync(app.Address + "feeding/log/nappy");
+        await Expect(visit.Page.Locator("#main form")).ToHaveCountAsync(1);
+        await Expect(visit.Page.Locator("#main")).Not.ToContainTextAsync("Wren");
     }
 
     [Fact]
@@ -507,6 +788,33 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         using var after = await app.ApiAsync();
         Assert.Equal(["Egg", "Kiwi", "Pear"], (await after.GetAsync<ListFoodsResponse>("foods")).Foods.Where(f => f.TimesGiven == 1).Select(f => f.Name));
         Assert.Equal(["Egg"], Assert.Single((await after.GetAsync<ListReactionsResponse>("reactions")).Reactions).Foods.Select(f => f.Name));
+    }
+
+    [Fact]
+    public async Task Kept_for_two_children_it_says_both_and_is_recorded_for_both()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        int jay;
+        using (var before = await app.ApiAsync())
+        {
+            await before.FoodAsync("Pear");
+            await before.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+            jay = (await before.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        }
+
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/solids");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Pear" }).CheckAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Jay" }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToContainTextAsync("Wren and Jay: Pear");
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        foreach (var baby in (int[])[1, jay])
+            Assert.Equal("Pear", Assert.Single((await api.GetAsync<ListServingsResponse>($"servings?first={DateTime.UtcNow.AddDays(-1):yyyy-MM-dd}&last={DateTime.UtcNow.AddDays(1):yyyy-MM-dd}&baby_id={baby}")).Servings).Name);
     }
 
     [Fact]

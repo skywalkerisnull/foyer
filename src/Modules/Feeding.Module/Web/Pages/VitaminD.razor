@@ -1,4 +1,5 @@
 @page "/feeding/vitamin-d"
+@attribute [NeedsFeature(Switches.VitaminD)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -6,8 +7,8 @@
 <PageTitle>Vitamin D</PageTitle>
 @if (answer is not null)
 {
-    <div class="wrap narrow fd" id="vitamin-d" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><Up /><h1>Vitamin D</h1></div>
+    <div class="wrap narrow fd" id="vitamin-d" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>Vitamin D</h1><WhosePage /></div>
         <section id="live-vitamin-d" data-fresh>
             <p class="state"><Icon Name="@(answer.Days[^1].Given ? "check" : "bell")" /><strong>@(answer.Days[^1].Given ? "Given today" : "Not given yet today")@(How.Length > 0 ? $", {How}" : "")</strong></p>
             <dl class="sums three" style="@Marks.Colour("dose")">
@@ -41,15 +42,25 @@
                     {
                         <LogLink Kind="dose" Medicine="m.Id" Class="btn p"><Icon Name="plus" />Give @m.Name</LogLink>
                     }
-                    <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
-                    @if (medicines.Count == 0 && Rights.Medicines)
+                    @if (On[Switches.Feeds])
                     {
-                        <a class="btn" href="/feeding/medicines/new"><Icon Name="plus" />Add it as a medicine</a>
+                        <LogLink Kind="feed" Class="btn"><Icon Name="feeding" />Log a feed</LogLink>
+                    }
+                    @if (!On[Switches.Medicines])
+                    {
+                    }
+                    else if (medicines.Count == 0 && Rights.Medicines && answer.UnsaidMedicineIds.Count > 0)
+                    {
+                        <a class="btn named" href="@Api.To("/feeding/medicines")">Say whether @name has it as a medicine</a>
+                    }
+                    else if (medicines.Count == 0 && Rights.Medicines)
+                    {
+                        <a class="btn" href="@Api.To("/feeding/medicines/new")"><Icon Name="plus" />Add it as a medicine</a>
                     }
                 </div>
             }
         </section>
-        <p class="n">Tick it when you log a feed, or give a medicine called “Vitamin D”.</p>
+        <p class="n">@(On[Switches.Feeds] ? On[Switches.Medicines] ? "Tick it when you log a feed, or give a medicine called “Vitamin D”." : "Tick it when you log a feed." : On[Switches.Medicines] ? "Give a medicine called “Vitamin D”." : "It can't be recorded while feeds and medicines are both turned off.")</p>
     </div>
 }
 
@@ -57,12 +68,14 @@
     private GetVitaminDResponse? answer;
     private IReadOnlyList<Medicine> medicines = [];
     private string version = "";
+    private string name = "";
     private string How => Words.And([.. new[] { answer!.FeedsToday > 0 ? $"{Words.Count(answer.FeedsToday, "time", "times")} with a feed" : "", answer.DosesToday > 0 ? Words.Count(answer.DosesToday, "time", "times") + " as a medicine" : "" }.Where(s => s.Length > 0)]);
 
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
+        name = await Api.NameAsync() is { Length: > 0 } called ? called : "this child";
         answer = await Api.VitaminDAsync(Home.Zone.Id, default);
-        if (answer.MedicineIds.Count > 0) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];
+        if (answer.MedicineIds.Count > 0 && On[Switches.Medicines]) medicines = [.. (await Api.MedicinesAsync(default)).Where(m => answer.MedicineIds.Contains(m.Id))];
     }
 }

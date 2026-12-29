@@ -1,5 +1,6 @@
 @page "/feeding/meals/new"
 @page "/feeding/meals/{Id:int}"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Rights Rights

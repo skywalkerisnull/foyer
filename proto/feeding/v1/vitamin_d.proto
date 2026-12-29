@@ -3,6 +3,7 @@ syntax = "proto3";
 package feeding.v1;
 
 import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
 
 option csharp_namespace = "Feeding.Contracts.V1";
 
@@ -16,12 +17,20 @@ service VitaminDService {
 message GetVitaminDRequest {
   // An IANA name, such as Australia/Sydney: it decides when each day began.
   string time_zone = 1;
+  // Whose, as BabyService says.
+  int32 baby_id = 2;
 }
 
 message VitaminDDay {
   // YYYY-MM-DD.
   string date = 1;
   bool given = 2;
+}
+
+// A feed it was ticked with.
+message VitaminDFeed {
+  int32 feed_id = 1;
+  google.protobuf.Timestamp time = 2;
 }
 
 message GetVitaminDResponse {
@@ -33,6 +42,10 @@ message GetVitaminDResponse {
   // Today, ticked with a feed, and as doses.
   int32 feeds_today = 4;
   int32 doses_today = 5;
-  // The active medicines that are vitamin D by name, in the household's order.
+  // The medicines this child is given that are vitamin D by name, in the household's order.
   repeated int32 medicine_ids = 6;
+  // The household's others of that name, while nobody has said whether this child has them.
+  repeated int32 unsaid_medicine_ids = 7;
+  // The feeds it was ticked with on those days, newest first. They count towards when it may next be given, whatever is turned off.
+  repeated VitaminDFeed feeds = 8;
 }

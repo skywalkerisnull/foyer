@@ -52,7 +52,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var db = new NpgsqlConnection(app.Tables);
         await db.OpenAsync(TestContext.Current.CancellationToken);
         await using var log = new NpgsqlCommand("""
-            INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
+            INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (1, now(), false, false, true, '135', false, now(), false);
             NOTIFY feeding_changed;
             """, db);
         await log.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
@@ -166,6 +166,65 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(page.Locator("#log [data-sleeping]").GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync();
     }
 
+    /// <summary>Another tab went on to the other child since, who's asleep. "Awake now" here would end their sleep.</summary>
+    [Fact]
+    public async Task An_open_sleep_form_and_a_foods_page_stay_with_their_child()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var egg = await api.PostAsync<Food>("foods", new Food { Name = "Egg", Tier = FoodTier.Ingredient });
+        await api.PostAsync<Reaction>("reactions?time_zone=UTC", new Reaction { Description = "Hives", Severity = ReactionSeverity.Mild, FoodIds = { egg.Id }, Time = Rest.Ago(1) });
+        var second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 1000, false);
+        var (page, other) = (visit.Page, await visit.Page.Context.NewPageAsync());
+        await page.GotoAsync(app.Address + "feeding/log/sleep?baby=1");
+        await visit.ListeningAsync();
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { BabyId = second, StartTime = Rest.Ago(1) });
+        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await page.BringToFrontAsync();
+        await api.PostAsync<Nappy>($"nappies?baby_id={second}", new Nappy { Wet = NappySize.Medium });
+        await Task.Delay(2_000, TestContext.Current.CancellationToken);
+        await Expect(page.Locator("[data-sleeping]").GetByRole(AriaRole.Button, new() { Name = "Asleep" })).ToBeVisibleAsync();
+        await Expect(page.Locator("[data-sleeping] [name=baby]").First).ToHaveValueAsync("1");
+        await Expect(page.Locator(".sleep-says")).ToHaveTextAsync("");
+        // Theirs does change it.
+        await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { BabyId = 1, StartTime = Rest.Ago(0.5) });
+        await Expect(page.Locator(".sleep-says")).ToHaveTextAsync("A sleep was started elsewhere.");
+        await Expect(page.Locator("[data-sleeping] [name=baby]").First).ToHaveValueAsync("1");
+
+        await page.GotoAsync(app.Address + $"feeding/foods/{egg.Id}?baby=1");
+        await visit.ListeningAsync();
+        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await page.BringToFrontAsync();
+        await Expect(page.Locator("#live-food")).ToContainTextAsync("Ask your doctor");
+        await page.EvaluateAsync("() => { document.getElementById('live-food').dataset.old = 'yes'; }");
+        await api.PostAsync<Nappy>($"nappies?baby_id={second}", new Nappy { Wet = NappySize.Medium });
+        await Expect(page.Locator("#live-food[data-old]")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#live-food")).ToContainTextAsync("Ask your doctor");
+    }
+
+    /// <summary>The row over the page is drawn without knowing whose it is when that takes too long. The page does know.</summary>
+    [Fact]
+    public async Task A_last_feed_asked_for_again_is_the_pages_own_childs()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var second = (await api.PostAsync<Baby>("babies", new Baby { Name = "Jay", ClientId = Rest.NewId() })).Id;
+        await api.PostAsync<Feed>("feeds?baby_id=1", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(3) });
+        await api.PostAsync<Feed>($"feeds?baby_id={second}", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(1) });
+        await using var visit = await Visit.StartAsync(Browsers, app, true, 1100, false);
+        var (page, other) = (visit.Page, await visit.Page.Context.NewPageAsync());
+        await page.GotoAsync(app.Address + "feeding/today?baby=1");
+        await visit.ListeningAsync();
+        await other.GotoAsync(app.Address + $"feeding/today?baby={second}");
+        await page.BringToFrontAsync();
+        await page.EvaluateAsync("() => { const last = document.getElementById('live-round'); last.closest('[data-baby]').removeAttribute('data-baby'); last.dataset.at = ''; last.textContent = ''; }");
+        await api.PostAsync<Nappy>("nappies?baby_id=1", new Nappy { Wet = NappySize.Medium });
+        await Expect(page.Locator("#live-round")).ToContainTextAsync("Wren: last feed 3h", new() { Timeout = 5_000 });
+    }
+
     [Fact]
     public async Task An_entry_open_to_be_changed_is_left_alone()
     {
@@ -195,7 +254,7 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await using var db = new NpgsqlConnection(app.Tables);
         await db.OpenAsync(TestContext.Current.CancellationToken);
         await using var log = new NpgsqlCommand("""
-            INSERT INTO "FeedingEntries" ("DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (now(), false, false, true, '135', false, now(), false);
+            INSERT INTO "FeedingEntries" ("BabyId", "DateTime", "IsBF", "IsEBM", "IsIF", "AmountFormula", "VitaminDAdministered", "CreatedAt", "IsDeleted") VALUES (1, now(), false, false, true, '135', false, now(), false);
             """, db);
         await log.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
         await Expect(page.Locator("#today .head")).ToContainTextAsync("No feeds yet");
@@ -239,10 +298,10 @@ public class LiveJourneyTests(Containers containers, Browsers browsers) : Journe
         await Expect(state).ToContainTextAsync("Wait until");
         Assert.Equal("Half", await page.Locator("[name=notes]").InputValueAsync());
         visit.Failing = "/feeding/medicines/states";
-        await page.RouteAsync("**/feeding/medicines/states", r => r.AbortAsync());
+        await page.RouteAsync("**/feeding/medicines/states?*", r => r.AbortAsync());
         await page.EvaluateAsync(Look);
         await Expect(state).ToContainTextAsync("As of ");
-        await page.UnrouteAsync("**/feeding/medicines/states");
+        await page.UnrouteAsync("**/feeding/medicines/states?*");
         await page.EvaluateAsync(Look);
         await Expect(state).Not.ToContainTextAsync("As of ");
     }

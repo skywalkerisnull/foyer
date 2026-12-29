@@ -1,4 +1,5 @@
 @page "/feeding/reactions"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject FeedingClient Api
 @inject Household Home
 @inject Live Live
@@ -7,11 +8,11 @@
 <PageTitle>Reactions</PageTitle>
 @if (reactions is not null)
 {
-    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-left="@Home.Left">
-        <div class="head"><Up /><h1>Reactions</h1></div>
+    <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
+        <div class="head"><Up /><h1>Reactions</h1><WhosePage /></div>
         @if (Rights.Log)
         {
-            <div class="btns"><a class="btn p" href="/feeding/log/reaction"><Icon Name="plus" />Record a reaction</a></div>
+            <div class="btns"><a class="btn p" href="@Api.To("/feeding/log/reaction")"><Icon Name="plus" />Record a reaction</a></div>
         }
         else
         {

@@ -14,7 +14,7 @@ public sealed class Sittings(FeedingClient api, Household home)
 
     public static string Address(string serving) => $"/feeding/solids/sitting/{serving}";
     /// <summary>The page it was opened from: the solids page, unless its address says another.</summary>
-    public static TimelineAt From(Microsoft.AspNetCore.Http.IQueryCollection query) => query.ContainsKey("view") || query.ContainsKey("back") ? TimelineAt.Of(query) : TimelineAt.FromPage("solids");
+    public static TimelineAt From(Microsoft.AspNetCore.Http.IQueryCollection query) => query.ContainsKey("view") || query.ContainsKey("back") ? TimelineAt.Of(query) : TimelineAt.FromPage("solids", TimelineAt.Of(query).Baby);
     /// <summary>What was done, for the address gone back to.</summary>
     public static string Done(SittingSaved saved) => saved.TakenOff is { } gone ? $"less-{gone}" : "saved";
     public static IReadOnlyList<int> Foods(Sitting s) => [.. s.Servings.Where(o => !o.HasMealId).SelectMany(o => o.Foods).Select(f => f.FoodId).Distinct()];

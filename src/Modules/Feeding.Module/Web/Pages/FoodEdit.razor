@@ -1,5 +1,6 @@
 @page "/feeding/foods/new"
 @page "/feeding/foods/{Id:int}"
+@attribute [NeedsFeature(Switches.Solids)]
 @inject FeedingClient Api
 @inject Household Home
 @if (ready)

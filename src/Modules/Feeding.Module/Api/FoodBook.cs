@@ -33,20 +33,23 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         public SolidFood? Find(int id) => ById.GetValueOrDefault(id);
 
         /// <summary>
-        /// Refuses with a question when any of <paramref name="these"/> has been reacted to and isn't among those said yes to. Never a ban: a doctor may have said to try it again. It names
-        /// them all each time, and gives their ids to say yes with, so a yes is to what was read and nothing else.
+        /// What there is to ask when any of <paramref name="these"/> has been reacted to, and about which: none is nothing. Never a ban: a doctor may have said to try it again. It names
+        /// them all each time, and their ids are what a yes is said with, so a yes is to what was read and nothing else.
         /// </summary>
-        public void Ask(string field, IEnumerable<int> these, IEnumerable<int> yes, string before = "", string after = "")
+        public (string Text, IReadOnlyList<int> Asked) Question(IEnumerable<int> these, string before = "", string after = "")
         {
             var asked = these.Where(Reacted.Contains).Distinct().Order().ToList();
-            if (!asked.Except(yes).Any()) return;
+            if (asked.Count == 0) return ("", asked);
             // What the reaction was to, which for an omelette is the egg.
             var to = asked.SelectMany(id => suspected.Contains(id) ? [id] : suspected.Where(s => FoodRules.Reacted(all, [s]).Contains(id))).ToHashSet();
             var (causes, others) = (Named(to), Named(asked.Where(id => !to.Contains(id))));
-            var problems = new Problems();
-            problems.Add(field, $"{before}A reaction to {causes} is recorded{(others.Length > 0 ? $", and it counts for {others} too" : "")}. Ask your doctor before giving {(asked.Count > 1 ? "them" : "it")} again.{after}");
+            return ($"{before}A reaction to {causes} is recorded{(others.Length > 0 ? $", and it counts for {others} too" : "")}. Ask your doctor before giving {(asked.Count > 1 ? "them" : "it")} again.{after}", asked);
+        }
+
+        internal static void Question(Problems problems, string field, string text, IEnumerable<int> asked)
+        {
+            problems.Add(field, text);
             problems.Add(Yes, string.Join(',', asked));
-            problems.ThrowIfAny();
         }
 
         /// <summary>What's in it that's an allergen, by name: these foods, and all they're made from. Deleting one takes it out of nothing.</summary>
@@ -150,7 +153,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     /// <summary>For the middle of a change: with its own connection, as many at once would wait for each other's.</summary>
     public static async Task<Page> OpenAsync(FeedingContext db, DateOnly today, CancellationToken ct)
     {
-        var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters()
+        var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters([FeedingContext.Deleted])
             .Include(f => f.Classifications.Where(c => !c.IsDeleted)).Include(f => f.HierarchyAsChild).Include(f => f.HierarchyAsParent).AsSplitQuery()
             .OrderBy(f => f.Name.ToLower()).ThenBy(f => f.Id).ToListAsync(ct);
         var week = today.AddDays(-6);
@@ -160,11 +163,33 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         // What each was in, the first time. A meal that has been deleted since was still what it was.
         var began = await db.SolidFoodLogs.GroupBy(l => l.FoodId).Select(g => g.OrderBy(l => l.LogDate).ThenBy(l => l.LoggedAt).ThenBy(l => l.Id).Select(l => new { l.FoodId, l.LoggedAt, l.MealLogId }).First()).ToListAsync(ct);
         var sittings = began.Where(l => l.MealLogId != null).Select(l => l.MealLogId!.Value).Distinct().ToList();
-        var named = await db.MealLogs.IgnoreQueryFilters().Where(m => sittings.Contains(m.Id)).Join(db.Meals.IgnoreQueryFilters(), m => m.MealId, m => m.Id, (sitting, meal) => new { sitting.Id, meal.Name }).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
+        var named = await db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(m => sittings.Contains(m.Id)).Join(db.Meals.IgnoreQueryFilters([FeedingContext.Deleted]), m => m.MealId, m => m.Id, (sitting, meal) => new { sitting.Id, meal.Name }).ToDictionaryAsync(m => m.Id, m => m.Name, ct);
         foreach (var l in began) if (given.TryGetValue(l.FoodId, out var known)) given[l.FoodId] = known with { Began = l.LoggedAt, Meal = l.MealLogId is { } sitting ? named.GetValueOrDefault(sitting) : null };
         var suspected = await FoodReactionService.SuspectedAsync(db, foods, ct);
         var meals = (await db.Meals.SelectMany(m => m.Components.Select(c => new { c.FoodId, c.MealId })).ToListAsync(ct)).ToLookup(c => c.FoodId, c => c.MealId);
         return new(foods, given, suspected, meals, today);
+    }
+
+    /// <summary>
+    /// For a change to what's the household's: a meal or a food is given to any of the children who isn't put away, so each is asked about by their own reactions, all in one question. With one child a yes
+    /// is to the foods; with several it's to each child's own (<see cref="AlsoFor.Pair"/>), as one read about somebody else's egg says nothing of this one's.
+    /// </summary>
+    public static async Task AskForEachAsync(FeedingContext db, DateOnly today, string field, IReadOnlyCollection<int> yes, IReadOnlyCollection<string> eachYes, Func<Page, (IEnumerable<int> These, string Before, string After)> about, CancellationToken ct)
+    {
+        var babies = await ChildNames.ReadAsync(db, ct);
+        var away = await db.Babies.Where(b => b.PutAway).Select(b => b.Id).ToListAsync(ct);
+        List<AlsoFor.Asked> asked = [];
+        foreach (var (id, name) in babies.Count > 1 ? babies.Where(b => !away.Contains(b.Id)) : babies)
+        {
+            using var _ = WhoseRecords.Of(id);
+            var page = await OpenAsync(db, today, ct);
+            var (these, before, after) = about(page);
+            var (text, foods) = page.Question(these, before, after);
+            asked.Add(new(new(id, name, false), text, foods));
+        }
+
+        if (babies.Count == 1) AlsoFor.Ask(field, asked[0], yes, [], []);
+        else AlsoFor.Ask(field, null, [], asked, eachYes, field);
     }
 
     public static DateOnly Today(DateTime now, string timeZone)

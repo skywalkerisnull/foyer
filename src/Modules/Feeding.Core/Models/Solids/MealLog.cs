@@ -6,9 +6,10 @@ namespace Feeding.Models.Solids;
 /// so existing per-food allergen and intake queries continue to work without
 /// special-casing meals.
 /// </summary>
-public class MealLog : IMadeOnce
+public class MealLog : IMadeOnce, IOfABaby
 {
     public int Id { get; set; }
+    public int BabyId { get; set; }
 
     /// <summary>Made by whoever records it, before sending. Null for anything today's app recorded.</summary>
     public Guid? ClientId { get; set; }
