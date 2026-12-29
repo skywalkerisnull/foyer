@@ -1,0 +1,10 @@
+@* Why a change was refused, beside what it was refused for. What's wrong names this line as what describes it, and js/foyer.js goes there; without it, the address ends in this line's id (SettingsView.Address). *@
+<p class="wrong" id="@IdOf(Id)">@Says</p>
+
+@code {
+    /// <summary>The row's.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+    [Parameter, EditorRequired] public string Says { get; set; } = "";
+
+    internal static string IdOf(string row) => row + "-wrong";
+}

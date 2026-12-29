@@ -15,10 +15,7 @@
 {
     <div class="wrap narrow settings-page">
         <div class="head"><h1>Settings</h1></div>
-        @if (Error is { Length: > 0 })
-        {
-            <p class="note wrong" role="alert" tabindex="-1">@(Error.Length > 300 ? Error[..300] : Error)</p>
-        }
+        @if (view.Wrong is not null && !InRow) { <p class="note wrong" role="alert" tabindex="-1">@view.Wrong</p> }
         <SettingsTop View="view" Page="@(view.IsAll ? page : null)" Changed="changed" />
         @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
         @if (gone) { <p class="note" role="status" tabindex="-1" data-land>That setting isn’t here any more.</p> }
@@ -60,11 +57,12 @@
                 <h2 class="unseen">Apps</h2>
                 @foreach (var p in parts)
                 {
-                    <form class="li part now one-app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@Lands("part-" + p.Id)" method="post" action="/settings/part">
+                    <form class="li part now one-app" id="@("part-" + p.Id)" tabindex="@(Lands("part-" + p.Id) ? -1 : null)" data-land="@view.Lands("part-" + p.Id)" method="post" action="/settings/part">
                         <AntiforgeryToken />
                         <input type="hidden" name="id" value="@p.Id" />
                         <AreaTile Of="Modules.Known.First(m => m.Id == p.Id)" />
                         <span class="grow"><a href="@SettingsPlace.App(p.Id)"><strong>@p.Name</strong></a><small>@SettingsLook.Says(p, Modules.Known.First(m => m.Id == p.Id))</small>@if (Counted(p) is { Length: > 0 } count) { <small>@count</small> }@if (Saved == "part-" + p.Id) { <small role="status"> Saved.</small> }</span>
+                        @if (view.WrongAt("part-" + p.Id) is { } why) { <Refused Id="@("part-" + p.Id)" Says="@why" /> }
                         <label class="only"><span class="unseen">Who can open @p.Name</span>
                             <select id="who-@p.Id" name="who">@if (!p.NoChildren) { <option value="everyone" selected="@(!p.LetInOnly && !p.AdultsOnly)">Everyone</option> }<option value="adults" selected="@(!p.LetInOnly && p.AdultsOnly)">Adults</option><option value="let-in" selected="@p.LetInOnly">Only those let in</option></select>
                         </label>
@@ -209,7 +207,8 @@
             return;
         }
 
-        view = SettingsView.Of(Q, Show) with { Page = page, At = At, Typed = Error is { Length: > 0 } ? TypedSetting.Of(Typed, null, null) : null };
+        view = SettingsView.Of(Q, Show) with { Page = page, At = At, Wrong = Error is { Length: > 0 } ? Error[..Math.Min(Error.Length, 300)] : null };
+        if (view.Wrong is not null) view = view with { Typed = TypedSetting.Of(Typed, null, null) };
         zone = await Zones.OfAsync(Context.User, ct);
         var yours = await Api.YourSettingsAsync(ct);
         mine = yours.Settings;
@@ -276,6 +275,14 @@
 
     private static IEnumerable<string> IdsOf(Contracts.Home.V1.Setting s) => s.Subjects.Select(o => SettingsLook.IdOf(s.Id, o.Id)).Prepend(s.Id);
     private bool Lands(string id) => At == id;
+
+    /// <summary>Why it was refused is said in the row it was refused for. Without that row here it's said at the top, and the same whatever it was that isn't here.</summary>
+    private bool InRow => At is not null && view.IsAll && page switch
+    {
+        SettingsPlace.Yours => mine.Any(s => YourSettingRow.IdOf(s.Id) == At),
+        SettingsPlace.Apps => parts.Any(p => "part-" + p.Id == At),
+        _ => laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Concat(laid.Used).SelectMany(SettingRowForm.IdsOf).Contains(At) || page == SettingsPlace.Shared && models is not null && ModelSettings.IdsOf(models).Contains(At),
+    };
     private bool Opens(IEnumerable<Contracts.Home.V1.Setting> settings) => settings.SelectMany(IdsOf).Any(id => id == At || id == Saved);
     private bool Opens(IEnumerable<YourSetting> settings) => settings.Select(s => YourSettingRow.IdOf(s.Id)).Any(id => id == At || id == Saved);
     private bool IsChanged(Part p) => SettingsLook.IsChanged(p, Modules.Known.First(m => m.Id == p.Id));

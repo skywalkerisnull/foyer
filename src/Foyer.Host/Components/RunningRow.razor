@@ -16,7 +16,7 @@
     }
     <p class="n" id="@About">@Of.Description</p>
     <ul class="steps">@foreach (var step in RunningLook.Steps(Of)) { <li>@step</li> }</ul>
-    @if (Wrong is not null) { <p class="note wrong" role="alert" tabindex="-1" data-land>@Wrong</p> }
+    @if (Wrong is not null && !CanSay) { @Why }
     @if (CanSay)
     {
         <form class="setting part" method="post" action="/running/say">
@@ -25,19 +25,22 @@
             <input type="hidden" name="id" value="@Of.Id" />
             <input type="hidden" name="seen" value="@RunningLook.Mark(Of)" />
             <span class="grow"><strong id="@Title">@(Of.YoursToChoose ? Of.Title : "Fix it at")</strong></span>
-            <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Of.Id + "-value")" Title="@Title" About="@About" Typed="@Typed" />
+            @if (Wrong is not null && !OfLimits) { @Why }
+            <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Of.Id + "-value")" Title="@Title" About="@About" Typed="@Typed" WrongBy="@(OfValue ? Refused.IdOf(Of.Id) : null)" />
             @if (Of.SetBelow)
             {
                 <label class="pick"><input type="checkbox" name="locked" value="true" checked="@(Of.Says?.Locked == true)" id="@(Of.Id + "-locked")" /> The home and its people can't change this</label>
                 @if (Of.Kind is Kind.Number or Kind.Duration or Kind.Size or Kind.Numbers or Kind.TimeOfDay)
                 {
                     var (each, unit) = RunningLook.Unit(Of);
-                    var typed = Typed?.Limits(Of.Kind == Kind.Numbers ? Foyer.SettingKind.Number : (Foyer.SettingKind)((int)Of.Kind - 1), Of.Least, Of.Most, each) ?? default;
+                    var typed = Limits;
+                    var wrong = OfLimits ? Typed!.Wrong(OneOf, Of.Least, Of.Most, each) : default;
+                    @if (OfLimits) { @Why }
                     <fieldset class="limits">
                         <legend>What the home may choose@(SettingWords.In((Foyer.SettingKind)((int)Of.Kind - 1), unit))</legend>
                         <input type="hidden" name="each" value="@each" />
-                        <label>From <input class="box" type="@Box" name="least" value="@(typed.Least ?? Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each))" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
-                        <label>To <input class="box" type="@Box" name="most" value="@(typed.Most ?? Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each))" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
+                        <label>From <input class="box" type="@Box" name="least" value="@(typed.Least ?? Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each))" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" aria-invalid="@(wrong.Least ? "true" : null)" aria-describedby="@(wrong.Least ? Refused.IdOf(Of.Id) : null)" /></label>
+                        <label>To <input class="box" type="@Box" name="most" value="@(typed.Most ?? Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each))" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" aria-invalid="@(wrong.Most ? "true" : null)" aria-describedby="@(wrong.Most ? Refused.IdOf(Of.Id) : null)" /></label>
                     </fieldset>
                 }
                 else if (Of.Kind is Kind.Choice or Kind.Weekday)
@@ -78,7 +81,16 @@
     /// <summary>False while Foyer runs without what's chosen on its pages. Then things can only be turned off.</summary>
     [Parameter] public bool Open { get; set; } = true;
 
-    private TypedSetting? Typed => Wrong is null ? null : View.Typed;
+    private TypedSetting? Typed => Wrong is null ? null : View.Typed?.Beside(Its, Of.Least, Of.Most, Each, RunningLook.Unit(Of).Of);
+    private RenderFragment Why => @<Refused Id="@Of.Id" Says="@(Wrong ?? "")" />;
+    private Foyer.SettingKind Its => (Foyer.SettingKind)((int)Of.Kind - 1);
+    private Foyer.SettingKind OneOf => Of.Kind == Kind.Numbers ? Foyer.SettingKind.Number : Its;
+    // One of what the value's box counts in, as SettingControl has it.
+    private int Each => Of.Kind is Kind.Duration or Kind.Size && SettingWords.Figure(Shown) is { } n ? SettingWords.Unit(Its, n, Of.Least, Of.Most).Of : 1;
+    private (string? Least, string? Most) Limits => Typed?.Limits(OneOf, Of.Least, Of.Most, RunningLook.Unit(Of).Of) ?? default;
+    // Which box it's about. A tick that was wanted, or the last choice taken away, is about none of these.
+    private bool OfValue => Typed?.IsValue(Its, Of.Least, Of.Most, Each) == true;
+    private bool OfLimits => Of.SetBelow && !OfValue && Limits != default;
     private bool CanSay => Open && !Of.FixedInFiles && Of.Takes != Contracts.Home.V1.SettingTakes.Converts && (Of.YoursToChoose || Of.SetBelow);
     // Never the home's own choice: saved, that would be everyone's.
     private string Shown => Of.Says is { HasValue: true } says ? says.Value : Of.WithoutHousehold;

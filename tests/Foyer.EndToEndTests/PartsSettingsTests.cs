@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Foyer.Tests;
 using Microsoft.Playwright;
 using static Microsoft.Playwright.Assertions;
@@ -11,7 +12,10 @@ public class PartsSettingsTests(Services services, Browser browser)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>Which one, what it can be, and what was typed still in its box: a number, a time, and one that whoever runs Foyer has given narrower limits.</summary>
+    /// <summary>
+    /// Which one, what it can be, and what was typed still in its box: a number, a time, one that whoever runs Foyer has given narrower limits, and those limits themselves. It's said beside the box, and that's where they are,
+    /// with JavaScript and without.
+    /// </summary>
     [Fact]
     public async Task A_refused_setting_says_what_it_can_be()
     {
@@ -21,9 +25,9 @@ public class PartsSettingsTests(Services services, Browser browser)
         (await api.PatchAsJsonAsync($"/v1/people/{me}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = true } }, Ct)).EnsureSuccessStatusCode();
         (await api.PutAsJsonAsync("/v1/parts/prospera", new { letInOnly = false }, Ct)).EnsureSuccessStatusCode();
         const string soon = "potager.sow_soon", bills = "yours-prospera.bills_at", sow = "How far ahead to look for what to sow";
-        foreach (var scheme in new[] { ColorScheme.Light, ColorScheme.Dark })
+        foreach (var (scheme, script) in new[] { (ColorScheme.Light, true), (ColorScheme.Dark, true), (ColorScheme.Light, false), (ColorScheme.Dark, false) })
         {
-            var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true });
+            var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, ColorScheme = scheme, ViewportSize = new() { Width = 390, Height = 844 }, HasTouch = true });
             context.SetDefaultTimeout(10_000);
             var page = await context.NewPageAsync();
             await page.GotoAsync(foyer.Address.ToString());
@@ -36,15 +40,24 @@ public class PartsSettingsTests(Services services, Browser browser)
             async Task RefusedAsync(string where, string id, string typed, string says, string picture)
             {
                 await page.GotoAsync(foyer.Address + where);
-                await Of(id).EvaluateAsync("f => { f.noValidate = true; }");
-                await Of(id + "-value").FillAsync(typed);
+                await Of(id + "-save").EvaluateAsync("b => { b.form.noValidate = true; }");
+                var box = picture == "limits" ? Of(id).Locator("input[name=most]") : Of(id + "-value");
+                await box.FillAsync(typed);
                 await Of(id + "-save").ClickAsync();
-                await Expect(page.GetByRole(AriaRole.Alert)).ToHaveTextAsync(says);
-                await Expect(Of(id + "-value")).ToHaveValueAsync(typed);
-                await Expect(Of(id + "-value")).ToBeVisibleAsync();
+                var why = Of(id + "-wrong");
+                await Expect(why).ToHaveTextAsync(says);
+                await Expect(box).ToHaveValueAsync(typed);
+                await Expect(box).ToHaveAttributeAsync("aria-invalid", "true");
+                await Expect(box).ToHaveAccessibleDescriptionAsync(new Regex("^" + Regex.Escape(says)));
+                // Once, and not at the top as well.
+                await Expect(page.GetByRole(AriaRole.Alert)).ToHaveCountAsync(0);
+                await Expect(why).ToBeInViewportAsync(new() { Ratio = 1 });
+                await Expect(box).ToBeInViewportAsync(new() { Ratio = 1 });
+                // A time would open its picker at a press of Space, so it's what's said of it that has the focus.
+                if (script) await page.LandsOnAsync(picture switch { "time" => $"[id='{id}-wrong']", "limits" => $"[id='{id}'] input[name=most]", _ => $"[id='{id}-value']" });
                 if (Environment.GetEnvironmentVariable("FOYER_SHOTS") is not { Length: > 0 } folder) return;
                 await page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.playState === 'running')");
-                await page.ScreenshotAsync(new() { Path = $"{folder}/refused-{picture}-390{scheme}.png" });
+                await page.ScreenshotAsync(new() { Path = $"{folder}/refused-{picture}-390{scheme}{(script ? "" : "-noscript")}.png" });
             }
 
             async Task LimitAsync(string most)
@@ -60,6 +73,7 @@ public class PartsSettingsTests(Services services, Browser browser)
             await RefusedAsync("settings?at=" + bills, bills, "23:00", $"“Bill reminders come at” has to be from {Foyer.Host.Home.SettingWords.Limit(SettingKind.TimeOfDay, 0)} to {Foyer.Host.Home.SettingWords.Limit(SettingKind.TimeOfDay, 22 * 60)}.", "time");
             await LimitAsync("60");
             await RefusedAsync("settings/at/" + soon, soon, "80", $"“{sow}” can't be that here. Whoever runs Foyer allows 7 to 60 days.", "narrower");
+            await RefusedAsync("running?at=" + soon, soon, "500", $"“{sow}” can only be limited to something from 7 to 90 days.", "limits");
             await context.CloseAsync();
         }
     }

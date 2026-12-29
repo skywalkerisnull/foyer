@@ -14,20 +14,32 @@ public sealed record TypedSetting(string? Value, string? Least = null, string? M
 
     public static TypedSetting? Of(string? value, string? least, string? most)
     {
-        return (Short(value), Short(least), Short(most)) is var (v, l, m) && (v ?? l ?? m) is null ? null : new(v, l, m);
+        // An empty box is one that was typed in too. An empty limit is none.
+        return (Short(value), Short(least), Short(most)) is var (v, l, m) && (v ?? l ?? m) is null ? null : new(v, l is "" ? null : l, m is "" ? null : m);
 
-        static string? Short(string? said) => said?.Trim() is { Length: > 0 and <= Longest } kept ? kept : null;
+        static string? Short(string? said) => said?.Trim() is { Length: <= Longest } kept ? kept : null;
     }
 
     /// <summary>What to show in its box, or null for what it is.</summary>
     /// <param name="each">How many of what's kept one of the box's is.</param>
     internal string? Box(SettingKind kind, int least, int most, int each = 1) => Value is null ? null : kind switch
     {
-        SettingKind.Number or SettingKind.Duration or SettingKind.Size or SettingKind.TimeOfDay => Within(kind, Value, least, most, each) ? null : Value,
+        SettingKind.Number or SettingKind.Duration or SettingKind.Size or SettingKind.TimeOfDay => Within(kind, Value, least, most, each) && !Crossed ? null : Value,
         SettingKind.Numbers => Value.Split(',').All(n => Within(SettingKind.Number, n.Trim(), least, most, 1)) ? null : Value,
         // The rest are picked from what there is.
         _ => null,
     };
+
+    /// <summary>The value is outside the limits typed beside it, which are fine by themselves, so the three can't be saved as they are.</summary>
+    private bool Crossed { get; init; }
+
+    /// <param name="each">How many one of the value's box is.</param>
+    /// <param name="limit">And one of the limits': the two may be in different units.</param>
+    internal TypedSetting Beside(SettingKind kind, int least, int most, int each, int limit) =>
+        this with { Crossed = Limits(kind, least, most, limit) == default && Figure(kind, Value, each) is { } n && (n < Figure(kind, Least, limit) || n > Figure(kind, Most, limit)) };
+
+    /// <summary>What's wrong is the value, by itself or by those limits. Otherwise it's a limit, or nothing in a box at all.</summary>
+    internal bool IsValue(SettingKind kind, int least, int most, int each) => Box(kind, least, most, each) is not null;
 
     /// <summary>An order with one of them twice, as its boxes were.</summary>
     internal string? Order(IEnumerable<string> choices) =>
@@ -36,9 +48,13 @@ public sealed record TypedSetting(string? Value, string? Least = null, string? M
     /// <summary>The limits as they were typed, when they can't be.</summary>
     internal (string? Least, string? Most) Limits(SettingKind kind, int least, int most, int each)
     {
-        var fine = (Least is null || Within(kind, Least, least, most, each)) && (Most is null || Within(kind, Most, least, most, each)) && !(Figure(kind, Least, each) > Figure(kind, Most, each));
+        var fine = (Least is null || Within(kind, Least, least, most, each)) && (Most is null || Within(kind, Most, least, most, each)) && !(Figure(kind, Least, each) > Figure(kind, Most, each)) && !Crossed;
         return fine ? (null, null) : (Least, Most);
     }
+
+    /// <summary>Which of the two is wrong by itself. When neither is, it's the two together.</summary>
+    internal (bool Least, bool Most) Wrong(SettingKind kind, int least, int most, int each) =>
+        (Least is not null && !Within(kind, Least, least, most, each), Most is not null && !Within(kind, Most, least, most, each)) is var by && by is (false, false) ? (true, true) : by;
 
     private static bool Within(SettingKind kind, string said, int least, int most, int each) => Figure(kind, said, each) is { } n && n >= least && n <= most;
 

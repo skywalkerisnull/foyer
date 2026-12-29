@@ -250,7 +250,7 @@
   };
   // Where the browser opened the answer itself, and nothing else has the focus. Only the server knows that it's one (data-posted), where the
   // address doesn't say so. Why it was refused comes before the row it was about. Cook mode and the offline pages have no #app.
-  if (!location.hash && !byItself() && (document.activeElement ?? document.body) === document.body) {
+  if ((!location.hash || /-wrong$/.test(location.hash)) && !byItself() && (document.activeElement ?? document.body) === document.body) {
     const no = says(location.href, NO) || app()?.dataset.posted !== undefined, wrong = no || !document.querySelector('#main [data-land]') ? firstWrong(no ? NAMED : MARKED) : null;
     if (wrong) land(wrong);
   }
@@ -262,8 +262,8 @@
     if (!e.detail.boosted || !isPage(e)) return;
     document.dispatchEvent(new CustomEvent('foyer:page'));
     // Or where the page says to look: htmx is never told what came after an address's #.
-    // Why it was refused comes before where they were: that could be a long way from it.
-    const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]')
+    // What's wrong comes before where they were, the button they pressed: that could be a long way from it. Some pages say it without their address doing so.
+    const back = (stay && ((isRefused(e.detail) && firstWrong()) || document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]')
       || (isRefused(e.detail) && (byItself() || firstWrong()));
     stay = null;
     if (back) land(back); else document.getElementById('main')?.focus({ preventScroll: true });
