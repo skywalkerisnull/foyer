@@ -81,7 +81,7 @@
     <section class="part" aria-labelledby="flow-heading">
         <div class="part-head flow-head">
             <h2 id="flow-heading">@(IsWhatHappened && IsFollowing ? names.AccountName(Followed) + ", " : "")@(IsPlanned ? $"Planned for {PlannedPanel.Title(flow, Clock.Today().Year)}" : FlowText.Period(flow, Clock.Today().Year) + (flow.Ongoing && flow.Period == FlowPeriod.Month ? ", so far" : ""))@if (EndsToday) { <small class="flow-now"><span class="visually-hidden">, </span>@(IsPlanned ? length!.Next : length!.Last)</small> }</h2>
-            <nav class="flow-step" aria-label="@(ByPay ? "Pay" : length!.Period == FlowPeriod.Month ? "Month" : "Period")">
+            <nav class="flow-step" aria-label="@(ByPay ? "Pay" : length!.Period == FlowPeriod.Month ? "Month" : "Earlier and later")">
                 @if (Earlier is { } earlier) { <a class="round-btn" href="@Url(earlier)"><Icon Name="left" /><span class="visually-hidden">@(ByPay ? "Pay before" : length!.Before.Length > 0 ? length.Before : BudgetText.MonthName(earlier.Date!.Value))</span></a> }
                 @if (flow.Later is { } later && !IsNow(later)) { <a class="round-btn" href="@Url(Beside(later.ToDay()))"><Icon Name="right" /><span class="visually-hidden">@(ByPay ? "Pay after" : length!.After.Length > 0 ? length.After : BudgetText.MonthName(later.ToDay()))</span></a> }
                 @if (!flow.Ongoing) { <a class="more" href="@Url(Latest)">@(length is null ? "Latest pay" : IsPlanned && length.Next.Length > 0 ? length.Next : length.Last)</a> }
