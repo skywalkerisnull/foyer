@@ -430,7 +430,29 @@
   document.addEventListener('feeding:heard', slept);
   document.addEventListener('focusout', event => { if (event.target.closest?.('.fd [data-sleeping][data-told]:not([data-typed])')) setTimeout(slept); });
 
-  const came = () => { ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
+  // "Record it anyway" comes up by Save, or under it. A second tap, or a key still down from the first, was for Save and is no yes.
+  const seen = new WeakMap(), asks = el => el.matches?.('[data-asks]');
+  let pressed = null;
+  const asked = () => {
+    for (const box of document.querySelectorAll('[data-asks]')) {
+      if (seen.has(box)) continue;
+      seen.set(box, performance.now());
+      // Once the reason has been put in the middle: in large text it can push its box under the tabs.
+      requestAnimationFrame(() => setTimeout(() => (box.closest('label') ?? box).scrollIntoView({ block: 'nearest' })));
+    }
+  };
+  document.addEventListener('click', event => {
+    if (!asks(event.target) || performance.now() - seen.get(event.target) > 800) return;
+    event.preventDefault();
+    // It took the focus all the same, and the next Space with it.
+    event.target.form?.querySelector('[data-land]')?.focus({ preventScroll: true });
+  }, true);
+  for (const kind of ['keydown', 'keyup']) document.addEventListener(kind, event => {
+    if (kind === 'keydown' && !event.repeat) pressed = event.target;
+    if (event.key === ' ' && asks(event.target) && pressed !== event.target) event.preventDefault();
+  }, true);
+
+  const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();
   document.addEventListener('foyer:page', came);
   document.addEventListener('feeding:fresh', () => changes(document));
@@ -438,6 +460,8 @@
   document.addEventListener('htmx:historyRestore', () => { sheet()?.remove(); came(); });
   document.addEventListener('htmx:afterSettle', e => {
     came();
+    // The question and its box both: focus alone goes no further than the first of them.
+    if (e.detail.target?.id === 'log') e.detail.target.querySelector('[data-land]')?.scrollIntoView({ block: 'center' });
     // What's just opened, or come back with a mistake, is where to read on from.
     // Unless they're already in it.
     if (e.detail.target?.id === 'log' && !e.detail.target.contains(document.activeElement)) {
