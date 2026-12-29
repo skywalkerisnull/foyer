@@ -126,13 +126,13 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await visit.LooksRightAsync(Named("plan-reacted", script, width));
 
         // Yes to egg isn't yes to an omelette.
-        await sure.CheckAsync();
+        await YesAsync(sure);
         await Food(page, "Omelette").CheckAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(wrong).ToContainTextAsync("counts for Omelette too");
         await Expect(sure).Not.ToBeCheckedAsync();
         await visit.LooksRightAsync(Named("plan-reacted-both", script, width));
-        await sure.CheckAsync();
+        await YesAsync(sure);
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#live-plan")).ToContainTextAsync("Omelette");
     }

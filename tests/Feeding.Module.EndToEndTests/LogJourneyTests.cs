@@ -24,6 +24,14 @@ public abstract class Journey(Containers containers, Browsers browsers)
     }
 
     protected static ILocator Button(IPage page, string name) => page.Locator("main").GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+    /// <summary>A box that asks whether to save it anyway takes no press for the moment after it comes up.</summary>
+    protected static async Task YesAsync(ILocator box)
+    {
+        await box.WaitForAsync();
+        await box.Page.WaitForTimeoutAsync(1_000);
+        await box.CheckAsync();
+    }
+
     protected static Task OpenAsync(IPage page, string name) => page.Locator(".quick").GetByRole(AriaRole.Link, new() { Name = name }).ClickAsync();
 }
 
@@ -125,35 +133,77 @@ public class GiveDoseJourneyTests(Containers containers, Browsers browsers) : Jo
         await visit.LooksRightAsync(Named("dose", script, width));
     }
 
-    /// <summary>Nothing was recorded, and on a small phone that's said further down than what's in sight when the form comes back: from the form's own page, or in the sheet over Today.</summary>
-    [Theory, InlineData(true, false), InlineData(false, false), InlineData(true, true)]
-    public async Task A_dose_that_wasnt_recorded_says_so_where_its_seen(bool script, bool sheet)
+    /// <summary>Nothing was recorded, and on a small phone that's said further down than what's in sight when the form comes back: from the form's own page, or in the sheet over Today.
+    /// It has the focus, and the box beside it has not: Save pressed twice is no yes.</summary>
+    [Theory, InlineData(true, false, 390), InlineData(false, false, 390), InlineData(true, true, 390), InlineData(true, false, 1280), InlineData(true, true, 1280)]
+    public async Task A_dose_that_wasnt_recorded_says_so_where_its_seen_and_only_a_yes_records_it(bool script, bool sheet, int width)
     {
         await using var app = await FeedingApp.StartAsync(Containers);
         using var api = await app.ApiAsync();
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
         await api.PostAsync<Dose>("doses", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(1) });
-        await using var visit = await Visit.StartAsync(Browsers, app, script, 390, false);
+        await using var visit = await Visit.StartAsync(Browsers, app, script, width, false);
         var page = visit.Page;
-        // An iPhone SE, less Safari's own bars.
-        await page.SetViewportSizeAsync(390, 550);
-        if (sheet) await OpenAsync(page, "Medicine"); else await page.GotoAsync($"{app.Address}feeding/log/dose");
-        await page.GetByRole(AriaRole.Radio, new() { Name = "Panadol" }).CheckAsync();
-        await Button(page, "Save").ClickAsync();
-        var anyway = page.GetByRole(AriaRole.Checkbox, new() { Name = "It was given. Record it anyway" });
-        await Expect(anyway).ToBeFocusedAsync();
-        await Expect(anyway).Not.ToBeCheckedAsync();
-        foreach (var said in (ILocator[])[page.GetByText("There's another dose at"), page.GetByText("Nothing has been recorded."), anyway])
+        // As an iPhone SE is, less Safari's own bars.
+        if (width == 390) await page.SetViewportSizeAsync(width, 550);
+        var (reason, anyway) = (page.Locator("#sure-error"), page.GetByRole(AriaRole.Checkbox, new() { Name = "It was given. Record it anyway" }));
+
+        async Task AskedAsync(Func<ILocator, Task> press)
+        {
+            await page.GotoAsync($"{app.Address}feeding/{(sheet ? "today" : "log/dose")}");
+            if (sheet) await OpenAsync(page, "Medicine");
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Panadol" }).CheckAsync();
+            await press(Button(page, "Save"));
+            await Expect(reason).ToBeFocusedAsync();
+        }
+
+        async Task<int> DosesAsync() => (await api.GetAsync<ListDosesResponse>($"doses?from={Rest.Ago(3).ToDateTime():yyyy-MM-ddTHH:mm:ssZ}")).Doses.Count;
+
+        await AskedAsync(save => save.ClickAsync());
+        foreach (var said in (ILocator[])[reason.GetByText("There's another dose at"), reason.GetByText("Nothing has been recorded."), anyway])
         {
             // Not only within the window: the tabs are over the bottom of it.
-            for (var tries = 0; !await said.EvaluateAsync<bool>("el => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (el.contains(at) || at.contains(el)) && at !== document.body && r.top >= 0; }"); tries++)
+            for (var tries = 0; !await said.EvaluateAsync<bool>("el => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && el.contains(at); }"); tries++)
             {
                 Assert.True(tries < 25, $"Out of sight: {said}");
                 await page.WaitForTimeoutAsync(100);
             }
         }
 
-        await visit.LooksRightAsync($"dose-refused{(sheet ? "-sheet" : script ? "" : "-plain")}");
+        await visit.LooksRightAsync($"dose-refused-{width}{(sheet ? "-sheet" : script ? "" : "-plain")}");
+
+        // Space, and Space again as soon as it can be.
+        await AskedAsync(async save => { await save.FocusAsync(); await page.Keyboard.PressAsync(" "); });
+        await page.Keyboard.PressAsync(" ");
+        await Expect(anyway).Not.ToBeCheckedAsync();
+        // Tapped twice, wherever the second lands.
+        await AskedAsync(save => save.DblClickAsync());
+        await Expect(anyway).Not.ToBeCheckedAsync();
+        if (script)
+        {
+            // It lands on the box, the moment that's there.
+            await page.EvaluateAsync("() => document.querySelector('[name=sure]').closest('label').remove()");
+            await page.EvaluateAsync("() => { window.landed = 0; new MutationObserver(() => { const box = document.querySelector('[name=sure]'); if (box && !window.landed) { window.landed = 1; box.click(); box.closest('label').click(); } }).observe(document.body, { childList: true, subtree: true }); }");
+            await page.GetByRole(AriaRole.Radio, new() { Name = "Panadol" }).CheckAsync();
+            await Button(page, "Save").ClickAsync();
+            await page.WaitForFunctionAsync("() => window.landed === 1");
+            await Expect(reason).ToBeFocusedAsync();
+            await Expect(anyway).Not.ToBeCheckedAsync();
+            // Space held since before the box had the focus.
+            await page.WaitForTimeoutAsync(1_000);
+            await page.Keyboard.DownAsync(" ");
+            await anyway.FocusAsync();
+            await page.Keyboard.DownAsync(" ");
+            await page.Keyboard.UpAsync(" ");
+            await Expect(anyway).Not.ToBeCheckedAsync();
+        }
+
+        Assert.Equal(1, await DosesAsync());
+        await YesAsync(anyway);
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#sure-error")).ToHaveCountAsync(0);
+        await Expect(page.Locator("#today")).ToBeVisibleAsync();
+        Assert.Equal(2, await DosesAsync());
     }
 }
 

@@ -16,11 +16,11 @@
         }
         </div>
         <p class="wrong" id="also_for-error">@Of.Error("also_for")</p>
-        @* Its yes is to the children and the foods the question named, and it's never ticked for them. *@
+        @* Its yes is to the children and the foods the question named, and it's never ticked for them, nor by a second press of Save (AskSure). *@
         @if (Of.Error(Sure) is { } named)
         {
-            <p class="n">Nothing is saved yet, for anyone.</p>
-            <label class="pick"><input type="checkbox" name="@Sure" value="@named" aria-describedby="also_for-error" data-land="@(Of.Error("even_if_reacted") is null)" autofocus="@(Of.Error("even_if_reacted") is null)" />Save it for @Words.And([.. others.Where(o => named.Split(',').Any(n => n.StartsWith($"{o.Id}-", StringComparison.Ordinal))).Select(o => o.Name)]) anyway</label>
+            <p class="n" tabindex="-1" aria-describedby="also_for-error" data-land="@(Of.Error("even_if_reacted") is null)" autofocus="@(Of.Error("even_if_reacted") is null)">Nothing is saved yet, for anyone.</p>
+            <label class="pick"><input type="checkbox" name="@Sure" value="@named" aria-describedby="also_for-error" data-asks />Save it for @Words.And([.. others.Where(o => named.Split(',').Any(n => n.StartsWith($"{o.Id}-", StringComparison.Ordinal))).Select(o => o.Name)]) anyway</label>
         }
     </fieldset>
 }
