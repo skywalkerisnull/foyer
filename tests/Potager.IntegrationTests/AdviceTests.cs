@@ -312,6 +312,8 @@ public sealed partial class AdviceTests(Services services)
         (await api.PutAsJsonAsync("/v1/settings/potager.planting_day", new { value = Garden.Today.DayOfWeek.ToString() }, Ct)).EnsureSuccessStatusCode();
         await ListenAsync(kid, "potager.frost");
         await PreferAsync(kid, "potager.plant", 0);
+        // The other isn't told now, whatever time of day it is.
+        foreach (var kind in new[] { "potager.frost", "potager.plant" }) await PreferAsync(api, kind, 0, now: false);
         Assert.Equal((1, 1), (await RunAsync<FrostNotices>(foyer), await RunAsync<SowNotices>(foyer)));
 
         async Task<List<JsonNode?>> PeopleAsync() => [.. (await api.ReadAsync("/v1/people")).All("people")];
