@@ -441,7 +441,12 @@
       requestAnimationFrame(() => setTimeout(() => (box.closest('label') ?? box).scrollIntoView({ block: 'nearest' })));
     }
   };
-  document.addEventListener('click', event => { if (asks(event.target) && !(performance.now() - seen.get(event.target) > 800)) event.preventDefault(); }, true);
+  document.addEventListener('click', event => {
+    if (!asks(event.target) || performance.now() - seen.get(event.target) > 800) return;
+    event.preventDefault();
+    // It took the focus all the same, and the next Space with it.
+    event.target.form?.querySelector('[data-land]')?.focus({ preventScroll: true });
+  }, true);
   for (const kind of ['keydown', 'keyup']) document.addEventListener(kind, event => {
     if (kind === 'keydown' && !event.repeat) pressed = event.target;
     if (event.key === ' ' && asks(event.target) && pressed !== event.target) event.preventDefault();

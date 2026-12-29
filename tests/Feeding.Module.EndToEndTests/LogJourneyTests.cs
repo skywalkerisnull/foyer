@@ -176,7 +176,7 @@ public class GiveDoseJourneyTests(Containers containers, Browsers browsers) : Jo
         if (script)
         {
             // In text twice the size the reason is long, and its box is still in sight.
-            await AskedAsync(async save => { await page.AddStyleTagAsync(new() { Content = "p, label { font-size: 34px !important; line-height: 1.4 !important }" }); await save.ClickAsync(); });
+            await AskedAsync(async save => { await page.EvaluateAsync("() => { const large = new CSSStyleSheet(); large.replaceSync('p, label { font-size: 34px !important; line-height: 1.4 !important }'); document.adoptedStyleSheets = [large]; }"); await save.ClickAsync(); });
             await SeenAsync(anyway);
         }
 
