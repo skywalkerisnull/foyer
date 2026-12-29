@@ -316,7 +316,7 @@ public sealed partial class PlanBuilder
     /// <summary>What the envelopes would have had spent from them since the records of the accounts end, and what they would have put into others.</summary>
     /// <param name="went">What each budget spent in the weeks its averages are of.</param>
     private static void AddMissing(IReadOnlyList<SpendingLine> lines, IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> went, Dictionary<Guid, LoanRepaid> byLoan,
-        Records records, DateOnly start, List<Flow> flows, Dictionary<Guid, long> filled)
+        Records records, DateOnly start, List<Flow> flows, FilledIn filled)
     {
         if (records.Old.Count == 0) return;
         var now = lines.Where(l => !(l.From > start) && !(l.To < start)).ToList();
@@ -324,7 +324,9 @@ public sealed partial class PlanBuilder
         {
             var (main, own) = (budget.Main!.Value, now.Where(l => budget.Scheme.Envelopes.Any(e => e.Id == l.Id)).ToList());
             var weekly = own.Where(l => l.ToAccount is null).Sum(Left);
-            AddMissing(budget, MissingDays.Lacking(weekly, budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Ends) : null, records.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
+            var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Ends) : null;
+            if (covered is not null) filled.Moved.UnionWith(covered.Moved);
+            AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
             foreach (var into in own.Where(l => l.ToAccount is not null))
                 AddMissingBetween(Between(into.Id, into.ToAccount!.Value), $"Transfers to {records.Open[into.ToAccount.Value].Name}", main, into.ToAccount.Value, Left(into), records, start, flows, filled);
         }
@@ -335,15 +337,15 @@ public sealed partial class PlanBuilder
     }
 
     /// <summary>What a budget's old accounts lack, on its main one, where all it earns and spends is.</summary>
-    private static void AddMissing(SpendingBudget budget, IReadOnlyDictionary<Guid, long> lacks, bool moneyOut, DateOnly start, List<Flow> flows, Dictionary<Guid, long> filled)
+    private static void AddMissing(SpendingBudget budget, IReadOnlyDictionary<Guid, long> lacks, bool moneyOut, DateOnly start, List<Flow> flows, FilledIn filled)
     {
         if (lacks.Count == 0) return;
-        foreach (var (account, cents) in lacks) Fill(filled, account, moneyOut ? -cents : cents);
+        foreach (var (account, cents) in lacks) Fill(filled.Cents, account, moneyOut ? -cents : cents);
         flows.Add(OnFirstDay(budget.Scheme.Budget.Id, moneyOut ? "Usual spending since the last file" : "Usual money in since the last file", moneyOut ? FlowKind.Bill : FlowKind.Income, budget.Main!.Value, null, lacks.Values.Sum(), start));
     }
 
     /// <summary>What usually moves between two accounts, for the days that neither has shown.</summary>
-    private static void AddMissingBetween(Guid id, string name, Guid from, Guid to, long weekly, Records records, DateOnly start, List<Flow> flows, Dictionary<Guid, long> filled)
+    private static void AddMissingBetween(Guid id, string name, Guid from, Guid to, long weekly, Records records, DateOnly start, List<Flow> flows, FilledIn filled)
     {
         var ((both, left), (_, came)) = (records.Unseen(from, to), records.Unseen(to, from));
         var here = (From: records.Open.ContainsKey(from), To: records.Open.ContainsKey(to));
@@ -355,19 +357,31 @@ public sealed partial class PlanBuilder
         {
             if (MissingDays.Part(weekly, days, moneyOut: true) is not (> 0 and var cents)) return;
             flows.Add(OnFirstDay(id, $"{name} since the last file", kind, account, other, cents, start));
-            if (records.Old.ContainsKey(from)) Fill(filled, from, account == from ? -cents : 0);
-            if (records.Old.ContainsKey(to)) Fill(filled, to, account == to || other == to ? cents : 0);
+            if (records.Old.ContainsKey(from)) Fill(filled.Cents, from, account == from ? -cents : 0);
+            if (records.Old.ContainsKey(to)) Fill(filled.Cents, to, account == to || other == to ? cents : 0);
         }
     }
+
+    /// <summary>What was filled in for the accounts with old records.</summary>
+    /// <param name="Cents">What it adds to each, or takes off when it is less than zero.</param>
+    /// <param name="Moved">Those that the others have taken over from, for which nothing usual is.</param>
+    private sealed record FilledIn(Dictionary<Guid, long> Cents, HashSet<Guid> Moved);
 
     private static void Fill(Dictionary<Guid, long> filled, Guid account, long cents) => filled[account] = filled.GetValueOrDefault(account) + cents;
 
     /// <summary>The accounts that are told of old records say when their days are filled in.</summary>
-    private static void SayFilled(Records records, Dictionary<Guid, long> filled, List<Gap> gaps)
+    private static void SayFilled(Records records, FilledIn filled, List<Gap> gaps)
     {
         for (var i = 0; i < gaps.Count; i++)
         {
-            if (gaps[i] is { Kind: ForecastGapKind.OldRecords, AccountId: { } id } && filled.TryGetValue(id, out var cents)) gaps[i] = gaps[i] with { FilledCents = gaps[i].FilledCents + cents, Message = OldText(records, id, isFilled: true), DaysFilled = records.Old[id] };
+            if (gaps[i] is not { Kind: ForecastGapKind.OldRecords, AccountId: { } id }) continue;
+            if (!filled.Cents.TryGetValue(id, out var cents))
+            {
+                if (filled.Moved.Contains(id)) gaps[i] = gaps[i] with { Message = OldText(records, id, gaps[i].DaysFilled > 0, hasMoved: true) };
+                continue;
+            }
+
+            gaps[i] = gaps[i] with { FilledCents = gaps[i].FilledCents + cents, Message = OldText(records, id, isFilled: true), DaysFilled = records.Old[id] };
         }
     }
 
@@ -380,7 +394,7 @@ public sealed partial class PlanBuilder
     /// </summary>
     /// <param name="taxed">Whether the run works tax out, and so pays its refunds itself.</param>
     /// <param name="balances">How far the opening balances go. What is averaged here is filled in for the days that an old one lacks.</param>
-    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, Dictionary<Guid, long> Filled)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
+    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, FilledIn Filled)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
         IReadOnlyList<PlanAccount> accounts, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, Records balances, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var match = occurrences.Match;
@@ -404,7 +418,7 @@ public sealed partial class PlanBuilder
         // Without records nothing says that an envelope's categories have no spending.
         var spends = budgets.Where(b => b is { HasEnvelopes: true, History: null }).SelectMany(b => b.Scheme.Envelopes).Where(e => e.Categories.Count > 0).Select(e => e.Id).ToHashSet();
         // What each budget spent and from which account, and the accounts whose missing days are filled in.
-        var (spentFrom, filled) = (new Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>>(), new Dictionary<Guid, long>());
+        var (spentFrom, filled) = (new Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>>(), new FilledIn([], []));
         if (known.Count == 0) return (flows, spending, covered, spends, null, [], spentFrom, filled);
         var (first, last) = (known.Min(b => b.History!.From), known.Max(b => b.History!.To));
         var (matched, times) = await RecurringAsync(every, first, last, ct);
@@ -511,6 +525,7 @@ public sealed partial class PlanBuilder
 
             void Missing(Covered of, long average, bool moneyOut)
             {
+                filled.Moved.UnionWith(of.Moved);
                 AddMissing(budget, MissingDays.Lacking(average, of, balances.Old, main, moneyOut), moneyOut, start, flows, filled);
             }
 

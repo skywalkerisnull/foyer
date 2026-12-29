@@ -301,18 +301,26 @@ public sealed partial class PlanBuilder
         Flow OnFirstDay(Guid id, string name, FlowKind kind, Guid account, Guid? to, long cents) => PlanBuilder.OnFirstDay(id, name, kind, account, to, cents, start);
     }
 
-    /// <summary>What has the words of a bill or an income on an open account that isn't its own and whose records aren't old. None when no account is old.</summary>
+    /// <summary>
+    /// What has the words of a bill or an income on another open account whose records aren't old, from after it was last on its own. An account that had about as much before that has one of its own,
+    /// such as the other half of a pay or someone else's insurance with the same company. None when no account is old.
+    /// </summary>
     private async Task<ILookup<Guid, (Guid Id, DateOnly On, long Cents)>> ElsewhereAsync(IReadOnlyList<RecurringItemEntity> items, Records records, HashSet<Guid> matched, CancellationToken ct)
     {
-        var ids = items.Where(i => i.Kind != RecurringKind.Transfer && i.MatchText.Length > 0 && records.Ends.ContainsKey(i.AccountId)).Select(i => i.Id).ToList();
+        var its = items.Where(i => i.Kind != RecurringKind.Transfer && i.MatchText.Length > 0 && records.Ends.ContainsKey(i.AccountId)).ToDictionary(i => i.Id);
         var fresh = records.Of.Keys.Where(a => !records.Ends.ContainsKey(a)).ToList();
-        if (ids.Count == 0 || fresh.Count == 0) return Array.Empty<(Guid Item, (Guid, DateOnly, long) It)>().ToLookup(t => t.Item, t => t.It);
-        var (first, last) = (records.Start.AddDays(-MissingDays.Most - records.Match.EarliestDays), records.Start.AddDays(-1));
-        return (await (from t in db.Transactions
+        if (its.Count == 0 || fresh.Count == 0) return Array.Empty<(Guid Item, (Guid, DateOnly, long) It)>().ToLookup(t => t.Item, t => t.It);
+        var (ids, first, last) = (its.Keys.ToList(), records.Start.AddDays(-ShownDays), records.Start.AddDays(-1));
+        var like = (await (from t in db.Transactions
                        from i in db.RecurringItems
-                       where ids.Contains(i.Id) && fresh.Contains(t.AccountId)
+                       where ids.Contains(i.Id) && (t.AccountId == i.AccountId || fresh.Contains(t.AccountId))
                            && t.Date >= first && t.Date <= last && t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(i.MatchText)
-                       select new { Item = i.Id, t.Id, t.Date, t.AmountCents }).ToListAsync(ct)).Where(t => !matched.Contains(t.Id)).ToLookup(t => t.Item, t => (t.Id, t.Date, t.AmountCents));
+                       select new { Item = i.Id, t.Id, t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct))
+            .Where(t => RecurringOccurrences.ToDue(its[t.Item], t.Date).PlannedCents is var planned && Math.Sign(t.AmountCents) == Math.Sign(planned) && PaymentMatch.IsAbout(t.AmountCents, planned)).ToList();
+        var end = its.Values.ToDictionary(i => i.Id, i => like.Where(t => t.Item == i.Id && t.AccountId == i.AccountId).Select(t => (DateOnly?)t.Date).Max() ?? records.Ends[i.AccountId]);
+        var others = like.Where(t => t.AccountId != its[t.Item].AccountId).ToList();
+        var twins = others.Where(t => t.Date <= end[t.Item]).Select(t => (t.Item, t.AccountId)).ToHashSet();
+        return others.Where(t => !twins.Contains((t.Item, t.AccountId)) && !matched.Contains(t.Id)).ToLookup(t => t.Item, t => (t.Id, t.Date, t.AmountCents));
     }
 
     /// <summary>Money that moved before the start and that the opening balances lack.</summary>
@@ -320,11 +328,12 @@ public sealed partial class PlanBuilder
         new(id, name, kind, account, to, Math.Abs(cents), new(Forecasting.Frequency.Once, start), Indexation.None, CaughtUp: true);
 
     /// <summary>What an account with old records is told. One that was changed for another looks the same, and only the household knows.</summary>
-    private static string OldText(Records records, Guid id, bool isFilled)
+    private static string OldText(Records records, Guid id, bool isFilled, bool hasMoved = false)
     {
         var days = records.Old[id];
         return $"Its latest transaction is from {Date(records.Of[id].Latest!.Value)}{(records.Checks.TryGetValue(id, out var check) ? $", and its balance is known to {Date(check.On)}" : "")}. "
-            + (days == 0 ? "That is too long ago to fill in the days since. " : !isFilled ? "What has happened since then isn't in its balance. "
+            + (days == 0 ? "That is too long ago to fill in the days since. " : !isFilled ? hasMoved ? "Other accounts seem to have taken over from it, so nothing was filled in. " : "What has happened since then isn't in its balance. "
+                : hasMoved ? $"The {days} days since are filled in with what was due. Other accounts seem to have taken over what usually comes and goes, so that isn't filled in. "
                 : $"The {days} days since are filled in with what was due and what usually comes and goes. ")
             + "Import a newer file, or close the account if you don't use it any more.";
     }

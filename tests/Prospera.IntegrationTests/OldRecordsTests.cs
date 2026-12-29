@@ -136,8 +136,24 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         Assert.Empty(await FirstDayAsync(home));
         var gap = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
         Assert.Equal((card.Id, 0, 0), (gap.AccountId, gap.DaysFilled, gap.FilledCents));
+        Assert.Contains("Other accounts seem to have taken over from it, so nothing was filled in.", gap.Message);
         // 20,000 less 13 weeks at 650.
         Assert.Equal(11_550_00, run.Points[0].NetWorthCents);
+    }
+
+    /// <summary>Half of the pay goes to each of two accounts, under the same words. The old one's half of 4 and 18 December isn't the other's.</summary>
+    [Fact]
+    public async Task Half_a_pay_on_another_account_hides_nothing_that_was_due()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (old, bank) = (await OpenAsync(home, "Old bank", 20_000_00), await OpenAsync(home, "New bank"));
+        await WeeklyAsync(home, old, -1, Ended, 13);
+        await PayAsync(home, old, 2_000_00);
+        for (var on = new DateOnly(2026, 10, 9); on < Ended; on = on.AddDays(14)) await home.SpendAsync(old, On(on), 2_000_00, "Employer");
+        for (var on = new DateOnly(2026, 10, 9); on < Today; on = on.AddDays(14)) await home.SpendAsync(bank, On(on), 2_000_00, "Employer");
+
+        Assert.Equal([2_000_00, 2_000_00], (await FirstDayAsync(home)).Where(e => e.Label == "Employer").Select(e => e.Cents));
     }
 
     /// <summary>The pay of $4,000 goes to a new bank since the old one's file. Its item still has the old account.</summary>
