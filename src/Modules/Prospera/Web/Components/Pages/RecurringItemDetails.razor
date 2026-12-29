@@ -10,6 +10,7 @@
         <div>
             <p class="big">@(item.Varies ? "About " : "")@MoneyText.Format(Math.Abs(item.AmountCents))</p>
             <p class="soft">@(item.NextDue is null ? RecurringRead.Ended(item, names) : RecurringRead.NextOf(item) is { } next ? $"Next on {SafeText.LongDay(next)}" : "None due")</p>
+            @if (item.LastPaidOn is { } paid) { <p class="soft">@MoneyText.Format(Math.Abs(item.LastPaidCents)) last time, on @DayText.Long(paid)</p> }
         </div>
         @if (by is { IsDoubtful: true }) { <RecognisedBy By="by" Account="@names.AccountName(by.AccountId)" OnlyDoubt="true" /> }
         @if (item.Coming() is { Count: > 0 } coming)
@@ -44,6 +45,7 @@
             @if (names.People.Any(p => p.Id == item.PersonId)) { <dt>Whose</dt><dd class="sums-words">@names.PersonName(item.PersonId)</dd> }
             @if (item.LastDue is { } last) { <dt>Last due</dt><dd>@DayText.Short(last)</dd> }
             @if (item.TimeZone.Length > 0) { <dt>Time zone</dt><dd class="sums-words">@item.TimeZone.Replace('_', ' ')</dd> }
+            @if (item.Kind == RecurringKind.Bill) { <dt>Remind us</dt><dd class="sums-words">@(item.HasRemindDays ? RecurringForms.RemindWords(item.RemindDays) : "By its size")</dd> }
             <dt>Recognised by</dt><dd class="sums-words">@(item.MatchText.Length == 0 ? "Its amount" : item.MatchText)</dd>
         </dl>
         @if (item is { Kind: RecurringKind.Income, PersonId.Length: > 0 }) { <PayPanel Item="item" Names="names" /> }

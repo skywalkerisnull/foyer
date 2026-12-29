@@ -54,7 +54,7 @@ public class LogFeedJourneyTests(Containers containers, Browsers browsers) : Jou
         await page.GetByLabel("Formula, mL", new() { Exact = true }).FillAsync("95");
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .head")).ToContainTextAsync("Formula 95 mL");
-        await Expect(page).ToHaveURLAsync(app.Address + "feeding/today");
+        await Expect(page).ToHaveURLAsync(app.Address + (script ? "feeding/today" : "feeding/today?done=logged-feed"));
         // With scripts it all happened on the page.
         if (script) Assert.True(await page.EvaluateAsync<bool>("window.same === true"));
         await visit.LooksRightAsync(Named("fed", script, width));

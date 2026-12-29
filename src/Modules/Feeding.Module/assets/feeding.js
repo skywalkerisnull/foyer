@@ -205,16 +205,19 @@
         // Without the clothes, as the last one is.
         const worn = box.name === 'weight_kg' ? Number(box.form.querySelector('[name=clothing_grams]:checked')?.value ?? 0) / 1000 : 0;
         const by = now - worn - box.dataset.last, amount = box.name === 'weight_kg' ? Math.round(Math.abs(by) * 1000) : Math.round(Math.abs(by) * 10) / 10;
-        words = amount === 0 ? 'The same as last time' : `${amount} ${box.name === 'weight_kg' ? 'g' : 'cm'} ${by > 0 ? 'more' : 'less'} than last time`;
+        words = amount === 0 ? 'The same as last time' : box.name === 'weight_kg' && amount < 10 ? 'No change' : `${amount} ${box.name === 'weight_kg' ? 'g' : 'cm'} ${by > 0 ? 'more' : 'less'} than last time`;
       }
     }
     if (says.textContent !== words) says.textContent = words;
+    says.classList.toggle('lost', / less than last time$/.test(words));
   };
   document.addEventListener('click', event => {
     const press = event.target.closest?.('.fd .steps button');
     if (!press) return;
     const box = press.parentElement.querySelector('input'), empty = !box.value.trim(), now = number(box);
     if (!empty && !Number.isFinite(now)) return;
+    // Of something measured there's no usual figure: nothing is filled in that nobody measured.
+    if (empty && !box.dataset.from && box.inputMode === 'decimal') { box.focus(); return; }
     // An empty one starts from what it was, and moves from there.
     const next = empty && box.dataset.from ? Number(box.dataset.from) : (empty ? 0 : now) + press.dataset.by * box.dataset.step;
     box.value = Math.min(Number(box.dataset.most || 9999), Math.max(Number(box.dataset.least || 0), next)).toFixed(places(box));

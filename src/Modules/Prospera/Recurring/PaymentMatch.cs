@@ -17,6 +17,12 @@ public sealed record PaymentMatch(int DaysBefore, int LoanDaysBefore, int DaysAf
     public static PaymentMatch Usually { get; } = new(ProsperaSettings.MatchBefore.Usually(), ProsperaSettings.MatchLoanBefore.Usually(), ProsperaSettings.MatchAfter.Usually(),
         ProsperaSettings.LateFor.Usually(), ProsperaSettings.MatchAmount.Usually(), ProsperaSettings.TransferApart.Usually());
 
+    /// <summary>
+    /// Whether a payment is about what was planned: no further from it than half. Between the two is a changed price; beyond it is likely another bill with the same words, such as an insurer's
+    /// monthly one beside its yearly one.
+    /// </summary>
+    public static bool IsAbout(long cents, long planned) => Math.Abs(cents - planned) * 2 <= Math.Abs(planned);
+
     /// <summary>The earliest that anything may be paid.</summary>
     public int EarliestDays => Math.Max(DaysBefore, LoanDaysBefore);
 

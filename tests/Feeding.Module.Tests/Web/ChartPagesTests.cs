@@ -458,8 +458,9 @@ public partial class ChartPagesTests(Containers containers)
         {
             using var figures = await browser.GetAsync("/feeding/charts/" + address, TestContext.Current.CancellationToken);
             var rows = (await figures.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-            Assert.Contains($"{today:dd/MM/yyyy}, so far", rows[1]);
-            Assert.DoesNotContain(rows.Skip(2), r => r.Contains("so far", StringComparison.Ordinal));
+            // A date a spreadsheet knows, so without the words the page has beside it.
+            Assert.StartsWith($"{today:yyyy-MM-dd},", rows[1]);
+            Assert.DoesNotContain(rows, r => r.Contains("so far", StringComparison.Ordinal));
         }
 
         Assert.Contains($"<td>{today:dd/MM/yyyy}, so far</td>", await browser.PageAsync("/feeding/charts/intake"));

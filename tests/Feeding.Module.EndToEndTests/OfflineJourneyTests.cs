@@ -181,6 +181,8 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
         Assert.NotEmpty(await LeftAsync());
+        // With when Save was pressed: sent later, it still wakes them as it would have (SleepTests).
+        Assert.True(await page.EvaluateAsync<bool>("() => Math.abs(Date.now() - Date.parse(foyer.field(foyer.waiting()[0], 'pressed'))) < 60000"));
         page.Dialog += (_, asked) => _ = asked.AcceptAsync();
         await page.EvaluateAsync("() => document.querySelector('form[action=\"/signout\"]').requestSubmit()");
         await Task.Delay(1500, TestContext.Current.CancellationToken);
@@ -704,6 +706,77 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         visit.Away = false;
     }
 
+    /// <summary>Saved, so it isn't said to have failed, and the way to put the other end back is beside it.</summary>
+    [Fact]
+    public async Task An_end_that_another_took_the_place_of_is_said_with_the_way_to_put_it_back()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        Sleep first;
+        using (var api = await app.ApiAsync()) first = await api.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(5) });
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        // The other parent, told to an assistant with the feed.
+        using (var api = await app.ApiAsync())
+        {
+            await api.PostAsync<Sleep>($"sleeps/{first.Id}:end?end_time={Rest.Ago(1).ToDateTime():yyyy-MM-ddTHH:mm:ssZ}");
+            await api.PostAsync<Feed>("feeds", new Feed { Breast = true, Time = Rest.Ago(1.03) });
+        }
+
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await page.Locator("form:has([name=ended]) button").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await app.ReturnAsync();
+        await page.EvaluateAsync("() => dispatchEvent(new Event('online'))");
+        var bar = page.Locator("#sync-bar");
+        await Expect(bar).ToContainTextAsync("before.", new() { Timeout = 25_000 });
+        await Expect(bar).ToContainTextAsync("It said");
+        await Expect(bar).Not.ToContainTextAsync("Couldn't save");
+        visit.Away = false;
+        await Expect(page.Locator("#offline-bar")).ToBeHiddenAsync(Back);
+        await bar.GetByRole(AriaRole.Link, new() { Name = "Change it" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($"/feeding/timeline/sleep/{first.Id}"));
+        await page.Locator("#sync-bar").GetByRole(AriaRole.Button, new() { Name = "OK" }).ClickAsync();
+        await Expect(page.Locator("#sync-bar")).ToBeHiddenAsync();
+    }
+
+    /// <summary>The words are shown and the change has left the queue, whatever the address beside them is. No link leads off the site.</summary>
+    [Theory, InlineData("/.//evil.example/x", true), InlineData("https://evil.example/x", false), InlineData("//evil.example/x", false), InlineData("javascript:alert(1)", false), InlineData("http://[", false)]
+    public async Task An_address_beside_what_is_said_never_leads_elsewhere_or_holds_up_the_queue(string to, bool link)
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Button(page, "Asleep").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        // As if Foyer had answered so. Its own answers never have such an address.
+        await page.EvaluateAsync("""
+            to => {
+              const real = window.fetch;
+              window.fetch = async (url, options) => {
+                const answer = await real(url, options);
+                if (options?.method === 'POST' && String(url).includes('/log/sleep')) Object.defineProperty(answer, 'url', { value: `${location.origin}/feeding/today?${new URLSearchParams({ said: 'Awake at 14:20.', to })}` });
+                return answer;
+              };
+            }
+            """, to);
+        await app.ReturnAsync();
+        await page.EvaluateAsync("() => dispatchEvent(new Event('online'))");
+        var bar = page.Locator("#sync-bar");
+        await Expect(bar).ToContainTextAsync("Awake at 14:20.", new() { Timeout = 25_000 });
+        await Expect(bar.Locator("summary")).ToHaveCountAsync(0);
+        await Expect(bar.GetByRole(AriaRole.Link)).ToHaveCountAsync(link ? 1 : 0);
+        // The whole of it, or it would lead to evil.example.
+        if (link) await Expect(bar.GetByRole(AriaRole.Link)).ToHaveAttributeAsync("href", app.Address + to[3..]);
+        // Nothing waits, and a script from before this knows nothing of it. Waited for, as the kept page makes way for the real one about now.
+        await page.WaitForFunctionAsync("() => window.foyer?.waiting?.().length === 0 && localStorage.getItem('foyer.problems') === null");
+        visit.Away = false;
+    }
+
     [Fact]
     public async Task A_measurement_waits_too()
     {
@@ -841,6 +914,33 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await page.GotoAsync(app.Address + "feeding/log/sleep");
         await Expect(page.Locator("main .btn.p", new() { HasText = "Awake now, save" })).ToBeVisibleAsync();
         Assert.Equal(0, await page.EvaluateAsync<int>("() => foyer.waiting().length"));
+    }
+
+    /// <summary>It ends the sleep when it's sent, and the phone still says asleep.</summary>
+    [Fact]
+    public async Task A_feed_kept_while_they_sleep_says_what_it_will_do()
+    {
+        await using var app = await FeedingApp.StartAsync(Containers);
+        using (var before = await app.ApiAsync()) await before.PostAsync<Sleep>("sleeps:start", new StartSleepRequest { StartTime = Rest.Ago(2) });
+        await using var visit = await ReadyAsync(app);
+        var page = visit.Page;
+        visit.Away = true;
+        await app.GoAsync();
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Expect(page.Locator("main .btn.p", new() { HasText = "Awake now" })).ToBeVisibleAsync();
+        await Expect(page.Locator(".will-wake")).ToHaveCountAsync(0);
+        await page.GotoAsync(app.Address + "feeding/log/feed");
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Breast" }).CheckAsync();
+        await Button(page, "Save").ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1);
+        await page.GotoAsync(app.Address + "feeding/log/sleep");
+        await Expect(page.Locator(".will-wake")).ToContainTextAsync("The feed kept on this phone ends this sleep at");
+        await Expect(page.Locator(".will-wake")).ToContainTextAsync("press Awake now when they wake");
+        await page.Locator("main .btn.p", new() { HasText = "Awake now" }).ClickAsync();
+        await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(2);
+        await BackAsync(app, visit);
+        using var api = await app.ApiAsync();
+        Assert.NotNull(Assert.Single((await api.GetAsync<ListSleepsResponse>("sleeps")).Sleeps).EndTime);
     }
 
     [Fact]

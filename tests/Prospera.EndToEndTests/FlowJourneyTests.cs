@@ -140,6 +140,11 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         var holding = await scene.AddAccountAsync("Loan holding", AccountKind.Savings, 5_000);
         await scene.TransferAsync(scene.Everyday, holding, new(2026, 12, 19), 210_000);
         await scene.TransferAsync(holding, scene.Loan, new(2026, 12, 21), 200_000);
+        // The pay is due from January on, and this in the month that is shown.
+        await scene.Api.CallAsync<RecurringItem>(HttpMethod.Post, "/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Saving", Kind = RecurringKind.Transfer, AccountId = scene.Everyday.Id, OtherAccountId = holding.Id, AmountCents = -50_000, Frequency = Frequency.Monthly, FirstDue = new() { Year = 2026, Month = 12, Day = 28 }, MatchText = "SAVING",
+        });
         var page = await scene.SignInAsync(phone: true, touch: true);
         var (picture, tip) = (page.Locator(".flow-narrow > svg"), page.Locator(".chart-tip"));
 
