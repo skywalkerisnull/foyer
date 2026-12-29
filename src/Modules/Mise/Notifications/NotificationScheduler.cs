@@ -16,7 +16,7 @@ namespace Mise.Server.Notifications;
 /// active cook sessions and kitchen timers, timers that are done and heat changes that are due.
 /// </summary>
 public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners, MealServings servings, CookSessionStore sessions,
-    IConfiguration configuration, ISettings settings, ILogger<NotificationScheduler> log)
+    IZones zones, ISettings settings, ILogger<NotificationScheduler> log)
 {
     private const short Planned = (short)MealEntryStatus.Planned;
 
@@ -25,7 +25,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
     {
         // PostgreSQL keeps instants in UTC, and Npgsql takes only UTC offsets.
         now = now.ToUniversalTime();
-        var zone = Weeks.Zone(configuration);
+        var zone = zones.Home;
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var sent = 0;
         sent += await StartByAsync(now, today, zone, ct);

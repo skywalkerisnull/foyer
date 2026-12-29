@@ -36,7 +36,7 @@ public class PageLayoutComponentTests
         var root = await UiRenderer.RenderAsync<FreezerList>(new Dictionary<string, object?> { ["Batches"] = batches, ["CanEdit"] = true },
             services => services
                 .AddSingleton(TimeProvider.System)
-                .AddSingleton<IConfiguration>(new ConfigurationBuilder().Build()));
+                .AddSingleton<IZones>(new Brisbane()));
 
         var edit = root.QuerySelector(".freezer-item details.freezer-item__edit")!;
         Assert.NotNull(edit.Closest(".row__body"));
@@ -67,5 +67,12 @@ public class PageLayoutComponentTests
         var season = form.QuerySelector(".pantry-add__season")!;
         Assert.NotNull(season.QuerySelector("input[type=checkbox][name=inSeason]"));
         Assert.Equal("3", form.QuerySelectorAll("select[name=location] option").Single(o => o.TextContent == "Garden").GetAttribute("value"));
+    }
+
+    private sealed class Brisbane : IZones
+    {
+        public TimeZoneInfo Home => TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
+        public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(Home);
+        public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => Task.FromResult(Home);
     }
 }

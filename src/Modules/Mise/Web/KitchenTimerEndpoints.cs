@@ -93,7 +93,7 @@ internal static class KitchenTimerEndpoints
         var timersTask = api.ListKitchenTimersAsync(ct);
         var people = await api.ListPeopleAsync(ct);
         var timers = await timersTask;
-        return KitchenTimersModel.From(timers, services.GetRequiredService<TimeProvider>().GetUtcNow(), Weeks.Zone(services.GetRequiredService<IConfiguration>())) with
+        return KitchenTimersModel.From(timers, services.GetRequiredService<TimeProvider>().GetUtcNow(), services.GetRequiredService<IZones>().Home) with
         {
             People = people, MeId = people.FirstOrDefault(p => p.IsMe)?.Id ?? "", Error = error,
         };

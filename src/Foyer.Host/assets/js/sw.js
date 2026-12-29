@@ -19,7 +19,7 @@ const FILES = __FILES__;
 const SHELL = 'foyer-shell-' + VERSION + PARTS.map((part) => '-' + part.files).join('');
 const WAITS = 'foyer-waits';
 const PAGES = 'foyer-pages-v1';
-const SLOW = 5000;
+const SLOW = Number('__SLOW__') || 5000; // as whoever runs Foyer has it
 // As long as anything waits for what's kept when Foyer may answer anyway.
 const MOMENT = 300;
 const after = (time) => new Promise((resolve) => setTimeout(resolve, time, null));

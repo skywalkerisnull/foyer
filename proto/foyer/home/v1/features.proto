@@ -25,6 +25,28 @@ service FeaturesService {
       response_body: "feature"
     };
   }
+
+  // What turning one on or off would do that isn't plain from what it's called, for a caller to say before asking for it. Often nothing.
+  rpc GetFeatureEffect(GetFeatureEffectRequest) returns (GetFeatureEffectResponse) {
+    option (google.api.http) = {get: "/v1/features/{feature}/effect"};
+  }
+}
+
+message GetFeatureEffectRequest {
+  string feature = 1;
+  bool on = 2;
+  // Left out, it's for the household.
+  optional string subject = 3;
+}
+
+message GetFeatureEffectResponse {
+  // What its part says of it. Empty when there's nothing to say.
+  string says = 1;
+  // One of the part's own pages where something can be done about it, and what the link says. Often empty.
+  string link = 2;
+  string link_title = 3;
+  // The part may have something to say and didn't answer. It can still be turned on or off.
+  bool unchecked = 4;
 }
 
 message Feature {

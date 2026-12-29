@@ -20,7 +20,7 @@ namespace Mise.Server.Cooking;
 /// </summary>
 [Authorize(Policy = MisePolicies.Member)]
 public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore store, PersonDirectory people, MealServings servings,
-    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IConfiguration configuration, TimeProvider clock, ISettings settings) : CookSessionService.CookSessionServiceBase
+    MealCooking cooking, CookSessionNotifier notifier, Listeners listeners, IZones zones, TimeProvider clock, ISettings settings) : CookSessionService.CookSessionServiceBase
 {
     private const int MaxCooks = 20;
     private const int MaxFreezePortions = 100;
@@ -333,7 +333,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 var entry = session.MealEntryId is { } entryId
                     ? await db.MealEntries.Include(m => m.Recipe).FirstOrDefaultAsync(m => m.Id == entryId, ct)
                     : null;
-                var today = Weeks.Today(clock, configuration);
+                var today = Weeks.Today(clock, zones);
 
                 FreezerBatchEntity? batch = null;
                 var marking = request.MarkCooked && entry is { Status: (short)MealEntryStatus.Planned };

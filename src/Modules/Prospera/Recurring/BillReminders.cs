@@ -25,7 +25,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
     public static NotificationKind Kind { get; } = new("bills", "Bills coming up", "What's due, when, and what it was last time. Bigger bills are said earlier.",
         GoodFor: TimeSpan.FromHours(12), ListedFor: NotificationKind.MostListed);
 
-    /// <summary>How long after its date a telling is remembered.</summary>
+    /// <summary>How long after its date a telling is remembered. Well past <see cref="DaysMoved"/>, so a bill whose date moves is told of once; nobody sees it otherwise.</summary>
     private const int DaysKept = 60;
     /// <summary>How far the date of a bill that somebody added can be from the one it was likely on.</summary>
     private const int DaysMoved = 14;
@@ -174,7 +174,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
     private DateOnly TodayFor(ComingBill bill, DateOnly today) => bill.TimeZone is { } name && TimeZoneInfo.TryFindSystemTimeZoneById(name, out var there) ? household.TodayIn(there) : today;
 }
 
-/// <summary>Looks every five minutes. What went wrong is logged by its kind alone, as its words could be the bill's.</summary>
+/// <summary>Looks every five minutes: it is about days, so a few minutes late is soon enough. What went wrong is logged by its kind alone, as its words could be the bill's.</summary>
 internal sealed class BillReminderWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<BillReminderWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

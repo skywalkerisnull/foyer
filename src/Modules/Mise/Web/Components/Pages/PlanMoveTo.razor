@@ -2,7 +2,7 @@
 @attribute [Authorize(Policy = MisePolicies.Plan)]
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 @inject NavigationManager Nav
 
 @* The no-JS form of "Move to…": the plan with the panel rendered open in #panel-host. *@
@@ -25,7 +25,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        var today = Weeks.Today(Clock, Configuration);
+        var today = Weeks.Today(Clock, Zones);
         model = await MoveToModel.LoadAsync(Api, Id ?? "", Week, On, Date, Slot, today, default);
         if (model is null) Nav.NavigateTo(PlanPanels.Gone(Week, today));
     }

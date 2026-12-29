@@ -9,7 +9,7 @@ namespace Mise.Server.Plans;
 /// Works out who's eating and the servings of plan entries on read, from the household, its absences and every
 /// other meal in the same days and slots. Reads what's saved: save changes before resolving.
 /// </summary>
-public sealed class MealServings(MiseDbContext db, TimeProvider clock, IConfiguration configuration, ISettings settings)
+public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zones, ISettings settings)
 {
     private const short Planned = (short)MealEntryStatus.Planned;
     private const short Skipped = (short)MealEntryStatus.Skipped;
@@ -18,7 +18,7 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IConfigur
     private const short TakeawayKind = (short)MealKind.Takeaway;
 
     /// <summary>Today, as the plan sees it (for the freezer adjustments that follow who's eating).</summary>
-    public DateOnly Today => Weeks.Today(clock, configuration);
+    public DateOnly Today => Weeks.Today(clock, zones);
 
     /// <summary>Eating for each given entry, loading the people, the absences and every other entry in their days and slots.</summary>
     public async Task<IReadOnlyDictionary<Guid, Eating>> ResolveAsync(IReadOnlyCollection<MealEntryEntity> entries, CancellationToken ct)

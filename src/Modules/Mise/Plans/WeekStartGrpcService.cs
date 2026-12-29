@@ -13,7 +13,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Which day weeks start on, and changing it (<see cref="WeekChange"/>).</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimeProvider clock, IConfiguration configuration) : WeekStartService.WeekStartServiceBase
+public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimeProvider clock, IZones zones) : WeekStartService.WeekStartServiceBase
 {
     /// <summary>Longer than a date is ever from another, so nothing meets on the way.</summary>
     private const int FarAway = 1_000_000;
@@ -98,7 +98,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
     /// <summary>The begun lists a person is told of: this week's and later ones, and an old one that would be.</summary>
     private IEnumerable<DateOnly> Showing(Working work, int shift) => work.Begun.Keys.Where(w => WeekChange.Until(w, shift) >= Today).Order();
 
-    private DateOnly Today => Weeks.Today(clock, configuration);
+    private DateOnly Today => Weeks.Today(clock, zones);
 
     private sealed record Working(WeekRule.InForce Now, WeekChange.Last? Last, IReadOnlyList<WeekChange.Meal> Meals, IReadOnlyDictionary<DateOnly, WeekChange.Used> Begun, IReadOnlyList<WeekChange.Moved> Moved, string? Refused);
 

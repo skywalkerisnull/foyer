@@ -135,6 +135,8 @@ message ListRunningSettingsResponse {
   repeated InFiles in_files = 2;
   // Foyer was started without what's chosen on its pages. It's all kept, and things can only be turned off here meanwhile.
   bool ignoring = 3;
+  // What isn't among them because the feature it's part of is off.
+  repeated HiddenSettings hidden = 4;
 }
 
 message UpdateRunningSettingRequest {

@@ -107,7 +107,7 @@ message OpenAttentionResponse {
 }
 
 message SearchRequest {
-  // 1 to 100 characters.
+  // 1 to 100 characters, or as many as whoever runs Foyer has set.
   string q = 1;
   // The ids of the only parts to look in. Empty for every part.
   repeated string parts = 2;
