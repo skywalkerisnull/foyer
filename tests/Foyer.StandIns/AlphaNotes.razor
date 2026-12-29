@@ -1,7 +1,7 @@
 @page "/alpha/notes"
 @inject AlphaClient Api
 <PageTitle>Notes</PageTitle>
-<div class="wrap narrow"><div class="head"><h1>Notes</h1></div>
+<div class="wrap narrow" data-remember="@Remember"><div class="head"><h1>Notes</h1></div>
     <section class="alpha-note">
         @foreach (var note in notes)
         {
@@ -13,6 +13,8 @@
 
 @code {
     [CascadingParameter] private Microsoft.AspNetCore.Http.HttpContext Context { get; set; } = null!;
+    /// <summary>What it asks the shell to remember in place of its own address.</summary>
+    [SupplyParameterFromQuery(Name = "remember")] private string? Remember { get; set; }
     private IReadOnlyList<string> notes = [];
 
     protected override async Task OnInitializedAsync() => notes = await Api.NotesAsync();

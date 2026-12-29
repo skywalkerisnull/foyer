@@ -9,6 +9,9 @@ internal static class Frequencies
     /// <summary>Null when it wasn't given or isn't one.</summary>
     public static Frequency? FromProto(Wire value) => Enum.TryParse<Frequency>(value.ToString(), out var frequency) && Enum.IsDefined(frequency) ? frequency : null;
 
+    /// <summary>Whether it comes quarterly or less often, so that its next date is easily forgotten.</summary>
+    public static bool IsSeldom(this Frequency value) => value is Frequency.Quarterly or Frequency.HalfYearly or Frequency.Yearly;
+
     /// <summary>As the change record shows it.</summary>
     public static string Words(this Frequency value) => value switch
     {

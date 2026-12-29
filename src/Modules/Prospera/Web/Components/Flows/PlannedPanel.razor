@@ -4,7 +4,7 @@
 @* The usual route: what recurring pays, transfers and bills say should move in the period, and whether each was seen. *@
 @if (Flow.Planned.Movements.Count == 0)
 {
-    <p>Nothing that comes again was due. Add your pays, transfers and bills to see the usual way your money goes.</p>
+    <p>Nothing that comes again @(Flow.Ongoing ? "is" : "was") due. Add your pays, transfers and bills to see the usual way your money goes.</p>
     <a class="btn" href="/prospera/recurring">Go to Bills and income</a>
 }
 else
@@ -37,7 +37,12 @@ else
     private FlowPicture? picture, narrow;
 
     /// <summary>The period it is planned for.</summary>
-    public static string Title(GetFlowResponse flow) => flow.Period == FlowPeriod.Month ? FlowText.Period(flow) : $"{DayText.Short(flow.From)} to {DayText.Short(flow.Planned.To)}";
+    public static string Title(GetFlowResponse flow, int thisYear) => flow.Period switch
+    {
+        FlowPeriod.Month => FlowText.Period(flow),
+        FlowPeriod.PayCycle => $"{DayText.Short(flow.Planned.From)} to {DayText.Short(flow.Planned.To)}",
+        _ => FlowText.Span(flow.Planned.From.ToDay(), flow.Planned.To.ToDay(), thisYear),
+    };
 
     /// <summary>What wasn't seen comes first, since something may need doing; the rest by day.</summary>
     private IEnumerable<(FlowMovement Movement, Occurrence Due)> Dues => Flow.Planned.Movements.SelectMany(m => m.Dues.Select(d => (m.Movement, Due: d)))

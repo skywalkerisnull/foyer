@@ -20,13 +20,20 @@
   document.addEventListener('click', event => { if (event.target.id === 'said') quiet(); });
   const quiet = () => { const p = document.getElementById('said'); if (p?.matches(':popover-open')) p.hidePopover(); };
 
-  // Each area remembers its last page on this device, so switching away and back loses nothing.
+  // Each area remembers its last page on this device, so switching away and back loses nothing. A page that would be out of date by then says
+  // in data-remember which address to remember instead. Only one of Foyer's own in the same area is; for any other it's the page's own.
+  const asked = area => {
+    try {
+      const url = new URL(document.querySelector('#main [data-remember]').dataset.remember, location.href);
+      return url.origin === location.origin && within(url.pathname, area) ? url.pathname + url.search : null;
+    } catch { return null; }
+  };
   const remember = () => {
     const { area, at, failed } = app().dataset;
     try {
       if (area !== 'home') {
         if (failed !== undefined) localStorage.removeItem(last(area));
-        else if (within(at.split('?')[0], area)) localStorage.setItem(last(area), at);
+        else if (within(at.split('?')[0], area)) localStorage.setItem(last(area), asked(area) ?? at);
       }
       for (const a of document.querySelectorAll('#switcher [data-to]')) {
         const page = localStorage.getItem(last(a.dataset.to));

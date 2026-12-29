@@ -13,21 +13,31 @@ internal static class FlowText
     /// <summary>The view by category, in the page's address.</summary>
     public const string Categories = "categories";
 
-    /// <summary>The page for a day in a period; for a pay cycle, with the income it goes by, and for one account, with that.</summary>
-    public static string Url(string payItemId, Google.Type.Date? date, bool planned = false, bool categories = false, string account = "")
+    /// <summary>The page for a time; for one account, with that.</summary>
+    public static string Url(FlowTime time, bool planned = false, bool categories = false, string account = "")
     {
         var query = new QueryBuilder();
-        if (payItemId.Length > 0) query.Add("pay", payItemId);
-        if (date is not null) query.Add("date", DayText.ForInput(date.ToDay()));
+        if (time.Slug.Length > 0) query.Add("period", time.Slug);
+        if (time.Pay.Length > 0) query.Add("pay", time.Pay);
+        if (time.Date is { } date) query.Add("date", DayText.ForInput(date));
+        if (time.Day != 0 && time.Day != time.Date?.Day) query.Add("day", time.Day.ToString(CultureInfo.InvariantCulture));
         if (account.Length > 0) query.Add("account", account);
         if (planned || categories) query.Add("view", planned ? PlannedView.Name : Categories);
         return Page + query.ToQueryString();
     }
 
-    /// <summary><c>December 2026</c>, or <c>17 Dec 2026 to today</c>.</summary>
-    public static string Period(GetFlowResponse flow) => flow.Period == FlowPeriod.Month
-        ? flow.From.ToDay().ToString("MMMM yyyy", CultureInfo.InvariantCulture)
-        : $"{DayText.Short(flow.From)} to {(flow.Ongoing ? "today" : DayText.Short(flow.To))}";
+    /// <summary><c>December 2026</c>, <c>17 Dec 2026 to today</c> from one pay to the next, or <c>25 Nov to 29 Dec</c>.</summary>
+    /// <param name="thisYear">The present year, which needs no saying; null says it.</param>
+    public static string Period(GetFlowResponse flow, int? thisYear = null) => flow.Period switch
+    {
+        FlowPeriod.Month => flow.From.ToDay().ToString("MMMM yyyy", CultureInfo.InvariantCulture),
+        FlowPeriod.PayCycle => $"{DayText.Short(flow.From)} to {(flow.Ongoing ? "today" : DayText.Short(flow.To))}",
+        _ => Span(flow.From.ToDay(), flow.To.ToDay(), thisYear),
+    };
+
+    /// <summary><c>25 Nov to 29 Dec</c>, with the year when it isn't the present one, and with both when they differ.</summary>
+    public static string Span(DateOnly from, DateOnly to, int? thisYear) =>
+        from.Year != to.Year ? $"{DayText.Short(from)} to {DayText.Short(to)}" : Days(from, to) + (to.Year == thisYear ? "" : string.Create(CultureInfo.InvariantCulture, $" {to.Year}"));
 
     /// <summary>What the far end of a movement is called. Going to it unless <paramref name="from"/>.</summary>
     public static string End(FlowEnd end, bool from) => end.Kind switch

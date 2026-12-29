@@ -15,6 +15,7 @@ internal static class WebEndpoints
         app.MapRecurringForms();
         app.MapBudgetForms();
         app.MapSharingForms();
+        app.MapFlowForms();
         app.MapSettlingForms();
         app.MapForecastForms();
         app.MapScenarioForms();
