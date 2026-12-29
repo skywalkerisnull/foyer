@@ -87,8 +87,18 @@ internal static class HomeEndpoints
             }
         }).RequireAuthorization(Policies.Member);
 
+        // Where a setting is, for every link to one: from the parts, notices and the documents, and from an address kept before Settings was several pages. What isn't theirs to see is called what isn't there.
+        app.MapGet("/settings/at/{id}", async (string id, HttpContext http, HomeClient api, ModuleSet modules, IConfiguration configuration, LettingIn letting, CancellationToken ct) =>
+        {
+            var on = (await api.PartsAsync(ct)).Where(p => p.On).Select(p => p.Id).ToHashSet(StringComparer.Ordinal);
+            on.ExceptWith(await letting.ClosedToAsync(http.User, ct));
+            var closed = modules.Known.Select(m => m.Id).Where(m => !on.Contains(m)).ToHashSet(StringComparer.Ordinal);
+            return Results.LocalRedirect(SettingsPlace.Of(id, modules, http.User.IsAdult(), ServersOwn.Names(configuration, RunsFoyer.Key, http.User), closed) is not { } there ? SettingsPlace.At(SettingsPlace.Yours, id)
+                : there.Id.Length == 0 ? there.Page : SettingsPlace.At(there.Page, there.Id));
+        }).RequireAuthorization(Policies.Member);
+
         app.MapPost("/settings/part", ([FromForm] string id, [FromForm] bool? on, [FromForm] string? who, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "part-" + id, () =>
-            api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct))).RequireAuthorization(Policies.Adult);
+            api.SetPartAsync(id, on ?? false, who switch { "adults" => true, "everyone" => false, _ => null }, who switch { "let-in" => true, "adults" or "everyone" => false, _ => null }, ct), SettingsPlace.Apps)).RequireAuthorization(Policies.Adult);
 
         app.MapPost("/settings/value", ([FromForm] string id, [FromForm] int? deletes, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) =>
             AskedAsync(id, SettingsLook.Posted(form), form, deletes ?? 0, api, modules, () => api.ChooseSettingAsync(id, SettingsLook.Posted(form), SubjectOf(form), ct, deletes ?? 0), ct)).RequireAuthorization(Policies.Adult);
@@ -108,7 +118,7 @@ internal static class HomeEndpoints
                 }
 
                 if (!asks) await act();
-            });
+            }, PageOf(id, modules));
             if (!asks) return saved;
             var query = new List<string> { "id=" + Uri.EscapeDataString(id), value is null ? "back=true" : "value=" + Uri.EscapeDataString(value) };
             if (subject is not null) query.Add("subject=" + Uri.EscapeDataString(subject));
@@ -116,25 +126,31 @@ internal static class HomeEndpoints
             return Results.LocalRedirect("/settings/deletes?" + string.Join('&', query));
         }
 
-        app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct))).RequireAuthorization(Policies.Member);
-        app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct))).RequireAuthorization(Policies.Member);
+        app.MapPost("/settings/yours", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, SettingsLook.Posted(form), ct), SettingsPlace.Yours)).RequireAuthorization(Policies.Member);
+        app.MapPost("/settings/yours/reset", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, Components.YourSettingRow.IdOf(id), () => api.ChooseYourSettingAsync(id, null, ct), SettingsPlace.Yours)).RequireAuthorization(Policies.Member);
 
         // From a page opened before features were among the settings. For one release.
-        app.MapPost("/settings/feature", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ChooseSettingAsync(id, form["on"].LastOrDefault() == "true" ? "true" : "false", SubjectOf(form), ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/feature", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, ModuleSet modules, CancellationToken ct) => SavedAsync(form, SettingsLook.IdOf(id, SubjectOf(form)), () => api.ChooseSettingAsync(id, form["on"].LastOrDefault() == "true" ? "true" : "false", SubjectOf(form), ct), PageOf(id, modules))).RequireAuthorization(Policies.Adult);
 
         // Sent with no subject in it, it's the household's. An empty one is a mistake, and the API says so.
         static string? SubjectOf(IFormCollection form) => form.TryGetValue("subject", out var subject) ? subject.ToString() : null;
+
+        // An app's go to its page, whatever they are and whether or not they are: being refused doesn't say which.
+        static string PageOf(string setting, ModuleSet modules) => SettingsPlace.Of(setting, modules, adult: true, runs: false, closed: modules.Known.Select(m => m.Id).ToHashSet(StringComparer.Ordinal))?.Page ?? SettingsPlace.Shared;
 
         // Back to where it was in the list it was changed in, or to the top with why it wasn't.
         app.MapPost("/running/say", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, RunningLook.Posted(form), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
         app.MapPost("/running/back", ([FromForm] string id, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.SayRunningAsync(id, new(), RunningLook.Seen(form["seen"]), ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
         app.MapPost("/running/keep", ([FromForm] string id, [FromForm] string trial, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, id, () => api.KeepRunningAsync(id, trial, ct), RunningLook.Page)).RequireAuthorization(Policies.RunsFoyer);
 
-        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page = "/settings")
+        static async Task<IResult> SavedAsync(IFormCollection form, string saved, Func<Task> act, string page)
         {
-            var view = SettingsView.Of(form["q"], form["show"]) with { Page = page };
+            // On Settings what was found is only led to, so there's no list to go back to but Running Foyer's.
+            var view = (page == RunningLook.Page ? SettingsView.Of(form["q"], form["show"]) : SettingsView.All) with { Page = page };
             // On a page as long as Running Foyer, whose rows are folded, it's said in the row.
             var refused = page == RunningLook.Page ? saved : null;
+            // Settings says it at the top, and has the row open under it.
+            var stays = page == RunningLook.Page ? view : view with { At = saved };
             try
             {
                 await act();
@@ -142,21 +158,21 @@ internal static class HomeEndpoints
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect(view.Address(ex.Message, refused: refused));
+                return Results.LocalRedirect(stays.Address(ex.Message, refused: refused));
             }
             catch (ApiForbiddenException)
             {
-                return Results.LocalRedirect(view.Address("You aren't allowed to change that, so nothing was changed. An adult can allow it in People.", refused: refused));
+                return Results.LocalRedirect(stays.Address("You aren't allowed to change that, so nothing was changed. An adult can allow it in People.", refused: refused));
             }
             catch (ApiNotFoundException)
             {
-                return Results.LocalRedirect(view.Address("That's no longer there, so nothing was changed.", refused: refused));
+                return Results.LocalRedirect(stays.Address("That's no longer there, so nothing was changed.", refused: refused));
             }
         }
 
-        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.ChooseModelAsync(of, model ?? "", ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.ChooseModelAsync(of, model ?? "", ct), SettingsPlace.Shared)).RequireAuthorization(Policies.Adult);
         // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
-        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct))).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct), SettingsPlace.Shared)).RequireAuthorization(Policies.Adult);
 
         // One day of a month, when it's chosen: only that day is asked of the parts.
         app.MapGet("/calendar/day", (string? day) => new RazorComponentResult<Components.CalendarPiece>(new { Day = day })).RequireAuthorization(Policies.Member);

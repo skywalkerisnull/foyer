@@ -47,6 +47,39 @@ public sealed partial class AllSettingsTests
 
     private static readonly From[] Levels = [From.Platform, From.Household, From.Subject, From.Person, From.Device];
 
+    /// <summary>Each real one has a page of its own to be found on, and only whoever runs Foyer is told of what's only theirs.</summary>
+    [Fact]
+    public void Each_has_its_place()
+    {
+        foreach (var (part, setting) in Real.Settings)
+        {
+            var (theirs, runs) = (SettingsPlace.Of(setting.Id, Real, adult: true, runs: false), SettingsPlace.Of(setting.Id, Real, adult: true, runs: true));
+            if (NotificationSettings.KindOf(setting.Id) is not null) Assert.Equal("/notifications", theirs?.Page);
+            else if (SettingRules.Holds(setting, From.Household)) Assert.Equal((part == ModuleSet.Home ? "/settings/shared" : "/settings/apps/" + part, setting.Id), theirs);
+            else
+            {
+                Assert.Equal(("/running", setting.Id), runs);
+                // As one there never was.
+                Assert.Equal(SettingsPlace.Of(part + ".nothing", Real, adult: true, runs: false)?.Page, theirs?.Page);
+                Assert.NotEqual("/running", theirs?.Page);
+            }
+        }
+    }
+
+    /// <summary>Every address of a setting or an app's settings that's written in Foyer or a part leads to one there is.</summary>
+    [Fact]
+    public void Every_written_link_finds_its_setting()
+    {
+        var root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src"));
+        var links = Directory.EnumerateFiles(root, "*.*", SearchOption.AllDirectories).Where(f => Path.GetExtension(f) is ".razor" or ".cs" && !f.Replace('\\', '/').Contains("/obj/", StringComparison.Ordinal))
+            .SelectMany(f => WrittenLink().Matches(File.ReadAllText(f)).Select(m => (File: Path.GetFileName(f), Kind: m.Groups[1].Value, To: m.Groups[2].Value))).ToList();
+        Assert.Contains(links, l => l.To == "mise.week_starts");
+        Assert.Contains(links, l => l.To == "feeding");
+        Assert.All(links, l => Assert.True(l.Kind == "apps" ? Real.Known.Any(m => m.Id == l.To) : SettingsPlace.Of(l.To, Real, adult: true, runs: false) is not null, $"{l.File} links to {l.To}"));
+    }
+
+    [GeneratedRegex("(?:/settings/(at|apps)/|SettingsPlace\\.To\\(\")([a-z][a-z0-9_.]*)")] private static partial Regex WrittenLink();
+
     [Theory, MemberData(nameof(Ids))]
     public void The_declaration_is_sound(string id)
     {
