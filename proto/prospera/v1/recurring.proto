@@ -181,7 +181,8 @@ message RecurringItem {
   // due date, never a figure.
   string time_zone = 20;
   // When it was last paid: the latest payment of any of its dates or, when none has been, what seems to have paid it on the date
-  // before its first. Not set when there is none, and never for a transfer.
+  // before its first. One that nobody chose counts only when it is within half of the planned amount, as another bill can have
+  // the same words. Not set when there is none, and never for a transfer.
   google.type.Date last_paid_on = 21;
   // What that payment came to, with the sign of the item's amount; not set without one.
   optional int64 last_paid_cents = 22;
@@ -331,8 +332,8 @@ message UpdateRecurringItemRequest {
   // The zone its dates are in, by name ("America/New_York"), or empty. It decides only how a page words a due date, never a
   // figure. A name that isn't known is refused.
   string time_zone = 16;
-  // For a bill only: how many days before it is due to remind people, from 0 to 28, or -1 for never. Not set to go by its
-  // amount and each person's settings.
+  // For a bill only: how many days before it is due to remind people, from 0 to 28, or -1 for never. -2 is to go by its amount
+  // and each person's settings again. Not set, it stays as it is.
   optional int32 remind_days = 17;
 }
 

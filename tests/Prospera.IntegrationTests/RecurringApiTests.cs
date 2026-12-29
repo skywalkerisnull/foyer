@@ -140,7 +140,7 @@ public class RecurringApiTests(ProsperaFixture fixture) : IClassFixture<Prospera
         await RefusedAsync("name", r => r.Name = "");
         await RefusedAsync("kind", r => r.Kind = RecurringKind.Unspecified);
         await RefusedAsync("person_id", r => r.PersonId = home.Alex.Id);
-        await RefusedAsync("remind_days", r => r.RemindDays = -2);
+        await RefusedAsync("remind_days", r => r.RemindDays = -3);
         await RefusedAsync("remind_days", r => r.RemindDays = 29);
         // Nobody is reminded of money coming in.
         var income = (await home.AddCategoryAsync(CategoryKind.Income)).Id;
@@ -220,12 +220,13 @@ public class RecurringApiTests(ProsperaFixture fixture) : IClassFixture<Prospera
         var item = await AddAsync(home, request);
         Assert.False(item.HasRemindDays);
 
-        foreach (var days in new int?[] { 28, 0, -1, null })
+        // Left out, by whoever changes something else, it stays. -2 is by its size again.
+        foreach (var (days, kept) in new (int?, int?)[] { (28, 28), (0, 0), (-1, -1), (null, -1), (-2, null), (null, null) })
         {
             var edit = Edit(item);
             if (days is { } said) edit.RemindDays = said;
             item = await home.PutAsync<RecurringItem>($"/prospera/v1/recurring/{item.Id}", edit);
-            Assert.Equal(days, item.HasRemindDays ? item.RemindDays : null);
+            Assert.Equal(kept, item.HasRemindDays ? item.RemindDays : null);
         }
 
         Assert.Equal([("", "28 days before"), ("28 days before", "On the day"), ("On the day", "Never"), ("Never", "")],
@@ -250,9 +251,9 @@ public class RecurringApiTests(ProsperaFixture fixture) : IClassFixture<Prospera
         await home.SpendAsync(account, Day(2026, 1, 14), 1240_00, "Internet Co");
         Assert.Equal((null, false), await LastAsync());
 
-        // Whatever the amount, but one like it goes first.
+        // Another bill with the same words, by its amount.
         await home.SpendAsync(account, Day(2026, 1, 13), -300_00, "Internet Co");
-        Assert.Equal((Day(2026, 1, 13), -300_00L), await PaidAsync());
+        Assert.Equal((null, false), await LastAsync());
         await home.SpendAsync(account, Day(2026, 1, 10), -1100_00, "Internet Co");
         Assert.Equal((Day(2026, 1, 10), -1100_00L), await PaidAsync());
         Assert.False((await ReadAsync()).HasPayments);

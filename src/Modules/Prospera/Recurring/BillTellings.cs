@@ -7,6 +7,8 @@ public enum BillTelling
     Early,
     /// <summary>Shortly before.</summary>
     Last,
+    /// <summary>Not that it's due: a payment may have been for it, and they are asked whether it was.</summary>
+    Asked,
 }
 
 /// <summary>What someone wants to be told of, and when. Amounts are in cents.</summary>
@@ -27,8 +29,13 @@ public sealed record TellingChoices(long FromCents, int Days, long BigCents, int
 /// <summary>When someone is told of a bill. How big it is decides, and how often it comes only keeps there from always being one.</summary>
 public static class BillTellings
 {
-    /// <summary>For one that comes every month: half of the time between two.</summary>
-    private const int MostDaysMonthly = 14;
+    /// <summary>All there is to tell someone now, told already or not.</summary>
+    /// <param name="today">The date for whoever is told, or where a bill is.</param>
+    public static IReadOnlyList<(ComingBill Bill, BillTelling Telling)> ToTell(IReadOnlyList<ComingBill> bills, Guid person, TellingChoices choices, Func<ComingBill, DateOnly> today) =>
+        // Of one that comes often only its next date: the later ones have their turn once that is paid or past.
+        [.. bills.Where(b => b.IsTheirs(person, choices) && b.Due >= today(b)).GroupBy(b => b.What).Select(dates => dates.MinBy(b => b.Due)!)
+            .Select(b => (Bill: b, Telling: On(today(b), b, choices)))
+            .Where(t => t.Telling is not null).Select(t => (t.Bill, t.Telling!.Value))];
 
     /// <summary>What there is to tell on a day, or null.</summary>
     /// <param name="today">The date for whoever is told, or where the bill is.</param>
@@ -36,6 +43,7 @@ public static class BillTellings
     {
         if (bill.Due < today || DaysBefore(bill, choices) is not var (early, last)) return null;
         var left = bill.Due.DayNumber - today.DayNumber;
+        if (left <= early && bill.Perhaps is not null) return BillTelling.Asked;
         return left <= last ? BillTelling.Last : left <= early ? BillTelling.Early : null;
     }
 
@@ -46,9 +54,11 @@ public static class BillTellings
         if (bill.RemindDays is { } said) return said < 0 ? null : (said, said);
         var perYear = new Forecasting.Schedule(bill.Frequency, bill.Due).PerYear;
         if (perYear > 12 || bill.SizeCents < choices.FromCents) return null;
-        var most = perYear == 12 ? MostDaysMonthly : int.MaxValue;
-        return (Math.Min(bill.SizeCents >= choices.BigCents ? choices.BigDays : choices.Days, most), Math.Min(choices.Days, most));
+        // A big one every month, such as rent, is told of once: otherwise there would be two of it every month for ever.
+        return (perYear < 12 && bill.SizeCents >= choices.BigCents ? choices.BigDays : choices.Days, choices.Days);
     }
 
-    public static bool IsTheirs(this ComingBill bill, Guid person, TellingChoices choices) => choices.Everyones || bill.Owners.Count != 1 || bill.Owners[0] == person;
+    /// <summary>Theirs, or joint with them; everyone's where the account has no owner.</summary>
+    public static bool IsTheirs(this ComingBill bill, Guid person, TellingChoices choices) => 
+        choices.Everyones || bill.Owners.Count == 0 || bill.Owners.Contains(person);
 }

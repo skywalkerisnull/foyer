@@ -85,6 +85,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<RecurringSuggestions>();
         services.AddScoped<ComingBills>();
         services.AddSingleton<ComingBillsMemory>();
+        services.AddSingleton<SuggestionsMemory>();
         services.AddScoped<BillReminders>();
         services.AddHostedService<BillReminderWorker>();
         // Adding a loan calls on all three, in one transaction.

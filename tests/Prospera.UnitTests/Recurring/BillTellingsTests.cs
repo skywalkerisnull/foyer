@@ -17,8 +17,8 @@ public class BillTellingsTests
 
     private static TellingChoices Choices(Chosen chosen) => TellingChoices.Of(chosen, "alex");
 
-    internal static ComingBill Bill(long cents = 1240_00, Frequency frequency = Frequency.Yearly, bool varies = false, long? last = null, bool likely = false, short? remind = null, string name = "Car insurance", params Guid[] owners) =>
-        new(Guid.NewGuid(), Due, name, cents, varies, frequency, last is { } paid ? new(Guid.NewGuid(), new(2026, 1, 12), -paid) : null, likely, remind, null, owners);
+    internal static ComingBill Bill(long cents = 1240_00, Frequency frequency = Frequency.Yearly, bool varies = false, long? last = null, bool likely = false, short? remind = null, string name = "Car insurance", LastPayment? perhaps = null, params Guid[] owners) =>
+        new(Guid.NewGuid(), Due, name, cents, varies, frequency, last is { } paid ? new(Guid.NewGuid(), new(2026, 1, 12), -paid) : null, likely, remind, null, owners, perhaps);
 
     private static BillTelling? Before(int days, ComingBill bill, TellingChoices? choices = null) => BillTellings.On(Due.AddDays(-days), bill, choices ?? Usually);
 
@@ -41,7 +41,9 @@ public class BillTellingsTests
     public void One_that_varies_goes_by_what_it_was_last_time()
     {
         Assert.Equal(BillTelling.Early, Before(21, Bill(200_00, varies: true, last: 612_00)));
-        Assert.Null(Before(3, Bill(200_00, varies: true, last: 60_00)));
+        // A low last one, after a rebate say, hides no big bill: the larger of the two is its size.
+        Assert.Equal(BillTelling.Last, Before(3, Bill(200_00, varies: true, last: 60_00)));
+        Assert.Equal(BillTelling.Early, Before(21, Bill(600_00, varies: true, last: 60_00)));
         Assert.Null(Before(21, Bill(200_00, last: 612_00)));
     }
 
@@ -49,14 +51,42 @@ public class BillTellingsTests
     [InlineData(Frequency.Weekly, false, false)]
     [InlineData(Frequency.Fortnightly, false, false)]
     [InlineData(Frequency.FourWeekly, false, false)]
-    [InlineData(Frequency.Monthly, true, false)]
+    [InlineData(Frequency.Monthly, false, false)]
     [InlineData(Frequency.Quarterly, true, true)]
     [InlineData(Frequency.HalfYearly, true, true)]
     [InlineData(Frequency.Yearly, true, true)]
     public void One_that_comes_often_is_never_always_being_told_of(Frequency frequency, bool atTwoWeeks, bool atThree)
     {
         Assert.Equal((atTwoWeeks, atThree), (Before(14, Bill(frequency: frequency)) is not null, Before(21, Bill(frequency: frequency)) is not null));
-        Assert.Equal(atTwoWeeks, Before(0, Bill(frequency: frequency)) is not null);
+        Assert.Equal(frequency >= Frequency.Monthly, Before(0, Bill(frequency: frequency)) is not null);
+    }
+
+    [Fact]
+    public void A_big_one_every_month_is_told_of_once_unless_the_bill_says_more()
+    {
+        var rent = Bill(2000_00, Frequency.Monthly);
+        Assert.Equal([null, null, BillTelling.Last, BillTelling.Last], new[] { 14, 4, 3, 0 }.Select(d => Before(d, rent)));
+        Assert.Equal([null, BillTelling.Last], new[] { 15, 14 }.Select(d => Before(d, rent with { RemindDays = 14 })));
+    }
+
+    [Fact]
+    public void One_with_a_payment_that_may_be_its_own_is_asked_about_and_never_said_to_be_due()
+    {
+        var paid = new LastPayment(Guid.NewGuid(), new(2026, 12, 27), -1240_00);
+        Assert.Equal([null, BillTelling.Asked, BillTelling.Asked, BillTelling.Asked, null], new[] { 22, 18, 3, 0, -1 }.Select(d => Before(d, Bill(perhaps: paid))));
+        // Nor is it asked of one they wouldn't have been told of.
+        Assert.Null(Before(3, Bill(perhaps: paid, remind: -1)));
+    }
+
+    [Fact]
+    public void Of_a_bill_that_comes_often_only_the_next_date_is_told_of()
+    {
+        var first = Bill(90_00, Frequency.Weekly, remind: 28);
+        ComingBill[] cleaner = [first with { Due = Due.AddDays(14) }, first, first with { Due = Due.AddDays(7) }];
+
+        Assert.Equal([Due], BillTellings.ToTell(cleaner, Alex, Usually, _ => Due.AddDays(-5)).Select(t => t.Bill.Due));
+        // A day later that one is past, and the next takes its place.
+        Assert.Equal([Due.AddDays(7)], BillTellings.ToTell(cleaner, Alex, Usually, _ => Due.AddDays(1)).Select(t => t.Bill.Due));
     }
 
     [Fact]
@@ -94,6 +124,9 @@ public class BillTellingsTests
         Assert.True(Bill(owners: [Alex]).IsTheirs(Alex, Usually));
         Assert.True(Bill(owners: [Sam, Alex]).IsTheirs(Alex, Usually));
         Assert.False(Bill(owners: [Sam]).IsTheirs(Alex, Usually));
+        // Joint between others isn't everyone's; an account that is nobody's is.
+        Assert.False(Bill(owners: [Sam, Guid.NewGuid()]).IsTheirs(Alex, Usually));
+        Assert.True(Bill().IsTheirs(Alex, Usually));
         Assert.True(Bill(owners: [Sam]).IsTheirs(Alex, Choices(new Chosen().With(ProsperaSettings.BillsWhose, ProsperaSettings.Everyones))));
     }
 }
@@ -133,7 +166,25 @@ public class BillWordsTests
         var bills = new[] { Bill(last: 1240_00), Bill(900_00, last: 880_00, likely: true, name: "Car Rego"), Bill(95_00, Frequency.Monthly, name: "Internet"), Bill(name: "Rates"), Bill(name: "Water") };
 
         Assert.Equal(("5 bills are coming up", "Car insurance around 14 January, $1,240.00; Car Rego (likely) around 14 January, $880.00 last time; Internet on 14 January, $95.00; and 2 more."),
-            BillWords.Several(bills, Due.AddDays(-5)));
+            BillWords.Several(bills, _ => Due.AddDays(-5)));
+    }
+
+    [Fact]
+    public void Each_of_several_goes_by_the_day_where_it_is()
+    {
+        var bills = new[] { Bill(95_00, Frequency.Monthly, name: "Internet"), Bill(95_00, Frequency.Monthly, name: "Phone") with { TimeZone = "Pacific/Auckland" } };
+
+        Assert.Equal("Internet tomorrow, $95.00; Phone today, $95.00.", BillWords.Several(bills, b => b.TimeZone is null ? Due.AddDays(-1) : Due).Body);
+    }
+
+    [Fact]
+    public void A_payment_that_may_be_it_is_asked_about()
+    {
+        var paid = Bill(last: 1180_00, perhaps: new(Guid.NewGuid(), new(2026, 12, 27), -1240_00));
+
+        Assert.Equal(("Car insurance: was this it, on 27 December?", "$1,240.00 was paid then. Open it to mark the one due around 14 January as paid."), Told(paid));
+        Assert.Equal(("2 bills are coming up", "Car insurance around 14 January, may be paid already; Rates around 14 January, $1,240.00."), BillWords.Several([paid, Bill(name: "Rates")], _ => Due.AddDays(-5)));
+        Assert.Equal("2 bills may be paid already", BillWords.Several([paid, paid], _ => Due.AddDays(-5)).Title);
     }
 }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
+using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Recurring;
 using Prospera.Server.Web.Components.Shared;
@@ -62,7 +63,6 @@ internal static class RecurringForms
                 AmountCents = before.AmountCents, Varies = before.Varies, Frequency = item.Frequency, FirstDue = item.FirstDue, LastDue = item.LastDue, MatchText = item.MatchText, TimeZone = item.TimeZone,
                 AmountFrom = change.From,
             };
-            if (item.HasRemindDays) request.RemindDays = item.RemindDays;
             await api.UpdateRecurringItemAsync(request, ct);
             return Stay(context, "kept", Item(id));
         });
@@ -119,7 +119,8 @@ internal static class RecurringForms
     public static string Item(string id) => $"{Page}/{id}";
 
     /// <summary>The panel of one date it is due, to say what paid it or to skip it.</summary>
-    public static string OccurrencePage(string id, DateOnly due) => $"{Page}/{id}/{DayText.ForInput(due)}";
+    /// <param name="was">A transaction to ask about first.</param>
+    public static string OccurrencePage(string id, DateOnly due, Guid? was = null) => $"{Page}/{id}/{DayText.ForInput(due)}{(was is { } asked ? $"?was={asked}" : "")}";
 
     /// <summary>What was just done, in words; null for anything else.</summary>
     public static string? Told(string? done) => done switch
@@ -242,7 +243,8 @@ internal sealed class RecurringInput(IFormCollection form)
 
         public UpdateRecurringItemRequest Reminding(UpdateRecurringItemRequest request)
         {
-            if (RemindDays is { } days) request.RemindDays = days;
+            // Left unset it would stay as it was.
+            request.RemindDays = RemindDays ?? RecurringItemEntity.RemindBySize;
             return request;
         }
 

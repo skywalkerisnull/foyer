@@ -15,6 +15,8 @@ public sealed class RecurringItemEntity
     /// <summary>For <see cref="RemindDays"/>: nobody is reminded of it.</summary>
     public const short NeverRemind = -1;
     public const short RemindDaysMax = 28;
+    /// <summary>What the API takes for going by the bill's amount again, which is null here.</summary>
+    public const short RemindBySize = -2;
 
     public Guid Id { get; set; }
     public required string Name { get; set; }

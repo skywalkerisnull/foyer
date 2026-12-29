@@ -508,6 +508,10 @@ partial class _20261229032757_BillReminders
                     .HasColumnType("character varying(10)")
                     .HasColumnName("telling");
 
+                b.Property<int>("Again")
+                    .HasColumnType("integer")
+                    .HasColumnName("again");
+
                 b.Property<DateTimeOffset?>("At")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("at");

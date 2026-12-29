@@ -229,6 +229,30 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IClassFixture<
     }
 
     [Fact]
+    public async Task What_a_reminder_asks_about_is_first_and_marked_with_one_tap()
+    {
+        // Its first was a year ago, so the next is on 14 January 2027.
+        var item = await AddBillAsync("Insurance", 1, 14, -1240_00, Frequency.Yearly);
+        var paid = await home.SpendAsync(account, Day(2026, 12, 20), -1240_00, "Insurance");
+        var (date, pay) = ($"/prospera/recurring/{item.Id}/2027-01-14", $"/prospera/recurring/{item.Id}/2027-01-14/paid/{paid.Id}");
+        Assert.DoesNotContain("Was this it?", await browser.ReadPageAsync(date));
+
+        var asked = await browser.ReadPageAsync($"{date}?was={paid.Id}");
+        Assert.Contains("Was this it?", asked);
+        Assert.Single(Regex.Matches(asked, $"action=\"{Regex.Escape(pay)}"));
+        // Opening it marks nothing.
+        Assert.Equal(OccurrenceState.Due, await StateAsync());
+
+        using var marked = await browser.SendFormAsync($"{date}?was={paid.Id}", pay);
+        Assert.Equal(HttpStatusCode.Redirect, marked.StatusCode);
+        Assert.Equal(OccurrenceState.Paid, await StateAsync());
+        Assert.DoesNotContain("Was this it?", await browser.ReadPageAsync($"{date}?was={paid.Id}"));
+
+        async Task<OccurrenceState> StateAsync() =>
+            Assert.Single((await home.GetAsync<ListOccurrencesResponse>("/prospera/v1/recurring/occurrences?from.year=2027&from.month=1&from.day=14&to.year=2027&to.month=1&to.day=14")).Occurrences).State;
+    }
+
+    [Fact]
     public async Task The_year_has_what_comes_seldom_with_last_time_and_what_is_only_likely()
     {
         var insurance = await AddBillAsync("Insurance", 1, 14, -1300_00, Frequency.Yearly);

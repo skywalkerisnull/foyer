@@ -398,11 +398,12 @@ public sealed class RecurringGrpcService(
         // One it already has stays, should a newer list of zones leave it out.
         if (zone.Length > 0 && zone != item.TimeZone && !Foyer.Setting.TimeZones.Contains(zone)) read.Wrong("time_zone", "There is no such time zone. Choose one from the list.");
 
-        if (asked.RemindDays is not (null or (>= RecurringItemEntity.NeverRemind and <= RecurringItemEntity.RemindDaysMax))) read.Wrong("remind_days", $"Choose at most {RecurringItemEntity.RemindDaysMax} days.");
-        else if (asked.RemindDays is not null && kind != RecurringKind.Bill) read.Wrong("remind_days", "Only a bill has reminders.");
+        if (asked.RemindDays is not (null or (>= RecurringItemEntity.RemindBySize and <= RecurringItemEntity.RemindDaysMax))) read.Wrong("remind_days", $"Choose at most {RecurringItemEntity.RemindDaysMax} days.");
+        else if (asked.RemindDays is not (null or RecurringItemEntity.RemindBySize) && kind != RecurringKind.Bill) read.Wrong("remind_days", "Only a bill has reminders.");
 
         read.ThrowIfInvalid();
-        item.RemindDays = (short?)asked.RemindDays;
+        // Left out, it stays as it is: whoever changes something else needn't know of it.
+        item.RemindDays = kind != RecurringKind.Bill || asked.RemindDays == RecurringItemEntity.RemindBySize ? null : (short?)asked.RemindDays ?? item.RemindDays;
         (item.Name, item.Kind, item.MatchText, item.TimeZone) = (name, kind, text, zone.Length > 0 ? zone : null);
         (item.AccountId, item.Account, item.OtherAccountId, item.OtherAccount) = (account!.Id, account, other?.Id, other);
         (item.CategoryId, item.Category, item.PersonId, item.Person) = (category?.Id, category, person?.Id, person);

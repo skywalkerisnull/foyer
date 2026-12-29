@@ -41,7 +41,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO share_reports (id, file_name, state, created_by, created_at, entry_count, price_count, security_count, kept_count) VALUES (gen_random_uuid(), 'invented.xls', 'Discarded', gen_random_uuid(), now(), 0, 0, 0, 0)",
         "INSERT INTO share_report_numbers (share_report_id, number_print, key_id) SELECT id, 'example', 999 FROM share_reports LIMIT 1",
         "INSERT INTO share_report_recognised (id, share_report_id, security_id) SELECT gen_random_uuid(), r.id, s.id FROM share_reports r, securities s LIMIT 1",
-        "INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, at) SELECT id, gen_random_uuid(), '2027-01-14', 'Early', 'bill:example', false, now() FROM people LIMIT 1",
+        "INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, again, at) SELECT id, gen_random_uuid(), '2027-01-14', 'Early', 'bill:example', false, 0, now() FROM people LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",
         "INSERT INTO recurring_exceptions (item_id, due, kind) SELECT id, first_due, 'Skipped' FROM recurring_items LIMIT 1",
         "INSERT INTO security_past_codes (security_id, code, until) SELECT id, 'OLD', '2026-01-01' FROM securities LIMIT 1",

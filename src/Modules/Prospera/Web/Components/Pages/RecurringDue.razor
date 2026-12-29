@@ -12,10 +12,11 @@
         else if (choosing.EnteredOn is { } entered) { <p>What pays it is entered for @DayText.Short(entered), and counts from @DueText.CountsFrom(entered, Mine). <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         else { <p>No transaction has paid it yet. <Money Cents="choosing.PlannedCents" Flow="true" /> is expected.</p> }
         @if (last is not null) { <p class="soft">@last</p> }
+        @if (asked is not null) { <section aria-labelledby="asked"><h2 id="asked">Was this it?</h2><ul class="rows">@Payment(asked)</ul></section> }
         <section aria-labelledby="paid">
-            <h2 id="paid">@(choosing.State == OccurrenceState.Paid ? "Something else paid it?" : "What paid it?")</h2>
+            <h2 id="paid">@(choosing.State == OccurrenceState.Paid || asked is not null ? "Something else paid it?" : "What paid it?")</h2>
             <p class="small soft">From @names.AccountName(choosing.AccountId)@(choosing.OtherAccountId.Length > 0 ? $" and {names.AccountName(choosing.OtherAccountId)}" : ""), around that date. The closest amounts are first.</p>
-            @if (payments.Count == 0) { <p>There are none. The account's file may not be <PanelLink Query="false" Words="true" Href="/prospera/import">imported</PanelLink> yet.</p> }
+            @if (payments.Count == 0) { <p>There are none@(asked is null ? "" : " but that one"). The account's file may not be <PanelLink Query="false" Words="true" Href="/prospera/import">imported</PanelLink> yet.</p> }
             else
             {
                 <ul class="rows">@foreach (var payment in payments.Take(AtOnce)) { @Payment(payment) }</ul>
@@ -40,12 +41,16 @@
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [Parameter] public Guid Id { get; set; }
     [Parameter] public string Due { get; set; } = "";
+    /// <summary>The transaction a reminder asks about.</summary>
+    [SupplyParameterFromQuery(Name = "was")] public string? Was { get; set; }
 
     private HouseholdNames? names;
     private Occurrence? choosing;
     /// <summary>What it was last time, while nothing has paid this one.</summary>
     private string? last;
     private List<Transaction> payments = [];
+    /// <summary>What may have paid it, to say so with one tap; null once something has.</summary>
+    private Transaction? asked;
 
     private string Address => $"/prospera/recurring/{choosing!.ItemId}/{DayText.ForInput(choosing.Due.ToDay())}";
 
@@ -69,7 +74,9 @@
         var known = await HouseholdNames.LoadAsync(Api, ct);
         choosing = (await Api.ListOccurrencesAsync(new() { From = day.ToProto(), To = day.ToProto() }, ct)).FirstOrDefault(o => o.ItemId == Id.ToString()) ?? throw new ApiNotFoundException();
         if (choosing.State is OccurrenceState.Due or OccurrenceState.Late) last = RecurringRead.LastTime(await RecurringRead.ItemAsync(Api, choosing.ItemId, ct));
-        payments = await PaymentsAsync(choosing, ct);
+        var near = await PaymentsAsync(choosing, ct);
+        if (choosing.State is OccurrenceState.Due or OccurrenceState.Late) asked = near.Find(t => t.Id == Was);
+        payments = [.. near.Where(t => t != asked).Take(MostPayments)];
         names = known;
     }
 
@@ -92,6 +99,6 @@
             while (request.PageToken.Length > 0);
         }
 
-        return [.. found.OrderBy(t => Math.Abs(Math.Abs(t.AmountCents) - Math.Abs(occurrence.PlannedCents))).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber)).Take(MostPayments)];
+        return [.. found.OrderBy(t => Math.Abs(Math.Abs(t.AmountCents) - Math.Abs(occurrence.PlannedCents))).ThenBy(t => Math.Abs(t.Date.ToDay().DayNumber - day.DayNumber))];
     }
 }

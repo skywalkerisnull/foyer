@@ -68,11 +68,11 @@ internal static partial class ProsperaSettings
         "None is on the day itself.", 3, 0, 14)) with { Measure = "days", Group = Reminders };
 
     public static readonly Setting<int> BillsBigFrom = Own(Setting.Number("prospera.bills_big_from", Section + nameof(BillsBigFrom), "A big bill is from",
-        "You're reminded of a big bill twice: well ahead, and again shortly before.", 500, 0, 20_000)) with { Measure = "dollars", Group = Reminders };
+        "You're reminded of a big bill twice: well ahead, and again shortly before. One that comes every month is only said shortly before.", 500, 0, 20_000)) with { Measure = "dollars", Group = Reminders };
 
     // Foyer remembers for thirty days what it sent.
     public static readonly Setting<int> BillsBigDays = Own(Setting.Number("prospera.bills_big_days", Section + nameof(BillsBigDays), "Remind me before a big bill by",
-        "A monthly one is never said more than 14 days ahead.", 21, 0, Data.RecurringItemEntity.RemindDaysMax)) with { Measure = "days", Group = Reminders };
+        "How long ahead the first of the two comes.", 21, 0, Data.RecurringItemEntity.RemindDaysMax)) with { Measure = "days", Group = Reminders };
 
     public static readonly Setting<TimeOnly> BillsAt = Own(Setting.TimeOfDay("prospera.bills_at", Section + nameof(BillsAt), "Bill reminders come at", "By the time where you are.", new(8, 0), most: new(22, 0))) with { Group = Reminders };
 

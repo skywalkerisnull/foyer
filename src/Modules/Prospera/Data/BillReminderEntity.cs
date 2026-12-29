@@ -21,6 +21,8 @@ public sealed class BillReminderEntity
     public required string Notice { get; set; }
     /// <summary>Paid, skipped, ended, set aside or past: no reason any more to have the notice.</summary>
     public bool Over { get; set; }
+    /// <summary>How many times it was taken back and told again, which makes it another time round to Foyer: a skip that was undone, or a payment that was another bill's.</summary>
+    public int Again { get; set; }
     /// <summary>When it was handed to Foyer. Null from when it's written down until then: should Prospera stop between the two, the next round hands over the same one.</summary>
     public DateTimeOffset? At { get; set; }
 }
@@ -37,6 +39,7 @@ internal sealed class BillReminderConfiguration : IEntityTypeConfiguration<BillR
         e.Property(r => r.Telling).HasColumnName("telling").HasConversion<string>().HasMaxLength(10);
         e.Property(r => r.Notice).HasColumnName("notice").HasMaxLength(BillReminderEntity.NoticeMax);
         e.Property(r => r.Over).HasColumnName("over");
+        e.Property(r => r.Again).HasColumnName("again");
         e.Property(r => r.At).HasColumnName("at");
         e.HasOne<PersonEntity>().WithMany().HasForeignKey(r => r.PersonId).OnDelete(DeleteBehavior.Cascade);
     }

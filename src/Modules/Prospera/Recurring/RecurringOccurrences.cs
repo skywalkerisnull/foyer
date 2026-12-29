@@ -93,36 +93,52 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
         var (today, until) = (clock.Today(), LatestPaid);
         if (await db.RecurringExceptions.Where(x => x.Kind == ExceptionKind.PaidBy).MaxAsync(x => (DateOnly?)x.Due, ct) is { } byHand && byHand > until) until = byHand;
         var payments = await PaymentsAsync(items.Min(i => i.FirstDue), until, ct);
-        // One entered for a day that hasn't come yet isn't last time.
-        var last = payments.Where(o => o.Item.Kind != RecurringKind.Transfer && o.Occurrence.PaidOn <= today).GroupBy(o => o.Item.Id).ToDictionary(g => g.Key, g =>
-        {
-            var latest = g.MaxBy(o => o.Occurrence.PaidOn)!.Occurrence;
-            return new LastPayment(latest.TransactionId!.Value, latest.PaidOn!.Value, latest.ActualCents!.Value);
-        });
-        foreach (var item in items.Where(i => i.Kind != RecurringKind.Transfer && !last.ContainsKey(i.Id)))
-        {
-            if (await BeforeFirstAsync(item, ct) is { } earlier) last[item.Id] = earlier;
-        }
-
+        var last = LastPayments(payments, today);
+        foreach (var (item, earlier) in await BeforeFirstAsync([.. items.Where(i => i.Kind != RecurringKind.Transfer && !last.ContainsKey(i.Id) && i.FirstDue.Year >= 3)], today, ct)) last[item] = earlier;
         return new(await PaidAsync(payments, ct), last);
     }
 
     /// <summary>
-    /// What seems to have paid an item on the date before its first: one just added from what was found, or typed in when the next one was near, has only that to go by. Whatever the amount,
-    /// but one like it goes first, as two bills can have the same words.
+    /// The latest payment of each item. None for a transfer. One that was only recognised, and is nowhere near what was planned, is likely another bill's: it isn't last time, whatever it paid.
     /// </summary>
-    private async Task<LastPayment?> BeforeFirstAsync(RecurringItemEntity item, CancellationToken ct)
+    /// <param name="today">One entered for a day that hasn't come yet isn't last time.</param>
+    internal static Dictionary<Guid, LastPayment> LastPayments(IReadOnlyList<ItemOccurrence> payments, DateOnly today) =>
+        payments.Where(o => o.Item.Kind != RecurringKind.Transfer && !(o.Occurrence.PaidOn > today) && (o.Occurrence.Corrected || PaymentMatch.IsAbout(o.Occurrence.ActualCents!.Value, o.Occurrence.PlannedCents)))
+            .GroupBy(o => o.Item.Id).ToDictionary(g => g.Key, g =>
+        {
+            var latest = g.MaxBy(o => o.Occurrence.PaidOn)!.Occurrence;
+            return new LastPayment(latest.TransactionId!.Value, latest.PaidOn!.Value, latest.ActualCents!.Value);
+        });
+
+    /// <summary>
+    /// What seems to have paid each of some items on the date before its first: one just added from what was found, or typed in when the next one was near, has only that to go by. All are looked up
+    /// at once. An item without any isn't in the answer.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, LastPayment>> BeforeFirstAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly today, CancellationToken ct)
     {
-        if (item.FirstDue.Year < 3) return null;
-        var schedule = item.Schedule;
-        var before = schedule.BackTo(item.FirstDue.AddMonths(-13)).First();
-        var near = Math.Min(MostDaysNear, 365 / schedule.PerYear / 4);
-        var (from, to, planned) = (before.AddDays(-near), before.AddDays(near), item.AmountOn(item.FirstDue).AmountCents);
-        var (moneyOut, text, account, today) = (planned < 0, item.MatchText, item.AccountId, clock.Today());
-        var found = await db.Transactions.Where(t => t.AccountId == account && t.Date >= from && t.Date <= to && t.Date <= today && t.AmountCents < 0 == moneyOut && t.MatchText.Contains(text))
-            .Select(t => new LastPayment(t.Id, t.Date, t.AmountCents)).ToListAsync(ct);
-        return found.OrderBy(t => Math.Abs(t.Cents - planned) * 2 > Math.Abs(planned)).ThenBy(t => Math.Abs(t.On.DayNumber - before.DayNumber)).ThenBy(t => Math.Abs(t.Cents - planned)).ThenBy(t => t.TransactionId)
-            .FirstOrDefault();
+        if (items.Count == 0) return new Dictionary<Guid, LastPayment>();
+        var wanted = items.Select(item =>
+        {
+            var schedule = item.Schedule;
+            var before = schedule.BackTo(item.FirstDue.AddMonths(-13)).First();
+            var near = Math.Min(MostDaysNear, 365 / schedule.PerYear / 4);
+            return (Item: item, Before: before, From: before.AddDays(-near), To: before.AddDays(near), Planned: item.AmountOn(item.FirstDue).AmountCents);
+        }).ToList();
+        var (ids, earliest, latest) = (items.Select(i => i.Id).ToList(), wanted.Min(w => w.From), wanted.Max(w => w.To));
+        if (latest > today) latest = today;
+        var like = (await (from t in db.Transactions
+                           join i in db.RecurringItems on t.AccountId equals i.AccountId
+                           where ids.Contains(i.Id) && t.Date >= earliest && t.Date <= latest && t.MatchText.Contains(i.MatchText)
+                           select new { Item = i.Id, t.Id, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.Item, t => new LastPayment(t.Id, t.Date, t.AmountCents));
+        var found = new Dictionary<Guid, LastPayment>();
+        foreach (var (item, before, start, end, planned) in wanted)
+        {
+            var nearest = like[item.Id].Where(t => t.On >= start && t.On <= end && Math.Sign(t.Cents) == Math.Sign(planned) && PaymentMatch.IsAbout(t.Cents, planned))
+                .OrderBy(t => Math.Abs(t.On.DayNumber - before.DayNumber)).ThenBy(t => Math.Abs(t.Cents - planned)).ThenBy(t => t.TransactionId).FirstOrDefault();
+            if (nearest is not null) found[item.Id] = nearest;
+        }
+
+        return found;
     }
 
     private const int MostDaysNear = 14;

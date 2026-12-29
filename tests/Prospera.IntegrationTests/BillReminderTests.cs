@@ -49,15 +49,16 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
     }
 
     /// <summary>Where a stop can come: before Foyer has the notice, or after.</summary>
-    private enum Stop { Never, Before, After }
+    private enum Stop { Never, Before, After, FailsForOne }
 
-    private sealed class Recorder(INotifier foyer, ConcurrentQueue<(string, Notice)> told, ConcurrentQueue<string> withdrawn, Stop stop) : INotifier
+    private sealed class Recorder(INotifier foyer, ConcurrentQueue<(string, Notice)> told, ConcurrentQueue<string> withdrawn, Stop stop, string one) : INotifier
     {
         public Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct) => foyer.ListenersAsync(module, kind, ct);
 
         public async Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct)
         {
             if (stop == Stop.Before) throw new OperationCanceledException();
+            if (stop == Stop.FailsForOne && subject == one) throw new InvalidOperationException(notice.Title);
             var sent = await foyer.SendOnceAsync(module, kind, subject, about, due, notice, ct);
             if (sent) told.Enqueue((subject, notice));
             return stop == Stop.After ? throw new OperationCanceledException() : sent;
@@ -73,7 +74,7 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
     private async Task<int> RoundAsync(Stop stop = Stop.Never)
     {
         await using var scope = host.Services.CreateAsyncScope();
-        var recorder = new Recorder(scope.ServiceProvider.GetRequiredService<INotifier>(), told, withdrawn, stop);
+        var recorder = new Recorder(scope.ServiceProvider.GetRequiredService<INotifier>(), told, withdrawn, stop, subject);
         return await ActivatorUtilities.CreateInstance<BillReminders>(scope.ServiceProvider, recorder, clock).RunOnceAsync(Ct);
     }
 
@@ -89,6 +90,9 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
 
     /// <summary>Their first look at anything of Foyer's makes them one of its people.</summary>
     private static async Task KnownToFoyerAsync(HttpClient client) => (await client.GetAsync("/v1/time-zone", Ct)).EnsureSuccessStatusCode();
+
+    private async Task<OccurrenceState> StateAsync(RecurringItem item) =>
+        (await api.ListOccurrencesAsync(new() { From = item.FirstDue, To = item.FirstDue }, Ct)).Single(o => o.ItemId == item.Id).State;
 
     private void NothingLogged(params string[] words)
     {
@@ -242,7 +246,10 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
     {
         var item = await BillAsync("Cleaner", Day(2026, 12, 28), 90_00, Frequency.Weekly, remind: 7);
         Assert.Equal(1, await RoundAsync());
+        // The next one has its turn once this one is past.
         At("2026-12-28T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
+        At("2026-12-29T00:00:00Z");
         Assert.Equal(1, await RoundAsync());
         Assert.Equal("2027-01-04 Last", Latest.Occasion);
 
@@ -250,6 +257,112 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
         await RoundAsync();
 
         Assert.Empty(await ListedAsync());
+    }
+
+    [Fact]
+    public async Task One_paid_early_is_asked_about_and_not_said_to_be_due()
+    {
+        At("2026-12-24T00:00:00Z");
+        var item = await BillAsync("ZQINSURE", Day(2027, 1, 14), 1240_17);
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal("ZQINSURE is due around 14 January", Latest.Title);
+
+        At("2026-12-27T00:00:00Z");
+        var paid = await home.SpendAsync(account, Day(2026, 12, 27), -1240_17, "ZQINSURE 0042");
+        Assert.Equal(1, await RoundAsync());
+
+        Assert.Equal(("ZQINSURE: was this it, on 27 December?", $"/prospera/recurring/{item.Id}/2027-01-14?was={paid.Id}", "2027-01-14 Asked"), (Latest.Title, Latest.Path, Latest.Occasion));
+        Assert.Single(withdrawn);
+        Assert.Single(await ListedAsync());
+        // Nothing is linked by it, and it's asked once.
+        Assert.Equal(OccurrenceState.Due, await StateAsync(item));
+        At("2027-01-11T00:00:00Z");
+        Assert.Equal(0, await RoundAsync());
+
+        await api.MatchOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue, TransactionId = paid.Id }, Ct);
+        Assert.Equal(0, await RoundAsync());
+        Assert.Empty(await ListedAsync());
+        NothingLogged("ZQINSURE", "1,240.17");
+    }
+
+    [Fact]
+    public async Task One_whose_payment_was_another_bills_is_said_to_be_due_after_all()
+    {
+        var item = await BillAsync("Insurance", Day(2027, 1, 14), 1240_00);
+        var paid = await home.SpendAsync(account, Day(2026, 12, 24), -1240_00, "Insurance");
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal("Insurance: was this it, on 24 December?", Latest.Title);
+
+        // It paid the other one, which nobody is told of.
+        var other = await BillAsync("Insurance 2", Day(2027, 1, 13), 1240_00, remind: -1);
+        await api.MatchOccurrenceAsync(new() { Id = other.Id, Due = other.FirstDue, TransactionId = paid.Id }, Ct);
+
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal(("Insurance is due around 14 January", $"/prospera/recurring/{item.Id}/2027-01-14"), (Latest.Title, Latest.Path));
+        Assert.Single(await ListedAsync());
+    }
+
+    [Fact]
+    public async Task Last_months_payment_is_not_taken_for_this_months()
+    {
+        await BillAsync("Rent", Day(2026, 11, 28), 1000_00, Frequency.Monthly);
+        // Late for November's, and nothing else.
+        await home.SpendAsync(account, Day(2026, 12, 2), -1000_00, "Rent");
+
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal("Rent is due on 28 December", Latest.Title);
+    }
+
+    [Theory]
+    [InlineData("skipped")]
+    [InlineData("matched")]
+    public async Task What_was_taken_back_by_mistake_is_told_again(string how)
+    {
+        var item = await BillAsync("Insurance", Day(2027, 1, 14), 1240_00);
+        Assert.Equal(1, await RoundAsync());
+        var other = how == "matched" ? await home.SpendAsync(account, Day(2026, 12, 20), -30_00, "Lunch") : null;
+
+        for (var time = 1; time <= 2; time++)
+        {
+            if (other is null) await api.SkipOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue }, Ct);
+            else await api.MatchOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue, TransactionId = other.Id }, Ct);
+            Assert.Equal(0, await RoundAsync());
+            Assert.Empty(await ListedAsync());
+
+            await api.ClearOccurrenceAsync(new() { Id = item.Id, Due = item.FirstDue }, Ct);
+            Assert.Equal(1, await RoundAsync());
+            Assert.Equal(("Insurance is due around 14 January", $"2027-01-14 Early {time}"), (Latest.Title, Latest.Occasion));
+            Assert.Single(await ListedAsync());
+            Assert.Equal(0, await RoundAsync());
+        }
+    }
+
+    [Fact]
+    public async Task A_weekly_one_said_four_weeks_ahead_is_one_bill()
+    {
+        await BillAsync("Cleaner", Day(2026, 12, 28), 90_00, Frequency.Weekly, remind: 28);
+
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal(("Cleaner is due on 28 December", "2026-12-28 Last"), (Latest.Title, Latest.Occasion));
+        Assert.Equal(0, await RoundAsync());
+    }
+
+    [Fact]
+    public async Task What_fails_for_one_person_keeps_nobody_else_from_being_told()
+    {
+        var other = ProsperaFixture.NewSubject("sam");
+        using var sam = await fixture.ApiClientAsync(host, ProsperaRoles.Member, other);
+        await sam.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = home.Sam.Id });
+        await KnownToFoyerAsync(sam);
+        await BillAsync("ZQINSURE", Day(2027, 1, 14), 1240_00);
+
+        Assert.Equal(1, await RoundAsync(Stop.FailsForOne));
+        Assert.Equal(other, Assert.Single(told).Subject);
+        Assert.Contains(host.Logs.Lines, l => l.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        NothingLogged("ZQINSURE");
+
+        Assert.Equal(1, await RoundAsync());
+        Assert.Equal(subject, told.Last().Subject);
     }
 
     [Fact]

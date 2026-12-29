@@ -29,6 +29,7 @@ public partial class _20261229032757_BillReminders : Migration
                 telling = table.Column<string>(type: "character varying(10)", maxLength: 10, nullable: false),
                 notice = table.Column<string>(type: "character varying(80)", maxLength: 80, nullable: false),
                 over = table.Column<bool>(type: "boolean", nullable: false),
+                again = table.Column<int>(type: "integer", nullable: false),
                 at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
             },
             constraints: table =>

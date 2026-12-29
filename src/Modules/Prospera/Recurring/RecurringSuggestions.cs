@@ -9,8 +9,17 @@ namespace Prospera.Server.Recurring;
 /// <summary>Something that seems to recur, and the category most of its transactions have.</summary>
 public sealed record FoundSuggestion(Suggestion Suggestion, RecurringKind Kind, Guid? CategoryId);
 
+/// <summary>What was found last, for everyone, and when. Several pages ask for it at each visit, and it takes reading four years of transactions.</summary>
+public sealed class SuggestionsMemory
+{
+    /// <summary>One at a time: after a change every open page asks at once.</summary>
+    internal SemaphoreSlim Turn { get; } = new(1);
+
+    internal (HouseholdMoment Moment, IReadOnlyList<FoundSuggestion> Found)? Last { get; set; }
+}
+
 /// <summary>Finds what seems to recur in the household's last 13 months, or for bills that come seldom its last four years, and isn't a recurring item yet.</summary>
-public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock clock, HomeChoices home)
+public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdMoments moments, SuggestionsMemory memory, HomeChoices home)
 {
     private const int HistoryMonths = 13;
 
@@ -27,10 +36,28 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdClock cl
         DateOnly Today, PaymentMatch Match, AmountsAlike Alike, IReadOnlyDictionary<Guid, AccountKind> Open, IReadOnlyDictionary<Guid, CategoryKind> Categories,
         IReadOnlyList<RecurringItemEntity> Items, IReadOnlySet<Guid> Chosen, IReadOnlySet<(Guid AccountId, string Key)> Dismissed);
 
-    /// <summary>Income, then bills, then transfers; what comes to the most a week first.</summary>
+    /// <summary>Income, then bills, then transfers; what comes to the most a week first. Remembered until any record, the date or a setting changes, and shared: never change one.</summary>
     public async Task<IReadOnlyList<FoundSuggestion>> FindAsync(CancellationToken ct)
     {
-        var today = clock.Today();
+        var now = await moments.NowAsync(ct);
+        if (memory.Last is { } last && last.Moment == now) return last.Found;
+        await memory.Turn.WaitAsync(ct);
+        try
+        {
+            if (memory.Last is { } meanwhile && meanwhile.Moment == now) return meanwhile.Found;
+            var found = await FindAsync(now.Today, ct);
+            // Kept with the moment from before it was read: a change since then has it worked out again.
+            memory.Last = (now, found);
+            return found;
+        }
+        finally
+        {
+            memory.Turn.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<FoundSuggestion>> FindAsync(DateOnly today, CancellationToken ct)
+    {
         var from = today.AddMonths(-LongHistoryMonths);
         // Always in one order, so that of two alike on one day a suggestion is always known by the same one.
         var rows = await db.Transactions.Where(t => t.Date >= from).OrderBy(t => t.Date).ThenBy(t => t.Id)
