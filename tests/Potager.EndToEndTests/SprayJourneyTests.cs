@@ -46,7 +46,7 @@ public class SprayJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Navigation, new() { Name = "For", Exact = true }).GetByRole(AriaRole.Link, new() { Name = "Shed spray" }).TapAsync();
         await Expect(page.Locator("#next .li").First).ToContainTextAsync("but bees are about by day");
         await page.GetByText("How this is worked out").TapAsync();
-        await Expect(page.Locator("#worked-out")).ToContainTextAsync("The label of Shed spray");
+        await Expect(page.Locator("#worked-out")).ToContainTextAsync("the label of Shed spray");
         if (!script) return;
         var shed = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/spray-products", Ct))!["products"]![0]!["id"]!;
         await EachFitsAsync(foyer, context, "fine", "potager/spray", "potager/spray?for=" + shed, "potager/spray/products/" + shed);
@@ -96,10 +96,10 @@ public class SprayJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "I've sprayed" }).TapAsync();
         await page.GetByLabel("What", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · no days before picking recorded" });
         await page.GetByText("Only some of what's in a bed").TapAsync();
-        await page.GetByLabel("Tomatoes").CheckAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Tomatoes", Exact = true }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
         await Expect(page.Locator("#days-error")).ToContainTextAsync("Give the days before picking from the label");
-        await Expect(page.GetByLabel("Tomatoes")).ToBeCheckedAsync();
+        await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Tomatoes", Exact = true })).ToBeCheckedAsync();
         await page.GetByLabel("The label doesn't say").CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
         await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("check the label before picking");

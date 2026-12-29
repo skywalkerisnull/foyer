@@ -71,7 +71,7 @@
         // In an area that isn't the one that's showing.
         const list = document.createElement('section');
         list.append(line(change.label, WAITS));
-        document.querySelector('.garden>.col')?.prepend(list);
+        document.querySelector('main .wrap>.col')?.prepend(list);
       } },
     { url: FINISH,
       label: form => `Finished: ${form.closest('.wrap').querySelector('h1').textContent}`,
@@ -90,7 +90,7 @@
         if (GARDEN.test(location.pathname) && !new URLSearchParams(location.search).has('on')) {
           const list = document.createElement('section');
           list.append(line(change.label, [says, WAITS].filter(Boolean).join(', ')));
-          document.querySelector('.garden>.col')?.prepend(list);
+          document.querySelector('main .wrap>.col')?.prepend(list);
         }
         if (!says) return;
         for (const its of document.querySelectorAll('[data-picks]')) {
