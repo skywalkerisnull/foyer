@@ -23,7 +23,7 @@
         {
             @if (area is not null)
             {
-                @if (errors.ContainsKey(NoLine)) { <p class="wrong" role="alert">@Error(NoLine)</p> }
+                @if (errors.ContainsKey(NoLine)) { <p class="wrong" role="alert" data-no-line>@Error(NoLine)</p> }
                 <div class="maps by-itself"><GardenMap Area="area" Several="areas.Count > 1" Beds="[.. beds.Where(b => b.Placement?.AreaId == area.Id)]" Supports="all" Chosen="@(support?.Id)" Draw="Drawn" /><div class="btns js" data-unlines hidden><button type="button" class="btn" data-unline>Undo</button></div></div>
             }
             <section>
