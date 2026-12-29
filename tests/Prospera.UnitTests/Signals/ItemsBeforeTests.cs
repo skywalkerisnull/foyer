@@ -61,7 +61,7 @@ public class ItemsBeforeTests
         ];
         foreach (var kind in Enum.GetValues<ForecastGapKind>())
         {
-            var gap = new Gap(kind, "Joint", "One payment of $900.00 counts for less than it was.", Everyday, WeeklyCents: 123_00) { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel")] };
+            var gap = new Gap(kind, "Joint", "One payment of $900.00 counts for less than it was.", Everyday, WeeklyCents: 123_00) { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel", Everyday)] };
 
             var told = PlanBuilder.ForAssistant([gap]);
 

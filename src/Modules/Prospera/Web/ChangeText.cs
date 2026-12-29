@@ -146,6 +146,12 @@ internal static class ChangeText
             "settled_none" => new($"said a card payment{Of(fields)} wasn't for particular purchases", []),
             "settling_undone" => new($"took back what a card payment{Of(fields)} was for", []),
             "for" => new(Value(fields, "for") is { } budget ? $"said a purchase was for {Whom(budget)}" : "let a purchase go by its category and account again", []),
+            "answered" => new(Value(fields, "answer") switch
+            {
+                "one-off" => "said a payment was a one-off",
+                { } again => $"said a payment {again}",
+                null => "took back whether a payment will happen again",
+            }, []),
             _ => Changed(change, "a transaction"),
         };
 
