@@ -32,7 +32,7 @@
 
     private string? Differs => Zones.Differs(Zone(mine!.InUse), Zone(mine.Household), Clock.GetUtcNow());
     private static TimeZoneInfo Zone(string id) => Zones.Find(id) ?? TimeZoneInfo.Utc;
-    private string Now(string id) => TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone(id)).ToString("h:mm tt", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+    private string Now(string id) => TimeZoneInfo.ConvertTime(Clock.GetUtcNow(), Zone(id)).ToString(Wording.Time, System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
 
     protected override async Task OnInitializedAsync() => mine = await Api.TimeZoneAsync(Context.RequestAborted);
 }

@@ -573,7 +573,10 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(n => n.About).HasColumnName("about").HasMaxLength(120);
             e.Property(n => n.DueAt).HasColumnName("due_at");
             e.Property(n => n.SentAt).HasColumnName("sent_at");
+            e.Property(n => n.Held).HasColumnName("held").HasDefaultValue(false);
+            e.Property(n => n.Item).HasColumnName("item").HasMaxLength(64);
             e.HasIndex(n => n.SentAt);
+            e.HasIndex(n => n.PersonId).HasFilter("held").HasDatabaseName("ix_notifications_sent_held");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
         model.Entity<VapidKeyEntity>(e =>

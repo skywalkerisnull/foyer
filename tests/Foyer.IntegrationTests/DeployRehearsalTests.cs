@@ -197,7 +197,7 @@ public sealed class DeployRehearsalTests(Services services)
                 using var api = await foyer.ApiAsync(who);
                 Assert.Equal(id, await MeAsync(api));
                 var sees = await SeenAsync(api);
-                foreach (var path in Seen) Assert.Equal(path + " " + saw[path], path + " " + sees[path]);
+                foreach (var path in Seen) Assert.Equal(path + " " + (path == Chosen ? InBoth(saw[path], sees[path]) : saw[path]), path + " " + (path == Chosen ? InBoth(sees[path], saw[path]) : sees[path]));
                 if (i == 0) Assert.Equal(id, await foyer.SignInAsync(who));
             }
         }
@@ -213,6 +213,18 @@ public sealed class DeployRehearsalTests(Services services)
 
         Assert.Equal(people, await SqlAsync(data, "SELECT count(*) FROM home.people"));
         Assert.Equal(given, await SqlAsync(data, Given));
+    }
+
+    private const string Chosen = "/v1/people/me/settings";
+
+    /// <summary>What's chosen for each setting both versions have: one version may have more of them, and say more about each.</summary>
+    private static string InBoth(string these, string those)
+    {
+        static Dictionary<string, string> Read(string said) => JsonDocument.Parse(said).RootElement.GetProperty("settings").EnumerateArray()
+            .ToDictionary(s => s.GetProperty("id").GetString()!, s => s.GetProperty("value").GetString()!);
+        var (mine, others) = (Read(these), Read(those));
+        Assert.Contains("home.week_starts", mine.Keys.Intersect(others.Keys));
+        return string.Join(", ", mine.Where(s => others.ContainsKey(s.Key)).OrderBy(s => s.Key, StringComparer.Ordinal).Select(s => $"{s.Key}={s.Value}"));
     }
 
     /// <summary>Others who sign in for the first time, one of Alex's first name and one of the baby's, are people of their own with nothing of anybody's.</summary>

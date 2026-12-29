@@ -110,7 +110,7 @@ internal sealed class SettingsReader : ISettings
         void Add(From at, Said? says)
         {
             // What was turned off stays off all the same: starting without the rest may never turn on what somebody didn't want. What people chose for themselves is only theirs, and holds.
-            if (Ignoring && at is (F.Platform or F.Household or F.Subject)) says = SettingRules.OnlyOff(setting, says);
+            if (Ignoring && !setting.HoldsAlways && at is (F.Platform or F.Household or F.Subject)) says = SettingRules.OnlyOff(setting, says);
             if (says is not null) said[at] = says;
         }
 
