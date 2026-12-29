@@ -283,6 +283,7 @@ public sealed partial class SettingsPageTests
     [InlineData("Quiet hours", "Quiet hours=on,Quiet from=9:00 pm,Quiet until=7:00 am", "On · Quiet from: 9:00 pm")]
     [InlineData("Clock and dates", "Weeks start on=Monday,Clock=12 hours", "Weeks start on: Monday · Clock: 12 hours")]
     [InlineData("Calendar", "Days in the list=,Hours=48", "Hours: 48")]
+    [InlineData("Assistants", "Assistants: how long to offer first=30 days,Assistants=on", "On · How long to offer first: 30 days")]
     [InlineData("Calendar", "Days in the list=", "")]
     public void A_closed_group_says_how_its_set(string group, string settings, string says) =>
         Assert.Equal(says, SettingsLook.Says(group, settings.Split(',').Select(s => s.Split('=')).Select(s => (s[0], s[1]))));

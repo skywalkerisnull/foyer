@@ -15,6 +15,8 @@
         <span><input class="box" id="find" name="q" type="search" value="@View.Search" maxlength="80" placeholder="Find a setting" aria-label="Find a setting" /><button class="btn">Find</button></span>
     </form>
 }
+@if (Adult || !View.IsAll)
+{
 <nav class="looks" aria-label="What was changed">
     @if (ChildContent is not null) { @ChildContent }
     else
@@ -27,6 +29,7 @@
         }
     }
 </nav>
+}
 
 @code {
     [CascadingParameter] private HttpContext Context { get; set; } = null!;

@@ -72,12 +72,13 @@ internal static class SettingsLook
     /// <param name="settings">What each is called and what it is now, in words.</param>
     public static string Says(string group, IEnumerable<(string Title, string Value)> settings)
     {
-        var first = settings.Where(s => s.Value.Length > 0).Take(2).ToList();
+        // The one the group is called after first, and its name said once.
+        var first = settings.Where(s => s.Value.Length > 0).OrderBy(s => s.Title != group).Take(2).Select(s => (Title: s.Title.StartsWith(group + ": ", StringComparison.Ordinal) ? s.Title[(group.Length + 2)..] : s.Title, s.Value)).ToList();
         if (first.Count == 0) return "";
         // The switch for all of it says it all when it's off.
         if (first[0].Title == group && first[0].Value == SettingWords.Of(Foyer.SettingKind.Flag, "false", [], "")) return "Off";
-        var said = string.Join(" \u00b7 ", first.Select(s => s.Title == group ? s.Value : $"{s.Title}: {s.Value}"));
-        return char.ToUpper(said[0], Au) + said[1..];
+        var said = first.Select(s => s.Title == group ? s.Value : $"{s.Title}: {s.Value}").Select(s => char.ToUpper(s[0], Au) + s[1..]);
+        return string.Join(" \u00b7 ", said);
     }
 
     public static string Says(string group, IEnumerable<Contract> settings) => Says(group, settings.Select(s => (s.Title, s.ValueUnavailable ? "" : Words(s, s.Value))));

@@ -43,7 +43,7 @@ public class PartsSettingsTests(Services services, Browser browser)
 
         async Task<IPage> SignInAsync(int width, ColorScheme scheme, string who = "alex")
         {
-            var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 } });
+            var context = await browser.Chromium.NewContextAsync(new() { ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 844 }, HasTouch = width == 390 });
             context.SetDefaultTimeout(10_000);
             var page = await context.NewPageAsync();
             await page.GotoAsync(foyer.Address.ToString());
@@ -53,6 +53,25 @@ public class PartsSettingsTests(Services services, Browser browser)
             return page;
         }
 
+        // Under a finger: whatever can be pressed is what's there when it's pressed, and is 44 px. A link inside a sentence is as tall as its line.
+        static async Task<IEnumerable<string>> PressedAsync(IPage page, string where) => (await page.EvaluateAsync<string[]>("""
+            () => {
+              const out = [];
+              for (const e of document.querySelectorAll('main :is(a, button, select, summary, input:not([type=hidden]))')) {
+                if (!e.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true })) continue;
+                const it = e.matches('[type=checkbox], [type=radio]') && e.closest('label') || e, name = `${e.tagName} ${e.id || e.textContent.trim().slice(0, 40)}`;
+                it.scrollIntoView({ block: 'center' });
+                const r = it.getBoundingClientRect(), there = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                if (!r.width) continue;
+                const inSentence = e.tagName === 'A' && getComputedStyle(e).display === 'inline' && e.closest('p, small');
+                if (!inSentence && (r.height < 43.5 || r.width < 43.5)) out.push(`${name} is ${Math.round(r.width)}x${Math.round(r.height)}`);
+                if (!inSentence && !(there && (it.contains(there) || there.closest('label')?.control === e))) out.push(`${name} is under ${there?.tagName}.${there?.getAttribute('class')}`);
+              }
+              return out;
+            }
+            """)).Select(w => $"{where}: {w}");
+
+        var wrong = new List<string>();
         var heights = new List<string>();
         foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
         {
@@ -70,11 +89,13 @@ public class PartsSettingsTests(Services services, Browser browser)
                 await page.GotoAsync(foyer.Address + where);
                 var tall = await TallAsync();
                 heights.Add($"{where} at {width}: {tall}");
+                if (width == 390) wrong.AddRange(await PressedAsync(page, where));
                 await page.SetViewportSizeAsync(width, tall);
                 await PictureAsync(where.Replace('/', '-'));
                 if (await page.Locator("details.group").CountAsync() > 0)
                 {
                     await page.EvaluateAsync("() => document.querySelectorAll('details.group').forEach(d => d.open = true)");
+                    if (width == 390) wrong.AddRange(await PressedAsync(page, where + ", open"));
                     await page.SetViewportSizeAsync(width, await TallAsync());
                     await PictureAsync(where.Replace('/', '-') + "-open");
                 }
@@ -87,10 +108,13 @@ public class PartsSettingsTests(Services services, Browser browser)
             heights.Add($"a child's settings at {width}: {await TallAsync()}");
             await page.SetViewportSizeAsync(width, await TallAsync());
             await PictureAsync("settings-child");
+            await page.SetViewportSizeAsync(width, 844);
+            if (width == 390) wrong.AddRange(await PressedAsync(page, "a child's settings"));
             await page.Context.CloseAsync();
             page = await SignInAsync(width, scheme);
             await page.GotoAsync(foyer.Address + "settings?q=week");
             await PictureAsync("settings-found");
+            if (width == 390) wrong.AddRange(await PressedAsync(page, "what's found"));
 
             Task<int> TallAsync() => page.EvaluateAsync<int>("() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; }");
 
@@ -107,5 +131,7 @@ public class PartsSettingsTests(Services services, Browser browser)
         }
 
         await File.WriteAllLinesAsync($"{folder}/heights.txt", heights, Ct);
+        await File.WriteAllLinesAsync($"{folder}/pressed.txt", wrong.Distinct(), Ct);
+        Assert.Empty(wrong.Distinct());
     }
 }
