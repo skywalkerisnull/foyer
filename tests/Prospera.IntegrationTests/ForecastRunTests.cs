@@ -643,13 +643,14 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         var built = await BuiltAsync(host);
         var events = await new ProsperaApiClient(home.Client).ListForecastEventsAsync(new() { Years = 1, To = Day(2026, 12, 28) }, Ct);
 
+        // The shop's 3,000 in the 13 weeks to 6 December are 231 a week, and 17 days of that are 561.
         // Pays on 11 and 25 December, the phone, and everyday's side of the transfer. Internet was due before the records end, and is 19 days late.
-        Assert.Equal([("Employer", 300_000L), ("Employer", 300_000L), ("Phone", -4_000L), ("To savings", -20_000L)],
+        Assert.Equal([("Employer", 300_000L), ("Employer", 300_000L), ("Phone", -4_000L), ("To savings", -20_000L), ("Usual spending since the last file", -561L)],
             events.Events.Where(e => e.AccountId == everyday.Id && e.Kind != ForecastEventKind.Spending).Select(e => (e.Label, e.AmountCents)).Order());
         Assert.DoesNotContain(events.Events, e => e.AccountId == savings.Id);
         var gap = Assert.Single(built.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
         Assert.Equal(everyday.Name, gap.Name);
-        Assert.Contains("Its latest transaction is from 10 December 2026. The regular bills, pays and transfers due since then are counted", gap.Message);
+        Assert.Contains("Its latest transaction is from 10 December 2026. The 17 days since are filled in", gap.Message);
     }
 
     [Fact]

@@ -28,6 +28,9 @@ internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Gu
 {
     /// <summary>For one-offs, each of them.</summary>
     public IReadOnlyList<LargeOnce> OneOffs { get; init; } = [];
+
+    /// <summary>For old records, how many of the days without any are filled in.</summary>
+    public int DaysFilled { get; init; }
 }
 
 /// <summary>What a loan with terms is repaid in a year: by those, and by recurring transfers.</summary>
@@ -132,7 +135,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             }
         }
 
-        var catchUp = await CatchUpAsync(items, due, pays, records, accounts, byTerms, gaps, ct);
+        var catchUp = await CatchUpAsync(items, due, pays, records, accounts, byTerms, byLoan, gaps, ct);
         accounts = [.. accounts.Select(a => a with { Known = catchUp.Known.GetValueOrDefault(a.Id) })];
         var budgets = await BudgetsAsync(open, start, ct);
         var paidDown = await PaidDownAsync([.. accounts.Where(a => a.Type == AccountType.Loan && still.Contains(a.Id))], catchUp.Flows, open, start, gaps, ct);
@@ -235,12 +238,15 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 + $" is paid besides what {name}'s own terms repay, until it is cleared, because your recurring transfers to it come to more than that.", loan, item.Id, now * item.Schedule.PerYear / 52));
         }
 
-        var history = await HistoryAsync(budgets, open, outside, accounts, items, every, repaid, still, paidDown, byLoan, taxed: planPays.Count > 0, start, gaps, ct);
+        var history = await HistoryAsync(budgets, open, outside, accounts, items, every, repaid, still, paidDown, byLoan, taxed: planPays.Count > 0, records, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
         flows.AddRange(catchUp.Flows);
 
         var interest = await RentalInterestAsync(rentals, still, open, items, start, gaps, ct);
-        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. EnvelopeLines(budgets, [.. items.Select(Enveloped).OfType<RecurringItemEntity>(), .. every.Where(i => i.OtherAccountId is { } to && open.ContainsKey(i.AccountId) && outside.ContainsKey(to))], accounts, history.Covered, history.Spends, start, gaps), .. history.Spending],
+        var enveloped = EnvelopeLines(budgets, [.. items.Select(Enveloped).OfType<RecurringItemEntity>(), .. every.Where(i => i.OtherAccountId is { } to && open.ContainsKey(i.AccountId) && outside.ContainsKey(to))], accounts, history.Covered, history.Spends, start, gaps);
+        AddMissing(enveloped, budgets, history.Went, byLoan, records, start, flows, history.Filled);
+        SayFilled(records, history.Filled, gaps);
+        var plan = new Plan(start, start, people, accounts, planPays, flows, [.. enveloped, .. history.Spending],
             [.. rentals.Select(r => new Rental(r.PropertyAccountId, r.PropertyAccountId, r.LoanAccountId is { } loan && open.GetValueOrDefault(loan)?.Kind.Terms() == TermsKind.Loan ? loan : null, r.CapitalWorksYearlyCents, r.LossesReduceOtherIncome,
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(RisesOn(home), assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));

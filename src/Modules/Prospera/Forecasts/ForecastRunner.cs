@@ -190,7 +190,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 built.Gaps.Where(g => g.AccountId is not { } id || shown.Contains(id)).Select(g => new ForecastGap
                 {
                     Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
-                    HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
+                    HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions, DaysFilled = g.DaysFilled,
                     OneOffs = { g.OneOffs.Select(o => new ForecastOneOff { Date = o.On.ToProto(), Cents = o.Cents, Category = o.Category, Unusual = o.Why == Signals.LeftOutFor.UnusualForItsFlow, TransactionId = o.Id.ToString() }) },
                 }),
                 // Only a run knows when a loan is cleared.

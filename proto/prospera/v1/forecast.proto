@@ -1114,6 +1114,9 @@ message ForecastGap {
   int32 transfer_suggestions = 9;
   // For one-offs, each of them, oldest first.
   repeated ForecastOneOff one_offs = 10;
+  // For an account with old records, how many of the days since its latest transaction or recorded balance are filled in with what is usual. Zero
+  // when nothing is, as after months without any.
+  int32 days_filled = 12;
 }
 
 // A payment or transfer that a forecast doesn't repeat.
