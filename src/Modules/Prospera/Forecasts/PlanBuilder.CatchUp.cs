@@ -69,6 +69,14 @@ public sealed partial class PlanBuilder
         public IReadOnlyDictionary<Guid, DateOnly> Ends { get; } =
             Of.Where(r => IsQuiet(r.Value)).ToDictionary(r => r.Key, r => Checks.GetValueOrDefault(r.Key) is { OffCents: 0 } check ? check.On : r.Value.Latest!.Value);
 
+        /// <summary>
+        /// Those of <see cref="Ends"/> and <see cref="Old"/> that were used often enough to know that something is missing. What was due is filled in on any old account, but what is usual only on these, and only their
+        /// averages leave the weeks since out: a card used three times in October has nothing in November, as far as anyone can tell.
+        /// </summary>
+        public (IReadOnlyDictionary<Guid, DateOnly> Ends, IReadOnlyDictionary<Guid, int> Old) Often => often ??= (Ends.Where(e => Of[e.Key].IsMissingSome).ToDictionary(), Old.Where(e => Of[e.Key].IsMissingSome).ToDictionary());
+
+        private (IReadOnlyDictionary<Guid, DateOnly>, IReadOnlyDictionary<Guid, int>)? often;
+
         /// <summary>Whether the account has been silent for longer than is usual for it, whatever else is known of its balance.</summary>
         public static bool IsQuiet(AccountRecords record) => record is { IsOld: true, Latest: not null };
 
@@ -349,8 +357,10 @@ public sealed partial class PlanBuilder
     {
         var days = records.Old[id];
         return $"Its latest transaction is from {Date(records.Of[id].Latest!.Value)}{(records.Checks.TryGetValue(id, out var check) ? $", and its balance is known to {Date(check.On)}" : "")}. "
-            + (days == 0 ? "That is too long ago to fill in the days since. " : !isFilled ? hasMoved ? "Other accounts seem to have taken over from it, so nothing was filled in. " : "What has happened since then isn't in its balance. "
+            + (days == 0 ? "That is too long ago to fill in the days since. " : !isFilled ? hasMoved ? "Other accounts seem to have taken over from it, so nothing was filled in. "
+                    : !records.Of[id].IsMissingSome ? "It has too few transactions to say what is usual since then, so nothing was filled in. " : "What has happened since then isn't in its balance. "
                 : hasMoved ? $"The {days} days since are filled in with what was due. Other accounts seem to have taken over what usually comes and goes, so that isn't filled in. "
+                : !records.Of[id].IsMissingSome ? $"The {days} days since are filled in with what was due. It has too few transactions to say what else is usual. "
                 : $"The {days} days since are filled in with what was due and what usually comes and goes. ")
             + "Import a newer file, or close the account if you don't use it any more.";
     }
