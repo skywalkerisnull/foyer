@@ -48,5 +48,8 @@ public static class GardenSettings
     public static readonly Setting<int> SprayRainFree = Setting.Number("potager.spray_rain_free", Section + nameof(SprayRainFree), "Hours without rain after spraying",
         "For when the label doesn't say. This is Foyer's own number.", 24, 6, 48) with { Group = Spraying, Needs = PotagerPolicies.Spray };
 
-    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead, SprayWind, SprayGust, SprayRainFree];
+    public static readonly Setting<int> SprayAgain = Setting.Number("potager.spray_again", Section + nameof(SprayAgain), "How soon to be reminded to spray again, in days",
+        "Before the label allows it, for what has days before spraying again. It's in Jobs, and never a notification.", 2, 0, 7) with { Group = Spraying, Needs = PotagerPolicies.Spray };
+
+    public static IReadOnlyList<Setting> All { get; } = [SowSoon, RotationRest, FrostBelow, FrostAhead, TrayWeeks, PlantingDay, ShadeDay, WindKmh, WindAhead, SprayWind, SprayGust, SprayRainFree, SprayAgain];
 }

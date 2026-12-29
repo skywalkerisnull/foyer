@@ -33,6 +33,8 @@ public class AdviceJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
 
         await page.GotoAsync(new Uri(foyer.Address, "/potager/plants").ToString());
+        var (title, seeds) = ((await page.Locator("main h1").BoundingBoxAsync())!, (await page.Locator("main h1+.btn").BoundingBoxAsync())!);
+        Assert.InRange(seeds.Y - title.Y - title.Height, 8, 20);
         var waiting = page.Locator("section").Filter(new() { Has = page.GetByRole(AriaRole.Heading, new() { Name = "Best to wait" }) });
         await Expect(waiting.Locator(".li").Filter(new() { HasText = "Melons" })).ToContainTextAsync("rost");
         if (script)
