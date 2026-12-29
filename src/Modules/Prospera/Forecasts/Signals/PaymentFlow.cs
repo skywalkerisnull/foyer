@@ -23,10 +23,13 @@ internal sealed class Records
 {
     private readonly Dictionary<(int Way, string Words), Payment[]> bySaying;
     private readonly Dictionary<(int Way, Guid Account), Payment[]> byAccount;
+    private readonly long leastOnce;
 
     /// <param name="all">What a payment that isn't a transfer can be like.</param>
-    public Records(IEnumerable<Payment> all)
+    /// <param name="leastOnce">From what size one can be a one-off, as the rule that asks has it.</param>
+    public Records(IEnumerable<Payment> all, long leastOnce = RecentPayments.UsualOnceCents)
     {
+        this.leastOnce = leastOnce;
         var words = new Dictionary<string, string>();
         var known = all.Where(p => p.Cents != 0).Select(p =>
         {
@@ -59,7 +62,7 @@ internal sealed class Records
 
         // Only one far bigger than the rest is held against others on its account: RecentPayments.IsBig, over those the same way. Refunds aren't among the rest.
         var total = some.GroupBy(p => Math.Sign(p.Cents)).ToDictionary(g => g.Key, g => g.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents)));
-        foreach (var on in large.Where(p => RecentPayments.IsBig(Math.Abs(p.Cents), total[Math.Sign(p.Cents)], weeks)).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
+        foreach (var on in large.Where(p => RecentPayments.IsBig(Math.Abs(p.Cents), total[Math.Sign(p.Cents)], weeks, leastOnce)).GroupBy(p => (Math.Sign(p.Cents), p.Account))) Take(byAccount.GetValueOrDefault(on.Key), on, 19, 20);
         return near.Values;
 
         void Take(Payment[]? from, IEnumerable<Payment> like, int part, int whole)

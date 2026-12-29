@@ -51,7 +51,7 @@ public class RecentPaymentsTests
         var went = Of(true, Recent.From.AddDays(-90), Paid(new(2026, 11, 3), -30_000_00, "Any Motors"));
 
         Assert.Equal((-30_000_00, 0), (went.Cents, went.Once.Count));
-        Assert.Equal([30_000_00], went.Unsure);
+        Assert.Equal((new DateOnly(2026, 11, 3), -30_000_00), Assert.Single(went.Unsure) is var one ? (one.On, one.Cents) : default);
     }
 
     /// <summary>$8,000 came a year ago as well. In 13 weeks that is a quarter of it.</summary>
