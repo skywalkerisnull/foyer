@@ -65,6 +65,18 @@ public class OfflineGardenTests(Services services, Browser browser)
 
     private static Task GoAsync(Arrangement foyer, IPage page, string path) => page.GotoAsync(new Uri(foyer.Address, "/potager/" + path).ToString());
 
+    /// <summary>As it is without a connection, so in the page that's open. None are kept unless they're asked for.</summary>
+    private static async Task PicturesAsync(IPage page, string called)
+    {
+        if (Environment.GetEnvironmentVariable("SHOTS") is not { } shots) return;
+        foreach (var (width, scheme) in new[] { (1280, ColorScheme.Dark), (1280, ColorScheme.Light), (390, ColorScheme.Dark), (390, ColorScheme.Light) })
+        {
+            await page.EmulateMediaAsync(new() { ColorScheme = scheme });
+            await page.SetViewportSizeAsync(width, 844);
+            await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"spray-offline-{called}-{width}-{scheme}.png"), FullPage = true });
+        }
+    }
+
     private static async Task BackAsync(IPage page)
     {
         await page.Context.SetOfflineAsync(false);
@@ -161,11 +173,13 @@ public class OfflineGardenTests(Services services, Browser browser)
         await Expect(page.Locator("main")).ToContainTextAsync("Sprayed: Copper, Back fence");
         // It was ready when the page was kept.
         await Expect(page.Locator("main")).Not.ToContainTextAsync("Ready to pick");
+        await PicturesAsync(page, "garden");
         // Where there's something to pick, too. The home may have other days by now, so it says whose these are.
         await GoAsync(foyer, page, "jobs");
         await Expect(page.Locator("main")).ToContainTextAsync("by the days this phone has. The spray is waiting to send.");
         await Expect(page.Locator("main")).ToContainTextAsync("Tomatoes: not to be picked yet");
         await Expect(page.Locator("main")).Not.ToContainTextAsync("Pick tomatoes");
+        await PicturesAsync(page, "jobs");
 
         // The same day as the server will say, before it has heard.
         var until = DateTime.UtcNow.AddHours(10).AddDays(3).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
@@ -173,6 +187,7 @@ public class OfflineGardenTests(Services services, Browser browser)
         await Expect(page.Locator("#what option:checked")).ToContainTextAsync("No picking until at least " + until);
         await GoAsync(foyer, page, "plantings/" + planting);
         await Expect(page.Locator("main")).ToContainTextAsync("No picking until at least " + until);
+        await PicturesAsync(page, "planting");
         Assert.Empty((await ReadAsync(api, "sprays"))["sprays"]?.AsArray() ?? []);
         await BackAsync(page);
         var held = Assert.Single((await ReadAsync(api, "sprays"))["noPicking"]!.AsArray())!;
