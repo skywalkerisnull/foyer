@@ -191,6 +191,14 @@
     if (event.detail.successful) quiet();
   });
 
+  // Settings was one page, and a setting's address its row there. Only a browser knows what comes after a #.
+  const moved = () => {
+    const at = location.pathname === '/settings' && !location.search ? decodeURIComponent(location.hash.slice(1)) : '';
+    if (at && !document.getElementById(at)) location.replace('/settings/at/' + encodeURIComponent(at));
+  };
+  moved();
+  addEventListener('hashchange', moved);
+
   // Where they were in a page that comes back to itself: a list of settings, each saved on its own.
   let stay = null;
   document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.dataset.stay || e.submitter?.id || stay; });

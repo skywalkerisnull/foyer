@@ -1,13 +1,15 @@
 using System.Globalization;
 using Foyer.Contracts.Home.V1;
+using Foyer.Host.Parts;
 using Contract = Foyer.Contracts.Home.V1.Setting;
 using Kind = Foyer.Contracts.Home.V1.SettingKind;
 
 namespace Foyer.Host.Home;
 
 /// <summary>What someone is looking for among the settings, kept as each is saved.</summary>
-/// <param name="Page">The page it's on: Settings, or Running Foyer.</param>
-public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings")
+/// <param name="Page">The page it's on: one of Settings', or Running Foyer.</param>
+/// <param name="At">The id on the page of what they came for.</param>
+public sealed record SettingsView(string? Search, bool Changed, string Page = "/settings", string? At = null)
 {
     public static readonly SettingsView All = new(null, false);
 
@@ -22,6 +24,7 @@ public sealed record SettingsView(string? Search, bool Changed, string Page = "/
         var said = new List<string>();
         if (Search is { } q) said.Add("q=" + Uri.EscapeDataString(q));
         if (Changed) said.Add("show=changed");
+        if (At is not null) said.Add("at=" + Uri.EscapeDataString(At));
         if (error is not null) said.Add("error=" + Uri.EscapeDataString(error));
         if (saved is not null) said.Add("saved=" + Uri.EscapeDataString(saved));
         if (refused is not null) said.Add("refused=" + Uri.EscapeDataString(refused));
@@ -35,24 +38,42 @@ internal static class SettingsLook
     /// <summary>Times are said as they are here: "2:31 am".</summary>
     public static CultureInfo Au { get; } = CultureInfo.GetCultureInfo("en-AU");
 
-    /// <summary>As many of a part's as are shown without asking for more.</summary>
+    /// <summary>A short list needs no names of groups.</summary>
     public const int Few = 8;
 
-    /// <param name="First">Shown at once.</param>
-    /// <param name="More">Behind "More in Mise (23)".</param>
-    /// <param name="Used">Its features: what can be turned off. All of them show, since what's hidden by one is looked for here.</param>
-    internal sealed record Group(string Part, IReadOnlyList<Contract> First, IReadOnlyList<Contract> More, IReadOnlyList<Contract> Used);
+    /// <summary>As many rows as an app's page has, or what every app uses, with all of them open: about three screens of a phone. In a longer one each group is closed until it's asked for.</summary>
+    public const int Most = 16;
 
-    public static IReadOnlyList<Group> Groups(IEnumerable<Contract> settings, SettingsView view, Func<string, string> nameOf) =>
-    [
-        .. from s in settings
-           where Shown(view, IsChanged(s), [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name), .. s.Subjects.Select(o => o.Name)])
-           group s by s.Part into part
-           let all = part.Where(s => !s.Feature).OrderBy(s => s.Group, StringComparer.Ordinal).ToList()
-           let first = !view.IsAll || all.Count <= Few ? all : [.. all.Where(s => s.Everyday).DefaultIfEmpty().OfType<Contract>()]
-           let few = first.Count > 0 ? first : [.. all.Take(Few)]
-           select new Group(part.Key, few, [.. all.Except(few)], [.. part.Where(s => s.Feature)])
-    ];
+    /// <param name="Open">Shown at once, under no name: all of a short page, and what's changed most often on a long one.</param>
+    /// <param name="Sections">The rest of a long page, group by group, each closed until it's asked for.</param>
+    /// <param name="Used">Its features: what can be turned off.</param>
+    internal sealed record Laid(IReadOnlyList<Contract> Open, IReadOnlyList<(string Name, IReadOnlyList<Contract> Settings)> Sections, IReadOnlyList<Contract> Used, bool Long);
+
+    public static Laid Lay(IEnumerable<Contract> settings)
+    {
+        var all = settings.OrderBy(s => s.Group, StringComparer.Ordinal).ToList();
+        var (own, used) = (all.Where(s => !s.Feature).ToList(), all.Where(s => s.Feature).ToList());
+        if (all.Sum(s => 1 + s.Subjects.Count) <= Most) return new(own, [], used, false);
+        var open = own.Where(s => s.Everyday).Take(Few).ToList();
+        var sections = own.Except(open).GroupBy(s => s.Group, StringComparer.Ordinal).Select(g => (g.Key.Length > 0 ? g.Key : "Other settings", (IReadOnlyList<Contract>)[.. g])).ToList();
+        // One to open and nothing else would only be in the way.
+        return sections.Count == 1 && open.Count == 0 && used.Count == 0 ? new(own, [], used, false) : new(open, sections, used, true);
+    }
+
+    /// <summary>"12, 3 changed".</summary>
+    public static string Count(IReadOnlyCollection<Contract> settings) => settings.Count + (settings.Count(IsChanged) is > 0 and var changed ? $", {changed} changed" : "");
+
+    /// <summary>One thing that was found: what it is now, where it lives, and the way there.</summary>
+    internal sealed record Found(string Address, string Title, string Value, string Where);
+
+    /// <summary>What was looked for among the home's settings, each once and with the way to it.</summary>
+    public static IEnumerable<Found> Find(IEnumerable<Contract> settings, SettingsView view, Func<string, string> nameOf) =>
+        from s in settings
+        where Shown(view, IsChanged(s), [s.Title, s.Description, s.Group, nameOf(s.Part), .. s.Choices.Select(c => c.Name), .. s.Subjects.Select(o => o.Name)])
+        let ours = s.Part == ModuleSet.Home
+        select new Found(SettingsPlace.At(ours ? SettingsPlace.Shared : SettingsPlace.App(s.Part), s.Id), s.Title,
+            (s.ValueUnavailable ? "" : Words(s, s.Value)) + string.Concat(s.Subjects.Where(o => o.HasChosen).Select(o => $". {o.Name}: {Words(s, o.Value)}")),
+            (ours ? "Shared" : nameOf(s.Part)) + (s.Group.Length > 0 ? ", " + s.Group : ""));
 
     /// <summary>A long list, under its groups' names. What has no group comes first, under none, and a short list or one of a single group needs no names.</summary>
     public static IReadOnlyList<(string Name, IReadOnlyList<T> Settings)> Under<T>(IReadOnlyList<T> settings, Func<T, string> groupOf) =>

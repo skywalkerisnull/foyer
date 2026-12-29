@@ -1,0 +1,42 @@
+@* What's over each of Settings' pages: looking for a setting among all of them, what was changed, and the pages themselves. Someone with only one of them, as a child has, sees no tabs. *@
+@inject IConfiguration Configuration
+@if (Finds)
+{
+    <form class="find" method="get" action="/settings" role="search">
+        <label for="find">Find a setting</label>
+        <span><input class="box" id="find" name="q" type="search" value="@View.Search" maxlength="80" /><button class="btn">Find</button></span>
+    </form>
+}
+@if (ChildContent is not null) { @ChildContent }
+else if (Adult)
+{
+    <nav class="btns" aria-label="What was changed">
+        <a class="btn" href="/settings?show=changed" aria-current="@(View.Changed ? "true" : null)">Changed (@Changed)</a>
+        <a class="btn" href="/settings/changes">Past changes</a>
+    </nav>
+}
+@if (Adult)
+{
+    <nav class="subtabs" aria-label="Settings">
+        @foreach (var (address, name) in Pages)
+        {
+            <a href="@address" aria-current="@(address == Page ? "page" : Page?.StartsWith(address + "/", StringComparison.Ordinal) == true && address != SettingsPlace.Yours ? "true" : null)">@name</a>
+        }
+    </nav>
+}
+else if (!View.IsAll) { <div class="btns"><a class="btn" href="/settings">All settings</a></div> }
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter] public SettingsView View { get; set; } = SettingsView.All;
+    /// <summary>The one they're on. Null among what was found, which is of all of them.</summary>
+    [Parameter] public string? Page { get; set; }
+    [Parameter] public int Changed { get; set; }
+    [Parameter] public bool Finds { get; set; } = true;
+    /// <summary>In place of what was changed for the home.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool Adult => Context.User.IsAdult();
+    private IEnumerable<(string Address, string Name)> Pages =>
+        [(SettingsPlace.Yours, "Yours"), (SettingsPlace.Shared, "Shared"), (SettingsPlace.Apps, "Apps"), .. ServersOwn.Names(Configuration, RunsFoyer.Key, Context.User) ? [(RunningLook.Page, "Running Foyer")] : Array.Empty<(string, string)>()];
+}

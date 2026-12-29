@@ -7,18 +7,16 @@
 @if (all is not null)
 {
     <div class="wrap narrow settings-page">
-        <div class="head"><h1>Running Foyer</h1><p class="n">What holds for everyone who uses it. What the home decides is in <a href="/settings">Settings</a>.</p></div>
+        <div class="head"><h1>Running Foyer</h1><p class="n">What holds for everyone who uses it. What the home decides is under Shared and Apps.</p></div>
         @if (Wrong is not null && !shown.Contains(Refused ?? "")) { <p class="note wrong" role="alert" tabindex="-1">@Wrong</p> }
         @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
-        <form class="find" method="get" action="/running" role="search">
-            <label for="find">Find a setting</label>
-            <span><input class="box" id="find" name="q" type="search" value="@view.Search" maxlength="80" /><button class="btn">Find</button></span>
-        </form>
-        <nav class="btns" aria-label="Which settings">
-            @if (!view.IsAll) { <a class="btn" href="/running">All settings</a> }
-            <a class="btn" href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed here (@all.Settings.Count(RunningLook.IsChanged))</a>
-            <a class="btn" href="/running/changes">Past changes</a>
-        </nav>
+        <SettingsTop Page="@RunningLook.Page" View="view">
+            <nav class="btns" aria-label="What was changed">
+                @if (!view.IsAll) { <a class="btn" href="/running">All of these</a> }
+                <a class="btn" href="/running?show=changed" aria-current="@(view.Changed ? "true" : null)">Changed here (@all.Settings.Count(RunningLook.IsChanged))</a>
+                <a class="btn" href="/running/changes">Past changes</a>
+            </nav>
+        </SettingsTop>
         @if (all.Settings.Where(s => s.Trial is not null).ToList() is { Count: > 0 } tried)
         {
             <section>
@@ -64,6 +62,7 @@
     [SupplyParameterFromQuery] public string? Refused { get; set; }
     [SupplyParameterFromQuery] public string? Q { get; set; }
     [SupplyParameterFromQuery] public string? Show { get; set; }
+    [SupplyParameterFromQuery] public string? At { get; set; }
     private string? Wrong => Error is { Length: > 0 } said ? said[..Math.Min(said.Length, 300)] : null;
     private SettingsView view = SettingsView.All;
     private ListRunningSettingsResponse? all;
@@ -76,7 +75,7 @@
     {
         var ct = Context.RequestAborted;
         zone = await Zones.OfAsync(Context.User, ct);
-        view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page };
+        view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page, At = At };
         var found = await Api.RunningAsync(ct);
         groups = RunningLook.Groups(found.Settings, view, NameOf);
         hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);

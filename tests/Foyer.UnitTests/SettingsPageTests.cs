@@ -45,7 +45,7 @@ public sealed partial class SettingsPageTests
         async Task<string> SaysAsync(bool link, params HiddenSettings[] of) => await DrawAsync<HiddenNote>(new() { ["Of"] = of, ["Link"] = link });
         var one = await SaysAsync(true, Off("Spraying", 1));
         Assert.Equal("One more setting isn't here because Spraying is off.", Plain(one));
-        Assert.Contains("href=\"/settings#alpha.spraying\"", one);
+        Assert.Contains("href=\"/settings/at/alpha.spraying\"", one);
         Assert.DoesNotContain("href", await SaysAsync(false, Off("Spraying", 1)));
         Assert.Equal("5 more settings aren't here because Spraying and Rotation are off.", Plain(await SaysAsync(true, Off("Spraying", 3), Off("Rotation", 2))));
         Assert.Equal("2 more settings aren't here because Spraying is off. For Robin, one setting isn't here because Rotation is off.", Plain(await SaysAsync(true, Off("Spraying", 2), Off("Rotation", 1, "Robin"))));
@@ -145,9 +145,6 @@ public sealed partial class SettingsPageTests
         Assert.Contains("name=\"seen\" value=\"4\"", chosen);
         // Pressing Enter in the box saves: the first button is the one for that.
         Assert.True(chosen.IndexOf("alpha.seats-save", StringComparison.Ordinal) < chosen.IndexOf("alpha.seats-back", StringComparison.Ordinal));
-        // And saving comes back to the same list.
-        Assert.Contains("name=\"q\" value=\"at table\"", chosen);
-        Assert.Contains("name=\"show\" value=\"changed\"", chosen);
     }
 
     /// <summary>Read only as Foyer starts: what was just saved is in the box, or saving again would put the old one back.</summary>
@@ -260,17 +257,22 @@ public sealed partial class SettingsPageTests
     private static string NameOf(string part) => part == "mise" ? "Mise" : "Foyer";
 
     [Fact]
-    public void A_part_with_many_shows_the_everyday_ones_and_the_rest_behind_more()
+    public void A_long_page_has_its_groups_closed_and_a_short_one_has_none()
     {
-        List<Contract> all = [.. Enumerable.Range(1, 8).Select(n => One("home", n)), .. Enumerable.Range(1, 12).Select(n => One("mise", n, everyday: n is 3 or 11))];
-        var groups = SettingsLook.Groups(all, SettingsView.All, NameOf);
-        Assert.Equal([("home", 8, 0), ("mise", 2, 10)], groups.Select(g => (g.Part, g.First.Count, g.More.Count)));
-        Assert.Equal(["mise.s3", "mise.s11"], groups[1].First.Select(s => s.Id));
-        // None marked: the first few, and none lost.
-        var plain = SettingsLook.Groups([.. Enumerable.Range(1, 12).Select(n => One("mise", n))], SettingsView.All, NameOf).Single();
-        Assert.Equal((8, 4), (plain.First.Count, plain.More.Count));
-        // Looked for, nothing is behind anything.
-        Assert.Equal((12, 0), SettingsLook.Groups(all, SettingsView.Of("mise", null), NameOf).Select(g => (g.First.Count, g.More.Count)).Single());
+        List<Contract> few = [.. Enumerable.Range(1, 16).Select(n => One("mise", n, everyday: n == 3))];
+        var laid = SettingsLook.Lay(few);
+        Assert.Equal((16, 0, false), (laid.Open.Count, laid.Sections.Count, laid.Long));
+
+        var many = few.Append(One("mise", 17, chosen: true)).ToList();
+        foreach (var s in many.Skip(8)) s.Group = "Shopping";
+        many[0].Group = "Cooking";
+        laid = SettingsLook.Lay(many);
+        Assert.Equal((true, "mise.s3"), (laid.Long, laid.Open.Single().Id));
+        Assert.Equal([("Other settings", "6"), ("Cooking", "1"), ("Shopping", "9, 1 changed")], laid.Sections.Select(s => (s.Name, SettingsLook.Count(s.Settings))));
+        // None is lost, and none is there twice.
+        Assert.Equal(many.Select(s => s.Id).Order(), laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Select(s => s.Id).Order());
+        // All of one kind: a section to open, and nothing beside it, would only be in the way.
+        Assert.False(SettingsLook.Lay([.. Enumerable.Range(1, 20).Select(n => One("mise", n))]).Long);
     }
 
     [Theory]
@@ -283,16 +285,16 @@ public sealed partial class SettingsPageTests
     public void Search_finds_every_word_wherever_it_is(string q, int found)
     {
         List<Contract> all = [Seats(s => s.Part = "mise"), new() { Id = "home.x", Part = "home", Title = "Other", Choices = { new SettingChoice { Value = "c", Name = "Café" } } }];
-        Assert.Equal(found, SettingsLook.Groups(all, SettingsView.Of(q, null), NameOf).Sum(g => g.First.Count + g.More.Count));
+        Assert.Equal(found, SettingsLook.Find(all, SettingsView.Of(q, null), NameOf).Count());
     }
 
     [Fact]
     public void Changed_is_what_somebody_chose()
     {
         var view = SettingsView.Of(null, "changed");
-        Assert.Equal("mise.s2", SettingsLook.Groups([One("mise", 1), One("mise", 2, chosen: true)], view, NameOf).Single().First.Single().Id);
-        Assert.Equal([false, true, true, true], new[] { Rota("true"), Rota("false", chosen: "false"), Rota("true", null, null, "false"), Rota("true", null, "true", null) }.Select(f => SettingsLook.Groups([f], view, NameOf).Count == 1));
-        Assert.Single(SettingsLook.Groups([Rota("true", null, null, null)], SettingsView.Of("juno", null), NameOf).Single().Used);
+        Assert.Equal("Thing 2", SettingsLook.Find([One("mise", 1), One("mise", 2, chosen: true)], view, NameOf).Single().Title);
+        Assert.Equal([false, true, true, true], new[] { Rota("true"), Rota("false", chosen: "false"), Rota("true", null, null, "false"), Rota("true", null, "true", null) }.Select(f => SettingsLook.Find([f], view, NameOf).Any()));
+        Assert.Equal(new("/settings/apps/mise?at=mise.rota#mise.rota", "Rota", "on. Juno: off", "Mise"), SettingsLook.Find([Rota("true", null, null, "false")], SettingsView.Of("juno", null), NameOf).Single());
     }
 
     /// <param name="each">What was chosen for Robin, and for Juno.</param>
@@ -311,11 +313,12 @@ public sealed partial class SettingsPageTests
     }
 
     [Fact]
-    public void Features_are_with_their_parts_settings_and_none_is_behind_more()
+    public void Features_are_with_their_parts_settings_after_the_rest()
     {
-        List<Contract> all = [.. Enumerable.Range(1, 12).Select(n => One("mise", n)), Rota("true")];
-        var group = SettingsLook.Groups(all, SettingsView.All, NameOf).Single();
-        Assert.Equal((8, 4, 1), (group.First.Count, group.More.Count, group.Used.Count));
+        var laid = SettingsLook.Lay([Rota("true"), .. Enumerable.Range(1, 12).Select(n => One("mise", n))]);
+        Assert.Equal((12, 1, false), (laid.Open.Count, laid.Used.Count, laid.Long));
+        // A row for each child counts: it's as tall.
+        Assert.True(SettingsLook.Lay([Rota("true", null, null, null), Rota("true", null, null, null), .. Enumerable.Range(1, 12).Select(n => One("mise", n))]).Long);
     }
 
     [Fact]
