@@ -157,7 +157,7 @@ message FreeSpace {
 message Placement {
   int32 x_cm = 1;
   int32 y_cm = 2;
-  // Clockwise, 0 to 345 in steps of 15.
+  // Clockwise, 0 to 359. The map turns it in the steps the home chose.
   int32 turn_deg = 3;
   // Which area. Empty: the one it's in, or the only one there is.
   string area_id = 4;

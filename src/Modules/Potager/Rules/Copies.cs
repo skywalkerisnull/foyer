@@ -6,9 +6,11 @@ namespace Potager.Rules;
 /// <summary>More beds like one that's there: what they're called and where they go.</summary>
 public static partial class Copies
 {
-    /// <summary>As many as one person's changes to the map can be undone.</summary>
+    /// <summary>As many as one person's changes to the map can be undone, unless the home has it otherwise.</summary>
     public const int Most = 20;
-    private const int Gap = 10, Far = 40;
+    private const int Far = 40;
+    /// <summary>How far apart they go, in centimetres, unless the home has it otherwise.</summary>
+    public const int Gap = 10;
 
     [GeneratedRegex(@"^(.*?)(\d{1,4})$")] private static partial Regex Numbered();
 
@@ -22,14 +24,14 @@ public static partial class Copies
     }
 
     /// <summary>Clear places for more of it, in line with it: along its own row to the right, then the left, then the rows below and above. Fewer than asked when there's no more room.</summary>
-    public static IReadOnlyList<(int X, int Y)> Places(Rect bed, IEnumerable<Rect> there, int areaWidth, int areaLength, int count)
+    public static IReadOnlyList<(int X, int Y)> Places(Rect bed, IEnumerable<Rect> there, int areaWidth, int areaLength, int count, int gap = Gap)
     {
         var (taken, found) = (there.ToList(), new List<(int, int)>());
         var (sin, cos) = Math.SinCos(bed.Turn * Math.PI / 180);
         foreach (var (row, along) in from row in Out() from along in Out() where (row, along) != (0, 0) select (row, along))
         {
             if (found.Count == count) break;
-            var (across, down) = (along * (bed.Width + Gap), row * (bed.Length + Gap));
+            var (across, down) = (along * (bed.Width + gap), row * (bed.Length + gap));
             var next = bed with { X = (int)Math.Round(bed.X + across * cos - down * sin), Y = (int)Math.Round(bed.Y + across * sin + down * cos) };
             if (!MapGeometry.Within(next, areaWidth, areaLength) || taken.Exists(t => MapGeometry.Overlap(t, next))) continue;
             taken.Add(next);

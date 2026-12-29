@@ -51,7 +51,7 @@ public sealed class PotagerModule : IModule, IHasCard
         services.AddScoped<SowNotices>();
         services.AddScoped<SprayNotices>();
         services.AddHostedService<NoticeWorker>();
-        services.AddOtherPartClient<MisePantry>(configuration, MisePantry.Limit);
+        services.AddOtherPartClient<MisePantry>(configuration, TimeSpan.FromSeconds(Rules.GardenSettings.PantryWait.Most));
         services.AddScoped<ISearch, GardenSearch>();
         services.AddScoped<IAttention, GardenAttention>();
         services.AddScoped<IDates, GardenDates>();

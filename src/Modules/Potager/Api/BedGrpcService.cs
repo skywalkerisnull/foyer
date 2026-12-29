@@ -8,7 +8,7 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings, IFeatures features) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings, IFeatures features, ISettings settings) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
@@ -35,7 +35,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         db.Beds.Add(bed);
         await db.SaveNamedAsync("Bed", bed.Name, ct);
         // Put on the map as it's made, it can be undone like any other change to it.
-        if (bed.XCm is not null) await MapPlaces.RememberAsync(db, bed, bed.UpdatedAt, bed.Place, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct, added: true);
+        if (bed.XCm is not null) await MapPlaces.RememberAsync(db, settings, bed, bed.UpdatedAt, bed.Place, await gardeners.WhoAsync(context.User(), ct), clock.Now, ct, added: true);
         await held.CommitAsync(ct);
         return new() { Bed = ToContract(bed, [], clock.Today, await AreaNames.ReadAsync(db, ct)) };
     }
@@ -56,7 +56,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         IReadOnlyList<(int X, int Y)>? places = null;
         if (features.On(Switches.Map) && areas.FirstOrDefault(a => a.Id == bed.AreaId) is { } area && On(bed) is { } its)
         {
-            places = Copies.Places(its, all.Where(b => b.AreaId == area.Id).Select(On).OfType<Rect>(), area.WidthCm, area.LengthCm, count);
+            places = Copies.Places(its, all.Where(b => b.AreaId == area.Id).Select(On).OfType<Rect>(), area.WidthCm, area.LengthCm, count, settings.Get(GardenSettings.CopyGap));
             if (places.Count < count) Problems.Throw("count", places.Count == 0 ? "There's no room in line with it. Move it first." : $"There's only room for {places.Count} more in line with it.");
         }
 
@@ -70,7 +70,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         db.Beds.AddRange(more);
         await db.SaveNamedAsync("Bed", more[0].Name, ct);
         // A moment apart, so Undo takes the last of them first.
-        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true);
+        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, settings, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true);
         await held.CommitAsync(ct);
         var names = await AreaNames.ReadAsync(db, ct);
         return new() { Beds = { more.Select(b => ToContract(b, [], clock.Today, names)) } };

@@ -3,6 +3,7 @@
 @using System.Globalization
 @inject PotagerClient Api
 @inject IFeatures Features
+@inject ISettings Settings
 @inject GardenClock Clock
 <PageTitle>Garden</PageTitle>
 @if (now is not null)
@@ -152,7 +153,7 @@
         var shade = Enum.TryParse<ShadeDay>(ShadeOf, true, out var said) && Enum.IsDefined(said) ? said : ShadeDay.Unspecified;
         if (!map) shade = ShadeDay.Off;
         var found = await Api.GardenOnAsync(then is { } that ? Iso(that) : "", Context.RequestAborted, shade);
-        if (all is not null) past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(8)];
+        if (all is not null) past = [.. (await all).Where(p => p.FinishedOn.Length > 0).OrderByDescending(p => p.FinishedOn, StringComparer.Ordinal).Take(Settings.Get(GardenSettings.ListsPast, Whom.Asking(Context)))];
         area = map ? AreaPages.Shown(Context, found.Areas, AreaId?.ToString()) : null;
         its = area is not null && found.Areas.Count > 1 ? area.Id : null;
         if (AreaId is not null && map) AreaPages.Remember(Context, its, Clock.Now);

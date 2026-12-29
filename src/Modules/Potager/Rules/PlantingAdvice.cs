@@ -30,7 +30,8 @@ public static class PlantingAdvice
 
     /// <summary>Null when its months aren't known: there's no advice to give.</summary>
     /// <param name="soon">How many days ahead is soon.</param>
-    public static Advised? For(ToPlant plant, PlantingWeather weather, DateOnly today, int soon)
+    /// <param name="lastWeeks">How many days from the end are its last weeks.</param>
+    public static Advised? For(ToPlant plant, PlantingWeather weather, DateOnly today, int soon, int lastWeeks = SowingWindow.LastWeeks)
     {
         ArgumentNullException.ThrowIfNull(plant);
         ArgumentNullException.ThrowIfNull(weather);
@@ -55,7 +56,7 @@ public static class PlantingAdvice
         else if (plant.Frost == Frost.Light && !tray && Colder(weather, weather.FrostBelowC - Harder, below: false) is { } hard) return new(Advice.Wait, $"{Night("A hard frost", hard, today)}.");
 
         if (plant is { Start: Start.Direct, MinSoilC: { } least } && weather.SoilC is { } soil && soil < least) return new(Advice.Wait, $"The soil's about {Degrees(soil)}, and it wants {least}°.");
-        return new(Advice.Now, window.Around(today) is { } open ? $"{(window.IsLastWeeks(today) ? "Last weeks: until" : "Until")} {Date(open.Last)}" : "All year");
+        return new(Advice.Now, window.Around(today) is { } open ? $"{(window.IsLastWeeks(today, lastWeeks) ? "Last weeks: until" : "Until")} {Date(open.Last)}" : "All year");
     }
 
     private static (DateOnly First, DateOnly Last)? Season(PlantingWeather weather) => (weather.FirstFrost, weather.LastFrost) is ({ } first, { } last) ? (first, last) : null;

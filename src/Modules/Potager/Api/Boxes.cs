@@ -22,11 +22,8 @@ internal sealed record BoxNow(BedEntity Bed, IReadOnlyList<FillEntity> Since, Le
 internal sealed record BoxesNow(IReadOnlyDictionary<Guid, BoxNow> All, HomeWeather? Weather, (double? Yesterday, double? Today) Rained, AreaNames Areas, HomePeople Everyone, IReadOnlyDictionary<Guid, DateOnly> Watered);
 
 /// <summary>What <see cref="Reservoir"/> works from, and the fills it learns from.</summary>
-public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people, IFeatures features)
+public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weather, INotifier notifier, IPeople people, IFeatures features, ISettings settings)
 {
-    // The furthest any forecast goes.
-    private const int Forecast = 16;
-
     private static double? Area(BedEntity bed) => bed is not { WidthCm: { } width, LengthCm: { } length } ? null : (bed.Round() ? Math.PI / 4 : 1) * width * length / 10_000;
 
     internal async Task<BoxesNow> NowAsync(CancellationToken ct, Guid? only = null)
@@ -37,7 +34,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var since = await SinceAsync(ids, ct);
         var today = clock.Today;
         var first = since.Select(s => clock.DayOf(s.Last().FilledAt)).Append(today.AddDays(-7)).Min();
-        var home = await weather.GetAsync(first, today.AddDays(Forecast), ct);
+        var home = await weather.GetAsync(first, today.AddDays(settings.Get(GardenSettings.ForecastDays, Whom.Platform)), ct);
         var crops = await CropsAsync(ids, first, ct);
         var said = await SaidAsync(ids, ct);
         double? Rain(DateOnly day) => home?.Days.FirstOrDefault(d => d.Day == day)?.RainMm;
@@ -72,7 +69,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         if (Area(bed) is not { } area) return null;
         DateTime AtHome(DateTimeOffset moment) => TimeZoneInfo.ConvertTime(moment, clock.Zone).DateTime;
         return Reservoir.Estimate(new(area, bed.ReservoirLitres!.Value, (double)bed.WaterFactor, !said), [.. crops], (home?.Days ?? []).Select(d => new WaterDay(d.Day, d.Et0Mm, d.RainMm, d.Forecast ? d.MaxC : null, d.Et0Rough)),
-            month => home?.Usual.FirstOrDefault(m => m.Month == month)?.MeanEt0Mm, AtHome(since.FilledAt), AtHome(at), Reading(since).Left);
+            month => home?.Usual.FirstOrDefault(m => m.Month == month)?.MeanEt0Mm, AtHome(since.FilledAt), AtHome(at), Reading(since).Left, settings.Filling());
     }
 
     /// <summary>Records that a box was filled, or only what its float shows, and learns from what was found.</summary>

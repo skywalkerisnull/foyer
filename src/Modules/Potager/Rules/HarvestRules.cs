@@ -33,10 +33,13 @@ public static class HarvestRules
            select same.Key.Unit == Measure.Gram && sum >= 1000 ? new Picked(same.Key.PlantId, same.Key.Plant, sum / 1000, Measure.Kilogram) : new Picked(same.Key.PlantId, same.Key.Plant, sum, same.Key.Unit),
     ];
 
-    /// <summary>What's picked says a plant is ready in the garden now, so only for this long after.</summary>
+    /// <summary>What's picked says a plant is ready in the garden now, so only for this many days after, unless the home has it otherwise.</summary>
     public const int PantryDays = 14;
 
-    public static bool ForPantry(DateOnly picked, DateOnly today) => picked <= today && picked >= today.AddDays(-PantryDays);
+    public static bool ForPantry(DateOnly picked, DateOnly today, int days = PantryDays) => picked <= today && picked >= today.AddDays(-days);
+
+    /// <summary>Of those days: "in the last two weeks".</summary>
+    public static string Lately(int days) => days switch { 1 => "today or yesterday", 7 => "in the last week", 14 => "in the last two weeks", _ => $"in the last {days} days" };
 
     /// <summary>What Mise's pantry says of it: "Picked 27 December: 1.2 kg".</summary>
     public static string PantryNote(DateOnly picked, decimal amount, Measure unit) => $"Picked {picked.ToString("d MMMM", Here)}: {Say(amount, unit)}";

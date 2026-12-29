@@ -22,7 +22,7 @@ public sealed class SowNotices(PotagerDbContext db, INotifier notifier, GardenCl
         var due = (await notifier.ListenersAsync(PotagerModule.Id, Kind, ct)).Where(to => (to.Lead ?? Kind.Lead!) is var lead && today.AddDays(lead.DaysBefore).DayOfWeek == day && GardenClock.At(today, lead.Time, clock.Zone) is var at && at <= now && now - at <= Kind.GoodFor).ToList();
         if (due.Count == 0) return 0;
         var (plants, ticked) = await TodaysJobs.ToSowAsync(db, await conditions.NowAsync(ct), seedsToo: features.On(Switches.Seeds), ct);
-        var jobs = JobRules.Due([], plants, [], ticked, today);
+        var jobs = JobRules.Due([], plants, [], ticked, today, times: settings.Times());
         if (jobs.Count == 0) return 0;
         // Long past its season: nothing's said of it again.
         await db.SowNotices.Where(n => n.FromOn < today.AddYears(-1)).ExecuteDeleteAsync(ct);

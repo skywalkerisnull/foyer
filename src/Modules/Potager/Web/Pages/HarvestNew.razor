@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = PotagerPolicies.Harvests)]
 @inject PotagerClient Api
 @inject IFeatures Features
+@inject ISettings Settings
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>Record a harvest</PageTitle>
@@ -45,7 +46,7 @@
                 @if (Context.User.May(PotagerPolicies.Plan) && Features.On(Switches.Seeds)) { <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.Seed" value="true" checked="@Form.Seed" />Kept seed from it</label></div> }
                 @if (pantry == Pantry.Ready)
                 {
-                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked in the last two weeks.</p></div>
+                    <div style="margin-bottom:18px"><label class="pick"><input type="checkbox" name="Form.InPantry" value="true" checked="@Form.InPantry" />Put it in Mise's pantry too</label><p class="n">For something picked @HarvestRules.Lately(Settings.Get(GardenSettings.ToPantryWithin)).</p></div>
                 }
                 else if (pantry == Pantry.NotAnswering)
                 {

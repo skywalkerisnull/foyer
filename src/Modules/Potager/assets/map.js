@@ -3,9 +3,9 @@
 // Rules/MapGeometry.cs has the same snapping.
 (() => {
   'use strict';
-  const STEP = 5, LEAST = 10, TURN = 15, TAP = 6, PAD = 26, CLOSEST = 0.12, SMALL = 40, TINY = 24, WHY = 'Changing the garden needs a connection.';
+  const LEAST = 10, TAP = 6, PAD = 26, CLOSEST = 0.12, SMALL = 40, TINY = 24, WHY = 'Changing the garden needs a connection.';
   const views = {}; // where each map was, for when its page is drawn again
-  let map = null;
+  let map = null, STEP = 5, TURN = 15; // The home's own steps are on each map.
 
   const $ = (what, within = document) => within.querySelector(what);
   const snap = cm => Math.round(cm / STEP) * STEP;
@@ -22,6 +22,7 @@
     down.clear();
     act = null;
     if (!el) { map = null; return; }
+    [STEP, TURN] = [+el.dataset.step, +el.dataset.turn];
     const frame = $('.frame', el), svg = $('svg', frame), ground = $('.ground rect', svg);
     map = { el, frame, svg, edit: el.dataset.map === 'edit', line: el.dataset.map === 'line', key: el.dataset.map + el.dataset.area, w: +ground.getAttribute('width'), l: +ground.getAttribute('height') };
     const names = svg.querySelectorAll('.names');
@@ -202,7 +203,7 @@
 
   // ---- Changing ----
 
-  const STEPS = { left: [-1, 0, 0], right: [1, 0, 0], up: [0, -1, 0], down: [0, 1, 0], back: [0, 0, -TURN], on: [0, 0, TURN], quarter: [0, 0, 90] };
+  const STEPS = { left: [-1, 0, 0], right: [1, 0, 0], up: [0, -1, 0], down: [0, 1, 0], back: [0, 0, -1], on: [0, 0, 1], quarter: [0, 0, 90] };
   let sending = false, again = false, timer = 0, resend = false, skipped = false, after = null;
 
   // The chosen one's form, which is sent as it's changed, or a new one's, which waits to be put on the map.
@@ -398,9 +399,10 @@
     const bed = place();
     if (!bed) return;
     if (foyer.offline()) { foyer.say(WHY); return; }
-    // On to the next five centimetres, that way.
-    const next = (n, way) => way === 0 ? n : by !== STEP ? n + way * by : way > 0 ? (Math.floor(n / STEP) + 1) * STEP : (Math.ceil(n / STEP) - 1) * STEP;
-    fill(inside({ ...bed, x: next(bed.x, x), y: next(bed.y, y), t: ((bed.t + t) % 360 + 360) % 360 }));
+    // On to the next step, that way.
+    const on = (n, way, size) => way === 0 ? n : way > 0 ? (Math.floor(n / size) + 1) * size : (Math.ceil(n / size) - 1) * size;
+    const next = (n, way) => by !== STEP ? n + way * by : on(n, way, STEP);
+    fill(inside({ ...bed, x: next(bed.x, x), y: next(bed.y, y), t: ((Math.abs(t) === 1 ? on(bed.t, t, TURN) : bed.t + t) % 360 + 360) % 360 }));
     if (form()) soon();
   }
   function soon() { clearTimeout(timer); timer = setTimeout(send, 600); }

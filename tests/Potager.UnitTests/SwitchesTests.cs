@@ -20,7 +20,9 @@ public class SwitchesTests
     public void A_setting_is_with_the_feature_its_used_by()
     {
         Assert.Equal(["potager.spray_wind", "potager.spray_gust", "potager.spray_rain_free", "potager.spray_again"], GardenSettings.All.Where(s => s.Feature == Switches.Spraying).Select(s => s.Id));
-        Assert.Equal(["potager.shade_day"], GardenSettings.All.Where(s => s.Feature == Switches.Map).Select(s => s.Id));
+        Assert.Equal(["potager.shade_day", "potager.map_steps", "potager.map_turn", "potager.copy_gap", "potager.map_undo", "potager.map_undo_for"], GardenSettings.All.Where(s => s.Feature == Switches.Map).Select(s => s.Id));
+        Assert.Equal(["potager.low_mark", "potager.fill_sooner", "potager.hot_day", "potager.forecast_days"], GardenSettings.All.Where(s => s.Feature == Switches.Wicking).Select(s => s.Id));
+        Assert.Equal(["potager.use_this_season"], GardenSettings.All.Where(s => s.Feature == Switches.Seeds).Select(s => s.Id));
         var info = new PotagerModule().Info;
         Assert.Equal(["/potager/spray"], info.Tabs.Where(t => t.Feature is not null).Select(t => t.Path));
         Assert.Equal([("fill", Switches.Wicking), ("spray", Switches.Spraying)], info.Notifications!.Where(k => k.Feature is not null).Select(k => (k.Id, k.Feature!)));

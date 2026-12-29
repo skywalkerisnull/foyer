@@ -44,14 +44,14 @@ public sealed class PlantGrpcService(PotagerDbContext db, GardenClock clock, Gar
         response.Free.AddRange(beds.SelectMany(b => BedPlots.Free(b, everything[b.Id].Where(p => p.FinishedOn is null), areas, request is { HasXCm: true, HasYCm: true } ? (request.XCm, request.YCm) : null)));
         var space = asked is null ? null : response.Free.FirstOrDefault()?.Patch;
         var seed = (!features.On(Switches.Seeds) ? [] : await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).OrderBy(p => p.Variety).ThenBy(p => p.Id).ToListAsync(ct)).ToLookup(p => p.PlantId);
-        foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, today) != Freshness.Old)))
+        foreach (var p in plants.OrderByDescending(p => seed[p.Plant.Id].Any(s => SeedGrpcService.AgeOf(s, season) != Freshness.Old)))
         {
             if (SowingWindow.Of(p.Plant.SowFrom, p.Plant.SowTo) is not { } window || season.For(p.Plant) is not { } advised) continue;
             var open = window.Around(today);
             var again = advised.Advice is Advice.Now or Advice.NowUnderCover ? Succession.Due(window, p.Plant.SowEveryDays, p.Last, p.Ticked, today) : null;
             var now = new PlantNow
             {
-                Plant = ToContract(p.Plant, months), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, season)) }, Fits = space is null ? 0 : Fits(p.Plant, beds[0], space),
+                Plant = ToContract(p.Plant, months), Until = (open?.Last).Day(), LastWeeks = window.IsLastWeeks(today, season.LastWeeks), Started = open is { } o && p.Last >= o.First, Packets = { seed[p.Plant.Id].Select(s => SeedGrpcService.ToContract(s, season)) }, Fits = space is null ? 0 : Fits(p.Plant, beds[0], space),
                 Advice = advised.Advice, Why = again is { } due ? Succession.Says(due.Ago) : advised.Why, OpensOn = advised.OpensOn.Day(), SowAgain = again is not null,
             };
             response.Advice.Add(now);

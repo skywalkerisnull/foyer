@@ -3,6 +3,7 @@
 @attribute [NeedsFeature(Switches.Map)]
 @inject PotagerClient Api
 @inject IFeatures Features
+@inject ISettings Settings
 @inject NavigationManager Nav
 @inject GardenClock Clock
 <PageTitle>Changing the garden</PageTitle>
@@ -189,7 +190,7 @@
     {
         try
         {
-            await Api.PlaceAsync(Form!.Ask(area!), Context.RequestAborted);
+            await Api.PlaceAsync(Form!.Ask(area!, Settings.Get(GardenSettings.MapSteps), Settings.TurnStep()), Context.RequestAborted);
         }
         catch (ApiValidationException ex)
         {
@@ -243,7 +244,7 @@
     /// <summary>The new one, where it would go: where it's been put, or somewhere clear near the middle.</summary>
     private Bed Drawn()
     {
-        var ((wide, @long), turn) = (Side, New!.Shape == BedShape.Round ? 0 : MapGeometry.SnapTurn(New.Turn));
+        var ((wide, @long), turn) = (Side, New!.Shape == BedShape.Round ? 0 : MapGeometry.Round(New.Turn));
         var (across, down) = MapGeometry.Extent(wide, @long, turn);
         // With a little room around it.
         var clear = Copies.Clear((int)Math.Ceiling(across) + 20, (int)Math.Ceiling(down) + 20, placed.Select(BedSheet.Input.On), area!.WidthCm, area.LengthCm);
@@ -252,7 +253,7 @@
 
     private async Task AddAsync()
     {
-        if (New!.Do is "back" or "on" or "quarter") { New.Turn = MapGeometry.SnapTurn(New.Turn + New.Do switch { "back" => -15, "on" => 15, _ => 90 }); return; }
+        if (New!.Do is "back" or "on" or "quarter") { New.Turn = MapGeometry.Turn(New.Turn, New.Do, Settings.TurnStep()); return; }
         if (Planters.Known.FirstOrDefault(p => p.Key == New.Do) is { } planter)
         {
             (New.Model, New.Shape, New.Wide, New.Long, New.Litres) = (planter.Key, BedShape.Rectangle, Numbers.Metres(planter.WidthCm), Numbers.Metres(planter.LengthCm), Numbers.Box(planter.Litres));

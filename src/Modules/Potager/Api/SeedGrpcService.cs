@@ -133,7 +133,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         var (today, ct) = (clock.Today, context.CancellationToken);
         var season = await conditions.NowAsync(ct);
         var wanted = await db.Plants.AsNoTracking().Where(p => p.Chosen && p.Start != (short)Start.Seedling && p.Start != (short)Start.Cutting).OrderBy(p => p.NameKey).ToListAsync(ct);
-        var box = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).ToListAsync(ct)).ToLookup(p => p.PlantId, p => AgeOf(p, today));
+        var box = (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).ToListAsync(ct)).ToLookup(p => p.PlantId, p => AgeOf(p, season));
         return new()
         {
             Seeds =
@@ -184,7 +184,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         Source = from, SavedFrom = from?.Id, AddedBy = who, UpdatedAt = Revisions.At(now),
     };
 
-    internal static Freshness AgeOf(SeedPacketEntity p, DateOnly today) => SeedRules.Age(SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears), today);
+    internal static Freshness AgeOf(SeedPacketEntity p, Conditions season) => SeedRules.Age(SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears), season.Today, season.UseWithin);
 
     internal static SeedPacket ToContract(SeedPacketEntity p, Conditions season)
     {
@@ -193,7 +193,7 @@ public sealed class SeedGrpcService(PotagerDbContext db, GardenClock clock, Gard
         {
             Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, Variety = p.Variety, Origin = (SeedOrigin)p.Origin, Supplier = p.Supplier, PackedOn = p.PackedOn.Day(), UseBy = p.UseBy.Day(),
             Left = (SeedLeft)p.AmountLeft, SeedsLeft = p.SeedsLeft ?? 0, KeptIn = p.KeptIn, DepthMm = p.DepthMm ?? 0, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, DaysFrom = p.DaysFrom ?? 0, DaysTo = p.DaysTo ?? 0,
-            Note = p.Note, SavedFrom = p.SavedFrom?.ToString() ?? "", GoodUntil = SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears).Day(), Age = (SeedAge)AgeOf(p, today), Advice = advised?.Advice ?? default, Why = advised?.Why ?? "",
+            Note = p.Note, SavedFrom = p.SavedFrom?.ToString() ?? "", GoodUntil = SeedRules.GoodUntil(p.UseBy, p.PackedOn, p.Plant.SeedKeepsYears).Day(), Age = (SeedAge)AgeOf(p, season), Advice = advised?.Advice ?? default, Why = advised?.Why ?? "",
             Revision = Revisions.Of(p.UpdatedAt),
         };
     }

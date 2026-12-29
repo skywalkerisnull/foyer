@@ -30,14 +30,14 @@ internal static class TodaysJobs
             plants,
             growing.Select(p => new PlantToPick(p.Id, p.Name, p.Bed?.Name, p.ReadyOn, p.Picked, areas.Of(p.Bed), Withholding.On(today, sprayed.ByPlanting[p.Id]))),
             done, today, [.. boxes.All.Values.OrderBy(b => b.Bed.NameKey, StringComparer.Ordinal).Select(b => new BoxToFill(b.Bed.Id, b.Bed.Name, b.Level, areas.Of(b.Bed), b.Last is null, b.Began?.LowFrom is { } low ? TimeZoneInfo.ConvertTime(low, clock.Zone) : null, b.Began?.EmptyFrom))], boxes.Rained,
-            await sprayings.ToRepeatAsync(sprayed, areas, ct), sprayings.Ahead);
+            await sprayings.ToRepeatAsync(sprayed, areas, ct), sprayings.Ahead, conditions.Times);
     }
 
     /// <summary>What might be sown, and when each job was last ticked.</summary>
     /// <param name="seedsToo">What there's good seed for as well as what's on the family's list.</param>
     public static async Task<(IReadOnlyList<PlantToSow> Plants, IReadOnlyDictionary<JobKey, DateOnly> Ticked)> ToSowAsync(PotagerDbContext db, Conditions season, bool seedsToo, CancellationToken ct)
     {
-        var seeds = seedsToo ? (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).ToListAsync(ct)).Where(p => SeedGrpcService.AgeOf(p, season.Today) != Freshness.Old).Select(p => p.PlantId).ToHashSet() : [];
+        var seeds = seedsToo ? (await db.SeedPackets.AsNoTracking().Include(p => p.Plant).Where(p => p.AmountLeft != (short)SeedLeft.None).ToListAsync(ct)).Where(p => SeedGrpcService.AgeOf(p, season) != Freshness.Old).Select(p => p.PlantId).ToHashSet() : [];
         var plants = await db.Plants.AsNoTracking().Where(p => p.Chosen || seeds.Contains(p.Id)).OrderBy(p => p.NameKey)
             .Select(p => new { Plant = p, Last = db.Plantings.Where(x => x.PlantId == p.Id).Max(x => (DateOnly?)x.StartedOn) }).ToListAsync(ct);
         var ticked = await db.JobTicks.AsNoTracking().GroupBy(t => new { t.Kind, t.About }).Select(g => new { g.Key.Kind, g.Key.About, On = g.Max(t => t.DoneOn) }).ToListAsync(ct);

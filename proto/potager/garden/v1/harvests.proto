@@ -14,7 +14,7 @@ service HarvestService {
   }
 
   // Records something picked, as the caller. What was picked inside a spray's days is recorded too, since it's been picked: its spray_warning says so and has to be passed on, and it isn't put in the pantry. The harvest is saved first. When put_in_pantry is set Mise is then asked, and
-  // whatever it answers the harvest stays. One picked more than two weeks ago isn't put there: the pantry says what's ready now.
+  // whatever it answers the harvest stays. One picked longer ago than the home allows, two weeks unless it's changed, isn't put there: the pantry says what's ready now.
   rpc RecordHarvest(RecordHarvestRequest) returns (RecordHarvestResponse) {
     option (google.api.http) = {
       post: "/v1/harvests"
@@ -23,7 +23,7 @@ service HarvestService {
   }
 
   // Puts what was picked in Mise's pantry as growing in the garden and ready, asking Mise as the caller. Safe to try again: Mise
-  // keeps one of each. A note someone wrote there, or a newer harvest's, is left alone, and one picked more than two weeks ago isn't
+  // keeps one of each. A note someone wrote there, or a newer harvest's, is left alone, and one picked longer ago than the home allows isn't
   // put there. Not for assistants, which use Mise's own tool.
   rpc PutHarvestInPantry(PutHarvestInPantryRequest) returns (PutHarvestInPantryResponse) {
     option (google.api.http) = {
