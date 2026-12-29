@@ -392,9 +392,48 @@ public class ChildrenPagesTests(Containers containers)
             Assert.True(above && beside, $"{send.Method.Name}: above {above}, beside {beside}. {heard}");
         }
 
-        // One from before there were several says no child, so there's nobody to show.
-        using (await browser.SubmitAsync(dose, "log-dose", ("baby", null))) { }
         Assert.Equal("", heard.ToString());
+        if (!several) return;
+
+        // The form's child, whoever its address says.
+        var upload = Browsing.Form(files, "check").Fields;
+        var (action, fields) = Browsing.Form(dose, "log-dose");
+        Assert.Equal($"{baby}", fields["baby"]);
+        await RoundAsync($"{action}?baby=1", fields, name);
+        // One that says no child, as from before there were several, and one whose child has been removed since: nobody's.
+        await RoundAsync("/feeding/files", upload.Where(f => f.Key != "baby"), null);
+        var gone = await ChildrenTests.SecondAsync(api, "Robin");
+        await api.SendAsync<DeleteBabyResponse>(HttpMethod.Delete, $"babies/{gone}");
+        upload["baby"] = $"{gone}";
+        await RoundAsync("/feeding/files", upload, null);
+        Assert.Equal("", heard.ToString());
+
+        async Task RoundAsync(string to, IEnumerable<KeyValuePair<string, string>> sent, string? whose)
+        {
+            await browser.PageAsync("/feeding/today?baby=1");
+            var (row, side) = ("", "");
+            for (var turn = 0; turn < 10 && (row.Length == 0 || whose is not null && !(row.Contains(whose, StringComparison.Ordinal) && side.Contains(whose, StringComparison.Ordinal))); turn++)
+            {
+                using var got = await browser.PostAsync(to, new FormUrlEncodedContent(sent), Ct);
+                var html = await got.Content.ReadAsStringAsync(Ct);
+                Assert.True(got.StatusCode == HttpStatusCode.OK, $"{to}: {(int)got.StatusCode}");
+                (row, side) = (Regex.Match(html, "<div class=\"fd round\".*?</nav>", RegexOptions.Singleline).Value, Regex.Match(html, "<a class=\"whose\".*?</a>", RegexOptions.Singleline).Value);
+                Assert.DoesNotContain("Wren", row + side, StringComparison.Ordinal);
+            }
+
+            Assert.NotEqual("", row);
+            if (whose is not null)
+            {
+                Assert.Contains(whose, row, StringComparison.Ordinal);
+                Assert.Contains(whose, side, StringComparison.Ordinal);
+                return;
+            }
+
+            // Nor anything for the page to ask again about, which would be given whoever was looked at last.
+            Assert.DoesNotMatch("Jay|Robin", row + side);
+            Assert.DoesNotContain("live-round", row, StringComparison.Ordinal);
+            Assert.Equal("", side);
+        }
     }
 
     private sealed class Heard : ILoggerProvider, ILogger
