@@ -412,6 +412,55 @@ public partial class MapJourneyTests(Services services, Browser browser)
         Assert.Empty(phone.Problems);
     }
 
+    /// <summary>The steps are chosen in Settings, and the map goes by them. With SHOTS, the garden's settings and the map are kept to look at.</summary>
+    [Fact]
+    public async Task The_map_goes_by_the_steps_chosen_in_settings()
+    {
+        await using var phone = await StartAsync();
+        var page = phone.Page;
+        var settings = new Uri(phone.Foyer.Address, "/settings").ToString();
+        async Task ChooseAsync(string id, Func<ILocator, Task> choose)
+        {
+            await page.GotoAsync(settings);
+            await page.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
+            var row = page.Locator($"form[id='potager.{id}']");
+            await choose(row);
+            await row.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save ") }).ClickAsync();
+            await Expect(page.Locator($"[id='potager.{id}'] small[role=status]")).ToHaveTextAsync("Saved.");
+        }
+
+        await ChooseAsync("map_steps", row => row.Locator("input[type=number]").FillAsync("20"));
+        await ChooseAsync("map_turn", row => row.Locator("select").SelectOptionAsync("10"));
+        await Arrangement.SettleAsync();
+
+        await phone.GoAsync("garden/edit");
+        await page.Locator("a.b").ClickAsync();
+        await Expect(page.Locator(".hold")).ToBeAttachedAsync();
+        await Button(page, "Right 20 cm").ClickAsync();
+        await Button(page, "Turn 10° clockwise").ClickAsync();
+        await phone.HasAsync("Box 1", "320 300 10 300 200");
+        // By the handle, a quarter of the way round and a bit.
+        await phone.DragAsync(await phone.GripAsync("turn"), await phone.AtAsync(720, 400));
+        await phone.HasAsync("Box 1", "320 300 100 300 200");
+        Assert.Empty(phone.Problems);
+
+        if (Environment.GetEnvironmentVariable("SHOTS") is not { } folder) return;
+        var state = await page.Context.StorageStateAsync();
+        foreach (var (width, scheme) in new[] { (390, ColorScheme.Light), (390, ColorScheme.Dark), (1280, ColorScheme.Light), (1280, ColorScheme.Dark) })
+        {
+            await using var context = await browser.Chromium.NewContextAsync(new() { StorageState = state, ColorScheme = scheme, ViewportSize = new() { Width = width, Height = 900 } });
+            var look = await context.NewPageAsync();
+            await look.GotoAsync(settings);
+            await look.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
+            Assert.True(await look.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"Settings runs off the side at {width}");
+            await look.SetViewportSizeAsync(width, await look.EvaluateAsync<int>("(() => { const m = document.querySelector('main'); return m.scrollHeight + innerHeight - m.clientHeight; })()"));
+            await look.ScreenshotAsync(new() { Path = Path.Combine(folder, $"settings-{width}-{scheme}.png"), FullPage = true });
+            await look.SetViewportSizeAsync(width, 900);
+            await look.GotoAsync(page.Url);
+            await look.ScreenshotAsync(new() { Path = Path.Combine(folder, $"map-steps-{width}-{scheme}.png"), FullPage = true });
+        }
+    }
+
     [Fact]
     public async Task Undo_puts_it_back()
     {
