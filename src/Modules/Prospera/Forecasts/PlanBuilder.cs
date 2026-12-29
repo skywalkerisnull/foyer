@@ -263,7 +263,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
         // An assistant has better figures for it, and neither what was left out nor why.
         if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. ForAssistant(gaps)]);
-        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged, withoutTax, withoutTax ? [] : history.Answered, withoutTax ? null : history.Likely);
+        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged, withoutTax, withoutTax ? [] : history.Answered, withoutTax || history.Likely is null ? null : history.Likely with { NotYetCents = history.Filled.NotYetCents });
     }
 
     /// <summary>

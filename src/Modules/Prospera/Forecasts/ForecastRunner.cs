@@ -264,12 +264,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         foreach (var point in run.Points.Take((run.Start.Day == 1 ? 1 : 2) + 12))
         {
             var one = new ForecastAtHand { Date = point.Date, Cents = its.Sum(i => point.BalancesCents[i]) };
-            if (built.Likely is { Range: { } likely, After: var after })
-            {
-                var half = likely.Half(Web.DayText.ToDay(point.Date).DayNumber - after.DayNumber);
-                (one.LowCents, one.HighCents) = (one.Cents - half, one.Cents + half);
-            }
-
+            if (built.Likely?.On(Web.DayText.ToDay(point.Date), one.Cents) is var (low, high)) (one.LowCents, one.HighCents) = (low, high);
             yield return one;
         }
     }

@@ -10,7 +10,7 @@ namespace Prospera.Server.Forecasts.Signals;
 /// <param name="Short">The first days of the records that are too short, when there are longer ones. Empty when all are, or none that matters is.</param>
 internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnly> Short)
 {
-    /// <summary>How many weeks ahead it was tried. What is between goes in a straight line.</summary>
+    /// <summary>How many weeks ahead it was tried. What is between goes in a straight line, and what is before by the root of the time.</summary>
     public static readonly IReadOnlyList<int> Ahead = [4, 13, 26, 52];
 
     /// <summary>With less than a year and a half of records, too few past days had time to be wrong.</summary>
@@ -32,6 +32,8 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
     public long Half(int days)
     {
         if (Halves is null || days <= 0) return 0;
+        // Within the first weeks each day strays by itself, and one large payment is most of it, so there it does grow with the root of the time.
+        if (days < 7 * Ahead[0]) return (long)Root((Int128)Math.Min(Halves[0], Most) * Math.Min(Halves[0], Most) * days / (7 * Ahead[0]));
         var (from, cents) = (0, 0L);
         for (var i = 0; ; i++)
         {
@@ -94,6 +96,29 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
             said is null ? 0 : season is null ? said.For(ahead.Count) : Seasons.Of(season.Months, season.YearCents(said.Goes, said.Over.Count), ahead);
     }
 
+    /// <summary>
+    /// The last day that the records of the household's money go to: of several accounts the oldest file decides, unless little goes through it. An account has its own last weeks for how much that is, as in
+    /// the weeks that the averages are of an old one has less the older it is. One that the others seem to have taken over from counts too: that is a guess, and when it is wrong its spending is missing.
+    /// </summary>
+    /// <param name="some">The payments of each budget, those further back too, with the weeks its averages are of.</param>
+    /// <param name="ends">The last day there are records for, of the accounts whose records are old.</param>
+    /// <param name="through">The last day that an old account's balance is known for.</param>
+    /// <returns>With whether the account that decides has too few full weeks to fill in the rest by. Null when there are no payments.</returns>
+    public static (DateOnly On, bool IsThin)? Through(IEnumerable<(Weeks Weeks, IEnumerable<Payment> Payments)> some, IReadOnlyDictionary<Guid, DateOnly> ends, Func<Guid, DateOnly> through, DateOnly start)
+    {
+        var accounts = some.SelectMany(b => b.Payments.Select(p => (b.Weeks, Payment: p))).GroupBy(p => p.Payment.Account).Select(a =>
+        {
+            var (isOld, to) = (ends.TryGetValue(a.Key, out var end), a.Max(p => p.Weeks.To));
+            if (isOld && end < to) to = end;
+            return (On: isOld ? through(a.Key) : start.AddDays(-1), IsThin: isOld && a.Any(p => MissingDays.Full(p.Weeks, end) < MissingDays.LeastWeeks),
+                Cents: a.Where(p => p.Payment.On <= to && p.Payment.On > to.AddDays(-MissingDays.Most)).Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Payment.Cents)));
+        // One that has had nothing for longer is taken to be used no more.
+        }).Where(a => a.Cents > 0 && start.DayNumber - 1 - a.On.DayNumber <= MissingDays.Most).OrderBy(a => a.On).ToList();
+        if (accounts.Count == 0) return null;
+        var on = First(accounts.Select(a => (a.On, a.Cents)));
+        return (on, accounts.Any(a => a.On == on && a.IsThin));
+    }
+
     /// <summary>The first of some days, in the order they are in, that more than a little of the money has been counted by.</summary>
     /// <param name="some">What moves by each: at least one.</param>
     public static DateOnly First(IEnumerable<(DateOnly On, Int128 Cents)> some)
@@ -112,12 +137,20 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
     /// <summary>The root mean square, in whole cents.</summary>
     private static long Usually(List<Int128> missed)
     {
-        // Far more than any account here can hold, and its squares still fit.
-        const long Most = 1_000_000_000_000_000_000;
         var mean = missed.Aggregate((Int128)0, (sum, m) => sum + (Int128.Min(Int128.Abs(m), Most) * Int128.Min(Int128.Abs(m), Most))) / missed.Count;
+        return (long)Root(mean);
+    }
+
+    /// <summary>Far more than any account here can hold, and its squares still fit.</summary>
+    private const long Most = 1_000_000_000_000_000_000;
+
+    /// <summary>The square root, down to a whole one.</summary>
+    /// <param name="square">No more than the square of <see cref="Most"/>.</param>
+    private static Int128 Root(Int128 square)
+    {
         Int128 root = Most;
         // Newton's way comes down to it from above.
-        while (root * root > mean) root = (root + (mean / root)) / 2;
-        return (long)root;
+        while (root * root > square) root = (root + (square / root)) / 2;
+        return root;
     }
 }

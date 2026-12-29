@@ -202,6 +202,41 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         }
     }
 
+    /// <summary>
+    /// $300 a week on a fresh account and $100 on another whose file ends ten weeks before: with three full weeks nothing says what it went on with. And one account with $100 a week whose last payment is from six
+    /// days ago: five days of it, $71.43, aren't in the line, so only the low side is lower. Nothing ever strayed from $100.
+    /// </summary>
+    [Fact]
+    public async Task What_a_file_lacks_shows_in_the_likely_range()
+    {
+        await using (var host = fixture.OnNewDatabase(Today))
+        {
+            using var home = await CreateAsync(fixture, host);
+            var (fresh, old) = (home.NewAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.Transaction, 40_000_00));
+            fresh.OpeningDate = old.OpeningDate = Day(2025, 1, 1);
+            var (everyday, other) = (await home.AddAsync(fresh), await home.AddAsync(old));
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 1)), -300_00, "Any Shop");
+            for (var week = 10; week < 100; week++) await home.SpendAsync(other, On(Today.AddDays((-7 * week) - 1)), -100_00, "Other Shop");
+
+            var run = await RunAsync(home);
+
+            Assert.Equal((LikelyRangeWait.NewerRecords, false), (run.LikelyWaits, run.AtHand[^1].HasLowCents));
+        }
+
+        await using (var host = fixture.OnNewDatabase(Today))
+        {
+            using var home = await CreateAsync(fixture, host);
+            var request = home.NewAccount(AccountKind.Transaction, 90_000_00);
+            request.OpeningDate = Day(2025, 1, 1);
+            var everyday = await home.AddAsync(request);
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 6)), -100_00, "Any Shop");
+
+            var hand = (await RunAsync(home)).AtHand;
+
+            Assert.All(hand, a => Assert.Equal((71_43, 0), (a.Cents - a.LowCents, a.HighCents - a.Cents)));
+        }
+    }
+
     /// <summary>Two years of the household's spending, and an account of Alex's own: with an envelope and no records, with $5 a week for ten weeks, and with $400 a week besides.</summary>
     [Fact]
     public async Task Whose_records_the_likely_range_waits_for_is_told()

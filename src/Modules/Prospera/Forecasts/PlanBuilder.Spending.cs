@@ -319,7 +319,7 @@ public sealed partial class PlanBuilder
     private static void AddMissing(IReadOnlyList<SpendingLine> lines, IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> went, Dictionary<Guid, LoanRepaid> byLoan,
         Records records, DateOnly start, List<Flow> flows, FilledIn filled)
     {
-        if (records.Old.Count == 0) return;
+        if (records.Old.Count == 0 && records.Lately.Count == 0) return;
         var now = lines.Where(l => !(l.From > start) && !(l.To < start)).ToList();
         foreach (var budget in budgets.Where(b => b is { HasEnvelopes: true, Main: not null }))
         {
@@ -328,6 +328,7 @@ public sealed partial class PlanBuilder
             var covered = budget.History is { } weeks ? MissingDays.Of(weeks, went.GetValueOrDefault(budget.Scheme.Budget.Id, []), records.Often.Ends) : null;
             if (covered is not null) filled.Moved.UnionWith(covered.Moved);
             AddMissing(budget, MissingDays.Lacking(weekly, covered, records.Often.Old, main, moneyOut: true), moneyOut: true, start, flows, filled);
+            filled.NotYetCents -= MissingDays.Lacking(weekly, covered, records.Lately, main, moneyOut: true).Values.Sum();
             foreach (var into in own.Where(l => l.ToAccount is not null))
                 AddMissingBetween(Between(into.Id, into.ToAccount!.Value), $"Transfers to {records.Open[into.ToAccount.Value].Name}", main, into.ToAccount.Value, Left(into), records, start, flows, filled);
         }
@@ -367,12 +368,24 @@ public sealed partial class PlanBuilder
     /// <param name="Range">Null when there is none.</param>
     /// <param name="After">The day after the last that is known: its width counts from there.</param>
     /// <param name="For">The budgets it waits for, when it is for some of them only.</param>
-    internal sealed record LikelyRange(Signals.Likely? Range, DateOnly After, LikelyRangeWait Waits, IReadOnlyList<string> For);
+    internal sealed record LikelyRange(Signals.Likely? Range, DateOnly After, LikelyRangeWait Waits, IReadOnlyList<string> For)
+    {
+        /// <summary>What usually came or went since a file from this week, which the forecast hasn't filled in.</summary>
+        public long NotYetCents { get; init; }
+
+        /// <summary>Between what the money at hand is likely to be on a day. What isn't filled in moves only the side that it is on.</summary>
+        public (long Low, long High)? On(DateOnly day, long cents) => Range is null ? null
+            : Range.Half(day.DayNumber - After.DayNumber) is var half ? (cents - half + Math.Min(0, NotYetCents), cents + half + Math.Max(0, NotYetCents)) : null;
+    }
 
     /// <summary>What was filled in for the accounts with old records.</summary>
     /// <param name="Cents">What it adds to each, or takes off when it is less than zero.</param>
     /// <param name="Moved">Those that the others have taken over from, for which nothing usual is.</param>
-    private sealed record FilledIn(Dictionary<Guid, long> Cents, HashSet<Guid> Moved);
+    private sealed record FilledIn(Dictionary<Guid, long> Cents, HashSet<Guid> Moved)
+    {
+        /// <summary>What usually comes and goes in the few days that a file from this week lacks. It isn't filled in, and only the likely range counts it.</summary>
+        public long NotYetCents { get; set; }
+    }
 
     private static void Fill(Dictionary<Guid, long> filled, Guid account, long cents) => filled[account] = filled.GetValueOrDefault(account) + cents;
 
@@ -546,6 +559,8 @@ public sealed partial class PlanBuilder
                 filled.Moved.UnionWith(of.Moved);
                 var lacks = MissingDays.Lacking(average, of, balances.Often.Old, main, moneyOut);
                 AddMissing(budget, months is null ? lacks : lacks.ToDictionary(l => l.Key, l => MissingDays.InMonths(l.Value, balances.Old[l.Key], start, months)), moneyOut, start, flows, filled);
+                var notYet = MissingDays.Lacking(average, of, balances.Lately, main, moneyOut).Sum(l => months is null ? l.Value : MissingDays.InMonths(l.Value, balances.Lately[l.Key], start, months));
+                filled.NotYetCents += moneyOut ? -notYet : notYet;
             }
 
             List<(Guid Account, DateOnly On, long Cents, bool ForAll)> CountedIn(Average of, int sign) => [.. of.Flows.SelectMany(f => CountedOf(f, sign))];
@@ -697,11 +712,11 @@ public sealed partial class PlanBuilder
             if (likely.Halves is null) return new(null, start, LikelyRangeWait.LongerRecords, [.. known.Where(b => likely.Short.Contains(b.Since ?? b.History!.From)).Select(b => b.Name)]);
             // What was spent since the records end is as unknown as what is still to come, so the width counts from there.
             var after = (balances.Of.Where(r => r.Value.Latest is not null && ForecastRunner.IsAtHand(open[r.Key].Kind)).Max(r => (DateOnly?)balances.Through(r.Key)) ?? start.AddDays(-1)).AddDays(1);
-            var through = its.SelectMany(b => b.Came.Concat(b.Went)).GroupBy(l => l.AccountId).Where(a => !filled.Moved.Contains(a.Key))
-                .Select(a => (On: balances.Often.Ends.ContainsKey(a.Key) ? balances.Through(a.Key).AddDays(1) : start, Cents: a.Aggregate((Int128)0, (sum, l) => sum + Math.Abs(l.AmountCents)))).OrderBy(a => a.On).ToList();
-            if (through.Count > 0 && Signals.Likely.First(through) is var oldest && oldest < after) after = oldest;
+            var through = Signals.Likely.Through(sides.Select(s => (s.Budget.History!, s.Earned.Concat(s.Spent).Concat(s.Planned).SelectMany(f => f.Payments))), balances.Often.Ends, balances.Through, start);
+            var isThin = false;
+            if (through is { } oldest && oldest.On.AddDays(1) <= after) (after, isThin) = (oldest.On.AddDays(1), oldest.IsThin);
             // Nothing is filled in for so many days, so the line itself is off.
-            return start.DayNumber - after.DayNumber > MissingDays.Most ? new(null, start, LikelyRangeWait.NewerRecords, []) : new(likely, after, LikelyRangeWait.Unspecified, []);
+            return isThin || start.DayNumber - after.DayNumber > MissingDays.Most ? new(null, start, LikelyRangeWait.NewerRecords, []) : new(likely, after, LikelyRangeWait.Unspecified, []);
         }
 
         static bool Says(string? category, string text, params string[] words) => words.Any(w => (category ?? text).Contains(w, StringComparison.OrdinalIgnoreCase));

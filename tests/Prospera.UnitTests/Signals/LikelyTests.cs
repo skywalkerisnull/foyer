@@ -44,8 +44,8 @@ public class LikelyTests
     {
         var likely = new Likely([400, 1_300, 1_300, 2_600], []);
 
-        // Halfway between 4 and 13 weeks, and four weeks past the last.
-        Assert.Equal([0, 100, 400, 843, 1_300, 1_300, 2_600, 2_800], new[] { 0, 7, 28, 59, 91, 150, 364, 392 }.Select(likely.Half));
+        // A quarter of four weeks is half their width, by the root of the time. Halfway between 4 and 13 weeks, and four weeks past the last.
+        Assert.Equal([0, 200, 400, 843, 1_300, 1_300, 2_600, 2_800], new[] { 0, 7, 28, 59, 91, 150, 364, 392 }.Select(likely.Half));
         Assert.All(Enumerable.Range(0, 40).Select(seed => Find(new("noisy", 90, seed)).Likely!), l => Assert.Equal(l.Halves!.Order(), l.Halves!));
     }
 
@@ -184,4 +184,53 @@ public class LikelyTests
         Assert.Equal(first, Likely.First([(first, 11), (second, 89)]));
         Assert.Equal(first, Likely.First([(first, 0), (second, 0)]));
     }
+
+    /// <summary>
+    /// A fresh account with $80 a week and a card with $20, whose file ends some weeks before. The card has a fifth of the money by its own last 13 weeks, and with 3 of 13 it would have looked like 5%. With
+    /// four full weeks or more it decides, and with fewer nothing says what it goes on with. After 13 weeks it is taken to be used no more.
+    /// </summary>
+    [Theory]
+    [InlineData(4, 4, false)]
+    [InlineData(9, 9, false)]
+    [InlineData(10, 10, true)]
+    [InlineData(12, 12, true)]
+    [InlineData(14, 0, false)]
+    public void An_old_card_beside_a_fresh_account_decides(int weeksOld, int counted, bool isThin)
+    {
+        var (card, end) = (new Guid(1, 0, 0, new byte[8]), Start.AddDays((-7 * weeksOld) - 1));
+
+        Assert.Equal((Start.AddDays((-7 * counted) - 1), isThin), Likely.Through([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(card, 20_00, weeksOld)])], new Dictionary<Guid, DateOnly> { [card] = end }, _ => end, Start));
+    }
+
+    /// <summary>Four cards of 8% each decide together, and one alone doesn't.</summary>
+    [Fact]
+    public void Several_small_old_cards_decide_together()
+    {
+        List<Guid> cards = [.. Enumerable.Range(1, 4).Select(i => new Guid(i, 0, 0, new byte[8]))];
+        var end = Start.AddDays((-7 * 10) - 1);
+        (DateOnly, bool)? With(int old) => Likely.Through([(Before, [.. EachWeek(Guid.Empty, 68_00, 0), .. cards.Index().SelectMany(c => EachWeek(c.Item, 8_00, c.Index < old ? 10 : 0))])], cards.Take(old).ToDictionary(c => c, _ => end), _ => end, Start);
+
+        Assert.Equal((Start.AddDays(-1), false), With(1));
+        Assert.Equal((end, true), With(4));
+        Assert.Null(Likely.Through([(Before, [])], new Dictionary<Guid, DateOnly>(), _ => end, Start));
+    }
+
+    /// <summary>$71.43 usually went in the days that a file from this week lacks: the line stays, and only the low side is lower. When more came in it is the high one.</summary>
+    [Fact]
+    public void What_is_not_filled_in_yet_moves_one_side()
+    {
+        var range = new PlanBuilder.LikelyRange(new([400, 1_300, 1_300, 2_600], []), Start, default, []);
+
+        Assert.Equal((9_600L, 10_400L), range.On(Start.AddDays(28), 10_000));
+        Assert.Equal((2_457L, 10_400L), (range with { NotYetCents = -7_143 }).On(Start.AddDays(28), 10_000));
+        Assert.Equal((9_600L, 17_543L), (range with { NotYetCents = 7_143 }).On(Start.AddDays(28), 10_000));
+        Assert.Null((range with { Range = null }).On(Start, 10_000));
+    }
+
+    /// <summary>A Monday, and the 13 weeks before it.</summary>
+    private static readonly DateOnly Start = new(2026, 12, 28);
+    private static readonly Weeks Before = new(Start.AddDays(-91), Start.AddDays(-1));
+
+    /// <summary>Two years of one payment on each Sunday, up to some weeks ago.</summary>
+    private static IEnumerable<Payment> EachWeek(Guid account, long cents, int weeksOld) => Enumerable.Range(weeksOld, 104).Select(w => new Payment(Guid.NewGuid(), account, Start.AddDays((-7 * w) - 1), -cents, "Any Shop"));
 }
