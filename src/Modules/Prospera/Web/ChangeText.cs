@@ -381,6 +381,7 @@ internal static class ChangeText
         "last_due" => "Last due",
         "match_text" => "Text on the statement",
         "time_zone" => "Time zone",
+        "remind" => "Remind us",
         "opening_cents" => "Already set aside",
         "weekly_cents" => "A week",
         "start_week" => "First week",

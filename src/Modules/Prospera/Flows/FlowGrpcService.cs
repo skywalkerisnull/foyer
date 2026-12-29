@@ -28,12 +28,14 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
         var ct = context.CancellationToken;
         var today = clock.Today();
         var read = new Fields();
-        if (!Enum.IsDefined(request.Period)) read.Wrong("period", "Choose a month or a pay cycle.");
+        if (!Enum.IsDefined(request.Period)) read.Wrong("period", "Choose one of the periods.");
         var date = read.Day("date", request.Date) ?? today;
+        var day = DayOfMonth(read, request, date);
         var payId = read.OptionalId("pay_item_id", request.PayItemId);
         var follow = read.OptionalId("account_id", request.AccountId);
         read.ThrowIfInvalid();
-        if (date > today) date = today;
+        // One that is still to come is the one that ends today, whatever day it was to end on.
+        if (date > today) (date, day) = (today, today.Day);
 
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var accounts = await db.Accounts.AsNoTracking().OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct);
@@ -44,26 +46,39 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
 
         var pay = request.Period != FlowPeriod.PayCycle ? null : pays.Find(p => p.Id == payId) ?? pays.Find(p => p.PersonId is not null) ?? pays.Find(IsPay);
         var cycle = pay is null ? null : FlowDates.PayCycle(date, today, await ArrivedAsync(pay, date, ct));
-        var dates = cycle ?? FlowDates.Month(date, today, accounts.Where(a => a.Source == BalanceSource.Transactions).Select(a => (DateOnly?)a.OpeningDate).Min());
+        var first = accounts.Where(a => a.Source == BalanceSource.Transactions).Select(a => (DateOnly?)a.OpeningDate).Min();
+        var isUpToADate = FlowDates.IsUpToADate(request.Period);
+        var dates = cycle ?? (isUpToADate ? FlowDates.UpTo(request.Period, date, today, first, day) : FlowDates.Month(date, today, first));
 
         var flow = await FlowAsync(accounts, dates.From, dates.To, ct);
         var response = new GetFlowResponse
         {
-            Period = cycle is null ? FlowPeriod.Month : FlowPeriod.PayCycle, From = dates.From.ToProto(), To = dates.To.ToProto(), Ongoing = dates.Ongoing,
-            Earlier = dates.Earlier.ToProto(), Later = dates.Later.ToProto(), PayItemId = cycle is null ? "" : pay!.Id.ToString(),
+            Period = cycle is not null ? FlowPeriod.PayCycle : isUpToADate ? request.Period : FlowPeriod.Month, From = dates.From.ToProto(), To = dates.To.ToProto(), Ongoing = dates.Ongoing,
+            Earlier = dates.Earlier.ToProto(), Later = dates.Later.ToProto(), EarlierFrom = dates.EarlierFrom.ToProto(),
+            DayOfMonth = request.Period == FlowPeriod.MonthToDate ? day : 0, PayItemId = cycle is null ? "" : pay!.Id.ToString(),
             Accounts = { flow.Accounts.Select(a => ToMessage(a, dates)) },
             Movements = { flow.Movements.Select(ToMessage) },
             Loops = { flow.Loops.Select(ToMessage) },
-            Pays = { pays.Where(p => IsPay(p) || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
+            Pays = { pays.Where(p => IsPay(p) || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name, Past = !IsPay(p) || p.Schedule.Last < today }) },
         };
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
         var names = await db.OnlyNamesAsync(ct);
         response.QuietAccountIds.AddRange(accounts.Where(a => !names.Contains(a.Id) && a.Source == BalanceSource.Transactions && !moved.Contains(a.Id) && a.OpeningDate <= dates.To && (a.ClosedOn is null || a.ClosedOn >= dates.From))
             .Select(a => a.Id.ToString()));
         (response.UnlinkedCount, response.UnlinkedCents) = await UnlinkedAsync(dates.From, dates.To, ct);
-        if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, dates, today, ct);
+        if (request.IncludePlanned) response.Planned = await PlannedAsync(cycle is null ? null : pay, isUpToADate && dates.Ongoing ? FlowDates.Coming(request.Period, today) : PlannedDays(cycle is null ? null : pay, dates, today), ct);
         if (follow is { } one && moved.Contains(one)) response.Followed = ToMessage(one, AccountPath.Of(flow, one, await PaidToCardsAsync(dates.From, dates.To, ct), dates.From), flow);
         return response;
+    }
+
+    /// <summary>The day of the month that months to a date end on; the date's own when none is said.</summary>
+    private static int DayOfMonth(Fields read, GetFlowRequest request, DateOnly date)
+    {
+        if (request.DayOfMonth == 0) return date.Day;
+        if (request.Period != FlowPeriod.MonthToDate) read.Wrong("day_of_month", "Only a month to a date goes by a day of the month.");
+        else if (request.DayOfMonth is < 1 or > 31) read.Wrong("day_of_month", "Choose a day from 1 to 31.");
+        else if (!FlowDates.EndsOn(date, request.DayOfMonth)) read.Wrong("day_of_month", "The date must be this day of its month, or its last day when it has no such day.");
+        return request.DayOfMonth;
     }
 
     /// <summary>The payments from an account to a card with both sides in the period, each with the lines of the purchases it settled, as far as it can have paid for them.</summary>
@@ -84,17 +99,20 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
     /// <summary>Whether months can go by it: anything that comes in regularly but interest, which comes each month on its own.</summary>
     internal static bool IsPay(RecurringItemEntity item) => item.PersonId is not null || !new[] { item.Category?.Name, item.Name, item.MatchText }.Any(t => t?.Contains("Interest", StringComparison.OrdinalIgnoreCase) == true);
 
-    /// <param name="pay">The income the period goes by; null for a month.</param>
-    private async Task<PlannedFlow> PlannedAsync(RecurringItemEntity? pay, FlowDates dates, DateOnly today, CancellationToken ct)
+    /// <summary>The period's own days. A cycle that isn't over goes on to the day before its next pay. That one may be late already, and the last may have come early.</summary>
+    /// <param name="pay">The income the period goes by; null for any but a pay cycle.</param>
+    private (DateOnly From, DateOnly To) PlannedDays(RecurringItemEntity? pay, FlowDates dates, DateOnly today) =>
+        (dates.From, pay is not null && dates.Ongoing && pay.Schedule.NextAfter(dates.From.AddDays(occurrences.Match.DaysBefore)) is { } next && next > today ? next.AddDays(-1) : dates.To);
+
+    /// <param name="pay">The income the period goes by; null for any but a pay cycle.</param>
+    private async Task<PlannedFlow> PlannedAsync(RecurringItemEntity? pay, (DateOnly From, DateOnly To) days, CancellationToken ct)
     {
-        // A cycle that isn't over goes on to the day before its next pay. That one may be late already, and the last may have come early.
-        var match = occurrences.Match;
-        var to = pay is not null && dates.Ongoing && pay.Schedule.NextAfter(dates.From.AddDays(match.DaysBefore)) is { } next && next > today ? next.AddDays(-1) : dates.To;
-        var dues = await occurrences.BetweenAsync(dates.From.AddDays(-match.DaysAfter), to.AddDays(match.DaysBefore), ct);
-        var planned = PlannedRoute.Of(dues.Where(d => DayOf(d) >= dates.From && DayOf(d) <= to), await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct));
+        var (match, from, to) = (occurrences.Match, days.From, days.To);
+        var dues = await occurrences.BetweenAsync(from.AddDays(-match.DaysAfter), to.AddDays(match.DaysBefore), ct);
+        var planned = PlannedRoute.Of(dues.Where(d => DayOf(d) >= from && DayOf(d) <= to), await db.Categories.AsNoTracking().ToDictionaryAsync(c => c.Id, ct));
         return new()
         {
-            To = to.ToProto(),
+            From = from.ToProto(), To = to.ToProto(),
             Movements =
             {
                 planned.Movements.Select(m => new PlannedMovement

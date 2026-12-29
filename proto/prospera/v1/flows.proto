@@ -14,7 +14,7 @@ option csharp_namespace = "Prospera.Contracts.V1";
 // Every method needs the "member" role. Nothing is stored: it is all worked out from the transactions when asked for. Money
 // in an account is mixed, so nothing here says which dollar paid for what. Amounts are in whole cents.
 service FlowService {
-  // Gives what moved in one month or pay cycle, for the whole household. NOT_FOUND when the income isn't there.
+  // Gives what moved in one period, for the whole household. NOT_FOUND when the income isn't there.
   rpc GetFlow(GetFlowRequest) returns (GetFlowResponse) {
     option (google.api.http) = {get: "/v1/flow"};
   }
@@ -28,6 +28,12 @@ enum FlowPeriod {
   FLOW_PERIOD_MONTH = 1;
   // From the day a pay arrived to the day before the next one.
   FLOW_PERIOD_PAY_CYCLE = 2;
+  // The 35 days that end on a date.
+  FLOW_PERIOD_FIVE_WEEKS = 3;
+  // From the day after the same date a month earlier to a date. A month with no such date has its last day instead.
+  FLOW_PERIOD_MONTH_TO_DATE = 4;
+  // The 28 days that end on a date.
+  FLOW_PERIOD_FOUR_WEEKS = 5;
 }
 
 // What one end of a movement is.
@@ -129,6 +135,8 @@ message FlowPay {
   string item_id = 1;
   // What it is called.
   string name = 2;
+  // Whether it isn't one to go on with: it has ended, or it is interest that is nobody's and was asked for.
+  bool past = 3;
 }
 
 // What the payments to one card were for, as far as anyone has said. They came from the account followed or one it led to.
@@ -163,9 +171,9 @@ message FollowedAccount {
 
 // Asks what moved in one period.
 message GetFlowRequest {
-  // A month or a pay cycle; a month when left out.
+  // How long it is; a calendar month when left out.
   FlowPeriod period = 1;
-  // Any day in it; today when left out, and for a later day.
+  // Any day in a calendar month or a pay cycle, and the last day of any other period; today when left out, and for a later day.
   google.type.Date date = 2;
   // The recurring income whose pays the cycles go by; the one that pays the most in a year when left out.
   string pay_item_id = 3;
@@ -173,6 +181,9 @@ message GetFlowRequest {
   bool include_planned = 4;
   // An account to follow as well, with transactions of its own. NOT_FOUND when it isn't there.
   string account_id = 5;
+  // For a month to a date only: the day of the month that such months end on, from 1 to 31, so that going back from the 31st over
+  // February and on again comes to the same dates. The date must be that day, or the last of a shorter month. The date's own day when left out.
+  int32 day_of_month = 6;
 }
 
 // What moved in one period.
@@ -183,11 +194,11 @@ message GetFlowResponse {
   google.type.Date from = 2;
   // The last day. It is today for a pay cycle that isn't over.
   google.type.Date to = 3;
-  // Whether it isn't over, so there may be more to come.
+  // Whether it isn't over, so there may be more to come. A period that ends today isn't.
   bool ongoing = 4;
-  // A day in the period before; not set when no account was open then.
+  // A day in the period before, its last; not set when no account was open then.
   google.type.Date earlier = 5;
-  // A day in the period after; not set when it hasn't begun.
+  // A day in the period after; not set when it hasn't begun. For one that ends on a date it is the last day, and not set when that is still to come.
   google.type.Date later = 6;
   // The accounts that something moved through, in the order money reached them, then by what came in.
   repeated FlowAccount accounts = 7;
@@ -204,22 +215,29 @@ message GetFlowResponse {
   // The recurring incomes there are to go by, the largest first, whether or not anyone said whose they are. Interest that is nobody's
   // isn't among them, unless it was asked for.
   repeated FlowPay pays = 13;
-  // The one the period goes by; empty for a month.
+  // The one the period goes by; empty for any but a pay cycle.
   string pay_item_id = 14;
   // The usual route: what recurring pays, transfers and bills had due in the period. Set only when asked for.
   PlannedFlow planned = 15;
   // The flow as one account sees it. Set only when an account was asked for and something moved through it.
   FollowedAccount followed = 16;
+  // The first day of the period before; set when earlier is, but not for a pay cycle.
+  google.type.Date earlier_from = 17;
+  // For a month to a date, the day of the month it goes by; otherwise 0.
+  int32 day_of_month = 18;
 }
 
 // What was planned for a period, whether or not it happened. Only recurring items are in it, and not those skipped.
 message PlannedFlow {
-  // The last day looked at: the period's own, or for a pay cycle that isn't over the day before the next pay is due.
+  // The last day looked at: the period's own, or for a pay cycle that isn't over the day before the next pay is due. For a period of
+  // weeks, or a month to a date, that ends today, what is looked at is as long a time that begins today.
   google.type.Date to = 1;
   // The movements, largest first.
   repeated PlannedMovement movements = 2;
   // What goes round and comes back, largest first.
   repeated FlowLoop loops = 3;
+  // The first day looked at.
+  google.type.Date from = 4;
 }
 
 // Everything planned one way between the same two ends.

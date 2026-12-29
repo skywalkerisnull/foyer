@@ -323,7 +323,7 @@ public sealed class MoneyFlowTests
     {
         DateOnly today = new(2026, 12, 25);
 
-        Assert.Equal(new FlowDates(new(2026, 12, 1), new(2026, 12, 31), true, new(2026, 11, 30), null), FlowDates.Month(today, today, new(2026, 1, 1)));
+        Assert.Equal(new FlowDates(new(2026, 12, 1), new(2026, 12, 31), true, new(2026, 11, 30), null, new(2026, 11, 1)), FlowDates.Month(today, today, new(2026, 1, 1)));
         Assert.Equal(new FlowDates(new(2026, 11, 1), new(2026, 11, 30), false, null, new(2026, 12, 1)), FlowDates.Month(new(2026, 11, 9), today, new(2026, 11, 1)));
     }
 
