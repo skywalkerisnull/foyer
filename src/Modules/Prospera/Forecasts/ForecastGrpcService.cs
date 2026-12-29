@@ -101,7 +101,7 @@ public sealed partial class ForecastGrpcService(ProsperaDbContext db, CurrentPer
     }
 
     /// <summary>The offset accounts among these that closed loans still have.</summary>
-    private IQueryable<AccountOffsetEntity> ClosedHolders(Guid[] offsets, Guid but) => db.AccountOffsets.Where(o =>
+    internal IQueryable<AccountOffsetEntity> ClosedHolders(Guid[] offsets, Guid but) => db.AccountOffsets.Where(o =>
         offsets.Contains(o.OffsetId) && o.LoanId != but && db.Accounts.Any(a => a.Id == o.LoanId && a.ClosedOn != null && (o.To == null || o.To >= a.ClosedOn)));
 
     /// <summary>

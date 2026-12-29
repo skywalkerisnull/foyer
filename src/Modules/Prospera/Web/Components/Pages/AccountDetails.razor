@@ -93,7 +93,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
             </Notice>
         }
         else if (Notes == "undone") { <Notice Icon="check"><p>The loan's rates and offset accounts are as they were.</p></Notice> }
-        else if (Notes == "dismissed" && noted.State == NotedTermsState.Dismissed) { <Notice Icon="check"><p>You won't be offered these again, only what the bank tells of later.</p></Notice> }
+        else if (Notes == "dismissed" && noted.State == NotedTermsState.Dismissed) { <Notice Icon="check"><p>You won't be offered these again, only what the bank tells of later. They are still on this page, under <a href="#forecast">What it goes by</a>.</p></Notice> }
         else if (noted.State == NotedTermsState.Offered) { <Notice Icon="loan"><NotedOffer Noted="noted" Names="names" Today="today" IsChosen="IsChosen" /></Notice> }
     </div>
 }

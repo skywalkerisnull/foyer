@@ -24,10 +24,14 @@ public sealed class NotedTextTests
             Result = new() { Rates = { Step(new(2030, 2, 3), 535), Step(new(2030, 6, 9), 485), Step(new(2031, 1, 7), 510) } },
         };
 
-        Assert.Equal(("5.35% by 3 Feb 2030", "Now 5.1%"), NotedText.Line(noted.Rates[0]));
+        Assert.Equal(("5.35% already by 3 Feb 2030", "Now 5.1%"), NotedText.Line(noted.Rates[0]));
         Assert.Equal("Your bank's notes give this loan 3 rates you don't have.", NotedText.Offer(noted, Names.AccountName, Today));
-        Assert.Equal(["Your 5.1% from 1 Feb 2031 is the bank's from 7 Jan 2031, so that entry goes.", "There are notes of 4.85% and 4.75% for 9 Jun 2030. The 4.85% came last."], NotedText.Besides(noted, Names.AccountName));
-        Assert.Equal("With these, the forecast and the interest check go by 5.1% now and no offset account.", NotedText.Effect(noted, Today));
+        Assert.Equal(["Your 5.1% from 1 Feb 2031 is the bank's from 7 Jan 2031, so that entry goes.", "There are notes of 4.85% and 4.75% for 9 Jun 2030. The 4.85% came last."], NotedText.BesideRates(noted));
+        Assert.Empty(NotedText.Besides(noted, Names.AccountName));
+        Assert.Equal("With these, the forecast and the interest check go by 5.1% now and no offset account.", NotedText.Effect(noted, Names, Today));
+        // With the bank's 5.1% not ticked, the entry stays.
+        noted.Result.Rates.Add(Step(new(2031, 2, 1), 510));
+        Assert.Single(NotedText.BesideRates(noted));
     }
 
     [Fact]
@@ -38,8 +42,10 @@ public sealed class NotedTextTests
         var noted = new NotedTerms { HasTerms = true, Offsets = { pay, saver } };
 
         Assert.Equal("Your bank's notes give this loan 1 offset account you don't have: Pay account.", NotedText.Offer(noted, Names.AccountName, Today));
-        Assert.Equal(("Pay account since 6 March 2031", "The bank named it on 7 Mar 2031"), NotedText.Line(pay, Names, Today));
-        Assert.Equal(("Rainy day since 6 March 2031", "The bank named it on 7 Mar 2031. You have it since 1 April 2031. It becomes an offset account"), NotedText.Line(saver, Names, Today));
+        Assert.Equal(("Pay account since 6 March 2031", "The bank named it on 7 Mar 2031"), NotedText.Line(pay, Names.AccountName, Today));
+        Assert.Equal(("Rainy day since 6 March 2031", "The bank named it on 7 Mar 2031. You have it since 1 April 2031"), NotedText.Line(saver, Names.AccountName, Today));
+        // What differs is said above the button too.
+        Assert.Equal(["Not ticked: 1 offset account that differs from what you entered."], NotedText.Besides(noted, Names.AccountName));
         noted.Offsets.Remove(pay);
         Assert.Equal("Your bank's notes have Rainy day since 6 March 2031 as its offset. You have it since 1 April 2031.", NotedText.Offer(noted, Names.AccountName, Today));
     }
@@ -56,10 +62,10 @@ public sealed class NotedTextTests
         var one = Offset("a", NotedEffect.NotOffered);
         one.Reason = reason;
 
+        Assert.Empty(NotedText.BesideOffsets(new() { Offsets = { one } }, Names.AccountName));
         var said = NotedText.Besides(new() { Offsets = { one } }, Names.AccountName).ToList();
 
-        Assert.EndsWith(says, said[0], StringComparison.Ordinal);
-        Assert.Equal("Without it, the interest check may not agree.", said[1]);
+        Assert.EndsWith($"{says} Without it, the interest check may not agree.", Assert.Single(said), StringComparison.Ordinal);
         Assert.Single(NotedText.Besides(new() { Offsets = { one }, Result = new() { Interest = new() { Charges = 19, Agreeing = 18, Unknown = 1 } } }, Names.AccountName));
     }
 
@@ -83,10 +89,10 @@ public sealed class NotedTextTests
             },
         };
 
-        Assert.Equal($"With it, the forecast and the interest check go by 5.1% now and 1 offset account, {says}", NotedText.Effect(noted, Today));
+        Assert.Equal($"With it, the forecast and the interest check go by 5.1% now and 1 offset account, {says}", NotedText.Effect(noted, Names, Today));
         Assert.Equal($"1 rate and 1 offset account added from your bank's notes: Pay account. The rate is 5.1% now, {says}", NotedText.Done(noted, Names.AccountName, Today));
         noted.Lines.Clear();
-        Assert.Equal("Nothing is ticked, so nothing would change.", NotedText.Effect(noted, Today));
+        Assert.Equal("Nothing is ticked, so nothing would change.", NotedText.Effect(noted, Names, Today));
     }
 
     [Fact]
@@ -111,6 +117,42 @@ public sealed class NotedTextTests
         Assert.Equal("1 rate and 3 offset accounts added from your bank's notes: Saver 1, Saver 2 and Saver 3. The rate is 5.1% now.", NotedText.Done(done, Name, Today));
         done.Result.Offsets.Add(new OffsetPeriod { AccountId = "5" });
         Assert.Equal("1 rate and 4 offset accounts added from your bank's notes. The rate is 5.1% now.", NotedText.Done(done, Name, Today));
+    }
+
+    [Fact]
+    public void However_much_there_is_to_know_it_is_said_in_a_few_sentences()
+    {
+        NotedRate Undecided(DateOnly from, int bp, int other)
+        {
+            var line = Line(from, 510, bp, NotedEffect.Added, other: other);
+            line.Undecided = true;
+            return line;
+        }
+
+        var noted = new NotedTerms
+        {
+            HasTerms = true, Lines = { 1 }, Result = new() { Rates = { Step(new(2030, 2, 3), 535) }, Offsets = { new OffsetPeriod { AccountId = "b" } } },
+            Rates = { Line(new(2030, 2, 3), 510, 535, NotedEffect.Added), Line(new(2030, 4, 1), 460, 535, NotedEffect.Differs), Undecided(new(2030, 6, 9), 475, 485), Undecided(new(2030, 6, 9), 485, 475) },
+            Offsets = { Offset("b", NotedEffect.Added), Offset("a", NotedEffect.NotOffered) },
+        };
+        noted.Offsets[1].Reason = NotedOffsetReason.Closed;
+
+        Assert.Equal("Your bank's notes give this loan 2 rates and 1 offset account you don't have: Rainy day.", NotedText.Offer(noted, Names.AccountName, Today));
+        Assert.Equal([
+            "Not ticked: 1 rate that differs from what you entered and a day that the bank gives two rates for.",
+            "The bank also names Pay account, which is closed, so it isn't offered. Without it, the interest check may not agree.",
+        ], NotedText.Besides(noted, Names.AccountName));
+        Assert.Equal("With it, the forecast and the interest check go by 5.35% now and 1 offset account. Rainy day becomes an offset account.", NotedText.Effect(noted, Names, Today));
+
+        Assert.Equal(["There are notes of 4.75% and 4.85% for 9 Jun 2030, and nothing says which came last. Tick the one that holds."], NotedText.BesideRates(noted));
+
+        noted.Rates.Add([Undecided(new(2030, 8, 1), 475, 485), Undecided(new(2030, 8, 1), 485, 475)]);
+        noted.Offsets.Add(noted.Offsets[1].Clone());
+        Assert.Equal([
+            "Not ticked: 1 rate that differs from what you entered and 2 days that the bank gives two rates for.",
+            "The bank also names 2 offset accounts that can't be offered, so the interest check may not agree.",
+        ], NotedText.Besides(noted, Names.AccountName));
+        Assert.Equal((2, 2), (NotedText.BesideRates(noted).Count(), NotedText.BesideOffsets(noted, Names.AccountName).Count()));
     }
 
     [Fact]

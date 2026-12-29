@@ -42,7 +42,7 @@ service LoanNotesService {
 
   // Puts the chosen lines in the loan's terms at once, as SetAccountTerms would with the same rates and offset periods: checked the
   // same way, and a savings account becomes an offset account while an everyday one stays what it is. The rest of the terms stays. INVALID_ARGUMENT for no
-  // line, or one that isn't in the offer. FAILED_PRECONDITION when the loan is closed or has no terms yet, since a rate alone isn't
+  // line, one that isn't in the offer, or two for one date. FAILED_PRECONDITION when the loan is closed or has no terms yet, since a rate alone isn't
   // enough for them. ABORTED when the terms or the offer changed since they were read.
   rpc UseNotedTerms(UseNotedTermsRequest) returns (UseNotedTermsResponse) {
     option (google.api.http) = {
@@ -53,7 +53,7 @@ service LoanNotesService {
   }
 
   // Puts back the rates and offset periods from before the last UseNotedTerms, both together, and leaves the rest of the terms as it
-  // is now. A savings account that became an offset account by it is a savings account again. They are read from the change record that
+  // is now. A savings account that became an offset account by it is a savings account again, and a closed loan has again what it gave up. They are read from the change record that
   // UseNotedTerms wrote, and it can be done for as long as the rates and the offsets are both still exactly what was accepted.
   // FAILED_PRECONDITION after that, or when it was undone already, or when the change record can't be read whole. ABORTED when the
   // terms changed since the version given. The same lines then count as dismissed.
@@ -115,11 +115,14 @@ message NotedRate {
   int32 noted_bp = 4;
   // What accepting does with it.
   NotedEffect effect = 5;
-  // The other rates the bank's rows give for the same date, in basis points. Empty nearly always. The row that came last holds,
-  // and whoever shows the offer says that there were two.
+  // The other rates the bank's rows give for the same date, in basis points. Empty nearly always. The row with the latest date
+  // holds, and whoever shows the offer says that there were two.
   repeated int32 other_noted_bp = 6;
   // Whether the bank only confirmed the rate on this date, so it may have begun earlier.
   bool by_then = 7;
+  // Whether nothing says which of several rates holds from this date, because the rows that disagree are from one day. Each is a line
+  // of its own, none is chosen at first, and at most one can be.
+  bool undecided = 8;
 }
 
 // Why an offset that the bank named isn't offered.
@@ -136,7 +139,8 @@ enum NotedOffsetReason {
   NOTED_OFFSET_REASON_OTHER_KIND = 4;
   // The bank says that less than all of its balance counts, which the terms can't say.
   NOTED_OFFSET_REASON_NOT_WHOLE = 5;
-  // It is another loan's offset on some of these nights. That was entered by somebody, so it has to be changed first.
+  // It is another loan's offset on some of these nights. That was entered by somebody, so it has to be changed first. A closed loan
+  // that still had it when it closed gives it up instead, from the first night that this one has it.
   NOTED_OFFSET_REASON_OTHER_LOAN = 6;
 }
 
@@ -201,7 +205,7 @@ message NotedTerms {
   // Each account named as its offset, by date, those that change nothing or can't be offered too. When one can't, the interest check
   // may not agree, and whoever shows the offer says so.
   repeated NotedOffset offsets = 4;
-  // The rate the bank's rows give for today, in basis points; 0 when they give none that has begun.
+  // The rate the bank's rows give for today, in basis points; 0 when they give none that has begun, or nothing says which of two holds.
   int32 noted_now_bp = 5;
   // Which offer this is. Send it back with the lines. Empty when there is nothing to offer.
   string offer = 6;
@@ -209,7 +213,7 @@ message NotedTerms {
   bool has_terms = 7;
   // The version of the loan's terms; 0 when it has none. Send it back to accept or undo.
   uint32 version = 8;
-  // The lines that result is for: those asked for, otherwise all that are added. One that differs is only
+  // The lines that result is for: those asked for, otherwise all that are added. One that differs or is undecided is only
   // among them when it was asked for. None after a change.
   repeated int32 lines = 9;
   // The loan's rates and offsets as they are once those lines are accepted; as they are now when there are none.

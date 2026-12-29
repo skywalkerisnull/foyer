@@ -2,7 +2,7 @@
 @* A loan's terms, in a PostForm. *@
 <p>Most of this is on a statement or in the bank's app. The balance here is taken to be what you owe today, with the interest charged so far already in it.</p>
 @if (Found is not null) { <p class="small soft">The repayments are filled in from your transactions. Check them.</p> }
-@if (Saved is null && Noted is { Rates.Count: > 0 }) { <p class="small soft">The rate@(Noted.Offsets.Count > 0 ? " and offset accounts are" : " is") from your bank's notes@(Noted.Rates.Count > 1 ? ", and the earlier rates are saved with it" : "").</p> }
+@if (Saved is null && Noted is { Rates.Count: > 0 }) { <p class="small soft">The rate@(Noted.Offsets.Count > 0 ? " and offset accounts are" : " is") from your bank's notes@(Noted.Rates.Count > 1 ? ", and the earlier rates are saved with it" : "").@(" ")Saving a loan's first terms has no Undo, but each can be changed here later.</p> }
 <RateFieldset Rates="@(Saved is null ? Noted?.Rates ?? [] : Loan.Rates)" Today="Today">
     <Field Name="fixed_until" Label="Fixed until (optional)" Type="date" Value="@DayOf(Loan.FixedUntil)" Hint="Leave empty if the rate is variable." />
 </RateFieldset>

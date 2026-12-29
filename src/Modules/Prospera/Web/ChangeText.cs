@@ -71,6 +71,8 @@ internal static class ChangeText
                 return new(without.Count == 0 ? $"reopened {name}" : $"reopened {name} without its offset account {string.Join(" and ", without)}", []);
             case "offset_moved" when Value(fields, "offset_accounts") is { } offset && Value(fields, "moved_to") is { } loan:
                 return new($"moved the offset account {offset} from {name}, which is closed, to {loan}", []);
+            case "offset_returned" when Value(fields, "offset_accounts") is { } offset && Value(fields, "moved_from") is { } loan:
+                return new($"gave the offset account {offset} back to {name}, which is closed, from {loan}", []);
             case "value_recorded" when fields.TryGetValue("amount_cents", out var amount) && Value(fields, "date") is { } date:
                 var (now, on) = (Show("amount_cents", amount.NewValue), Show("date", date));
                 return new(amount.HasOldValue
@@ -325,7 +327,7 @@ internal static class ChangeText
 
     /// <summary>Without what is only kept to be read back.</summary>
     private static IReadOnlyList<ChangeLine> NotedLines(Change change) =>
-        [.. change.Fields.Where(f => f.Field is not (RecordedRates.BankField or RecordedOffsets.BankField or RecordedOffsets.Field or RecordedOffsets.KindsField)).Select(Line)];
+        [.. change.Fields.Where(f => f.Field is not (RecordedRates.BankField or RecordedOffsets.BankField or RecordedOffsets.Field or RecordedOffsets.KindsField or RecordedOffsets.TakenField)).Select(Line)];
 
     private static ChangeLine Line(ChangedField field) =>
         new(Label(field.Field), field.HasOldValue ? Show(field.Field, field.OldValue) : null, field.HasNewValue ? Show(field.Field, field.NewValue) : null);

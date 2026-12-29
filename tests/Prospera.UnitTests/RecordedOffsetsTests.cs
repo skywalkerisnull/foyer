@@ -59,6 +59,17 @@ public sealed class RecordedOffsetsTests
     [InlineData($"{Two}, {One}")]
     public void Anything_else_is_not_read_at_all(string? text) => Assert.Null(RecordedOffsets.Read(text));
 
+    [Fact]
+    public void What_closed_loans_had_is_read_back_whole_or_not_at_all()
+    {
+        const string kept = $"{Two} had {One} from 2030-06-09 to 2031-01-17, {Two} had {One} from 2031-03-01";
+        HeldOffset[] taken = [new(new(Two), new(new(One), new(2030, 6, 9), new(2031, 1, 17))), new(new(Two), new(new(One), new(2031, 3, 1), null))];
+
+        Assert.Equal(kept, RecordedOffsets.WriteTaken(taken.Reverse()));
+        Assert.Equal(taken, RecordedOffsets.ReadTaken(kept));
+        Assert.All([null, "", One, $"{Two} had ", $"{Two} had none", $"{Two} had {One} and more", $"a loan had {One}"], text => Assert.Null(RecordedOffsets.ReadTaken(text)));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(One)]

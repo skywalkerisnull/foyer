@@ -45,8 +45,6 @@ internal static partial class BankNotes
     public const int MaxDaysApart = 90;
 
     private static readonly string[] Months = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
-    /// <summary>Words that make it another rate than the one the loan is charged.</summary>
-    private static readonly string[] OtherRates = ["OVERDRAFT", "OVERDUE", "DEFAULT", "PENALTY", "COMPARISON", "EXCESS", "UNARRANGED"];
 
     /// <summary>Null when it isn't a note of a loan's rate, or gives a rate or date that can't be right.</summary>
     /// <param name="kind">What the row's account is. An everyday account's notes are of its overdraft.</param>
@@ -54,7 +52,7 @@ internal static partial class BankNotes
     {
         if (!kind.IsLoan() || row.AmountCents != 0) return null;
         var text = MatchText.From(row.Text);
-        if (Wording().Match(text) is not { Success: true } found || text.Split(' ').Any(OtherRates.Contains)) return null;
+        if (Wording().Match(text) is not { Success: true } found) return null;
         if (BasisPoints(found.Groups["whole"].Value, found.Groups["part"].Value) is not { } rate) return null;
         if (!found.Groups["day"].Success) return new(row.Date, rate, row.Date, true);
         return DayNear(found, row) is { } from ? new(from, rate, row.Date, false) : null;
@@ -68,7 +66,7 @@ internal static partial class BankNotes
         var text = MatchText.From(row.Text);
         if (kind.IsLoan()) return Named().Match(text) is { Success: true } named && Digits(named.Groups["number"].Value) is { Length: >= 4 } digits ? new(OffsetNoteKind.Named, row.Date, digits[^4..]) : null;
         if (!kind.HoldsCash()) return null;
-        if (Arranged().Match(text) is { Success: true } arranged) return DayNear(arranged, row) is { } from ? new(arranged.Groups["part"].Value == "100" ? OffsetNoteKind.Whole : OffsetNoteKind.Partly, from) : null;
+        if (Arranged().Match(text) is { Success: true } arranged) return DayNear(arranged, row) is { } from ? new(decimal.Parse(arranged.Groups["part"].Value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture) == 100 ? OffsetNoteKind.Whole : OffsetNoteKind.Partly, from) : null;
         return Ended().Match(text) is { Success: true } ended && DayNear(ended, row) is { } end ? new(OffsetNoteKind.Ended, end) : null;
     }
 
@@ -85,9 +83,9 @@ internal static partial class BankNotes
 
     /// <summary>
     /// "Please note from [date] your debit [interest] rate is [rate]%", a change; and without the date, a confirmation of the rate then.
-    /// The word before "rate" is the bank's abbreviation and can be any one, and so can one before "debit".
+    /// The words around "debit" are those the bank is known to use. Any other, such as "margin" or "default", may be of another rate than the loan is charged.
     /// </summary>
-    [GeneratedRegex(@"^PLEASE NOTE (?:FROM (?<day>[0-9]{1,2}) (?<month>[A-Z]{3}) (?<year>[0-9]{4}),? )?YOUR (?:[A-Z]+ )?DEBIT (?:[A-Z]+\.? )?RATE IS (?<whole>[0-9]{1,2})(?:\.(?<part>[0-9]{1,6}))? ?%\.?$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^PLEASE NOTE (?:FROM (?<day>[0-9]{1,2}) (?<month>[A-Z]{3}) (?<year>[0-9]{4}),? )?YOUR (?:CURRENT )?DEBIT (?:INT\.?|INTEREST) RATE IS (?<whole>[0-9]{1,2})(?:\.(?<part>[0-9]{1,6}))? ?%\.?$", RegexOptions.CultureInvariant)]
     private static partial Regex Wording();
 
     /// <summary>Null when it isn't in whole basis points, is nothing, or is more than a loan's rate can be.</summary>

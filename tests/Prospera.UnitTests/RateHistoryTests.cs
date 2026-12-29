@@ -66,9 +66,24 @@ public sealed class RateHistoryTests
             var step = Assert.Single(steps);
             Assert.Equal((475, 485), (step.RateBp, Assert.Single(step.Others)));
         });
-        // From one day, the later in the list is the later row.
-        Assert.Equal(485, Assert.Single(RateHistory.Of([late with { RowDate = early.RowDate }, early])).RateBp);
         Assert.Equal([485], Assert.Single(Compare([], early, late).Lines).Others);
+    }
+
+    [Fact]
+    public void Of_two_notes_for_one_date_from_one_day_neither_is_taken_for_the_later_one()
+    {
+        RateNote[] notes = [Change(D(2030, 2, 3), 535), Change(D(2030, 6, 9), 485, D(2030, 6, 1)), Change(D(2030, 6, 9), 475, D(2030, 6, 1)), Change(D(2031, 1, 7), 510)];
+        EnteredRate[] early = [Rate(D(2030, 2, 3), 535)];
+        Assert.All([RateHistory.Of(notes), RateHistory.Of(notes.Reverse())], steps => Assert.Equal((475, true), (steps[1].RateBp, steps[1].IsUndecided)));
+
+        var found = Compare(early, notes);
+        Assert.Equal([(475, NotedEffect.Added, true), (485, NotedEffect.Added, true), (510, NotedEffect.Added, false)], found.Lines.Skip(1).Select(l => (l.NotedBp, l.Effect, l.IsUndecided)));
+        Assert.Equal([.. early, Rate(D(2030, 6, 9), 485), Rate(D(2031, 1, 7), 510)], found.Taking([found.Lines[2], found.Lines[3]]));
+        // Whoever has either of them has said which, and one that is neither differs from both.
+        Assert.All([475, 485], bp => Assert.False(Compare([.. early, Rate(D(2030, 6, 9), bp), Rate(D(2031, 1, 7), 510)], notes).HasOffer()));
+        Assert.Equal([475, 485], Compare([.. early, Rate(D(2030, 6, 9), 480), Rate(D(2031, 1, 7), 510)], notes).Lines.Where(l => l.Effect == NotedEffect.Differs).Select(l => l.NotedBp));
+        // The bank went back to the rate from before them.
+        Assert.Equal(535, RateHistory.Of([.. notes[..3], Change(D(2031, 1, 7), 535)])[2].RateBp);
     }
 
     [Fact]
@@ -106,6 +121,52 @@ public sealed class RateHistoryTests
         Assert.Equal([Rate(D(2030, 2, 3), 535), Rate(D(2030, 6, 9), 485), Rate(D(2031, 1, 7), 510)], found.Replacing());
         Assert.Equal([(D(2030, 2, 3), 540, 535), (D(2030, 9, 1), 460, 485)],
             found.Lines.Where(l => l.Effect == NotedEffect.Differs).Select(l => (l.From, l.CurrentBp!.Value, l.NotedBp)));
+    }
+
+    [Fact]
+    public void The_banks_later_rate_comes_in_with_the_one_that_replaces_a_typed_rate_over_it()
+    {
+        // Typed ten days before the bank's 5.75%, which it then has already.
+        var found = Compare([Rate(D(2030, 2, 20), 625), Rate(D(2030, 5, 25), 600), Rate(D(2030, 8, 10), 575)], Change(D(2030, 2, 20), 625), Change(D(2030, 5, 25), 600), Change(D(2030, 8, 20), 575));
+        Assert.Equal([(D(2030, 8, 10), 575, 600)], found.Lines.Where(l => l.Effect == NotedEffect.Differs).Select(l => (l.From, l.CurrentBp!.Value, l.NotedBp)));
+
+        Assert.Equal([Rate(D(2030, 2, 20), 625), Rate(D(2030, 5, 25), 600), Rate(D(2030, 8, 20), 575)], found.Replacing());
+        Assert.Equal(found.Typed, found.Keeping());
+    }
+
+    /// <summary>
+    /// Invented loans with up to six typed rates and up to seven notes. With every line the loan's rate is the bank's on each day from its first
+    /// note to the last transaction, and nothing is left to offer. Without those that differ, each day has the latest of what was typed and what was added.
+    /// </summary>
+    [Fact]
+    public void Over_many_loans_all_the_lines_give_the_banks_rate_each_day_and_without_those_that_differ_every_typed_one_holds()
+    {
+        var random = new Random(20301);
+        var first = D(2030, 1, 1);
+        for (var loan = 0; loan < 20_000; loan++)
+        {
+            // Few days and rates, so that they often meet.
+            EnteredRate[] typed = [.. Days(random.Next(7)).Select(day => Rate(day, RandomBp()))];
+            RateNote[] notes = [.. Days(random.Next(1, 8)).Select(day => Change(day, RandomBp()))];
+            var knownTo = first.AddDays(random.Next(30, 60));
+            var found = RateComparison.Of(typed, RateHistory.Of(notes), knownTo);
+            var told = $"typed {string.Join(", ", typed)}; notes {string.Join<RateNote>(", ", notes)}; known to {knownTo}";
+
+            var all = found.Replacing();
+            // A rate typed for later than the records say nothing against the bank's.
+            var last = typed.Where(t => t.From > knownTo).Select(t => t.From.AddDays(-1)).Append(first.AddDays(70)).Min();
+            for (var day = notes[0].From; day <= last; day = day.AddDays(1)) Assert.True(On(all, day) == notes.Last(n => n.From <= day).RateBp, $"{day}: {told}; all {string.Join(", ", all)}");
+            Assert.False(RateComparison.Of(all, RateHistory.Of(notes), knownTo).HasOffer(), told);
+
+            var some = found.Lines.Where(l => l.Effect == NotedEffect.Added && random.Next(3) > 0).ToList();
+            var kept = found.Taking(some);
+            EnteredRate[] expected = [.. typed.Concat(some.Select(l => Rate(l.From, l.NotedBp))).OrderBy(r => r.From)];
+            for (var day = first; day <= first.AddDays(70); day = day.AddDays(1)) Assert.True(On(kept, day) == On(expected, day), $"{day}: {told}; kept {string.Join(", ", kept)}");
+        }
+
+        List<DateOnly> Days(int count) => [.. Enumerable.Range(0, 60).OrderBy(_ => random.Next()).Take(count).Order().Select(first.AddDays)];
+        int RandomBp() => 500 + (25 * random.Next(4));
+        static int On(IReadOnlyList<EnteredRate> rates, DateOnly day) => rates.Count == 0 ? 0 : (rates.Any(r => r.From <= day) ? rates.Last(r => r.From <= day) : rates[0]).RateBp;
     }
 
     [Fact]

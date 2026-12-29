@@ -28,7 +28,8 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
 
     /// <summary>What undoing puts back.</summary>
     /// <param name="Kinds">What the accounts were that became offset accounts.</param>
-    private sealed record Before(IReadOnlyList<EnteredRate> Rates, IReadOnlyList<OffsetNights> Offsets, IReadOnlyDictionary<Guid, AccountKind> Kinds);
+    /// <param name="Taken">The times that closed loans had.</param>
+    private sealed record Before(IReadOnlyList<EnteredRate> Rates, IReadOnlyList<OffsetNights> Offsets, IReadOnlyDictionary<Guid, AccountKind> Kinds, IReadOnlyList<HeldOffset> Taken);
 
     /// <summary>One loan's notes beside its terms.</summary>
     /// <param name="Undo">Null when there is nothing to undo.</param>
@@ -41,8 +42,11 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
 
         public int Count => RateLines.Count + OffsetLines.Count;
 
-        /// <summary>What is missing. A line that differs is never among them: what somebody entered stays unless they choose otherwise.</summary>
-        public IReadOnlyList<int> AtFirst => [.. RateLines.Select(l => l.Effect).Concat(OffsetLines.Select(l => l.Effect)).Index().Where(l => l.Item == NotedEffect.Added).Select(l => l.Index + 1)];
+        /// <summary>
+        /// What is missing. A line that differs is never among them: what somebody entered stays unless they choose otherwise. Nor is one of two that
+        /// nothing decides between.
+        /// </summary>
+        public IReadOnlyList<int> AtFirst => [.. RateLines.Select(l => l is { Effect: NotedEffect.Added, IsUndecided: false }).Concat(OffsetLines.Select(l => l.Effect == NotedEffect.Added)).Index().Where(l => l.Item).Select(l => l.Index + 1)];
 
         /// <summary>Changes when a line would do something else, or has another number.</summary>
         public string Offer => Count == 0 ? "" : Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(';', [
@@ -91,7 +95,9 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
             var (rates, offsets) = look.Taking(lines);
             // Locked and read with the loan.
             var becoming = ToEntities(id, offsets).BecomingOffset(db.Accounts.Local, clock.Today()).ToDictionary(a => a.Id, a => a.Kind);
-            await SaveAsync(look, rates, offsets, Used, becoming, ct);
+            // Saving takes them from the closed loans.
+            var taken = (await forecast.ClosedHolders([.. offsets.Select(o => o.Account)], id).AsNoTracking().ToListAsync(ct)).ConvertAll(HeldOf).FindAll(h => offsets.Any(o => o.Account == h.Time.Account && o.Days.Overlaps(h.Time.Days)));
+            await SaveAsync(look, rates, offsets, Used, becoming, taken, ct);
             await transaction.CommitAsync(ct);
         }
 
@@ -110,7 +116,8 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
             var look = await LockedAsync(id, ct);
             if ((look.Terms?.Version ?? 0) != request.Version) throw RpcErrors.Stale();
             if (look.Undo is not { } before) throw RpcErrors.Precondition("The loan's rates or offset accounts have changed since, so there is nothing to undo.");
-            await SaveAsync(look, before.Rates, before.Offsets, Undone, new Dictionary<Guid, AccountKind>(), ct);
+            await SaveAsync(look, before.Rates, before.Offsets, Undone, new Dictionary<Guid, AccountKind>(), [], ct);
+            await GiveBackAsync(look.Account, before.Taken, ct);
             await PutBackKindsAsync(before.Kinds, ct);
             await transaction.CommitAsync(ct);
         }
@@ -147,6 +154,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
     {
         var chosen = lines.Distinct().Order().ToList();
         if (chosen.Exists(l => l < 1 || l > look.Count)) throw RpcErrors.Invalid("lines", "One of these isn't in the offer.");
+        if (look.RateLines.Where((_, i) => chosen.Contains(i + 1)).GroupBy(l => l.From).Any(g => g.Count() > 1)) throw RpcErrors.Invalid("lines", "Tick only one rate for each day.");
         return chosen;
     }
 
@@ -157,6 +165,9 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         IEnumerable<OffsetNights> offsets = [.. seen.Offsets.Typed, .. seen.OffsetLines.Select(l => l.Taken), .. seen.Undo?.Offsets ?? []];
         var locked = offsets.Select(o => o.Account).Append(id).ToHashSet();
         if (seen.Terms?.PaidFromAccountId is { } pays) locked.Add(pays);
+        // With the closed loans that offsets come from or go back to.
+        locked.UnionWith(await forecast.ClosedHolders([.. locked], id).Select(o => o.LoanId).ToListAsync(ct));
+        locked.UnionWith((seen.Undo?.Taken ?? []).Select(t => t.Loan));
         (await db.LockAccountsAsync(locked, ct)).GetValueOrDefault(id)?.RequireOpen();
         var look = await LookAsync(id, ct);
         // Something new is named since the first look, so it isn't locked.
@@ -165,7 +176,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
     }
 
     /// <summary>Saves other rates and offsets as the terms' own form would, with the rest of the terms as they are.</summary>
-    private async Task SaveAsync(Look look, IReadOnlyList<EnteredRate> rates, IReadOnlyList<OffsetNights> offsets, string action, IReadOnlyDictionary<Guid, AccountKind> becoming, CancellationToken ct)
+    private async Task SaveAsync(Look look, IReadOnlyList<EnteredRate> rates, IReadOnlyList<OffsetNights> offsets, string action, IReadOnlyDictionary<Guid, AccountKind> becoming, IReadOnlyList<HeldOffset> taken, CancellationToken ct)
     {
         var terms = ForecastGrpcService.ToMessage(look.Account, look.Terms, clock.Today());
         terms.Loan.Rates.Clear();
@@ -173,7 +184,40 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         terms.Loan.OffsetPeriods = new() { Periods = { ToMessages(offsets) } };
         List<FieldChange> more = [new(RecordedOffsets.Field, RecordedOffsets.Write(look.Offsets.Typed), RecordedOffsets.Write(offsets)), .. Answered(look)];
         if (becoming.Count > 0) more.Add(new(RecordedOffsets.KindsField, RecordedOffsets.WriteKinds(becoming), null));
+        if (taken.Count > 0) more.Add(new(RecordedOffsets.TakenField, RecordedOffsets.WriteTaken(taken), null));
         await forecast.SaveTermsAsync(look.Account.Id, new() { AccountId = terms.AccountId, Version = terms.Version, Loan = terms.Loan }, ct, (action, more));
+    }
+
+    /// <summary>Gives closed loans the times again that accepting took from them, up to where another loan has the account by now. A loan that has gone gets nothing.</summary>
+    private async Task GiveBackAsync(AccountEntity loan, IReadOnlyList<HeldOffset> taken, CancellationToken ct)
+    {
+        if (taken.Count == 0) return;
+        var (loans, accounts) = (taken.Select(t => t.Loan).ToHashSet(), taken.Select(t => t.Time.Account).ToHashSet());
+        var names = await db.Accounts.Where(a => accounts.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Name, ct);
+        var terms = await db.AccountTerms.Where(t => loans.Contains(t.AccountId) && t.Kind == TermsKind.Loan).ToListAsync(ct);
+        var there = await db.AccountOffsets.Where(o => accounts.Contains(o.OffsetId)).ToListAsync(ct);
+        foreach (var old in terms)
+        {
+            var back = new List<string>();
+            foreach (var time in taken.Where(t => t.Loan == old.AccountId).Select(t => t.Time))
+            {
+                // What it kept is the same time with an earlier end.
+                var kept = there.Find(o => o.LoanId == old.AccountId && o.OffsetId == time.Account && o.From == time.From);
+                var others = there.FindAll(o => o != kept && o.OffsetId == time.Account);
+                var next = others.Where(o => o.From > (time.From ?? DateOnly.MinValue)).Min(o => o.From);
+                var to = next is { } day && !(time.To < day) ? day.AddDays(-1) : time.To;
+                if (others.Exists(o => o.Days.Overlaps(new(time.From, to))) || (kept is not null && (kept.To is null || kept.To >= to))) continue;
+                if (kept is not null) kept.To = to;
+                else db.AccountOffsets.Add(new() { Id = Guid.CreateVersion7(), LoanId = old.AccountId, OffsetId = time.Account, From = time.From, To = to });
+                back.Add(names[time.Account]);
+            }
+
+            if (back.Count == 0) continue;
+            db.Entry(old).Property(t => t.Kind).IsModified = true;
+            changes.Record(RecordTypes.Account, old.AccountId, "offset_returned", [new("offset_accounts", null, string.Join(", ", back.Order(StringComparer.Ordinal))), new("moved_from", loan.Name, null)]);
+        }
+
+        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>Makes accounts again what they were, where they are still the offset accounts that accepting made of them and no loan has them now.</summary>
@@ -197,6 +241,8 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         new(RecordedOffsets.BankField, null, RecordedOffsets.Write(look.Offsets.Lines.Where(l => l.Noted.Account is not null).Select(l => AsNoted(l.Noted)).Distinct())),
     ];
 
+    private static HeldOffset HeldOf(AccountOffsetEntity offset) => new(offset.LoanId, new(offset.OffsetId, offset.From, offset.To));
+
     private static OffsetNights AsNoted(NotedOffsetTime noted) => new(noted.Account!.Value, noted.From, noted.To);
 
     /// <summary>The loan as it is once a change is saved.</summary>
@@ -219,16 +265,18 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         if (loans.Count == 0) return [];
         var ids = loans.Select(l => l.Id).ToArray();
         var accounts = await db.Accounts.AsNoTracking().Select(a => new { a.Id, a.Kind, a.LastFour, a.ClosedOn }).ToListAsync(ct);
-        // An offset's own notes are on its own account. A bank's file has its latest row first, so of one day the row that was saved first is
-        // the later one, as in every list.
         var kinds = accounts.ToDictionary(a => a.Id, a => a.Kind);
-        var rows = (await db.Transactions.AsNoTracking().Where(t => t.AmountCents == 0).OrderBy(t => t.Date).ThenByDescending(t => t.Id)
+        // An offset's own notes are on its own account. Nothing says in which order the rows of one day came, so nothing may depend on it.
+        var rows = (await db.Transactions.AsNoTracking().Where(t => t.AmountCents == 0).OrderBy(t => t.Date).ThenBy(t => t.Id)
             .Select(t => new { t.AccountId, t.Date, t.Description }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => new NoteRow(t.Date, 0, t.Description));
-        var offsetNotes = rows.ToDictionary(r => r.Key, r => (IReadOnlyList<OffsetNote>)[.. r.Select(row => BankNotes.Offset(kinds[r.Key], row)).OfType<OffsetNote>()]);
+        // An account added since the accounts were read isn't there yet.
+        var offsetNotes = rows.Where(r => kinds.ContainsKey(r.Key)).ToDictionary(r => r.Key, r => (IReadOnlyList<OffsetNote>)[.. r.Select(row => BankNotes.Offset(kinds[r.Key], row)).OfType<OffsetNote>()]);
         var nameable = accounts.ConvertAll(a => new OffsetAccount(a.Id, string.IsNullOrEmpty(a.LastFour) ? null : a.LastFour, a.ClosedOn is not null, a.Kind.HoldsCash(), offsetNotes.GetValueOrDefault(a.Id, [])));
         var latest = await db.Transactions.Where(t => ids.Contains(t.AccountId)).GroupBy(t => t.AccountId).Select(g => new { g.Key, Date = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key, g => g.Date, ct);
         var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Include(t => t.Offsets).AsSplitQuery().Where(t => ids.Contains(t.AccountId) && t.Kind == TermsKind.Loan).ToDictionaryAsync(t => t.AccountId, ct);
-        var held = await db.AccountOffsets.AsNoTracking().Select(o => new { o.LoanId, Time = new OffsetNights(o.OffsetId, o.From, o.To) }).ToListAsync(ct);
+        // A closed loan gives up what it still has, as when an offset is linked by hand.
+        var closed = accounts.ToDictionary(a => a.Id, a => a.ClosedOn);
+        var held = (await db.AccountOffsets.AsNoTracking().ToListAsync(ct)).FindAll(o => !o.StillHeldBy(closed.GetValueOrDefault(o.LoanId))).ConvertAll(HeldOf);
         var told = (await db.Changes.AsNoTracking().Include(c => c.Fields)
             .Where(c => c.RecordType == RecordTypes.Account && ids.Contains(c.RecordId)
                 && c.Fields.Any(f => f.Field == RecordedRates.Field || f.Field == "offset_accounts" || f.Field == RecordedRates.BankField || f.Field == RecordedOffsets.BankField))
@@ -240,7 +288,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
             var stored = terms.GetValueOrDefault(loan.Id);
             var rates = RateComparison.Of((stored?.RateSteps ?? []).Select(s => new EnteredRate(s.From, s.RateBp)), noted, latest.GetValueOrDefault(loan.Id));
             var named = OffsetHistory.Of(offsetNotes.GetValueOrDefault(loan.Id, []), nameable.FindAll(a => a.Id != loan.Id));
-            var offsets = OffsetComparison.Of((stored?.Offsets ?? []).Select(o => new OffsetNights(o.OffsetId, o.From, o.To)), named, held.FindAll(h => h.LoanId != loan.Id).ConvertAll(h => h.Time), loan.OpeningDate);
+            var offsets = OffsetComparison.Of((stored?.Offsets ?? []).Select(o => new OffsetNights(o.OffsetId, o.From, o.To)), named, held.FindAll(h => h.Loan != loan.Id).ConvertAll(h => h.Time), loan.OpeningDate);
             return new Look(loan, stored, noted, rates, offsets, StateOf(loan, noted, rates, offsets, told[loan.Id]), UndoOf(rates.Typed, offsets.Typed, told[loan.Id], nameable));
         })];
     }
@@ -275,7 +323,8 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
         // One that was taken away and has since been closed or become something else can't be put back.
         if (timesBefore.Except(offsets).Any(t => !accounts.Exists(a => a.Id == t.Account && a is { IsClosed: false, HoldsCash: true }))) return null;
         IReadOnlyDictionary<Guid, AccountKind>? kinds = Field(RecordedOffsets.KindsField) is { } was ? RecordedOffsets.ReadKinds(was.Old) : new Dictionary<Guid, AccountKind>();
-        return kinds is null ? null : new(ratesBefore, timesBefore, kinds);
+        var taken = Field(RecordedOffsets.TakenField) is { } had ? RecordedOffsets.ReadTaken(had.Old) : [];
+        return kinds is null || taken is null ? null : new(ratesBefore, timesBefore, kinds, taken);
     }
 
     /// <summary>With how the past charges compare, which takes longer.</summary>
@@ -307,7 +356,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
             {
                 look.Rates.Lines.Select(l =>
                 {
-                    var line = new NotedRate { Line = Number(look.RateLines, l), From = l.From.ToProto(), NotedBp = l.NotedBp, Effect = l.Effect, ByThen = l.ByThen, OtherNotedBp = { l.Others } };
+                    var line = new NotedRate { Line = Number(look.RateLines, l), From = l.From.ToProto(), NotedBp = l.NotedBp, Effect = l.Effect, ByThen = l.ByThen, Undecided = l.IsUndecided, OtherNotedBp = { l.Others } };
                     if (l.CurrentBp is { } now) line.CurrentBp = now;
                     return line;
                 }),
@@ -320,7 +369,7 @@ public sealed class LoanNotesGrpcService(ProsperaDbContext db, CurrentPerson cur
                     From = l.Noted.From.ToProto(), To = l.Noted.To.ToProto(), Effect = l.Effect, Reason = l.Reason, Current = { ToMessages(l.Current) },
                 }),
             },
-            NotedNowBp = look.Noted.LastOrDefault(n => n.From <= clock.Today())?.RateBp ?? 0,
+            NotedNowBp = look.Noted.LastOrDefault(n => n.From <= clock.Today()) is { IsUndecided: false } last ? last.RateBp : 0,
             Offer = look.State == NotedTermsState.Unspecified ? "" : look.Offer,
             HasTerms = look.Terms is not null,
             Version = look.Terms?.Version ?? 0,

@@ -421,6 +421,8 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
         Assert.Empty(without.Lines);
         // January and February were before it.
         Assert.Equal((11, 2), (without.Result.Interest.Charges, without.Result.Interest.Agreeing));
+        // The loan's own interest check says the same of it, before and after.
+        Assert.Equal((11, 2), await CheckedAsync());
         Assert.Contains("and all 11 past charges agree.", Pages.Words(await browser.ReadPageAsync(Page)), StringComparison.Ordinal);
         // Without scripts: the ticks go by post, and the page says what they come to.
         using var looked = await browser.SendAsync(Relook(await browser.ReadPageAsync(Page)), TestContext.Current.CancellationToken);
@@ -431,8 +433,15 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
 
         Assert.Equal([Since(offset, 3, 14)], await OffsetsAsync());
         Assert.Equal((11, 11), (used.Result.Interest.Charges, used.Result.Interest.Agreeing));
+        Assert.Equal((11, 11), await CheckedAsync());
         Assert.Contains("all 11 past charges agree.", Pages.Words(await browser.ReadPageAsync($"{Page}?notes=used")), StringComparison.Ordinal);
         await home.Client.CallRawAsync(HttpMethod.Get, $"{Address}?offer={seen.Offer}").AssertRefusedAsync(StatusCode.Aborted);
+
+        async Task<(int, int)> CheckedAsync()
+        {
+            var charges = (await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{loan.Id}/interestCheck")).Charges;
+            return (charges.Count, charges.Count(c => c.State is InterestChargeState.Right or InterestChargeState.Timing));
+        }
 
         // Its second button sends the same form to another address.
         HttpRequestMessage Relook(string html)
@@ -440,6 +449,91 @@ public sealed class NotedTermsTests(ProsperaFixture fixture) : IClassFixture<Pro
             var sent = Pages.FormRequest(html, $"{Page}/bank-notes/use");
             sent.RequestUri = new($"{Page}/bank-notes/look", UriKind.Relative);
             return sent;
+        }
+    }
+
+    /// <summary>After a refinance the old loan is closed, and nobody can change its terms. It gives the account up, and has it again when that is undone.</summary>
+    [Fact]
+    public async Task An_offset_that_a_closed_loan_still_has_is_taken_over_and_given_back()
+    {
+        var saver = await AddOffsetAsync(AccountKind.Offset, "Rainy day", "7302", opening: 5_000_00);
+        var request = home.NewAccount(AccountKind.Mortgage);
+        (request.Name, request.Source) = ("Old loan", BalanceSource.Transactions);
+        var old = await home.AddAsync(request);
+        await EnterAsync(home, old, everyday, 0, Typed);
+        var terms = await home.GetAsync<AccountTerms>(OldTerms());
+        terms.Loan.OffsetPeriods = new() { Periods = { Since(saver, 2, 1) } };
+        await home.PutAsync<AccountTerms>(OldTerms(), new SetAccountTermsRequest { Version = terms.Version, Loan = terms.Loan });
+        await ImportAsync(home, loan, "2026-08-12,0.00,ACCOUNT #99-000-7302 ADDED AS OFFSET ACCOUNT\n");
+        await EnterAsync(home, loan, everyday, 0, Typed);
+        // While it is open, it keeps it.
+        Assert.Equal(NotedOffsetReason.OtherLoan, Assert.Single((await ReadAsync()).Offsets).Reason);
+
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:close", new CloseAccountRequest { Version = (await home.AccountAsync(old.Id)).Version, ClosedOn = Day(2026, 8, 20) });
+        var seen = await ReadAsync();
+        Assert.Equal((NotedEffect.Added, 1), (Assert.Single(seen.Offsets).Effect, await OfferedAsync()));
+
+        var used = await UseAsync(seen);
+
+        Assert.Equal([Since(saver, 8, 12)], await OffsetsAsync());
+        var kept = Since(saver, 2, 1);
+        kept.To = Day(2026, 8, 11);
+        Assert.Equal([kept], await OldOffsetsAsync());
+
+        await UndoAsync(used);
+
+        Assert.Empty(await OffsetsAsync());
+        Assert.Equal([Since(saver, 2, 1)], await OldOffsetsAsync());
+        Assert.Contains("gave the offset account Rainy day back to Old loan, which is closed, from Home loan", Pages.Words(await browser.ReadPageAsync($"/prospera/changes?record_id={old.Id}")), StringComparison.Ordinal);
+        // Reopened, it has all that it had, so nothing is said to be missing.
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{old.Id}:reopen", new ReopenAccountRequest { Version = (await home.AccountAsync(old.Id)).Version });
+        Assert.DoesNotContain("without its offset account", await browser.ReadPageAsync($"/prospera/changes?record_id={old.Id}"), StringComparison.Ordinal);
+
+        string OldTerms() => $"/prospera/v1/accounts/{old.Id}/terms";
+        async Task<OffsetPeriod[]> OldOffsetsAsync() => [.. (await home.GetAsync<AccountTerms>(OldTerms())).Loan.OffsetPeriods.Periods];
+    }
+
+    [Fact]
+    public async Task Of_two_rates_from_one_day_neither_is_ticked_and_only_one_can_be_taken()
+    {
+        await ImportAsync(home, loan, "2026-05-20,0.00,PLEASE NOTE FROM 01 Jun 2026 YOUR DEBIT INT RATE IS 4.85%\n2026-05-20,0.00,PLEASE NOTE FROM 01 Jun 2026 YOUR DEBIT INT RATE IS 4.75%\n");
+        await EnterAsync(home, loan, everyday, 0, (Day(2026, 1, 1), 535));
+        var seen = await ReadAsync();
+        Assert.Equal([(1, 475, true), (2, 485, true)], seen.Rates.Select(r => (r.Line, r.NotedBp, r.Undecided)));
+        Assert.Equal((0, 0), (seen.Lines.Count, seen.NotedNowBp));
+        var page = Pages.Words(await browser.ReadPageAsync(Page));
+        Assert.Contains("There are notes of 4.75% and 4.85% for 1 Jun 2026, and nothing says which came last. Tick the one that holds.", page, StringComparison.Ordinal);
+        await home.PostRawAsync(Address + ":use", new UseNotedTermsRequest { Version = seen.Version, Offer = seen.Offer, Lines = { 1, 2 } }).AssertRefusedAsync(StatusCode.InvalidArgument);
+
+        await UseAsync(seen, 2);
+
+        Assert.Equal([(Day(2026, 1, 1), 535), (Day(2026, 6, 1), 485)], await RatesAsync());
+        Assert.Equal(NotedTermsState.Unspecified, (await ReadAsync()).State);
+    }
+
+    /// <summary>Savings aren't in a budget, and neither is the offset account that they become.</summary>
+    [Fact]
+    public async Task A_savings_account_that_becomes_an_offset_changes_no_budget_and_nothing_that_is_safe_to_spend()
+    {
+        await AddOffsetAsync(AccountKind.Savings, "Rainy day", "7302", opening: 5_000_00);
+        foreach (var month in new[] { 9, 10, 11 }) await home.SpendAsync(everyday, Day(2026, month, 5), 6_130_00, "Some employer");
+        await ImportAsync(home, loan, Named);
+        await EnterAsync(home, loan, everyday, 0, Typed);
+        var before = await BudgetsAsync();
+        Assert.Contains("Rainy day becomes an offset account.", Pages.Words(await browser.ReadPageAsync(Page)), StringComparison.Ordinal);
+
+        var used = await UseAsync(await ReadAsync());
+        Assert.Equal(before, await BudgetsAsync());
+
+        await UndoAsync(used);
+        Assert.Equal(before, await BudgetsAsync());
+
+        async Task<string> BudgetsAsync()
+        {
+            var budgets = (await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets")).Budgets;
+            var safe = new List<SafeToSpend>();
+            foreach (var budget in budgets) safe.Add(await home.GetAsync<SafeToSpend>($"/prospera/v1/budgets/{budget.Id}/safeToSpend"));
+            return $"{budgets} {string.Join(' ', safe)}";
         }
     }
 

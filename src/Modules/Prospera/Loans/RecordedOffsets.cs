@@ -7,7 +7,7 @@ namespace Prospera.Server.Loans;
 /// <summary>
 /// A loan's offsets as the change record keeps them to be read back (<see cref="LoanNotesGrpcService"/>): accounts by their ids, since a
 /// name can change, and dates in one form whatever language or zone it is read in. What people read is the field "offset_accounts". A
-/// new form needs <see cref="Read"/> and <see cref="ReadKinds"/> to know the old one too.
+/// new form needs <see cref="Read"/>, <see cref="ReadKinds"/> and <see cref="ReadTaken"/> to know the old one too.
 /// </summary>
 internal static partial class RecordedOffsets
 {
@@ -17,6 +17,8 @@ internal static partial class RecordedOffsets
     public const string BankField = "bank_offsets";
     /// <summary>The field with what the accounts were that became offset accounts by it.</summary>
     public const string KindsField = "offset_kinds";
+    /// <summary>The field with the times that closed loans had them until then.</summary>
+    public const string TakenField = "offsets_taken";
 
     /// <summary>Written for no offsets, so that a field that isn't there is never taken for none.</summary>
     private const string None = "none", Day = "yyyy-MM-dd";
@@ -51,6 +53,21 @@ internal static partial class RecordedOffsets
         }
 
         return text is not null && WriteKinds(kinds) == text ? kinds : null;
+    }
+
+    public static string WriteTaken(IEnumerable<HeldOffset> taken) => Join(taken.OrderBy(t => t.Loan).ThenBy(t => t.Time.Account).ThenBy(t => t.Time.From ?? DateOnly.MinValue).Select(t => $"{t.Loan:D} had {Write([t.Time])}"));
+
+    /// <summary>Null unless every bit of it is exactly as <see cref="WriteTaken"/> writes it.</summary>
+    public static IReadOnlyList<HeldOffset>? ReadTaken(string? text)
+    {
+        var taken = new List<HeldOffset>();
+        foreach (var part in Split(text))
+        {
+            if (part.Split(" had ") is not [var loan, var time] || !Guid.TryParseExact(loan, "D", out var id) || Read(time) is not [var one]) return null;
+            taken.Add(new(id, one));
+        }
+
+        return text is not null && WriteTaken(taken) == text ? taken : null;
     }
 
     private static string Join(IEnumerable<string> parts) => string.Join(", ", parts) is { Length: > 0 } text ? text : None;

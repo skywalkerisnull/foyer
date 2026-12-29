@@ -11,6 +11,9 @@ internal readonly record struct OffsetNights(Guid Account, DateOnly? From, DateO
     public DaySpan Days => new(From, To);
 }
 
+/// <summary>A time that a loan has an offset.</summary>
+internal readonly record struct HeldOffset(Guid Loan, OffsetNights Time);
+
 /// <summary>An account that a loan's row may name.</summary>
 /// <param name="HoldsCash">Whether it is of a kind that can be an offset.</param>
 /// <param name="Notes">What its own rows say.</param>
@@ -81,7 +84,7 @@ internal sealed record OffsetComparison(IReadOnlyList<ComparedOffset> Lines, IRe
     public static IReadOnlyList<OffsetNights> InOrder(IEnumerable<OffsetNights> times) => [.. times.OrderBy(t => t.Account).ThenBy(t => t.From ?? DateOnly.MinValue)];
 
     /// <param name="entered">The loan's own. Any of them may have been typed, so each counts as if it was.</param>
-    /// <param name="elsewhere">Those of every other loan.</param>
+    /// <param name="elsewhere">Those of every other loan, but for what a closed one gives up, as after a refinance.</param>
     /// <param name="opened">The loan's first day. Nothing before it is charged, so an earlier first night is the same as this.</param>
     public static OffsetComparison Of(IEnumerable<OffsetNights> entered, IReadOnlyList<NotedOffsetTime> noted, IReadOnlyCollection<OffsetNights> elsewhere, DateOnly opened)
     {

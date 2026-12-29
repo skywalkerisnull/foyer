@@ -1,7 +1,7 @@
 @* The rates and offset accounts in the bank's notes that a loan's terms don't have, each with a tick, what the ticked ones come to, and the way to accept them. *@
 <div class="stack stack--tight acc-noted">
     <p>@NotedText.Offer(Noted, Names.AccountName, Today)</p>
-    @foreach (var line in NotedText.Besides(Noted, Names.AccountName)) { <p class="small">@line</p> }
+    @if (NotedText.Besides(Noted, Names.AccountName).ToList() is { Count: > 0 } besides) { <p class="small">@string.Join(" ", besides)</p> }
     @if (!Noted.HasTerms)
     {
         <div class="actions"><PanelLink Href="@($"{Address}/terms")" Query="false" Class="btn btn--primary">Use it, and add the term</PanelLink>@Dismiss</div>
@@ -13,23 +13,26 @@
             <input type="hidden" name="offer" value="@Noted.Offer" />
             <details class="data-table" open="@(IsChosen || Noted.Lines.Count == 0)">
                 <summary>Choose what to use<Icon Name="down" /></summary>
+                <p class="small soft">These come from the $0 rows your bank puts on this loan and its offset accounts.</p>
                 @if (rates.Count > 0)
                 {
                     <fieldset class="field">
                         <legend>Rates</legend>
                         @foreach (var rate in rates) { @Tick(rate.Line, NotedText.Line(rate)) }
+                        @foreach (var line in NotedText.BesideRates(Noted)) { <p class="small">@line</p> }
                     </fieldset>
                 }
-                @if (offsets.Count > 0)
+                @if (offsets.Count > 0 || leftOut.Count > 0)
                 {
                     <fieldset class="field">
                         <legend>Offset accounts</legend>
-                        @foreach (var offset in offsets) { @Tick(offset.Line, NotedText.Line(offset, Names, Today)) }
+                        @foreach (var offset in offsets) { @Tick(offset.Line, NotedText.Line(offset, Names.AccountName, Today)) }
+                        @foreach (var line in leftOut) { <p class="small">@line</p> }
                     </fieldset>
                 }
                 <p><button class="btn" type="submit" formaction="@($"{Address}/bank-notes/look")">Work it out for these</button></p>
             </details>
-            <p>@NotedText.Effect(Noted, Today)</p>
+            <p>@NotedText.Effect(Noted, Names, Today)</p>
         </PostForm>
         @Dismiss
     }
@@ -44,10 +47,11 @@
 
     private List<NotedRate> rates = [];
     private List<NotedOffset> offsets = [];
+    private List<string> leftOut = [];
 
     private string Address => $"/prospera/accounts/{Noted.AccountId}";
 
-    protected override void OnParametersSet() => (rates, offsets) = ([.. Noted.Rates.Where(r => r.Line > 0)], [.. Noted.Offsets.Where(o => o.Line > 0)]);
+    protected override void OnParametersSet() => (rates, offsets, leftOut) = ([.. Noted.Rates.Where(r => r.Line > 0)], [.. Noted.Offsets.Where(o => o.Line > 0)], [.. NotedText.BesideOffsets(Noted, Names.AccountName)]);
 
     private RenderFragment Tick(int line, (string Words, string Now) says) =>
         @<label class="check"><input type="checkbox" name="lines" value="@line" checked="@Noted.Lines.Contains(line)" /><span class="list-main">@says.Words@if (says.Now.Length > 0) { <small>@says.Now</small> }</span></label>;

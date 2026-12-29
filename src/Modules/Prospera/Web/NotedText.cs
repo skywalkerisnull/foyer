@@ -17,7 +17,7 @@ internal static class NotedText
     public static bool HasAdded(NotedTerms noted) => noted.Rates.Any(r => r.Effect == NotedEffect.Added) || noted.Offsets.Any(o => o.Effect == NotedEffect.Added);
 
     /// <summary><c>3 rates and 1 offset account</c>: what the loan doesn't have. Empty when that is nothing.</summary>
-    public static string Added(NotedTerms noted) => What(Rates(noted, NotedEffect.Added).Count, AddedAccounts(noted).Count);
+    public static string Added(NotedTerms noted) => What(Rates(noted, NotedEffect.Added).Select(r => r.From).Distinct().Count(), AddedAccounts(noted).Count);
 
     /// <summary>What is on offer, in a sentence or two. Its offset accounts are named, however many: a wrong one is then seen at a glance.</summary>
     public static string Offer(NotedTerms noted, Func<string, string> name, DateOnly today)
@@ -32,50 +32,77 @@ internal static class NotedText
 
         if (HasAdded(noted)) return $"Your bank's notes give this loan {Added(noted)} you don't have{named}.";
         return string.Join(" ", [
-            .. Rates(noted, NotedEffect.Differs).Select(d => $"Your bank's notes give {RateText.Format(d.NotedBp)} {(d.ByThen ? "by" : "on")} {DayText.Short(d.From)}, where you have {RateText.Format(d.CurrentBp)}."),
+            .. Rates(noted, NotedEffect.Differs).Where(d => !d.Undecided).Select(d => $"Your bank's notes give {RateText.Format(d.NotedBp)} {(d.ByThen ? "already by" : "on")} {DayText.Short(d.From)}, where you have {RateText.Format(d.CurrentBp)}."),
             .. Offsets(noted, NotedEffect.Differs).Select(o => $"Your bank's notes have {OffsetText.Named(name(o.AccountId), Period(o), today)} as its offset. You have it {Entered(o, today)}."),
+            .. Undecided(noted),
         ]);
     }
 
-    /// <summary>What else has to be known before accepting: an entry that goes, two notes that disagree, and what can't be offered.</summary>
+    /// <summary>What has to be known before accepting, whether the choice is open or not. Never more than a few sentences, however much there is: the choice has it line by line.</summary>
     public static IEnumerable<string> Besides(NotedTerms noted, Func<string, string> name)
     {
-        foreach (var gone in Rates(noted, NotedEffect.Joined))
+        var undecided = Undecided(noted);
+        if (!noted.HasTerms) foreach (var one in undecided) yield return one;
+        // With nothing missing, those that differ are what the offer itself is about.
+        else if (HasAdded(noted))
+        {
+            var (rates, offsets) = (Rates(noted, NotedEffect.Differs).Count(r => !r.Undecided), Offsets(noted, NotedEffect.Differs).Count);
+            List<string> without = [];
+            if (rates + offsets > 0) without.Add($"{What(rates, offsets)} that {(rates + offsets == 1 ? "differs" : "differ")} from what you entered");
+            if (undecided.Count > 0) without.Add($"{(undecided.Count == 1 ? "a day" : $"{undecided.Count} days")} that the bank gives two rates for");
+            if (without.Count > 0) yield return $"Not ticked: {AccountText.List(without)}.";
+        }
+
+        var left = NotOffered(noted, name);
+        if (left.Count == 0) yield break;
+        // With all of the past charges right, nothing is missing.
+        var isMissed = !(noted.Result?.Interest is { } interest && interest.Agreeing > 0 && interest.Agreeing == interest.Charges - interest.Unknown);
+        if (left.Count > 1) yield return $"The bank also names {left.Count} offset accounts that can't be offered{(isMissed ? ", so the interest check may not agree" : "")}.";
+        else yield return isMissed ? $"{left[0]} Without it, the interest check may not agree." : left[0];
+    }
+
+    /// <summary>Beside the rates to tick: an entry that goes, as long as the lines that make it needless are ticked, and two notes that disagree.</summary>
+    public static IEnumerable<string> BesideRates(NotedTerms noted)
+    {
+        foreach (var gone in Rates(noted, NotedEffect.Joined).Where(r => noted.Result.Rates.All(left => !left.From.Equals(r.From))))
         {
             var bank = noted.Rates.LastOrDefault(r => r.Effect == NotedEffect.Added && r.NotedBp == gone.NotedBp && r.From.ToDay() < gone.From.ToDay());
             yield return $"Your {RateText.Format(gone.NotedBp)} from {DayText.Short(gone.From)} is the bank's {(bank is null ? "from an earlier date" : From(bank))}, so that entry goes.";
         }
 
-        foreach (var twice in noted.Rates.Where(r => r.OtherNotedBp.Count > 0))
+        foreach (var twice in noted.Rates.Where(r => r.OtherNotedBp.Count > 0 && !r.Undecided && r.Effect != NotedEffect.Same))
         {
             yield return $"There are notes of {RateText.Format(twice.NotedBp)} and {string.Join(" and ", twice.OtherNotedBp.Select(RateText.Format))} for {DayText.Short(twice.From)}. The {RateText.Format(twice.NotedBp)} came last.";
         }
 
-        var left = Offsets(noted, NotedEffect.NotOffered);
-        foreach (var one in left)
-        {
-            yield return one.Reason switch
-            {
-                NotedOffsetReason.NotFound => $"The bank also names an offset account ending {one.LastFour}, and no account here ends in that.",
-                NotedOffsetReason.Several => $"The bank also names an offset account ending {one.LastFour}. More than one account here ends in that, so none is offered.",
-                NotedOffsetReason.Closed => $"The bank also names {name(one.AccountId)}, which is closed, so it isn't offered.",
-                NotedOffsetReason.NotWhole => $"The bank counts only a part of {name(one.AccountId)}, which can't be entered here, so it isn't offered.",
-                NotedOffsetReason.OtherLoan => $"The bank also names {name(one.AccountId)}, which is another loan's offset on some of the same nights. Change that first.",
-                _ => $"The bank also names {name(one.AccountId)}, which isn't an everyday, savings or offset account, so it isn't offered.",
-            };
-        }
-
-        // With all of the past charges right, nothing is missing.
-        if (left.Count > 0 && !(noted.Result?.Interest is { } interest && interest.Agreeing > 0 && interest.Agreeing == interest.Charges - interest.Unknown)) yield return $"Without {(left.Count == 1 ? "it" : "them")}, the interest check may not agree.";
+        foreach (var one in Undecided(noted)) yield return $"{one} Tick the one that holds.";
     }
 
-    /// <summary>What the forecast and the interest check go by once the chosen lines are accepted, and how the past charges compare.</summary>
-    public static string Effect(NotedTerms noted, DateOnly today)
+    /// <summary>Beside the offsets to tick, each account that can't be offered. One alone is said above already.</summary>
+    public static IEnumerable<string> BesideOffsets(NotedTerms noted, Func<string, string> name) => NotOffered(noted, name) is { Count: > 1 } left ? left : [];
+
+    private static List<string> Undecided(NotedTerms noted) => [.. noted.Rates.Where(r => r.Undecided).GroupBy(r => r.From)
+        .Select(g => $"There are notes of {AccountText.List([.. g.Select(r => RateText.Format(r.NotedBp))])} for {DayText.Short(g.Key)}, and nothing says which came last.")];
+
+    private static List<string> NotOffered(NotedTerms noted, Func<string, string> name) => [.. Offsets(noted, NotedEffect.NotOffered).Select(one => one.Reason switch
+    {
+        NotedOffsetReason.NotFound => $"The bank also names an offset account ending {one.LastFour}, and no account here ends in that.",
+        NotedOffsetReason.Several => $"The bank also names an offset account ending {one.LastFour}. More than one account here ends in that, so none is offered.",
+        NotedOffsetReason.Closed => $"The bank also names {name(one.AccountId)}, which is closed, so it isn't offered.",
+        NotedOffsetReason.NotWhole => $"The bank counts only a part of {name(one.AccountId)}, which can't be entered here, so it isn't offered.",
+        NotedOffsetReason.OtherLoan => $"The bank also names {name(one.AccountId)}, which is another loan's offset on some of the same nights. Change that first.",
+        _ => $"The bank also names {name(one.AccountId)}, which isn't an everyday, savings or offset account, so it isn't offered.",
+    })];
+
+    /// <summary>What the forecast and the interest check go by once the chosen lines are accepted, how the past charges compare, and which accounts change kind.</summary>
+    public static string Effect(NotedTerms noted, HouseholdNames names, DateOnly today)
     {
         if (noted.Lines.Count == 0) return "Nothing is ticked, so nothing would change.";
         var (rate, offsets) = (RateText.On(noted.Result.Rates, today), noted.Result.Offsets.Where(o => !(o.From?.ToDay() > today) && !o.IsOver(today)).Select(o => o.AccountId).Distinct().Count());
         var by = $"With {(noted.Lines.Count == 1 ? "it" : "these")}, the forecast and the interest check go by {(rate is null ? "" : $"{RateText.Format(rate.RateBp)} now and ")}{(offsets == 0 ? "no offset account" : What(0, offsets))}";
-        return noted.Result.Interest is { } interest ? $"{by}, and {Agree(interest)}." : $"{by}.";
+        List<string> becoming = [.. noted.Result.Offsets.Where(o => !o.IsOver(today)).Select(o => names.Accounts.FirstOrDefault(a => a.Id == o.AccountId)).Where(a => a?.Kind == AccountKind.Savings).Select(a => a!.Name).Distinct()];
+        var kinds = becoming.Count == 0 ? "" : $" {AccountText.List(becoming)} {(becoming.Count == 1 ? "becomes an offset account" : "become offset accounts")}.";
+        return $"{by}{(noted.Result.Interest is { } interest ? $", and {Agree(interest)}" : "")}.{kinds}";
     }
 
     /// <summary>What a finished import says of them.</summary>
@@ -90,9 +117,9 @@ internal static class NotedText
     /// <summary>A rate to tick, and beneath it what the loan has then.</summary>
     public static (string Words, string Now) Line(NotedRate rate) => ($"{RateText.Format(rate.NotedBp)} {From(rate)}", !rate.HasCurrentBp ? "" : rate.Effect == NotedEffect.Differs ? $"You entered {RateText.Format(rate.CurrentBp)}" : $"Now {RateText.Format(rate.CurrentBp)}");
 
-    /// <summary>The same for an offset. The bank's row only says that it was one on that day. A savings account changes kind, which is said.</summary>
-    public static (string Words, string Now) Line(NotedOffset offset, HouseholdNames names, DateOnly today) =>
-        (OffsetText.Named(names.AccountName(offset.AccountId), Period(offset), today), $"The bank named it on {DayText.Short(offset.NamedOn)}{(offset.Current.Count == 0 ? "" : $". You have it {Entered(offset, today)}")}{(!Period(offset).IsOver(today) && names.Accounts.Any(a => a.Id == offset.AccountId && a.Kind == AccountKind.Savings) ? ". It becomes an offset account" : "")}");
+    /// <summary>The same for an offset. The bank's row only says that it was one on that day.</summary>
+    public static (string Words, string Now) Line(NotedOffset offset, Func<string, string> name, DateOnly today) =>
+        (OffsetText.Named(name(offset.AccountId), Period(offset), today), $"The bank named it on {DayText.Short(offset.NamedOn)}{(offset.Current.Count == 0 ? "" : $". You have it {Entered(offset, today)}")}");
 
     /// <summary>What accepting did, with the offset accounts by name while they are few.</summary>
     /// <param name="noted">With no lines chosen, so that its result is what the loan has.</param>
@@ -123,5 +150,5 @@ internal static class NotedText
 
     private static string Entered(NotedOffset offset, DateOnly today) => string.Join(" and ", offset.Current.Select(c => OffsetText.When(c, today) is { Length: > 0 } when ? when : "for as long as the records go"));
 
-    private static string From(NotedRate rate) => $"{(rate.ByThen ? "by" : "from")} {DayText.Short(rate.From)}";
+    private static string From(NotedRate rate) => $"{(rate.ByThen ? "already by" : "from")} {DayText.Short(rate.From)}";
 }
