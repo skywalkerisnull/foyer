@@ -188,8 +188,8 @@ internal sealed class MedicineGrpcService(Records records, Turns turns, Medicati
     }
 
     /// <summary>
-    /// Whether there's only ever been one, as for <c>one_child()</c> in the database: until there's a second, the version before may be gone back to, and it
-    /// knows only the medicine's limits. One child's own would be lost, and a longer wait be the usual one again.
+    /// Whether there's only ever been one. While there is, the medicine's usual limits are the only ones: a limit of the child's own beside them would be a
+    /// second place to look for the same thing, and to forget. From the second child on each may have their own, and keeps them if the other is deleted.
     /// </summary>
     public static async Task<bool> OnlyOneAsync(FeedingContext db, CancellationToken ct) => await db.Babies.IgnoreQueryFilters([FeedingContext.Deleted]).CountAsync(ct) == 1;
 
