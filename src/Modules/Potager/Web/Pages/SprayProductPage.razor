@@ -1,0 +1,90 @@
+@page "/potager/spray/products/new"
+@page "/potager/spray/products/{Id:guid}"
+@inject PotagerClient Api
+@inject NavigationManager Nav
+<PageTitle>@title</PageTitle>
+@if (Form is not null)
+{
+    <div class="wrap narrow">
+        <div class="head"><h1>@title</h1></div>
+        @if (Error("revision") is { } changed) { <p class="wrong" role="alert">@changed</p> }
+        <section>
+            <p>Copy these from the label on your own bottle. Foyer doesn't know any product, and never suggests one or an amount.</p>
+            <form method="post" @onsubmit="SaveAsync" @formname="product" novalidate>
+                <AntiforgeryToken /><input type="hidden" name="Form.Revision" value="@Form.Revision" />
+                <Field Id="name" Label="Name" Error="@Error("name")"><input class="box" id="name" name="Form.Name" value="@Form.Name" maxlength="60" autocomplete="off" aria-describedby="name-error" /></Field>
+                <Field Id="used-for" Label="What it's for" Error="@Error("used_for")"><input class="box" id="used-for" name="Form.UsedFor" value="@Form.UsedFor" maxlength="120" autocomplete="off" aria-describedby="used-for-error" /></Field>
+                <Field Id="rain" Label="Hours without rain afterwards" Hint="Leave it empty if the label doesn't say." Error="@Error("rain_free_hours")"><input class="box" id="rain" name="Form.Rain" value="@Form.Rain" inputmode="numeric" autocomplete="off" aria-describedby="rain-hint rain-error" /></Field>
+                <Field Id="hot" Label="Not above, in degrees" Hint="Leave it empty if the label doesn't say." Error="@Error("max_c")"><input class="box" id="hot" name="Form.Hot" value="@Form.Hot" inputmode="numeric" autocomplete="off" aria-describedby="hot-hint hot-error" /></Field>
+                <div style="margin-bottom:18px">
+                    <label class="pick"><input type="checkbox" name="Form.Bees" value="true" checked="@Form.Bees" aria-describedby="bees-hint" />The label warns about bees</label>
+                    <p class="n" id="bees-hint">A label without a warning doesn't mean it's safe for them.</p>
+                </div>
+                <Field Id="note" Label="Note" Error="@Error("note")"><input class="box" id="note" name="Form.Note" value="@Form.Note" maxlength="500" autocomplete="off" aria-describedby="note-error" /></Field>
+                <div class="btns"><button class="btn p">Save</button><a class="btn" href="/potager/spray">Cancel</a></div>
+            </form>
+        </section>
+        @if (Id is not null)
+        {
+            <section>
+                <h2>Remove it</h2>
+                <form method="post" action="/potager/spray/products/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@Id" /><div class="btns"><button class="btn danger">Remove</button></div></form>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    public sealed class Input
+    {
+        public string? Revision { get; set; }
+        public string? Name { get; set; }
+        public string? UsedFor { get; set; }
+        public string? Rain { get; set; }
+        public string? Hot { get; set; }
+        public bool Bees { get; set; }
+        public string? Note { get; set; }
+    }
+
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromForm(FormName = "product")] private Input? Form { get; set; }
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
+    private string title = "Something you spray";
+
+    private string? Error(string field) => errors.GetValueOrDefault(field);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Context.User.May(PotagerPolicies.Spray)) throw new ApiForbiddenException();
+        var saved = Id is null ? null : await ReadAsync();
+        Form ??= saved ?? new();
+    }
+
+    private async Task<Input> ReadAsync()
+    {
+        var p = (await Api.SprayProductsAsync(Context.RequestAborted)).FirstOrDefault(p => p.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        title = p.Name;
+        return new() { Revision = p.Revision, Name = p.Name, UsedFor = p.UsedFor, Rain = p.RainFreeHours > 0 ? p.RainFreeHours.ToString() : "", Hot = p.MaxC > 0 ? p.MaxC.ToString() : "", Bees = p.BeeWarning, Note = p.Note };
+    }
+
+    /// <summary>Empty is "doesn't say", and what isn't a number, or is none, is refused.</summary>
+    private static int Number(string? text) => string.IsNullOrWhiteSpace(text) ? 0 : int.TryParse(text.Trim(), out var n) && n != 0 ? n : -1;
+
+    private async Task SaveAsync()
+    {
+        try
+        {
+            var said = new SprayProduct { Id = Id?.ToString() ?? "", Revision = Form!.Revision ?? "", Name = Form.Name ?? "", UsedFor = Form.UsedFor ?? "", RainFreeHours = Number(Form.Rain), MaxC = Number(Form.Hot), BeeWarning = Form.Bees, Note = Form.Note ?? "" };
+            _ = Id is null ? await Api.AddSprayProductAsync(said, Context.RequestAborted) : await Api.SaveSprayProductAsync(said, Context.RequestAborted);
+        }
+        catch (ApiValidationException ex)
+        {
+            errors = ex.Fields;
+            if (Error("revision") is not null) Form = await ReadAsync();
+            return;
+        }
+
+        Nav.NavigateTo("/potager/spray");
+    }
+}

@@ -1,0 +1,153 @@
+syntax = "proto3";
+
+package potager.garden.v1;
+
+import "google/api/annotations.proto";
+
+option csharp_namespace = "Potager.Contracts.Garden.V1";
+
+// When the weather looks suitable for spraying, and what the family sprays, as they've typed it from their own labels. Foyer knows no product, suggests none, and has nowhere to keep an amount, a rate or a mix: none is
+// ever added. Anyone who can open the garden may look; changing the list needs the permission "potager.spray".
+service SprayService {
+  // Whether the weather looks suitable now, and when next, over the next three days. It judges the weather only: the label decides.
+  rpc GetSprayOutlook(GetSprayOutlookRequest) returns (GetSprayOutlookResponse) {
+    option (google.api.http) = {get: "/v1/spray-outlook"};
+  }
+
+  // What the family sprays, by name.
+  rpc ListSprayProducts(ListSprayProductsRequest) returns (ListSprayProductsResponse) {
+    option (google.api.http) = {get: "/v1/spray-products"};
+  }
+
+  // Adds one, from its label.
+  rpc CreateSprayProduct(CreateSprayProductRequest) returns (CreateSprayProductResponse) {
+    option (google.api.http) = {
+      post: "/v1/spray-products"
+      body: "product"
+      response_body: "product"
+    };
+  }
+
+  // Changes one. Everything is as sent.
+  rpc UpdateSprayProduct(UpdateSprayProductRequest) returns (UpdateSprayProductResponse) {
+    option (google.api.http) = {
+      put: "/v1/spray-products/{product.id}"
+      body: "product"
+      response_body: "product"
+    };
+  }
+
+  // Removes one.
+  rpc DeleteSprayProduct(DeleteSprayProductRequest) returns (DeleteSprayProductResponse) {
+    option (google.api.http) = {delete: "/v1/spray-products/{id}"};
+  }
+}
+
+// How the weather looks, and nothing more.
+enum Suits {
+  SUITS_UNSPECIFIED = 0;
+  SUITS_YES = 1;
+  SUITS_NO = 2;
+  // The weather is old, or lacks something a rule needs.
+  SUITS_CANT_SAY = 3;
+}
+
+// Something the family sprays, in their own words from its label.
+message SprayProduct {
+  // Server-assigned identifier (UUID). Empty on create.
+  string id = 1;
+  // Up to 60 characters. No two are called the same.
+  string name = 2;
+  // What it's for, up to 120 characters.
+  string used_for = 3;
+  // How long the label asks for without rain afterwards, in hours: 1 to 72. Zero when it doesn't say, and then the home's own figure is used.
+  int32 rain_free_hours = 4;
+  // The label's "not above", in degrees: 10 to 45. Zero when it doesn't say.
+  int32 max_c = 5;
+  // The label warns about bees. One without a warning isn't safe for them because of that.
+  bool bee_warning = 6;
+  // Up to 500 characters.
+  string note = 7;
+  // Which state of it this is. Sent with an update, that's refused when it has changed since.
+  string revision = 8;
+}
+
+message GetSprayOutlookRequest {
+  // One of the family's, to go by its label. Empty: anything.
+  string product_id = 1;
+}
+
+message GetSprayOutlookResponse {
+  Suits now = 1;
+  // "Looks suitable now, until about 10 am.", "Doesn't look suitable now: too windy.", "Can't say: the forecast has no gusts."
+  string says = 2;
+  // Everything in the way now, or everything that's missing, in words with its figures.
+  repeated string reasons = 3;
+  // The next three at most, the one that's on now left out.
+  repeated SprayWindow next = 4;
+  // "None in the next three days. Mostly too windy." Empty when there's one.
+  string none = 5;
+  // Say it with every answer.
+  string label = 6;
+  // For one whose label warns about bees; without a product, which of the family's do. Say it with every answer.
+  string bees = 7;
+  // An adult would do well to say where home is, or where its weather comes from.
+  bool needs_weather = 8;
+  // When the weather was fetched (ISO 8601, UTC). Empty for none.
+  string weather_as_of = 9;
+  // Whom to thank for the weather.
+  string credit = 10;
+  string credit_url = 11;
+  // How it's worked out, a line for each rule.
+  repeated SprayRuleLine rules = 12;
+}
+
+// Hours in a row that look suitable.
+message SprayWindow {
+  // ISO 8601, UTC.
+  string from = 1;
+  string to = 2;
+  // "Tomorrow, 9 am to noon", at home.
+  string when = 3;
+  // How it looks, with what the label has to do with it.
+  string says = 4;
+}
+
+// One rule.
+message SprayRuleLine {
+  // "Wind from 3 to 15 km/h."
+  string says = 1;
+  // Whose figure it is. Empty when it's our own.
+  string source = 2;
+  string source_url = 3;
+  // What of it is our own number, and nobody else's. Empty when none is.
+  string ours = 4;
+}
+
+message ListSprayProductsRequest {}
+
+message ListSprayProductsResponse {
+  repeated SprayProduct products = 1;
+}
+
+message CreateSprayProductRequest {
+  SprayProduct product = 1;
+}
+
+message CreateSprayProductResponse {
+  SprayProduct product = 1;
+}
+
+message UpdateSprayProductRequest {
+  SprayProduct product = 1;
+}
+
+message UpdateSprayProductResponse {
+  SprayProduct product = 1;
+}
+
+message DeleteSprayProductRequest {
+  string id = 1;
+}
+
+message DeleteSprayProductResponse {}

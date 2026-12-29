@@ -47,6 +47,14 @@ public sealed class MapDrawingTests
         Assert.DoesNotContain(map.Descendants(), e => e.Attribute("data-grip") is not null);
     }
 
+    [Fact]
+    public async Task The_compass_has_its_n_at_the_arrows_head()
+    {
+        var turned = (await DrawAsync(false, null, Bed("1", BedKind.Bed))).Descendants("span").Single(s => (string?)s.Attribute("class") == "north").Descendants("g").First();
+        // Up is less: the letter is past the point, on its far side from the tail.
+        Assert.Equal(("M0 -6L6 7H-6z", "translate(0 -13) rotate(90)"), ((string)turned.Elements("path").First().Attribute("d")!, (string)turned.Element("g")!.Attribute("transform")!));
+    }
+
     /// <summary>A fence across a bed, or a shadow over one, never hides which bed it is.</summary>
     [Theory]
     [InlineData(false, false)]
