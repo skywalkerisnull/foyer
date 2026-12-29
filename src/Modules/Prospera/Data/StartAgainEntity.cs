@@ -17,6 +17,8 @@ public sealed class StartAgainEntity
     public long Order { get; set; }
     public StartAgainAct Act { get; set; }
     public DateTimeOffset At { get; set; }
+    /// <summary>When it was all but saved, by the database's own clock, which writes it. A save that began before is refused: it was meant for what was there then.</summary>
+    public DateTimeOffset DoneAt { get; private set; }
     /// <summary>What whoever did it was called then.</summary>
     public required string ByName { get; set; }
     public required string ByIssuer { get; set; }
@@ -41,6 +43,7 @@ internal sealed class StartAgainConfiguration : IEntityTypeConfiguration<StartAg
         e.Property(s => s.Order).HasColumnName("order_no").UseIdentityAlwaysColumn();
         e.Property(s => s.Act).HasColumnName("act").HasConversion<string>().HasMaxLength(20);
         e.Property(s => s.At).HasColumnName("at");
+        e.Property(s => s.DoneAt).HasColumnName("done_at").HasDefaultValueSql("clock_timestamp()").ValueGeneratedOnAdd();
         e.Property(s => s.ByName).HasColumnName("by_name");
         e.Property(s => s.ByIssuer).HasColumnName("by_issuer");
         e.Property(s => s.BySubject).HasColumnName("by_subject");

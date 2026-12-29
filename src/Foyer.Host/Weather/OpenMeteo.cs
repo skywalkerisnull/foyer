@@ -54,7 +54,7 @@ internal sealed class OpenMeteo(IHttpClientFactory http, IConfiguration configur
             if (temperature[(int)(now - times[0]).TotalHours] is null) throw new FormatException();
             return times.Select((at, i) => new WeatherHourEntity
             {
-                At = at, TemperatureC = temperature[i], HumidityPct = (short?)humidity[i], DewPointC = dew[i], RainMm = rain[i], RainChancePct = (short?)chance[i], WindKmh = wind[i], GustKmh = gust[i],
+                At = at, TemperatureC = temperature[i], HumidityPct = (short?)humidity[i], DewPointC = dew[i], RainMm = rain[i], RainChancePct = (short?)chance[i], WindKmh = wind[i], ForecastWindKmh = wind[i], GustKmh = gust[i],
                 WindFromDeg = (short?)from[i], CloudPct = (short?)cloud[i], Et0Mm = drying[i], SoilC = soil[i], Forecast = at > now,
             }).ToList();
         });

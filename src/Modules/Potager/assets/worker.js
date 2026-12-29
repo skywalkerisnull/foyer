@@ -1,5 +1,6 @@
-// What of Potager is kept for when there's no connection (the shell's sw.js): the four tabs, the seeds and the two forms always, and the page
-// of each bed, whatever is growing, each packet, each thing to climb and each area of the garden, which /potager/offline/data lists.
+// What of Potager is kept for when there's no connection (the shell's sw.js): the garden, jobs, plants and harvests, the seeds and the two forms always, and the page
+// of each bed, whatever is growing, each packet, each thing to climb and each area of the garden, which /potager/offline/data lists. Not when to
+// spray: "looks suitable now" from this morning is worse than no answer.
 'use strict';
 (() => {
   const PAGES = ['garden', 'jobs', 'plants', 'seeds', 'harvests', 'harvests/new', 'plantings/new'].map(page => '/potager/' + page);

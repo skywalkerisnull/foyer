@@ -26,7 +26,7 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         var ct = context.CancellationToken;
         var scenarios = await db.Scenarios.AsNoTracking().Include(s => s.Changes).ThenInclude(c => c.Owners).AsSplitQuery().ToListAsync(ct);
         var names = await runner.NamesAsync(scenarios.SelectMany(s => s.Changes), ct);
-        return new() { Scenarios = { scenarios.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id).Select(s => ToMessage(s, names)) } };
+        return new() { Scenarios = { scenarios.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id).Select(s => IsAssistant(context) ? ForAssistant(ToMessage(s, names)) : ToMessage(s, names)) } };
     }
 
     public override async Task<GetScenarioResponse> GetScenario(GetScenarioRequest request, ServerCallContext context) =>
@@ -416,6 +416,27 @@ public sealed class ScenarioGrpcService(ProsperaDbContext db, CurrentPerson curr
         Id = s.Id.ToString(), Name = s.Name, Note = s.Note, CreatedByPersonId = $"{s.CreatedBy}", Version = s.Version,
         Changes = { s.Changes.OrderBy(c => c.Position).Select(c => ChangeMapper.ToMessage(c, names)) },
     };
+
+    /// <summary>What an assistant is told of a scenario: its name, and what each change is and calls what it adds. No figure, note or sentence, and so nobody's pay.</summary>
+    private static Scenario ForAssistant(Scenario s) => new() { Id = s.Id, Name = s.Name, Changes = { s.Changes.Select(ForAssistant) } };
+
+    private static ScenarioChange ForAssistant(ScenarioChange c)
+    {
+        var kept = new ScenarioChange { Id = c.Id };
+        // Set, though empty, so that it still says what kind it is.
+        var kind = ScenarioChange.Descriptor.Oneofs[0].Accessor.GetCaseFieldDescriptor(c);
+        if (kind is null) return kept;
+        kind.Accessor.SetValue(kept, kind.MessageType.Parser.ParseFrom([]));
+        switch (c.ChangeCase)
+        {
+            case ScenarioChange.ChangeOneofCase.OneOff: kept.OneOff.Name = c.OneOff.Name; break;
+            case ScenarioChange.ChangeOneofCase.AddFlow: kept.AddFlow.Name = c.AddFlow.Name; break;
+            case ScenarioChange.ChangeOneofCase.BuyCar: kept.BuyCar.Name = c.BuyCar.Name; break;
+            case ScenarioChange.ChangeOneofCase.BuyProperty: kept.BuyProperty.Name = c.BuyProperty.Name; break;
+        }
+
+        return kept;
+    }
 
     private static string ReadName(Fields read, string name) => read.Line("name", name, ScenarioEntity.NameMax, "Enter a name.");
 
