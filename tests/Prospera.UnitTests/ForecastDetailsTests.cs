@@ -35,6 +35,17 @@ public class ForecastDetailsTests
         Assert.Contains("<summary>Show all 4</summary>", await StepsAsync(gap));
     }
 
+    /// <summary>The form of the item has the amount of its latest payment in it, by that one's id: no amount is in an address.</summary>
+    [Fact]
+    public async Task An_item_that_comes_to_another_amount_has_a_way_to_take_it()
+    {
+        var html = await StepsAsync(new ForecastGap { Kind = ForecastGapKind.ItemAmountChanged, Name = "Any box", ItemId = "an-item", LatestTransactionId = "a-payment", Message = "The last 7 were $560.00; this item says $480.00, and the forecast goes on with that." });
+
+        Assert.Contains("The last 7 were $560.00; this item says $480.00", html);
+        Assert.Contains("href=\"/prospera/recurring/an-item/edit?as=a-payment\"", html);
+        Assert.Contains(">Change its amount</a>", html);
+    }
+
     [Fact]
     public async Task How_well_it_would_have_done_is_folded_away_with_each_way()
     {

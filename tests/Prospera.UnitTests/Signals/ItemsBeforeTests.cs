@@ -84,7 +84,10 @@ public class ItemsBeforeTests
     [InlineData(10, 4_000_00, 3)]
     [InlineData(1, 4_000_00, 0)]
     [InlineData(10, 4_200_00, 3)]
-    [InlineData(10, 4_200_01, 0)]
+    [InlineData(10, 4_240_00, 3)]
+    [InlineData(1, 4_240_00, 0)]
+    [InlineData(10, 6_000_00, 3)]
+    [InlineData(10, 6_000_01, 0)]
     [InlineData(10, 4_000_00, 0, true)]
     [InlineData(10, 4_000_00, 0, false, true)]
     public void What_moved_to_another_account_is_the_items_and_a_twin_is_not(int from, long cents, int taken, bool isClosed = false, bool isOver = false)
@@ -96,6 +99,107 @@ public class ItemsBeforeTests
         var found = PlanBuilder.OnAnotherAccount([item], [.. own, .. other], own.Select(p => p.Id).ToHashSet(), own.Select(p => (item.Id, (DateOnly?)p.Date)).ToHashSet(), Usual.Match);
 
         Assert.Equal(other.TakeLast(taken).Select(p => p.Id), found.Select(f => f.Id));
+    }
+
+    /// <summary>Another pay came in to the new bank for the first time, and the next month had two: which is the item's nobody can say, unless one of the amounts goes on.</summary>
+    [Fact]
+    public void Of_several_on_another_account_it_is_the_one_whose_amount_goes_on()
+    {
+        var item = Item(RecurringKind.Income, 4_000_00);
+        item.FirstDue = new(2026, 1, 5);
+        List<Candidate> own = [.. Enumerable.Range(1, 9).Select(m => Paid(m, 4_000_00))], pay = [.. Enumerable.Range(10, 3).Select(m => Paid(m, 4_240_00) with { AccountId = Savings })];
+        List<Candidate> others = [.. Enumerable.Range(10, 3).Select(m => Paid(m, 3_800_00 + (m * 10_00)) with { AccountId = Savings })];
+
+        var found = PlanBuilder.OnAnotherAccount([item], [.. own, .. pay, .. others], own.Select(p => p.Id).ToHashSet(), own.Select(p => (item.Id, (DateOnly?)p.Date)).ToHashSet(), Usual.Match);
+
+        Assert.Equal(pay.Select(p => p.Id), found.Select(f => f.Id).OrderBy(id => pay.FindIndex(p => p.Id == id)));
+    }
+
+    /// <summary>Weekly from a Monday in October.</summary>
+    private static RecurringItemEntity Weekly(long cents)
+    {
+        var item = Item(RecurringKind.Bill, cents);
+        (item.Frequency, item.FirstDue, item.Amounts[0].From) = (Frequency.Weekly, new(2026, 10, 5), new(2026, 10, 5));
+        return item;
+    }
+
+    /// <summary>
+    /// The week's food, twice a week and never the same, at the place that now delivers a box for $90 a week too. The box began two weeks ago, or is only in the plan. It used to stand for the food
+    /// of every week before, $67 a week.
+    /// </summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(0)]
+    public void A_new_box_does_not_stand_for_the_other_things_bought_there(int boxes)
+    {
+        var item = Weekly(-90_00);
+        List<Candidate> food = [.. Enumerable.Range(0, 12).SelectMany(w => new[] { On(w, 1, -61_00 - (w * 3_17)), On(w, 3, -128_00 + (w * 2_41)) })], box = [.. Enumerable.Range(12 - boxes, boxes).Select(w => On(w, 0, -90_00))];
+
+        var found = PlanBuilder.AtAnotherAmount([item], [.. food, .. box], box.Select(b => b.Id).ToHashSet(), box.Select(b => (item.Id, (DateOnly?)b.Date)).ToHashSet(), new(2026, 12, 27));
+
+        Assert.Empty(found);
+
+        static Candidate On(int week, int day, long cents) => new(Guid.NewGuid(), Everyday, new DateOnly(2026, 10, 5).AddDays((7 * week) + day), cents, "ANY WORDS");
+    }
+
+    /// <summary>A box that was $90 and is $100 now, the day after it is due, with other things for about $130 on the day itself: the 90 is its old price.</summary>
+    [Fact]
+    public void The_amount_that_keeps_coming_goes_before_the_nearest_day()
+    {
+        var first = new DateOnly(2026, 10, 5);
+        List<Candidate> box = [.. Enumerable.Range(0, 12).Select(w => new Candidate(Guid.NewGuid(), Everyday, first.AddDays((7 * w) + 1), -90_00, "ANY WORDS"))];
+        List<Candidate> other = [.. Enumerable.Range(0, 12).Select(w => new Candidate(Guid.NewGuid(), Everyday, first.AddDays(7 * w), -130_00 - (w * 1_13), "ANY WORDS"))];
+
+        var found = PlanBuilder.AtAnotherAmount([Weekly(-100_00)], [.. other, .. box], new HashSet<Guid>(), new HashSet<(Guid, DateOnly?)>());
+
+        Assert.Equal(box.Select(b => b.Id).Order(), found.Select(f => f.Id).Order());
+    }
+
+    /// <summary>A plan of $100 a month from 5 January, and $120 with the same words once: nine days before it is another thing, and four days before it is that plan.</summary>
+    [Theory]
+    [InlineData(27, false)]
+    [InlineData(31, false)]
+    [InlineData(32, true)]
+    public void A_date_still_to_come_takes_nothing_from_long_before(int day, bool isTaken)
+    {
+        var paid = new Candidate(Guid.NewGuid(), Everyday, new DateOnly(2026, 11, 30).AddDays(day), -120_00, "ANY WORDS");
+
+        Assert.Equal(isTaken ? 1 : 0, PlanBuilder.AtAnotherAmount([Item(RecurringKind.Bill, -100_00)], [paid], new HashSet<Guid>(), new HashSet<(Guid, DateOnly?)>(), new(2027, 1, 3)).Count);
+    }
+
+    /// <summary>What someone answered about counts as they said, so no item takes it for a guess.</summary>
+    [Fact]
+    public void One_with_an_answer_is_left_alone()
+    {
+        List<Candidate> monthly = [.. Enumerable.Range(1, 12).Select(m => Paid(m, -2_000_00))];
+
+        Assert.DoesNotContain(monthly[4].Id, PlanBuilder.LikeItems([Item(RecurringKind.Bill, -2_240_00)], monthly, Usual.Match, id => id == monthly[4].Id));
+        // At its own amount it is the item's all the same.
+        Assert.Contains(monthly[4].Id, PlanBuilder.LikeItems([Item(RecurringKind.Bill, -2_000_00)], monthly, Usual.Match, id => id == monthly[4].Id));
+    }
+
+    /// <summary>A box of $480 that has been $560 the last seven times; or once, which may be an exception; or then $480 again.</summary>
+    [Theory]
+    [InlineData(7, false, 7)]
+    [InlineData(1, false, null)]
+    [InlineData(7, true, null)]
+    public void The_household_is_told_what_an_item_comes_to_now(int times, bool isBack, int? told)
+    {
+        var item = Weekly(-480_00);
+        var stood = Enumerable.Range(0, times).Select(w => new DateOnly(2026, 11, 2).AddDays(7 * w)).Select(d => new PlanBuilder.StoodFor(item.Id, d, d, Guid.NewGuid(), -560_00)).ToList();
+        List<DateOnly> paid = [new(2026, 10, 26), .. stood.Select(s => s.On)];
+        if (isBack) paid.Add(new(2026, 12, 21));
+
+        var now = PlanBuilder.NowComesTo(item, stood, paid, new(2026, 12, 28));
+
+        Assert.Equal(told, now?.Times);
+        if (now is { } said) Assert.Equal(stood[^1], said.Latest);
+        // Once is enough for something monthly.
+        item.Frequency = Frequency.Monthly;
+        Assert.Equal(!isBack, PlanBuilder.NowComesTo(item, stood, paid, new(2026, 12, 28)) is not null);
+        // Someone has said what it is from January.
+        item.Amounts.Add(new() { ItemId = item.Id, From = new(2027, 1, 5), AmountCents = -570_00 });
+        Assert.Null(PlanBuilder.NowComesTo(item, stood, paid, new(2027, 1, 5)));
     }
 
     /// <summary>When the item's own amount was paid that month, another with its words is besides it.</summary>

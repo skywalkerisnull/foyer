@@ -108,7 +108,8 @@ public sealed partial class PlanBuilder
     /// The payments from before the recent weeks that recurring items stand for, whenever the items begin. As <see cref="RecurringAsync"/> has it for those in the weeks, an item
     /// stands for one a day: another alike on that day is other money then too.
     /// </summary>
-    internal static HashSet<Guid> LikeItems(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<Candidate> older, PaymentMatch match)
+    /// <param name="isAnswered">Whether someone answered about one. It isn't guessed at then.</param>
+    internal static HashSet<Guid> LikeItems(IReadOnlyList<RecurringItemEntity> items, IReadOnlyList<Candidate> older, PaymentMatch match, Func<Guid, bool>? isAnswered = null)
     {
         var (taken, had, byAccount) = (new HashSet<Guid>(), new HashSet<(Guid Item, DateOnly On)>(), items.OrderBy(i => i.Id).ToLookup(i => i.AccountId));
         foreach (var row in older.OrderBy(r => r.Date).ThenBy(r => r.Id))
@@ -123,8 +124,7 @@ public sealed partial class PlanBuilder
         }
 
         var days = had.Select(h => (h.Item, On: (DateOnly?)h.On)).ToHashSet();
-        foreach (var (item, on, id) in AtAnotherAmount(items, older, taken, days)) (_, _) = (taken.Add(id), days.Add((item, on)));
-        taken.UnionWith(OnAnotherAccount(items, older, taken, days, match).Select(c => c.Id));
+        if (older.Count > 0) StandFor(items, [.. older.Where(r => isAnswered?.Invoke(r.Id) != true)], taken, days, older.Max(r => r.Date), match);
         return taken;
     }
 
@@ -132,5 +132,5 @@ public sealed partial class PlanBuilder
     /// What an assistant is told of the gaps: nothing about tax, and of the others the kind, the name and the average, never the sentence or what was left out (ADR-0004). The sentences have
     /// single payments in them, with why they count or don't.
     /// </summary>
-    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind)).Select(g => g with { Message = "", OneOffs = [], Unsure = [] })];
+    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind)).Select(g => g with { Message = "", OneOffs = [], Unsure = [], LatestId = null })];
 }
