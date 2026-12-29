@@ -102,6 +102,98 @@ public class RecentPaymentsTests
         Assert.Equal(200_00, Recent.Average(Moved([.. Every(7, new(2025, 10, 1)).Select(d => (d, 200_00L)), (new(2026, 11, 30), 9_000_00)]).Cents, moneyOut: true));
     }
 
+    /// <summary>
+    /// $200 saved a fortnight, and about six of them taken out again a few times a year: over the year the savings rise. Two of those fall in 13 weeks as easily as one, and don't make eight a year.
+    /// </summary>
+    [Theory]
+    [InlineData(-4)]
+    [InlineData(-3)]
+    [InlineData(-2)]
+    [InlineData(-1)]
+    [InlineData(0)]
+    [InlineData(1)]
+    public void Two_of_a_few_large_withdrawals_a_year_are_no_two_a_quarter(int later)
+    {
+        (int WeeksAgo, long Cents)[] taken = [(61, 1_300_00), (47, 1_200_00), (24, 1_300_00), (12, 1_150_00), (5, 1_250_00)];
+        var into = Moved(Every(14, new DateOnly(2026, 12, 22).AddDays(-14 * 52)).Select(d => (d, 200_00L)));
+        var from = Moved(taken.Select(t => (Start.AddDays(-7 * (t.WeeksAgo + later)), t.Cents)));
+
+        // Four in the year, $4,900, are $94.23 a week, and the fifth is a little more than a year ago. It was $184.62.
+        Assert.InRange(Recent.Average(from.Cents, moneyOut: true), 94_00, 105_00);
+        Assert.True(RecentPayments.NetMoved(into.Cents, from.Cents, 0, 0) > 0);
+        Assert.True(from.IsByYear);
+        Assert.Empty(from.Once);
+    }
+
+    /// <summary>What a year says nothing of goes by these weeks, as it did: each begins so many weeks before today, and is told in days before that.</summary>
+    [Theory]
+    // An old one, and a habit since: $231 a week.
+    [InlineData(230_77, "1120:1000 82:1000 37:1000 19:1000")]
+    [InlineData(230_77, "300:1000 82:1000 37:1000 19:1000")]
+    // Four weeks of leave from savings, alone and in a year with three others.
+    [InlineData(307_70, "40:1000 33:1000 26:1000 19:1000")]
+    [InlineData(307_70, "310:1100 220:900 130:1200 40:1000 33:1000 26:1000 19:1000")]
+    // Each month since two months ago, alone and after three others.
+    [InlineData(230_77, "53:1500 23:1500")]
+    [InlineData(230_77, "310:1100 220:1400 130:1200 53:1500 23:1500")]
+    // Each month, with days that move.
+    [InlineData(346_16, "330:1500 301:1500 268:1500 240:1500 208:1500 181:1500 149:1500 120:1500 88:1500 60:1500 28:1500")]
+    // Work on a house in the spring, and then two others: three together don't make a year of it.
+    [InlineData(230_77, "170:1500 156:2000 142:1300 70:1500 20:1500")]
+    public void What_goes_on_now_goes_by_these_weeks(long weekly, string daysAgoAndDollars)
+    {
+        var from = Moved(daysAgoAndDollars.Split(' ').Select(m => m.Split(':')).Select(m => (Start.AddDays(-int.Parse(m[0])), long.Parse(m[1]) * 100)));
+
+        Assert.Equal(weekly, Recent.Average(from.Cents, moneyOut: true));
+        Assert.False(from.IsByYear);
+    }
+
+    /// <summary>With nothing new, four a year aren't eight a year on the day after the oldest was a year ago. It counts for less day by day until it isn't looked for.</summary>
+    [Fact]
+    public void The_oldest_leaves_the_year_without_a_jump()
+    {
+        long On(int oldest) => Recent.Average(Moved(new[] { oldest, 330, 200, 65, 19 }.Select(d => (Start.AddDays(-d), 1_250_00L))).Cents, moneyOut: true);
+        long[] days = [.. Enumerable.Range(340, 140).Select(On)];
+
+        Assert.All(days.Zip(days.Skip(1)), d => Assert.InRange(d.First - d.Second, -1_00, 1_00));
+        Assert.InRange(days[0], 119_00, 121_00);
+        Assert.InRange(days[^1], 95_00, 97_00);
+    }
+
+    /// <summary>A habit that began part-way through the year goes by how often it came since, and not by the empty months before it. In these weeks alone it was $231 a week.</summary>
+    [Theory]
+    [InlineData(250_00, 250_01, "182 140 98 56 14")]
+    [InlineData(250_00, 250_01, "266 224 182 140 98 56 14")]
+    // Each month since June, with November's missed.
+    [InlineData(280_00, 290_00, "206 176 145 115 84 23")]
+    public void A_habit_begun_within_the_year_goes_by_the_time_since(long least, long most, string daysAgo)
+    {
+        var from = Moved(daysAgo.Split(' ').Select(d => (Start.AddDays(-int.Parse(d)), 1_500_00L)));
+
+        Assert.InRange(Recent.Average(from.Cents, moneyOut: true), least, most);
+        Assert.True(from.IsByYear);
+    }
+
+    /// <summary>Quarterly ones a few days early or late come twice in 13 weeks now and then, which was $231 a week for $115.</summary>
+    [Fact]
+    public void Two_quarters_in_the_weeks_are_no_two_a_quarter()
+    {
+        var from = Moved(new[] { 360, 274, 181, 90, 2 }.Select(d => (Start.AddDays(-d), 1_500_00L)));
+
+        Assert.InRange(Recent.Average(from.Cents, moneyOut: true), 115_00, 145_00);
+    }
+
+    /// <summary>With less than nine months of records nobody can say how many a year there are.</summary>
+    [Theory]
+    [InlineData(38, false)]
+    [InlineData(39, true)]
+    public void A_year_needs_nine_months_of_records(int weeks, bool isByYear)
+    {
+        Payment[] all = [.. new[] { 250, 160, 75, 30 }.Select(d => Paid(Start.AddDays(-d), 1_200_00, ""))];
+
+        Assert.Equal(isByYear, RecentPayments.Moved(all, Recent, Start.AddDays(-7 * weeks)).IsByYear);
+    }
+
     [Fact]
     public void What_is_saved_every_quarter_or_half_year_goes_on()
     {
