@@ -63,7 +63,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         RepaymentFrequency = Frequency.Monthly, FirstRepayment = Day(2026, 2, 1), PaidFromAccountId = paidFrom.Id, OffsetAccountIds = { offsets.Select(o => o.Id) }, ChargeDay = 1,
     };
 
-    /// <summary>$2,600.00 leaves for the joint account and arrives the day after. Over 13 weeks that is $200.00 a week.</summary>
+    /// <summary>$1,300.00 leaves for the joint account and arrives the day after, twice. Over 13 weeks that is $200.00 a week.</summary>
     [Fact]
     public async Task A_transfer_marked_on_both_accounts_is_in_the_average_once()
     {
@@ -75,7 +75,10 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         var api = new Server.Web.ProsperaApiClient(home.Client);
         // They had a category when they were marked, so Prospera left them for a person instead of linking them.
         var category = (await home.AddCategoryAsync()).Id;
-        foreach (var (account, on, cents, other) in new[] { (everyday, Day(2026, 10, 5), -260_000L, joint), (joint, Day(2026, 10, 6), 260_000L, everyday) })
+        foreach (var (account, on, cents, other) in new[]
+        {
+            (everyday, Day(2026, 10, 5), -130_000L, joint), (joint, Day(2026, 10, 6), 130_000L, everyday), (everyday, Day(2026, 11, 16), -130_000L, joint), (joint, Day(2026, 11, 17), 130_000L, everyday),
+        })
         {
             await api.MarkTransferToAccountAsync(new() { TransactionId = (await home.SpendAsync(account, on, cents, "Moved", category)).Id, AccountId = other.Id }, TestContext.Current.CancellationToken);
         }

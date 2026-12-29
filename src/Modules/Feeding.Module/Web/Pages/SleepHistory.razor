@@ -40,7 +40,7 @@
                     <div class="sh"><h2>@(Home.Day(day.Key) is { Length: > 0 } name ? char.ToUpperInvariant(name[0]) + name[1..] : "Today")</h2><small>@Words.Count(day.Count(s => !Sleeps.TooLong(s)), "sleep", "sleeps"), @Household.Span(day.Sum(Home.Minutes))</small></div>
                     @foreach (var s in day.OrderByDescending(s => s.StartTime.ToDateTime()))
                     {
-                        <div class="li slept"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/sleep/{s.Id}?back=sleep" : null)">@Home.Time(s.StartTime) to @(s.EndTime is null ? Home.UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</RowLink></span><i><b style="width:@((Math.Min(720, Home.Minutes(s)) / 7.2).ToString("0.#", CultureInfo.InvariantCulture))%"></b></i><small class="fig">@(Sleeps.TooLong(s) ? "Not counted" : Household.Span(Home.Minutes(s)))</small></div>
+                        <div class="li slept"><span class="grow"><RowLink To="@(Rights.Log ? $"/feeding/timeline/sleep/{s.Id}?back=sleep" : null)">@Home.Time(s.StartTime) to @(s.EndTime is null ? Home.UnderWay(s) ? "now" : "not said" : Home.Time(s.EndTime))</RowLink></span><i><b style="width:@((Math.Min(300, Home.Minutes(s)) / 3.0).ToString("0.#", CultureInfo.InvariantCulture))%"></b></i><small class="fig">@(Sleeps.TooLong(s) ? "Not counted" : Household.Span(Home.Minutes(s)))</small></div>
                     }
                 </section>
             }

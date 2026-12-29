@@ -6,7 +6,7 @@
 {
     <a class="whose" href="@address"><strong>@baby.Name</strong>@if (DateOnly.TryParseExact(baby.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born))
     {
-        <small>@Words.Age(born, Home.Today)</small>
+        <small>@Words.AgeToTheDay(born, Home.Today)</small>
     }</a>
 }
 

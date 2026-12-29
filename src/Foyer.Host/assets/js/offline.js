@@ -11,10 +11,12 @@
 // with when it was made, so it isn't done to records that have since been replaced (BeforeReplaced.cs). The bar
 // lists what's waiting, with Undo. One that's refused is dropped and the bar says why, but for one refused with keep= beside the
 // error= in its address, for something that may yet change (a feature turned off, ADR-0012): it stays, saying why, and is tried
-// again from the next page, until it goes or is removed.
+// again from the next page, until it goes or is removed. One that was saved can have something to say too, with said= in its
+// address, and to= the page here where that can be put right: the bar shows both until OK. If the answer is lost on the way,
+// so are its words: sent again, a change that was done is only answered that it was.
 (() => {
   'use strict';
-  const OUTBOX = 'foyer.outbox', PROBLEMS = 'foyer.problems';
+  const OUTBOX = 'foyer.outbox', PROBLEMS = 'foyer.problems', SAID = 'foyer.said';
   const root = document.documentElement;
   const saved = root.dataset.saved;                 // sw.js: this is a copy from then
   const standIn = root.dataset.offline !== undefined; // sw.js: this stands in for another page
@@ -90,11 +92,11 @@
   }
 
   function waitingList() {
-    const el = document.getElementById('sync-bar'), changes = list(OUTBOX), problems = list(PROBLEMS);
+    const el = document.getElementById('sync-bar'), changes = list(OUTBOX), problems = list(PROBLEMS), said = list(SAID);
     if (!el) return;
     const open = el.querySelector('details')?.open || changes.some(c => c.why);
     const others = offline ? '' : senders.map(s => s.says()).join('').trim();
-    el.hidden = changes.length + problems.length === 0 && !others;
+    el.hidden = changes.length + problems.length + said.length === 0 && !others;
     el.textContent = '';
     if (others) el.append(Object.assign(document.createElement('p'), { textContent: others }));
     for (const problem of problems) {
@@ -102,7 +104,13 @@
       p.setAttribute('role', 'alert');
       el.append(p);
     }
-    if (problems.length > 0) el.append(button('OK', () => { setList(PROBLEMS, []); bar(); }));
+    for (const { words, to } of said) {
+      const p = Object.assign(document.createElement('p'), { textContent: words });
+      p.setAttribute('role', 'alert');
+      if (to) p.append(' ', Object.assign(document.createElement('a'), { href: to, textContent: 'Change it' }));
+      el.append(p);
+    }
+    if (problems.length + said.length > 0) el.append(button('OK', () => { setList(PROBLEMS, []); setList(SAID, []); bar(); }));
     if (changes.length === 0) return;
     const details = Object.assign(document.createElement('details'), { open }), ul = document.createElement('ul');
     for (const change of changes) {
@@ -160,6 +168,10 @@
 
   const couldnt = (label, why) => setList(PROBLEMS, [...list(PROBLEMS), { label, why }]);
 
+  // The whole address, as what's left of one without its origin can point elsewhere. One that can't be read is no link, and never
+  // keeps the change from leaving the queue.
+  const here = to => { try { const url = new URL(to, location.origin); return to && url.origin === location.origin ? url.href : undefined; } catch { return undefined; } };
+
   // A page's form token and whose page it is, or null when signed out.
   async function signedIn(url) {
     const { response, text } = await live(url);
@@ -192,6 +204,7 @@
         continue;
       }
       if (why) couldnt(change.label, why);
+      else if (at.searchParams.get('said')) setList(SAID, [...list(SAID), { words: at.searchParams.get('said'), to: here(at.searchParams.get('to')) }]);
       setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id && (why || !replaces(change, c))));
     }
     return true;

@@ -184,7 +184,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         var household = await api.MedicinesAsync(ct);
         var active = household.Count(m => m.Active);
         if (medicines.Count == 0) return Chart.Nothing("No medicines given in this time." + (active > 0 ? $" {Words.Count(active, "medicine is", "medicines are")} active." : ""));
-        var over = medicines.Where(m => m.HasMaxDoses).SelectMany(m => m.Days.Where(d => d.MostInPeriod > m.MaxDoses)).Count();
+        var over = medicines.Where(m => m.HasMaxDoses).SelectMany(m => m.Days.Where(d => d.MostInPeriod > m.MaxDoses)).Select(d => d.Date).Distinct().Count();
         var headline = over > 0 ? $"More than allowed on {Words.Count(over, "day", "days")}" : Words.Count(medicines.Sum(m => m.Days.Sum(d => d.Doses)), "dose", "doses");
         const string About = "Each bar is the most given in any one period of the medicine's own rule, which can take in the day before. The rules are as they're set now.";
         // The most of any in one period, of those that are shown.
@@ -269,7 +269,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
                 new Plot("Temperature", "°C", ["Temperature"])
                 {
                     Colours = ["measurement"], Dots = points, Measured = at.Shows("line") ? [new(points)] : [], Bottom = Along(at, from, to), Limits = at.Shows("fever") ? [(38, "38 °C")] : [],
-                }.Scaled(fromNought: false, least: 38.5),
+                }.Scaled(fromNought: false, least: 39, lowest: 35),
             ],
             ["When", "°C", "Taken"], [.. Enumerable.Reverse(taken).Select(m => (IReadOnlyList<string>)[Moment(m.Time), $"{m.TemperatureC:0.0}", Taken(m.TemperatureSite)])])
         {

@@ -118,6 +118,32 @@ public class MedicinesPagesTests(Containers containers)
     }
 
     [Fact]
+    public async Task One_moved_too_near_another_is_asked_about_before_its_changed()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var made = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Panadol", IntervalHours = 4, Active = true });
+        await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, Time = Rest.Ago(30) });
+        var dose = await api.PostAsync<Dose>("doses", new Dose { MedicineId = made.Id, Time = Rest.Ago(20) });
+        var near = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow.AddHours(-29), TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney"));
+        (string, string?)[] moved = [("date", $"{near:yyyy-MM-dd}"), ("time", $"{near:HH:mm}")];
+        var page = await browser.PageAsync($"/feeding/timeline/dose/{dose.Id}");
+        string html;
+        using (var asked = await browser.SubmitAsync(page, "log-dose", moved)) html = await asked.Content.ReadAsStringAsync(Ct);
+        var words = Browsing.Words(html);
+        Assert.Contains("There's another dose at", words);
+        Assert.Contains("Nothing has been changed.", words);
+        Assert.Equal(dose.Time, (await api.GetAsync<Dose>($"doses/{dose.Id}")).Time);
+        var sure = System.Text.RegularExpressions.Regex.Match(html, "name=\"sure\" value=\"([^\"]+)\"").Groups[1].Value;
+        using (await browser.SubmitAsync(html, "log-dose", ("sure", sure))) { }
+        Assert.NotEqual(dose.Time, (await api.GetAsync<Dose>($"doses/{dose.Id}")).Time);
+        // Its notes alone ask nothing.
+        page = await browser.PageAsync($"/feeding/timeline/dose/{dose.Id}");
+        using (await browser.SubmitAsync(page, "log-dose", ("notes", "Half spat out"))) { }
+        Assert.Equal("Half spat out", (await api.GetAsync<Dose>($"doses/{dose.Id}")).Notes);
+    }
+
+    [Fact]
     public async Task What_an_open_form_asks_again_is_whether_each_may_be_given_and_no_form()
     {
         var (app, browser, api) = await OpenAsync();

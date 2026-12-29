@@ -97,7 +97,9 @@ public class SleepSessionService
     /// Ends the most recent ongoing sleep session.
     /// </summary>
     /// <returns>True if a session was found and ended, false otherwise.</returns>
-    public async Task<bool> EndCurrentSleepSessionAsync()
+    /// <param name="at">When they woke, if that was before now. A sleep begun since goes on.</param>
+    /// <param name="had">When the late one that woke them was had. A sleep begun then or after isn't one it ended.</param>
+    public async Task<bool> EndCurrentSleepSessionAsync(DateTime? at = null, DateTime? had = null)
     {
         using var context = _contextFactory.CreateDbContext();
 
@@ -109,11 +111,15 @@ public class SleepSessionService
         // its EndTime gets stamped with the event time. That breaks the
         // dashboard awake counter (it reads the latest EndTime in the table
         // and reports time-since-event, not time-since-real-sleep).
-        var freshnessThreshold = DateTime.UtcNow.AddHours(-24);
+        // It's counted back from when they woke, which for one a phone kept may be long before it arrives.
+        var endTime = at ?? DateTime.UtcNow;
+        var freshnessThreshold = endTime.AddHours(-24);
         var currentSession = await context.SleepSessions
             .Where(s => s.EndTime == null && s.StartTime >= freshnessThreshold)
             .OrderByDescending(s => s.StartTime)
             .FirstOrDefaultAsync();
+
+        if (currentSession is not null && (currentSession.StartTime >= endTime || currentSession.StartTime >= had)) return false;
 
         if (currentSession == null)
         {
@@ -129,7 +135,6 @@ public class SleepSessionService
             return false;
         }
 
-        var endTime = DateTime.UtcNow;
         currentSession.EndTime = endTime;
         currentSession.DurationMinutes = (int)(endTime - currentSession.StartTime).TotalMinutes;
         currentSession.UpdatedAt = DateTime.UtcNow;

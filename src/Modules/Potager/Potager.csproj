@@ -24,6 +24,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Potager.UnitTests" />
     <InternalsVisibleTo Include="Potager.IntegrationTests" />
+    <InternalsVisibleTo Include="Potager.EndToEndTests" />
   </ItemGroup>
   <ItemGroup>
     <!-- What a web project has without asking, and Foyer's own. -->

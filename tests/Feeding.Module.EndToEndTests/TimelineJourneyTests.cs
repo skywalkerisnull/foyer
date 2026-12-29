@@ -80,7 +80,7 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
         // Still the last seven days, tomorrow too.
         await Expect(page.Locator("nav.seg[aria-label='How many days'] [aria-current=page]")).ToHaveTextAsync("7d");
         await page.GetByRole(AriaRole.Link, new() { Name = "30 days" }).ClickAsync();
-        await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(30);
+        await Expect(page.Locator("#live-days")).ToHaveAttributeAsync("data-days", "30");
         await page.GetByRole(AriaRole.Link, new() { Name = "All", Exact = true }).ClickAsync();
         await Expect(page.Locator("[data-entry^=nappy]").First).ToBeAttachedAsync();
         await Expect(page.Locator("#tl-kinds input:checked")).ToHaveCountAsync(9);
@@ -93,21 +93,21 @@ public class LookBackJourneyTests(Containers containers, Browsers browsers) : Jo
         if (script)
         {
             await from.BlurAsync();
-            await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(3);
+            await Expect(page.Locator("#live-days")).ToHaveAttributeAsync("data-days", "3");
             await visit.LooksRightAsync(Named("dates", script, width));
             // Half typed, it isn't a date to go to.
             await from.EvaluateAsync("e => { e.value = '0002-07-01'; e.dispatchEvent(new Event('change', { bubbles: true })); }");
             await Task.Delay(600, TestContext.Current.CancellationToken);
         }
         else await Button(page, "Show").First.ClickAsync();
-        await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(3);
+        await Expect(page.Locator("#live-days")).ToHaveAttributeAsync("data-days", "3");
         if (!script) await visit.LooksRightAsync(Named("dates", script, width));
         await page.GetByRole(AriaRole.Link, new() { Name = "Show what's been deleted" }).ClickAsync();
         await Expect(page.Locator($"[data-entry=feed-{wrong.Id}]").First).ToBeAttachedAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Hide what's been deleted" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Show what's been deleted" })).ToBeVisibleAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "7 days" }).ClickAsync();
-        await Expect(page.Locator("section[data-day]")).ToHaveCountAsync(7);
+        await Expect(page.Locator("#live-days")).ToHaveAttributeAsync("data-days", "7");
 
         await page.GetByRole(AriaRole.Link, new() { Name = "Earlier" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Later" })).ToBeVisibleAsync();
