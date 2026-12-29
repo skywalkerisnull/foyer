@@ -409,6 +409,26 @@ public partial class SharedSpendingTests(ProsperaFixture fixture) : IClassFixtur
         }
     }
 
+    /// <summary>A payment that paid back what was owed, to a card that was closed since. It is known by the joint account's side alone, as it is when the card's own files end sooner.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(22)]
+    public async Task The_forecast_answers_when_a_card_that_was_paid_back_is_closed(int day)
+    {
+        await using var month = await MonthAsync();
+        var paid = await month.Home.SpendAsync(month.Scene.Everyday, Day(2026, 12, day), -60_00, "Card payment");
+        await month.Api.MarkTransferToAccountAsync(new() { TransactionId = paid.Id, AccountId = month.AlexCard.Id }, Ct);
+        await month.TurnOnAsync();
+        Assert.NotEmpty((await month.Api.RunForecastAsync(new() { Years = 1 }, Ct)).Points);
+
+        var card = await month.Api.GetAccountAsync(month.AlexCard.Id, Ct);
+        await month.Api.CloseAccountAsync(new() { Id = card.Id, ClosedOn = Day(2026, 12, 24), Version = card.Version }, Ct);
+
+        var run = await month.Api.RunForecastAsync(new() { Years = 1 }, Ct);
+        Assert.NotEmpty(run.Points);
+        Assert.DoesNotContain(run.Gaps, g => g.AccountId == card.Id);
+    }
+
     [Fact]
     public async Task Saying_whom_a_purchase_was_for_ends_what_is_remembered()
     {
