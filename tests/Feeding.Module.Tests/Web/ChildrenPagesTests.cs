@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.RegularExpressions;
 using Feeding.Contracts.V1;
 using Feeding.Module.Tests.Api;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace Feeding.Module.Tests.Web;
 
@@ -333,6 +335,77 @@ public class ChildrenPagesTests(Containers containers)
         }
 
         Assert.True(said > 0, "Never said whose last feed it is.");
+    }
+
+    /// <summary>A form that comes back is still its child's page, with what's round it, whoever was looked at last.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_is_round_a_form_that_comes_back_is_its_childs(bool several)
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Logging:LogLevel:Foyer.Host.Parts=Error");
+        using var heard = new Heard();
+        app.Own.GetRequiredService<ILoggerFactory>().AddProvider(heard);
+        using var api = await app.ApiAsync();
+        await api.PutAsync<Baby>("baby", new Baby { Name = "Wren" });
+        var (baby, name, other) = several ? (await ChildrenTests.SecondAsync(api, "Jay"), "Jay", "Wren") : (1, "Wren", "Jay");
+        var medicine = await api.PostAsync<Medicine>($"medicines?baby_id={baby}", new Medicine { Name = "Panadol", IntervalHours = 6, Active = true });
+        await api.PostAsync<Dose>($"doses?baby_id={baby}", new Dose { MedicineId = medicine.Id, Time = Rest.Ago(5) });
+        await api.PostAsync<Feed>($"feeds?baby_id={baby}", new Feed { BreastMinutes = 12, Time = Rest.Ago(3) });
+        var browser = await app.SignInAsync("sam");
+        var (dose, files) = (await browser.PageAsync($"/feeding/log/dose?medicine={medicine.Id}&baby={baby}"), await browser.PageAsync($"/feeding/files?baby={baby}"));
+
+        async Task<string> TooSoonAsync()
+        {
+            using var asked = await browser.SubmitAsync(dose, "log-dose");
+            var html = await asked.Content.ReadAsStringAsync(Ct);
+            Assert.Contains("needs 6h between doses", Browsing.Words(html), StringComparison.Ordinal);
+            return html;
+        }
+
+        async Task<string> WrongFileAsync()
+        {
+            using var form = new MultipartFormDataContent();
+            foreach (var (field, value) in Browsing.Form(files, "check").Fields.Where(f => f.Key != "file")) form.Add(new StringContent(value), field);
+            form.Add(new StringContent("not one of ours"), "file", "notes.txt");
+            using var asked = await browser.PostAsync("/feeding/files", form, Ct);
+            var html = await asked.Content.ReadAsStringAsync(Ct);
+            Assert.Matches("id=\"file-error\"[^>]*>[^<]", html);
+            return html;
+        }
+
+        foreach (var send in (Func<Task<string>>[])[TooSoonAsync, WrongFileAsync])
+        {
+            var (above, beside) = (false, false);
+            // On a busy machine either may be left out, but it's never the other's.
+            for (var turn = 0; turn < 10 && !(above && beside); turn++)
+            {
+                if (several) await browser.PageAsync("/feeding/today?baby=1");
+                var html = await send();
+                var row = Regex.Match(html, "<div class=\"fd round\".*?</p>", RegexOptions.Singleline).Value;
+                var side = Regex.Match(html, "<a class=\"whose\".*?</a>", RegexOptions.Singleline).Value;
+                Assert.DoesNotContain(other, row + side, StringComparison.Ordinal);
+                above |= row.Contains($"data-baby=\"{baby}\"", StringComparison.Ordinal) && Browsing.Words(row).Contains(several ? "Jay: last feed" : "Last feed", StringComparison.Ordinal);
+                beside |= side.Contains(name, StringComparison.Ordinal);
+            }
+
+            Assert.True(above && beside, $"{send.Method.Name}: above {above}, beside {beside}. {heard}");
+        }
+
+        // One from before there were several says no child, so there's nobody to show.
+        using (await browser.SubmitAsync(dose, "log-dose", ("baby", null))) { }
+        Assert.Equal("", heard.ToString());
+    }
+
+    private sealed class Heard : ILoggerProvider, ILogger
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> said = [];
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) { if (IsEnabled(logLevel)) said.Enqueue($"{formatter(state, exception)} {exception?.GetType().Name}"); }
+        public override string ToString() => string.Join('\n', said);
+        public void Dispose() { }
     }
 
     /// <summary>The list is the household's. Whether each child is given one, and any limits of their own, are theirs.</summary>

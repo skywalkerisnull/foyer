@@ -34,6 +34,9 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     /// <summary>For a form to carry. Sent without one and refused, it's the only child there is, or it stays without.</summary>
     public async Task<int?> WhoseAsync() => await whose.IdAsync(ListAsync) ?? (await BabiesAsync() is [var one] ? one.Id : null);
 
+    /// <summary>A form was sent that doesn't say which of several, so there's no child to show anything of.</summary>
+    public async Task<bool> NobodysAsync() => await WhoseAsync() is null && (await BabiesAsync()).Count > 1;
+
     /// <summary>For what goes child by child.</summary>
     public IDisposable Only(Baby baby) => whose.Only(baby.Id);
 

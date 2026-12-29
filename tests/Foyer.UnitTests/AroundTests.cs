@@ -111,6 +111,30 @@ public sealed class AroundTests
         Assert.Equal(3, theirs.Append(page).Distinct().Count());
     }
 
+    /// <summary>A page that's shown again with a form has read it, and there's no reading it twice. What a file holds is a stream, which is for one.</summary>
+    [Fact]
+    public async Task A_form_is_handed_on_as_it_was_read_without_its_files()
+    {
+        using var services = Services();
+        var (page, ct) = (Page(services, 7), TestContext.Current.CancellationToken);
+        using var sent = new MultipartFormDataContent { { new StringContent("2"), "child" }, { new StringContent("a file's words"), "file", "a.txt" } };
+        (page.Request.Method, page.Request.ContentType) = ("POST", sent.Headers.ContentType!.ToString());
+        page.Request.Body = await sent.ReadAsStreamAsync(ct);
+        var form = await page.Request.ReadFormAsync(ct);
+        services.GetRequiredService<IHttpContextAccessor>().HttpContext = page;
+        await services.GetRequiredService<Around>().OfAsync("rounded", page, ct);
+        var theirs = services.GetRequiredService<Seen>().All;
+        Assert.Equal(2, theirs.Count);
+        foreach (var its in theirs)
+        {
+            Assert.Equal("2", (await its.Request.ReadFormAsync(ct))["child"]);
+            Assert.Empty(its.Request.Form.Files);
+        }
+
+        using var file = new StreamReader(form.Files.Single().OpenReadStream());
+        Assert.Equal("a file's words", await file.ReadToEndAsync(ct));
+    }
+
     /// <summary>Many pages, each reading its own request while both are drawn: none may fail, the page's own thread least of all.</summary>
     [Fact]
     public async Task Nothing_fails_while_the_page_reads_too()

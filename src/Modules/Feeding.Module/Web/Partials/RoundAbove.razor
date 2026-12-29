@@ -30,6 +30,7 @@
         try
         {
             baby = await Api.WhoseAsync().WaitAsync(left);
+            if (await Api.NobodysAsync().WaitAsync(left)) left = TimeSpan.Zero;
         }
         catch (Exception e) when (e is HttpRequestException or TimeoutException)
         {
