@@ -278,7 +278,10 @@ public class FilesTests(Containers containers)
         using var there = await to.ApiAsync();
         var brought = await BringAsync(there, file, true);
         Assert.Equal(1, brought.Kinds.Sum(k => k.Added));
-        Assert.Contains("a sleep that hasn't ended", brought.LeftOut);
+        Assert.Contains("1 sleep that hasn't ended", brought.LeftOut);
+        // Several, in a file from elsewhere.
+        brought = await BringAsync(there, """{"sleepSessions":[{"StartTime":"2026-12-01T10:00:00Z"},{"StartTime":"2026-12-02T10:00:00Z"},{"StartTime":"2026-12-03T10:00:00Z","EndTime":"2026-12-03T11:00:00Z"}]}""", false);
+        Assert.Contains("2 sleeps that haven't ended", brought.LeftOut);
         Assert.Empty((await there.GetAsync<ListSleepsResponse>("sleeps")).Sleeps);
     }
 

@@ -11,7 +11,8 @@
 // with when it was made, so it isn't done to records that have since been replaced (BeforeReplaced.cs). The bar
 // lists what's waiting, with Undo. One that's refused is dropped and the bar says why, but for one refused with keep= beside the
 // error= in its address, for something that may yet change (a feature turned off, ADR-0012): it stays, saying why, and is tried
-// again from the next page, until it goes or is removed.
+// again from the next page, until it goes or is removed. One that was saved can have something to say too, with said= in its
+// address, and to= the page here where that can be put right: the bar shows both until OK.
 (() => {
   'use strict';
   const OUTBOX = 'foyer.outbox', PROBLEMS = 'foyer.problems';
@@ -98,8 +99,9 @@
     el.textContent = '';
     if (others) el.append(Object.assign(document.createElement('p'), { textContent: others }));
     for (const problem of problems) {
-      const p = Object.assign(document.createElement('p'), { textContent: `Couldn't save “${problem.label}”. ${problem.why}` });
+      const p = Object.assign(document.createElement('p'), { textContent: problem.said ?? `Couldn't save “${problem.label}”. ${problem.why}` });
       p.setAttribute('role', 'alert');
+      if (problem.to) p.append(' ', Object.assign(document.createElement('a'), { href: problem.to, textContent: 'Change it' }));
       el.append(p);
     }
     if (problems.length > 0) el.append(button('OK', () => { setList(PROBLEMS, []); bar(); }));
@@ -192,6 +194,10 @@
         continue;
       }
       if (why) couldnt(change.label, why);
+      else if (at.searchParams.get('said')) {
+        const to = new URL(at.searchParams.get('to') ?? '', location.origin);
+        setList(PROBLEMS, [...list(PROBLEMS), { said: at.searchParams.get('said'), to: at.searchParams.has('to') && to.origin === location.origin ? to.pathname + to.search : undefined }]);
+      }
       setList(OUTBOX, list(OUTBOX).filter(c => c.id !== change.id && (why || !replaces(change, c))));
     }
     return true;

@@ -170,7 +170,7 @@ internal static class Everything
         var leftOut = LeftOut.Where(l => root.TryGetProperty(l.Key, out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0).Select(l => l.Value).ToList();
         var medicines = Medicines();
         if (others > 0) leftOut.Add($"{others} {(others == 1 ? "record" : "records")} of another child");
-        if (sleeps.RemoveAll(s => s.EndTime is null) > 0) leftOut.Add("a sleep that hasn't ended");
+        if (sleeps.RemoveAll(s => s.EndTime is null) is > 0 and var open) leftOut.Add(open == 1 ? "1 sleep that hasn't ended" : $"{open} sleeps that haven't ended");
         List<string> warnings = unsure is null ? [] : [unsure];
         if (rooms.Count > 0) warnings.Add($"The room can't have been as {(rooms.Count == 1 ? $"row {rooms[0]}" : $"rows {Web.Words.And([.. rooms.Select(n => $"{n}")])}")} of the temperatures {(rooms.Count == 1 ? "says" : "say")}. The baby's own is brought in without it, so put the room's right in the file first, or on the timeline afterwards.");
         return new(feeds, measurements, sleeps, events, medicines, leftOut, bad, warnings);

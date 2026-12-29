@@ -7,7 +7,8 @@ namespace Feeding.Module.Web;
 /// <summary>What became of a form: the words to say, or its mistakes by field. One that belongs to no field is under "".</summary>
 /// <param name="Next">Where to go on to, if it isn't back.</param>
 /// <param name="Left">What the form is to hold now, if that isn't what was sent.</param>
-public sealed record Outcome(string? Said, IReadOnlyDictionary<string, string> Errors, Reacting? Next = null, Posted? Left = null);
+/// <param name="PutBack">Where what this took the place of can be put back, when somebody may have meant it. A phone that sent it later says so too.</param>
+public sealed record Outcome(string? Said, IReadOnlyDictionary<string, string> Errors, Reacting? Next = null, Posted? Left = null, string? PutBack = null);
 
 /// <summary>To the reaction form, with what was eaten and when.</summary>
 public sealed record Reacting(IReadOnlyList<int> Foods, string Date, string Time)
@@ -26,6 +27,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     // Set by the one form being saved, besides what's said of it.
     private Reacting? next;
     private Posted? left;
+    private string? putBack;
 
     /// <summary>
     /// For a food or a meal, on a day from the grid, or for what was eaten at a time, when it's a reaction to it. A day that's no day, still to come or
@@ -79,7 +81,7 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
                 _ => throw new ApiNotFoundException(),
             };
             // Those it was also for are named in it, and this child with them.
-            return new(said is null || name.Length == 0 || p.Form == "log-solids" && p.Ids(Partials.AlsoFor.Field).Any() ? said : $"{name}: {said}", errors, next, left);
+            return new(said is null || name.Length == 0 || p.Form == "log-solids" && p.Ids(Partials.AlsoFor.Field).Any() ? said : $"{name}: {said}", errors, next, left, putBack);
         }
         catch (ApiNotFoundException) when (p.Form == "log-end")
         {
@@ -139,7 +141,8 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
     private async Task<string?> EndAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)
     {
         var pressed = Forms.Seen(p["ended"]);
-        var ended = (await api.EndSleepAsync(p.Choice("sleep_id"), pressed, ct, p["start_client"])).EndTime;
+        var sleep = await api.EndSleepAsync(p.Choice("sleep_id"), pressed, ct, p["start_client"]);
+        var ended = sleep.EndTime;
         // Sent late, for a sleep someone else ended meanwhile: there may be another under way since, so this isn't quietly dropped.
         if (pressed is not null && (pressed.ToDateTime() - ended.ToDateTime()).Duration() > TimeSpan.FromMinutes(5))
         {
@@ -147,7 +150,11 @@ public sealed class Logbook(FeedingClient api, Household home, Forms forms)
             return null;
         }
 
-        return $"Awake at {home.Time(ended)}";
+        // The same minute, and nothing anybody sees has changed.
+        if (sleep.ReplacedEndTime is not { } before || home.When(before) == home.When(ended)) return $"Awake at {home.Time(ended)}";
+        // That was most likely a guess from a late feed, but only times say so, and somebody may have meant it.
+        putBack = $"/feeding/timeline/sleep/{sleep.Id}";
+        return $"Awake at {home.When(ended)}. It said {home.When(before)} before.";
     }
 
     private async Task<string?> PastAsync(Posted p, Dictionary<string, string> errors, CancellationToken ct)

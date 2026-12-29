@@ -193,6 +193,27 @@ public class SleepTests(Containers containers)
         Assert.Equal(ended, (await EndAsync(api, last.Id, Rest.Ago(0))).EndTime);
     }
 
+    /// <summary>"Awake now" waits for a start that's being saved, and then sees it: the first sleep doesn't run into it.</summary>
+    [Fact]
+    public async Task Awake_now_and_the_next_sleep_at_the_same_moment_dont_overlap()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        using var api = await app.ApiAsync();
+        var night = await StartedAsync(api, 11);
+        await LateAsync(api, "feeds", 8, 8);
+        var ended = (await OneAsync(api, night.Id)).EndTime;
+        await using var db = await app.Services.GetRequiredService<IDbContextFactory<Feeding.Data.FeedingContext>>().CreateDbContextAsync(TestContext.Current.CancellationToken);
+        await using var turn = await db.Database.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('feeding.sleep'))", TestContext.Current.CancellationToken);
+        var awake = EndAsync(api, night.Id, Rest.Ago(0.5));
+        await Task.WhenAny(awake, Task.Delay(1500, TestContext.Current.CancellationToken));
+        Assert.False(awake.IsCompleted);
+        // As the start whose turn it is saves it.
+        await api.PostAsync<Sleep>("sleeps", new Sleep { StartTime = Rest.Ago(3), EndTime = Rest.Ago(2) });
+        await turn.CommitAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(ended, (await awake).EndTime);
+    }
+
     /// <summary>Had at seven and put in at four past with no signal; meanwhile somebody else said they've been asleep since seven.</summary>
     [Theory, InlineData("feeds"), InlineData("nappies")]
     public async Task A_late_feed_leaves_a_sleep_that_began_after_it_was_had(string kind)

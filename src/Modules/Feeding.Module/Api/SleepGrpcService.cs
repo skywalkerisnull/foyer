@@ -70,9 +70,11 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
-    public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context) => new()
+    public override async Task<EndSleepResponse> EndSleep(EndSleepRequest request, ServerCallContext context)
     {
-        Sleep = ToContract(await records.ChangeAsync<SleepSession>(await WhichAsync(request, context.CancellationToken), What, Any, async (db, s) =>
+        DateTime? replaced = null;
+        // In turn with a start, or this could end a sleep after another that's being saved had begun.
+        var sleep = ToContract(await turns.TakeAsync("sleep", async () => await records.ChangeAsync<SleepSession>(await WhichAsync(request, context.CancellationToken), What, Any, async (db, s) =>
         {
             if (s.EndTime is { } ended && !(request.EndTime?.ToDateTime() is { } woke && woke > ended && await IsByALateOneAsync(db, s, ended, woke, context.CancellationToken))) return false;
             var now = records.Now;
@@ -86,10 +88,13 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
                 problems.ThrowIfAny();
             }
 
+            replaced = s.EndTime;
             SetTimes(s, s.StartTime, end);
             return true;
-        }, context.CancellationToken)),
-    };
+        }, context.CancellationToken), context.CancellationToken));
+        sleep.ReplacedEndTime = replaced?.ToTimestamp();
+        return new() { Sleep = sleep };
+    }
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateSleepResponse> UpdateSleep(UpdateSleepRequest request, ServerCallContext context)
