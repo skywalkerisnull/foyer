@@ -44,13 +44,13 @@
   // ---- What a drawing holds ----
 
   // "Jan 2027: Forecast $15,820; Goal $18,000", or with parts, "Money in $100 (Alex $60, Sam $40); Money out $50 (Alex $30, Sam $20)",
-  // by the names it can have. They are taken in turn, so a name may hold any character.
+  // or a range, "Household $52,000; Likely $41,000 to $63,000", by the names it can have. They are taken in turn, so a name may hold any character.
   function parse(text, names) {
     var colon = text.indexOf(': '), rest = text.slice(colon + 2), values = [];
     names.forEach(function (either, i) {
       // A line that becomes a forecast has another name up to then.
       var name = either.find(function (one) { return rest.indexOf(one + ' ') === 0; });
-      var amount = name !== undefined ? /^[^\s\d$]?\$\d[\d,]*(\.\d+)?(?=$|; |, | \(|\))/.exec(rest.slice(name.length + 1)) : null;
+      var amount = name !== undefined ? /^[^\s\d$]?\$\d[\d,]*(\.\d+)?( to [^\s\d$]?\$\d[\d,]*(\.\d+)?)?(?=$|; |, | \(|\))/.exec(rest.slice(name.length + 1)) : null;
       if (!amount) return; // nothing for it at this date
       values[i] = amount[0];
       rest = rest.slice(name.length + 1 + amount[0].length).replace(/^(\); |; |, | \(|\))/, '');

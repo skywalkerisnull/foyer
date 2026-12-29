@@ -111,6 +111,9 @@ internal static partial class ProsperaSettings
     public static readonly Setting<string> EachPerson = Screens(Setting.Choice("prospera.each_person", Section + nameof(EachPerson), "Show each person in graphs",
         "Whether the forecast's graphs show each person as well as the household. Changing it on Forecast changes it for that screen.", Off, [(Off, "The household only"), (On, "Each person too")])) with { Cookie = "prospera.each-person", Group = Forecasts };
 
+    public static readonly Setting<string> LikelyRange = Screens(Setting.Choice("prospera.likely_range", Section + nameof(LikelyRange), "Show the likely range",
+        "Between which amounts your money at hand is likely to be, going by your own past. Changing it on Forecast changes it for that screen.", On, [(On, "Yes"), (Off, "No")])) with { Cookie = "prospera.likely-range", Group = Forecasts };
+
     // No is the rule there was before: a payment of $1,000 or more that is far bigger than all the rest is still left out.
     public static readonly Setting<bool> LeaveOutUnusual = Homes(Setting.Flag("prospera.leave_out_unusual", Section + nameof(LeaveOutUnusual), "Forecasts leave out what's unusual",
         "Payments far bigger than usual for their category aren't repeated. If no, only the very largest one-offs are left out.", true)) with { Group = Forecasts };
@@ -161,7 +164,7 @@ internal static partial class ProsperaSettings
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         BillsFrom, BillsDays, BillsBigFrom, BillsBigDays, BillsAt, BillsWhose,
         TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
-        Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
+        Horizons, FirstGraph, EachPerson, LikelyRange, LeaveOutUnusual, UnusualCaution, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,
     ];
 }

@@ -693,6 +693,7 @@ figcaption.chart-notes { margin-top: var(--s-2); }
 .chart .band.s-p1 { fill: var(--c-p1); }
 .chart .band.s-p2 { fill: var(--c-p2); }
 .chart .band.s-p3 { fill: var(--c-p3); }
+.chart .likely { fill: var(--c-who, var(--c-ink)); fill-opacity: .13; }
 .chart .band-gap { fill: none; stroke: var(--c-surface); stroke-width: 6; stroke-linejoin: round; }
 .parts { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
 .chart .col-in { fill: var(--c-who, var(--c-ink)); }

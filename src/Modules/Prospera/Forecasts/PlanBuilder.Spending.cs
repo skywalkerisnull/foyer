@@ -321,7 +321,7 @@ public sealed partial class PlanBuilder
     /// comes seldom counts for as often as it comes, and a one-off isn't repeated (<see cref="RecentPayments"/>).
     /// </summary>
     /// <param name="taxed">Whether the run works tax out, and so pays its refunds itself.</param>
-    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
+    private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Signals.Likely? Likely)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
         IReadOnlyList<PlanAccount> accounts, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var match = occurrences.Match;
@@ -344,7 +344,7 @@ public sealed partial class PlanBuilder
         var covered = new Dictionary<(Guid, Guid), long>();
         // Without records nothing says that an envelope's categories have no spending.
         var spends = budgets.Where(b => b is { HasEnvelopes: true, History: null }).SelectMany(b => b.Scheme.Envelopes).Where(e => e.Categories.Count > 0).Select(e => e.Id).ToHashSet();
-        if (known.Count == 0) return (flows, spending, covered, spends, null, []);
+        if (known.Count == 0) return (flows, spending, covered, spends, null, [], null);
         var (first, last) = (known.Min(b => b.History!.From), known.Max(b => b.History!.To));
         var (matched, times) = await RecurringAsync(every, first, last, ct);
         // To find what changed, and how well this would have done, it reads further back at once. What is older is in no figure by itself.
@@ -399,7 +399,8 @@ public sealed partial class PlanBuilder
             var before = OwnOf(budget, older.Concat(lines.Where(l => l.Date < weeks.From)));
             var (came, went) = (own.Where(IsIncome).ToList(), own.Where(l => !IsIncome(l)).ToList());
             var averaged = Averaged(budget, went);
-            return (Budget: budget, Came: came, Went: went, Earned: Split(budget, came, before.Where(IsIncome), moneyOut: false), Spent: Split(budget, averaged, Averaged(budget, before.Where(l => !IsIncome(l))), moneyOut: true));
+            return (Budget: budget, Came: came, Went: went, Earned: Split(budget, came, before.Where(IsIncome), moneyOut: false), Spent: Split(budget, averaged, Averaged(budget, before.Where(l => !IsIncome(l))), moneyOut: true),
+                Planned: isOn && budget.HasEnvelopes ? Split(budget, [.. went.Where(l => !IsAveraged(budget, l))], before.Where(l => !IsIncome(l) && !IsAveraged(budget, l)), moneyOut: true) : []);
         }).ToList();
         // An answer about a transfer is on both its sides. Those that were linked later may differ, and then the side that the money left decides.
         var answers = await db.PaymentAnswers.AsNoTracking().ToDictionaryAsync(a => a.TransactionId, ct);
@@ -408,7 +409,7 @@ public sealed partial class PlanBuilder
         var pairsOf = await PairsAsync();
         // One choice of how to go by the records, for all of the household's money.
         var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.Where(p => !IsWhole(p)).SelectMany(p => new[] { p.Forward, p.Backward }).OfType<Signals.PaymentFlow>()).ToList();
-        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer));
+        var found = Signals.SignalFinder.Find(all, records, CautionOf(home), isOn, answers: answeredBy.ToDictionary(a => a.Key, a => a.Value.Answer), planned: [.. sides.SelectMany(s => s.Planned)]);
         // By which they are and not by what is in them: two with nothing would be the same.
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();
@@ -424,7 +425,9 @@ public sealed partial class PlanBuilder
         static bool IsIncome(HistoryLine l) => l.Kind == CategoryKind.Income || (l.Kind is null && l.AmountCents > 0);
 
         IReadOnlyList<HistoryLine> Averaged(SpendingBudget budget, IEnumerable<HistoryLine> went) =>
-            [.. !budget.HasEnvelopes ? went : went.Where(l => l.CategoryId is { } id && budget.Scheme.CanCoverCategory(id, start))];
+            [.. went.Where(l => IsAveraged(budget, l))];
+
+        bool IsAveraged(SpendingBudget budget, HistoryLine l) => !budget.HasEnvelopes || (l.CategoryId is { } id && budget.Scheme.CanCoverCategory(id, start));
 
         IReadOnlyList<Signals.PaymentFlow> Split(SpendingBudget budget, IReadOnlyList<HistoryLine> now, IEnumerable<HistoryLine> before, bool moneyOut)
         {
@@ -548,7 +551,8 @@ public sealed partial class PlanBuilder
         }
 
         AddTransfers();
-        return (flows, spending, covered, spends, isOn ? Judged.Of(found) : null, Answered());
+        // Without records nothing says how far what the envelopes pay for strays.
+        return (flows, spending, covered, spends, isOn ? Judged.Of(found) : null, Answered(), budgets.Any(b => b is { HasEnvelopes: true, History: null }) ? null : found.Likely);
 
         static bool Says(string? category, string text, params string[] words) => words.Any(w => (category ?? text).Contains(w, StringComparison.OrdinalIgnoreCase));
 
@@ -624,10 +628,10 @@ public sealed partial class PlanBuilder
                 // A loan's terms say what repays it, and a card's pay all it needs.
                 if (new[] { one, two }.Any(a => byLoan.ContainsKey(a) || repaid.Contains(a)) || known.FirstOrDefault(b => b.Main == one || b.Main == two) is not { History: { } weeks }) return new PairMoves(one, two, moved, null, null);
                 var both = new[] { one, two }.Where(began.ContainsKey).Select(a => began[a]).DefaultIfEmpty(weeks.From).Max();
-                return new(one, two, moved, Flow(one), Flow(two));
+                return new(one, two, moved, Flow(one, two), Flow(two, one));
 
                 // What one paid back comes off that one, or it would be left when the transfer is left out.
-                Signals.PaymentFlow Flow(Guid from) => new("", false, OneWay(from, moved), weeks, both, IsTransfer: true);
+                Signals.PaymentFlow Flow(Guid from, Guid to) => new("", false, OneWay(from, moved), weeks, both, IsTransfer: true, AtHand: AtHand(to) - AtHand(from));
             })];
         }
 
@@ -637,6 +641,8 @@ public sealed partial class PlanBuilder
         // Everything a budget earns and spends is on its main account, so its transfers are too.
         Guid At(Guid account) => MainOf(account, budgets) ?? account;
         static (Guid, Guid) Pair(Guid a, Guid b) => a.CompareTo(b) < 0 ? (a, b) : (b, a);
+        int AtHand(Guid account) => open.TryGetValue(account, out var its) && !outside.ContainsKey(account) && ForecastRunner.IsAtHand(its.Kind) ? 1 : 0;
+
         bool Has(Guid account) => open.ContainsKey(account) || outside.ContainsKey(account);
 
         void AddTransfers()

@@ -1,0 +1,49 @@
+@using Prospera.Server.Web.Components.Charts
+@* What the household can spend from, over the next year, and how far off that is likely to be. It is under CashAhead, whose EstimateNote is for both. *@
+@if (Run.AtHand.Count < 2 || Run.LowestCashOn is null) { return; }
+<section class="part" aria-labelledby="at-hand">
+    <h2 class="ahead-what" id="at-hand">Money at hand, next 12 months <Explain Label="What money at hand counts">Everyday, offset and savings accounts together, less what is owed on cards.@if (range.Count > 0) { <text> The likely range is about spending, income and transfers that go by averages. It leaves out recurring items that change, interest rates and prices.</text> }</Explain></h2>
+    <LineChart Id="at-hand-year" Title="Money at hand at each month's end" Series="@([new("Money at hand", "s-base", [.. Run.AtHand.Select(a => (a.Date.ToDay(), a.Cents))])])" Likely="range" LastLabel="@ForecastShown.MonthName(Last.Date.ToDay())">
+        <Notes>
+            @if (range.Count > 0) { <text>In 12 months, likely @MoneyText.Dollars(Last.LowCents) to @MoneyText.Dollars(Last.HighCents): about eight times in ten, going by your own past.</text> }
+            else if (ShowsLikely && Run.LikelyAfterMoreRecords) { <text>The likely range comes after a year and a half of records.</text> }
+        </Notes>
+        <Table>
+            <DataTable Columns="@([new("Month end"), new("Money at hand", true), .. range.Count > 0 ? new StackedTable.Column[] { new("Likely, low", true), new("Likely, high", true) } : []])">
+                @foreach (var (at, point) in Run.AtHand.Index())
+                {
+                    <tr>
+                        <th scope="row">@(at == 0 ? "Today" : ForecastShown.MonthName(point.Date.ToDay()))</th>
+                        <Cell Label="Money at hand" Right="true"><span class="money">@MoneyText.Dollars(point.Cents)</span></Cell>
+                        @if (range.Count > 0)
+                        {
+                            <Cell Label="Likely, low" Right="true"><span class="money">@MoneyText.Dollars(point.LowCents)</span></Cell>
+                            <Cell Label="Likely, high" Right="true"><span class="money">@MoneyText.Dollars(point.HighCents)</span></Cell>
+                        }
+                    </tr>
+                }
+            </DataTable>
+        </Table>
+    </LineChart>
+    @if (Last.HasLowCents)
+    {
+        <form method="post" action="@("/prospera/forecast/range" + Context.Request.QueryString)">
+            <AntiforgeryToken />
+            <button class="@(ShowsLikely ? "btn btn--primary" : "btn")" type="submit" name="likely" value="@(ShowsLikely ? "0" : "1")" aria-pressed="@(ShowsLikely ? "true" : "false")">@if (ShowsLikely) { <Icon Name="check" /> }Show the likely range</button>
+        </form>
+    }
+</section>
+
+@code {
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter, EditorRequired] public RunForecastResponse Run { get; set; } = null!;
+    /// <summary>Whether whoever looks has the range shown. Without it the line stays.</summary>
+    [Parameter, EditorRequired] public bool ShowsLikely { get; set; }
+
+    private IReadOnlyList<ChartRange> range = [];
+
+    private ForecastAtHand Last => Run.AtHand[^1];
+
+    protected override void OnParametersSet() =>
+        range = ShowsLikely ? [.. Run.AtHand.Where(a => a.HasLowCents && a.HasHighCents).Select(a => new ChartRange(a.Date.ToDay(), a.LowCents, a.HighCents))] : [];
+}

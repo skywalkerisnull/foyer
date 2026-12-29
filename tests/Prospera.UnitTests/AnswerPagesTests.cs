@@ -27,7 +27,7 @@ public sealed class AnswerPagesTests
 
     private static Google.Type.Date Day(int year, int month, int day) => new() { Year = year, Month = month, Day = day };
 
-    private static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false) where T : IComponent
+    private static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false, string cookie = "") where T : IComponent
     {
         var closed = isClosed ? Day(2026, 12, 20) : null;
         using var api = new Answers(new()
@@ -38,11 +38,13 @@ public sealed class AnswerPagesTests
             ["budgets"] = new ListBudgetsResponse(),
             ["changes"] = new ListChangesResponse(),
             ["forecast:run"] = run ?? new(),
+            ["forecast/taxTables"] = new ListTaxTablesResponse(),
             [$"transactions/{row?.Id}"] = row ?? new(),
             [$"transactions/{row?.Id}/answer"] = answer ?? new() { Kind = PaymentAnswerKind.None },
         });
         using var http = new HttpClient(api) { BaseAddress = new("http://localhost/") };
         var context = new DefaultHttpContext { Request = { Path = path, Method = "GET" } };
+        if (cookie.Length > 0) context.Request.Headers.Cookie = cookie;
         await using var services = new ServiceCollection().AddSingleton<ISettings>(new Chosen()).AddSingleton<HomeChoices>().AddSingleton(new PageState { MayChange = mayChange, Me = new() { Person = new() { Id = Alex, DisplayName = "Alex" } } }).AddSingleton(new ProsperaApiClient(http, new Chosen()))
             .AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = context }).AddSingleton<AntiforgeryStateProvider, Token>().AddSingleton<IZones, Zones>().AddSingleton(TimeProvider.System).AddSingleton<HouseholdClock>().AddSingleton<PersonClock>()
             .BuildServiceProvider();
@@ -158,6 +160,54 @@ public sealed class AnswerPagesTests
         Assert.Contains("<span>One-off</span>", html);
         Assert.DoesNotContain(">Undo<", html);
         Assert.Contains(">Will happen again<", await DrawAsync<TransactionDetails>(path, "transfer-closed", row: new(Service) { CategoryId = "", TransferAccountId = Savings, TransferTransactionId = Guid.NewGuid().ToString() }, isClosed: true));
+    }
+
+    /// <summary>The band, its words and its columns are there for whoever wants them, and the line always is. What is said of too few records is only said of that.</summary>
+    [Fact]
+    public async Task Money_at_hand_has_its_likely_range()
+    {
+        var html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand", Ahead(likely: true));
+
+        Assert.Contains("In 12 months, likely $40,000 to $64,000: about eight times in ten, going by your own past.", html);
+        Assert.Equal(2, html.Split("class=\"likely\"").Length - 1);
+        Assert.Contains("Dec 2027: Money at hand $52,000; Likely $40,000 to $64,000", html);
+        Assert.Contains("Likely, low", html);
+        Assert.Matches("(?s)action=\"/prospera/forecast/range\".*?value=\"0\" aria-pressed=\"true\".*?Show the likely range", html);
+
+        html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-off", Ahead(likely: true), cookie: "prospera.likely-range=0");
+        Assert.Contains("Dec 2027: Money at hand $52,000<", html);
+        Assert.DoesNotContain("likely $", html);
+        Assert.DoesNotContain("Likely,", html);
+        Assert.DoesNotContain("class=\"likely\"", html);
+        Assert.Matches("(?s)value=\"1\" aria-pressed=\"false\"[^>]*>Show the likely range", html);
+
+        const string Later = "The likely range comes after a year and a half of records.";
+        Assert.DoesNotContain(Later, html);
+        html = await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-short", Ahead(likely: false, isShort: true));
+        Assert.Contains(Later, html);
+        Assert.DoesNotContain("Show the likely range", html);
+        Assert.DoesNotContain(Later, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-none", Ahead(likely: false)));
+        Assert.DoesNotContain("Money at hand", await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-person", Ahead(likely: false, isPerson: true)));
+
+        static RunForecastResponse Ahead(bool likely, bool isShort = false, bool isPerson = false)
+        {
+            var run = new RunForecastResponse
+            {
+                Start = Day(2026, 12, 29), End = Day(2027, 12, 31), LowestCashCents = 52_000_00, LowestCashOn = Day(2027, 12, 31), LikelyAfterMoreRecords = isShort, Assumptions = new() { Years = 1 },
+                Accounts = { new ForecastAccount { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction }, new ForecastAccount { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } },
+            };
+            for (var month = -1; month <= 12; month++)
+            {
+                var on = month < 0 ? new DateOnly(2026, 12, 29) : new DateOnly(2027, 1, 1).AddMonths(month).AddDays(-1);
+                var (cents, half) = (60_000_00 - (Math.Max(month, 0) * 666_67) + (month == 12 ? 4 : 0), Math.Max(month, 0) * 1_000_00);
+                run.Points.Add(new ForecastPoint { Date = Day(on.Year, on.Month, on.Day), BalancesCents = { 10_000_00, cents - 10_000_00 }, NetWorthCents = cents, AssetsCents = cents, MoneyInCents = 9_000_00, MoneyOutCents = 9_666_67 });
+                var one = new ForecastAtHand { Date = Day(on.Year, on.Month, on.Day), Cents = cents };
+                if (likely) (one.LowCents, one.HighCents) = (cents - half, cents + half);
+                if (!isPerson) run.AtHand.Add(one);
+            }
+
+            return run;
+        }
     }
 
     private sealed class Drawn : ComponentBase

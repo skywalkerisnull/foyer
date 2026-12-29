@@ -231,6 +231,12 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             // It is of the household's averages together, and nothing says what a person's part of it is.
             Hindsight = person is null && built.Judged is { } judged ? new() { Days = judged.Days, Ways = { judged.Steps.Select(ToMessage) } } : null,
         };
+        if (person is null && ran.Changes.Count == 0 && !built.IsForAssistant)
+        {
+            response.AtHand.Add(AtHand(built, response));
+            response.LikelyAfterMoreRecords = built.Likely is { Halves: null };
+        }
+
         if (byPerson)
         {
             response.People.Add(ran.Result.Plan.People.OrderBy(p => p.CreatedOrder)
@@ -244,6 +250,27 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         }
 
         return response;
+    }
+
+    /// <summary>Whether what an account holds, or a card owes, is in the money at hand.</summary>
+    internal static bool IsAtHand(AccountKind kind) => kind.HoldsCash() || kind == AccountKind.CreditCard;
+
+    /// <summary>Up to the last of twelve whole months, as the money in and out of each is shown: the rest of this month isn't one, unless it begins today.</summary>
+    private static IEnumerable<ForecastAtHand> AtHand(BuiltPlan built, RunForecastResponse run)
+    {
+        List<int> its = [.. run.Accounts.Index().Where(a => IsAtHand(a.Item.Kind)).Select(a => a.Index)];
+        if (its.Count == 0) yield break;
+        foreach (var point in run.Points.Take((run.Start.Day == 1 ? 1 : 2) + 12))
+        {
+            var one = new ForecastAtHand { Date = point.Date, Cents = its.Sum(i => point.BalancesCents[i]) };
+            if (built.Likely is { Halves: not null } likely)
+            {
+                var half = likely.Half(Web.DayText.ToDay(point.Date).DayNumber - built.Plan.Start.DayNumber);
+                (one.LowCents, one.HighCents) = (one.Cents - half, one.Cents + half);
+            }
+
+            yield return one;
+        }
     }
 
     /// <summary>What a scenario bought: the car or property, or the loan for it.</summary>

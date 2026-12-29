@@ -47,7 +47,7 @@ else
                 case "balances": <BalancesAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
                 case "worth": <NetWorthAhead Ask="ask" Shown="shown" People="people" Whose="@Whose" Rough="@NextSteps.Steps(run.Gaps, names).Count" /> break;
                 case "debts": <DebtsAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
-                default: <CashAhead Ask="ask" Run="run" Shown="shown" People="people" /> break;
+                default: <CashAhead Ask="ask" Run="run" Shown="shown" People="people" /><AtHandAhead Run="run" ShowsLikely="@(Settings.Get(ProsperaSettings.LikelyRange, Context) == ProsperaSettings.On)" /> break;
             }
         </div>
     </div>

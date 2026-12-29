@@ -8,7 +8,8 @@ namespace Prospera.Server.Forecasts.Signals;
 /// <param name="Since">When its records begin, whether or not it had a payment then.</param>
 /// <param name="IsTransfer">Whether it is between two accounts, and so has no words to go by and only its own payments to be like.</param>
 /// <param name="Group">What it was split from: a budget's money one way. The ordinary rule goes by all of that together, so with nothing found it says what it would without a split. Null is alone.</param>
-internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, string? Group = null);
+/// <param name="AtHand">What its payments do to the money at hand, which is in the everyday, offset and savings accounts less what cards owe: 1 when they are added to it with their sign, -1 when a transfer takes them from it, 0 when a transfer stays within it or never touches it.</param>
+internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, string? Group = null, int AtHand = 1);
 
 /// <summary>The rule for ordinary weeks that the steps build on. Everything it is given is from before the day it is asked on.</summary>
 /// <param name="payments">Those in the weeks that are to count, of all flows of its group.</param>

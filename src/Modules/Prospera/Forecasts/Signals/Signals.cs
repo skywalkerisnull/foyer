@@ -38,7 +38,8 @@ internal sealed record StepUse(Step Step, bool IsUsed, DateOnly? Since, Errors W
 /// <param name="Steps">Those there was a choice of, in the order they build on each other. None when all is turned off, and then no days were stood on.</param>
 /// <param name="Plain">How far off the plain average would have been.</param>
 /// <param name="Stands">How many days were stood on. With fewer than <see cref="Hindsight.LeastStands"/> nothing was chosen by them.</param>
-internal sealed record HouseholdSignals(IReadOnlyList<FlowSignal> Flows, Step Used, IReadOnlyList<StepUse> Steps, Errors Plain, int Stands);
+/// <param name="Likely">How far off the money at hand is likely to be. Null when all is turned off, or there is nothing to go by.</param>
+internal sealed record HouseholdSignals(IReadOnlyList<FlowSignal> Flows, Step Used, IReadOnlyList<StepUse> Steps, Errors Plain, int Stands, Likely? Likely = null);
 
 /// <summary>Tells what goes on in a household's payments from what happened once. The one way in from outside.</summary>
 internal static class SignalFinder
@@ -47,13 +48,14 @@ internal static class SignalFinder
     /// <param name="isOn">Whether the steps are used at all. If not, it is the ordinary rule, and nothing is judged.</param>
     /// <param name="ordinary">The rule that the steps build on. Null is <see cref="Estimators.AsItIs"/>.</param>
     /// <param name="answers">What people said of payments, by the payment's id. It decides before any of the rules, turned on or off.</param>
+    /// <param name="planned">Spending that the forecast takes from envelopes. No average is asked of it: only the likely range goes by it too, as a plan isn't kept to better than its spending ever went by its average.</param>
     public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null,
-        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null)
+        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null, IReadOnlyList<PaymentFlow>? planned = null)
     {
         if (answers is { Count: > 0 })
         {
             // What was a one-off is taken away before anything is asked, so it is in no figure and makes nothing else a habit.
-            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records), caution, isOn, ordinary);
+            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records), caution, isOn, ordinary, planned: planned is null ? null : [.. planned.Select(f => f with { Payments = Without(f.Payments) })]);
             return found with { Flows = [.. found.Flows.Zip(flows, (signal, flow) => Answer(signal, flow, records, answers))] };
 
             IReadOnlyList<Payment> Without(IReadOnlyCollection<Payment> some) => [.. some.Where(p => !answers.TryGetValue(p.Id, out var said) || said != Data.PaymentSaid.OneOff)];
@@ -61,15 +63,20 @@ internal static class SignalFinder
 
         var rule = ordinary ?? Estimators.AsItIs;
         var known = new Records(records);
-        var wholes = flows.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
-        var now = flows.Select(f => f.Group is null ? Known.Now(f, known) : Known.Now(f, wholes[f.Group], known)).ToList();
+        var now = Now(flows);
         var stands = isOn ? Hindsight.Stands(flows) : [];
         Dictionary<Step, Estimator> ways = Enum.GetValues<Step>().ToDictionary(s => s, s => Estimators.Of(s, caution, rule));
         List<Step> judged = [.. ways.Keys];
         var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(j => ways[j])])).ToList();
         var past = judged.Select((step, i) => (step, i)).ToDictionary(j => j.step, j => errors.ConvertAll(e => e[j.i]));
         var (used, steps) = isOn ? Choice.Of(stands, past) : (Step.Recent, []);
-        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count);
+        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count, isOn ? Likely.Of([.. now, .. Now(planned ?? [])], ways[used]) : null);
+
+        List<Known> Now(IReadOnlyList<PaymentFlow> some)
+        {
+            var wholes = some.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
+            return [.. some.Select(f => f.Group is null ? Known.Now(f, known) : Known.Now(f, wholes[f.Group], known))];
+        }
     }
 
     /// <summary>Puts back what will happen again where the rules left it out. What they count already stays as it is.</summary>

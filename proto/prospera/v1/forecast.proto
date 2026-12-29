@@ -717,6 +717,28 @@ message RunForecastResponse {
   // The payments of the weeks its averages are of that a person answered about, oldest first, as far as the averages have them. Empty for an
   // assistant, and for a person's part.
   repeated ForecastAnswered answered = 17;
+  // The household's money at hand: what its everyday, offset and savings accounts hold, less what its cards owe. At the start and each
+  // month end up to the twelfth whole month. Empty for a person, for an assistant and with a what-if.
+  repeated ForecastAtHand at_hand = 18;
+  // Whether at_hand has no likely range only because the records are too short: it comes after a year and a half of them.
+  bool likely_after_more_records = 19;
+}
+
+// The money at hand on a day, and between which amounts it is likely to be: about eight times in ten, going by how far the averages of
+// recent weeks would have been off on the household's own past days. Where envelopes say what is spent, the amount goes by them, and the
+// range by how far all spending strayed from its averages: it doesn't make up for envelopes that have too little.
+// The range is only of what the forecast takes from averages: week-to-week spending, other money in, and transfers to and from other
+// accounts. It has nothing of recurring items that change, interest rates, prices or what nobody could know.
+message ForecastAtHand {
+  // The day. The first is as the first day began.
+  google.type.Date date = 1;
+  // What the forecast says: the sum of those accounts' balances at that point.
+  int64 cents = 2;
+  // The least it is likely to be. Not set, and the most neither, when the household turned off leaving out what is unusual, or when
+  // the records are too short to say.
+  optional int64 low_cents = 3;
+  // The most it is likely to be.
+  optional int64 high_cents = 4;
 }
 
 // A payment or transfer that a person said was a one-off or will happen again.

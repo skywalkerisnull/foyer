@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Foyer.Tests;
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Data;
 using Prospera.Server.Web;
 using static Prospera.IntegrationTests.Household;
 
@@ -68,6 +69,9 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Equal((900_00, Day(2026, 12, 1), true), Assert.Single(said.OneOffs) is var one ? (one.Cents, one.Date, one.Unusual) : default);
         Assert.All(run.Gaps, g => Assert.DoesNotContain("Tyres", g.Message, StringComparison.OrdinalIgnoreCase));
         Assert.Equal([HindsightKind.PlainAverage, HindsightKind.SeldomAndLarge, HindsightKind.UsualSizes], run.Hindsight.Ways.Select(w => w.Kind));
+        // A year of records is too little for a likely range, and it says when that comes.
+        Assert.True(run.LikelyAfterMoreRecords);
+        Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         var page = await browser.ReadPageAsync("/prospera/forecast/details");
         Assert.Contains("$900.00 on 1 December 2026", page);
@@ -89,6 +93,51 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Equal(119_24, Weekly(run, ForecastGapKind.SpendingFromHistory));
         Assert.DoesNotContain(run.Gaps, g => g.OneOffs.Count > 0);
         Assert.Null(run.Hindsight);
+    }
+
+    /// <summary>Ninety weeks of uneven spending, on a card too. The line is the same accounts' balances to the cent, and the range is around it for as long as the household leaves out what is unusual.</summary>
+    [Fact]
+    public async Task Money_at_hand_has_a_likely_range_after_a_year_and_a_half()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        var subject = ProsperaFixture.NewSubject();
+        using var home = await CreateAsync(fixture, host, subject);
+        var accounts = new List<Account>();
+        foreach (var (kind, opening) in new[] { (AccountKind.Transaction, 90_000_00L), (AccountKind.Savings, 20_000_00), (AccountKind.CreditCard, -1_000_00) })
+        {
+            var request = home.NewJointAccount(kind, opening);
+            request.OpeningDate = Day(2025, 3, 1);
+            accounts.Add(await home.AddAsync(request));
+        }
+
+        var food = (await home.AddCategoryAsync()).Id;
+        for (var week = 89; week >= 0; week--) await home.SpendAsync(accounts[week % 5 == 0 ? 2 : 0], Friday(week), -(300_00 + (week * 37 % 11 * 40_00)), "Any Shop", food);
+        await home.SpendAsync(accounts[0], Day(2026, 12, 27), 1);
+
+        var run = await RunAsync(home);
+
+        Assert.Equal(14, run.AtHand.Count);
+        Assert.False(run.LikelyAfterMoreRecords);
+        Assert.All(run.AtHand.Zip(run.Points), p => Assert.Equal((p.Second.Date, p.Second.BalancesCents.Sum()), (p.First.Date, p.First.Cents)));
+        Assert.Equal((run.AtHand[0].Cents, run.AtHand[0].Cents), (run.AtHand[0].LowCents, run.AtHand[0].HighCents));
+        Assert.True(run.AtHand[^1].LowCents < run.AtHand[^1].Cents && run.AtHand[^1].Cents < run.AtHand[^1].HighCents);
+        Assert.Equal(run.AtHand.Select(a => a.HighCents - a.LowCents).Order(), run.AtHand.Select(a => a.HighCents - a.LowCents));
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        Assert.Contains($"In 12 months, likely {MoneyText.Dollars(run.AtHand[^1].LowCents)} to {MoneyText.Dollars(run.AtHand[^1].HighCents)}: about eight times in ten, going by your own past.", await browser.ReadPageAsync("/prospera/forecast"));
+
+        // One person's part has none.
+        Assert.Empty((await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1, PersonId = home.Alex.Id })).AtHand);
+
+        // An envelope says what is spent from then on, and it strays all the same.
+        await home.GetAsync<ListBudgetsResponse>("/prospera/v1/budgets");
+        await home.PostAsync<Envelope>($"/prospera/v1/budgets/{BudgetEntity.JointId}/envelopes", new CreateEnvelopeRequest { Name = "Food", Kind = EnvelopeKind.Spending, WeeklyCents = 400_00, CategoryIds = { food } });
+        var planned = await RunAsync(home);
+        Assert.True(planned.AtHand[^1].HasLowCents && planned.AtHand[^1].LowCents < planned.AtHand[^1].HighCents);
+
+        await ChooseAsync(home, "leave_out_unusual", "false");
+        run = await RunAsync(home);
+        Assert.Equal((14, false), (run.AtHand.Count, run.LikelyAfterMoreRecords));
+        Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
     }
 
     /// <summary>$2,000 a month to the agent, entered as a bill from January, and $2,900 to them once in November. The months before say nothing of that one.</summary>
@@ -153,6 +202,8 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Contains(told.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory && g.WeeklyCents > 0);
         Assert.All(told.Gaps, g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));
         Assert.Null(told.Hindsight);
+        Assert.True(own.AtHand.Count > 0 && own.LikelyAfterMoreRecords);
+        Assert.Equal((0, false), (told.AtHand.Count, told.LikelyAfterMoreRecords));
     }
 
     /// <summary>A saved what-if that ends a bill which was deleted since: a member is told which change and why, and an assistant only that there is one.</summary>
