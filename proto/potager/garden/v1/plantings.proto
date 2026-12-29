@@ -150,6 +150,8 @@ message Planting {
   string moved_says = 34;
   // The day it last moved to another bed, or the first it may have when nobody said. Empty when it never has. Output only.
   string last_moved_on = 35;
+  // Only in the answer to finishing it with seed kept, while the seed bank is off: that the packet is saved, and shows only when it's on. Pass it on. Output only.
+  string seed_says = 36;
 }
 
 message ListPlantingsRequest {
@@ -171,6 +173,8 @@ message ListPlantingsResponse {
 
 message CreatePlantingRequest {
   Planting planting = 1;
+  // It waited on a phone with no connection. Its packet is recorded though the seed bank has been turned off since: it was sown. Without this, a packet is refused while the seed bank is off.
+  bool waited = 2;
 }
 
 message CreatePlantingResponse {
@@ -198,6 +202,8 @@ message FinishPlantingRequest {
   string note = 4;
   // Seed was kept from it: adds a packet, saved that day, even when someone else had finished it already. Sent twice, it's one.
   bool save_seed = 5;
+  // It was recorded on a phone that may not have heard that the seed bank is off, so what was kept is saved though it is.
+  bool waited = 6;
 }
 
 message FinishPlantingResponse {

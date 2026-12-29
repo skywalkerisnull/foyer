@@ -19,8 +19,17 @@ public sealed record Crop(DateOnly Started, DateOnly? Ready, DateOnly? Finished 
 /// <summary>What the sum needs of a day's weather. What isn't known is null.</summary>
 public sealed record WaterDay(DateOnly Day, double? Et0Mm, double? RainMm, double? MaxC = null, bool Rough = false);
 
+/// <summary>When to have one filled, as the home has it (<see cref="GardenSettings"/>).</summary>
+/// <param name="Low">Low from this much of all it holds, 0 to 1.</param>
+/// <param name="Sooner">How many days before it's low, or before a hot day. Never less than one before a hot day: after the heat is too late.</param>
+/// <param name="HotFrom">What makes a day hot, in degrees.</param>
+public sealed record WaterWhen(double Low, int Sooner, double HotFrom)
+{
+    public static WaterWhen Usual { get; } = new(0.25, 1, 35);
+}
+
 /// <param name="Left">Of all it holds, 0 to 1.</param>
-/// <param name="FillBy">The day before it's first low, or before a hot day it wouldn't see out. Never in the past. Null when that's months away.</param>
+/// <param name="FillBy">As many days before it's first low, or before a hot day it wouldn't see out, as the home has it. Never in the past. Null when that's months away.</param>
 /// <param name="RainFilled">The last day rain filled it, when there was much to fill.</param>
 /// <param name="Drenched">A day in the last two with so much rain that the overflow is worth a look.</param>
 /// <param name="Hot">The hot day that brings filling it forward.</param>
@@ -29,9 +38,10 @@ public sealed record WaterDay(DateOnly Day, double? Et0Mm, double? RainMm, doubl
 /// <param name="Assumed">It was counted as planted, with nothing recorded in it.</param>
 /// <param name="NoWeather">There was nothing to go by, so days were taken as hot and dry ones.</param>
 /// <param name="RainToday">Rain is said for today. It isn't counted until the day's over: nobody says how much of it has fallen.</param>
-public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, DateOnly? RainFilled, DateOnly? Drenched, DateOnly? Hot, bool Rough, bool RainUnknown, bool Assumed = false, bool NoWeather = false, bool RainToday = false)
+/// <param name="LowFrom">What counts as low.</param>
+public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, DateOnly? RainFilled, DateOnly? Drenched, DateOnly? Hot, bool Rough, bool RainUnknown, bool Assumed = false, bool NoWeather = false, bool RainToday = false, double LowFrom = 0.25)
 {
-    public bool Low => Left <= Reservoir.Low;
+    public bool Low => Left <= LowFrom;
     public bool Empty => Left <= 0;
 }
 
@@ -41,18 +51,20 @@ public sealed record Level(double Left, DateOnly? FillBy, DateOnly? EmptyOn, Dat
 /// </summary>
 public static class Reservoir
 {
-    public const double Low = 0.25, StartingFactor = 1.2, LeastFactor = 0.5, MostFactor = 2.5;
-    public const double RainThatCounts = 2, Drenching = 25, HotFrom = 35;
+    public const double StartingFactor = 1.2, LeastFactor = 0.5, MostFactor = 2.5;
+    public const double RainThatCounts = 2, Drenching = 25;
     /// <summary>What evaporates on a hot day where nobody knows better: the most FAO-56's table 2 has for warm, humid places, and in the middle for dry ones.</summary>
     public const double HotDayEt0 = 7;
     private const int Ahead = 90;
+    private const double Margin = 0.15;
 
     /// <param name="usualEt0">For a month, 1 to 12.</param>
     /// <param name="filled">When it held <paramref name="from"/> of all it holds, by the clock at home, as is <paramref name="now"/>.</param>
-    public static Level Estimate(WickingBox box, IReadOnlyCollection<Crop> crops, IEnumerable<WaterDay> days, Func<int, double?> usualEt0, DateTime filled, DateTime now, double from = 1)
+    public static Level Estimate(WickingBox box, IReadOnlyCollection<Crop> crops, IEnumerable<WaterDay> days, Func<int, double?> usualEt0, DateTime filled, DateTime now, double from = 1, WaterWhen? when = null)
     {
         ArgumentNullException.ThrowIfNull(box);
         ArgumentNullException.ThrowIfNull(usualEt0);
+        when ??= WaterWhen.Usual;
         var by = days.GroupBy(d => d.Day).ToDictionary(g => g.Key, g => g.Last());
         var today = DateOnly.FromDateTime(now);
         var known = by.Values.Where(d => d.Et0Mm is not null).ToList();
@@ -87,7 +99,7 @@ public static class Reservoir
             }
 
             if (day < today) continue;
-            if (left <= Low * full) low ??= day;
+            if (left <= when.Low * full) low ??= day;
             if (left <= 0) empty ??= day;
         }
 
@@ -95,12 +107,13 @@ public static class Reservoir
         var share = (atNow ?? full * from) / full;
         // A small one may be low the day after it's filled. It's never asked for again the day it was filled to the top, unless it's low by then.
         var soonest = from >= 1 ? Later(first.AddDays(1), today) : today;
-        DateOnly? fillBy = share <= Low ? today : low is { } lowOn ? Later(lowOn.AddDays(-1), soonest) : null;
-        // On from one very hot day it would be low the next: filled before it.
-        DateOnly? hot = by.Values.Where(d => d.MaxC >= HotFrom && d.Day > today && ends.GetValueOrDefault(d.Day.AddDays(1), full) <= Low * full).Select(d => (DateOnly?)d.Day).Min();
-        if (hot is { } h && h.AddDays(-1) < fillBy) fillBy = Later(h.AddDays(-1), soonest);
+        DateOnly? fillBy = share <= when.Low ? today : low is { } lowOn ? Later(lowOn.AddDays(-when.Sooner), soonest) : null;
+        // On from one very hot day it would be low the next: filled before it, however late the home has the rest.
+        var before = -Math.Max(when.Sooner, 1);
+        DateOnly? hot = by.Values.Where(d => d.MaxC >= when.HotFrom && d.Day >= today.AddDays(Math.Min(when.Sooner, 1)) && ends.GetValueOrDefault(d.Day.AddDays(1), full) <= when.Low * full).Select(d => (DateOnly?)d.Day).Min();
+        if (hot is { } h && h.AddDays(before) < fillBy) fillBy = Later(h.AddDays(before), soonest);
         return new(share, fillBy, share <= 0 ? today : empty, rainFilled, drenched, hot is { } soon && fillBy <= soon ? hot : null, rough, by.Values.All(d => d.RainMm is null),
-            box.Unsaid, noWeather, by.GetValueOrDefault(today)?.RainMm >= RainThatCounts);
+            box.Unsaid, noWeather, by.GetValueOrDefault(today)?.RainMm >= RainThatCounts, when.Low);
     }
 
     /// <summary>
@@ -115,8 +128,11 @@ public static class Reservoir
     public static bool IsWell(Level level, int daysBefore, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(level);
-        return level.Left >= 0.4 && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(1));
+        return level.Left >= level.LowFrom + Margin && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(1));
     }
+
+    /// <summary>Whether what was found is well above low, by the same margin.</summary>
+    public static bool IsPlenty(FoundLeft found, double low) => Share(found) >= low + Margin;
 
     /// <summary>What was found, 0 to 1. Null when nobody looked.</summary>
     public static double? Share(FoundLeft found) => found switch
@@ -175,7 +191,7 @@ public static class Reservoir
     public static IEnumerable<string> Says(Level level, DateOnly today, bool hasFloat = false)
     {
         ArgumentNullException.ThrowIfNull(level);
-        if (level.Hot is { } hot) yield return $"Hot days coming: fill it before {(hot == today.AddDays(1) ? "tomorrow" : hot.ToString("dddd", Here))}.";
+        if (level.Hot is { } hot) yield return hot <= today ? "It's a hot day: fill it now." : $"Hot days coming: fill it before {(hot == today.AddDays(1) ? "tomorrow" : hot.ToString("dddd", Here))}.";
         if (level.RainFilled is { } rain && level.Left > 0.5) yield return $"{Whose(rain, today)} rain probably filled it.";
         if (level.Drenched is not null) yield return "After that much rain, check the overflow is running clear.";
         if (level.RainToday) yield return "Today's rain isn't counted until tomorrow.";

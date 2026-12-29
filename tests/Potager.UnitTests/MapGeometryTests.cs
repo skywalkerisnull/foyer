@@ -19,12 +19,15 @@ public sealed class MapGeometryTests
     }
 
     [Fact]
-    public void Everything_snaps_to_five_centimetres_and_fifteen_degrees()
+    public void Everything_goes_by_steps()
     {
         Assert.Equal([340, 345, 0, -5], new[] { 342, 343, 2.4, -2.5 }.Select(MapGeometry.Snap));
-        Assert.Equal([0, 15, 345, 0, 90], new[] { 7, 8, -15, 359, 450.0 }.Select(MapGeometry.SnapTurn));
+        // Turned otherwise under another step, it goes on to the next, and a quarter is from where it is.
+        Assert.Equal((30, 15, 110, 20), (MapGeometry.Turn(20, "on", 15), MapGeometry.Turn(20, "back", 15), MapGeometry.Turn(20, "quarter", 15), MapGeometry.Turn(20, "save", 15)));
+        Assert.Equal((0, 345, 60, 270), (MapGeometry.Turn(345, "on", 15), MapGeometry.Turn(0, "back", 15), MapGeometry.Turn(30, "on", 30), MapGeometry.Turn(180, "quarter", 45)));
         // An arrow goes on to the next five, that way.
         Assert.Equal((345, 340, 345, 335), (MapGeometry.Nudge(343, 1), MapGeometry.Nudge(343, -1), MapGeometry.Nudge(340, 1), MapGeometry.Nudge(340, -1)));
+        Assert.Equal((350, 300), (MapGeometry.Nudge(343, 1, 50), MapGeometry.Nudge(343, -1, 50)));
     }
 
     [Fact]

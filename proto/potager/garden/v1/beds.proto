@@ -108,7 +108,7 @@ message Water {
   string fill_by = 8;
   // The day it's probably empty.
   string empty_on = 9;
-  // A quarter or less.
+  // As low as the home calls low: a quarter or less, unless it's changed.
   bool low = 10;
   bool empty = 11;
   // RFC 3339, in UTC. Empty: never.
@@ -157,7 +157,7 @@ message FreeSpace {
 message Placement {
   int32 x_cm = 1;
   int32 y_cm = 2;
-  // Clockwise, 0 to 345 in steps of 15.
+  // Clockwise, 0 to 359. The map turns it in the steps the home chose.
   int32 turn_deg = 3;
   // Which area. Empty: the one it's in, or the only one there is.
   string area_id = 4;
@@ -199,6 +199,7 @@ message Bed {
   // Absent: not on the map, which stops nothing. Taken on create, and not on update.
   Placement placement = 13;
   // What it holds underneath, 5 to 2000, for a wicking box: a bed, raised bed or pot. Zero: it isn't one. A wicking box has no reminder to water it.
+  // Turning wicking boxes off (docs/adr/0012) changes neither this nor has_float: they're stored and answered as they are.
   int32 reservoir_litres = 14;
   // It has a float that shows how full it is. Only for a wicking box; no unless said.
   bool has_float = 19;

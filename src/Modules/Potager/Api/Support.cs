@@ -93,6 +93,8 @@ internal static class Revisions
 internal static class Rpc
 {
     public static RpcException NotFound(string what) => new(new Status(StatusCode.NotFound, $"{what} not found."));
+    /// <summary>Not a mistake in what was sent, so a phone's queue keeps it (<see cref="Web.Later"/>).</summary>
+    public static RpcException Off(string feature) => new(new Status(StatusCode.FailedPrecondition, Switches.Says(feature)));
     public static Guid Id(string id, string what) => Guid.TryParse(id, out var guid) ? guid : throw NotFound(what);
     public static string Day(this DateOnly? day) => day is { } d ? Day(d) : "";
     public static string Day(this DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

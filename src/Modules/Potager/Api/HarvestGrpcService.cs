@@ -9,8 +9,11 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier, Sprayings sprayings) : HarvestService.HarvestServiceBase
+public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier, Sprayings sprayings, IFeatures features, ISettings settings) : HarvestService.HarvestServiceBase
 {
+    private int PantryDays => settings.Get(GardenSettings.ToPantryWithin);
+    private static bool IsWaiting(HarvestEntity h) => h.PantryWanted && h.InPantryAt is null;
+
     public override async Task<ListHarvestsResponse> ListHarvests(ListHarvestsRequest request, ServerCallContext context)
     {
         var (user, ct) = (context.User(), context.CancellationToken);
@@ -35,6 +38,8 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     {
         var (said, user, ct) = (request.Harvest ?? new(), context.User(), context.CancellationToken);
         if (request.SaveSeed && !user.May(PotagerPolicies.Plan)) throw new RpcException(new Status(StatusCode.PermissionDenied, "The seed box is changed by whoever looks after the garden."));
+        var hidden = request.SaveSeed && !features.On(Switches.Seeds);
+        if (hidden && !request.Waited) Problems.Throw("save_seed", Switches.Says(Switches.Seeds));
         var problems = new Problems();
         var planting = Guid.TryParse(said.PlantingId, out var plantingId) ? await db.Plantings.Include(p => p.Plant).Include(p => p.Bed).FirstOrDefaultAsync(p => p.Id == plantingId, ct) : null;
         problems.Check(said.PlantingId.Length == 0 || planting is not null, "planting_id", "It's been removed. Choose another.");
@@ -57,7 +62,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         problems.Throw();
 
         // An assistant has Mise's own tool, so nothing is left waiting for it.
-        var wanted = request.PutInPantry && !user.IsAssistant() && HarvestRules.ForPantry(on, clock.Today);
+        var wanted = request.PutInPantry && !user.IsAssistant() && HarvestRules.ForPantry(on, clock.Today, PantryDays);
         // What a label says to leave, or may, is kept out of the kitchen.
         wanted = wanted && (await sprayings.NowAsync(ct, on)).Picked(new HarvestEntity { PlantId = plant!.Id, PlantingId = planting?.Id, TreeId = tree?.Id, PickedOn = on, RecordedAt = clock.Now }) is null;
         var harvest = new HarvestEntity
@@ -84,7 +89,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         if (planting is not null) await notifier.WithdrawAsync(PotagerModule.Id, Notifications.ReadyNotices.About(planting.Id.ToString()), ct: CancellationToken.None);
         // Theirs is saved. Whatever Mise says, or doesn't, it stays.
         var went = wanted ? await PutAsync(harvest.Id, owned: true, again: false, context) : Pantry.Unspecified;
-        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "" };
+        return new() { Harvest = await AgainAsync(harvest.Id, context), Pantry = went, SavedPacketId = kept?.Id.ToString() ?? "", SeedSays = hidden ? Switches.SeedKept : "" };
     }
 
     [Authorize(Policy = PotagerPolicies.Harvests)]
@@ -121,7 +126,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         var harvest = await db.Harvests.AsNoTracking().Include(h => h.Plant).FirstOrDefaultAsync(h => h.Id == id, ct) ?? throw Rpc.NotFound("Harvest");
         // There it would be "Ready to pick", which what's sprayed since isn't.
         var now = await sprayings.NowAsync(ct, harvest.PickedOn);
-        if (!HarvestRules.ForPantry(harvest.PickedOn, clock.Today) || now.Picked(harvest) is not null || now.Withheld(harvest)) return Pantry.Unspecified;
+        if (!HarvestRules.ForPantry(harvest.PickedOn, clock.Today, PantryDays, IsWaiting(harvest)) || now.Picked(harvest) is not null || now.Withheld(harvest)) return Pantry.Unspecified;
         if (harvest.InPantryAt is not null && !again) return Pantry.Ready;
         // One that was removed was a mistake, and doesn't count.
         var newer = await db.Harvests.AnyAsync(h => h.PlantId == plant && h.InPantryAt != null && h.PickedOn > harvest.PickedOn, ct);
@@ -177,7 +182,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     private Harvest ToContract(HarvestEntity h, HomePeople everyone, bool mayDelete, AreaNames areas, SpraysNow sprayed)
     {
         var held = sprayed.Picked(h);
-        var may = held is null && HarvestRules.ForPantry(h.PickedOn, clock.Today) && !sprayed.Withheld(h);
+        var may = held is null && HarvestRules.ForPantry(h.PickedOn, clock.Today, PantryDays, IsWaiting(h)) && !sprayed.Withheld(h);
         return new()
         {
             Id = h.Id.ToString(), PlantId = h.PlantId.ToString(), PlantName = h.Plant.Name, PlantingId = h.PlantingId?.ToString() ?? "", TreeId = h.TreeId?.ToString() ?? "", BedName = (h.Planting?.Bed ?? h.Tree)?.Name ?? "", AreaName = areas.Of(h.Planting?.Bed ?? h.Tree), PickedOn = h.PickedOn.Day(),

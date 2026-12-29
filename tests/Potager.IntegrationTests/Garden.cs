@@ -14,6 +14,14 @@ internal static class Garden
     public static Task<Arrangement> StartAsync(Services services, bool split, string[]? parts = null, params string[] extra) =>
         Arrangement.StartAsync(services, split, parts ?? ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], Arrangement.NoRounds, extra);
 
+    /// <summary>Says where home is and waits for its weather, with no rain.</summary>
+    public static async Task DryAsync(this Arrangement foyer, HttpClient api)
+    {
+        foyer.Weather.Rain = 0;
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow" }, Ct)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 150 && ((string?)(await api.ReadAsync("/potager/v1/garden"))["weatherLine"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+    }
+
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow.AddHours(10));
     public static string Day(int fromToday) => Today.AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 

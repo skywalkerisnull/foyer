@@ -1,5 +1,6 @@
 @page "/potager/spray"
 @inject PotagerClient Api
+@inject IFeatures Features
 @inject GardenClock Clock
 <PageTitle>Spray</PageTitle>
 @if (removed)
@@ -13,7 +14,7 @@
         </section>
     </div>
 }
-else if (outlook is not null)
+else if (ready)
 {
     <div class="wrap narrow">
         <div class="head"><h1>Spray</h1></div>
@@ -25,13 +26,16 @@ else if (outlook is not null)
         {
             @foreach (var asked in sprays.Sprays.Where(s => s.HasAskedDays || s.AskedToCheck).DistinctBy(s => s.ProductId)) { <div class="note"><p>You've changed the days before picking for @asked.ProductName. <a href="/potager/spray/products/@asked.ProductId">Were they wrong before too?</a></p></div> }
         }
-        @if (products.Count > 0)
+        @if (!on) { <section><p>Spraying is turned off, so nothing new is recorded. What was sprayed is kept, and still says when to pick.</p></section> }
+        @if (on && products.Count > 0)
         {
             <nav class="areas" aria-label="For">
                 <a href="/potager/spray" aria-current="@(product is null ? "page" : null)">Anything</a>
                 @foreach (var p in products) { <a href="/potager/spray?for=@p.Id" aria-current="@(p.Id == product?.Id ? "page" : null)">@p.Name</a> }
             </nav>
         }
+        @if (outlook is not null)
+        {
         <section id="outlook" data-worked="@Clock.Now.ToUnixTimeMilliseconds()">
             <div class="holds" style="@Left">
                 <h2>@outlook.Says</h2>
@@ -51,6 +55,7 @@ else if (outlook is not null)
                 </div>
             }
         </section>
+        }
         @if (sprays.NoPicking.Count > 0)
         {
             <section id="no-picking">
@@ -61,6 +66,8 @@ else if (outlook is not null)
                 }
             </section>
         }
+        @if (outlook is not null)
+        {
         @if (outlook.Next.Count > 0 || outlook.None.Length > 0)
         {
             <div class="holds" style="@Left"><section id="next">
@@ -80,6 +87,7 @@ else if (outlook is not null)
                 }
             </details>
         </section>
+        }
         <section id="diary">
             <h2>Diary</h2>
             @if (diary.Count == 0) { <p>Nothing sprayed yet@(product is null ? "" : " with this").</p> }
@@ -94,16 +102,16 @@ else if (outlook is not null)
         </section>
         <section>
             <h2>What we spray</h2>
-            @if (products.Count == 0) { <p>Nothing here yet.@(may ? " Add what's in the shed, from its label, and this page goes by that." : "")</p> }
+            @if (products.Count == 0) { <p>Nothing here@(on ? " yet" : "").@(may && on ? " Add what's in the shed, from its label, and this page goes by that." : "")</p> }
             @foreach (var p in products)
             {
                 var about = string.Join(" · ", new[] { p.UsedFor, p.RainFreeHours > 0 ? $"{p.RainFreeHours} hours without rain" : "", p.MaxC > 0 ? $"not above {p.MaxC}°" : "", GardenText.Withheld(p), p.BeeWarning ? "warns about bees" : "" }.Where(t => t.Length > 0));
                 @if (may) { <a class="li" href="/potager/spray/products/@p.Id"><span class="grow"><strong>@p.Name</strong><small>@about</small></span><Icon Name="right" /></a> }
                 else { <div class="li"><span class="grow"><strong>@p.Name</strong><small>@about</small></span></div> }
             }
-            @if (may) { <div class="btns"><a class="btn" href="/potager/spray/products/new">Add one</a></div> }
+            @if (may && on) { <div class="btns"><a class="btn" href="/potager/spray/products/new">Add one</a></div> }
         </section>
-        @if (outlook.Credit.Length > 0) { <p class="n credit">@if (outlook.CreditUrl.Length > 0) { <a href="@outlook.CreditUrl" rel="noreferrer">@outlook.Credit</a> } else { @outlook.Credit }</p> }
+        @if (outlook?.Credit.Length > 0) { <p class="n credit">@if (outlook.CreditUrl.Length > 0) { <a href="@outlook.CreditUrl" rel="noreferrer">@outlook.Credit</a> } else { @outlook.Credit }</p> }
     </div>
 }
 
@@ -118,7 +126,7 @@ else if (outlook is not null)
     private ListSpraysResponse sprays = new();
     private IReadOnlyList<Spray> diary = [];
     private SprayWait? wait;
-    private bool may, removed;
+    private bool may, removed, on, ready;
     private int Shown => All is null ? 10 : int.MaxValue;
     private static DateTimeOffset Read(string at) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture);
     private string At(string at) => GardenText.Moment(at, Clock);
@@ -137,6 +145,7 @@ else if (outlook is not null)
     protected override async Task OnInitializedAsync()
     {
         may = Context.User.May(PotagerPolicies.Spray);
+        on = Features.On(Switches.Spraying);
         products = [.. (await Api.SprayProductsAsync(Context.RequestAborted)).Where(p => !p.PutAway)];
         product = products.FirstOrDefault(p => p.Id == For);
         // Never the answer for anything in its place, which is looser.
@@ -144,6 +153,8 @@ else if (outlook is not null)
         if (removed) return;
         sprays = await Api.SpraysAsync(ct: Context.RequestAborted);
         diary = [.. sprays.Sprays.Where(s => product is null || s.ProductId == product.Id)];
+        ready = true;
+        if (!on) return;
         outlook = await Api.SprayOutlookAsync(product?.Id ?? "", Context.RequestAborted);
         wait = outlook.Waits.FirstOrDefault(w => w.ProductId == (product?.Id ?? ""));
     }

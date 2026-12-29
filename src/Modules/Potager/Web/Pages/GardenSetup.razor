@@ -1,5 +1,6 @@
 @page "/potager/garden/setup"
 @attribute [Authorize(Policy = PotagerPolicies.Plan)]
+@attribute [NeedsFeature(Switches.Map)]
 @inject PotagerClient Api
 @inject NavigationManager Nav
 <PageTitle>@title</PageTitle>

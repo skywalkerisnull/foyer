@@ -6,13 +6,15 @@ public readonly record struct Rect(int X, int Y, int Width, int Length, int Turn
 /// <summary>The garden from above, in whole centimetres: x across and y down from its top left corner, turned clockwise about the centre. assets/map.js does the same to what's dragged.</summary>
 public static class MapGeometry
 {
-    public const int Step = 5, TurnStep = 15, LeastGarden = 100, MostGarden = 20_000, LeastBed = 10, MostBed = 5_000;
+    public const int Step = 5, LeastGarden = 100, MostGarden = 20_000, LeastBed = 10, MostBed = 5_000;
 
     public static int Snap(double cm) => (int)Math.Round(cm / Step, MidpointRounding.AwayFromZero) * Step;
-    public static int SnapTurn(double degrees) => (((int)Math.Round(degrees / TurnStep, MidpointRounding.AwayFromZero) * TurnStep) % 360 + 360) % 360;
+    /// <summary>On to the next step, that way. What isn't on one goes less than a whole one.</summary>
+    public static int Nudge(int at, int way, int step = Step) => way > 0 ? (int)Math.Floor(at / (double)step + 1) * step : (int)Math.Ceiling(at / (double)step - 1) * step;
 
-    /// <summary>On to the next five centimetres, that way.</summary>
-    public static int Nudge(int cm, int way) => way > 0 ? (int)Math.Floor(cm / (double)Step + 1) * Step : (int)Math.Ceiling(cm / (double)Step - 1) * Step;
+    /// <summary>What a button for turning does: "back" and "on" by a step, and "quarter" a quarter from where it is.</summary>
+    public static int Turn(int degrees, string? press, int step) => Round(press switch { "back" => Nudge(degrees, -1, step), "on" => Nudge(degrees, 1, step), "quarter" => degrees + 90, _ => degrees });
+    public static int Round(int degrees) => (degrees % 360 + 360) % 360;
 
     public static bool Inside(int x, int y, int gardenWidth, int gardenLength) => x >= 0 && y >= 0 && x <= gardenWidth && y <= gardenLength;
     public static (int X, int Y) Keep(int x, int y, int gardenWidth, int gardenLength) => (Math.Clamp(x, 0, gardenWidth), Math.Clamp(y, 0, gardenLength));

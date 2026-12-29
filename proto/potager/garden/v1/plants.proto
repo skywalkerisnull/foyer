@@ -311,7 +311,7 @@ message PlantNow {
   Plant plant = 1;
   // The last day of its window; empty when it can go in all year.
   string until = 2;
-  // Whether that's within three weeks.
+  // Whether that's within what the home calls the last weeks: three, unless it's changed.
   bool last_weeks = 3;
   // Whether some has gone in already since the window opened.
   bool started = 4;

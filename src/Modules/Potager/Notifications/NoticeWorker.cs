@@ -1,15 +1,16 @@
 namespace Potager.Notifications;
 
-/// <summary>Looks every minute: people choose the time to the minute.</summary>
-internal sealed class NoticeWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<NoticeWorker> log) : BackgroundService
+/// <summary>Looks every so often (<see cref="Rules.GardenSettings.NoticesLook"/>): people choose the time to the minute.</summary>
+internal sealed class NoticeWorker(IServiceScopeFactory scopes, TimeProvider clock, ISettings settings, ILogger<NoticeWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1), clock);
+        using var timer = new PeriodicTimer(settings.Get(Rules.GardenSettings.NoticesLook, Whom.Platform), clock);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
+                timer.Period = settings.Get(Rules.GardenSettings.NoticesLook, Whom.Platform);
                 await RoundAsync("ready notices", s => s.GetRequiredService<ReadyNotices>().RunOnceAsync(stoppingToken), stoppingToken);
                 await RoundAsync("fill notices", s => s.GetRequiredService<FillNotices>().RunOnceAsync(stoppingToken), stoppingToken);
                 await RoundAsync("frost notices", s => s.GetRequiredService<FrostNotices>().RunOnceAsync(stoppingToken), stoppingToken);

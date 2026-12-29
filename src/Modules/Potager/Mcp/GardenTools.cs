@@ -45,7 +45,7 @@ public enum SetOut { Block = 1, Rows }
 
 /// <summary>The garden for assistants. Each tool calls the API as the person asking, and answers in the names the proto documents.</summary>
 [McpServerToolType]
-internal sealed class GardenTools(PotagerClient api)
+internal sealed class GardenTools(PotagerClient api, IFeatures features)
 {
     public const string Guide =
         """
@@ -81,6 +81,8 @@ internal sealed class GardenTools(PotagerClient api)
     [McpServerTool(Name = "update_bed", Title = "Change a bed", Destructive = true, Idempotent = true, OpenWorld = false), Description("Changes a bed, pot or tree. Only what's given changes; 0 stops a reminder.")]
     public async Task<string> UpdateBed([Description(FromBeds)] string bedId, string? name = null, GrowsIn? kind = null, string? size = null, Light? sun = null, string? note = null, int? waterEveryDays = null, int? feedEveryWeeks = null, [Description(Litres)] int? reservoirLitres = null, [Description(Floats)] bool? hasFloat = null, CancellationToken ct = default)
     {
+        // What it holds isn't in what's read here, so it can't be told apart from what's asked.
+        if ((reservoirLitres is not null || hasFloat is not null) && !features.On(Switches.Wicking)) throw new ApiValidationException(Switches.Says(Switches.Wicking), new Dictionary<string, string>());
         var bed = Find(await api.BedsAsync(ct), b => b.Id, bedId, "list_beds").Clone();
         bed.Growing.Clear();
         (bed.Name, bed.Kind, bed.Size, bed.Sun) = (name ?? bed.Name, kind is { } k ? (BedKind)k : bed.Kind, size ?? bed.Size, sun is { } s ? (Sun)s : bed.Sun);
