@@ -54,8 +54,7 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
-        var everyday = await home.AddAsync(opening: 50_000_00);
-        var savings = await home.AddAsync(AccountKind.Savings, opening: 20_000_00);
+        var (everyday, savings) = (await OpenedAsync(AccountKind.Transaction, 50_000_00), await OpenedAsync(AccountKind.Savings, 20_000_00));
         for (var on = new DateOnly(2025, 1, 7); on < Today; on = on.AddDays(14)) await MoveAsync(home, everyday, savings, on, 200_00);
         foreach (var (weeks, cents) in new[] { (61, 1_300_00L), (47, 1_200_00L), (24, 1_300_00L), (12, 1_150_00L), (5, 1_250_00L) }) await MoveAsync(home, savings, everyday, Today.AddDays(-7 * weeks), cents);
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
@@ -67,6 +66,13 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.InRange(balances[^1] - balances[0], 400_00, 1_000_00);
         Assert.DoesNotContain(run.Gaps, g => g.Kind == ForecastGapKind.OneOffTransferLeftOut);
         Assert.Contains("are the average of these weeks, except that large withdrawals are counted as often as they came in the last year.", Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory).Message);
+
+        Task<Account> OpenedAsync(AccountKind kind, long opening)
+        {
+            var request = home.NewAccount(kind, opening);
+            request.OpeningDate = Day(2025, 1, 1);
+            return home.AddAsync(request);
+        }
     }
 
     /// <summary>$2,000 a month is recurring, so a year of it doesn't make $5,000 that moved once a habit.</summary>
