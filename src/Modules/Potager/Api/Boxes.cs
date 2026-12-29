@@ -124,7 +124,9 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
             }
         }
 
-        var fill = new FillEntity { Id = id, BedId = bedId, FilledAt = filled, Found = (short)found, OnlyLooked = onlyLooked, FactorBefore = bed.WaterFactor, FactorAfter = learned, ExpectedLeft = expected is { } left ? (decimal)Math.Round(left, 2) : null, FilledBy = who };
+        var fill = new FillEntity { Id = id, BedId = bedId, FilledAt = filled, Found = (short)found, OnlyLooked = onlyLooked, FactorBefore = bed.WaterFactor, FactorAfter = learned,
+            // One that waited on a phone while they were off is only heard of now: the gap goes on after it.
+            Unwatched = last is { Unwatched: true } && at < clock.Now, ExpectedLeft = expected is { } left ? (decimal)Math.Round(left, 2) : null, FilledBy = who };
         db.Fills.Add(fill);
         bed.WaterFactor = learned;
         Guid[] earlier = [.. since.Select(f => f.Id)];
@@ -146,6 +148,9 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         var fill = await db.Fills.FirstOrDefaultAsync(f => f.Id == id, ct) ?? throw Rpc.NotFound("Fill");
         if (!May(fill, who, anyones)) return false;
         if (latest[0].Id == id) bed.WaterFactor = fill.FactorBefore;
+        // The gap is after the one before it now.
+        if (fill.Unwatched) await db.Fills.Where(f => f.BedId == bedId && f.Id != id && (f.FilledAt < fill.FilledAt || (f.FilledAt == fill.FilledAt && f.Id < id))).OrderByDescending(f => f.FilledAt).ThenByDescending(f => f.Id).Take(1)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Unwatched, true), ct);
         db.Fills.Remove(fill);
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);

@@ -209,22 +209,35 @@ public sealed partial class SwitchTests(Services services)
         var box = await api.BedAsync(also: new { name = "Box 1", kind = "BED_KIND_RAISED", widthCm = 240, lengthCm = 120, reservoirLitres = 100, waterEveryDays = 3 });
         await foyer.DryAsync(api);
         await api.PlantingAsync("Tomatoes", box, 100, 0);
-        await api.AddAsync($"{Beds}/{box}:fill", new { filledAt = DateTime.UtcNow.AddDays(-21).ToString("O") });
+        async Task<(string Id, double Before, double After)> FillAsync(string? found = null, int daysAgo = 0)
+        {
+            var fill = (await api.AddAsync($"{Beds}/{box}:fill", new { found = found ?? "FOUND_UNSPECIFIED", filledAt = daysAgo == 0 ? "" : DateTime.UtcNow.AddDays(-daysAgo).ToString("O") }))["fill"]!;
+            return ((string)fill["id"]!, (double)fill["factorBefore"]!, (double)fill["factorAfter"]!);
+        }
+
+        await FillAsync(daysAgo: 21);
         await TurnAsync(api, Switches.Wicking, false);
         await using (var scope = foyer.Of("potager").Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<FillNotices>().RunOnceAsync(Ct);
         await TurnAsync(api, Switches.Wicking, true);
 
-        async Task<(double, double)> TaughtAsync(object body)
+        // One from meanwhile was held on a phone until now, and the gap goes on after it. Taken back, it's after the one before.
+        foreach (var takenBack in new[] { false, true })
         {
-            var fill = (await api.AddAsync($"{Beds}/{box}:fill", body))["fill"]!;
-            return ((double)fill["factorBefore"]!, (double)fill["factorAfter"]!);
+            var held = await FillAsync(daysAgo: 17);
+            if (takenBack) (await api.DeleteAsync("/potager/v1/fills/" + held.Id, Ct)).EnsureSuccessStatusCode();
+            // It was watered by hand meanwhile, so half left says nothing of how much it uses.
+            var after = await FillAsync("FOUND_ABOUT_HALF");
+            Assert.Equal((1.2, 1.2), (after.Before, after.After));
+            (await api.DeleteAsync("/potager/v1/fills/" + after.Id, Ct)).EnsureSuccessStatusCode();
+            if (!takenBack) (await api.DeleteAsync("/potager/v1/fills/" + held.Id, Ct)).EnsureSuccessStatusCode();
         }
 
-        // It was watered by hand meanwhile, so half left says nothing of how much it uses.
-        Assert.Equal((1.2, 1.2), await TaughtAsync(new { found = "FOUND_ABOUT_HALF", filledAt = DateTime.UtcNow.AddDays(-4).ToString("O") }));
-        // From then on it learns as before.
-        var (before, after) = await TaughtAsync(new { found = "FOUND_EMPTY" });
-        Assert.True(before < after, $"{before} {after}");
+        // From one that's recorded as it's filled, it learns as before.
+        await FillAsync();
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        await using (var command = data.CreateCommand("UPDATE potager.fills SET filled_at = filled_at - interval '4 days'")) await command.ExecuteNonQueryAsync(Ct);
+        var learned = await FillAsync("FOUND_EMPTY");
+        Assert.True(learned.Before < learned.After, $"{learned.Before} {learned.After}");
     }
 
     [Fact]
