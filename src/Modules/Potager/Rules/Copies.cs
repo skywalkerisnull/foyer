@@ -6,7 +6,6 @@ namespace Potager.Rules;
 /// <summary>More beds like one that's there: what they're called and where they go.</summary>
 public static partial class Copies
 {
-    /// <summary>As many as one person's changes to the map can be undone, unless the home has it otherwise.</summary>
     public const int Most = 20;
     private const int Far = 40;
     /// <summary>How far apart they go, in centimetres, unless the home has it otherwise.</summary>

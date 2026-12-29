@@ -21,7 +21,7 @@ public sealed record WaterDay(DateOnly Day, double? Et0Mm, double? RainMm, doubl
 
 /// <summary>When to have one filled, as the home has it (<see cref="GardenSettings"/>).</summary>
 /// <param name="Low">Low from this much of all it holds, 0 to 1.</param>
-/// <param name="Sooner">How many days before it's low, or before a hot day.</param>
+/// <param name="Sooner">How many days before it's low, or before a hot day. Never less than one before a hot day: after the heat is too late.</param>
 /// <param name="HotFrom">What makes a day hot, in degrees.</param>
 public sealed record WaterWhen(double Low, int Sooner, double HotFrom)
 {
@@ -56,6 +56,7 @@ public static class Reservoir
     /// <summary>What evaporates on a hot day where nobody knows better: the most FAO-56's table 2 has for warm, humid places, and in the middle for dry ones.</summary>
     public const double HotDayEt0 = 7;
     private const int Ahead = 90;
+    private const double Margin = 0.15;
 
     /// <param name="usualEt0">For a month, 1 to 12.</param>
     /// <param name="filled">When it held <paramref name="from"/> of all it holds, by the clock at home, as is <paramref name="now"/>.</param>
@@ -107,9 +108,10 @@ public static class Reservoir
         // A small one may be low the day after it's filled. It's never asked for again the day it was filled to the top, unless it's low by then.
         var soonest = from >= 1 ? Later(first.AddDays(1), today) : today;
         DateOnly? fillBy = share <= when.Low ? today : low is { } lowOn ? Later(lowOn.AddDays(-when.Sooner), soonest) : null;
-        // On from one very hot day it would be low the next: filled before it.
-        DateOnly? hot = by.Values.Where(d => d.MaxC >= when.HotFrom && d.Day > today && ends.GetValueOrDefault(d.Day.AddDays(1), full) <= when.Low * full).Select(d => (DateOnly?)d.Day).Min();
-        if (hot is { } h && h.AddDays(-when.Sooner) < fillBy) fillBy = Later(h.AddDays(-when.Sooner), soonest);
+        // On from one very hot day it would be low the next: filled before it, however late the home has the rest.
+        var before = -Math.Max(when.Sooner, 1);
+        DateOnly? hot = by.Values.Where(d => d.MaxC >= when.HotFrom && d.Day >= today.AddDays(Math.Min(when.Sooner, 1)) && ends.GetValueOrDefault(d.Day.AddDays(1), full) <= when.Low * full).Select(d => (DateOnly?)d.Day).Min();
+        if (hot is { } h && h.AddDays(before) < fillBy) fillBy = Later(h.AddDays(before), soonest);
         return new(share, fillBy, share <= 0 ? today : empty, rainFilled, drenched, hot is { } soon && fillBy <= soon ? hot : null, rough, by.Values.All(d => d.RainMm is null),
             box.Unsaid, noWeather, by.GetValueOrDefault(today)?.RainMm >= RainThatCounts, when.Low);
     }
@@ -126,8 +128,11 @@ public static class Reservoir
     public static bool IsWell(Level level, int daysBefore, DateOnly today)
     {
         ArgumentNullException.ThrowIfNull(level);
-        return level.Left >= level.LowFrom + 0.15 && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(1));
+        return level.Left >= level.LowFrom + Margin && (level.FillBy is not { } by || by.AddDays(-daysBefore) > today.AddDays(1));
     }
+
+    /// <summary>Whether what was found is well above low, by the same margin.</summary>
+    public static bool IsPlenty(FoundLeft found, double low) => Share(found) >= low + Margin;
 
     /// <summary>What was found, 0 to 1. Null when nobody looked.</summary>
     public static double? Share(FoundLeft found) => found switch
@@ -186,7 +191,7 @@ public static class Reservoir
     public static IEnumerable<string> Says(Level level, DateOnly today, bool hasFloat = false)
     {
         ArgumentNullException.ThrowIfNull(level);
-        if (level.Hot is { } hot) yield return $"Hot days coming: fill it before {(hot == today.AddDays(1) ? "tomorrow" : hot.ToString("dddd", Here))}.";
+        if (level.Hot is { } hot) yield return hot <= today ? "It's a hot day: fill it now." : $"Hot days coming: fill it before {(hot == today.AddDays(1) ? "tomorrow" : hot.ToString("dddd", Here))}.";
         if (level.RainFilled is { } rain && level.Left > 0.5) yield return $"{Whose(rain, today)} rain probably filled it.";
         if (level.Drenched is not null) yield return "After that much rain, check the overflow is running clear.";
         if (level.RainToday) yield return "Today's rain isn't counted until tomorrow.";

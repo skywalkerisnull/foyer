@@ -44,7 +44,7 @@ public sealed class PotagerDbContext(DbContextOptions<PotagerDbContext> options)
                 t.HasCheckConstraint("ck_beds_kind", "kind BETWEEN 1 AND 4");
                 t.HasCheckConstraint("ck_beds_shape", "shape BETWEEN 1 AND 2 AND (shape = 1 OR width_cm IS NOT DISTINCT FROM length_cm)");
                 t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
-                t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+                t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 359");
                 t.HasCheckConstraint("ck_beds_sun", "sun BETWEEN 0 AND 3");
                 t.HasCheckConstraint("ck_beds_water", "water_every_days BETWEEN 1 AND 60");
                 t.HasCheckConstraint("ck_beds_feed", "feed_every_weeks BETWEEN 1 AND 52");

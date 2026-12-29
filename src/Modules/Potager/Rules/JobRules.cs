@@ -108,9 +108,11 @@ public static class JobRules
             return last >= ready.AddDays(-times.NearlyReady) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false, ready);
         }
 
+        // A tick puts off what's still a warning for a week at most.
+        var again = p.Held is null ? times.LookAgain : Math.Min(times.LookAgain, JobTimes.Usual.LookAgain);
         // A look before it was ready doesn't count now that it is.
-        if (last >= ready && today < last.Value.AddDays(times.LookAgain)) return null;
-        var from = last >= ready ? last.Value.AddDays(times.LookAgain) : ready;
+        if (last >= ready && today < last.Value.AddDays(again)) return null;
+        var from = last >= ready ? last.Value.AddDays(again) : ready;
         // Nobody knows how long it has to wait, so it isn't said to be ready.
         if (p.Held is not null) return new(key, CheckLabel(p.Name), where.TrimEnd(' ', '.'), true, from, CheckLabel: true);
         return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, from);

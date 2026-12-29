@@ -129,7 +129,7 @@ public sealed class Boxes(PotagerDbContext db, GardenClock clock, IWeather weath
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
         // The others that want filling are still in "Needs a look".
-        if (told && (!onlyLooked || Reservoir.Share((FoundLeft)found) >= 0.5)) await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
+        if (told && (!onlyLooked || Reservoir.IsPlenty((FoundLeft)found, settings.Filling().Low))) await notifier.WithdrawAsync(PotagerModule.Id, FillNotices.About, ct: CancellationToken.None);
         return fill;
     }
 

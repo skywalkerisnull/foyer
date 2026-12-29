@@ -38,6 +38,9 @@ public static class HarvestRules
 
     public static bool ForPantry(DateOnly picked, DateOnly today, int days = PantryDays) => picked <= today && picked >= today.AddDays(-days);
 
+    /// <summary>As the home has it, or what's usual for one that was wanted there and is waiting: fewer days since don't drop it.</summary>
+    public static bool ForPantry(DateOnly picked, DateOnly today, int days, bool waiting) => ForPantry(picked, today, waiting ? Math.Max(days, PantryDays) : days);
+
     /// <summary>Of those days: "in the last two weeks".</summary>
     public static string Lately(int days) => days switch { 1 => "today or yesterday", 7 => "in the last week", 14 => "in the last two weeks", _ => $"in the last {days} days" };
 

@@ -41,13 +41,16 @@ public sealed class GardenSettingsTests(Services services)
         page = WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/garden/edit?bed=" + bed, Ct));
         foreach (var has in new[] { "data-step=\"20\" data-turn=\"45\"", "Turn 45° clockwise", "Left 20 cm" }) Assert.Contains(has, page, StringComparison.Ordinal);
 
-        // Six more, 40 cm apart along its own row, and the last five can be undone.
+        // Six more, 40 cm apart along its own row. All of them can be undone, though the home remembers five.
         var more = (await api.AddAsync($"{Beds}/{bed}:copy", new { count = 6 })).All("beds");
         Assert.Equal((194, 134), ((int)more[0]!["placement"]!["xCm"]!, (int)more[0]!["placement"]!["yCm"]!));
         async Task<string?> LastAsync() => (string?)(await api.ReadAsync("/potager/v1/garden"))["lastMove"]?["id"];
+        for (var i = 0; i < 6; i++) await api.AddAsync($"/potager/v1/garden/moves/{await LastAsync()}:undo", new { });
+        Assert.Single((await api.ReadAsync(Beds)).All("beds"));
+        // One at a time, it's the latest five.
+        for (var x = 100; x < 107; x++) await api.AddAsync($"{Beds}/{bed}:place", new { placement = new { areaId = area, xCm = x, yCm = 100, turnDeg = 20 } });
         for (var i = 0; i < 5; i++) await api.AddAsync($"/potager/v1/garden/moves/{await LastAsync()}:undo", new { });
         Assert.Null(await LastAsync());
-        Assert.Equal(2, (await api.ReadAsync(Beds)).All("beds").Count);
 
         // Two days ago is gone, until they last longer.
         await api.AddAsync($"{Beds}/{bed}:place", new { placement = new { areaId = area, xCm = 120, yCm = 100, turnDeg = 20 } });

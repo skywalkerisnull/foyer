@@ -36,35 +36,35 @@ public static class GardenSettings
         "What's left of all it holds. Higher asks for it to be filled sooner.", (int)(100 * WaterWhen.Usual.Low), 25, 50)) with { Measure = "per cent", Group = Water, Feature = Switches.Wicking };
 
     public static readonly Setting<int> FillSooner = Homes(Setting.Number("potager.fill_sooner", Section + nameof(FillSooner), "Ask to fill a box ahead of when it's low by",
-        "And ahead of a hot day it wouldn't see out. At 0, it's asked on the day itself.", WaterWhen.Usual.Sooner, 0, 3)) with { Measure = "days", Group = Water, Feature = Switches.Wicking };
+        "At 0, it's asked on the day itself. Before a hot day that would leave it low, it's always at least a day ahead.", WaterWhen.Usual.Sooner, 0, 3)) with { Measure = "days", Group = Water, Feature = Switches.Wicking };
 
     /// <summary>Ours, and not a source's.</summary>
     public static readonly Setting<int> HotDay = Homes(Setting.Number("potager.hot_day", Section + nameof(HotDay), "A day is hot from",
-        "By the forecast. A box that such a day would leave low is filled before it. This is Foyer's own number.", (int)WaterWhen.Usual.HotFrom, 28, 42)) with { Measure = "degrees", Group = Water, Feature = Switches.Wicking };
+        "By the forecast. A box that such a day would leave low is filled before it. Higher asks later. This is Foyer's own number.", (int)WaterWhen.Usual.HotFrom, 28, 42)) with { Measure = "degrees", Group = Water, Feature = Switches.Wicking };
 
     public static readonly Setting<int> LookAgain = Homes(Setting.Number("potager.look_again", Section + nameof(LookAgain), "Look at what's been picked again after",
-        "What's ready comes back to Jobs then, until it's finished.", JobTimes.Usual.LookAgain, 1, 30)) with { Measure = "days", Group = Jobs };
+        "What's ready comes back to Jobs then, until it's finished. One whose label has to be checked first comes back within 7 days, whatever this is.", JobTimes.Usual.LookAgain, 1, 30)) with { Measure = "days", Group = Jobs };
 
     public static readonly Setting<int> NearlyReady = Homes(Setting.Number("potager.nearly_ready", Section + nameof(NearlyReady), "Something is nearly ready from",
         "Before the day it could first be picked. It's in Jobs to be looked at.", JobTimes.Usual.NearlyReady, 1, 30)) with { Measure = "days", Group = Jobs };
 
     public static readonly Setting<int> ToPantryWithin = Homes(Setting.Number("potager.to_pantry_within", Section + nameof(ToPantryWithin), "A harvest can go in Mise's pantry for",
-        "After it was picked. The pantry says what's ready in the garden now.", HarvestRules.PantryDays, 1, 60)) with { Measure = "days", Group = Jobs };
+        "After it was picked. The pantry says what's ready in the garden now. One that's waiting for Mise already still has two weeks.", HarvestRules.PantryDays, 1, 60)) with { Measure = "days", Group = Jobs };
 
     public static readonly Setting<int> ListsShow = Everyones(Setting.Number("potager.lists_show", Section + nameof(ListsShow), "Garden jobs shown on Home", "The first of them. The rest are in Jobs.", 3, 1, 20)) with { Measure = "jobs" };
 
     public static readonly Setting<int> ListsPast = Everyones(Setting.Number("potager.lists_past", Section + nameof(ListsPast), "Finished plantings shown in the garden", "The latest first.", 8, 1, 20)) with { Measure = "plantings" };
 
-    public static readonly Setting<int> MapSteps = Homes(Setting.Number("potager.map_steps", Section + nameof(MapSteps), "Things on the map move in steps of", "By the arrows, or dragged.", MapGeometry.Step, 1, 50)) with { Measure = "cm", Group = OnMap, Feature = Switches.Map };
+    public static readonly Setting<int> MapSteps = Homes(Setting.Number("potager.map_steps", Section + nameof(MapSteps), "Things on the map move in steps of", "By the arrows, or dragged. What's made bigger or smaller by dragging goes by them too.", MapGeometry.Step, 1, 50)) with { Measure = "cm", Group = OnMap, Feature = Switches.Map };
 
     public static readonly Setting<string> MapTurn = Homes(Setting.Choice("potager.map_turn", Section + nameof(MapTurn), "Things on the map turn in steps of", "What's already turned otherwise stays as it is until it's turned again.", "15",
         [.. new[] { 5, 10, 15, 30, 45, 90 }.Select(d => ($"{d}", $"{d}°"))])) with { Group = OnMap, Feature = Switches.Map };
 
     public static readonly Setting<int> CopyGap = Homes(Setting.Number("potager.copy_gap", Section + nameof(CopyGap), "Leave between a bed and its copies", "When more beds like one are added beside it.", Copies.Gap, 0, 100)) with { Measure = "cm", Group = OnMap, Feature = Switches.Map };
 
-    public static readonly Setting<int> MapUndo = Homes(Setting.Number("potager.map_undo", Section + nameof(MapUndo), "Changes to the map each person can undo", "The latest of them, one at a time.", 20, 5, 50)) with { Measure = "changes", Group = OnMap, Feature = Switches.Map };
+    public static readonly Setting<int> MapUndo = Homes(Setting.Number("potager.map_undo", Section + nameof(MapUndo), "Changes to the map each person can undo", "The latest of them, one at a time. Lowered, everyone's older ones can't be undone any more. Copies added together can always be, just after.", 20, 5, 50)) with { Measure = "changes", Group = OnMap, Feature = Switches.Map };
 
-    public static readonly Setting<int> MapUndoFor = Homes(Setting.Number("potager.map_undo_for", Section + nameof(MapUndoFor), "They can be undone for", "After that a change stays.", 1, 1, 7)) with { Measure = "days", Group = OnMap, Feature = Switches.Map };
+    public static readonly Setting<int> MapUndoFor = Homes(Setting.Number("potager.map_undo_for", Section + nameof(MapUndoFor), "They can be undone for", "After that a change stays. Lowered, everyone's older ones can't be undone any more.", 1, 1, 7)) with { Measure = "days", Group = OnMap, Feature = Switches.Map };
 
     public static readonly Setting<int> ForecastDays = Runs(Setting.Number("potager.forecast_days", Section + nameof(ForecastDays), "Days of forecast a wicking box goes by", "After them, it's worked out from what's usual for the month.", 16, 7, 16)) with { Measure = "days", Feature = Switches.Wicking };
 

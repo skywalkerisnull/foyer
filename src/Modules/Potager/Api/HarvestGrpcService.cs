@@ -12,6 +12,7 @@ namespace Potager.Api;
 public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, MisePantry pantry, INotifier notifier, Sprayings sprayings, IFeatures features, ISettings settings) : HarvestService.HarvestServiceBase
 {
     private int PantryDays => settings.Get(GardenSettings.ToPantryWithin);
+    private static bool IsWaiting(HarvestEntity h) => h.PantryWanted && h.InPantryAt is null;
 
     public override async Task<ListHarvestsResponse> ListHarvests(ListHarvestsRequest request, ServerCallContext context)
     {
@@ -125,7 +126,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
         var harvest = await db.Harvests.AsNoTracking().Include(h => h.Plant).FirstOrDefaultAsync(h => h.Id == id, ct) ?? throw Rpc.NotFound("Harvest");
         // There it would be "Ready to pick", which what's sprayed since isn't.
         var now = await sprayings.NowAsync(ct, harvest.PickedOn);
-        if (!HarvestRules.ForPantry(harvest.PickedOn, clock.Today, PantryDays) || now.Picked(harvest) is not null || now.Withheld(harvest)) return Pantry.Unspecified;
+        if (!HarvestRules.ForPantry(harvest.PickedOn, clock.Today, PantryDays, IsWaiting(harvest)) || now.Picked(harvest) is not null || now.Withheld(harvest)) return Pantry.Unspecified;
         if (harvest.InPantryAt is not null && !again) return Pantry.Ready;
         // One that was removed was a mistake, and doesn't count.
         var newer = await db.Harvests.AnyAsync(h => h.PlantId == plant && h.InPantryAt != null && h.PickedOn > harvest.PickedOn, ct);
@@ -181,7 +182,7 @@ public sealed class HarvestGrpcService(PotagerDbContext db, GardenClock clock, G
     private Harvest ToContract(HarvestEntity h, HomePeople everyone, bool mayDelete, AreaNames areas, SpraysNow sprayed)
     {
         var held = sprayed.Picked(h);
-        var may = held is null && HarvestRules.ForPantry(h.PickedOn, clock.Today, PantryDays) && !sprayed.Withheld(h);
+        var may = held is null && HarvestRules.ForPantry(h.PickedOn, clock.Today, PantryDays, IsWaiting(h)) && !sprayed.Withheld(h);
         return new()
         {
             Id = h.Id.ToString(), PlantId = h.PlantId.ToString(), PlantName = h.Plant.Name, PlantingId = h.PlantingId?.ToString() ?? "", TreeId = h.TreeId?.ToString() ?? "", BedName = (h.Planting?.Bed ?? h.Tree)?.Name ?? "", AreaName = areas.Of(h.Planting?.Bed ?? h.Tree), PickedOn = h.PickedOn.Day(),

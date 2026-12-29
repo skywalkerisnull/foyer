@@ -54,8 +54,9 @@ internal static class MapPlaces
     private static string Metres(int cm) => (cm / 100m).ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>Remembers how a bed was, for whoever changed it. Someone Foyer doesn't know yet can't undo.</summary>
+    /// <param name="together">How many are being added at once: all of them can be undone, however few the home remembers.</param>
     /// <returns>What to undo it by.</returns>
-    public static async Task<string> RememberAsync(PotagerDbContext db, ISettings settings, BedEntity bed, DateTimeOffset from, BedPlace was, Guid? who, DateTimeOffset now, CancellationToken ct, bool added = false)
+    public static async Task<string> RememberAsync(PotagerDbContext db, ISettings settings, BedEntity bed, DateTimeOffset from, BedPlace was, Guid? who, DateTimeOffset now, CancellationToken ct, bool added = false, int together = 1)
     {
         if (who is not { } person) return "";
         var move = new MapMoveEntity { Id = Guid.CreateVersion7(), BedId = bed.Id, MovedBy = person, MovedAt = now, Added = added, Before = was, FromRevision = from, MadeRevision = bed.UpdatedAt };
@@ -63,7 +64,7 @@ internal static class MapPlaces
         await db.SaveChangesAsync(ct);
         var (old, most) = (now.AddDays(-settings.Get(GardenSettings.MapUndoFor)), settings.Get(GardenSettings.MapUndo));
         await db.MapMoves.Where(m => m.MovedAt < old).ExecuteDeleteAsync(ct);
-        await db.MapMoves.Where(m => m.MovedBy == person && !db.MapMoves.Where(o => o.MovedBy == person).OrderByDescending(o => o.MovedAt).ThenByDescending(o => o.Id).Take(most).Select(o => o.Id).Contains(m.Id)).ExecuteDeleteAsync(ct);
+        await db.MapMoves.Where(m => m.MovedBy == person && !db.MapMoves.Where(o => o.MovedBy == person).OrderByDescending(o => o.MovedAt).ThenByDescending(o => o.Id).Take(Math.Max(most, together)).Select(o => o.Id).Contains(m.Id)).ExecuteDeleteAsync(ct);
         return move.Id.ToString();
     }
 

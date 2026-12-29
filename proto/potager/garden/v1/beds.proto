@@ -108,7 +108,7 @@ message Water {
   string fill_by = 8;
   // The day it's probably empty.
   string empty_on = 9;
-  // A quarter or less.
+  // As low as the home calls low: a quarter or less, unless it's changed.
   bool low = 10;
   bool empty = 11;
   // RFC 3339, in UTC. Empty: never.

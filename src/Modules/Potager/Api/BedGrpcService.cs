@@ -70,7 +70,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         db.Beds.AddRange(more);
         await db.SaveNamedAsync("Bed", more[0].Name, ct);
         // A moment apart, so Undo takes the last of them first.
-        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, settings, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true);
+        if (places is not null) foreach (var (one, i) in more.Select((b, i) => (b, i))) await MapPlaces.RememberAsync(db, settings, one, now, one.Place, who, now.AddMicroseconds(i), ct, added: true, together: more.Length);
         await held.CommitAsync(ct);
         var names = await AreaNames.ReadAsync(db, ct);
         return new() { Beds = { more.Select(b => ToContract(b, [], clock.Today, names)) } };

@@ -51,6 +51,35 @@ public class GardenSettingsTests
         Assert.Equal((null, day.AddDays(10)), (At(new Chosen(), 33, 10).Hot, At(new Chosen((GardenSettings.HotDay, 32)), 33, 10).Hot));
     }
 
+    [Fact]
+    public void However_late_the_home_has_it_a_box_is_filled_the_day_before_the_heat()
+    {
+        // 100 litres, 11 a day, and 20 on the fifth, which is 39 degrees.
+        var day = new DateOnly(2026, 12, 1);
+        Level On(int today, int sooner) => Reservoir.Estimate(new(1, 100, 1), [new(new(2026, 8, 1), new(2026, 11, 1))], Enumerable.Range(0, 20).Select(d => new WaterDay(day.AddDays(d), (d == 4 ? 20 : 11) / 1.05, 0, d == 4 ? 39 : 25)), _ => null,
+            day.ToDateTime(TimeOnly.MinValue), day.AddDays(today - 1).ToDateTime(new(8, 0)), when: new Chosen((GardenSettings.FillSooner, sooner)).Filling());
+        foreach (var sooner in new[] { 0, 1 }) Assert.Equal(day.AddDays(3), On(3, sooner).FillBy);
+        Assert.Equal(day.AddDays(1), On(2, 3).FillBy);
+        // Nobody did, or the heat was only forecast that morning: it's still asked for.
+        Assert.Equal(day.AddDays(4), On(5, 0).FillBy);
+    }
+
+    [Theory]
+    [InlineData(25, FoundLeft.AboutHalf, true)]
+    [InlineData(25, FoundLeft.Quarter, false)]
+    [InlineData(50, FoundLeft.AboutHalf, false)]
+    [InlineData(50, FoundLeft.ThreeQuarters, true)]
+    public void What_was_found_ends_the_notice_only_when_its_well_above_low(int low, FoundLeft found, bool ends) =>
+        Assert.Equal(ends, Reservoir.IsPlenty(found, new Chosen((GardenSettings.LowMark, low)).Filling().Low));
+
+    [Fact]
+    public void A_warning_that_was_ticked_is_back_within_the_week()
+    {
+        PlantToPick sprayed = new(Guid.NewGuid(), "Tomatoes", null, Today.AddDays(-20), null, Held: Withholding.On(Today, [new(Guid.NewGuid(), Guid.NewGuid(), "Copper", new(Today.AddDays(-9).ToDateTime(new(7, 0)), TimeSpan.Zero), Today.AddDays(-9), null)]));
+        int Jobs(PlantToPick pick, int daysAgo) => JobRules.Due([], [], [pick], new Dictionary<JobKey, DateOnly> { [new(JobSort.Harvest, pick.PlantingId)] = Today.AddDays(-daysAgo) }, Today, times: new Chosen((GardenSettings.LookAgain, 30)).Times()).Count;
+        Assert.Equal((0, 1, 0), (Jobs(sprayed, 6), Jobs(sprayed, 7), Jobs(sprayed with { Held = null }, 7)));
+    }
+
     [Fact, Setting("potager.look_again"), Setting("potager.nearly_ready"), Setting("potager.last_weeks")]
     public void Jobs_come_when_the_home_has_them_come()
     {
@@ -74,6 +103,8 @@ public class GardenSettingsTests
     {
         Assert.Equal((Freshness.UseThisSeason, Freshness.Good), (SeedRules.Age(Today.AddMonths(8), Today), SeedRules.Age(Today.AddMonths(8), Today, 6)));
         Assert.Equal((false, true), (HarvestRules.ForPantry(Today.AddDays(-20), Today), HarvestRules.ForPantry(Today.AddDays(-20), Today, 30)));
+        // What's waiting for Mise isn't dropped by fewer days.
+        Assert.Equal((true, false, false), (HarvestRules.ForPantry(Today.AddDays(-10), Today, 5, waiting: true), HarvestRules.ForPantry(Today.AddDays(-10), Today, 5, waiting: false), HarvestRules.ForPantry(Today.AddDays(-20), Today, 5, waiting: true)));
         Assert.Equal(["today or yesterday", "in the last week", "in the last two weeks", "in the last 30 days"], new[] { 1, 7, 14, 30 }.Select(HarvestRules.Lately));
         Rect bed = new(200, 200, 100, 100, 0);
         Assert.Equal((310, 340), (Copies.Places(bed, [bed], 900, 900, 1)[0].X, Copies.Places(bed, [bed], 900, 900, 1, 40)[0].X));
