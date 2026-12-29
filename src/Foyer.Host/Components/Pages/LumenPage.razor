@@ -1,6 +1,7 @@
 @page "/lumen"
 @page "/lumen/{Id}"
 @inject HomeClient Api
+@inject ISettings Settings
 @inject IZones Zones
 @inject NavigationManager Nav
 <PageTitle>@(talk?.Title ?? "Lumen")</PageTitle>
@@ -41,7 +42,7 @@
                     <AntiforgeryToken /><input type="hidden" name="from" value="@From" />
                     <div class="field">
                         <label for="text">@(talk is null ? "What would you like to know?" : "Ask something else")</label>
-                        <textarea class="box" id="text" name="text" rows="3" maxlength="2000" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="wrong">@(posted ?? (talk is { AskAfresh: true } ? talk.Messages[^1].Text : ""))</textarea>
+                        <textarea class="box" id="text" name="text" rows="3" maxlength="@Settings.Get(ServerSettings.LumenQuestion)" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="wrong">@(posted ?? (talk is { AskAfresh: true } ? talk.Messages[^1].Text : ""))</textarea>
                         <p class="wrong" id="wrong" role="alert">@wrong</p>
                     </div>
                     <div class="btns"><button class="btn p">Ask</button></div>

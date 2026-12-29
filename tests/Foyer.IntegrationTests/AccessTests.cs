@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Npgsql;
 
 namespace Foyer.Tests;
 
@@ -31,6 +32,40 @@ public sealed class AccessTests(Services services)
         Assert.Equal(HttpStatusCode.Forbidden, (await child.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["alpha.notes"] = true } }, Ct)).StatusCode);
         var other = (await parent.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString()!;
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync($"/v1/people/{other}/access", Ct)).StatusCode);
+    }
+
+    /// <summary>What's known of the parts is kept from when it was asked for: a slow answer from before a part was closed holds no longer than a quick one.</summary>
+    [Fact]
+    public async Task A_part_closed_while_its_answer_is_on_its_way_isnt_open_for_longer()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
+        await Arrangement.SettleAsync();
+
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var holder = await data.OpenConnectionAsync(Ct);
+        // The parts are read before who may open them, so the answer waits here with the parts as they were.
+        await using var held = await holder.BeginTransactionAsync(Ct);
+        await using (var take = new NpgsqlCommand("LOCK TABLE home.person_access IN ACCESS EXCLUSIVE MODE", holder, held)) await take.ExecuteNonQueryAsync(Ct);
+        var slow = alex.GetAsync("/beta/week", Ct);
+        await using (var waits = data.CreateCommand("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND relation = 'home.person_access'::regclass)"))
+        {
+            for (var tries = 0; !(bool)(await waits.ExecuteScalarAsync(Ct))!; tries++)
+            {
+                Assert.True(tries < 100, "Nothing asked who may open it.");
+                await Task.Delay(10, Ct);
+            }
+        }
+
+        // As another container would.
+        await using (var close = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'beta'")) Assert.Equal(1, await close.ExecuteNonQueryAsync(Ct));
+        var settled = Arrangement.SettleAsync();
+        await Task.Delay(800, Ct);
+        await held.CommitAsync(Ct);
+        await slow;
+        await settled;
+        Assert.NotEqual(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
     }
 
     [Theory, MemberData(nameof(Both))]

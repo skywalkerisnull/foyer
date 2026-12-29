@@ -129,6 +129,98 @@ public sealed partial class FeaturesTests(Services services)
         foreach (var who in new[] { child, helper }) Assert.NotEqual(HttpStatusCode.OK, (await who.PutAsJsonAsync("/v1/settings/" + Rota, new { value = "true", subject = "1" }, Ct)).StatusCode);
     }
 
+    private static async Task<(string[] Shown, JsonElement[] Hidden)> SettingsAsync(HttpClient http)
+    {
+        var all = await http.GetFromJsonAsync<JsonElement>("/v1/settings", Ct);
+        return ([.. all.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("id").GetString()!)], all.TryGetProperty("hidden", out var hidden) ? [.. hidden.EnumerateArray()] : []);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_setting_is_away_with_its_feature_and_comes_back_as_it_was(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), ChoresPart.Asking()], null);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        const string Most = "/v1/settings/chores.most";
+        (await parent.PutAsJsonAsync(Most, new { value = "5" }, Ct)).EnsureSuccessStatusCode();
+
+        await SetAsync(parent, Rota, new { on = false });
+        await Arrangement.SettleAsync();
+        var (shown, hidden) = await SettingsAsync(parent);
+        Assert.DoesNotContain("chores.most", shown);
+        Assert.Contains(hidden, h => h.GetProperty("title").GetString() == "Rota");
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync(Most, new { value = "6" }, Ct)).StatusCode);
+        var page = await alex.GetStringAsync("/settings", Ct);
+        Assert.DoesNotContain("chores.most-value", page);
+        Assert.Contains("href=\"/settings#chores.rota\"", page);
+
+        await SetAsync(parent, Rota, new { on = true });
+        await Arrangement.SettleAsync();
+        var back = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "chores.most");
+        Assert.Equal("5", back.GetProperty("value").GetString());
+
+        // Off for Robin alone, it's the home's and Juno's still.
+        await SetAsync(parent, Rota, new { subject = "1", on = false });
+        await Arrangement.SettleAsync();
+        (shown, hidden) = await SettingsAsync(parent);
+        Assert.Contains("chores.most", shown);
+        Assert.Contains(hidden, h => h.TryGetProperty("subject", out var whom) && whom.GetString() == "Robin");
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync(Most, new { value = "6", subject = "1" }, Ct)).StatusCode);
+        (await parent.PutAsJsonAsync(Most, new { value = "6", subject = "2" }, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_part_says_what_a_change_would_do_before_its_made(bool split)
+    {
+        static async Task<WhatChanges?> SaysAsync(ChangeAsked c, CancellationToken ct)
+        {
+            if (c.Value == "9") await Task.Delay(Timeout.Infinite, ct);
+            return c.Setting == Stars ? new("Nobody has any stars yet.") : c.Value == "8" ? new($"No day off for {c.Subject ?? "anyone"}.", "/chores/rota", "Change the rota") : null;
+        }
+
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), ChoresPart.Asking(SaysAsync)], null);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        const string Effect = "/v1/settings/chores.most/effect?value=";
+        async Task<string?> SaidAsync(string path) => (await parent.GetFromJsonAsync<JsonElement>(path, Ct)).TryGetProperty("says", out var says) ? says.GetString() : "";
+        Assert.Equal("No day off for anyone.", await SaidAsync(Effect + "8"));
+        Assert.Equal("No day off for 2.", await SaidAsync(Effect + "8&subject=2"));
+        Assert.Equal("", await SaidAsync(Effect + "4"));
+        Assert.Equal("Nobody has any stars yet.", await SaidAsync($"/v1/features/{Stars}/effect?on=true"));
+        // It's off already.
+        Assert.Equal("", await SaidAsync($"/v1/features/{Stars}/effect?on=false"));
+        Assert.Equal("", await SaidAsync(Effect + "3&subject=1"));
+        using var child = await foyer.ApiAsync("child-robin");
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync(Effect + "8", Ct)).StatusCode);
+
+        async Task<string> SendAsync(params (string, string)[] fields) => (await ConnectionTests.PostAsync(alex, "/settings/value", [("id", "chores.most"), .. fields])).Headers.Location!.ToString();
+        async Task<string?> ValueAsync() => (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "chores.most").GetProperty("value").GetString();
+
+        // Nothing to say, nothing asked.
+        Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "4")));
+        Assert.Equal("4", await ValueAsync());
+        var asks = await SendAsync(("value", "8"));
+        Assert.Equal("/settings/deletes?id=chores.most&value=8", asks);
+        Assert.Equal("4", await ValueAsync());
+        var page = await alex.GetStringAsync(asks, Ct);
+        Assert.Contains("No day off for anyone.", page);
+        Assert.Contains("href=\"/chores/rota\"", page);
+        Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "8"), ("told", "No day off for anyone.")));
+        Assert.Equal("8", await ValueAsync());
+
+        // No answer in time: said so, and theirs to go on with.
+        asks = await SendAsync(("value", "9"));
+        Assert.Contains("check what this changes", await alex.GetStringAsync(asks, Ct));
+        Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "9"), ("told", "")));
+        Assert.Equal("9", await ValueAsync());
+
+        // Turned off, the part isn't asked, and there's no doubt to tell anyone of.
+        (await parent.PutAsJsonAsync("/v1/parts/chores", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        var off = await parent.GetFromJsonAsync<JsonElement>(Effect + "8", Ct);
+        Assert.False(Is(off, "unchecked"));
+        Assert.False(off.TryGetProperty("says", out var still) && still.GetString() is { Length: > 0 });
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Off_its_tab_pages_and_api_are_gone_and_nothing_else(bool split)
     {

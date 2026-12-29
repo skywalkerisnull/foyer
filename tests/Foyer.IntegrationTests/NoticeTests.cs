@@ -18,7 +18,7 @@ public sealed class NoticeTests(Services services)
     public static TheoryData<bool> Both => new(false, true);
     private static readonly Notice Dose = new("Amoxicillin is due", "5 mL at 2 pm.", "/alpha/plan", "dose-1", "dose:1", "2 pm");
 
-    private Task<Arrangement> StartAsync(bool split, Delta.Board board) => Arrangement.StartAsync(services, split, ["alpha", "delta"], () => [new Alpha(), new Delta(board)], null);
+    private Task<Arrangement> StartAsync(bool split, Delta.Board board, params string[] extra) => Arrangement.StartAsync(services, split, ["alpha", "delta"], () => [new Alpha(), new Delta(board)], null, extra);
 
     /// <summary>Signing in is what makes somebody one of the household, and only they are told. A token alone, or asking <c>/v1/me</c>, doesn't; this does.</summary>
     private static async Task ComeInAsync(HttpClient who) => await who.GetStringAsync("/v1/assistants", Ct);
@@ -137,6 +137,22 @@ public sealed class NoticeTests(Services services)
         Assert.Equal([Did.Cleared, Did.PutBack], (await HeardAsync(board, 2, 30)).Select(h => h.What));
     }
 
+    [Theory, InlineData("01:00:00", false), InlineData("1.00:00:00", true)]
+    [Setting("home.heard_back")]
+    public async Task What_a_part_couldnt_hear_is_told_for_as_long_as_was_said(string said, bool heard)
+    {
+        var board = new Delta.Board { Waiting = [new("Amoxicillin, 5 mL", "Due at 2 pm", "/alpha/plan", "Give", "2 pm", "dose:1")], Fails = 1 };
+        await using var foyer = await StartAsync(false, board, "--Home:HeardBack=" + said);
+        using var alex = await foyer.ApiAsync("parent");
+        await PostAsync(alex, "clear", new { keys = new[] { Assert.Single(await ListAsync(alex)).Key } });
+        for (var i = 0; i < 100 && await SqlAsync(foyer, "SELECT count(*) FROM home.heard_back WHERE tries = 1") != "1"; i++) await Task.Delay(50, Ct);
+        // It was two hours ago, and is due to be tried again.
+        await SqlAsync(foyer, "UPDATE home.heard_back SET at = now() - interval '2 hours', next_at = now()");
+        for (var i = 0; i < 200 && await SqlAsync(foyer, "SELECT count(*) FROM home.heard_back") != "0"; i++) await Task.Delay(100, Ct);
+        Assert.Equal("0", await SqlAsync(foyer, "SELECT count(*) FROM home.heard_back"));
+        Assert.Equal(heard ? 1 : 0, board.Heard.Count);
+    }
+
     [Fact]
     public async Task While_the_part_is_down_clearing_works_and_it_hears_when_its_back()
     {
@@ -234,7 +250,7 @@ public sealed class NoticeTests(Services services)
         await TellAsync(foyer, Dose with { Tag = "dose-2", About = "dose:2" }, "two");
         await using var scope = foyer.Of("delta").Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-        async Task TidyAsync(int hours) => await NoticesTidy.TidyAsync(db, DateTimeOffset.UtcNow.AddHours(hours), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        async Task TidyAsync(int hours) => await NoticesTidy.TidyAsync(db, DateTimeOffset.UtcNow.AddHours(hours), TimeSpan.FromDays(1), Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
         await TidyAsync(1);
         Assert.Equal("2", await SqlAsync(foyer, "SELECT count(*) FROM home.notices"));
 

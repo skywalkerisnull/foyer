@@ -22,17 +22,9 @@ public static class Weeks
 
     public static string ToText(DateOnly date) => date.ToString(Format, CultureInfo.InvariantCulture);
 
-    /// <summary>Today in the household's time zone (Home:TimeZone, default Australia/Brisbane).</summary>
-    public static DateOnly Today(TimeProvider clock, IConfiguration configuration) => LocalDate(clock.GetUtcNow(), configuration);
+    /// <summary>Today where home is, whoever looks and wherever they are.</summary>
+    public static DateOnly Today(TimeProvider clock, IZones zones) => LocalDate(clock.GetUtcNow(), zones);
 
-    /// <summary>The household's date at <paramref name="instant"/> (Home:TimeZone, default Australia/Brisbane).</summary>
-    public static DateOnly LocalDate(DateTimeOffset instant, IConfiguration configuration) =>
-        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, Zone(configuration)).DateTime);
-
-    /// <summary>The household's time zone (Home:TimeZone, default Australia/Brisbane; UTC when unknown).</summary>
-    public static TimeZoneInfo Zone(IConfiguration configuration)
-    {
-        var zoneId = configuration["Home:TimeZone"] ?? "Australia/Brisbane";
-        return TimeZoneInfo.TryFindSystemTimeZoneById(zoneId, out var found) ? found : TimeZoneInfo.Utc;
-    }
+    /// <summary>The date where home is at <paramref name="instant"/>.</summary>
+    public static DateOnly LocalDate(DateTimeOffset instant, IZones zones) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, zones.Home).DateTime);
 }

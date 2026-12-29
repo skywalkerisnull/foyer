@@ -1,3 +1,4 @@
+using Foyer.Tests;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -58,9 +59,9 @@ public sealed class HouseWeatherTests(Services services)
         says[Forecasts + " daily"] = JsonSerializer.Serialize(new { service_response = new Dictionary<string, object> { ["weather.home"] = new { forecast = Enumerable.Range(0, 6).Select(d => new { datetime = now.AddDays(d), temperature = 31, templow = 15 }) } } });
     }
 
-    private async Task<(Arrangement Foyer, HttpClient Alex)> StartAsync(bool chosen = true)
+    private async Task<(Arrangement Foyer, HttpClient Alex)> StartAsync(bool chosen = true, params string[] extra)
     {
-        var foyer = await Arrangement.StartAsync(services, split: false);
+        var foyer = await Arrangement.StartAsync(services, split: false, null, extra);
         var alex = await foyer.ApiAsync("parent");
         Furnish(foyer);
         await PutAsync(alex, "/v1/connections/home-assistant", new { address = "http://192.168.1.20:8123", token = Outside.HouseToken });
@@ -70,6 +71,21 @@ public sealed class HouseWeatherTests(Services services)
     }
 
     private static object Chosen(bool fillIn = false, string? rain = "sensor.gauge") => new { kind = "WEATHER_SOURCE_KIND_HOME_ASSISTANT", weather = "weather.home", rainSensor = rain ?? "", fillIn };
+
+    /// <summary>Two megabytes: one that has a few thousand things.</summary>
+    [Theory, InlineData(1, false), InlineData(4, true)]
+    [Setting("home.house_list_size")]
+    public async Task A_large_houses_list_is_read_up_to_the_size_that_was_said(int megabytes, bool there)
+    {
+        var (foyer, alex) = await StartAsync(chosen: false, "--Home:HouseListSize=" + (megabytes << 20));
+        await using var _ = foyer;
+        using var __ = alex;
+        foyer.Outside.HouseSays["/api/states"] = JsonSerializer.Serialize(new[] { new { entity_id = "sensor.long", state = new string('9', 2 << 20) } });
+        await using var scope = foyer.Front.Services.CreateAsyncScope();
+        var house = scope.ServiceProvider.GetRequiredService<Foyer.Host.Connections.HomeAssistantLink>();
+        if (there) using (var all = await house.StatesAsync(Ct)) Assert.Equal(1, all!.RootElement.GetArrayLength());
+        else await Assert.ThrowsAsync<Foyer.Host.Connections.ConnectionException>(() => house.StatesAsync(Ct));
+    }
 
     [Fact]
     public async Task With_home_assistant_chosen_nothing_leaves_the_house()

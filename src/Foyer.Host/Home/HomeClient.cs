@@ -33,7 +33,7 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         return SendAsync<Part>(HttpMethod.Put, "v1/parts/" + Uri.EscapeDataString(id), change, ct);
     }
 
-    public async Task<IReadOnlyList<Contracts.Home.V1.Setting>> SettingsAsync(CancellationToken ct = default) => (await SendAsync<ListSettingsResponse>(HttpMethod.Get, "v1/settings", null, ct)).Settings;
+    public Task<ListSettingsResponse> SettingsAsync(CancellationToken ct = default) => SendAsync<ListSettingsResponse>(HttpMethod.Get, "v1/settings", null, ct);
     /// <param name="subject">One of what its part looks after, or null for the household.</param>
     /// <param name="deletes">How many things they were told it would delete.</param>
     public Task ChooseSettingAsync(string id, string value, string? subject = null, CancellationToken ct = default, int deletes = 0)
@@ -43,9 +43,10 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         return SendAsync<Contracts.Home.V1.Setting>(HttpMethod.Put, "v1/settings/" + Uri.EscapeDataString(id), change, ct);
     }
 
-    /// <summary>What a change would delete.</summary>
-    public Task<GetSettingEffectResponse> SettingEffectAsync(string id, string value, CancellationToken ct = default) =>
-        SendAsync<GetSettingEffectResponse>(HttpMethod.Get, $"v1/settings/{Uri.EscapeDataString(id)}/effect?value={Uri.EscapeDataString(value)}", null, ct);
+    /// <summary>What a change would do that isn't plain from what it's called.</summary>
+    /// <param name="value">What it would be, or null for putting it back.</param>
+    public Task<GetSettingEffectResponse> SettingEffectAsync(string id, string? value, string? subject = null, CancellationToken ct = default) =>
+        SendAsync<GetSettingEffectResponse>(HttpMethod.Get, $"v1/settings/{Uri.EscapeDataString(id)}/effect?" + (value is null ? "back=true" : "value=" + Uri.EscapeDataString(value)) + (subject is null ? "" : "&subject=" + Uri.EscapeDataString(subject)), null, ct);
 
     /// <summary>What the household chose, or what was chosen for one subject, taken back.</summary>
     /// <param name="chosen">What it was seen to be, so that a newer choice isn't taken back unseen.</param>
@@ -71,7 +72,7 @@ public sealed class HomeClient(HttpClient http) : ApiClient(http)
         (await SendAsync<ListRunningChangesResponse>(HttpMethod.Get, "v1/running/changes?id=" + Uri.EscapeDataString(id), null, ct)).Changes;
 
     /// <summary>What whoever is asking may choose for themselves.</summary>
-    public async Task<IReadOnlyList<YourSetting>> YourSettingsAsync(CancellationToken ct = default) => (await SendAsync<ListYourSettingsResponse>(HttpMethod.Get, "v1/people/me/settings", null, ct)).Settings;
+    public Task<ListYourSettingsResponse> YourSettingsAsync(CancellationToken ct = default) => SendAsync<ListYourSettingsResponse>(HttpMethod.Get, "v1/people/me/settings", null, ct);
     /// <param name="value">Null to follow the household again.</param>
     public Task ChooseYourSettingAsync(string id, string? value, CancellationToken ct = default)
     {

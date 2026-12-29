@@ -36,6 +36,13 @@ internal static class SettingWords
 
     public static string Of(Setting setting, string value) => Of(setting.Kind, value, setting.Choices, setting.Measure);
 
+    /// <summary>What it is now: "15 minutes".</summary>
+    public static string Of<T>(Setting<T> setting, ISettings settings) where T : notnull => Of(setting, settings.Get(setting) switch
+    {
+        TimeSpan lasts => ((int)lasts.TotalSeconds).ToString(CultureInfo.InvariantCulture),
+        var other => Convert.ToString(other, CultureInfo.InvariantCulture)!,
+    });
+
     /// <summary>All that a level says of a setting: "30, from 5 to 40, fixed". Empty when it says nothing.</summary>
     public static string Of(Setting setting, Said said)
     {

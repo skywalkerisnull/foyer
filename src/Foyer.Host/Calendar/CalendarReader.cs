@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Foyer.Host.Connections;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Calendar;
@@ -11,7 +12,7 @@ namespace Foyer.Host.Calendar;
 /// Copies people's calendars from Microsoft 365: six weeks back, which is all of this month as a grid, and three months ahead. The owner's choice is applied to what's asked for,
 /// so what they don't share is neither read nor kept. One that can't be read keeps its last copy.
 /// </summary>
-internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connections, Microsoft365Link microsoft, TimeProvider clock, ILogger<CalendarReader> log)
+internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connections, Microsoft365Link microsoft, ISettings settings, TimeProvider clock, ILogger<CalendarReader> log)
 {
     public const int Back = 45, Ahead = 92;
     private const int MostPages = 28;
@@ -55,8 +56,8 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
     /// <summary>The same for a page that's waiting: a few seconds at most, and the next round does what's left.</summary>
     public async Task<bool> ReadSoonAsync(Guid person, CancellationToken ct, Guid? only = null)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(4));
+        using var longest = new CancellationTokenSource(settings.Get(ServerSettings.CalendarWait), clock);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct, longest.Token);
         try
         {
             return await ReadAsync(person, limit.Token, only);
@@ -187,10 +188,10 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
         e.TryGetProperty(name, out var at) && Text(at, "timeZone") == "UTC" && DateTimeOffset.TryParse(Text(at, "dateTime"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var when) ? when : null;
 }
 
-/// <summary>Reads everyone's again every 15 minutes; a new connection's within half a minute, and one whose choice has changed within two.</summary>
-internal sealed class CalendarWatch(IServiceScopeFactory scopes, TimeProvider clock, ILogger<CalendarWatch> log) : BackgroundService
+/// <summary>Reads everyone's again every so often (<see cref="ServerSettings.CalendarRefresh"/>); a new connection's within half a minute, and one whose choice has changed within two.</summary>
+internal sealed class CalendarWatch(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<CalendarWatch> log) : BackgroundService
 {
-    private static readonly TimeSpan Every = TimeSpan.FromMinutes(15), Unread = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan Unread = TimeSpan.FromMinutes(2);
     private readonly ConcurrentDictionary<Guid, DateTimeOffset> tried = new();
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
@@ -217,14 +218,14 @@ internal sealed class CalendarWatch(IServiceScopeFactory scopes, TimeProvider cl
         }
     }
 
-    private async Task RoundAsync(CancellationToken ct)
+    internal async Task RoundAsync(CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var all = await db.Connections.AsNoTracking().Where(c => c.Service == ConnectionStore.Microsoft365 && c.PersonId != null && c.State != ConnectionEntity.NeedsAgain)
             .Select(c => new { c.Id, Person = c.PersonId!.Value, Waiting = db.Calendars.Any(x => x.PersonId == c.PersonId && x.Address == null && x.IsListed && x.Sharing != CalendarEntity.NotShared && x.ReadAt == null) }).ToListAsync(ct);
         var now = clock.GetUtcNow();
-        var due = all.Where(c => !tried.TryGetValue(c.Id, out var last) || now - last >= (c.Waiting ? Unread : Every)).ToList();
+        var due = all.Where(c => !tried.TryGetValue(c.Id, out var last) || now - last >= (c.Waiting ? Unread : settings.Get(ServerSettings.CalendarRefresh))).ToList();
         foreach (var gone in tried.Keys.Except(all.Select(c => c.Id))) tried.TryRemove(gone, out _);
         if (due.Count == 0) return;
         await Telemetry.RoundAsync("home", "read calendars", async () =>
@@ -240,7 +241,7 @@ internal sealed class CalendarWatch(IServiceScopeFactory scopes, TimeProvider cl
                 catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
                     // One person's trouble isn't the next one's.
-                    log.LogWarning(ex, "Couldn't keep someone's calendars; trying again in {Minutes} minutes.", Every.TotalMinutes);
+                    log.LogWarning(ex, "Couldn't keep someone's calendars; trying again in {Minutes} minutes.", settings.Get(ServerSettings.CalendarRefresh).TotalMinutes);
                 }
             }
         });

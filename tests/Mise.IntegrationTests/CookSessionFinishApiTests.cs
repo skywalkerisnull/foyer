@@ -46,7 +46,7 @@ public class CookSessionFinishApiTests(MiseFixture fixture)
     private string Today()
     {
         var services = fixture.Factory.Services;
-        return Weeks.ToText(Weeks.Today(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IConfiguration>()));
+        return Weeks.ToText(Weeks.Today(services.GetRequiredService<TimeProvider>(), services.GetRequiredService<IZones>()));
     }
 
     private static async Task<(string Id, string Title)> RecipeAsync(HttpClient parent)

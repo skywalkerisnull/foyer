@@ -1,7 +1,7 @@
 @inject Assets Files
 @inject ShellData Shell
 <!DOCTYPE html>
-<html lang="en-AU" data-theme="@(Settings.Get(HouseSettings.Theme, Whom.Asking(Context)) is var theme and not "auto" ? theme : null)" data-clock="@(Wording.Is24Hours ? "24" : null)">
+<html lang="en-AU" data-theme="@(Settings.Get(HouseSettings.Theme, Whom.Asking(Context)) is var theme and not "auto" ? theme : null)" data-clock="@(Wording.Is24Hours ? "24" : null)" data-waits="@ServerSettings.ForScripts(Settings)">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />

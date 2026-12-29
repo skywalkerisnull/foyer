@@ -79,7 +79,7 @@ internal sealed class Notices(HomeDbContext db, IDataProtectionProvider keys, Mo
 }
 
 /// <summary>Deletes, each minute, what's past its time. In every container, as every one keeps notices: words aren't to outlive their time because the front is down. One leaves to another what it's already deleting.</summary>
-internal sealed class NoticesTidy(IServiceScopeFactory scopes, TimeProvider clock, ILogger<NoticesTidy> log) : BackgroundService
+internal sealed class NoticesTidy(IServiceScopeFactory scopes, ISettings settings, TimeProvider clock, ILogger<NoticesTidy> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -94,7 +94,7 @@ internal sealed class NoticesTidy(IServiceScopeFactory scopes, TimeProvider cloc
                     {
                         await using var scope = scopes.CreateAsyncScope();
                         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
-                        await TidyAsync(db, clock.GetUtcNow(), stoppingToken);
+                        await TidyAsync(db, clock.GetUtcNow(), settings.Get(ServerSettings.HeardBack), stoppingToken);
                     });
                 }
                 catch (Exception e) when (e is not OperationCanceledException)
@@ -109,11 +109,11 @@ internal sealed class NoticesTidy(IServiceScopeFactory scopes, TimeProvider cloc
         }
     }
 
-    internal static async Task TidyAsync(HomeDbContext db, DateTimeOffset now, CancellationToken ct)
+    internal static async Task TidyAsync(HomeDbContext db, DateTimeOffset now, TimeSpan tried, CancellationToken ct)
     {
         await db.Database.ExecuteSqlAsync($"DELETE FROM home.notices WHERE id IN (SELECT id FROM home.notices WHERE until <= {now} FOR UPDATE SKIP LOCKED)", ct);
         // For a part whose container has gone for good. One that's there drops its own.
-        var before = now - HeardBackQueue.Tried - TimeSpan.FromHours(1);
+        var before = now - tried - TimeSpan.FromHours(1);
         await db.Database.ExecuteSqlAsync($"DELETE FROM home.heard_back WHERE id IN (SELECT id FROM home.heard_back WHERE at < {before} FOR UPDATE SKIP LOCKED)", ct);
     }
 }

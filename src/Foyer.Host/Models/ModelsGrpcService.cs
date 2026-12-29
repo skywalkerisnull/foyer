@@ -13,7 +13,7 @@ namespace Foyer.Host.Models;
 /// <summary>Choosing models, and agreeing to who each part may send things to. No tool names these methods, so no assistant can call them.
 /// A part that opens only to those let in is chosen and agreed for by adults who are; to any other it isn't mentioned.</summary>
 [Authorize(Policy = Policies.Adult)]
-internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules, Gateway gateway, HouseholdSettings settings, LettingIn letting, HomeDbContext db, IConfiguration configuration) : ModelsService.ModelsServiceBase
+internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules, Gateway gateway, HouseholdSettings settings, LettingIn letting, HomeDbContext db, IConfiguration configuration, ISettings reader) : ModelsService.ModelsServiceBase
 {
     private async Task<IReadOnlyList<ModuleInfo>> TheirsAsync(ServerCallContext context)
     {
@@ -29,7 +29,7 @@ internal sealed class ModelsGrpcService(ModelChoices choices, ModuleSet modules,
         return new()
         {
             Models = { choices.Offered.Select(m => new Contracts.Home.V1.Model { Alias = m.Alias, Title = m.Title, SentTo = m.SentTo, Gone = known?.Contains(m.Alias) == false }) },
-            Checked = answering, On = configuration.GetValue<bool>(LumenSettings.OnKey), Chosen = choices.ChosenFor(ModelChoices.Home) ?? "", Model = choices.ForTalk(null).Alias ?? "",
+            Checked = answering, On = reader.Get(LumenSettings.On), Chosen = choices.ChosenFor(ModelChoices.Home) ?? "", Model = choices.ForTalk(null).Alias ?? "",
             Parts = { installed.Where(p => UsesOf(p).Any()).Select(p => ToContract(p, installed)) },
             LeftOut = { LeftOut(null, installed) },
             NotReady = { installed.Where(p => modules.ChatOf(p.Id) is null).Select(p => p.Name) },

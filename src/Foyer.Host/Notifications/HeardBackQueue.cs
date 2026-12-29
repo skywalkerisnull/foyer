@@ -41,9 +41,6 @@ internal sealed class HeardBackBell(params string[] parts) : IDisposable
 /// </summary>
 internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, HeardBackBell bell, TimeProvider clock)
 {
-    /// <summary>How long a part that keeps failing is asked again.</summary>
-    public static readonly TimeSpan Tried = TimeSpan.FromDays(1);
-
     /// <summary>In the transaction the press is saved in. Only for a part that wants to know, and things it gave a name. Whether there was any: then <see cref="Wake"/>, once it's committed.</summary>
     public async Task<bool> AddAsync(Guid person, Did what, IReadOnlyList<AttentionKey> keys, CancellationToken ct)
     {
@@ -69,7 +66,7 @@ internal sealed class HeardBackQueue(HomeDbContext db, ModuleSet modules, HeardB
 /// <summary>
 /// Tells the parts that run here. It looks when this container had the news itself, and every few seconds for what another wrote. Each part is told by itself, so one that's slow keeps no other waiting. It isn't started where no part wants to know.
 /// </summary>
-internal sealed class HeardBackReader(IServiceScopeFactory scopes, PartsStore parts, HeardBackBell bell, TimeProvider clock, ILogger<HeardBackReader> log) : BackgroundService
+internal sealed class HeardBackReader(IServiceScopeFactory scopes, ISettings settings, PartsStore parts, HeardBackBell bell, TimeProvider clock, ILogger<HeardBackReader> log) : BackgroundService
 {
     internal static readonly TimeSpan Idle = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(30);
@@ -117,7 +114,7 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, PartsStore pa
             ORDER BY h.turn LIMIT 1 FOR UPDATE OF h SKIP LOCKED
             """).FirstOrDefaultAsync(ct);
         if (news is null) return false;
-        if (now - news.At < HeardBackQueue.Tried)
+        if (now - news.At < settings.Get(ServerSettings.HeardBack))
         {
             try
             {
@@ -133,7 +130,7 @@ internal sealed class HeardBackReader(IServiceScopeFactory scopes, PartsStore pa
                 return true;
             }
         }
-        else log.LogWarning("{Part} was never told what someone did with a notice: it failed for a day", news.Part);
+        else log.LogWarning("{Part} was never told what someone did with a notice: it failed until it was given up on", news.Part);
 
         db.HeardBack.Remove(news);
         await db.SaveChangesAsync(ct);

@@ -16,10 +16,8 @@ namespace Foyer.Host.Lumen;
 
 /// <summary>Conversations with Lumen, each its owner's alone. No tool names these methods, so no assistant can call them.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, IConfiguration configuration, ISettings settings, IZones zones, TimeProvider clock) : LumenService.LumenServiceBase
+internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, ISettings settings, IZones zones, TimeProvider clock) : LumenService.LumenServiceBase
 {
-    private const int LongestQuestion = 2000;
-
     public override async Task<GetLumenResponse> GetLumen(GetLumenRequest request, ServerCallContext context)
     {
         var (me, ct) = (await MeAsync(context), context.CancellationToken);
@@ -83,7 +81,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var (me, ct, user) = (await MeAsync(context), context.CancellationToken, context.GetHttpContext().User);
         var text = LumenText.Clean(request.Text).Trim();
         if (!request.Again && text.Length == 0) throw RpcErrors.Invalid("text", "Ask something.");
-        if (text.Length > LongestQuestion) throw RpcErrors.Invalid("text", $"Keep it to {LongestQuestion} characters.");
+        if (settings.Get(ServerSettings.LumenQuestion) is var longest && text.Length > longest) throw RpcErrors.Invalid("text", $"Keep it to {longest} characters.");
         if (request.Again && request.ConversationId.Length == 0) throw RpcErrors.Invalid("conversation_id", "Say which conversation.");
         var talk = request.ConversationId.Length > 0 ? await TheirsAsync(request.ConversationId, me, ct)
             : new LumenConversationEntity { Id = Guid.CreateVersion7(), PersonId = me, Title = Title(text), Part = await BegunInAsync(user, request.Part, ct) };
@@ -214,7 +212,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
     private async Task<string?> BegunInAsync(System.Security.Claims.ClaimsPrincipal user, string part, CancellationToken ct) =>
         part.Length > 0 && choices.ForTalk(part).Model is { } its && (await parts.ForAsync(user, its.SentTo, ct)).Any(p => p.Id == part) ? part : null;
 
-    private int ADay => configuration.GetValue(LumenSettings.DailyKey, 30);
+    private int ADay => settings.Get(LumenSettings.Daily);
 
     private LumenDraft ToContract(LumenDraftEntity d) => new()
     {

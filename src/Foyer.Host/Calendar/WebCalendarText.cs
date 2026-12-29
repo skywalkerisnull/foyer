@@ -14,8 +14,6 @@ namespace Foyer.Host.Calendar;
 /// </summary>
 internal static partial class WebCalendarText
 {
-    /// <summary>More than this in four and a half months isn't a family's calendar.</summary>
-    public const int MostEvents = 4200;
     private static readonly TimeSpan Longest = TimeSpan.FromSeconds(5);
 
     /// <param name="Name">What it calls itself.</param>
@@ -31,7 +29,8 @@ internal static partial class WebCalendarText
 
     /// <summary>What's on between two moments, holding only what's shared. Null when there's too much in it.</summary>
     /// <param name="home">Whose clock a time goes by when it doesn't say, nor the calendar.</param>
-    public static Found? Read(string text, Guid calendar, bool full, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo home)
+    /// <param name="most">Events. More than <see cref="ServerSettings.WebCalendarEvents"/> isn't a family's calendar.</param>
+    public static Found? Read(string text, Guid calendar, bool full, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo home, int most)
     {
         var watch = Stopwatch.StartNew();
         // A long line goes on in the next, which starts with a space.
@@ -47,9 +46,9 @@ internal static partial class WebCalendarText
             if (watch.Elapsed > Longest) return null;
             try
             {
-                foreach (var found in Of(string.Concat(one), from, to, own, calendar, full))
+                foreach (var found in Of(string.Concat(one), from, to, own, calendar, full, most))
                 {
-                    if (events.Count == MostEvents) return null;
+                    if (events.Count >= most) return null;
                     events.Add(found);
                 }
             }
@@ -62,7 +61,7 @@ internal static partial class WebCalendarText
         return new(Header(text, "X-WR-CALNAME") is { } name ? Plain(name) : null, events, unread);
     }
 
-    private static List<CalendarEventEntity> Of(string pieces, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo own, Guid calendar, bool full)
+    private static List<CalendarEventEntity> Of(string pieces, DateTimeOffset from, DateTimeOffset to, TimeZoneInfo own, Guid calendar, bool full, int most)
     {
         var read = Ical.Net.Calendar.Load($"BEGIN:VCALENDAR\r\nVERSION:2.0\r\n{pieces}END:VCALENDAR\r\n") ?? throw new FormatException();
         var all = new List<CalendarEventEntity>();
@@ -91,7 +90,7 @@ internal static partial class WebCalendarText
             var open = full && (e.Class is not { Length: > 0 } kind || kind.Equals("PUBLIC", StringComparison.OrdinalIgnoreCase));
             // Something they're free for says nothing when all it can say is "busy".
             if (!open && string.Equals(e.Transparency, "TRANSPARENT", StringComparison.OrdinalIgnoreCase)) continue;
-            if (all.Count == MostEvents) throw new FormatException();
+            if (all.Count >= most) throw new FormatException();
             all.Add(new()
             {
                 Id = Guid.CreateVersion7(), CalendarId = calendar, StartsAt = start, EndsAt = end, AllDay = allDay,
