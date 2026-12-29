@@ -121,6 +121,8 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .steps{margin:8px 0 14px;padding-left:20px;list-style:disc}.limits{flex:1 0 100%;display:flex;flex-wrap:wrap;gap:4px 16px;margin:0}.limits legend{margin-bottom:6px}.limits .box{width:110px;margin-left:6px}.files{margin:0}.files dt{font-weight:640;margin-top:12px}.files dt code{font-weight:400;overflow-wrap:anywhere}.files dd{margin:2px 0 0;overflow-wrap:anywhere}
 .stopped .btn{margin-top:12px}.running>form+.n,.running>.steps+.n{margin-bottom:14px}.stopped{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px;margin:14px 0}.stopped ul{list-style:disc;padding-left:22px;margin:6px 0;font-weight:640}
 .changes{list-style:none;margin:0;padding:0}
+/* Why a change was refused, over its box. A browser without JavaScript goes to it, and the row's name is above it. */
+.part>.wrong{flex:1 0 100%;margin:0;scroll-margin-top:180px;overflow-wrap:anywhere}.part :is(select,.box)[aria-invalid]{border-color:var(--bad)}
 }
 /* The calendar (docs/adr/0010). Only inside its page (#cal): these names are too plain for anywhere else. An entry's colours come with it: --k, and --on for words over it. */
 @scope (main:not([data-own]) #cal){

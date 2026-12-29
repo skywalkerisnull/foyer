@@ -139,8 +139,27 @@ public sealed partial class SettingsPageTests
         var seats = Setting.Number("odd.s", null, "Seats", "At the table.", 4, 1, 12);
         var row = await DrawAsync<RunningRow>(new() { ["Of"] = Running(seats, "4"), ["Zone"] = Brisbane, ["Wrong"] = "Nothing was changed." });
         Assert.Matches("<details[^>]* open", row);
-        Assert.Matches("<p class=\"note wrong\" role=\"alert\" tabindex=\"-1\" data-land[^>]*>Nothing was changed.</p>\\s*<form class=\"setting part\"", row);
-        Assert.DoesNotContain("role=\"alert\"", await RunningAsync(Running(seats, "4")));
+        Assert.Matches("<form class=\"setting part\"(?s:.*)<p class=\"wrong\" id=\"odd.s-wrong\">Nothing was changed.</p>\\s*<input[^>]*id=\"odd.s-value\"", row);
+        Assert.DoesNotContain("wrong", await RunningAsync(Running(seats, "4")));
+
+        // The box it's about is the one that's marked, and the line is just before it.
+        async Task<(int Value, int Limits)> MarkedAsync(Setting of, string now, string value, string least, string most)
+        {
+            var html = await DrawAsync<RunningRow>(new() { ["Of"] = Running(of, now), ["Zone"] = Brisbane, ["Wrong"] = "No.", ["View"] = SettingsView.All with { Typed = TypedSetting.Of(value, least, most) } });
+            Assert.Single(Regex.Matches(html, "id=\"odd.s-wrong\""));
+            return (Regex.Count(html, "name=\"value\"[^>]*aria-invalid=\"true\""), Regex.Count(html, "name=\"(least|most)\"[^>]*aria-invalid=\"true\" aria-describedby=\"odd.s-wrong\""));
+        }
+
+        Assert.Equal((1, 0), await MarkedAsync(seats, "4", "99", "1", "12"));
+        Assert.Equal((0, 1), await MarkedAsync(seats, "4", "4", "1", "99"));
+        Assert.Equal((0, 2), await MarkedAsync(seats, "4", "4", "9", "2"));
+        Assert.Equal((1, 0), await MarkedAsync(seats, "4", "9", "1", "8"));
+        // What was missing was the tick.
+        Assert.Equal((0, 0), await MarkedAsync(seats, "4", "5", "1", "12"));
+        // 90 seconds is between 1 and 30 minutes.
+        var wait = Setting.Duration("odd.s", null, "Wait", "", TimeSpan.FromSeconds(90), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30));
+        Assert.Equal((0, 0), await MarkedAsync(wait, "90", "90", "1", "30"));
+        Assert.Equal((1, 0), await MarkedAsync(wait, "90", "90", "2", "30"));
     }
 
     [Fact]
