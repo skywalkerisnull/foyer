@@ -49,7 +49,7 @@ public class SwitchJourneyTests(Services services, Browser browser)
 
         async Task TurnOffAsync(string name, bool asks = false)
         {
-            await GoAsync("/settings");
+            await GoAsync("/settings/at/potager." + name.Split(' ')[^1] switch { "boxes" => "wicking", "map" => "map", "bank" => "seeds", _ => "spraying" });
             var it = page.GetByRole(AriaRole.Switch, new() { Name = name, Exact = true });
             await it.ClickAsync();
             if (!script) await page.GetByRole(AriaRole.Button, new() { Name = "Save " + char.ToLowerInvariant(name[0]) + name[1..], Exact = true }).ClickAsync();
@@ -77,7 +77,7 @@ public class SwitchJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Link, new() { Name = "What was sprayed" }).ClickAsync();
         await Expect(page.Locator("#no-picking")).ToContainTextAsync("Tomatoes");
         await Expect(page.Locator("#outlook")).ToHaveCountAsync(0);
-        if (script) await PicturesAsync(foyer, context, "off", "/potager/garden", "/potager/spray", "/potager/plantings/" + planting, "/potager/beds/" + box, $"/potager/beds/{box}/edit", "/potager/plants", "/settings");
+        if (script) await PicturesAsync(foyer, context, "off", "/potager/garden", "/potager/spray", "/potager/plantings/" + planting, "/potager/beds/" + box, $"/potager/beds/{box}/edit", "/potager/plants", "/settings/apps/potager");
         // Recorded by mistake, it can still be taken out.
         await page.GetByRole(AriaRole.Link, new() { Name = "Remove Shed spray" }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Remove" }).ClickAsync();
