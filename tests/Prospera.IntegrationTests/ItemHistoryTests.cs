@@ -30,6 +30,22 @@ public class ItemHistoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Equal(60_01, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).WeeklyCents);
         Assert.DoesNotContain(run.Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.IncomeFromHistory or ForecastGapKind.OneOffSpendingLeftOut);
 
+        // A second job's last two pays went to a new bank, and the item still has the old account. They would be 1,800 / 13 = 138.46 a week besides it.
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Second job", Kind = RecurringKind.Income, AccountId = everyday.Id, PersonId = home.Alex.Id, AmountCents = 900_00, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+            Frequency = Frequency.Monthly, FirstDue = Day(2026, 10, 15), MatchText = "Second job",
+        });
+        var opened = home.NewAccount(opening: 1_00);
+        (opened.Name, opened.Source) = ("New bank", BalanceSource.Transactions);
+        var bank = await home.AddAsync(opened);
+        await home.SpendAsync(everyday, Day(2026, 10, 15), 900_00, "Second job");
+        foreach (var month in new[] { 11, 12 }) await home.SpendAsync(bank, Day(2026, month, 15), 900_00, "Second job");
+
+        run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+
+        Assert.DoesNotContain(run.Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory or ForecastGapKind.IncomeFromHistory);
+
         async Task ItemAsync(string words, RecurringKind kind, long cents, Frequency frequency, Google.Type.Date first) =>
             await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
             {

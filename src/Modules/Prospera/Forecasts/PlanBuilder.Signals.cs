@@ -122,7 +122,9 @@ public sealed partial class PlanBuilder
             }
         }
 
-        taken.UnionWith(AtAnotherAmount(items, older, taken, had.Select(h => (h.Item, (DateOnly?)h.On)).ToHashSet()).Select(c => c.Id));
+        var days = had.Select(h => (h.Item, On: (DateOnly?)h.On)).ToHashSet();
+        foreach (var (item, on, id) in AtAnotherAmount(items, older, taken, days)) (_, _) = (taken.Add(id), days.Add((item, on)));
+        taken.UnionWith(OnAnotherAccount(items, older, taken, days, match).Select(c => c.Id));
         return taken;
     }
 

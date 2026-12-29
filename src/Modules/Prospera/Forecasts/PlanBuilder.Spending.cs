@@ -421,7 +421,7 @@ public sealed partial class PlanBuilder
         var (spentFrom, filled) = (new Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>>(), new FilledIn([], []));
         if (known.Count == 0) return (flows, spending, covered, spends, null, [], spentFrom, filled);
         var (first, last) = (known.Min(b => b.History!.From), known.Max(b => b.History!.To));
-        var (matched, times) = await RecurringAsync(every, first, last, ct);
+        var (matched, times) = await RecurringAsync(every, [.. open.Keys], first, last, ct);
         // To find what changed, and how well this would have done, it reads further back at once. What is older is in no figure by itself.
         var isOn = home.Get(ProsperaSettings.LeaveOutUnusual);
         var readFrom = isOn ? last.AddDays(1 - (7 * Signals.Hindsight.WeeksRead)) : first;
@@ -853,7 +853,7 @@ public sealed partial class PlanBuilder
     /// dates, or on its dates at another amount. An item is paid once a day at most, so of two alike on one day it stands for one. The other half of a transfer is
     /// left out with it, linked or not. Also the days that each item was paid.
     /// </summary>
-    private async Task<(HashSet<Guid> Taken, IReadOnlyCollection<(Guid Item, DateOnly? On)> Times)> RecurringAsync(IReadOnlyList<RecurringItemEntity> items, DateOnly first, DateOnly last, CancellationToken ct)
+    private async Task<(HashSet<Guid> Taken, IReadOnlyCollection<(Guid Item, DateOnly? On)> Times)> RecurringAsync(IReadOnlyList<RecurringItemEntity> items, IReadOnlyCollection<Guid> open, DateOnly first, DateOnly last, CancellationToken ct)
     {
         if (items.Count == 0) return ([], []);
         var match = occurrences.Match;
@@ -862,7 +862,7 @@ public sealed partial class PlanBuilder
         var taken = found.Select(f => f.Id).ToHashSet();
         var had = found.Select(f => (f.Item, f.On)).ToHashSet();
         var (from, to) = (first.AddDays(-match.DaysBefore), last.AddDays(match.DaysAfter));
-        var accounts = items.SelectMany(i => new[] { i.AccountId, i.OtherAccountId ?? i.AccountId }).Distinct().ToList();
+        var accounts = items.SelectMany(i => new[] { i.AccountId, i.OtherAccountId ?? i.AccountId }).Concat(open).Distinct().ToList();
         var rows = (await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= from && t.Date <= to)
             .Select(t => new Recurring.Candidate(t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText)).ToListAsync(ct))
             .OrderBy(t => t.Date).ThenBy(t => t.Id).ToLookup(t => t.AccountId);
@@ -882,13 +882,17 @@ public sealed partial class PlanBuilder
             }
         }
 
-        foreach (var (item, on, id) in AtAnotherAmount(items, [.. rows.SelectMany(r => r)], taken, had))
+        List<Recurring.Candidate> all = [.. rows.SelectMany(r => r)];
+        foreach (var (item, on, id) in AtAnotherAmount(items, all, taken, had)) Take(item, on, id);
+        foreach (var (item, on, id) in OnAnotherAccount(items, all, taken, had, match)) Take(item, on, id);
+
+        return (taken, had);
+
+        void Take(Guid item, DateOnly on, Guid id)
         {
             taken.Add(id);
             had.Add((item, on));
         }
-
-        return (taken, had);
     }
 
     // By the amount in force when it was paid, or on a date it could have been early or late for.
@@ -933,6 +937,45 @@ public sealed partial class PlanBuilder
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// The payments that an item stands for though they are on another account: a pay that goes to a new bank, or a bill that another card pays, while the item still has the old one. One for each
+    /// date that nothing on its own account paid, with its words and its amount. An account that had about as much while the item's own still had it has one of its own, such as the other half of
+    /// a pay, and stands for none of these.
+    /// </summary>
+    /// <param name="taken">Those that are an item's already.</param>
+    /// <param name="had">The days that each item was paid.</param>
+    internal static IReadOnlyList<(Guid Item, DateOnly On, Guid Id)> OnAnotherAccount(IReadOnlyList<RecurringItemEntity> items, IReadOnlyCollection<Recurring.Candidate> rows, IReadOnlySet<Guid> taken,
+        IReadOnlySet<(Guid Item, DateOnly? On)> had, PaymentMatch match)
+    {
+        var (found, used) = (new List<(Guid, DateOnly, Guid)>(), new HashSet<Guid>());
+        if (rows.Count == 0) return found;
+        var (first, last) = (rows.Min(r => r.Date), rows.Max(r => r.Date));
+        var paid = had.Where(h => h.On is not null).ToLookup(h => h.Item, h => h.On!.Value);
+        // One that is over, or whose account is closed, isn't in the forecast by itself, so what goes on elsewhere has to stay in the averages.
+        foreach (var item in items.Where(i => i.Kind != RecurringKind.Transfer && i.MatchText.Length > 0 && i.Account.ClosedOn is null && i.Schedule.NextAfter(last) is not null).OrderBy(i => i.Id))
+        {
+            var its = paid[item.Id].ToList();
+            // One that its own account always paid costs no search.
+            var dues = item.Schedule.Between(first.AddDays(match.DaysBefore), last).Where(d => !its.Any(p => IsFor(p, d))).ToList();
+            if (dues.Count == 0) continue;
+            var like = rows.Where(r => r.AccountId != item.AccountId && !taken.Contains(r.Id) && r.MatchText.Contains(item.MatchText, StringComparison.Ordinal)).Select(r => (Row: r, Now: RecurringOccurrences.ToDue(item, r.Date).PlannedCents))
+                .Where(r => Math.Sign(r.Row.AmountCents) == Math.Sign(r.Now) && PaymentMatch.IsAbout(r.Row.AmountCents, r.Now)).ToList();
+            var own = its.Count == 0 ? DateOnly.MinValue : its.Max();
+            var twins = like.Where(r => r.Row.Date <= own).Select(r => r.Row.AccountId).ToHashSet();
+            var may = like.Where(r => !twins.Contains(r.Row.AccountId) && Int128.Abs((Int128)r.Row.AmountCents - r.Now) * 100 <= Int128.Abs(r.Now) * match.AmountPercent).Select(r => r.Row).ToList();
+            foreach (var due in dues)
+            {
+                if (may.Where(r => !used.Contains(r.Id) && IsFor(r.Date, due)).OrderBy(r => Math.Abs(r.Date.DayNumber - due.DayNumber)).ThenBy(r => r.Id).FirstOrDefault() is not { } one) continue;
+                used.Add(one.Id);
+                found.Add((item.Id, one.Date, one.Id));
+            }
+        }
+
+        return found;
+
+        bool IsFor(DateOnly on, DateOnly due) => on >= due.AddDays(-match.DaysBefore) && on <= due.AddDays(match.DaysAfter);
     }
 
     /// <summary>The furthest from a due date that a payment at another amount can be and still be for it.</summary>

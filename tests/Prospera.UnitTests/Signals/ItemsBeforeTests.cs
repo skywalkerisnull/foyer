@@ -79,6 +79,25 @@ public class ItemsBeforeTests
         Assert.All(taken, t => Assert.Equal(5, t.On.Day));
     }
 
+    /// <summary>A pay of $4,000 that went to the old bank up to September, and to another since; or half of one, that the other bank always had too.</summary>
+    [Theory]
+    [InlineData(10, 4_000_00, 3)]
+    [InlineData(1, 4_000_00, 0)]
+    [InlineData(10, 4_200_00, 3)]
+    [InlineData(10, 4_200_01, 0)]
+    [InlineData(10, 4_000_00, 0, true)]
+    [InlineData(10, 4_000_00, 0, false, true)]
+    public void What_moved_to_another_account_is_the_items_and_a_twin_is_not(int from, long cents, int taken, bool isClosed = false, bool isOver = false)
+    {
+        var item = Item(RecurringKind.Income, 4_000_00);
+        (item.FirstDue, item.LastDue, item.Account.ClosedOn) = (new(2026, 1, 5), isOver ? new(2026, 12, 31) : null, isClosed ? new(2026, 12, 1) : null);
+        List<Candidate> own = [.. Enumerable.Range(1, 9).Select(m => Paid(m, 4_000_00))], other = [.. Enumerable.Range(from, 13 - from).Select(m => Paid(m, cents) with { AccountId = Savings })];
+
+        var found = PlanBuilder.OnAnotherAccount([item], [.. own, .. other], own.Select(p => p.Id).ToHashSet(), own.Select(p => (item.Id, (DateOnly?)p.Date)).ToHashSet(), Usual.Match);
+
+        Assert.Equal(other.TakeLast(taken).Select(p => p.Id), found.Select(f => f.Id));
+    }
+
     /// <summary>When the item's own amount was paid that month, another with its words is besides it.</summary>
     [Fact]
     public void One_that_was_paid_as_planned_takes_no_other()
