@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using Prospera.Contracts.V1;
 using Date = Google.Type.Date;
 using Microsoft.Playwright;
@@ -61,10 +62,10 @@ public sealed class Scene : IAsyncDisposable
 
     public static Date Day(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
 
-    public Task<Account> AddAccountAsync(string name, AccountKind kind, long opening) =>
+    public Task<Account> AddAccountAsync(string name, AccountKind kind, long opening, string lastFour = "") =>
         Api.CallAsync<Account>(HttpMethod.Post, "/prospera/v1/accounts", new CreateAccountRequest
         {
-            Name = name, Kind = kind, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening,
+            Name = name, Kind = kind, LastFour = lastFour, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = opening,
             Source = kind is AccountKind.Property or AccountKind.Super ? BalanceSource.Values : kind is AccountKind.Shares ? BalanceSource.Holdings : BalanceSource.Transactions, Owners = { new AccountOwner { PersonId = Alex.Id, BasisPoints = 10000 } },
         });
 
@@ -145,6 +146,27 @@ public sealed class Scene : IAsyncDisposable
         loan.FirstRepayment = Day(new(2027, 1, 1));
         loan.PaidFromAccountId = Everyday.Id;
         return Api.CallAsync<AccountTerms>(HttpMethod.Put, $"/prospera/v1/accounts/{Loan.Id}/terms", new SetAccountTermsRequest { Loan = loan });
+    }
+
+    /// <summary>
+    /// A file for the home loan with its bank's notes, of a rate from 1 September and two offset accounts: Holidays, with $40,000, from
+    /// 1 October, and Pay account, an everyday account with $20,000, from 1 November. The loan has terms by then, so its page offers them.
+    /// </summary>
+    /// <returns>The two accounts, and the import.</returns>
+    public async Task<(Account Holidays, Account Pay, Import Import)> BankNotesAsync()
+    {
+        const string rows = """
+            Date,Amount,Description
+            2026-08-25,0.00,PLEASE NOTE FROM 01 Sep 2026 YOUR DEBIT INT RATE IS 5.11%
+            2026-10-01,0.00,ACCOUNT #99-000-7301 ADDED AS OFFSET ACCOUNT
+            2026-11-01,0.00,ACCOUNT #99-000-7302 ADDED AS OFFSET ACCOUNT
+
+            """;
+        var (holidays, pay) = (await AddAccountAsync("Holidays", AccountKind.Savings, 4_000_000, "7301"), await AddAccountAsync("Pay account", AccountKind.Transaction, 2_000_000, "7302"));
+        var draft = await Api.CallAsync<Import>(HttpMethod.Post, "/prospera/v1/imports", new StartImportRequest { AccountId = Loan.Id, FileName = "loan.csv", Content = ByteString.CopyFromUtf8(rows) });
+        var import = await Api.CallAsync<Import>(HttpMethod.Post, $"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+        Assert.Equal(NotedTermsState.Offered, (await Api.CallAsync<NotedTerms>(HttpMethod.Get, $"/prospera/v1/accounts/{Loan.Id}/notedTerms")).State);
+        return (holidays, pay, import);
     }
 
     /// <summary>Everything else set up too: every page then has all it can show.</summary>

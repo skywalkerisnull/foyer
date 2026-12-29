@@ -118,4 +118,11 @@
 .part-head > h2 + a:not(:last-child) { margin-left: auto; }
 #rec-all { margin-top: var(--s-2); }
 .acc-held .row-name { min-width: 0; overflow-wrap: anywhere; }
+
+/* The rates in a bank's notes, on offer or just taken. */
+.acc-noted { flex: 1 1 0; min-width: 0; }
+.notice:has(> .acc-noted) { align-items: start; }
+.acc-noted summary .icon { margin-left: var(--s-1); }
+.acc-noted details :is(fieldset, p) { margin-top: var(--s-3); }
+.acc-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-1) var(--s-4); flex: 1 1 0; min-width: 0; }
 }
