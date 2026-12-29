@@ -203,7 +203,7 @@ public class OfflineGardenTests(Services services, Browser browser)
         await GoAsync(foyer, page, "spray");
         await Expect(page.Locator("main")).ToContainTextAsync("Not saved yet: Sprayed: Copper, Back fence. It's been removed. Choose another.");
         await page.GetByRole(AriaRole.Link, new() { Name = "Put it right" }).ClickAsync();
-        await Expect(page.GetByLabel("Back fence")).ToBeCheckedAsync();
+        await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Back fence" })).ToBeCheckedAsync();
         await Expect(page.GetByLabel("Note")).ToHaveValueAsync("Both sides");
         await page.GetByLabel("What").SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · 4 days before picking" });
         // The connection goes again before it's saved, so it waits as well, and takes the first with it.
