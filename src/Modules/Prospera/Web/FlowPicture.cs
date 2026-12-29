@@ -366,7 +366,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         var others = Fold(FlowSide.Box, e => e.Kind == FlowEndKind.Account, limits.Boxes, n => new(FlowEndKind.Account, Guid.Empty, $"{n} other accounts"));
         if (others > 0)
         {
-            notes.Add($"The {others} accounts with the least moving through them are drawn as one, without what moved among them. Each has its own figures below.");
+            notes.Add($"The {others} accounts with the least moving through them are drawn as one, without what moved among them, or what went there and came back. Each has its own figures below.");
         }
 
         var gathered = moved.Select(m => (From: Now(m.From, isFrom: true), To: Now(m.To, isFrom: false), m.Movement)).Where(m => m.From != m.To).GroupBy(m => (m.From, m.To))
