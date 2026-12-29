@@ -1019,7 +1019,7 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_OUTSIDE_MONEY_LEFT_OUT = 31;
   // A budget has several everyday accounts, an offset that it spends from included, and all of its money is counted on this one.
   FORECAST_GAP_KIND_ONE_EVERYDAY_ACCOUNT = 32;
-  // Transfers between two accounts that nothing else was like, or that came regularly and then stopped, aren't repeated. The
+  // Transfers between two accounts that nothing else was like aren't repeated. The
   // account is the one the money went to, or the one it left when the other has no transactions here.
   FORECAST_GAP_KIND_ONE_OFF_TRANSFER_LEFT_OUT = 33;
 }

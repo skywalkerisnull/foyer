@@ -22,9 +22,6 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     /// <summary>A Monday, so the last thirteen full weeks are 28 September to 27 December.</summary>
     private static readonly DateOnly Today = new(2026, 12, 28);
 
-    /// <summary>The sums here are of thirteen weeks. <see cref="ForecastTrendTests"/> has the usual year.</summary>
-    private static readonly (string, string) Quarter = ("Prospera:ForecastLearns", "13");
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static Task<RunForecastResponse> RunAsync(Household home, int years = 1, string person = "") =>
@@ -70,7 +67,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task A_transfer_marked_on_both_accounts_is_in_the_average_once()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, joint) = (await home.AddAsync(opening: 1_000_000), await home.AddAsync(home.NewJointAccount()));
         await home.SpendAsync(everyday, Day(2026, 9, 28), 1_300_000, "Employer");
@@ -89,7 +86,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task No_envelopes_uses_13_week_average()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 1_000_000);
         var (loan, savings) = (await AddLoanAsync(home, 50_000_000), await home.AddAsync(AccountKind.Savings, 200_000));
@@ -135,7 +132,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Loan_without_terms_is_a_gap_and_stays_flat()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 5_000_000);
         var loan = await AddLoanAsync(home, 50_000_000);
@@ -160,7 +157,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Loan_without_terms_goes_by_its_own_history()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 90_000_000);
         var (loan, drawn) = (await AddLoanAsync(home, 1_390_000), await AddLoanAsync(home, 50_000_000));
@@ -204,7 +201,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData(RecurringKind.Transfer)]
     public async Task Adding_a_suggested_item_does_not_count_it_twice(RecurringKind kind)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 9_000_000);
         var joint = await home.AddAsync(home.NewJointAccount());
@@ -242,7 +239,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Repayments_that_are_not_linked_are_taken_as_transfers_and_said()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 9_000_000);
         var loan = await AddLoanAsync(home, 50_000_000);
@@ -267,7 +264,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Built_plan_matches_a_hand_built_plan()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
         var offset = await home.AddAsync(home.NewJointAccount(AccountKind.Offset, 4_000_000));
@@ -341,7 +338,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData("2026-09-14", "2026-11-05", 17, 360_150, false)]    // not there at the start of one
     public async Task The_first_tax_year_has_the_pays_from_before_the_item(string? history, string? paidFrom, int pays, long refund, bool assumed)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 900_000);
         if (history is not null) await home.SpendAsync(everyday, DayOf(history), -1_300, "Corner store");
@@ -366,7 +363,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task A_job_that_starts_further_ahead_has_no_pays_before_it()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var item = await AddItemAsync(home, await home.AddAsync(opening: 900_000), RecurringKind.Income, 345_077, "Halcyon payroll", Day(2027, 1, 14), Frequency.Fortnightly, home.Alex);
         await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
@@ -380,7 +377,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task A_rents_months_before_the_item_count_too()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 900_000);
         var unit = await home.AddAsync(AccountKind.Property);
@@ -399,7 +396,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task A_new_amount_that_pay_details_leave_unused_is_said()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var item = await AddItemAsync(home, await home.AddAsync(opening: 900_000), RecurringKind.Income, 345_077, "Salary", Day(2026, 12, 31), Frequency.Fortnightly, home.Alex);
         await home.PutAsync<PayDetail>($"/prospera/v1/recurring/{item.Id}/pay", new SetPayDetailRequest { GrossYearlyCents = 11_800_000, NetPerPayCents = 345_077 });
@@ -418,7 +415,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData(true)]     // the holding account is counted in the budget, and the envelope names the loan instead of it
     public async Task A_loan_paid_two_steps_from_the_pay_is_money_out_once(bool counted)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var api = new ProsperaApiClient(home.Client);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
@@ -449,7 +446,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData(false, true)]     // paid by a person's own account: the joint envelope pays nothing of it
     public async Task An_envelope_pays_the_repayments_it_covers_once(bool transfer, bool paidElsewhere)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var own = await home.AddAsync(opening: 9_000_000);
@@ -491,7 +488,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Spending_outside_every_envelope_goes_on()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var (food, other) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
@@ -515,7 +512,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task An_envelope_that_covers_an_account_puts_its_money_there()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var (shares, savings) = (await home.AddAsync(AccountKind.Shares), await home.AddAsync(AccountKind.Savings));
@@ -555,7 +552,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData(null, "Repayment", 0, ForecastGapKind.RentalInterestLeftOut)]
     public async Task Interest_of_a_rental_loan_without_terms_is_deducted_when_it_can_be_told(string? charged, string item, long interest, ForecastGapKind said)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 90_000_000);
         var unit = await home.AddAsync(AccountKind.Property);
@@ -576,7 +573,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Unsorted_spending_that_looks_like_a_transfer_says_so()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 9_000_000));
         var savings = await home.AddAsync(AccountKind.Savings);
@@ -603,7 +600,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task What_is_late_is_paid_on_the_first_day_and_late_income_is_not_counted()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 900_000);
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1_300, "Up to date");
@@ -626,7 +623,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Old_records_are_said_and_what_was_due_since_then_is_counted_once()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 900_000);
         var savings = await home.AddAsync(AccountKind.Savings, 100_000);
@@ -655,7 +652,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Super_and_dividends_that_went_to_a_closed_account_are_said()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, other) = (await home.AddAsync(opening: 900_000), await home.AddAsync());
         var (super, shares) = (await home.AddAsync(AccountKind.Super), await home.AddAsync(AccountKind.Shares));
@@ -674,7 +671,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Interest_and_dividends_since_July_are_in_the_first_years_tax()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 900_000);
         var savings = await home.AddAsync(AccountKind.Savings, 100_000);
@@ -693,7 +690,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Details_of_an_accounts_old_kind_are_not_used()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, offset, shares) = (await home.AddAsync(opening: 900_000), await home.AddAsync(AccountKind.Offset, 5_000_000), await home.AddAsync(AccountKind.Shares));
         var loan = await AddLoanAsync(home, 40_000_000);
@@ -717,7 +714,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task A_later_amount_starts_on_its_date()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
         var category = (await home.AddCategoryAsync()).Id;
@@ -751,7 +748,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Payments_from_before_a_price_rise_stay_out_of_the_average()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 900_000);
         for (var day = new DateOnly(2026, 9, 28); day < Today; day = day.AddDays(7))
@@ -771,7 +768,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData(EnvelopeKind.Spending)]
     public async Task An_envelope_is_reduced_by_its_bills(EnvelopeKind kind)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
         var (bills, repairs, food) = ((await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id, (await home.AddCategoryAsync()).Id);
@@ -799,7 +796,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Events_total_the_month_figure()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var api = new ProsperaApiClient(home.Client);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_001));
@@ -852,7 +849,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Thirty_years_runs_inside_two_seconds()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(home.NewJointAccount(opening: 900_000));
         var loan = await AddLoanAsync(home, 50_000_000);
@@ -871,7 +868,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task One_run_gives_each_persons_part_too()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, alexs) = (await home.AddAsync(home.NewJointAccount(opening: 900_001)), await home.AddAsync(opening: 5_000));
         await AddItemAsync(home, everyday, RecurringKind.Bill, -4_001, "Bill", Day(2027, 1, 1));
@@ -900,7 +897,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task Run_stores_nothing()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         await home.SpendAsync(await home.AddAsync(opening: 900_000), Day(2026, 12, 20), -100_000);
         Task<long> RowsAsync() => fixture.WithDatabaseAsync(db => db.Database.SqlQueryRaw<long>("""
@@ -918,7 +915,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [Fact]
     public async Task What_cannot_be_run_is_refused_plainly()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         foreach (var wrong in new RunForecastRequest[] { new() { Years = 7 }, new() { PersonId = Guid.NewGuid().ToString() }, new() { ScenarioIds = { Guid.NewGuid().ToString() } } })
             await home.PostRawAsync("/prospera/v1/forecast:run", wrong).AssertRefusedAsync(StatusCode.InvalidArgument);
@@ -938,7 +935,7 @@ public class ForecastRunTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     [InlineData("2026-12-22", "2026-12-27", null, null)]                   // no full week yet
     public void The_weeks_averaged_are_full_ones(string begin, string latest, string? from, string? to)
     {
-        var weeks = Weeks.Of(DateOnly.Parse(begin, null), DateOnly.Parse(latest, null), Today, 13);
+        var weeks = Weeks.Of(DateOnly.Parse(begin, null), DateOnly.Parse(latest, null), Today);
         Assert.Equal((from, to), (weeks?.From.ToString("yyyy-MM-dd", null), weeks?.To.ToString("yyyy-MM-dd", null)));
     }
 }

@@ -9,9 +9,6 @@ namespace Prospera.IntegrationTests;
 public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     /// <summary>A Monday, so the last thirteen full weeks are 28 September to 27 December.</summary>
-    /// <summary>The sums here are of thirteen weeks. <see cref="ForecastTrendTests"/> has the usual year.</summary>
-    private static readonly (string, string) Quarter = ("Prospera:ForecastLearns", "13");
-
     private static readonly DateOnly Today = new(2026, 12, 28);
 
     private static Task<RunForecastResponse> RunAsync(Household home) => home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
@@ -40,7 +37,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task Other_money_in_goes_on_besides_recurring_income()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 100_000_00));
         await MonthsAsync(home, joint, "From Sam");
@@ -60,7 +57,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task Recurring_income_that_was_not_recognised_is_not_counted_as_other_money_too()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 100_000_00);
         await MonthsAsync(home, everyday, "Some employer");
@@ -79,7 +76,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task A_pay_that_has_not_begun_takes_nothing_from_what_someone_else_pays_in()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var joint = await home.AddAsync(home.NewJointAccount(opening: 100_000_00));
         for (var day = new DateOnly(2026, 9, 30); day < Today; day = day.AddDays(7)) await home.SpendAsync(joint, Day(day.Year, day.Month, day.Day), 900_00, "From Sam");
@@ -93,7 +90,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task An_everyday_account_that_becomes_an_offset_is_still_the_one_spent_from()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var used = await home.AddAsync(home.NewJointAccount(opening: 100_000_00));
         var seldom = await home.AddAsync(home.NewJointAccount(opening: 1_000_00));
@@ -111,7 +108,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task A_one_off_is_said_and_not_repeated()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 100_000_00);
         await home.SpendAsync(everyday, Day(2026, 3, 2), -5_00);
@@ -133,7 +130,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [InlineData("Another shop", false)]
     public async Task A_large_bill_that_was_there_before_is_no_one_off(string before, bool counts)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 100_000_00);
         await home.SpendAsync(everyday, Day(2026, 5, 4), -2_400_00, before);
@@ -150,7 +147,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task Records_that_begin_lately_call_nothing_a_one_off()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 100_000_00);
         await home.SpendAsync(everyday, Day(2026, 9, 28), -2_600_00, "Any Insurer 1234");
@@ -164,7 +161,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task A_pair_that_can_only_be_a_transfer_is_one_on_both_sides()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, joint) = (await home.AddAsync(opening: 100_000_00), await home.AddAsync(home.NewJointAccount(opening: 1_000_00)));
         await home.SpendAsync(everyday, Day(2026, 9, 28), -13_00);
@@ -184,7 +181,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [InlineData(false)]
     public async Task A_second_repayment_from_another_account_is_paid_besides_the_terms(bool hasOwn)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, rent) = (await home.AddAsync(opening: 100_000_00), await home.AddAsync(opening: 100_000_00));
         var request = home.NewAccount(AccountKind.Mortgage, -300_000_00);
@@ -241,7 +238,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task What_is_moved_by_hand_goes_on_besides_a_recurring_transfer()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, joint) = (await home.AddAsync(opening: 100_000_00), await home.AddAsync(home.NewJointAccount(opening: 1_000_00)));
         foreach (var on in Weeks(1)) await MoveAsync(home, everyday, joint, on, 100_00, "Weekly share");
@@ -260,7 +257,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [InlineData(500_00, 200_00)]  // $200 a week above it
     public async Task Two_transfers_that_make_up_one_repayment_are_paid_once(long set, long besides)
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 100_000_00);
         var loan = await LoanAsync(home, everyday, set);
@@ -278,7 +275,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task Money_from_outside_into_savings_and_a_repayment_that_is_not_recurring_are_told()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var (everyday, savings) = (await home.AddAsync(opening: 100_000_00), await home.AddAsync(AccountKind.Savings, 100_00));
         var loan = await LoanAsync(home, everyday, 700_00);
@@ -302,7 +299,7 @@ public class ForecastHistoryTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public async Task A_whole_household_comes_to_what_its_weeks_do()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: Quarter);
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var alexs = await home.AddAsync(opening: 100_000_00);
         var opened = home.NewJointAccount(opening: 50_000_00);

@@ -82,11 +82,6 @@ internal static partial class ProsperaSettings
     public static readonly Setting<IReadOnlyList<int>> Horizons = Homes(Setting.Numbers("prospera.horizons", Section + nameof(Horizons), "Forecasts can look ahead",
         "The numbers of years you can choose between, with commas. Up to four are offered, the shortest first.", [1, 5, 10, 30], 1, 30)) with { Measure = "years", Group = Forecasts, Everyday = true };
 
-    // In weeks, since the averages are of whole ones.
-    public static readonly Setting<string> ForecastLearns = Homes(Setting.Choice("prospera.forecast_learns", Section + nameof(ForecastLearns), "Forecasts learn from the last",
-        "How much of your history forecasts take spending, income and transfers from, where you have no plan of your own. Longer shows the trend better; shorter follows a recent change sooner.", "52",
-        [("13", "3 months"), ("26", "6 months"), ("52", "Year"), ("104", "2 years")])) with { Group = Forecasts };
-
     public static readonly Setting<string> FirstGraph = Own(Setting.Choice("prospera.first_graph", Section + nameof(FirstGraph), "Forecast opens on",
         "The graph you see first on Forecast.", Cash, [(Cash, "Cash"), ("balances", "Balances"), ("worth", "Net worth"), ("debts", "Debts")])) with { Group = Forecasts, Everyday = true };
 
@@ -134,7 +129,7 @@ internal static partial class ProsperaSettings
     [
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
-        Horizons, ForecastLearns, FirstGraph, EachPerson, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
+        Horizons, FirstGraph, EachPerson, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,
     ];
 }

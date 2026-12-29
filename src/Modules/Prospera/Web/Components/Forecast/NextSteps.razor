@@ -84,23 +84,19 @@
             var replaced = assumed.Count(g => g.Kind == ForecastGapKind.RepaidByTerms);
             return string.Join(" ", new[]
             {
-                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, the average {Since}, rising with inflation."
+                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, the average of recent weeks, rising with inflation."
                     : Gaps.All(g => g.Kind != ForecastGapKind.NoHistory) ? "Spending follows your envelopes, rising with inflation." : "",
-                Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: > 0 }) ? "Money that comes in besides recurring income goes on at its average." : "",
+                Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: > 0 }) ? "Money that comes in besides recurring income goes on at its recent average." : "",
                 Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: 0 }) ? "Some money that came in is taken to be your recurring income under other words, so it isn't counted twice." : "",
                 Gaps.Any(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut) ? "Large one-off payments aren't repeated." : "",
-                Gaps.Any(g => g.Kind == ForecastGapKind.OneOffTransferLeftOut) ? "One-off transfers between accounts aren't repeated." : "",
-                transfers ? "Some transfers go on at their average too." : "",
+                Gaps.Any(g => g.Kind == ForecastGapKind.OneOffTransferLeftOut) ? "Large one-off transfers between accounts aren't repeated." : "",
+                transfers ? "Some transfers go on at their recent average too." : "",
                 "Transfers stay at the same amount, recurring ones too, while spending and pay grow, so over many years an account can run short or fill up more than it would.",
                 Gaps.All(g => g.Kind != ForecastGapKind.OneEverydayAccount) ? "" : "Each budget's money is counted on one everyday account, so the line of a second one isn't a forecast of its own.",
                 replaced > 0 ? $"{(replaced == 1 ? "One recurring repayment isn't" : $"{replaced} recurring repayments aren't")} paid as well as what the loan's or card's own details repay." : "",
             }.Where(s => s.Length > 0));
         }
     }
-
-    /// <summary>How much history the averages are of.</summary>
-    private string Since => Gaps.Where(g => g.Kind == ForecastGapKind.SpendingFromHistory && g.HistoryFrom is not null).MinBy(g => g.HistoryFrom.ToDay()) is { } first
-        ? $"since {DayText.Long(first.HistoryFrom)}" : "of recent weeks";
 
     private static string Heading(ForecastGap gap) => gap.Kind switch
     {
