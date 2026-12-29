@@ -12,14 +12,16 @@ namespace Foyer.Host.Home;
 
 /// <summary>Running Foyer (ADR-0019): what's said of each setting above the household, and how much is left to those below.</summary>
 [Authorize(Policy = Policies.RunsFoyer)]
-internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, PartsStore parts, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : RunningService.RunningServiceBase
+internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, HouseholdFeatures features, PartsStore parts, HomeDbContext db, Npgsql.NpgsqlDataSource data, IConfiguration configuration) : RunningService.RunningServiceBase
 {
     public override async Task<ListRunningSettingsResponse> ListRunningSettings(ListRunningSettingsRequest request, ServerCallContext context)
     {
         var (said, trials) = await settings.PlatformAsync(context.CancellationToken);
+        var (shown, hidden) = features.Sort(await TheirsAsync(context));
         return new()
         {
-            Settings = { (await TheirsAsync(context)).Select(s => ToContract(s.Part, s.Setting, said.GetValueOrDefault(s.Setting.Id), trials.GetValueOrDefault(s.Setting.Id))) },
+            Hidden = { hidden },
+            Settings = { shown.Select(s => ToContract(s.Part, s.Setting, said.GetValueOrDefault(s.Setting.Id), trials.GetValueOrDefault(s.Setting.Id))) },
             InFiles = { ServersOwn.InFiles(configuration).Select(f => new InFiles { Key = f.Key, Title = f.Title, Says = f.Says }) },
             Ignoring = reader.Ignoring,
         };
@@ -28,6 +30,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     public override async Task<UpdateRunningSettingResponse> UpdateRunningSetting(UpdateRunningSettingRequest request, ServerCallContext context)
     {
         var (part, setting) = await FindAsync(request.Id, context);
+        features.Check(setting);
         var says = Said(request.Says);
         if (says.Value is { } value)
         {

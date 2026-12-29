@@ -1,7 +1,7 @@
 @* Loads and renders the week's PlanBody for the pages that show it: /plan, and those that open a panel over it. *@
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 
 @if (model is not null)
 {
@@ -21,6 +21,6 @@
     private PlanModel? model;
 
     protected override async Task OnInitializedAsync() =>
-        model = Model ?? await PlanLoader.LoadAsync(Api, Week, Weeks.Today(Clock, Configuration), PlanMay.Of(HttpContext.User), PlanWays.For(HttpContext), Error,
+        model = Model ?? await PlanLoader.LoadAsync(Api, Week, Weeks.Today(Clock, Zones), PlanMay.Of(HttpContext.User), PlanWays.For(HttpContext), Error,
             default, SignedIn.Name(HttpContext.User), ShelfQuery, PlanRanges.For(HttpContext), Earlier);
 }

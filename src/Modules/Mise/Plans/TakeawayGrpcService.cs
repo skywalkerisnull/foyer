@@ -12,7 +12,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>TakeawayService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class TakeawayGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration) : TakeawayService.TakeawayServiceBase
+public sealed class TakeawayGrpcService(MiseDbContext db, TimeProvider clock, IZones zones) : TakeawayService.TakeawayServiceBase
 {
     private const short Takeaway = (short)MealKind.Takeaway;
     private const short Planned = (short)MealEntryStatus.Planned;
@@ -105,7 +105,7 @@ public sealed class TakeawayGrpcService(MiseDbContext db, TimeProvider clock, IC
     /// <summary>Planned takeaway nights on or before today, per place: how many, and the latest.</summary>
     private async Task<Dictionary<Guid, (int Count, DateOnly Last)>> OrdersAsync(Guid? placeId, CancellationToken ct)
     {
-        var today = Weeks.Today(clock, configuration);
+        var today = Weeks.Today(clock, zones);
         var rows = await db.MealEntries.AsNoTracking()
             .Where(m => m.Kind == Takeaway && m.Status == Planned && m.Date <= today && m.TakeawayPlaceId != null)
             .Where(m => placeId == null || m.TakeawayPlaceId == placeId)

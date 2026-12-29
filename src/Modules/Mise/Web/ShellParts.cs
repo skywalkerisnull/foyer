@@ -10,16 +10,16 @@ internal static class ShellParts
 {
     public static void MapShellParts(this IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/_parts/to-buy", async (MiseApiClient api, TimeProvider clock, IConfiguration configuration, CancellationToken ct) =>
+        routes.MapGet("/_parts/to-buy", async (MiseApiClient api, TimeProvider clock, IZones zones, CancellationToken ct) =>
         {
-            var list = await api.GetShoppingListAsync(Weeks.ToText(Weeks.Today(clock, configuration)), ct);
+            var list = await api.GetShoppingListAsync(Weeks.ToText(Weeks.Today(clock, zones)), ct);
             return Badge(list.Items.Count(i => !i.Checked), "to buy");
         });
 
         // One that has run out matters more than those still counting.
-        routes.MapGet("/_parts/timers", async (MiseApiClient api, TimeProvider clock, IConfiguration configuration, CancellationToken ct) =>
+        routes.MapGet("/_parts/timers", async (MiseApiClient api, TimeProvider clock, IZones zones, CancellationToken ct) =>
         {
-            var timers = KitchenTimersModel.From(await api.ListKitchenTimersAsync(ct), clock.GetUtcNow(), Weeks.Zone(configuration));
+            var timers = KitchenTimersModel.From(await api.ListKitchenTimersAsync(ct), clock.GetUtcNow(), zones.Home);
             var running = timers.Counting.Count(t => timers.StateOf(t) == KitchenTimerState.Running);
             return timers.Alarms.Count is > 0 and var done ? Badge(done, done == 1 ? "timer done" : "timers done", "now") : Badge(running, running == 1 ? "timer running" : "timers running");
         });

@@ -14,7 +14,7 @@
         @switch (Kind)
         {
             case TermsKind.Loan:
-                <LoanFields Names="Names" Today="Today" Saved="terms.Loan" Found="found" ForHome="Account.Kind == AccountKind.Mortgage" />
+                <LoanFields Names="Names" Today="Today" Saved="terms.Loan" Found="found" Noted="noted" ForHome="Account.Kind == AccountKind.Mortgage" />
                 break;
             case TermsKind.Savings:
                 <RateFieldset Rates="@(terms.Savings?.Rates ?? [])" Today="Today">
@@ -61,6 +61,8 @@
     private AccountTerms? terms;
     private Assumptions? assumed;
     private LoanTerms? found;
+    /// <summary>The bank's rates and offsets, for a loan's first terms.</summary>
+    private NotedResult? noted;
 
     private TermsKind Kind => Account!.Kind.Terms() ?? TermsKind.Growth;
     private bool IsSet => terms!.TermsCase != AccountTerms.TermsOneofCase.None;
@@ -70,7 +72,12 @@
         if (account.ClosedOn is not null || account.Kind.Terms() is not { } kind) throw new ApiNotFoundException();
         var (own, all) = (Api.GetAccountTermsAsync(account.Id, ct), Api.GetAssumptionsAsync(ct));
         await Task.WhenAll(own, all);
-        if (kind == TermsKind.Loan && (await own).TermsCase == AccountTerms.TermsOneofCase.None) found = await FindRepaymentsAsync(ct);
+        if (kind == TermsKind.Loan && (await own).TermsCase == AccountTerms.TermsOneofCase.None)
+        {
+            noted = (await Api.GetNotedTermsAsync(account.Id, ct)).Result;
+            found = await FindRepaymentsAsync(ct);
+        }
+
         assumed = (await all).Assumptions;
         terms = await own;
     }

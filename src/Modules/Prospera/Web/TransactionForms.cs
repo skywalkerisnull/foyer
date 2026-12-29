@@ -183,6 +183,14 @@ internal static class TransactionForms
             return Back(context, ("linked", "true"));
         });
 
+        // The two of what went straight through one account, found from either.
+        app.MapForm("/prospera/transactions/{id}/through/{otherId}", Page, async (HttpContext context, string id, string otherId, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var isOut = (await api.GetTransactionAsync(id, ct)).AmountCents < 0;
+            await api.SetStraightThroughAsync([isOut ? new() { OutId = id, InId = otherId } : new() { OutId = otherId, InId = id }], ct);
+            return Back(context, ("saved", "1"));
+        });
+
         app.MapForm("/prospera/transactions/undo-lot", Page, async (HttpContext context, [FromForm] string? token, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, ("undone", Number(await api.UndoLinkedLotAsync(token ?? "", ct)))));
 
@@ -191,6 +199,10 @@ internal static class TransactionForms
             await api.UnlinkTransferAsync(id, ct);
             return Back(context, ("saved", "1"));
         });
+
+        // Each goes back to the panel its buttons are in, which then has the answer and a way to take it back.
+        app.MapForm("/prospera/transactions/{id:guid}/answer/{answer}", "/prospera/transactions/{id:guid}", AnswerAsync);
+        app.MapForm("/prospera/forecast/details/{id:guid}/{answer}", "/prospera/forecast/details", AnswerAsync);
 
         app.MapForm("/prospera/transactions/value/{accountId}", Page, async (HttpContext context, string accountId, [FromForm(Name = "amount_cents")] string? amount,
             [FromForm] string? date, ProsperaApiClient api, CancellationToken ct) =>
@@ -231,6 +243,9 @@ internal static class TransactionForms
     /// <summary>The page, with what was linked besides, so that it can be undone together. A panel goes there too.</summary>
     private static IResult BackWith(HttpContext context, LinkedLot others) => Results.Redirect(LocalUrl.Safe(
         TransactionFilter.Of(context.Request.Query).Url(("alike", Number(others.Count)), ("lot", others.Token))));
+
+    private static Task AnswerAsync(Guid id, string answer, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        api.SetPaymentAnswerAsync(new() { TransactionId = id.ToString(), Kind = AnswerButtons.KindOf(answer), Version = version }, ct);
 
     private static string Chosen(string? categoryId) =>
         string.IsNullOrEmpty(categoryId) ? throw new ApiValidationException("Choose a category.", new Dictionary<string, string> { ["category_id"] = "Choose a category." }) : categoryId;

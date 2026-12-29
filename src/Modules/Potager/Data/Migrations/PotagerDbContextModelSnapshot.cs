@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229010222_MovedOn";
+    public override string LastMigrationId => "20261229041042_AnyTurn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -195,7 +195,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("ck_beds_measured", "(width_cm IS NULL) = (length_cm IS NULL) AND width_cm BETWEEN 10 AND 5000 AND length_cm BETWEEN 10 AND 5000");
 
-                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 345 AND turn_deg % 15 = 0");
+                        t.HasCheckConstraint("ck_beds_placed", "num_nulls(area_id, x_cm, y_cm, turn_deg) IN (0, 4) AND (x_cm IS NULL OR width_cm IS NOT NULL) AND turn_deg BETWEEN 0 AND 359");
 
                         t.HasCheckConstraint("ck_beds_reservoir", "reservoir_litres BETWEEN 5 AND 2000 AND water_factor BETWEEN 0.5 AND 2.5");
 
@@ -255,6 +255,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("OnlyLooked")
                     .HasColumnType("boolean")
                     .HasColumnName("only_looked");
+
+                b.Property<bool>("Unwatched")
+                    .HasColumnType("boolean")
+                    .HasColumnName("unwatched");
 
                 b.HasKey("Id");
 

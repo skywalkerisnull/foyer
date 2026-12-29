@@ -16,6 +16,14 @@ public readonly record struct JobKey(JobSort Sort, Guid About)
             ? new(found, id) : null;
 }
 
+/// <summary>How many days a job waits, or comes early by, as the home has it (<see cref="GardenSettings"/>).</summary>
+/// <param name="LookAgain">After picking, before it's worth looking again.</param>
+/// <param name="NearlyReady">Before it's ready, to look at it.</param>
+public sealed record JobTimes(int LookAgain, int NearlyReady, int LastWeeks)
+{
+    public static JobTimes Usual { get; } = new(7, 7, SowingWindow.LastWeeks);
+}
+
 /// <param name="Growing">The names of what's in it.</param>
 /// <param name="Area">Which area it's in, when there's more than one.</param>
 /// <param name="Since">When there was first something to look after: its oldest planting, or the day a tree was added. Null when there's nothing.</param>
@@ -58,14 +66,15 @@ public static class JobRules
     /// <param name="sprays">What might be sprayed again.</param>
     /// <param name="sprayAhead">How many days before that's allowed to say so.</param>
     public static IReadOnlyList<DueJob> Due(IEnumerable<BedToTend> beds, IEnumerable<PlantToSow> plants, IEnumerable<PlantToPick> plantings, IReadOnlyDictionary<JobKey, DateOnly> ticked, DateOnly today,
-        IReadOnlyCollection<BoxToFill>? boxes = null, (double? Yesterday, double? Today) rained = default, IEnumerable<SprayToRepeat>? sprays = null, int sprayAhead = 2)
+        IReadOnlyCollection<BoxToFill>? boxes = null, (double? Yesterday, double? Today) rained = default, IEnumerable<SprayToRepeat>? sprays = null, int sprayAhead = 2, JobTimes? times = null)
     {
         ArgumentNullException.ThrowIfNull(ticked);
+        times ??= JobTimes.Usual;
         DateOnly? Last(JobKey key) => ticked.TryGetValue(key, out var on) ? on : null;
         // Without an estimate it's watered as it was.
         var wicking = (boxes ?? []).Where(b => b.Level is not null).Select(b => b.Id).ToHashSet();
-        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Append(First([.. (boxes ?? []).Where(b => b.NeverFilled)], today)).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today)))
-            .Concat(plants.Select(p => Sow(p, Last(new(JobSort.Sow, p.Id)), today)))
+        var jobs = (boxes ?? []).Select(b => Fill(b, today)).Append(First([.. (boxes ?? []).Where(b => b.NeverFilled)], today)).Concat(plantings.Select(p => Pick(p, Last(new(JobSort.Harvest, p.PlantingId)), today, times)))
+            .Concat(plants.Select(p => Sow(p, Last(new(JobSort.Sow, p.Id)), today, times.LastWeeks)))
             .Concat(beds.SelectMany(b => (DueJob?[])
             [
                 wicking.Contains(b.Id) ? null : Rained(Tend(b, JobSort.Water, "Water", b.WaterEveryDays, b.WaterEveryDays, "day", Last(new(JobSort.Water, b.Id)), today), rained),
@@ -87,21 +96,23 @@ public static class JobRules
     private static DueJob? Rained(DueJob? job, (double? Yesterday, double? Today) rained) =>
         job is null ? null : rained.Today >= Reservoir.RainThatCounts ? job with { Detail = $"{job.Detail}. About {rained.Today:0} mm of rain today" } : rained.Yesterday >= Reservoir.RainThatCounts ? job with { Detail = $"{job.Detail}. It rained {rained.Yesterday:0} mm yesterday" } : job;
 
-    private static DueJob? Pick(PlantToPick p, DateOnly? ticked, DateOnly today)
+    private static DueJob? Pick(PlantToPick p, DateOnly? ticked, DateOnly today, JobTimes times)
     {
-        if (p.ReadyOn is not { } ready || today < ready.AddDays(-PlantingRules.Soon) || p.Held?.Until is not null) return null;
+        if (p.ReadyOn is not { } ready || today < ready.AddDays(-times.NearlyReady) || p.Held?.Until is not null) return null;
         var key = new JobKey(JobSort.Harvest, p.PlantingId);
         var last = p.LastPicked is { } picked && (ticked is null || picked > ticked) ? picked : ticked;
         var where = $"{p.Held?.Says(today)} {(p.Bed is null ? "" : $"{In(p.Bed, p.Area)}. ")}".TrimStart();
         if (today < ready)
         {
             // Looked at already, or picked early.
-            return last >= ready.AddDays(-PlantingRules.Soon) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false, ready);
+            return last >= ready.AddDays(-times.NearlyReady) ? null : new(key, $"{Name(p.Name, true)}: nearly ready", $"{where}From {Day(ready, today)}", false, ready);
         }
 
+        // A tick puts off what's still a warning for a week at most.
+        var again = p.Held is null ? times.LookAgain : Math.Min(times.LookAgain, JobTimes.Usual.LookAgain);
         // A look before it was ready doesn't count now that it is.
-        if (last >= ready && today < last.Value.AddDays(PlantingRules.PickAgainAfter)) return null;
-        var from = last >= ready ? last.Value.AddDays(PlantingRules.PickAgainAfter) : ready;
+        if (last >= ready && today < last.Value.AddDays(again)) return null;
+        var from = last >= ready ? last.Value.AddDays(again) : ready;
         // Nobody knows how long it has to wait, so it isn't said to be ready.
         if (p.Held is not null) return new(key, CheckLabel(p.Name), where.TrimEnd(' ', '.'), true, from, CheckLabel: true);
         return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, from);
@@ -114,13 +125,13 @@ public static class JobRules
     private static DueJob? Again(SprayToRepeat s, DateOnly? ticked, int ahead, DateOnly today) => ticked is not null || today < s.From.AddDays(-ahead) ? null
         : new(new(JobSort.SprayAgain, s.SprayId), $"Spray again: {s.Product} on {s.Where}", $"Last sprayed {Day(s.On, today)}. Its label allows it from {Day(s.From, today)}", false, s.From.AddDays(-ahead));
 
-    private static DueJob? Sow(PlantToSow p, DateOnly? ticked, DateOnly today)
+    private static DueJob? Sow(PlantToSow p, DateOnly? ticked, DateOnly today, int lastWeeks)
     {
         if (p.Advised?.Advice is Advice.Wait or Advice.Soon) return null;
         if (Succession.Due(p.Window, p.EveryDays, p.LastStarted, ticked, today) is { } again) return new(new(JobSort.Sow, p.Id), $"{(p.Whole ? "Plant" : "Sow")} more {Name(p.Name)}", $"The last lot went in {(again.Ago == 1 ? "yesterday" : $"{again.Ago} days ago")}", false, again.From);
         // What can go in all year has no time it must.
         if (p.Window is not { } window || window.Around(today) is not { } open || p.LastStarted >= open.First || ticked >= open.First) return null;
-        var pressing = window.IsLastWeeks(today);
+        var pressing = window.IsLastWeeks(today, lastWeeks);
         return new(new(JobSort.Sow, p.Id), SowTitle(p.Name, p.Whole), p.Advised is { Advice: Advice.NowUnderCover, Why: var cover } ? cover : $"{(pressing ? "Last weeks: until" : "Until")} {Day(open.Last, today)}", pressing, open.First);
     }
 

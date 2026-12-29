@@ -109,6 +109,7 @@ public sealed class ModuleSet
         // Never taken for the usual, which is mostly on. What it was given isn't said: it could be anything, put there by mistake.
         if (features.Select(f => f.Feature.Key).FirstOrDefault(key => configuration[key] is { } given && !bool.TryParse(given, out _)) is { } neither) throw new InvalidOperationException($"{neither} can only be true or false.");
         Features = features.ToDictionary(f => f.Feature.Id, StringComparer.Ordinal);
+        if (Settings.FirstOrDefault(s => s.Setting.Feature is { } its && !(Features.TryGetValue(its, out var found) && found.Part == s.Part)) is { Setting: { } lost }) throw new InvalidOperationException($"{lost.Id} goes with a feature, and its part has no feature called '{lost.Feature}'.");
         foreach (var part in Known)
         {
             if (part.Tabs is [{ Feature: not null }, ..]) throw new InvalidOperationException($"{part.Id}'s first tab is where the switcher goes, so no feature can take it away.");

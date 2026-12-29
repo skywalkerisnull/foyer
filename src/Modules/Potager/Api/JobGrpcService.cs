@@ -10,7 +10,7 @@ namespace Potager.Api;
 
 /// <summary>The jobs there are today, and their ticks.</summary>
 [Authorize(Policy = Policies.Member)]
-public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings) : JobService.JobServiceBase
+public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, GardenConditions conditions, Frosts frosts, Supports supports, Sprayings sprayings, IFeatures features) : JobService.JobServiceBase
 {
     public override async Task<ListJobsResponse> ListJobs(ListJobsRequest request, ServerCallContext context)
     {
@@ -29,7 +29,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         var (may, who) = (context.User().May(PotagerPolicies.Jobs), await gardeners.WhoAsync(context.User(), ct));
         var everyone = await gardeners.EveryoneAsync(ct);
         var since = GardenClock.At(today, TimeOnly.MinValue, clock.Zone);
-        foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Where(f => f.FilledAt >= since && !f.OnlyLooked).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
+        if (features.On(Switches.Wicking)) foreach (var fill in (await db.Fills.AsNoTracking().Include(f => f.Bed).Where(f => f.FilledAt >= since && !f.OnlyLooked).OrderBy(f => f.FilledAt).ToListAsync(ct)).GroupBy(f => f.BedId).Select(g => g.Last()))
         {
             var job = ToContract(new(JobSort.Fill, fill.BedId), "Fill " + fill.Bed!.Name, "", false);
             (job.DoneBy, job.DoneOn, job.MayUndo) = (everyone.Find(fill.FilledBy)?.Name ?? "", Rpc.Day(today), may && Boxes.May(fill, who, context.User().May(PotagerPolicies.Plan)));
@@ -101,7 +101,8 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     }
 
     private async Task<JobKey> FindAsync(string id, CancellationToken ct) =>
-        JobKey.Parse(id) is { } key && await TitleAsync(key, ct) is not null ? key : throw Rpc.NotFound("Job");
+        JobKey.Parse(id) is not { } key || await TitleAsync(key, ct) is null ? throw Rpc.NotFound("Job")
+        : key.Sort is JobSort.Fill or JobSort.FirstFill && !features.On(Switches.Wicking) ? throw Rpc.Off(Switches.Wicking) : key;
 
     /// <summary>What a job is called once it's done; null when what it was about has gone.</summary>
     private async Task<string?> TitleAsync(JobKey key, CancellationToken ct) => key.Sort switch

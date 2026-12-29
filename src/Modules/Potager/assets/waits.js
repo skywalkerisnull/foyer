@@ -154,7 +154,8 @@
   // One that was sent and refused, to be put right: its form as it was filled in, with what there still is to choose.
   const SPRAYS = /^\/potager\/spray(\/new)?$/;
   function putRight() {
-    if (!SPRAYS.test(location.pathname) || foyer.offline()) return;
+    // With spraying off its own page isn't in the menu, so the garden's says it.
+    if (!(SPRAYS.test(location.pathname) || document.querySelector('[data-put-right]')) || foyer.offline()) return;
     const asked = new URLSearchParams(location.search);
     // Saved from its form, under its own id.
     for (const change of foyer.waiting().filter(c => SPRAY.test(c.url) && asked.has('recorded') && foyer.field(c, 'Form.Id') === asked.get('recorded'))) foyer.forget(change.id);

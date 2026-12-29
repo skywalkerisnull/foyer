@@ -1,7 +1,7 @@
 @page "/mise/plan/{Week}/day/{Date}"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 @inject NavigationManager Nav
 
 @* The no-JS form of the day sheet: the plan with the day panel rendered open in #panel-host. *@
@@ -29,7 +29,7 @@
             return;
         }
 
-        var plan = await PlanLoader.LoadAsync(Api, Weeks.ToText(date), Weeks.Today(Clock, Configuration), PlanMay.Of(HttpContext.User), PlanWays.For(HttpContext), null,
+        var plan = await PlanLoader.LoadAsync(Api, Weeks.ToText(date), Weeks.Today(Clock, Zones), PlanMay.Of(HttpContext.User), PlanWays.For(HttpContext), null,
             default, SignedIn.Name(HttpContext.User), null, PlanRanges.For(HttpContext));
         day = await DayPanelModel.LoadAsync(Api, plan, date, default) with { Error = Error };
     }

@@ -19,12 +19,12 @@ internal static class CookEndpoints
     {
         // Start a session from the sheet (htmx) or "Ready to start" (no JS): the sheet's fields, named as in its address.
         app.MapPost("/cook/sessions", async Task<IResult> (IFormCollection form, HttpContext http, MiseApiClient api, TimeProvider clock,
-            IConfiguration configuration, CancellationToken ct) =>
+            IZones zones, CancellationToken ct) =>
         {
             var recipeId = form["recipe"].FirstOrDefault() ?? "";
             if (recipeId.Length == 0) return Results.NotFound();
             var query = StartCookingQuery.FromForm(form);
-            var model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
+            var model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), zones.Home, CookWays.For(http), ct);
             if (model is null) return Results.NotFound();
 
             string? error = null;
@@ -55,7 +55,7 @@ internal static class CookEndpoints
             {
                 if (error is not null)
                 {
-                    model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct) ?? model;
+                    model = await StartCookingModel.LoadAsync(api, recipeId, query, clock.GetUtcNow(), zones.Home, CookWays.For(http), ct) ?? model;
                     model = model with { Errors = new Dictionary<string, string>(model.Errors) { [""] = error } };
                 }
 
@@ -161,11 +161,11 @@ internal static class CookEndpoints
 
         // The live fragment: this view at this step, re-fetched by cook-live.js (Task 8).
         app.MapGet("/cook/sessions/{id}/_live", async Task<IResult> (string id, string? view, string? step, HttpContext http, MiseApiClient api,
-            TimeProvider clock, IConfiguration configuration, CancellationToken ct) =>
+            TimeProvider clock, IZones zones, CancellationToken ct) =>
         {
             var v = Enum.TryParse<CookView>(view, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : CookView.Step;
             int? n = int.TryParse(step, out var s) && s > 0 ? s : null;
-            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), Weeks.Zone(configuration), http.User.May(MisePolicies.Freezer), ct);
+            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<CookLive>(new { Model = model });
         }).RequireAuthorization(MisePolicies.Member);
     }
@@ -229,7 +229,7 @@ internal static class CookEndpoints
 
         var services = http.RequestServices;
         var model = await CookSessionModel.LoadAsync(services.GetRequiredService<MiseApiClient>(), id, target.View, target.Step,
-            services.GetRequiredService<TimeProvider>().GetUtcNow(), Weeks.Zone(services.GetRequiredService<IConfiguration>()),
+            services.GetRequiredService<TimeProvider>().GetUtcNow(), services.GetRequiredService<IZones>().Home,
             http.User.May(MisePolicies.Freezer), http.RequestAborted);
         if (model is null) return Results.NotFound();
         if (target.Url != back.Url) http.Response.Headers["HX-Replace-Url"] = target.Url;

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Foyer.Host.Calendar;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -128,6 +129,57 @@ public sealed class WebCalendarTests(Services services)
     {
         using var http = new HttpClient(SafeHttp.CreateHandler());
         Assert.Contains("not a public address", (await Assert.ThrowsAsync<HttpRequestException>(() => http.GetAsync(address, Ct))).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    [Setting("home.web_calendars_each"), Setting("home.web_calendar_events"), Setting("home.web_calendar_size"), Setting("home.web_calendar_refresh"), Setting("home.web_calendar_late")]
+    public async Task How_many_how_big_and_how_often_is_as_whoever_runs_Foyer_says()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, null, s =>
+        {
+            // Only the one made here reads them.
+            foreach (var own in s.Where(d => d.ImplementationType == typeof(WebCalendarWatch)).ToList()) s.Remove(own);
+        }, "--Home:WebCalendarsEach=1", "--Home:WebCalendarEvents=500", "--Home:WebCalendarSize=1048576", "--Home:WebCalendarRefresh=06:00:00", "--Home:WebCalendarLate=01:00:00");
+        using var alex = await foyer.ApiAsync("parent");
+        foyer.Outside.Calendars[Path] = (HttpStatusCode.OK, File([.. Enumerable.Range(0, 501).Select(i => Event("n" + i, i % 20))]));
+        Assert.Contains("too much in that calendar", (await AddAsync(alex, status: 400)).ToString(), StringComparison.Ordinal);
+        foyer.Outside.Calendars[Path] = (HttpStatusCode.OK, File(Event("Sports day", 2, "DESCRIPTION:" + new string('x', 1 << 20) + "\r\n")));
+        Assert.Contains("too big", (await AddAsync(alex, status: 400)).ToString(), StringComparison.Ordinal);
+        foyer.Outside.Calendars[Path] = (HttpStatusCode.OK, File(Event("Sports day", 2)));
+        await AddAsync(alex);
+        foyer.Outside.Calendars["/other.ics"] = (HttpStatusCode.OK, File(Event("Choir", 3)));
+        Assert.Contains("You have 1 calendar from the web", (await AddAsync(alex, "https://calendars.example/other.ics", status: 400)).ToString(), StringComparison.Ordinal);
+
+        // Read every six hours, it isn't due after five, and isn't said to be behind until twelve and a bit, though "after an hour" was said.
+        await using var data = Npgsql.NpgsqlDataSource.Create(foyer.Database);
+        async Task AgoAsync(double hours)
+        {
+            await using var ago = data.CreateCommand(string.Create(System.Globalization.CultureInfo.InvariantCulture, $"UPDATE home.calendars SET read_at = now() - interval '{hours} hours'"));
+            await ago.ExecuteNonQueryAsync(Ct);
+        }
+
+        async Task<double> HoursAsync()
+        {
+            await using var read = data.CreateCommand("SELECT extract(epoch FROM now() - read_at)::float8 / 3600 FROM home.calendars");
+            return (double)(await read.ExecuteScalarAsync(Ct))!;
+        }
+
+        // Started long ago: what was read before this began is always due.
+        var watch = new WebCalendarWatch(foyer.Front.Services.GetRequiredService<IServiceScopeFactory>(), foyer.Front.Services.GetRequiredService<ISettings>(), TimeProvider.System, new CalendarReach(new DaysAgo()), Microsoft.Extensions.Logging.Abstractions.NullLogger<WebCalendarWatch>.Instance);
+        await AgoAsync(5);
+        await watch.RoundAsync(Ct);
+        Assert.InRange(await HoursAsync(), 4.9, 5.1);
+        async Task<bool> IsBehindAsync() => (await alex.GetFromJsonAsync<JsonElement>(Range, Ct)).TryGetProperty("behind", out var behind) && behind.GetArrayLength() > 0;
+        Assert.False(await IsBehindAsync());
+        await AgoAsync(13);
+        Assert.True(await IsBehindAsync());
+        await watch.RoundAsync(Ct);
+        Assert.InRange(await HoursAsync(), -0.1, 0.1);
+    }
+
+    private sealed class DaysAgo : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow.AddDays(-2);
     }
 
     [Fact]

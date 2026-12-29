@@ -254,6 +254,13 @@ message Import {
   string batch_id = 42;
   // Whether its account was added for it.
   bool made_account = 43;
+  // How many times Prospera found that money came into its account and went straight out again. Not given in a list of imports.
+  int32 straight_through_count = 44;
+  // How many transactions that were there before it count differently since: what came with it showed that Prospera had taken them for money that
+  // went straight through an account and they weren't, or that they were. Not given in a list of imports.
+  int32 earlier_changed_count = 45;
+  // The first of their dates; not set when there are none.
+  google.type.Date earlier_changed_from = 46;
 }
 
 // What a file says about the account it is from.
@@ -908,6 +915,8 @@ message ImportRemoval {
   int32 amounts_changed = 20;
   // How many of those kept have another amount in that file and keep their own, being split, a transfer or on a statement.
   int32 amounts_held = 21;
+  // Of how many of those going someone said whether they will happen again.
+  int32 answered = 22;
 }
 
 // An import that also found some of another's rows.

@@ -26,7 +26,7 @@ internal static class LearntTransfers
 
     /// <summary>
     /// Where words have gone, by what people linked, marked and undid. Only a side that a person chose teaches: one that came for a person's mark may have come
-    /// for something else. A transaction that is sorted as something else, split, or pays a bill, speaks against its words.
+    /// for something else, and what passed straight through an account went nowhere. A transaction that is sorted as something else, split, or pays a bill, speaks against its words.
     /// </summary>
     public static async Task<Learnt> ReadAsync(ProsperaDbContext db, CancellationToken ct)
     {
@@ -34,7 +34,7 @@ internal static class LearntTransfers
         var linked = await (from t in db.Transactions
                             where t.TransferId != null && (t.LinkedBy == LinkSource.None || t.LinkedBy == LinkSource.Person)
                             join o in db.Transactions on t.TransferId equals o.TransferId
-                            where o.Id != t.Id
+                            where o.Id != t.Id && o.AccountId != t.AccountId
                             group t.Date by new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText, Other = o.AccountId } into g
                             select new { g.Key, Times = g.Count(), Last = g.Max() }).ToListAsync(ct);
         // What waits for its other side, or goes to an account without transactions, such as super.
@@ -47,7 +47,7 @@ internal static class LearntTransfers
         var own = await (from t in db.Transactions
                          where t.TransferId != null && t.LinkedBy == LinkSource.Prospera
                          join o in db.Transactions on t.TransferId equals o.TransferId
-                         where o.Id != t.Id
+                         where o.Id != t.Id && o.AccountId != t.AccountId
                          select new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText, Other = o.AccountId }).Distinct().ToListAsync(ct);
         foreach (var way in own) routes.Linked(way.AccountId, way.MoneyIn, words.Of(way.AccountId, way.MoneyIn, way.MatchText), way.Other);
         var against = await db.Transactions.Where(t => t.TransferId == null && t.TransferAccountId == null
@@ -182,8 +182,8 @@ internal static class LearntTransfers
 
     private static async Task<List<TransferSide>> SidesAsync(IQueryable<TransactionEntity> rows, TransferWords words, CancellationToken ct) =>
     [
-        .. (await rows.Select(t => new { t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId, t.IsSplit, t.LinkedBy, t.CategoryId, t.CategorisedBy }).ToListAsync(ct))
+        .. (await rows.Select(t => new { t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId, t.IsSplit, t.LinkedBy, t.CategoryId, t.CategorisedBy, t.TransferId }).ToListAsync(ct))
             .Select(t => new TransferSide(t.Id, t.AccountId, t.Date, t.AmountCents, words.Of(t.AccountId, t.AmountCents > 0, t.MatchText),
-                t.IsSplit || t.LinkedBy == LinkSource.Undone || (t.CategoryId is not null && t.CategorisedBy != CategorySource.Bank), t.TransferAccountId)),
+                t.IsSplit || t.LinkedBy == LinkSource.Undone || (t.TransferId is not null && t.LinkedBy != LinkSource.Prospera) || (t.CategoryId is not null && t.CategorisedBy != CategorySource.Bank), t.TransferAccountId)),
     ];
 }

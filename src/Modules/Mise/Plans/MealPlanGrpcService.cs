@@ -17,7 +17,7 @@ namespace Mise.Server.Plans;
 
 /// <summary>Hand-written handlers behind the generated <c>MealPlanService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IConfiguration configuration, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
+public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZones zones, IOptionsSnapshot<ColesOptions> coles, PersonDirectory people, MealServings servings, MealCooking cooking, ISettings settings,
     Notifications.NotificationQueue notices, WeekRule weekRule, Notifications.Listeners listeners) : MealPlanService.MealPlanServiceBase
 {
     private const short Planned = (short)MealEntryStatus.Planned;
@@ -754,7 +754,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IC
         // Locked so leftovers can't be added to it, or it be removed, while it moves.
         var locked = await LockAsync(id, ct) ?? throw RpcErrors.NotFound("Meal");
         if (locked.WithEntryId is not null) throw RpcErrors.FailedPrecondition("It moves with the meal it's part of: move that instead.");
-        var today = Weeks.Today(clock, configuration);
+        var today = Weeks.Today(clock, zones);
         var from = Min(Min(locked.Date, toDate), today).AddDays(-LeftoversRules.MaxDays);
         var (latest, nights) = (settings.Get(MiseSettings.LeftoversLatest), settings.Get(MiseSettings.FreeNightReach));
         var until = Max(Max(locked.Date, toDate), today).AddDays(nights + 7);

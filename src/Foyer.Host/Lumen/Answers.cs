@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Text;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Lumen;
@@ -59,9 +60,8 @@ internal sealed record Asking(LumenConversationEntity Talk, long Question, Guid 
 /// Answers under way, one a conversation. They go on when whoever asked has left the page, and are only in memory: what was being answered when
 /// Foyer stopped is a question without an answer, which can be asked again.
 /// </summary>
-internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextAccessor accessor, IHostApplicationLifetime life, ILogger<Answers> log)
+internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextAccessor accessor, IHostApplicationLifetime life, ISettings settings, TimeProvider clock, ILogger<Answers> log)
 {
-    private static readonly TimeSpan Longest = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<Guid, Answering> underWay = new();
 
     public Answering? Of(Guid talk) => underWay.GetValueOrDefault(talk);
@@ -91,8 +91,8 @@ internal sealed partial class Answers(IServiceScopeFactory scopes, IHttpContextA
         var live = underWay[asking.Talk.Id];
         try
         {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(life.ApplicationStopping, live.Stop.Token);
-            limit.CancelAfter(Longest);
+            using var longest = new CancellationTokenSource(settings.Get(ServerSettings.LumenAnswer), clock);
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(life.ApplicationStopping, live.Stop.Token, longest.Token);
             await Telemetry.RoundAsync("home", "lumen answer", () => WriteAsync(asking, live, limit.Token));
         }
 #pragma warning disable CA1031 // Whatever it was, the question is then one without an answer, and the page says so.

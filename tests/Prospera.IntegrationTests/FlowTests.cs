@@ -309,6 +309,43 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("Period: <strong>28 days", await PageAsync("/prospera/flow"));
     }
 
+    [Fact]
+    public async Task Both_ways_is_chosen_once_and_kept_and_no_address_chooses_it()
+    {
+        var savings = await AddAsync("My savings", AccountKind.Savings, 1_000_00);
+        await TransferAsync(everyday, 10, savings, 10, 500_00);
+        await TransferAsync(savings, 20, everyday, 20, 200_00);
+        var address = $"/prospera/flow?period=month&date=2026-11-30&account={everyday.Id}";
+        var page = await PageAsync(address);
+        Assert.Contains("value=\"net\" aria-current=\"true\"", page);
+        Assert.DoesNotContain("class=\"flow-back\"", page);
+        Assert.Contains("$200.00 came back", page);
+        Assert.DoesNotContain("aria-current=\"true\">Both ways", await PageAsync(address + "&ways=both"));
+
+        Assert.Contains("The picture leaves out the $200.00 that went round.", page);
+
+        // Back to the same page, with its account and dates.
+        var chosen = await browser.SendFormAsync(address, "/prospera/flow/ways", ("ways", "both"));
+        Assert.Equal(address, chosen.Headers.Location!.OriginalString);
+        page = await PageAsync(address);
+        Assert.Contains("value=\"both\" aria-current=\"true\"", page);
+        Assert.Contains("class=\"flow-back\"", page);
+        // Each of the two drawings says how much, how often and when, wherever its boxes and lanes have the amount: the wide one on pointing, the narrow one on a touch.
+        var narrow = page.IndexOf("class=\"flow-narrow\"", StringComparison.Ordinal);
+        Assert.Contains("<title>My savings to Joint everyday: $200.00 back, 1 transfer, 20 Nov</title>", page[..narrow]);
+        Assert.Contains("data-name=\"My savings to Joint everyday\" data-told=\"$200.00 back, 1 transfer, 20 Nov\"", page[narrow..]);
+        Assert.Contains("$200.00 came back", page);
+        // Planned is drawn so too, and what it was for has no ways to choose.
+        Assert.Contains("value=\"both\" aria-current=\"true\"", await PageAsync("/prospera/flow?view=planned"));
+        Assert.DoesNotContain("name=\"ways\"", await PageAsync("/prospera/flow?view=categories"));
+
+        // Nothing that isn't there is remembered.
+        await browser.SendFormAsync(address, "/prospera/flow/ways", ("ways", "nonsense"));
+        Assert.Contains("class=\"flow-back\"", await PageAsync(address));
+        await browser.SendFormAsync(address, "/prospera/flow/ways", ("ways", "net"));
+        Assert.DoesNotContain("class=\"flow-back\"", await PageAsync(address));
+    }
+
     /// <summary>It is kept as a length is. Once it can't be gone on with, the page opens as if none had been chosen.</summary>
     [Fact]
     public async Task A_pay_chosen_in_the_menu_is_remembered_until_it_ends_or_is_gone()

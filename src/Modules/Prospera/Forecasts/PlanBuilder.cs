@@ -24,7 +24,14 @@ namespace Prospera.Server.Forecasts;
 /// <param name="Over">For an average, the days it is of.</param>
 /// <param name="Ends">For what an item's end frees, its last date. It is only worth saying of a run that goes on after it.</param>
 /// <param name="TransferSuggestions">How many repayments in an average look like transfers that nobody has linked.</param>
-internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0, DateOnly? Ends = null);
+internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0, DateOnly? Ends = null)
+{
+    /// <summary>For one-offs, each of them.</summary>
+    public IReadOnlyList<LargeOnce> OneOffs { get; init; } = [];
+
+    /// <summary>For an average, each payment in it that may have been a one-off: the records are too short to tell.</summary>
+    public IReadOnlyList<LargeOnce> Unsure { get; init; } = [];
+}
 
 /// <summary>What a loan with terms is repaid in a year: by those, and by recurring transfers.</summary>
 internal sealed record LoanRepaid(long TermsCents, long RecurringCents, Schedule Repayments);
@@ -32,8 +39,11 @@ internal sealed record LoanRepaid(long TermsCents, long RecurringCents, Schedule
 /// <param name="ValuedOn">The date of the recorded value an account's opening balance is from, for those that go by values.</param>
 /// <param name="EnteredGrowth">The growth rates that were entered for an account itself, not taken from the assumptions.</param>
 /// <param name="Kinds">What each of the household's accounts is.</param>
+/// <param name="Judged">How well its averages would have done. Null when that is turned off, or the records are too short.</param>
+/// <param name="Answered">What people said of payments in the weeks its averages are of. None for an assistant.</param>
+/// <param name="IsForAssistant">Whether an assistant asked. What is put into words later has none for it.</param>
 internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
-    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth)
+    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth, Judged? Judged = null, bool IsForAssistant = false, IReadOnlyList<AnsweredPayment>? Answered = null)
 {
     /// <summary>The same plan, run to a day. What was read for it is the same however far it goes.</summary>
     public BuiltPlan Until(DateOnly end) => this with { Plan = Plan with { End = end }, Gaps = [.. Gaps.Where(g => !(g.Ends >= end))] };
@@ -68,7 +78,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
 
         var stored = await db.Accounts.AsNoTracking().Include(a => a.Shares).Where(a => a.ClosedOn == null).OrderBy(a => a.Id).ToListAsync(ct);
         var items = await occurrences.ItemsAsync(ct);
-        var outside = await OutsideAsync(stored, items, ct);
+        var outside = await OutsideAsync(stored, items, start, ct);
         stored.RemoveAll(a => outside.ContainsKey(a.Id));
         var opening = await balances.DetailAsync(db.Accounts, start.AddDays(-1), ct);
         // One that opens on the first day has no balance the day before.
@@ -238,17 +248,18 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(RisesOn(home), assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
-        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind))]);
-        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
+        // An assistant has better figures for it, and neither what was left out nor why.
+        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. ForAssistant(gaps)]);
+        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged, withoutTax, withoutTax ? [] : history.Answered);
     }
 
     /// <summary>
     /// Accounts that are only a name (<see cref="NamedAccounts"/>) and have money moved to or from them, with what they are called. A balance of zero that
     /// money only leaves would fall below it for ever. One that something else is paid into or from is taken as it is.
     /// </summary>
-    private async Task<Dictionary<Guid, string>> OutsideAsync(List<AccountEntity> stored, IReadOnlyList<RecurringItemEntity> items, CancellationToken ct)
+    private async Task<Dictionary<Guid, string>> OutsideAsync(List<AccountEntity> stored, IReadOnlyList<RecurringItemEntity> items, DateOnly start, CancellationToken ct)
     {
-        var names = (await db.OnlyNamesAsync(ct)).ToHashSet();
+        var names = (await db.OutsideNamesAsync(start, ct)).ToHashSet();
         if (names.Count == 0) return [];
         var moved = (await db.Transactions.Where(t => t.TransferAccountId != null && names.Contains(t.TransferAccountId.Value)).Select(t => t.TransferAccountId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
         moved.UnionWith(items.Where(i => i.Kind == RecurringKind.Transfer).SelectMany(i => new[] { i.AccountId, i.OtherAccountId!.Value }));
@@ -310,7 +321,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         if (kind == TermsKind.Card)
             return new CardTerms(stored.CardRateBp ?? 0, stored.StatementDay!.Value, stored.DueDay!.Value, stored.PaidInFull == true, stored.SetPaymentCents ?? 0, paidFrom);
         // Those that are over change nothing from here on.
-        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind == AccountKind.Offset).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
+        var offsets = stored.Offsets.Where(o => !(o.To < start) && open.GetValueOrDefault(o.OffsetId)?.Kind.HoldsCash() == true).OrderBy(o => o.OffsetId).ThenBy(o => o.From).ToList();
         return new LoanTerms(rates, Same<Prospera.Forecasting.RepaymentType>(stored.RepaymentType), stored.InterestOnlyUntil, stored.TermEnds!.Value,
             new(Frequencies.FromProto(stored.RepaymentFrequency!.Value)!.Value, stored.FirstRepayment!.Value), stored.SetRepaymentCents ?? 0, paidFrom,
             [.. offsets.Select(o => o.OffsetId).Distinct()], stored.ChargeDay ?? 1, stored.FixedUntil, OffsetDays: [.. offsets.Select(o => new OffsetDays(o.OffsetId, o.Days))]);

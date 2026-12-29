@@ -64,6 +64,21 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("#water-error")).Not.ToBeEmptyAsync();
         await page.LandsOnAsync("#water");
+
+        // A setting, in a group that's closed until it's asked for: why it was refused, with the group open under it. The same when the browser loads that page itself.
+        await page.GotoAsync(new Uri(foyer.Address, "/settings/apps/potager").ToString());
+        var row = page.Locator("[id='potager.sow_soon']");
+        await Expect(row).ToBeHiddenAsync();
+        await page.Locator("details.group").Filter(new() { Has = row }).Locator("summary").ClickAsync();
+        await row.Locator("input[type=number]").EvaluateAsync("box => box.removeAttribute('max')");
+        await row.Locator("input[type=number]").FillAsync("500");
+        await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        for (var loaded = 0; loaded < 2; loaded++)
+        {
+            await page.LandsOnAsync("#main .note.wrong");
+            await Expect(row).ToBeVisibleAsync();
+            if (loaded == 0) await page.ReloadAsync();
+        }
     }
 
     private static string Day(int fromToday) => DateTime.UtcNow.AddHours(10).AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);

@@ -12,6 +12,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<CategoryEntity> Categories => Set<CategoryEntity>();
     public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
     public DbSet<LinkLotEntity> LinkLots => Set<LinkLotEntity>();
+    public DbSet<PaymentAnswerEntity> PaymentAnswers => Set<PaymentAnswerEntity>();
     public DbSet<ImportEntity> Imports => Set<ImportEntity>();
     public DbSet<AccountNumberEntity> AccountNumbers => Set<AccountNumberEntity>();
     public DbSet<AccountNumberKeyEntity> AccountNumberKeys => Set<AccountNumberKeyEntity>();

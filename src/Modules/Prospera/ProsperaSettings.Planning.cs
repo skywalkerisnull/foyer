@@ -1,5 +1,6 @@
 using System.Globalization;
 using Prospera.Server.Transactions;
+using Caution = Prospera.Server.Forecasts.Signals.Caution;
 
 namespace Prospera.Server;
 
@@ -82,6 +83,9 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> TransferApart = Homes(Setting.Number("prospera.transfer_apart", Section + nameof(TransferApart), "The two sides of a transfer can be apart by",
         "How far apart the two banks can date one transfer. More days suggest more, and those further apart than usual are confirmed one at a time. " + Alone, 3, 2, 6)) with { Measure = "days", Group = Transfers };
 
+    public static readonly Setting<int> ThroughApart = Homes(Setting.Number("prospera.through_apart", Section + nameof(ThroughApart), "Money can go straight through an account within",
+        "How many days after it came in the same amount can leave and be asked about as one. More days ask about more. Nothing further apart than usual is zeroed out without asking.", 3, 0, 7)) with { Measure = "days", Group = Transfers };
+
     public static readonly Setting<int> TransferWaits = Homes(Setting.Number("prospera.transfer_waits", Section + nameof(TransferWaits), "Money can take this long to arrive",
         "When only one side of a transfer is here, how long Prospera looks for the other. With shared spending, fewer days than usual can also alter what budgets owed each other in past weeks. "
         + Alone, 10, 7, 20)) with { Measure = "days", Group = Transfers };
@@ -109,6 +113,20 @@ internal static partial class ProsperaSettings
     // A choice and not a flag, since the screens that have the cookie already have it as "1".
     public static readonly Setting<string> EachPerson = Screens(Setting.Choice("prospera.each_person", Section + nameof(EachPerson), "Show each person in graphs",
         "Whether the forecast's graphs show each person as well as the household. Changing it on Forecast changes it for that screen.", Off, [(Off, "The household only"), (On, "Each person too")])) with { Cookie = "prospera.each-person", Group = Forecasts };
+
+    // No is the rule there was before: a payment of OneOffSize or more that is far bigger than all the rest is still left out.
+    public static readonly Setting<bool> LeaveOutUnusual = Homes(Setting.Flag("prospera.leave_out_unusual", Section + nameof(LeaveOutUnusual), "Forecasts leave out what's unusual",
+        "Payments far bigger than usual for their category aren't repeated. If no, only large one-offs are left out.", true)) with { Group = Forecasts };
+
+    // No less than RecentPayments.LeastToSpreadCents: a smaller one always counts as it is, and has no buttons to say that it will happen again.
+    public static readonly Setting<int> OneOffSize = Homes(Setting.Number("prospera.one_off_size", Section + nameof(OneOffSize), "A large one-off is from",
+        "A payment or transfer this big isn't repeated in forecasts if it's more than four weeks of all the rest and nothing like it came before. This matters most while unusual payments aren't left out, as otherwise smaller ones can be left out too.",
+        (int)(Server.Forecasts.RecentPayments.UsualOnceCents / 100), (int)(Server.Forecasts.RecentPayments.LeastToSpreadCents / 100), 20_000)) with { Measure = "dollars", Group = Forecasts };
+
+    // The values are the names in Caution: four, three and two and a half spreads.
+    public static readonly Setting<string> UnusualCaution = Homes(Setting.Choice("prospera.unusual_caution", Section + nameof(UnusualCaution), "How much forecasts leave out",
+        "How far from the usual a payment must be to be left out.", nameof(Caution.Usual),
+        [(nameof(Caution.OnlyWhatIsPlain), "Only what is plainly a one-off"), (nameof(Caution.Usual), "What is probably a one-off"), (nameof(Caution.More), "Anything that may be a one-off")])) with { Group = Forecasts };
 
     public static readonly Setting<string> IndexMonth = Homes(Setting.Choice("prospera.index_month", Section + nameof(IndexMonth), "Prices and pay rise in",
         "The month when forecasts raise pay, bills, rent and spending each year. Tax years always start on 1 July.", "7",
@@ -150,8 +168,8 @@ internal static partial class ProsperaSettings
     [
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         BillsFrom, BillsDays, BillsBigFrom, BillsBigDays, BillsAt, BillsWhose,
-        TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
-        Horizons, FirstGraph, EachPerson, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
+        TransferApart, ThroughApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
+        Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, OneOffSize, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,
     ];
 }

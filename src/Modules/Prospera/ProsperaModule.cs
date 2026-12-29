@@ -71,6 +71,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<AccountBalances>();
         services.AddScoped<ImportSecrets>();
         services.AddScoped<RecurringOccurrences>();
+        services.AddScoped<StraightThroughFinder>();
         services.AddScoped<PaymentLinker>();
         services.AddScoped<PaymentSettler>();
         services.AddScoped<BudgetLines>();
@@ -122,6 +123,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<FlowGrpcService>(grpc);
         Guard<LoanInterestGrpcService>(grpc);
         Guard<LoanGrpcService>(grpc);
+        Guard<LoanNotesGrpcService>(grpc);
         Guard<SearchGrpcService>(grpc);
         Guard<AssistantGrpcService>(grpc);
         Guard<StartAgainGrpcService>(grpc);
@@ -174,6 +176,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGrpcService<FlowGrpcService>();
         routes.MapGrpcService<LoanInterestGrpcService>();
         routes.MapGrpcService<LoanGrpcService>();
+        routes.MapGrpcService<LoanNotesGrpcService>();
         routes.MapGrpcService<SearchGrpcService>();
         routes.MapGrpcService<AssistantGrpcService>();
         routes.MapGrpcService<StartAgainGrpcService>();

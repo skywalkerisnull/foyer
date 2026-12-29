@@ -51,7 +51,7 @@ public class RecentPaymentsTests
         var went = Of(true, Recent.From.AddDays(-90), Paid(new(2026, 11, 3), -30_000_00, "Any Motors"));
 
         Assert.Equal((-30_000_00, 0), (went.Cents, went.Once.Count));
-        Assert.Equal([30_000_00], went.Unsure);
+        Assert.Equal((new DateOnly(2026, 11, 3), -30_000_00), Assert.Single(went.Unsure) is var one ? (one.On, one.Cents) : default);
     }
 
     /// <summary>$8,000 came a year ago as well. In 13 weeks that is a quarter of it.</summary>
@@ -306,12 +306,33 @@ public class RecentPaymentsTests
     public void What_moved_by_hand_is_besides_the_recurring_transfers(long forward, long back, long theirsForward, long theirsBack, long net) =>
         Assert.Equal(net, RecentPayments.NetMoved(forward, back, theirsForward, theirsBack));
 
+    /// <summary>An everyday account that is linked stays one, as bills and budgets go through it. Its row says that it is an offset.</summary>
     [Theory]
-    [InlineData(AccountKind.Transaction, false, true)]
-    [InlineData(AccountKind.Transaction, true, false)]
-    [InlineData(AccountKind.Savings, false, false)]
-    public void An_everyday_account_that_becomes_an_offset_stays_in_its_budget(AccountKind kind, bool isAnswered, bool stays) =>
-        Assert.Equal(stays, OffsetPeriodsOf.StaysInBudget(new() { Name = "Any", Institution = "", Kind = kind, Source = BalanceSource.Transactions }, isAnswered));
+    [InlineData(AccountKind.Transaction, false)]
+    [InlineData(AccountKind.Savings, true)]
+    [InlineData(AccountKind.Offset, false)]
+    public void Only_a_savings_account_becomes_an_offset_account_by_being_linked(AccountKind kind, bool becomes)
+    {
+        var account = new AccountEntity { Id = Guid.NewGuid(), Name = "Any", Institution = "", Kind = kind, Source = BalanceSource.Transactions };
+
+        Assert.Equal(becomes, new List<AccountOffsetEntity> { new() { OffsetId = account.Id } }.BecomingOffset([account], new(2026, 12, 5)).Any());
+        Assert.Empty(new List<AccountOffsetEntity> { new() { OffsetId = account.Id, To = new(2026, 12, 4) } }.BecomingOffset([account], new(2026, 12, 5)));
+    }
+
+    /// <summary>Changing the kind to make it an offset would take an everyday account out of its budget, which the form has to say.</summary>
+    [Fact]
+    public void An_accounts_form_says_what_changing_its_kind_does()
+    {
+        string Said(AccountKind kind, bool isOffset, bool hasLoan = true) => string.Join(" ", Prospera.Server.Web.AccountText.OnKindChange(kind, isOffset, hasLoan));
+
+        Assert.Contains("needn't change its kind. Link it to the loan", Said(AccountKind.Transaction, false), StringComparison.Ordinal);
+        Assert.Contains("Add the loan's rate and term, then link it", Said(AccountKind.Transaction, false, hasLoan: false), StringComparison.Ordinal);
+        Assert.All([false, true], linked => Assert.Contains("takes it out of its budget and safe to spend", Said(AccountKind.Transaction, linked), StringComparison.Ordinal));
+        Assert.Contains("to anything but offset, its loan counts it as an offset up to last night. To have it count after that, link it again.", Said(AccountKind.Transaction, true), StringComparison.Ordinal);
+        Assert.Contains("If you change its kind, its loan", Said(AccountKind.Offset, true), StringComparison.Ordinal);
+        Assert.Contains("puts it in its budget", Said(AccountKind.Savings, false), StringComparison.Ordinal);
+        Assert.Empty(Said(AccountKind.CreditCard, false));
+    }
 
     [Theory]
     [InlineData("Any Employer", null, false, true)]
@@ -359,17 +380,36 @@ public class RecentPaymentsTests
         Assert.Equal((900_00, 76_93), (Recent.Average(byHand, moneyOut: true), Recent.Average(pairs.Count * 500_00L, moneyOut: true)));
     }
 
+    /// <summary>Four weeks of rent at once are neither a one-off nor something that comes once a year, with a gap of four weeks. In an ordinary week, or from someone else, they are.</summary>
+    [Theory]
+    [InlineData("Any Agent", true, false, true)]
+    [InlineData("Any Agent", true, true, true)]
+    [InlineData("Any Agent", false, false, false)]
+    [InlineData("Any Motors", true, false, false)]
+    public void Four_weeks_paid_at_once_count_whole(string words, bool isGap, bool isYearly, bool counts)
+    {
+        DateOnly on = new(2026, 11, 2);
+        bool IsAhead(DateOnly d, DateOnly from) => d >= from && d < from.AddDays(28);
+        var each = Every(7, new(2025, 9, 1)).Where(d => !isGap || !(IsAhead(d, on) || (isYearly && IsAhead(d, on.AddDays(-364))))).Select(d => Paid(d, -500_00, "Any Agent"));
+
+        var went = Of(true, Long, [.. each, Paid(on, isGap ? -2_000_00 : -2_100_00, words), .. isYearly ? [Paid(on.AddDays(-364), -2_000_00, words)] : Array.Empty<Payment>()]);
+
+        Assert.Equal(counts ? 0 : 1, went.Once.Count);
+        Assert.Empty(went.Seldom);
+        Assert.Equal(counts ? 500_00 : isGap ? 9 * 500_00 / 13 : 500_00, Recent.Average(-went.Cents, moneyOut: true), 1.0);
+    }
+
     /// <summary>25,000 that all say the same take well under a second. Each compared with every other took half a minute.</summary>
     [Fact]
     public void A_large_household_is_quick()
     {
-        var many = Enumerable.Range(0, 25_000).Select(i => Paid(new DateOnly(2026, 1, 1).AddDays(i % 350), -73_910_00 - i, $"Shop {i}")).ToList();
-        var recent = many.Where(p => p.On >= Recent.From && p.On <= Recent.To).ToList();
-        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var (quarter, whole) = (Household(6_250), Household(25_000));
 
-        var went = RecentPayments.Of(recent, many, Recent, true, Long);
+        Growth.StaysEven(() => Went(quarter), () => Went(whole));
 
-        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(5), $"It took {timer.Elapsed}.");
-        Assert.True(went.Cents < 0 && went.Once.Count == 0);
+        Assert.True(Went(whole) is { Cents: < 0, Once.Count: 0 });
+
+        static List<Payment> Household(int count) => [.. Enumerable.Range(0, count).Select(i => Paid(new DateOnly(2026, 1, 1).AddDays(i % 350), -73_910_00 - i, $"Shop {i}"))];
+        static GoingOn Went(List<Payment> many) => RecentPayments.Of([.. many.Where(p => p.On >= Recent.From && p.On <= Recent.To)], many, Recent, true, Long);
     }
 }

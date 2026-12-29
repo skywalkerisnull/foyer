@@ -1,7 +1,8 @@
 @using System.Globalization
+@inject ISettings Settings
 @* An area of the garden from above, in centimetres (docs/adr/0016). Everything that's the same size however close it's looked at, a name or a handle, is drawn in points and scaled by --u, the
    centimetres to a point: assets/map.js sets it as the map is zoomed. Without the script the frame scrolls and "zoom" is a link. *@
-<div class="map" data-map="@(Edit ? "edit" : Draw is not null ? "line" : "view")" data-area="@Area.Id">
+<div class="map" data-map="@(Edit ? "edit" : Draw is not null ? "line" : "view")" data-area="@Area.Id" data-step="@Settings.Get(GardenSettings.MapSteps)" data-turn="@Settings.TurnStep()">
     <div class="frame" style="aspect-ratio:@Area.WidthCm/@Area.LengthCm">
         <svg viewBox="@N(-pad) @N(-pad) @N(Area.WidthCm + 2 * pad) @N(Area.LengthCm + 2 * pad)" role="group" aria-label="@(Several ? Area.Name : "The garden") from above, @GardenText.Sides(Area.WidthCm, Area.LengthCm), @GardenText.North(Area.NorthDeg)" style="--u:@N(unit);width:@(Zoom * 100)%;height:@(Zoom * 100)%">
             <defs><pattern id="squares" width="@square" height="@square" patternUnits="userSpaceOnUse"><path d="M@(square) 0H0V@(square)" /></pattern></defs>

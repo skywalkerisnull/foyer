@@ -23,6 +23,9 @@ look at the garden and nothing else", or "this assistant may read the plan". ADR
   manage people, parts and permissions: that comes from the sign-in, so nobody can lock every adult out.
 - **A policy per permission.** `[Authorize(Policy = "mise.plan")]` on a method, a page or a form's address, and `user.May("mise.plan")` where a page decides what to show. The answer is
   worked out in the container that's asked, from `home`, a second old at most like the parts themselves, and never put in a token or a session.
+  The second (`Home:PartsKept`) is counted from when the database was asked, not from when it answered, and in the container a change is made in it counts at once.
+- **While the database doesn't answer, the last answer does for up to 30 seconds** (`Home:PartsMakeDo`), so that a stumble doesn't close the house. Someone put out just before it can still get in for
+  as long, in any container but the one it was done in. That was decided, knowing it.
 - **An assistant has the smaller of two**: what its person may do, and what was approved for it (ADR-0006). A permission says whether assistants may be given it at all.
 - A refusal is as now: a closed part doesn't exist, and a permission someone hasn't got is "That's for adults" reworded to "That isn't yours to change".
 

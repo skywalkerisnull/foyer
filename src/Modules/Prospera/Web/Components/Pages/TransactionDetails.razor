@@ -10,16 +10,24 @@
     <div class="tx-figure">
         <p class="big"><Money Cents="Row.AmountCents" Flow="true" /></p>
         @if (Row.ReconciledOn is { } on) { <span class="badge badge--in"><Icon Name="check" />Reconciled to @DayText.Short(on)</span> }
-        @if (IsTransfer) { <span class="badge"><Icon Name="transfer" />Transfer</span> }
+        @if (IsTransfer) { <span class="badge"><Icon Name="transfer" />@(Row.StraightThrough ? TransferText.StraightThrough : "Transfer")</span> }
         @if (!IsOpen) { <span class="badge">Closed account</span> }
     </div>
     @if (IsTransfer)
     {
         <div class="stack stack--tight">
-            <p>@(Row.AmountCents < 0 ? "To" : "From") <strong>@Names.AccountName(Row.TransferAccountId)</strong>@(IsWaiting ? $", {TransferText.NotInRecords}" : ""). It has no category, as it is neither spending nor income.</p>
+            @if (Row.StraightThrough) { <p>The same amount came into @Names.AccountName(Row.AccountId) and left it. Neither is income or spending, so neither has a category.</p> }
+            else { <p>@(Row.AmountCents < 0 ? "To" : "From") <strong>@Names.AccountName(Row.TransferAccountId)</strong>@(IsWaiting ? $", {TransferText.NotInRecords}" : ""). It has no category, as it is neither spending nor income.</p> }
             @if (IsWaiting) { <p class="small soft">Prospera links the two when that account's file brings the same amount, dated within @SpanText.Days(Prospera.Server.Transactions.TransferRules.Usually.WaitingDays).</p> }
             @if (TransferText.ByProspera(Row) is { } why) { <p class="small soft">@why</p> }
         </div>
+    }
+    @if (TransferText.MayBe(Row, Names) is { } maybe)
+    {
+        <Notice Icon="transfer">
+            <p>@maybe, where the same amount passed straight through and was zeroed out. Give it a category if it isn't.</p>
+            <a class="btn" href="/prospera/transfers#unsure">Check it</a>
+        </Notice>
     }
     @if (IsSplit)
     {
@@ -36,9 +44,17 @@
         <div class="actions">
             @if (!IsTransfer) { <PanelLink Href="@(Self + "/split")" Class="btn"><Icon Name="branch" />@(IsSplit ? "Change the split" : "Split")</PanelLink> }
             @if (!IsSplit && (!IsTransfer || IsWaiting)) { <PanelLink Href="@(Self + "/transfer")" Class="btn"><Icon Name="transfer" />@(IsTransfer ? "Find its other side" : "Transfer")</PanelLink> }
-            @if (IsTransfer) { <PanelLink Href="@(Self + "/unlink")" Class="btn"><Icon Name="close" />@(Row.LinkedBy == TransferLinker.Prospera ? "Undo" : "Unlink")</PanelLink> }
+            @if (IsTransfer) { <PanelLink Href="@(Self + "/unlink")" Class="btn"><Icon Name="close" />@(Row.LinkedBy == TransferLinker.Prospera || Row.StraightThrough ? "Undo" : "Unlink")</PanelLink> }
             @if (Row.CategoryId.Length > 0) { <PanelLink Href="@(Self + "/rule")" Class="btn"><Icon Name="rule" />Rule</PanelLink> }
             @if (!Row.Imported) { <PanelLink Href="@(Self + "/delete")" Class="btn btn--danger"><Icon Name="bin" />Delete</PanelLink> }
+        </div>
+    }
+    @if (!Row.StraightThrough && (IsAnswered || (CanAnswer && State.MayChange && Math.Abs(Row.AmountCents) >= Prospera.Server.Forecasts.RecentPayments.LeastToSpreadCents)))
+    {
+        <div role="group" class="stack stack--tight" aria-labelledby="answer-title">
+            <h2 class="small" id="answer-title">In the forecast</h2>
+            <div class="actions"><AnswerButtons Action="@(Self + "/answer")" Kind="answer.Kind" Version="answer.Version" About="@Row.Description" Can="CanAnswer" /></div>
+            @if (CanAnswer) { <p class="soft small">This changes nothing for a recurring item, what an envelope covers, or a loan without terms.</p> }
         </div>
     }
     <ul class="tx-facts">
@@ -49,7 +65,7 @@
             @if (Row.Note.Length > 0) { <li>@Row.Note</li> }
         }
         @if (Row.ForReason == ForReason.Payment && SettlingText.PaidFrom(Row, Names) is { } paid) { <li>@paid</li> }
-        @if (IsLinked) { <li><PanelLink Href="@($"{Page}/{Row.TransferTransactionId}")" Class="tap">Its other side in @Names.AccountName(Row.TransferAccountId)</PanelLink></li> }
+        @if (IsLinked) { <li><PanelLink Href="@($"{Page}/{Row.TransferTransactionId}")" Class="tap">@(Row.StraightThrough ? Row.AmountCents < 0 ? "What came in" : "What went out" : $"Its other side in {Names.AccountName(Row.TransferAccountId)}")</PanelLink></li> }
         @if (from is not null) { <li><PanelLink Class="tap" Query="false" Words="true" Href="@($"/prospera/import/{from.Id}")">From @from.FileName, imported @DayText.Short(DateOnly.FromDateTime(Clock.Local(from.CreatedAt.ToDateTimeOffset())))</PanelLink></li> }
         @if (changes.Count > 0)
         {
@@ -120,14 +136,20 @@
 
     private Import? from;
     private IReadOnlyList<Change> changes = [];
+    private PaymentAnswer answer = new();
+
+    private bool IsAnswered => answer.Kind is PaymentAnswerKind.OneOff or PaymentAnswerKind.Again;
+    /// <summary>It is about the payment and not about an account, so one open account is enough.</summary>
+    private bool CanAnswer => IsOpen || (IsTransfer && Names.IsOpen(Row!.TransferAccountId));
 
     /// <summary>What a change names by its id.</summary>
     private Dictionary<string, string> NamesById => Names.Accounts.Select(a => (a.Id, a.Name)).Concat(Names.Categories.Select(c => (c.Id, c.Name))).Concat(Names.People.Select(p => (p.Id, Name: p.DisplayName))).ToDictionary(n => n.Id, n => n.Name);
 
     protected override async Task LoadAsync(Transaction row, CancellationToken ct)
     {
-        var history = Api.ListChangesAsync(new() { RecordId = row.Id }, ct);
+        var (history, said) = (Api.ListChangesAsync(new() { RecordId = row.Id }, ct), Api.GetPaymentAnswerAsync(row.Id, ct));
         if (row.ImportId.Length > 0) from = (await Api.ListImportsAsync(row.AccountId, ct)).FirstOrDefault(i => i.Id == row.ImportId);
         changes = (await history).Changes;
+        answer = await said;
     }
 }

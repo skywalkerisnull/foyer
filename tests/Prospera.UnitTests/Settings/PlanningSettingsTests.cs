@@ -37,6 +37,7 @@ public class PlanningSettingsTests
         Assert.Equal(new YearDay(7, 1), Usual.Rises);
         Assert.Equal(new WhatIfStarts(50, 800, 600, 60, 20, 5), WhatIfStarts.Of(Usual.Home));
         Assert.Equal([1, 5, 10, 30], Horizons.Offered(Usual.Home));
+        Assert.Equal(1_000_00, PlanBuilder.LeastOnceOf(Usual.Home));
         Assert.Equal((35, 35, 35), (Usual.Home.Get(ProsperaSettings.SafeWindow), Usual.Home.Get(ProsperaSettings.MissedFor), Usual.Home.Get(ProsperaSettings.RecurringAhead)));
         Assert.Equal((40, 16, 2), (Usual.Home.Get(ProsperaSettings.ForecastsRemembered), Usual.Home.Get(ProsperaSettings.ForecastMemory), Usual.Home.Get(ProsperaSettings.ForecastsAtOnce)));
         Assert.Equal(("joint", "week", "cash", "0"),
@@ -55,6 +56,7 @@ public class PlanningSettingsTests
         Assert.True(Least(ProsperaSettings.SettleOlder) > Most(ProsperaSettings.SettleBefore), "Older purchases could be fewer.");
         Assert.True(Least(ProsperaSettings.RecurringAhead) > 7 && Least(ProsperaSettings.RecurringAhead) >= Most(ProsperaSettings.MatchBefore), "The longer list could be the shorter one.");
         Assert.True(Most(ProsperaSettings.Horizons) == Horizons.Longest);
+        Assert.True(Least(ProsperaSettings.OneOffSize) * 100L >= RecentPayments.LeastToSpreadCents, "One could be left out that has no buttons to put it back.");
 
         static int Least(Setting setting) => setting.Least;
         static int Most(Setting setting) => setting.Most;
@@ -145,6 +147,19 @@ public class PlanningSettingsTests
         Assert.Equal(5, PaymentMatch.Of(With(ProsperaSettings.TransferApart, 5)).DaysApart);
     }
 
+    [Fact, Setting("prospera.through_apart")]
+    public void Money_can_stay_as_long_as_chosen_and_be_asked_about_as_gone_straight_through()
+    {
+        ThroughRow[] rows = [new(Guid.NewGuid(), Everyday, new(2026, 12, 1), 13_50, "ALEXANDRA M EXAMPLELifeline", ThroughHold.None), new(Guid.NewGuid(), Everyday, new(2026, 12, 7), -13_50, "ONLINE D7217 Lifeline", ThroughHold.None)];
+        var words = new StraightThroughWords([rows[0].Description]);
+
+        Assert.Empty(Find(ProsperaSettings.ThroughApart.Usually()));
+        // Further apart than usual, so a person says.
+        Assert.Equal(ThroughDoubt.Days, Assert.Single(Find(With(ProsperaSettings.ThroughApart, 7).Get(ProsperaSettings.ThroughApart))).Doubt);
+
+        IReadOnlyList<ThroughPair> Find(int days) => StraightThroughMatcher.Find(rows, words, days, new Dictionary<Guid, DateOnly>());
+    }
+
     private static MarkedSide Out(int day, long cents) => new(Guid.NewGuid(), new DateOnly(2026, 12, day), cents, Everyday, Savings, false);
 
     [Fact, Setting("prospera.transfer_waits")]
@@ -206,6 +221,54 @@ public class PlanningSettingsTests
         Assert.Equal("2, 3, 15 or 20 years", Horizons.Words(Horizons.Offered(home)));
         Assert.Equal((15, 0, 0), (ForecastAsk.YearsOf("15", home), ForecastAsk.YearsOf("10", home), ForecastAsk.YearsOf("25", home)));
         Assert.Equal("1 year", Horizons.Words(Horizons.Offered(With<IReadOnlyList<int>>(ProsperaSettings.Horizons, [1]))));
+    }
+
+    /// <summary>Groceries of $100 to $300 a fortnight, and one of $450: plain enough for all but the most careful.</summary>
+    [Fact, Setting("prospera.unusual_caution")]
+    public void How_much_is_left_out_is_chosen()
+    {
+        long[] sizes = [-100_00, -150_00, -200_00, -250_00, -300_00];
+        List<Payment> payments = [.. Enumerable.Range(0, 50).Select(i => new Payment(Guid.NewGuid(), Everyday, Today.AddDays((-14 * i) - 3), sizes[i % 5], "Any Market")), new(Guid.NewGuid(), Everyday, Today.AddDays(-30), -450_00, "A party")];
+        var flow = new Prospera.Server.Forecasts.Signals.PaymentFlow("groceries", true, payments, new(Today.AddDays(-91), Today.AddDays(-1)), Today.AddDays(-728));
+
+        Assert.Equal((1, 0, 1), (LeftOut(Usual.Home), LeftOut(With(ProsperaSettings.UnusualCaution, "OnlyWhatIsPlain")), LeftOut(With(ProsperaSettings.UnusualCaution, "More"))));
+
+        int LeftOut(HomeChoices home) => Prospera.Server.Forecasts.Signals.SignalFinder.Find([flow], payments, PlanBuilder.CautionOf(home)).Flows[0].LeftOut.Count;
+    }
+
+    /// <summary>
+    /// $50 of fuel a week, $650 over the weeks, and $900 for tyres last month. Four weeks of the rest are $200, so only the size decides whether the tyres are a one-off, to the cent.
+    /// </summary>
+    [Fact, Setting("prospera.one_off_size")]
+    public void From_what_size_a_large_one_off_is_left_out_is_chosen()
+    {
+        Payment tyres = new(Guid.NewGuid(), Everyday, Today.AddDays(-30), -900_00, "Any Tyres");
+        List<Payment> fuel = [.. Enumerable.Range(0, 104).Select(i => new Payment(Guid.NewGuid(), Everyday, Today.AddDays((-7 * i) - 3), -50_00, "Any Fuel"))];
+
+        Assert.Equal((-1_550_00, -650_00, -1_550_00), (Goes(1_000, tyres), Goes(900, tyres), Goes(901, tyres)));
+        // The same amount on the account a year ago, whatever it was for, is one like it: a yearly bill can change its name.
+        Assert.Equal(-1_550_00, Goes(900, tyres, tyres with { Id = Guid.NewGuid(), On = Today.AddDays(-395), Text = "Any Garage" }));
+
+        long Goes(int size, params Payment[] others)
+        {
+            List<Payment> all = [.. fuel, .. others];
+            var flow = new Prospera.Server.Forecasts.Signals.PaymentFlow("car", true, all, new(Today.AddDays(-91), Today.AddDays(-1)), Today.AddDays(-728));
+            return Prospera.Server.Forecasts.Signals.SignalFinder.Find([flow], [.. others], isOn: false, leastOnce: PlanBuilder.LeastOnceOf(With(ProsperaSettings.OneOffSize, size))).Flows[0].Goes.Cents;
+        }
+    }
+
+    /// <summary>
+    /// Four transfers of $900 in the year, two of them in these weeks. As large ones they count for as often as they came: $3,600 a year is $900 for 13 weeks of 52. Otherwise both count, $1,800.
+    /// </summary>
+    [Fact, Setting("prospera.one_off_size")]
+    public void A_few_transfers_a_year_go_by_the_same_size()
+    {
+        List<Payment> moves = [.. new[] { 330, 200, 80, 20 }.Select(d => new Payment(Guid.NewGuid(), Everyday, Today.AddDays(-d), 900_00, ""))];
+        var flow = new Prospera.Server.Forecasts.Signals.PaymentFlow("saved", false, moves, new(Today.AddDays(-91), Today.AddDays(-1)), Today.AddDays(-728), IsTransfer: true);
+
+        Assert.Equal((1_800_00, 900_00), (Goes(1_000), Goes(500)));
+
+        long Goes(int size) => Prospera.Server.Forecasts.Signals.SignalFinder.Find([flow], [], isOn: false, leastOnce: PlanBuilder.LeastOnceOf(With(ProsperaSettings.OneOffSize, size))).Flows[0].Goes.Cents;
     }
 
     [Fact, Setting("prospera.index_month"), Setting("prospera.index_day")]

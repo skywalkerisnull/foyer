@@ -83,6 +83,7 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var occurrences = api.ListOccurrencesAsync(new() { From = today.AddDays(-home.Get(ProsperaSettings.MissedFor)).ToProto(), To = today.AddDays(DaysAhead).ToProto() }, ct);
         var shortfalls = api.ListAccountShortfallsAsync(ct);
         var unlinked = api.ListTransferSuggestionsAsync(ct);
+        var straight = api.ListStraightThroughAsync(ct);
         var missing = api.ListMissingSidesAsync(ct);
         var uncategorised = api.ListTransactionsAsync(new() { Uncategorised = true, PageSize = 1 }, ct);
         var payments = api.ListCardPaymentsAsync(countOnly: true, ct);
@@ -90,9 +91,10 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var reports = api.ListShareReportsAsync(ct);
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
+        var noted = api.ListNotedTermsAsync(ct);
         var recurring = api.ListRecurringSuggestionsAsync(ct);
         var cleared = api.GetStartAgainAsync(ct);
-        await Task.WhenAll(cleared, recurring, periods, occurrences, shortfalls, unlinked, missing, uncategorised, payments, imports, reports, worth, statements);
+        await Task.WhenAll(noted, cleared, recurring, periods, occurrences, shortfalls, unlinked, straight, missing, uncategorised, payments, imports, reports, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -131,6 +133,12 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
             found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Unlinked(pairs), "Until they are, a budget may count them as spending.", "/prospera/transfers", "Check", Which((await unlinked).Select(p => $"{p.Outgoing.Id} {p.Incoming.Id}"))));
         }
 
+        // One line for them all. What someone undid is on the page, and nobody is told of it again.
+        if ((await straight).Where(p => p.Doubt != StraightThroughDoubt.Undone).ToList() is { Count: > 0 } went)
+        {
+            found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.WentStraightOut(went.Count), "Until you zero them out, they count as income and spending.", "/prospera/transfers#straight", "Check", Which(went.Select(p => $"{p.Outgoing.Id} {p.Incoming.Id}"))));
+        }
+
         if ((await missing).Count is > 0 and var sides) found.Add(new(AttentionAbout.Activity, false, "transfer", TransferText.Missing(sides), null, "/prospera/transfers#missing", "Check", Which((await missing).Select(m => m.TransactionId))));
 
         if ((await uncategorised).UncategorisedCount is > 0 and var without)
@@ -147,6 +155,11 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found.AddRange((await statements).Where(s => s.DisagreesOn is not null)
             .Select(s => new AttentionItem(AttentionAbout.Accounts, false, "equal", $"{names.AccountName(s.AccountId)} no longer agrees with its statement of {DayText.Short(s.DisagreesOn)}",
                 $"It is out by {MoneyText.Format(Math.Abs(s.DisagreesCents))}.", $"/prospera/accounts/{s.AccountId}/reconcile", "Reconcile")));
+
+        // Those that only differ from what somebody entered are on the loan's own page.
+        found.AddRange((await noted).Where(n => NotedText.HasAdded(n))
+            .Select(n => new AttentionItem(AttentionAbout.Accounts, false, "loan", $"{names.AccountName(n.AccountId)}: its bank's notes give {NotedText.Missing(n)}",
+                null, $"/prospera/accounts/{n.AccountId}#bank-notes", "Look", n.Offer)));
 
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
             .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record", a.ValueDate is { } valued ? DayText.ForInput(valued.ToDay()) : null)));

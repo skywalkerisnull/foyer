@@ -5,6 +5,12 @@
         <PanelLink Href="@($"/prospera/transactions/{Pair.Outgoing.Id}")" Query="false" Class="row-name">@Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</PanelLink>
         <span class="row-meta">@DayText.Short(Pair.Outgoing.Date), @Pair.Outgoing.Description</span>
         <span class="row-meta">@DayText.Short(Pair.Incoming.Date), @Pair.Incoming.Description</span>
+        @if (Pair.Onward is { } on)
+        {
+            <span class="row-name">Then @Names.AccountName(on.Outgoing.AccountId) to @Names.AccountName(on.Incoming.AccountId)</span>
+            <span class="row-meta">@DayText.Short(on.Outgoing.Date), @on.Outgoing.Description</span>
+            <span class="row-meta">@DayText.Short(on.Incoming.Date), @on.Incoming.Description</span>
+        }
         @if (Why is not null) { <span class="row-meta tr-why">@Why</span> }
     </div>
     <div class="row-end tr-end">
@@ -13,7 +19,12 @@
         {
             <form method="post" action="@Address" hx-post="@Address" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
                 <AntiforgeryToken />
-                <button class="btn btn--quiet" type="submit">Confirm<span class="visually-hidden"> @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
+                @if (Pair.Onward is { } then)
+                {
+                    <input type="hidden" name="onward_out" value="@then.Outgoing.Id" />
+                    <input type="hidden" name="onward_in" value="@then.Incoming.Id" />
+                }
+                <button class="btn btn--quiet" type="submit">Confirm@(Pair.Onward is null ? "" : " both")<span class="visually-hidden"> @MoneyText.Format(Pair.Incoming.AmountCents) from @Names.AccountName(Pair.Outgoing.AccountId) to @Names.AccountName(Pair.Incoming.AccountId)</span></button>
             </form>
         }
     </div>

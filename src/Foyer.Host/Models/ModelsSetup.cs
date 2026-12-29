@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using Foyer.Host.Home;
 using Foyer.Host.Lumen;
 using Foyer.Host.Parts;
 
@@ -11,8 +12,8 @@ internal static partial class ModelsSetup
     /// <summary>No part can be called this, so it's nobody's page.</summary>
     public const string Ask = "/_models/ask", State = "/_models/state";
 
-    /// <summary>The longest question, as it's sent between containers.</summary>
-    public const int MostBytes = 1_000_000;
+    /// <summary>The longest question, as it's sent between containers: a letter may take several bytes.</summary>
+    private static int MostBytes(HttpContext http) => 10 * http.RequestServices.GetRequiredService<ISettings>().Get(ServerSettings.ModelLetters);
 
     public static void AddModelsHere(this IServiceCollection services)
     {
@@ -27,7 +28,7 @@ internal static partial class ModelsSetup
         if (modules.Here.Any(m => m.Info.Models is { Count: > 0 })) _ = configuration.FrontAddress();
         services.AddSingleton<IModels, ModelsAtFront>();
         // Straight to the front, with nothing of the person's.
-        services.AddHttpClient(ModelsAtFront.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (ModelDesk.Longest + TimeSpan.FromSeconds(10), 8 << 20))
+        services.AddHttpClient(ModelsAtFront.Client, (sp, c) => (c.Timeout, c.MaxResponseContentBufferSize) = (sp.GetRequiredService<ISettings>().Get(ServerSettings.ModelAnswer) + TimeSpan.FromSeconds(10), 8 << 20))
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(5), PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
             .RemoveAllLoggers();
     }
@@ -44,7 +45,7 @@ internal static partial class ModelsSetup
     private static async Task<IResult> AnswerAsync(HttpContext http, ModelProof proof, ModuleSet modules, Func<Question, Task<object>> answer)
     {
         // Before anything of it is read.
-        if (http.Request.Headers[ModelProof.Header] is not [{ } header] || !proof.IsOne(header) || http.Request.ContentLength is not { } length || length is <= 0 or > MostBytes) return Results.NotFound();
+        if (http.Request.Headers[ModelProof.Header] is not [{ } header] || !proof.IsOne(header) || http.Request.ContentLength is not { } length || length is <= 0 || length > MostBytes(http)) return Results.NotFound();
         var body = new byte[length];
         await http.Request.Body.ReadExactlyAsync(body, http.RequestAborted);
         if (!proof.Take(header, http.Request.Path, body) || JsonSerializer.Deserialize<Question>(body, JsonSerializerOptions.Web) is not { } question || !IsForElsewhere(question.Use, modules)) return Results.NotFound();

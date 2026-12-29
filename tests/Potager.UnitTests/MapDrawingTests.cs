@@ -16,7 +16,7 @@ public sealed class MapDrawingTests
 
     private static async Task<XElement> DrawAsync(bool edit, string? chosen, bool mayPlant, Bed[] beds, Bed? adding = null, Dictionary<string, object?>? also = null)
     {
-        await using var services = new ServiceCollection().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddSingleton<ISettings>(new Chosen()).BuildServiceProvider();
         await using var renderer = new HtmlRenderer(services, NullLoggerFactory.Instance);
         var html = await renderer.Dispatcher.InvokeAsync(async () => (await renderer.RenderComponentAsync<GardenMap>(ParameterView.FromDictionary(new Dictionary<string, object?>(also ?? [])
         {

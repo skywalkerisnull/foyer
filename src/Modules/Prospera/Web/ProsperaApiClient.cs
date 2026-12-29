@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -183,6 +184,13 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<Transaction> GetTransactionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}", null, ct);
 
+    /// <summary>What was said of whether a payment will happen again.</summary>
+    public Task<PaymentAnswer> GetPaymentAnswerAsync(string id, CancellationToken ct = default) =>
+        SendAsync<PaymentAnswer>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}/answer", null, ct);
+
+    public Task<PaymentAnswer> SetPaymentAnswerAsync(SetPaymentAnswerRequest request, CancellationToken ct = default) =>
+        SendAsync<PaymentAnswer>(HttpMethod.Put, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}/answer", request, ct);
+
     public Task<Transaction> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, "v1/transactions", request, ct);
 
@@ -199,7 +207,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
 
     public Task<ListTransfersResponse> ListTransfersAsync(ListTransfersRequest request, CancellationToken ct = default) =>
         SendAsync<ListTransfersResponse>(HttpMethod.Get, $"v1/transfers{Query(("page_token", request.PageToken),
-            ("linked_by", request.LinkedBy switch { TransferLinker.Person => "TRANSFER_LINKER_PERSON", TransferLinker.Prospera => "TRANSFER_LINKER_PROSPERA", _ => "" }))}", null, ct);
+            ("linked_by", request.LinkedBy switch { TransferLinker.Person => "TRANSFER_LINKER_PERSON", TransferLinker.Prospera => "TRANSFER_LINKER_PROSPERA", _ => "" }), ("straight_through", request.StraightThrough ? "true" : ""))}", null, ct);
 
     public async Task<IReadOnlyList<MissingSide>> ListMissingSidesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListMissingSidesResponse>(HttpMethod.Get, "v1/transfers:missing", null, ct)).Missing;
@@ -245,7 +253,15 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public async Task<IReadOnlyList<Transaction>> ListAlikeTransactionsAsync(string transactionId, string? accountId = null, CancellationToken ct = default) =>
         (await SendAsync<ListAlikeTransactionsResponse>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(transactionId)}/alike{Query(("account_id", accountId ?? ""))}", null, ct)).Transactions;
 
-    /// <summary>What Prospera linked together lately and can still be undone.</summary>
+    /// <summary>What may have come into an account and gone straight out again, the surest first.</summary>
+    public async Task<IReadOnlyList<StraightThroughPair>> ListStraightThroughAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListStraightThroughResponse>(HttpMethod.Get, "v1/transfers:straightThrough", null, ct)).Pairs;
+
+    /// <summary>Zeroes out what went straight through an account, each pair by the ids of what left and what came in.</summary>
+    public Task<SetStraightThroughResponse> SetStraightThroughAsync(IEnumerable<TransactionPair> pairs, CancellationToken ct = default) =>
+        SendAsync<SetStraightThroughResponse>(HttpMethod.Post, "v1/transfers:setStraightThrough", new SetStraightThroughRequest { Pairs = { pairs } }, ct);
+
+    /// <summary>What was linked together lately and can still be undone.</summary>
     public async Task<ListLinkedLotsResponse> ListLinkedLotsAsync(string pageToken = "", CancellationToken ct = default) =>
         await SendAsync<ListLinkedLotsResponse>(HttpMethod.Get, "v1/transfers:lots?page_token=" + Uri.EscapeDataString(pageToken), null, ct);
 
@@ -602,6 +618,26 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
 
     public Task<CheckLoanInterestResponse> CheckLoanInterestAsync(string accountId, CancellationToken ct = default) =>
         SendAsync<CheckLoanInterestResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/interestCheck", null, ct);
+
+    /// <summary>What the bank's rows on a loan say of its rate and offsets.</summary>
+    public Task<NotedTerms> GetNotedTermsAsync(string accountId, CancellationToken ct = default) => GetNotedTermsAsync(accountId, "", [], ct);
+
+    /// <summary>The same with only some lines of an offer accepted.</summary>
+    public Task<NotedTerms> GetNotedTermsAsync(string accountId, string offer, IEnumerable<int> lines, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/notedTerms{(offer.Length == 0 ? "" : $"?offer={Uri.EscapeDataString(offer)}{string.Concat(lines.Select(l => string.Create(CultureInfo.InvariantCulture, $"&lines={l}")))}")}", null, ct);
+
+    /// <summary>The loans with something on offer.</summary>
+    public async Task<IReadOnlyList<NotedTerms>> ListNotedTermsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListNotedTermsResponse>(HttpMethod.Get, "v1/notedTerms", null, ct)).Loans;
+
+    public Task<NotedTerms> UseNotedTermsAsync(UseNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:use", request, ct);
+
+    public Task<NotedTerms> UndoNotedTermsAsync(UndoNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:undo", request, ct);
+
+    public Task<NotedTerms> DismissNotedTermsAsync(DismissNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:dismiss", request, ct);
 
     public Task<Goal> CreateGoalAsync(CreateGoalRequest request, CancellationToken ct = default) =>
         SendAsync<Goal>(HttpMethod.Post, "v1/goals", request, ct);

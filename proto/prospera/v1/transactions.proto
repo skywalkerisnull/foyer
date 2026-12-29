@@ -80,13 +80,14 @@ service TransactionService {
     };
   }
 
-  // Lists the transfers there are, of both forms, newest first, 50 to a page.
+  // Lists the transfers there are, of both forms, newest first, 50 to a page. What went straight through one account is only listed when asked for.
   rpc ListTransfers(ListTransfersRequest) returns (ListTransfersResponse) {
     option (google.api.http) = {get: "/v1/transfers"};
   }
 
   // Lists what could be the other half of a transaction: the opposite amount in another open account, at
-  // most 45 days away, not a transfer already. Nearest first, at most 50. LinkTransfer links the right one.
+  // most 45 days away, not a transfer already. Nearest first, at most 50 in all. LinkTransfer links the right one.
+  // After them those in its own account, if that holds cash, which may be what went straight through it: SetStraightThrough pairs them.
   // FAILED_PRECONDITION when the transaction is a transfer already or on a closed account.
   rpc ListOtherHalves(ListOtherHalvesRequest) returns (ListOtherHalvesResponse) {
     option (google.api.http) = {get: "/v1/transactions/{transaction_id}/otherHalves"};
@@ -99,7 +100,8 @@ service TransactionService {
   }
 
   // Links two transactions as a transfer and takes their categories off. FAILED_PRECONDITION unless they are
-  // in different accounts with opposite amounts, and neither is a transfer already. Others that this makes certain are linked too,
+  // in different accounts with opposite amounts, and neither is a transfer already. One that was zeroed out as gone straight through its account
+  // can be linked: that is undone, and the other of the two is an ordinary transaction again. Others that this makes certain are linked too,
   // as LinkLearntTransfers does.
   rpc LinkTransfer(LinkTransferRequest) returns (LinkTransferResponse) {
     option (google.api.http) = {
@@ -112,6 +114,25 @@ service TransactionService {
   rpc LinkUnambiguousTransfers(LinkUnambiguousTransfersRequest) returns (LinkUnambiguousTransfersResponse) {
     option (google.api.http) = {
       post: "/v1/transfers:linkUnambiguous"
+      body: "*"
+    };
+  }
+
+  // Lists the pairs that look like money that only passed through an account: it came in, and the same amount was sent on within a few days (three,
+  // unless the household chose otherwise). The surest first, each transaction in one pair at most. Leaves out what is sorted, answered, split, a
+  // transfer, or pays something recurring, what fits a transaction in another account, and what looks like a purchase and its refund. Nothing is paired until it is confirmed.
+  rpc ListStraightThrough(ListStraightThroughRequest) returns (ListStraightThroughResponse) {
+    option (google.api.http) = {get: "/v1/transfers:straightThrough"};
+  }
+
+  // Pairs money that came into an account with the same amount that left it, at most 45 days apart. Both stay in the account, and its balance is
+  // as it was; neither is income or spending, and neither has a category. Those paired in one request can be undone together with UndoLinkedLot,
+  // or each with UnlinkTransfer. Of several, those that can't be paired any more are left, and counted. FAILED_PRECONDITION when there is one
+  // and it can't: they are on two accounts, or one that holds no cash or is closed, one is a transfer or split already or pays
+  // something recurring, or the two count for different budgets.
+  rpc SetStraightThrough(SetStraightThroughRequest) returns (SetStraightThroughResponse) {
+    option (google.api.http) = {
+      post: "/v1/transfers:setStraightThrough"
       body: "*"
     };
   }
@@ -231,6 +252,25 @@ service TransactionService {
       response_body: "transaction"
     };
   }
+
+  // Reads what a person said of whether a payment will happen again. For two linked transactions it is the same from either.
+  rpc GetPaymentAnswer(GetPaymentAnswerRequest) returns (GetPaymentAnswerResponse) {
+    option (google.api.http) = {
+      get: "/v1/transactions/{transaction_id}/answer"
+      response_body: "answer"
+    };
+  }
+
+  // Says that a payment was a one-off or will happen again, or takes that back. Forecasts go by it before any rule of theirs, whatever the
+  // household chose about what is unusual. It holds for both of two linked transactions, given either. ABORTED when the answer changed since
+  // the version given, unless it is already the one asked for. FAILED_PRECONDITION when every account it is on is closed.
+  rpc SetPaymentAnswer(SetPaymentAnswerRequest) returns (SetPaymentAnswerResponse) {
+    option (google.api.http) = {
+      put: "/v1/transactions/{transaction_id}/answer"
+      body: "*"
+      response_body: "answer"
+    };
+  }
 }
 
 // Money that moved in or out of an account.
@@ -285,6 +325,12 @@ message Transaction {
   string settled_from_account_id = 27;
   // Whether the bank's own category for it did, by what a person said that means here. A rule or a person can still replace it.
   bool categorised_by_bank = 28;
+  // Whether it came into its account and went straight out again, or is what went out. It is a transfer whose other transaction is on the same account,
+  // which transfer_account_id then gives. It is neither income nor spending.
+  bool straight_through = 29;
+  // The id of another account where what may be its other side was zeroed out as gone straight through. It is waiting to be asked about
+  // (ListTransferSuggestions), and until then counts as spending or income. Empty for any other, and once a person gave it a category.
+  string may_be_transfer_with_account_id = 30;
 }
 
 // What decided which budget a purchase is for.
@@ -564,9 +610,11 @@ message ListTransfersRequest {
   string page_token = 1;
   // Only those made by this; unspecified for all. Person also has those from before this was kept.
   TransferLinker linked_by = 2;
+  // Whether to list what went straight through one account, instead of what moved between two.
+  bool straight_through = 3;
 }
 
-// Money moved between two of the household's accounts.
+// Money moved between two of the household's accounts, or straight through one.
 message Transfer {
   // The transaction that took money out; not set when it came from an account whose balance comes from values.
   Transaction outgoing = 1;
@@ -592,7 +640,7 @@ message ListOtherHalvesRequest {
 
 // What could be the other half of a transaction.
 message ListOtherHalvesResponse {
-  // The transactions, nearest in date first.
+  // The transactions, nearest in date first: those in other accounts, then those in its own.
   repeated Transaction transactions = 1;
 }
 
@@ -609,6 +657,9 @@ message TransferSuggestion {
   bool unambiguous = 3;
   // Whether a person undid a link of either, so Prospera leaves it to a person.
   bool undone = 4;
+  // The transfer that the money went on in, when one of the two was zeroed out as gone straight through its account and one transaction in another
+  // account fits what was zeroed out with it. LinkTransfer links both in one go. Not set for any other.
+  Transfer onward = 5;
 }
 
 // Pairs that look like transfers.
@@ -628,6 +679,9 @@ message LinkTransferRequest {
   string alike_id = 3;
   // Whether no others are linked because of this one. Not used with alike_id.
   bool only_these = 4;
+  // Another transfer to link in the same go, when one of the two was zeroed out as gone straight through its account: the one that the other
+  // transaction zeroed out with it is a side of. So money that came from one account and went on to another becomes two transfers. May be left out.
+  TransactionPair onward = 5;
 }
 
 // The transactions linked.
@@ -654,7 +708,7 @@ message LinkedLot {
   LinkedLotOrigin origin = 5;
 }
 
-// What Prospera linked transfers together for.
+// What transfers were linked together for.
 enum LinkedLotOrigin {
   // Not given.
   LINKED_LOT_ORIGIN_UNSPECIFIED = 0;
@@ -666,6 +720,80 @@ enum LinkedLotOrigin {
   LINKED_LOT_ORIGIN_FOLLOWED = 3;
   // A person said the same of these as of one of them.
   LINKED_LOT_ORIGIN_ALIKE = 4;
+  // A person said that these went straight through their account.
+  LINKED_LOT_ORIGIN_ZEROED_OUT = 5;
+}
+
+// Asks for what looks like it went straight through an account.
+message ListStraightThroughRequest {}
+
+// The pairs.
+message ListStraightThroughResponse {
+  // The surest first.
+  repeated StraightThroughPair pairs = 1;
+}
+
+// Money that came into an account, and the same amount that left it.
+message StraightThroughPair {
+  // The one that left.
+  Transaction outgoing = 1;
+  // The one that came in.
+  Transaction incoming = 2;
+  // What there is to doubt; none when Prospera is certain, and would have paired them had they just come.
+  StraightThroughDoubt doubt = 3;
+  // Whether to start it ticked where several are offered. There are 35 days of records after it without another, and both say the same or nothing explains
+  // the amount otherwise: it left the same day, isn't in whole dollars, and both say what for and not only which pot of money or "thanks".
+  bool likely = 4;
+  // What makes it certain, in words to show; empty when it isn't.
+  string reason = 5;
+  // Who sent it, as the bank writes the name; empty when that can't be told.
+  string sender = 6;
+}
+
+// Why a pair is asked about.
+enum StraightThroughDoubt {
+  // Not said.
+  STRAIGHT_THROUGH_DOUBT_UNSPECIFIED = 0;
+  // Nothing.
+  STRAIGHT_THROUGH_DOUBT_NONE = 1;
+  // Only the amount and the days say it: the words have nothing in common that says something.
+  STRAIGHT_THROUGH_DOUBT_NO_OTHER_SIGN = 2;
+  // It left the day before it came in, as when somebody is paid back.
+  STRAIGHT_THROUGH_DOUBT_DAY_BEFORE = 3;
+  // The same amount came in or went out on another day too, as a regular contribution does.
+  STRAIGHT_THROUGH_DOUBT_REPEATS = 4;
+  // It left more than a day before it came in, or they are further apart than usual.
+  STRAIGHT_THROUGH_DOUBT_DAYS = 5;
+  // The bank doesn't say that somebody sent it on.
+  STRAIGHT_THROUGH_DOUBT_HOW_IT_LEFT = 6;
+  // Another transaction fits one of the two as well.
+  STRAIGHT_THROUGH_DOUBT_SEVERAL = 7;
+  // A person undid the pair before.
+  STRAIGHT_THROUGH_DOUBT_UNDONE = 8;
+  // What came in is worded as pay, or as something recurring that comes in.
+  STRAIGHT_THROUGH_DOUBT_PAY = 9;
+}
+
+// Pairs what went straight through an account.
+message SetStraightThroughRequest {
+  // The pairs, at most 500, no transaction in two.
+  repeated TransactionPair pairs = 1;
+}
+
+// Two transactions, by their ids.
+message TransactionPair {
+  // The one that left.
+  string out_id = 1;
+  // The one that came in.
+  string in_id = 2;
+}
+
+// What was paired.
+message SetStraightThroughResponse {
+  // How many, and what undoes them together.
+  LinkedLot lot = 1;
+  // How many could no longer be paired.
+  int32 left_count = 2;
 }
 
 // Asks for what was linked together.
@@ -933,3 +1061,54 @@ message UndoSettlingRequest {
 
 // The answer.
 message UndoSettlingResponse {}
+
+// What a person said of whether a payment will happen again.
+enum PaymentAnswerKind {
+  // Not given.
+  PAYMENT_ANSWER_KIND_UNSPECIFIED = 0;
+  // Nothing: the forecast's rules decide.
+  PAYMENT_ANSWER_KIND_NONE = 1;
+  // It was a one-off: no forecast repeats it, and it is no sign that others like it will come.
+  PAYMENT_ANSWER_KIND_ONE_OFF = 2;
+  // It will happen again: a forecast that would leave it out counts it for as often as ones like it came.
+  PAYMENT_ANSWER_KIND_AGAIN = 3;
+}
+
+// The answer about one payment.
+message PaymentAnswer {
+  // The transaction it was asked about.
+  string transaction_id = 1;
+  // What was said.
+  PaymentAnswerKind kind = 2;
+  // Changes each time the answer does; 0 when there is none. Of two linked transactions it is that of the one the money left, or of the
+  // other when only that has an answer, whichever was asked about. Send it back when changing the answer.
+  uint32 version = 3;
+}
+
+// Asks for one payment's answer.
+message GetPaymentAnswerRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+}
+
+// The answer.
+message GetPaymentAnswerResponse {
+  // What was said, or that nothing was.
+  PaymentAnswer answer = 1;
+}
+
+// Answers about one payment.
+message SetPaymentAnswerRequest {
+  // The transaction's id. Of two linked ones, either.
+  string transaction_id = 1;
+  // What to say of it, or none to take back what was said.
+  PaymentAnswerKind kind = 2;
+  // The version the answer was read at, from either of two linked transactions: 0 when there was none.
+  uint32 version = 3;
+}
+
+// The answer as it is now.
+message SetPaymentAnswerResponse {
+  // What was said, or that nothing is any more.
+  PaymentAnswer answer = 1;
+}

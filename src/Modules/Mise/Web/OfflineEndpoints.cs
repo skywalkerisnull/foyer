@@ -24,9 +24,9 @@ internal static class OfflineEndpoints
 
     public static void MapOfflineEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapGet("/offline/data", async (HttpContext http, MiseApiClient api, TimeProvider clock, IConfiguration configuration, BuildId build, CancellationToken ct) =>
+        app.MapGet("/offline/data", async (HttpContext http, MiseApiClient api, TimeProvider clock, IZones zones, BuildId build, CancellationToken ct) =>
         {
-            var today = Weeks.Today(clock, configuration);
+            var today = Weeks.Today(clock, zones);
             var plans = PlanWays.For(http);
             var start = Weeks.StartOf(today, plans.WeekStarts);
             var settings = http.RequestServices.GetRequiredService<ISettings>();
@@ -44,7 +44,8 @@ internal static class OfflineEndpoints
 
             var entries = weeks.SelectMany(w => w.Entries).ToList();
             var household = string.Join("|", people.Select(p => p.ToString())) + string.Join("|", profiles.Select(p => p.ToString()))
-                + Weeks.ToText(today) + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + HouseSettings.LookOf(settings, http)
+                // What time it is, and which day, is where home is: a home that moves has what's saved made again.
+                + Weeks.ToText(today) + zones.Home.Id + SignedIn.Name(http.User) + string.Join(',', MisePolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id)) + HouseSettings.LookOf(settings, http)
                 + PlanRanges.Name(PlanRanges.For(http)) + plans + ways.ToJsonString();
             var plan = household + string.Join("|", weeks.Select(w => w.ToString()));
             var recipeStamp = recipes.ToDictionary(r => r.Id, r => Stamp(build, r.ToString(), household));
@@ -81,7 +82,7 @@ internal static class OfflineEndpoints
             var data = new JsonObject
             {
                 ["today"] = Weeks.ToText(today),
-                ["zone"] = Weeks.Zone(configuration).Id,
+                ["zone"] = zones.Home.Id,
                 ["user"] = SignInKey.Of(http.User),
                 ["me"] = people.FirstOrDefault(p => p.IsMe)?.Id,
                 ["canPlan"] = http.User.May(MisePolicies.Plan),

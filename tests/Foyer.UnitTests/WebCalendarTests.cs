@@ -12,7 +12,7 @@ public sealed class WebCalendarTests
 
     private static string Event(string lines, string id = "1") => $"BEGIN:VEVENT\nUID:{id}\nDTSTAMP:20260101T000000Z\n{lines}\nEND:VEVENT\n";
     private static string File(string body) => $"BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//x//EN\n{body}END:VCALENDAR\n".Replace("\n", "\r\n", StringComparison.Ordinal);
-    private static WebCalendarText.Found? Read(string body, bool full = true) => WebCalendarText.Read(File(body), Guid.NewGuid(), full, From, To, Brisbane);
+    private static WebCalendarText.Found? Read(string body, bool full = true, int most = 4200) => WebCalendarText.Read(File(body), Guid.NewGuid(), full, From, To, Brisbane, most);
     private static string Say(CalendarEventEntity e) => $"{e.StartsAt:MM-dd HH:mm}/{e.EndsAt:MM-dd HH:mm}{(e.AllDay ? " all day" : "")} {e.Title ?? "busy"}";
     private static string[] Said(string body, bool full = true) => [.. Read(body, full)!.Events.Select(Say)];
 
@@ -84,7 +84,7 @@ public sealed class WebCalendarTests
     [Fact]
     public void Too_much_is_refused_and_half_a_calendar_or_a_web_page_is_not_one()
     {
-        Assert.Null(Read(string.Concat(Enumerable.Range(0, WebCalendarText.MostEvents + 1).Select(i => Event("DTSTART:20261222T090000Z\nSUMMARY:X", i.ToString())))));
+        Assert.Null(Read(string.Concat(Enumerable.Range(0, 4201).Select(i => Event("DTSTART:20261222T090000Z\nSUMMARY:X", i.ToString())))));
         var whole = File(Event("DTSTART:20261222T090000Z\nSUMMARY:X"));
         Assert.True(WebCalendarText.IsCalendar("\uFEFF" + whole));
         Assert.All(["", "{}", "<!DOCTYPE html><html></html>", whole[..^20]], t => Assert.False(WebCalendarText.IsCalendar(t)));

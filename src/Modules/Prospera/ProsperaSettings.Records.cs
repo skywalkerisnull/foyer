@@ -45,6 +45,10 @@ internal static partial class ProsperaSettings
     public static readonly Setting<string> FlowOpens = Setting.Choice("prospera.flow_opens", null, "Money flow opens on", "Choosing another in the menu on Money flow changes it for that screen.",
         FlowPeriods.All[0].Slug, [.. FlowPeriods.All.Select(p => (p.Slug, p.Name))]) with { Highest = SettingLevel.Person, Lowest = SettingLevel.Device, Cookie = "prospera.flow-period", Group = Accounts };
 
+    /// <summary>As <see cref="FlowOpens"/> is: someone's own, and the page's switch keeps it for the screen (<see cref="FlowDrawn"/>).</summary>
+    public static readonly Setting<string> FlowWays = Setting.Choice("prospera.flow_ways", null, "Money that came back, on Money flow", "Net draws only the difference. Both ways draws what went and what came back. The switch on Money flow changes it for that screen.",
+        FlowDrawn.Net, [(FlowDrawn.Net, "Net"), (FlowDrawn.Both, "Both ways")]) with { Highest = SettingLevel.Person, Lowest = SettingLevel.Device, Cookie = "prospera.flow-ways", Group = Accounts };
+
     public static readonly Setting<string> SharesPeriod = Screens(Setting.Choice("prospera.shares_period", "Prospera:SharesPeriod", "Gains on shares open on", "The other periods are still a tap away.",
         "all", [.. ShareText.Periods.Select(p => (p.Slug, p.Name))])) with { Cookie = "prospera.shares-period", Group = Accounts };
 
@@ -132,7 +136,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Records =>
     [
-        DuplicateDays, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, FlowOpens, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
+        DuplicateDays, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
         ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];

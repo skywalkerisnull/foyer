@@ -174,11 +174,11 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Equal(HttpStatusCode.Forbidden, (await parent.PostAsJsonAsync("/v1/settings/chores.most:reset", new { }, Ct)).StatusCode);
 
         // The page tells it and has nothing to change it with. Sent all the same, it says why not.
-        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct));
+        var page = WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/apps/chores", Ct));
         Assert.Contains("“Change the rota”", page);
         Assert.DoesNotContain("chores.most-value", page);
         Assert.Contains("You aren't allowed to change that", WebUtility.HtmlDecode(await PostAsync(alex, "/settings/value", ("id", "chores.most"), ("value", "6"))));
-        Assert.Contains("chores.most-value", await (await foyer.SignInAsync("gran")).GetStringAsync("/settings", Ct));
+        Assert.Contains("chores.most-value", await (await foyer.SignInAsync("gran")).GetStringAsync("/settings/apps/chores", Ct));
     }
 
     /// <summary>Turned off for the home, and then fixed on in the server's files: still off, still the home's to put back. Fixed off, there's nothing to choose.</summary>
@@ -215,7 +215,7 @@ public sealed class SettingsCascadeTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         using var alex = await foyer.SignInAsync("alex");
         string For(string child) => Reader(foyer, "chores").Work(Of(foyer, "chores.most"), Whom.For(child)).Value;
-        Assert.Contains("Most jobs for Robin", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("Most jobs for Robin", await alex.GetStringAsync("/settings/apps/chores", Ct));
         Assert.Contains("Saved.", await PostAsync(alex, "/settings/value", ("id", "chores.most"), ("subject", "1"), ("value", "5")));
         (await parent.PutAsJsonAsync("/v1/settings/chores.most", new { value = "4" }, Ct)).EnsureSuccessStatusCode();
         await UntilAsync(() => (For("1"), For("2")) == ("5", "4"));
@@ -256,14 +256,14 @@ public sealed class SettingsCascadeTests(Services services)
         await Arrangement.SettleAsync();
         Assert.Equal((0L, HttpStatusCode.Forbidden), (await YesesAsync(), await SetAsync("5")));
         Assert.Equal(HttpStatusCode.Forbidden, (await parent.PostAsJsonAsync("/v1/settings/chores.most:reset", new { }, Ct)).StatusCode);
-        Assert.Contains("“Wipe the rota”", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        Assert.Contains("“Wipe the rota”", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/apps/chores", Ct)));
 
         // Given, it's theirs alone.
         var id = (await parent.GetFromJsonAsync<JsonElement>("/v1/people/me/access", Ct)).GetProperty("personId").GetString();
         (await parent.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { ["chores.wipe"] = true } }, Ct)).EnsureSuccessStatusCode();
         await Arrangement.SettleAsync();
         Assert.Equal((1L, HttpStatusCode.OK), (await YesesAsync(), await SetAsync("5")));
-        Assert.DoesNotContain("chores.most-value", await alex.GetStringAsync("/settings", Ct));
+        Assert.DoesNotContain("chores.most-value", await alex.GetStringAsync("/settings/apps/chores", Ct));
         Assert.DoesNotContain("Wipe", await parent.GetStringAsync("/v1/setting-changes", Ct));
     }
 
@@ -295,7 +295,7 @@ public sealed class SettingsCascadeTests(Services services)
         // Somebody chose something newer than the page showed: it stays, and the page says so.
         (await parent.PutAsJsonAsync("/v1/settings/alpha.style", new { value = "curry" }, Ct)).EnsureSuccessStatusCode();
         Assert.Contains("wasn't put back", WebUtility.HtmlDecode(await PostAsync(alex, "/settings/reset", ("id", "alpha.style"), ("seen", "roast"))));
-        Assert.Contains("name=\"seen\" value=\"curry\"", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("name=\"seen\" value=\"curry\"", await alex.GetStringAsync("/settings/apps/alpha", Ct));
         // Again, and there's nothing to put back.
         (await parent.PostAsJsonAsync("/v1/settings/alpha.seats:reset", new { }, Ct)).EnsureSuccessStatusCode();
         await PostAsync(alex, "/settings/value", ("id", Rota), ("subject", "1"), ("value", "false"));
@@ -316,7 +316,8 @@ public sealed class SettingsCascadeTests(Services services)
         Assert.Contains("Rota, for Robin", page);
         // Only what's not as usual is left in "Changed".
         var changed = await alex.GetStringAsync("/settings?show=changed", Ct);
-        Assert.Contains("chores.rota-1", changed);
+        Assert.Contains("/settings/apps/chores?at=chores.rota#chores.rota", changed);
+        Assert.Contains("Robin: off", changed);
         // A part opened to fewer is changed too, and search finds what isn't a setting.
         Assert.Contains("part-chores", changed);
         Assert.DoesNotContain("part-alpha", changed);
@@ -331,6 +332,7 @@ public sealed class SettingsCascadeTests(Services services)
     {
         await using var foyer = await StartAsync(split: false);
         using var robin = await foyer.SignInAsync("child-robin");
+        Assert.Equal(HttpStatusCode.Redirect, (await robin.GetAsync("/settings/apps/chores", Ct)).StatusCode);
         var page = await robin.GetStringAsync("/settings", Ct);
         Assert.Contains("yours-home.week_starts-value", page);
         foreach (var no in new[] { "/settings/value", "/settings/part", "alpha.seats", "/settings/changes", "<h2>Parts" }) Assert.DoesNotContain(no, page);

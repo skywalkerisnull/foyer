@@ -2,11 +2,13 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Foyer;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Potager.Rules;
 
 namespace Potager.IntegrationTests;
 
@@ -34,11 +36,12 @@ public partial class PantryLinkTests(Services services)
     [Theory, MemberData(nameof(Both))]
     public async Task What_a_child_picks_goes_in_the_pantry_as_them(bool split)
     {
-        await using var foyer = await Garden.StartAsync(services, split);
+        var heard = new Heard();
+        await using var foyer = await StartAsync(split, heard);
         using var child = await foyer.ApiAsync("child");
         Assert.Contains(Offer, await PageAsync(await foyer.SignInAsync("child-robin"), "/potager/harvests/new"));
         var saved = await PickAsync(child, "Tomatoes");
-        Assert.Equal(("PANTRY_READY", true), ((string)saved["pantry"]!, (bool)saved["harvest"]!["inPantry"]!));
+        Assert.True(((string)saved["pantry"]!, (bool)saved["harvest"]!["inPantry"]!) == ("PANTRY_READY", true), $"{saved["pantry"]}\n" + string.Join('\n', heard.Lines));
         var item = (await InGardenAsync(child, "Tomatoes"))!;
         Assert.True((bool)item["inSeason"]!);
         Assert.Matches("^Picked .*: 500 g$", (string)item["note"]!);
@@ -63,7 +66,7 @@ public partial class PantryLinkTests(Services services)
     [Theory, MemberData(nameof(Both))]
     public async Task With_mise_off_or_closed_to_them_there_is_no_sign_of_it(bool split)
     {
-        await using var foyer = await Garden.StartAsync(services, split);
+        await using var foyer = await StartAsync(split);
         using var api = await foyer.ApiAsync("parent");
         using var child = await foyer.ApiAsync("child");
         await child.ReadAsync("/v1/assistants");
@@ -103,11 +106,7 @@ public partial class PantryLinkTests(Services services)
     {
         // It has failed once and not said why, so what each container says of Mise is kept, to be shown if it does again.
         var (heard, clock) = (new Heard(), System.Diagnostics.Stopwatch.StartNew());
-        await using var foyer = await Arrangement.StartAsync(services, true, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], s =>
-        {
-            Arrangement.NoRounds(s);
-            s.AddSingleton<ILoggerProvider>(heard);
-        }, "--Logging:LogLevel:Default=Warning");
+        await using var foyer = await StartAsync(true, heard);
         using var api = await foyer.ApiAsync("parent");
         var alex = await foyer.SignInAsync("alex");
         await foyer.StopOneAsync("mise");
@@ -149,6 +148,22 @@ public partial class PantryLinkTests(Services services)
         Assert.DoesNotContain("Try again", await PageAsync(alex, "/potager/harvests"));
     }
 
+    /// <summary>Mise's first answer on a busy machine can take longer than the garden waits, so here it's given longer. How long it waits is SprayDiaryTests' to check.</summary>
+    /// <param name="heard">Keeps what each container says.</param>
+    private Task<Arrangement> StartAsync(bool split, Heard? heard = null) => Arrangement.StartAsync(services, split, ["mise", "potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], s =>
+    {
+        Arrangement.NoRounds(s);
+        var theirs = s.Last(d => d.ServiceType == typeof(ISettings)).ImplementationFactory!;
+        s.AddSingleton<ISettings>(sp => new Patient((ISettings)theirs(sp)));
+        if (heard is not null) s.AddSingleton<ILoggerProvider>(heard);
+    }, "--Logging:LogLevel:Default=Warning");
+
+    /// <summary>As the home has them, but for a wait longer than anyone may choose.</summary>
+    private sealed class Patient(ISettings settings) : ISettings
+    {
+        public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Id == GardenSettings.PantryWait.Id ? (T)(object)TimeSpan.FromSeconds(30) : settings.Get(setting, whom);
+    }
+
     private sealed class Heard : ILoggerProvider, ILogger
     {
         public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
@@ -163,7 +178,7 @@ public partial class PantryLinkTests(Services services)
     [Fact]
     public async Task What_someone_wrote_in_the_pantry_is_theirs()
     {
-        await using var foyer = await Garden.StartAsync(services, split: false);
+        await using var foyer = await StartAsync(split: false);
         using var api = await foyer.ApiAsync("parent");
         foreach (var (plant, name, note) in new[] { ("Radishes", "radish", "By the gate"), ("Tomatoes", "Tomato", "Picked over by possums"), ("Beans", "beans", "Picked 3 January: 2 kg") })
         {
@@ -184,7 +199,7 @@ public partial class PantryLinkTests(Services services)
     [Fact]
     public async Task An_old_harvest_changes_nothing_in_the_pantry()
     {
-        await using var foyer = await Garden.StartAsync(services, split: false);
+        await using var foyer = await StartAsync(split: false);
         using var api = await foyer.ApiAsync("parent");
         using var alex = await foyer.SignInAsync("alex");
         await PickAsync(api, "Basil", grams: 70);
@@ -211,7 +226,7 @@ public partial class PantryLinkTests(Services services)
     [Fact]
     public async Task A_removed_harvest_doesnt_stand_in_a_later_ones_way()
     {
-        await using var foyer = await Garden.StartAsync(services, split: false);
+        await using var foyer = await StartAsync(split: false);
         using var api = await foyer.ApiAsync("parent");
         var wrong = (string)(await PickAsync(api, "Basil", grams: 5000))["harvest"]!["id"]!;
         (await api.DeleteAsync("/potager/v1/harvests/" + wrong, Ct)).EnsureSuccessStatusCode();

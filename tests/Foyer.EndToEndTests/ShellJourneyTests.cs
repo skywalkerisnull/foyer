@@ -142,7 +142,7 @@ public class ShellJourneyTests(Services services, Browser browser)
     {
         await using var foyer = await Arrangement.StartAsync(services, split: false);
         var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = 390, Height = 844 } });
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/shared");
         await page.GetByRole(AriaRole.Link, new() { Name = "Where home is" }).ClickAsync();
         await page.GetByLabel("Town", new() { Exact = true }).FillAsync("bris");
         await page.GetByRole(AriaRole.Button, new() { Name = "Find" }).ClickAsync();
@@ -352,6 +352,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("a[href='/attention'] b")).ToContainTextAsync("1");
         await page.Locator("#me > summary").ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Settings" }).ClickAsync();
+        await page.Locator(".subtabs").GetByRole(AriaRole.Link, new() { Name = "Apps" }).ClickAsync();
         await page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Beta" })).ToHaveCountAsync(0);
         await Expect(page.GetByRole(AriaRole.Switch, new() { Name = "Beta on" })).Not.ToBeCheckedAsync();
@@ -451,10 +452,9 @@ public class ShellJourneyTests(Services services, Browser browser)
             if (!script) await page.Locator($"[id='{id}'] .save").ClickAsync();
         }
 
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps/alpha");
         var specials = page.GetByRole(AriaRole.Switch, new() { Name = "Specials" });
         // The button is only for a browser that needs it.
-        await page.Locator("details.more > summary").ClickAsync();
         await Expect(page.Locator(".part .save:visible")).ToHaveCountAsync(await page.Locator(script ? ".part:not(.now)" : ".part").CountAsync());
         await specials.ClickAsync();
         await SaveAsync("alpha.specials");
@@ -468,6 +468,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             await Expect(specials).ToBeFocusedAsync();
             // A list by keyboard changes at each key: nothing is saved until it's said.
+            await page.GotoAsync(foyer.Address + "settings/at/home.time_zone");
             await page.GetByLabel("Time zone", new() { Exact = true }).FocusAsync();
             await page.Keyboard.PressAsync("ArrowDown");
             await page.Keyboard.PressAsync("ArrowDown");
@@ -475,6 +476,7 @@ public class ShellJourneyTests(Services services, Browser browser)
             await Expect(page.GetByLabel("Time zone", new() { Exact = true })).Not.ToHaveValueAsync("Australia/Brisbane");
             await page.ReloadAsync();
             await Expect(page.GetByLabel("Time zone", new() { Exact = true })).ToHaveValueAsync("Australia/Brisbane");
+            await page.GotoAsync(foyer.Address + "settings/apps/alpha");
         }
 
         await page.GetByLabel("Cooking", new() { Exact = true }).SelectOptionAsync("curry");
@@ -505,7 +507,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         await page.GetByLabel("A child").CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Robin");
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps");
         await page.GetByRole(AriaRole.Switch, new() { Name = "Alpha on" }).UncheckAsync();
         await page.Locator("#part-alpha").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(page.Locator("#switcher nav a", new() { HasText = "Alpha" })).ToHaveCountAsync(0);
@@ -604,7 +606,7 @@ public class ShellJourneyTests(Services services, Browser browser)
         {
             var (width, height, scheme) = size;
             var page = await SignInAsync(foyer, "alex", new() { ViewportSize = new() { Width = width, Height = height }, ColorScheme = scheme });
-            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "settings?show=changed", "settings/changes", "connections", "calendar", "calendar?view=week", "calendar?view=list", "calendar/calendars", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
+            foreach (var path in new[] { "", "alpha/plan", "alpha/notes", "beta/week", "attention", "search", "people", "people/new", "assistants", "settings", "settings/shared", "settings/apps", "settings/apps/alpha", "settings?show=changed", "settings/changes", "connections", "calendar", "calendar?view=week", "calendar?view=list", "calendar/calendars", "time-zone", "weather", "weather/place", "lumen", "lumen/00000000-0000-0000-0000-000000000001", "nothing" })
             {
                 await page.GotoAsync(foyer.Address + path);
                 await page.EvaluateAsync("document.fonts.ready");
@@ -615,6 +617,7 @@ public class ShellJourneyTests(Services services, Browser browser)
                     var found = await page.EvaluateAsync<string[]>("""
                         () => { const out = []; const m = document.querySelector('main');
                           for (const e of [document.documentElement, m]) if (e.scrollWidth > e.clientWidth) out.push('scrolls sideways');
+                          for (const e of document.querySelectorAll('.settings-page .part')) if (e.offsetHeight > 400) out.push(`${e.getAttribute('id')} is ${e.offsetHeight} high`);
                           for (const e of document.querySelectorAll('.ib,.sw,.tab,.btn,.row,.box,summary,select,.themes button,.dots label')) { if (!e.checkVisibility({ contentVisibilityAuto: true })) continue; const r = e.getBoundingClientRect();
                             if (r.width && (r.height < 38 || r.width < 38)) out.push(`${e.className || e.tagName} is ${Math.round(r.width)}x${Math.round(r.height)}`);
                             if (r.width && (r.left < 0 || r.right > innerWidth + 1)) out.push(`${e.className} is off the side`); }

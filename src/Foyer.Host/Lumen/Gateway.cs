@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Foyer.Host.Home;
 using Foyer.Host.Models;
 
 namespace Foyer.Host.Lumen;
@@ -29,11 +30,11 @@ internal sealed class NoAnswerException(string message, NoAnswer why = NoAnswer.
 /// The LiteLLM gateway (<see cref="LumenOptions"/>), by the chat completions API it shares with others. The one way anything goes to a model.
 /// Nothing said either way is ever logged. Every request goes to the one model chosen for it: LiteLLM is told to try no other.
 /// </summary>
-internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configuration, TimeProvider clock)
+internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configuration, ISettings settings, TimeProvider clock)
 {
     public const string Client = "lumen-gateway";
     private const int MostBytes = 8_000_000, MostInALine = 1_000_000;
-    private static readonly TimeSpan AskAgain = TimeSpan.FromMinutes(1), Patience = TimeSpan.FromSeconds(5), Glance = TimeSpan.FromMilliseconds(700);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5), Glance = TimeSpan.FromMilliseconds(700);
     private readonly Lock held = new();
     private (long At, IReadOnlySet<string>? Aliases)? known;
     private IReadOnlySet<string>? last;
@@ -58,7 +59,7 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
     {
         lock (held)
         {
-            if (known is { } k && clock.GetElapsedTime(k.At) < AskAgain) return Task.FromResult(k.Aliases);
+            if (known is { } k && clock.GetElapsedTime(k.At) < settings.Get(ServerSettings.ModelsListed)) return Task.FromResult(k.Aliases);
             return asking is { IsCompleted: false } ? asking : asking = Task.Run(ReadAsync);
         }
     }
@@ -117,7 +118,7 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
         // Not for the whole answer, which may be long: for each silence in it.
         using var quiet = new CancellationTokenSource(Timeout.InfiniteTimeSpan, clock);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, quiet.Token);
-        var patience = TimeSpan.FromSeconds(Math.Max(1, options.QuietSeconds));
+        var patience = settings.Get(ServerSettings.ModelQuiet);
         async Task<T> InTimeAsync<T>(Func<CancellationToken, Task<T>> wait)
         {
             quiet.CancelAfter(patience);
