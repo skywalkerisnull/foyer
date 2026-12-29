@@ -27,6 +27,9 @@ internal static class UsualSizes
     /// <summary>With fewer days nobody can say how far apart they usually are.</summary>
     private const int LeastRegular = 4;
 
+    /// <summary>The most weeks that one just paid is taken to be for, until the next comes or doesn't.</summary>
+    private const int MostAhead = 6;
+
     /// <summary>Those in the weeks that aren't likely to come again.</summary>
     public static IReadOnlyList<Payment> Unusual(Known known, Weeks weeks, Caution caution)
     {
@@ -62,8 +65,8 @@ internal static class UsualSizes
 
     /// <summary>
     /// Whether it is several of a regular payment in one, as pay for a leave and rent paid ahead or late are: about as many times what one usually is as the time to the last one or the next is
-    /// what it usually is. While nothing came after it and the next isn't due by that, nobody can say yet, so it counts. Spending and pay must have the same words, or a car in the week
-    /// before a holiday would be a fortnight's groceries.
+    /// what it usually is. While nothing came after it nobody can say yet, so then one of spending or pay counts if it is a few whole times the usual one, as pay for a leave is. Spending and pay
+    /// must have the same words, or a car in the week before a holiday would be a fortnight's groceries.
     /// </summary>
     private static bool IsSeveralAtOnce(Known known, Payment one)
     {
@@ -79,7 +82,10 @@ internal static class UsualSizes
         var after = at < 0 ? known.Before.DayNumber : days[at];
         // Three quarters of the time is enough, as a payment comes a few days early or late.
         var needed = 3 * (Int128)Math.Abs(one.Cents) * apart;
-        return IsLong(day - before) || IsLong(after - day) || (at < 0 && (Int128)(after - day) * usual < (Int128)Math.Abs(one.Cents) * apart);
+        var size = (Int128)Math.Abs(one.Cents);
+        var times = ((size * 2) + usual) / ((Int128)usual * 2);
+        var isAhead = at < 0 && !known.Flow.IsTransfer && times <= MostAhead && Int128.Abs((times * usual) - size) * 20 <= usual;
+        return IsLong(day - before) || IsLong(after - day) || (isAhead && (Int128)(after - day) * usual < size * apart);
 
         bool IsLong(int gap) => 4 * (Int128)gap * usual >= needed;
     }

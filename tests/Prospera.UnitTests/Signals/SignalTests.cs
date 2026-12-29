@@ -181,6 +181,15 @@ public class SignalTests
         Assert.Equal(found, Now(flow, Step.UsualSizes).Unusual.Count);
     }
 
+    /// <summary>What was just taken from savings that a little goes from each week is a one-off at once: a transfer has no words that say what it is for.</summary>
+    [Fact]
+    public void A_large_transfer_this_week_is_not_taken_to_be_paid_ahead()
+    {
+        var flow = Out([.. Weekly(104, 0, 200_00, ""), Paid(Today.AddDays(-1), 1_000_00, "")]) with { MoneyOut = false, IsTransfer = true };
+
+        Assert.Single(Now(flow, Step.UsualSizes).Unusual);
+    }
+
     /// <summary>Paid ahead this week, nobody can say yet: it counts until the next comes, or was due for all that it could be for.</summary>
     [Fact]
     public void One_just_paid_ahead_counts_until_it_is_plain()
