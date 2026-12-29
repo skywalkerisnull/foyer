@@ -25,6 +25,16 @@ internal static class AccountText
         _ => kind.ToString(),
     };
 
+    /// <summary>What changing an account's kind does besides, said in its form.</summary>
+    /// <param name="isOffset">Whether it is linked to a loan now, or will be.</param>
+    public static IEnumerable<string> OnKindChange(AccountKind kind, bool isOffset)
+    {
+        if (kind == AccountKind.Transaction && !isOffset) yield return "To be a loan's offset it needn't change its kind. Link it to the loan on its own page.";
+        if (isOffset) yield return $"If you change its kind{(kind == AccountKind.Offset ? "" : " to anything but offset")}, its loan counts it as an offset up to last night. To have it count after that, link it again.";
+        if (kind is AccountKind.Transaction) yield return "Changing it to savings or offset takes it out of its budget and safe to spend. You can count it there again in the budget's settings.";
+        if (kind is AccountKind.Savings or AccountKind.Offset) yield return "Changing it to an everyday account puts it in its budget and safe to spend, unless you chose that it isn't.";
+    }
+
     public static string Name(BalanceSource source) => source switch
     {
         BalanceSource.Values => "values you record",

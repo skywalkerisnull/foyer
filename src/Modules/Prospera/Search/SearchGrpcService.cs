@@ -64,8 +64,8 @@ public sealed class SearchGrpcService(ProsperaDbContext db, AccountBalances bala
     private async Task<SearchGroup?> AccountsAsync(SearchTerms search, Dictionary<Guid, string> names, DateOnly today, CancellationToken ct)
     {
         var accounts = await db.Accounts.AsNoTracking().Include(a => a.Shares).ToListAsync(ct);
-        // An everyday account can be one too, which its kind doesn't say.
-        var offsets = await db.AccountOffsets.Where(o => (o.From == null || o.From <= today) && (o.To == null || o.To >= today)).Select(o => o.OffsetId).ToListAsync(ct);
+        // An everyday account can be one too, which its kind doesn't say. A closed loan has none any more.
+        var offsets = await db.AccountOffsets.Where(o => db.Accounts.Any(l => l.Id == o.LoanId && l.ClosedOn == null) && (o.From == null || o.From <= today) && (o.To == null || o.To >= today)).Select(o => o.OffsetId).ToListAsync(ct);
         var found = new List<Found>();
         foreach (var account in accounts)
         {

@@ -23,7 +23,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         var accounts = await db.Accounts.AsNoTracking().Include(a => a.Shares).ThenInclude(s => s.Person)
             .Where(a => request.IncludeClosed || a.ClosedOn == null).OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(context.CancellationToken);
         var today = await balances.DetailAsync(db.Accounts, clock.Today(), context.CancellationToken);
-        var names = await db.OnlyNamesAsync(context.CancellationToken);
+        var names = await db.OnlyNamesAsync(clock.Today(), context.CancellationToken);
         return new() { Accounts = { accounts.Select(a => ToMessage(a, today.GetValueOrDefault(a.Id), names.Contains(a.Id))) } };
     }
 
@@ -506,7 +506,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     internal async Task<Account> ToMessageAsync(AccountEntity account, CancellationToken ct)
     {
         var today = await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), clock.Today(), ct);
-        return ToMessage(account, today.GetValueOrDefault(account.Id), await db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).AnyAsync(a => a.Id == account.Id, ct));
+        return ToMessage(account, today.GetValueOrDefault(account.Id), await db.OnlyNames(clock.Today()).AnyAsync(a => a.Id == account.Id, ct));
     }
 
     private static Account ToMessage(AccountEntity account, AccountBalance? balance, bool onlyAName)

@@ -14,7 +14,7 @@
             <input type="hidden" name="version" value="@Account.Version" />
             @if (values.Any(v => v.Reconciled)) { <p>Changing the opening balance will stop the reconciled statements agreeing.</p> }
             <AccountFields Account="Account" People="Names.People" Today="Mine.Today" HasEntries="hasEntries" />
-            @if (Account.Kind == AccountKind.Offset || isOffset) { <p class="small soft">If you change its kind@(Account.Kind == AccountKind.Offset ? "" : " to anything but offset"), its loan counts it as an offset up to last night. Nothing else changes.</p> }
+            @foreach (var line in AccountText.OnKindChange(Account.Kind, isOffset)) { <p class="small soft">@line</p> }
         </PostForm>
     }
 </PanelPage>

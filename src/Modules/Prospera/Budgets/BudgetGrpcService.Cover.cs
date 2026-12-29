@@ -23,7 +23,7 @@ public sealed partial class BudgetGrpcService
             .SelectMany(o => new[] { DueOf(o, own: true, match), DueOf(o, own: false, match) }).OfType<(Guid AccountId, AccountDue Due)>().ToLookup(d => d.AccountId, d => d.Due);
         var paying = dues.Where(d => d.Any(due => due.Cents < 0)).Select(d => d.Key).ToList();
         // Nobody knows what is in one that is only a name.
-        var names = await db.OnlyNamesAsync(ct);
+        var names = await db.OnlyNamesAsync(today, ct);
         var accounts = (await db.Accounts.AsNoTracking().Include(a => a.Shares).Where(a => paying.Contains(a.Id) && a.ClosedOn == null && a.Source == BalanceSource.Transactions).ToListAsync(ct))
             .Where(a => a.Kind.HoldsCash() && !names.Contains(a.Id)).OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase).ThenBy(a => a.Id).ToList();
         var ids = accounts.Select(a => a.Id).ToList();

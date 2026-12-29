@@ -1,7 +1,7 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
-@* When an account is, was or will be a loan's offset. Shown for an offset account, and for any other that is or was one. *@
-@if (all is null || ((Account.Kind != AccountKind.Offset || Account.ClosedOn is not null) && all.Times.Count == 0)) { return; }
+@* When an account is, was or will be a loan's offset. Shown for an offset account, for any other that is or was one, and for an everyday account while there is a loan to link it to. *@
+@if (all is null || (all.Times.Count == 0 && !CanBeLinked)) { return; }
 <section class="part" id="offset" aria-labelledby="offset-head">
     <div class="part-head">
         <h2 id="offset-head">As an offset</h2>
@@ -10,7 +10,8 @@
     @if (all.Times.Count == 0)
     {
         <p>It isn't linked to a loan, so it doesn't reduce any interest here.</p>
-        @if (all.Open.Count > 0) { <p><PanelLink Href="@Add" Query="false" Class="btn btn--primary">Link it to a loan</PanelLink></p> }
+        @if (Account.Kind == AccountKind.Transaction) { <p>If your bank counts it as an offset, link it. It stays an everyday account. <PanelLink Href="@Add" Query="false" Class="tap tap--after">Link it to a loan</PanelLink></p> }
+        else if (all.Open.Count > 0) { <p><PanelLink Href="@Add" Query="false" Class="btn btn--primary">Link it to a loan</PanelLink></p> }
         else { <p>Add a loan's rate and term first, then link it here. <a class="tap tap--after" href="/prospera/loans">Go to loans</a></p> }
     }
     else
@@ -37,6 +38,8 @@
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
 
     private OffsetTimes? all;
+
+    private bool CanBeLinked => Account.ClosedOn is null && (Account.Kind == AccountKind.Offset || (Account.Kind == AccountKind.Transaction && all!.Open.Count > 0));
 
     private string Add => $"/prospera/accounts/{Account.Id}/offset/add";
 

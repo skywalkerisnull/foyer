@@ -319,6 +319,20 @@ public class RecentPaymentsTests
         Assert.Empty(new List<AccountOffsetEntity> { new() { OffsetId = account.Id, To = new(2026, 12, 4) } }.BecomingOffset([account], new(2026, 12, 5)));
     }
 
+    /// <summary>Changing the kind to make it an offset would take an everyday account out of its budget, which the form has to say.</summary>
+    [Fact]
+    public void An_accounts_form_says_what_changing_its_kind_does()
+    {
+        string Said(AccountKind kind, bool isOffset) => string.Join(" ", Prospera.Server.Web.AccountText.OnKindChange(kind, isOffset));
+
+        Assert.Contains("needn't change its kind", Said(AccountKind.Transaction, false), StringComparison.Ordinal);
+        Assert.All([false, true], linked => Assert.Contains("takes it out of its budget and safe to spend", Said(AccountKind.Transaction, linked), StringComparison.Ordinal));
+        Assert.Contains("to anything but offset, its loan counts it as an offset up to last night. To have it count after that, link it again.", Said(AccountKind.Transaction, true), StringComparison.Ordinal);
+        Assert.Contains("If you change its kind, its loan", Said(AccountKind.Offset, true), StringComparison.Ordinal);
+        Assert.Contains("puts it in its budget", Said(AccountKind.Savings, false), StringComparison.Ordinal);
+        Assert.Empty(Said(AccountKind.CreditCard, false));
+    }
+
     [Theory]
     [InlineData("Any Employer", null, false, true)]
     [InlineData("Bank interest", null, false, false)]

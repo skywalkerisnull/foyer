@@ -456,7 +456,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
     {
         await SetAsync(loan, Loan([Time(everyday, Day(2026, 3, 14))]));
         var version = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
-        var edit = Edit(await home.AccountAsync(everyday.Id));
+        var edit = Edit(await LinkedAsync(everyday));
         if (change == "name") edit.Name = "Bills";
         else if (change == "offset") edit.Kind = AccountKind.Offset;
         else
@@ -480,7 +480,7 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         // The loan is repaid from another, as nothing is repaid from a card.
         var bank = await AddAsync(AccountKind.Transaction, "Pay account", 5_000_00);
         await SetAsync(loan, Loan([Time(bank, Day(2026, 3, 14))]));
-        var edit = Edit(await home.AccountAsync(bank.Id));
+        var edit = Edit(await LinkedAsync(bank));
         edit.Kind = kind;
 
         await home.PutAsync<Account>($"/prospera/v1/accounts/{bank.Id}", edit);
@@ -492,12 +492,137 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
     [Fact]
     public async Task An_everyday_offset_that_is_closed_keeps_its_time_and_lowers_nothing_from_then_on()
     {
+        await ChargeAsync();
         var bank = await AddAsync(AccountKind.Transaction, "Pay account", 0);
+        await SetAsync(loan, Loan([]));
+        var without = await OwedAsync();
+        // It holds $40,000 from the day it is linked until it closes.
+        await home.SpendAsync(bank, Day(2026, 3, 14), 4_000_000, "Moved in");
+        await home.SpendAsync(bank, Day(2026, 12, 4), -4_000_000, "Moved out");
         await SetAsync(loan, Loan([Time(bank, Day(2026, 3, 14))]));
-        await home.PostAsync<Account>($"/prospera/v1/accounts/{bank.Id}:close", new CloseAccountRequest { Version = (await home.AccountAsync(bank.Id)).Version, ClosedOn = Day(2026, 12, 4) });
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{bank.Id}:close", new CloseAccountRequest { Version = (await LinkedAsync(bank)).Version, ClosedOn = Day(2026, 12, 4) });
 
         Assert.Equal([Time(bank, Day(2026, 3, 14))], (await home.GetAsync<AccountTerms>(Url(loan))).Loan.OffsetPeriods.Periods);
-        await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        var check = await home.GetAsync<CheckLoanInterestResponse>($"/prospera/v1/accounts/{loan.Id}/interestCheck");
+        Assert.All(check.Charges, c => Assert.Equal((InterestChargeState.Right, 0), (c.State, c.DifferenceCents)));
+        Assert.Equal(without, await OwedAsync());
+    }
+
+    /// <summary>What is owed on the loan at the end of each step of a year's forecast.</summary>
+    private async Task<long[]> OwedAsync()
+    {
+        var run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        var at = run.Accounts.Index().Single(a => a.Item.Id == loan.Id).Index;
+        return [.. run.Points.Select(p => p.BalancesCents[at])];
+    }
+
+    /// <summary>The account once it is linked, which leaves it an everyday one.</summary>
+    private async Task<Account> LinkedAsync(Account account)
+    {
+        var linked = await home.AccountAsync(account.Id);
+        Assert.Equal(AccountKind.Transaction, linked.Kind);
+        return linked;
+    }
+
+    /// <summary>One that nothing was recorded in is outside the household until it is linked. $500 a week goes into it.</summary>
+    [Fact]
+    public async Task Money_into_a_linked_account_without_records_lowers_the_interest()
+    {
+        var bare = await AddAsync(AccountKind.Transaction, "Joint savings pot", 0);
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Into the pot", Kind = RecurringKind.Transfer, AccountId = everyday.Id, OtherAccountId = bare.Id, AmountCents = 500_00, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 11), MatchText = "POT",
+        });
+        LoanTerms Terms(params OffsetPeriod[] offsets)
+        {
+            var terms = Loan(offsets);
+            terms.SetRepaymentCents = 4_000_00;
+            return terms;
+        }
+
+        await SetAsync(loan, Terms());
+        var (before, owed) = (await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 }), await OwedAsync());
+        Assert.DoesNotContain(before.Accounts, a => a.Id == bare.Id);
+
+        await SetAsync(loan, Terms(Time(bare, Day(2026, 12, 5))));
+
+        var after = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 });
+        Assert.InRange(after.Points[^1].BalancesCents[after.Accounts.Index().Single(a => a.Item.Id == bare.Id).Index], 25_000_00, 27_000_00);
+        Assert.True((await OwedAsync())[^1] > owed[^1], "Less interest leaves less owed.");
+        // One that was an offset only until last night is only a name again.
+        await SetAsync(loan, Terms(Time(bare, Day(2026, 3, 1), Day(2026, 12, 4))));
+        Assert.Equal(owed, await OwedAsync());
+    }
+
+    /// <summary>The tax on a contract is settled through the account it is paid into, though savings earn taxed interest too.</summary>
+    [Fact]
+    public async Task Tax_is_still_settled_through_a_linked_everyday_account()
+    {
+        // The savings account is the older of the two.
+        var saver = await AddAsync(AccountKind.Savings, "Trip", 20_000_00);
+        var bank = await AddAsync(AccountKind.Transaction, "Pay account", 5_000_00);
+        await home.PutAsync<AccountTerms>(Url(saver), new SetAccountTermsRequest { Savings = new() { Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 450 } } } });
+        await SetAsync(loan, Loan([Time(bank, Day(2026, 12, 1))]));
+        var scenario = await home.PostAsync<Scenario>("/prospera/v1/scenarios", new CreateScenarioRequest { Name = "Contract" });
+        await home.PostAsync<Scenario>($"/prospera/v1/scenarios/{scenario.Id}/changes", new AddChangeRequest
+        {
+            Change = new()
+            {
+                AddFlow = new() { Name = "Contract", Kind = RecurringKind.Income, AccountId = bank.Id, AmountCents = 2_500_00, Frequency = Frequency.Weekly, First = Day(2027, 1, 8), Indexation = Indexation.None, Taxable = true },
+            },
+        });
+
+        var run = await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 5, ScenarioIds = { scenario.Id } });
+
+        var settled = run.TaxYears.Where(y => y.SettledAccountId.Length > 0).ToList();
+        Assert.NotEmpty(settled);
+        Assert.All(settled, y => Assert.Equal(bank.Id, y.SettledAccountId));
+    }
+
+    /// <summary>No loan is repaid from an account here, so it is an everyday one that a what-if starts with.</summary>
+    [Fact]
+    public async Task A_what_if_still_pays_from_a_linked_everyday_account()
+    {
+        var spare = await AddAsync(AccountKind.Transaction, "Spare", 50_00);
+        var terms = Loan([Time(everyday, Day(2026, 12, 1))]);
+        terms.PaidFromAccountId = "";
+        await SetAsync(loan, terms);
+
+        var page = await browser.ReadPageAsync("/prospera/whatif/new?start=car");
+
+        Assert.Matches($"<option value=\"{everyday.Id}\" selected", page);
+        Assert.DoesNotMatch($"<option value=\"{spare.Id}\" selected", page);
+    }
+
+    [Fact]
+    public async Task Search_finds_an_everyday_offset_only_while_its_loan_is_open()
+    {
+        var small = await AddAsync(AccountKind.Mortgage, "Old loan", 0);
+        await SetAsync(small, Loan([Time(everyday, Day(2026, 3, 14))]));
+        async Task<bool> IsFoundAsync() => (await home.PostAsync<SearchResponse>("/prospera/v1/search", new SearchRequest { Text = "offset" })).Groups.SelectMany(g => g.Hits).Any(h => h.Id == everyday.Id);
+        Assert.True(await IsFoundAsync());
+
+        await home.PostAsync<Account>($"/prospera/v1/accounts/{small.Id}:close", new CloseAccountRequest { Version = (await home.AccountAsync(small.Id)).Version, ClosedOn = Day(2026, 12, 4) });
+
+        Assert.False(await IsFoundAsync());
+    }
+
+    [Fact]
+    public async Task An_everyday_accounts_page_links_it_to_a_loan_that_has_terms_and_its_form_says_that_its_kind_can_stay()
+    {
+        var page = $"/prospera/accounts/{everyday.Id}";
+        Assert.DoesNotContain("Link it to a loan", await browser.ReadPageAsync(page), StringComparison.Ordinal);
+        await SetAsync(loan, Loan([]));
+        Assert.Contains("Link it to a loan", await browser.ReadPageAsync(page), StringComparison.Ordinal);
+        Assert.Contains("needn't change its kind", await browser.ReadPageAsync($"{page}/edit"), StringComparison.Ordinal);
+        Assert.Contains("takes it out of its budget and safe to spend", await browser.ReadPageAsync($"{page}/edit"), StringComparison.Ordinal);
+
+        var version = (await home.GetAsync<AccountTerms>(Url(loan))).Version;
+        using (await browser.SendFormAsync(page, $"{page}/offset/add", ("loan", $"{loan.Id}:{version}"), ("first_day", "2026-12-01"), ("last_day", ""))) { }
+
+        await LinkedAsync(everyday);
+        Assert.Equal([Time(everyday, Day(2026, 12, 1))], (await home.GetAsync<AccountTerms>(Url(loan))).Loan.OffsetPeriods.Periods);
+        Assert.Contains("link it again", await browser.ReadPageAsync($"{page}/edit"), StringComparison.Ordinal);
     }
 
     /// <summary>The household's main account: its budget, bills and spending go through it. Every amount is invented.</summary>
@@ -534,6 +659,8 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.Equal(before.Budget, after.Budget);
         Assert.Equal(before.Safe, after.Safe);
         Assert.Equal(before.Cover, after.Cover);
+        // Their kinds too: what goes by an account's kind goes by the same one.
+        Assert.Equal(before.Run.Accounts, after.Run.Accounts);
         Assert.Equal(before.Run.Spending, after.Run.Spending);
         Assert.Equal(before.Run.Gaps, after.Run.Gaps);
         Assert.Equal(before.Run.Points.Select(p => (p.Date, p.MoneyInCents, p.MoneyOutCents)), after.Run.Points.Select(p => (p.Date, p.MoneyInCents, p.MoneyOutCents)));

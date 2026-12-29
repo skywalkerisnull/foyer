@@ -70,7 +70,8 @@ public sealed partial class TransactionGrpcService
         // Two who ask at once get the same one.
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM people WHERE id = {personId} FOR UPDATE", ct);
         var person = await db.People.AsNoTracking().SingleOrDefaultAsync(p => p.Id == personId, ct) ?? throw RpcErrors.NotFound("Person");
-        var there = await db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).Where(a => a.Shares.Any(s => s.PersonId == personId)).OrderBy(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
+        // One that is a loan's offset by now is still theirs, so they get no second one.
+        var there = await db.Accounts.Where(NamedAccounts.HasNoRecords(db)).Where(a => a.Shares.Any(s => s.PersonId == personId)).OrderBy(a => a.Id).Select(a => (Guid?)a.Id).FirstOrDefaultAsync(ct);
         if (there is { } found) return found;
         var today = clock.Today();
         var oldest = await db.Transactions.MinAsync(t => (DateOnly?)t.Date, ct) is { } first && first < today ? first : today;
