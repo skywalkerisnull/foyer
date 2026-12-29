@@ -25,7 +25,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         if ((await settings.RowsAsync(ct)).GetValueOrDefault(found.Feature.Id)?.Usual is null) throw RpcErrors.FailedPrecondition("The part it belongs to hasn't started with this version yet.");
         if (request.HasSubject)
         {
-            if (!found.Feature.ForEach) throw RpcErrors.Invalid("subject", $"{found.Feature.Title} is on or off for everyone.");
+            if (!found.Feature.ForEach) throw RpcErrors.Invalid("subject", $"{SettingRefusal.Named(found.Feature.Title)} is on or off for everyone.");
             await gateway.SubjectAsync(user, found.Part, request.Subject, ct);
         }
 
@@ -63,7 +63,7 @@ internal sealed class FeaturesGrpcService(HouseholdSettings settings, SettingsRe
         var subject = request.HasSubject ? request.Subject : null;
         if (subject is not null)
         {
-            if (!found.Feature.ForEach) throw RpcErrors.Invalid("subject", $"{found.Feature.Title} is on or off for everyone.");
+            if (!found.Feature.ForEach) throw RpcErrors.Invalid("subject", $"{SettingRefusal.Named(found.Feature.Title)} is on or off for everyone.");
             await gateway.SubjectAsync(user, found.Part, subject, ct);
         }
 

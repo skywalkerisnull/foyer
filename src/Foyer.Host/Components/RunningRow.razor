@@ -25,18 +25,19 @@
             <input type="hidden" name="id" value="@Of.Id" />
             <input type="hidden" name="seen" value="@RunningLook.Mark(Of)" />
             <span class="grow"><strong id="@Title">@(Of.YoursToChoose ? Of.Title : "Fix it at")</strong></span>
-            <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Of.Id + "-value")" Title="@Title" About="@About" />
+            <SettingControl Kind="Of.Kind" Value="@Shown" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Of.Id + "-value")" Title="@Title" About="@About" Typed="@Typed" />
             @if (Of.SetBelow)
             {
                 <label class="pick"><input type="checkbox" name="locked" value="true" checked="@(Of.Says?.Locked == true)" id="@(Of.Id + "-locked")" /> The home and its people can't change this</label>
                 @if (Of.Kind is Kind.Number or Kind.Duration or Kind.Size or Kind.Numbers or Kind.TimeOfDay)
                 {
                     var (each, unit) = RunningLook.Unit(Of);
+                    var typed = Typed?.Limits(Of.Kind == Kind.Numbers ? Foyer.SettingKind.Number : (Foyer.SettingKind)((int)Of.Kind - 1), Of.Least, Of.Most, each) ?? default;
                     <fieldset class="limits">
                         <legend>What the home may choose@(SettingWords.In((Foyer.SettingKind)((int)Of.Kind - 1), unit))</legend>
                         <input type="hidden" name="each" value="@each" />
-                        <label>From <input class="box" type="@Box" name="least" value="@Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
-                        <label>To <input class="box" type="@Box" name="most" value="@Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each)" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
+                        <label>From <input class="box" type="@Box" name="least" value="@(typed.Least ?? Limit(Of.Says is { HasLeast: true } l ? l.Least : Of.Least, each))" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
+                        <label>To <input class="box" type="@Box" name="most" value="@(typed.Most ?? Limit(Of.Says is { HasMost: true } m ? m.Most : Of.Most, each))" min="@Limit(Of.Least, each)" max="@Limit(Of.Most, each)" /></label>
                     </fieldset>
                 }
                 else if (Of.Kind is Kind.Choice or Kind.Weekday)
@@ -77,6 +78,7 @@
     /// <summary>False while Foyer runs without what's chosen on its pages. Then things can only be turned off.</summary>
     [Parameter] public bool Open { get; set; } = true;
 
+    private TypedSetting? Typed => Wrong is null ? null : View.Typed;
     private bool CanSay => Open && !Of.FixedInFiles && Of.Takes != Contracts.Home.V1.SettingTakes.Converts && (Of.YoursToChoose || Of.SetBelow);
     // Never the home's own choice: saved, that would be everyone's.
     private string Shown => Of.Says is { HasValue: true } says ? says.Value : Of.WithoutHousehold;

@@ -5,6 +5,15 @@ namespace Potager.UnitTests;
 
 public class SwitchesTests
 {
+    /// <summary>In search and among what was changed there's nothing beside it to say what it's about.</summary>
+    [Fact]
+    public void A_title_says_by_itself_what_its_about()
+    {
+        string Title(string id) => GardenSettings.All.Single(s => s.Id == id).Title;
+        Assert.Contains("sow", Title("potager.sow_soon"));
+        Assert.Contains("map", Title("potager.map_undo_for"));
+    }
+
     [Fact]
     public void Everything_is_on_until_someone_turns_it_off_and_only_wicking_boxes_ask_first()
     {

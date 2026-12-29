@@ -160,7 +160,7 @@ public sealed class SettingRulesTests
     {
         static string? No(Setting setting, From at, string value, params (From At, Said Says)[] above) => SettingRules.Refusal(setting, at, value, above.ToDictionary(a => a.At, a => a.Says));
         Assert.Null(No(Seats, From.Household, "6"));
-        Assert.Contains("can't be that.", No(Seats, From.Household, "51"));
+        Assert.Contains("has to be from", No(Seats, From.Household, "51"));
         Assert.Contains("isn't set there", No(Seats, From.Subject, "6"));
         Assert.Contains("can't be that here", No(Seats, From.Household, "31", (From.Platform, new(Most: 30))));
         Assert.Contains("whoever runs Foyer", No(Seats, From.Household, "6", (From.Files, new(Locked: true))));

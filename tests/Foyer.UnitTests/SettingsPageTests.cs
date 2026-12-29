@@ -40,6 +40,48 @@ public sealed partial class SettingsPageTests
     private static HiddenSettings Off(string title, int many, string subject = "") => new() { Part = "alpha", Feature = "alpha." + title.ToLowerInvariant(), Title = title, Subject = subject, Settings = { Enumerable.Range(1, many).Select(i => title + i) } };
 
     [Fact]
+    public async Task What_was_typed_and_refused_is_still_in_its_box()
+    {
+        static Contract Of(Setting s, string value) => new()
+        {
+            Id = s.Id, Part = "alpha", Title = s.Title, Kind = (Kind)((int)s.Kind + 1), Value = value, UsualValue = s.Usual, Least = s.Least, Most = s.Most, Measure = s.Measure, YoursToChange = true,
+            Choices = { (s.Choices ?? []).Select(c => new SettingChoice { Value = c.Value, Name = c.Name }) },
+        };
+        static async Task<string> BoxAsync(Contract s, string typed, string? at = null) =>
+            string.Join(',', ValueBox().Matches(await RowAsync(s, SettingsView.All with { At = at ?? s.Id, Typed = TypedSetting.Of(typed, null, null) })).Select(m => m.Groups[1].Value));
+
+        var days = Of(Setting.Number("alpha.days", null, "Days", "", 7, 1, 30), "7");
+        Assert.Equal("45", await BoxAsync(days, "45"));
+        Assert.Equal("2.5", await BoxAsync(days, "2.5"));
+        // What could be saved is never filled in from an address, nor another row's.
+        Assert.Equal("7", await BoxAsync(days, "9"));
+        Assert.Equal("7", await BoxAsync(days, "45", "alpha.other"));
+        // In the unit the box is in: 90 minutes, not 90 seconds.
+        var wait = Of(Setting.Duration("alpha.wait", null, "Wait", "", TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(30)), "300");
+        Assert.Equal("90", await BoxAsync(wait, "90"));
+        Assert.Equal("5", await BoxAsync(wait, "20"));
+        Assert.Equal("23:00", await BoxAsync(Of(Setting.TimeOfDay("alpha.eat", null, "Eat at", "", new(18, 0), new(16, 0), new(20, 0)), "18:00"), "23:00"));
+        Assert.Equal("5,500", await BoxAsync(Of(Setting.Numbers("alpha.timers", null, "Timers", "", [5, 10], 1, 120), "5,10"), "5,500"));
+
+        var order = Of(Setting.Order("alpha.order", null, "Order", "", [("x", "X"), ("y", "Y")]), "x,y");
+        async Task<int> PickedAsync(string typed, string which) => Regex.Count(await RowAsync(order, SettingsView.All with { At = order.Id, Typed = TypedSetting.Of(typed, null, null) }), $"value=\"{which}\" selected");
+        Assert.Equal(2, await PickedAsync("y,y", "y"));
+        Assert.Equal(1, await PickedAsync("y,x", "x"));
+    }
+
+    [Fact]
+    public void What_was_typed_goes_back_in_the_address()
+    {
+        static TypedSetting? Sent(params (string, string)[] fields) => TypedSetting.Of(new FormCollection(fields.ToDictionary(f => f.Item1, f => new StringValues(f.Item2))));
+        Assert.Equal("/settings?at=a.b&error=No.&typed=2%2C5", (SettingsView.All with { At = "a.b", Typed = Sent(("value", " 2,5 "), ("unit", "60")) }).Address("No."));
+        Assert.Equal("/settings?error=No.&typed=5&least=9&most=3", (SettingsView.All with { Typed = Sent(("value", "5"), ("least", "9"), ("most", "3")) }).Address("No."));
+        Assert.Null(Sent(("id", "a.b")));
+        Assert.Null(Sent(("value", new string('9', 201))));
+    }
+
+    [GeneratedRegex("<input class=\"box\"[^>]* name=\"value\" value=\"([^\"]*)\"")] private static partial Regex ValueBox();
+
+    [Fact]
     public async Task Whats_hidden_is_said_in_a_line_with_the_switch()
     {
         async Task<string> SaysAsync(bool link, params HiddenSettings[] of) => await DrawAsync<HiddenNote>(new() { ["Of"] = of, ["Link"] = link });
@@ -167,7 +209,7 @@ public sealed partial class SettingsPageTests
     public void An_order_names_each_only_once()
     {
         var order = Setting.Order("odd.j", null, "Order", "J.", [("x", "Ex"), ("y", "Why")]);
-        Assert.Equal("Order: each may appear only once.", SettingRules.Twice(order, "x,x"));
+        Assert.Equal("“Order”: each may appear only once.", SettingRules.Twice(order, "x,x"));
         Assert.Null(SettingRules.Twice(order, "y,x"));
         Assert.Null(SettingRules.Twice(Setting.Numbers("odd.k", null, "K", "K.", [1], 0, 30), "3,3"));
     }

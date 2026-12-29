@@ -6,7 +6,7 @@ public static class GardenSettings
     private const string Section = "Potager:", Group = "When to plant", Supports = "Supports and shade", Spraying = "Spraying", Telling = "Being told when to spray", Water = "Wicking boxes", Jobs = "Jobs and harvests",
         OnMap = "The map", Running = "Running";
 
-    public static readonly Setting<int> SowSoon = Setting.Number("potager.sow_soon", Section + nameof(SowSoon), "How far ahead is soon",
+    public static readonly Setting<int> SowSoon = Setting.Number("potager.sow_soon", Section + nameof(SowSoon), "How far ahead to look for what to sow",
         "What can be sown within this is shown as coming up, and its seeds are on the list to buy.", 42, 7, 90) with { Measure = "days", Group = Group, Needs = PotagerPolicies.Plan };
 
     /// <summary>The sources in its own notes say three or four.</summary>
@@ -64,7 +64,7 @@ public static class GardenSettings
 
     public static readonly Setting<int> MapUndo = Homes(Setting.Number("potager.map_undo", Section + nameof(MapUndo), "Changes to the map each person can undo", "The latest of them, one at a time. Lowered, everyone's older ones can't be undone any more. Copies added together can always be, just after.", 20, 5, 50)) with { Measure = "changes", Group = OnMap, Feature = Switches.Map };
 
-    public static readonly Setting<int> MapUndoFor = Homes(Setting.Number("potager.map_undo_for", Section + nameof(MapUndoFor), "They can be undone for", "After that a change stays. Lowered, everyone's older ones can't be undone any more.", 1, 1, 7)) with { Measure = "days", Group = OnMap, Feature = Switches.Map };
+    public static readonly Setting<int> MapUndoFor = Homes(Setting.Number("potager.map_undo_for", Section + nameof(MapUndoFor), "Changes to the map can be undone for", "After that a change stays. Lowered, everyone's older ones can't be undone any more.", 1, 1, 7)) with { Measure = "days", Group = OnMap, Feature = Switches.Map };
 
     public static readonly Setting<int> ForecastDays = Runs(Setting.Number("potager.forecast_days", Section + nameof(ForecastDays), "Days of forecast a wicking box goes by", "After them, it's worked out from what's usual for the month.", 16, 7, 16)) with { Measure = "days", Feature = Switches.Wicking };
 

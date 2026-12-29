@@ -158,7 +158,7 @@ internal static class HomeEndpoints
             }
             catch (ApiValidationException ex)
             {
-                return Results.LocalRedirect(stays.Address(ex.Message, refused: refused));
+                return Results.LocalRedirect((stays with { Typed = TypedSetting.Of(form) }).Address(ex.Message, refused: refused));
             }
             catch (ApiForbiddenException)
             {

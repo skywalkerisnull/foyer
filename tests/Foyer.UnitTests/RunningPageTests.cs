@@ -119,6 +119,21 @@ public sealed partial class SettingsPageTests
 
     /// <summary>The row is open, and says why just above the box, where the page then goes.</summary>
     [Fact]
+    public async Task Limits_that_were_refused_are_still_in_their_boxes()
+    {
+        var days = Setting.Number("alpha.days", null, "Days", "", 7, 1, 30);
+        async Task<string> LimitsAsync(string least, string most, string? wrong = "No.") => string.Join('-', Regex.Matches(await DrawAsync<RunningRow>(new()
+        {
+            ["Of"] = Running(days, "7"), ["Zone"] = Brisbane, ["Wrong"] = wrong, ["View"] = SettingsView.All with { Typed = TypedSetting.Of("7", least, most) },
+        }), "name=\"(?:least|most)\" value=\"([^\"]*)\"").Select(m => m.Groups[1].Value));
+        Assert.Equal("3-45", await LimitsAsync("3", "45"));
+        Assert.Equal("9-5", await LimitsAsync("9", "5"));
+        // What could be saved is never filled in from an address, nor is a row that nothing was refused of.
+        Assert.Equal("1-30", await LimitsAsync("3", "14"));
+        Assert.Equal("1-30", await LimitsAsync("3", "45", null));
+    }
+
+    [Fact]
     public async Task A_refused_change_is_told_of_in_its_own_row()
     {
         var seats = Setting.Number("odd.s", null, "Seats", "At the table.", 4, 1, 12);
