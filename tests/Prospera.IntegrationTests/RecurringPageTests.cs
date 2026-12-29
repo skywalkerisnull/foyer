@@ -202,6 +202,63 @@ public sealed class RecurringPageTests(ProsperaFixture fixture) : IClassFixture<
     }
 
     [Fact]
+    public async Task When_to_be_reminded_is_chosen_shown_and_kept_when_a_coming_amount_is_cancelled()
+    {
+        var item = await AddBillAsync();
+        var (details, page) = ($"/prospera/recurring/{item.Id}", $"/prospera/recurring/{item.Id}/edit");
+        Assert.Contains("Remind us By its size", Pages.Words(await browser.ReadPageAsync(details)));
+
+        using var refused = await browser.SendFormAsync(page, page, Typed(("first_due", "2026-12-12"), ("remind_days", "29")));
+        var html = await refused.ReadHtmlAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.Contains("Choose at most 28 days.", html);
+
+        using var chosen = await browser.SendFormAsync(page, page, Typed(("first_due", "2026-12-12"), ("amount_cents", "95"), ("amount_from", "2027-03-12"), ("remind_days", "7")));
+        Assert.Equal(HttpStatusCode.Redirect, chosen.StatusCode);
+        Assert.Contains("Remind us A week before", Pages.Words(await browser.ReadPageAsync(details)));
+        Assert.Matches("<option value=\"7\" selected", await browser.ReadPageAsync(page));
+
+        using var cancelled = await browser.SendFormAsync(details, $"{details}/amounts/2027-03-12/cancel");
+        Assert.Equal(HttpStatusCode.Redirect, cancelled.StatusCode);
+        item = Assert.Single(await ItemsAsync());
+        Assert.Equal((7, 1), (item.RemindDays, item.Amounts.Count));
+
+        using var usual = await browser.SendFormAsync(page, page, Typed(("first_due", "2026-12-12"), ("remind_days", "")));
+        Assert.False(Assert.Single(await ItemsAsync()).HasRemindDays);
+        Assert.DoesNotContain("remind_days", await browser.ReadPageAsync("/prospera/recurring/add?kind=income"));
+    }
+
+    [Fact]
+    public async Task The_year_has_what_comes_seldom_with_last_time_and_what_is_only_likely()
+    {
+        var insurance = await AddBillAsync("Insurance", 1, 14, -1300_00, Frequency.Yearly);
+        await home.SpendAsync(account, Day(2026, 1, 14), -1300_00, "Insurance");
+        await AddBillAsync();
+        foreach (var month in new[] { 3, 6, 9, 12 }) await home.SpendAsync(account, Day(2026, month, 3), -300_00, "Water Co");
+        var found = Assert.Single((await home.GetAsync<ListRecurringSuggestionsResponse>("/prospera/v1/recurring/suggestions")).Suggestions);
+
+        var page = await browser.ReadPageAsync("/prospera/recurring?show=year");
+
+        Assert.Matches("show=year\"[^>]*aria-current=\"true\"", page);
+        Assert.Contains("id=\"bills-months-wide\"", page);
+        var words = Pages.Words(page);
+        Assert.Contains("January 2027", words);
+        Assert.Contains("Yearly, $1,300.00 last time, on 14 Jan 2026", words);
+        Assert.Contains("Quarterly, $300.00 last time, on 3 Dec 2026", words);
+        Assert.Contains("Likely", words);
+        Assert.Contains($"href=\"/prospera/recurring/{insurance.Id}?show=year\"", page);
+        Assert.Contains($"/prospera/recurring/add?kind=bill&from={found.Evidence[^1].TransactionId}", page);
+        // One that comes every month is in the columns, and not in the list.
+        Assert.DoesNotContain(">Internet</a>", page);
+
+        // The lists and the date itself say it too.
+        Assert.Contains("$1,300.00 last time, on 14 Jan 2026", Pages.Words(await browser.ReadPageAsync("/prospera/recurring?show=all")));
+        Assert.Contains("$1,300.00 last time, on 14 Jan 2026", Pages.Words(await browser.ReadPageAsync("/prospera/recurring?show=weeks")));
+        Assert.Contains("$1,300.00 last time, on 14 Jan 2026", Pages.Words(await browser.ReadPageAsync($"/prospera/recurring/{insurance.Id}/2027-01-14")));
+        Assert.Contains("$1,300.00 last time, on 14 January 2026", Pages.Words(await browser.ReadPageAsync($"/prospera/recurring/{insurance.Id}")));
+    }
+
+    [Fact]
     public async Task Paid_item_keeps_its_dates_and_accounts()
     {
         var item = await AddBillAsync();
