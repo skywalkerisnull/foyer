@@ -465,7 +465,7 @@ public class ImportApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         while (imports.Count > 0) await RemoveAsync(random.Next(imports.Count));
 
         var left = await home.AccountAsync(account.Id);
-        Assert.True((Day(2026, 3, 1), level) == (left.OpeningDate, left.BalanceCents), $"{left.OpeningDate} {left.BalanceCents}, not {level}: {string.Join(", ", said)}");
+        Assert.True((Day(2026, 3, 1), level).Equals((left.OpeningDate, left.BalanceCents)), $"{left.OpeningDate} {left.BalanceCents}, not {level}: {string.Join(", ", said)}");
 
         static string Row(int step, DateOnly day, long cents) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Header}{day:dd/MM/yyyy},{cents / 100m:0.00},Row {(char)('A' + step)},\n");
 

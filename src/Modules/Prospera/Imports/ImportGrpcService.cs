@@ -236,8 +236,13 @@ public sealed partial class ImportGrpcService(
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var import = await LockAsync(id, ct);
-        // The second of a double click: the first one did it.
-        if (import.State == ImportState.Confirmed) return new() { Import = await ToMessageAsync(import, ct) };
+        // The second of a double click: the first one did it, but for the linking when that was cut off or is still going on.
+        if (import.State == ImportState.Confirmed)
+        {
+            await transaction.CommitAsync(ct);
+            return await LinkedAsync(id, ct);
+        }
+
         RequireDraft(import);
         if (import.Version != request.Version) throw RpcErrors.Stale();
         if (import.Format == ImportFormat.Csv && import.Mapping is null) throw RpcErrors.Precondition("Choose what the file's columns hold first.");
@@ -297,6 +302,11 @@ public sealed partial class ImportGrpcService(
         await ReleaseFileAsync(import, ct);
         await transaction.CommitAsync(ct);
         // Cut off here, ImportLinker does it soon.
+        return await LinkedAsync(id, ct);
+    }
+
+    private async Task<ConfirmImportResponse> LinkedAsync(Guid id, CancellationToken ct)
+    {
         await linker.LinkImportAsync(id, ct);
         return new() { Import = await ToMessageAsync(await db.Imports.AsNoTracking().SingleAsync(i => i.Id == id, ct), ct) };
     }
