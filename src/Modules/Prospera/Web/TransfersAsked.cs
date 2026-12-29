@@ -11,7 +11,7 @@ namespace Prospera.Server.Web;
 public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked.Step, string PageToken = "", string LotsToken = "")
 {
     public const string Page = "/prospera/transfers";
-    public const string Clear = "clear", Unsure = "unsure", Missing = "missing", Joined = "joined", Confirmed = "confirmed", Linked = "linked";
+    public const string Clear = "clear", Unsure = "unsure", Missing = "missing", Joined = "joined", Confirmed = "confirmed", Linked = "linked", Through = "through";
 
     /// <summary>How many of each the page itself shows.</summary>
     public const int Few = 5;
@@ -24,16 +24,17 @@ public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked
         string Read(string name) => query[name].FirstOrDefault()?.Trim() ?? "";
         // Before the lists had pages of their own, each token stood alone.
         var (confirmed, linked) = (Read("page_token"), Read("prospera_token"));
-        var show = Read("show") is Clear or Unsure or Missing or Joined or Confirmed or Linked ? Read("show") : linked.Length > 0 ? Linked : confirmed.Length > 0 ? Confirmed : "";
+        var show = Read("show") is Clear or Unsure or Missing or Joined or Confirmed or Linked or Through ? Read("show") : linked.Length > 0 ? Linked : confirmed.Length > 0 ? Confirmed : "";
         var shown = int.TryParse(Read("shown"), NumberStyles.None, CultureInfo.InvariantCulture, out var many) ? Math.Clamp(many / Step * Step, Step, Most) : Step;
-        return show is Confirmed or Linked ? new(show, shown, confirmed.Length > 0 ? confirmed : linked, show == Linked ? Read("lots") : "") : new(show);
+        return show is Confirmed or Linked or Through ? new(show, shown, confirmed.Length > 0 ? confirmed : linked, show is Linked or Through ? Read("lots") : "") : new(show);
     }
 
     /// <summary>Its address, with what was just done when that is to be said.</summary>
     /// <param name="linked">How many a person confirmed.</param>
     /// <param name="lot">What Prospera linked, by itself or when asked to.</param>
     /// <param name="undone">How many of such were undone.</param>
-    public string Url(int? linked = null, LinkedLot? lot = null, int? undone = null)
+    /// <param name="aside">What a person set aside as gone straight through, and how many of those chosen had changed meanwhile.</param>
+    public string Url(int? linked = null, LinkedLot? lot = null, int? undone = null, SetStraightThroughResponse? aside = null)
     {
         var query = new Microsoft.AspNetCore.Http.Extensions.QueryBuilder();
         if (Show.Length > 0) query.Add("show", Show);
@@ -43,6 +44,13 @@ public sealed record TransfersAsked(string Show = "", int Shown = TransfersAsked
         if (linked is { } count) query.Add("linked", count.ToString(CultureInfo.InvariantCulture));
         if (lot is not null) query.Add("sure", lot.Count.ToString(CultureInfo.InvariantCulture));
         if (lot is { Token.Length: > 0 }) query.Add("lot", lot.Token);
+        if (aside is not null)
+        {
+            query.Add("aside", aside.Lot.Count.ToString(CultureInfo.InvariantCulture));
+            if (aside.Lot.Token.Length > 0) query.Add("lot", aside.Lot.Token);
+            if (aside.LeftCount > 0) query.Add("left", aside.LeftCount.ToString(CultureInfo.InvariantCulture));
+        }
+
         if (undone is { } many) query.Add("undone", many.ToString(CultureInfo.InvariantCulture));
         return Page + query.ToQueryString();
     }

@@ -3,6 +3,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Recurring;
 
@@ -126,7 +127,7 @@ public sealed class RecurringSuggestions(ProsperaDbContext db, HouseholdMoments 
         foreach (var pair in rows.Where(r => r.TransferId is not null).GroupBy(r => r.TransferId))
         {
             // The other side of one near the start may be from before it.
-            if (pair.FirstOrDefault(r => r.AmountCents < 0) is { } paid && pair.FirstOrDefault(r => r.AmountCents > 0) is { } received && !isKnown(paid) && !isKnown(received))
+            if (pair.FirstOrDefault(r => r.AmountCents < 0) is { } paid && pair.FirstOrDefault(r => r.AmountCents > 0) is { } received && !StraightThrough.Is(paid.AccountId, received.AccountId) && !isKnown(paid) && !isKnown(received))
             {
                 yield return (received.AccountId, ToSeen(paid));
             }

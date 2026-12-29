@@ -29,6 +29,9 @@ internal static class ChangeText
             "person" => Person(change, fields, names),
             "transaction" => Transaction(change, fields),
             "rule" => Rule(change, fields),
+            // One that went straight through has the one account.
+            "transfer" when fields.ContainsKey("account") => new(change.Action == "unlinked" ? "said that money didn't go straight through an account after all"
+                : Value(fields, "by") is null ? "set aside money that went straight through an account" : "had Prospera set aside money that went straight through an account", Lines(change, "by")),
             "transfer" => new(change.Action == "unlinked" ? "unlinked a transfer"
                 : Value(fields, "by") is null ? "linked a transfer" : "had Prospera link a transfer", Lines(change, "by")),
             "import" or "share_report" => Import(change, fields),

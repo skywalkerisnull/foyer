@@ -71,6 +71,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<AccountBalances>();
         services.AddScoped<ImportSecrets>();
         services.AddScoped<RecurringOccurrences>();
+        services.AddScoped<StraightThroughFinder>();
         services.AddScoped<PaymentLinker>();
         services.AddScoped<PaymentSettler>();
         services.AddScoped<BudgetLines>();

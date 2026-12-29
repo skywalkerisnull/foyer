@@ -11,7 +11,48 @@ internal static class TransferText
 
     /// <summary>"Linked by Prospera: pays Card payment, due 14 Dec"; null when a person did it.</summary>
     public static string? ByProspera(Transaction? row) => row is not { LinkedBy: TransferLinker.Prospera } ? null
-        : (row.TransferTransactionId.Length > 0 ? "Linked by Prospera" : "Marked by Prospera") + (row.LinkedReason.Length > 0 ? $": {row.LinkedReason}" : "");
+        : (row.StraightThrough ? "Set aside by Prospera" : row.TransferTransactionId.Length > 0 ? "Linked by Prospera" : "Marked by Prospera") + (row.LinkedReason.Length > 0 ? $": {row.LinkedReason}" : "");
+
+    /// <summary>What came into an account and left it again at once, as every list of transactions says it.</summary>
+    public const string StraightThrough = "Passed straight through";
+
+    /// <summary>"May be a transfer to Joint everyday", of one that fits what was set aside there; null for any other.</summary>
+    public static string? MayBe(Transaction row, HouseholdNames names) =>
+        row.MayBeTransferWithAccountId.Length == 0 ? null : $"May be a transfer {(row.AmountCents < 0 ? "to" : "from")} {names.AccountName(row.MayBeTransferWithAccountId)}";
+
+    /// <summary>What confirming a suggestion undoes, when one of the two was set aside as gone straight through; null for any other.</summary>
+    public static string? Undoes(TransferSuggestion pair, HouseholdNames names)
+    {
+        if ((pair.Incoming.StraightThrough ? pair.Incoming : pair.Outgoing.StraightThrough ? pair.Outgoing : null) is not { } passed) return null;
+        var on = names.AccountName(passed.AccountId);
+        return pair.Onward is not null ? $"It didn't only pass through {on}: both ends are here, so these are two transfers."
+            : passed.AmountCents > 0 ? $"This was set aside as gone straight through {on}. Confirming undoes that, and what went out of {on} counts as spending again."
+            : $"This was set aside as gone straight through {on}. Confirming undoes that, and what came into {on} counts as money in again.";
+    }
+
+    /// <summary>"Transfer to Savings", or that it passed straight through.</summary>
+    public static string Where(long cents, string accountId, string otherAccountId, HouseholdNames names) =>
+        accountId == otherAccountId ? StraightThrough : $"Transfer {(cents < 0 ? "to" : "from")} {names.AccountName(otherAccountId)}";
+
+    /// <summary>"28 payments came in and went straight out again", as every page that asks about them says it.</summary>
+    public static string WentStraightOut(int count) => count == 1 ? "1 payment came in and went straight out again" : FormattableString.Invariant($"{count:N0} payments came in and went straight out again");
+
+    /// <summary>Why a pair is asked about, in a few words beside it.</summary>
+    public static string Why(StraightThroughPair pair)
+    {
+        var days = pair.Outgoing.Date.ToDay().DayNumber - pair.Incoming.Date.ToDay().DayNumber;
+        var apart = days switch { 0 => "the same day", 1 => "the next day", > 0 => $"{days} days later", _ => $"{SpanText.Days(-days)} before" };
+        return pair.Doubt switch
+        {
+            StraightThroughDoubt.None when pair.Reason.Length > 0 => char.ToUpperInvariant(pair.Reason[0]) + pair.Reason[1..],
+            StraightThroughDoubt.Repeats => "The same amount comes or goes on other days too",
+            StraightThroughDoubt.Days => $"It left {apart}",
+            StraightThroughDoubt.HowItLeft => "The bank doesn't say it was sent on",
+            StraightThroughDoubt.Several => "Another one fits too",
+            StraightThroughDoubt.Undone => "One of you undid it before",
+            _ => $"The same amount, {apart}",
+        };
+    }
 
     /// <summary>Money sent to or from an account whose own records don't have it, as every page says it.</summary>
     public const string NotInRecords = "not in its records yet";

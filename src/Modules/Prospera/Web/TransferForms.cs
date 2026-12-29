@@ -10,10 +10,13 @@ internal static class TransferForms
 
     public static void MapTransferForms(this IEndpointRouteBuilder app)
     {
-        app.MapForm("/prospera/transfers/link/{outId}/{inId}", Page, async (HttpContext context, string outId, string inId, ProsperaApiClient api, CancellationToken ct) =>
+        app.MapForm("/prospera/transfers/link/{outId}/{inId}", Page, async (HttpContext context, string outId, string inId,
+            [FromForm(Name = "onward_out")] string? onwardOut, [FromForm(Name = "onward_in")] string? onwardIn, ProsperaApiClient api, CancellationToken ct) =>
         {
-            var linked = await api.LinkTransferAsync(new() { OutId = outId, InId = inId }, ct);
-            return Back(context, 1, linked.Followed);
+            // Where the money only stopped on its way, the two transfers are one question.
+            var onward = string.IsNullOrEmpty(onwardOut) || string.IsNullOrEmpty(onwardIn) ? null : new TransactionPair { OutId = onwardOut, InId = onwardIn };
+            var linked = await api.LinkTransferAsync(new() { OutId = outId, InId = inId, Onward = onward }, ct);
+            return Back(context, onward is null ? 1 : 2, linked.Followed);
         });
 
         app.MapForm("/prospera/transfers/link-clear", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
@@ -24,6 +27,14 @@ internal static class TransferForms
 
         app.MapForm("/prospera/transfers/mark-sure", Page, async (HttpContext context, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, lot: await api.LinkLearntTransfersAsync(oneSide: true, ct)));
+
+        app.MapForm("/prospera/transfers/set-aside", Page, async (HttpContext context, [FromForm] string[]? pairs, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            // Each tick is what left and what came in.
+            var chosen = (pairs ?? []).Select(p => p.Split(':')).Where(p => p.Length == 2).Select(p => new TransactionPair { OutId = p[0], InId = p[1] }).ToList();
+            if (chosen.Count == 0) throw new ApiValidationException("Tick at least one.", new Dictionary<string, string>());
+            return Back(context, aside: await api.SetStraightThroughAsync(chosen, ct));
+        });
 
         app.MapForm("/prospera/transfers/undo-lot", Page, async (HttpContext context, [FromForm] string? token, ProsperaApiClient api, CancellationToken ct) =>
             Back(context, undone: await api.UndoLinkedLotAsync(token ?? "", ct)));
@@ -43,6 +54,6 @@ internal static class TransferForms
     }
 
     /// <summary>The page of transfers that was shown. A panel goes back to it exactly as it was.</summary>
-    private static IResult Back(HttpContext context, int? linked = null, LinkedLot? lot = null, int? undone = null) => Results.Redirect(LocalUrl.Safe(
-        context.Request.IsFromPanel() ? Page + context.Request.QueryString : TransfersAsked.Of(context.Request.Query).Url(linked, lot, undone)));
+    private static IResult Back(HttpContext context, int? linked = null, LinkedLot? lot = null, int? undone = null, SetStraightThroughResponse? aside = null) => Results.Redirect(LocalUrl.Safe(
+        context.Request.IsFromPanel() ? Page + context.Request.QueryString : TransfersAsked.Of(context.Request.Query).Url(linked, lot, undone, aside)));
 }

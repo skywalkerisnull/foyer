@@ -45,6 +45,13 @@
                 <a class="btn" href="/prospera/transfers?show=linked">See or undo them</a>
             </Notice>
         }
+        @if (import.StraightThroughCount > 0)
+        {
+            <Notice Icon="transfer">
+                <p><strong>@TransferText.WentStraightOut(import.StraightThroughCount).</strong> Prospera set @(import.StraightThroughCount == 1 ? "it" : "them") aside.</p>
+                <a class="btn" href="@(new TransfersAsked(TransfersAsked.Through).Url())">See or undo @(import.StraightThroughCount == 1 ? "it" : "them")</a>
+            </Notice>
+        }
         @if (import.RepeatCount > 0)
         {
             <Notice Tone="Notice.NoticeTone.Warn">

@@ -8,16 +8,17 @@ internal static class TransferCandidates
 {
     /// <summary>
     /// Transactions in open accounts that aren't transfers or split, with the opposite amount close enough in date; TransferMatcher
-    /// checks the rest. It is one pass over the rows in order of size and date, without a join: after a large import
+    /// checks the rest. What was set aside as gone straight through one is among them. It is one pass over the rows in order of size and date, without a join: after a large import
     /// PostgreSQL has no statistics yet, and would compare every row with every other.
     /// </summary>
     public static Task<List<Candidate>> FreeAsync(ProsperaDbContext db, int daysApart, CancellationToken ct) => db.Database.SqlQuery<Candidate>($"""
         SELECT id AS "Id", account_id AS "AccountId", date AS "Date", amount_cents AS "AmountCents",
-            linked_by = 'Undone' AS "Undone", categorised_by = 'Person' AS "Sorted"
+            linked_by = 'Undone' AS "Undone", categorised_by = 'Person' AS "Sorted", transfer_id IS NOT NULL AS "Passed", transfer_id IS NOT NULL AND linked_by <> 'Prospera' AS "PassedByPerson"
         FROM (
-            SELECT id, account_id, date, amount_cents, linked_by, categorised_by, min(amount_cents) OVER near AS lowest, max(amount_cents) OVER near AS highest
-            FROM transactions
-            WHERE transfer_id IS NULL AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
+            SELECT id, account_id, date, amount_cents, linked_by, categorised_by, transfer_id, min(amount_cents) OVER near AS lowest, max(amount_cents) OVER near AS highest
+            FROM transactions t
+            WHERE (transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
+                AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
                 AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE closed_on IS NOT NULL))
             WINDOW near AS (PARTITION BY abs(amount_cents) ORDER BY date
                 RANGE BETWEEN make_interval(days => {daysApart}) PRECEDING AND make_interval(days => {daysApart}) FOLLOWING)
@@ -43,7 +44,8 @@ internal static class TransferCandidates
                 OR w.linked_by = 'Prospera' AND t.date BETWEEN w.date - {rules.DaysApart} AND w.date + {rules.DaysApart})
         JOIN accounts a ON a.id = t.account_id AND a.closed_on IS NULL
         JOIN accounts own ON own.id = w.account_id AND own.closed_on IS NULL
-        WHERE t.transfer_id IS NULL AND t.transfer_account_id IS NULL AND NOT t.is_split AND w.amount_cents <> 0
+        WHERE (t.transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
+            AND t.transfer_account_id IS NULL AND NOT t.is_split AND w.amount_cents <> 0
             AND w.transfer_id IS NULL AND w.transfer_account_id IS NOT NULL
         ORDER BY w.date DESC, w.id, t.id
         """).ToListAsync(ct);

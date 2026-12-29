@@ -130,6 +130,8 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .tr-end .amount { margin-top: 1px; }
 .tr-why { color: var(--c-ink); }
 .tr-why .icon { width: 1rem; height: 1rem; vertical-align: -.15em; color: var(--c-warn); }
+.rows.tr-straight > li:has(> .check) { grid-template-columns: auto minmax(0, 1fr) auto; }
+.tr-straight .check { position: relative; min-width: var(--tap); }   /* above the row's link, and as wide as a finger */
 .tr-side { position: relative; display: flex; align-items: center; min-height: var(--tap); }
 .tr-month { margin-bottom: var(--s-1); font-size: var(--fs-row); }
 .tr-lists .row-end--acts { position: static; gap: var(--s-2); }

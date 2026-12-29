@@ -1358,7 +1358,8 @@ public sealed partial class ImportGrpcService(
     private async Task CountTransfersAsync(Import message, Guid id, CancellationToken ct)
     {
         var rows = db.Transactions.Where(t => t.ImportId == id);
-        message.LinkedCount = await rows.CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.LinkedCount = await rows.WithoutStraightThrough(db).CountAsync(t => t.TransferId != null && t.LinkedBy == LinkSource.Prospera, ct);
+        message.StraightThroughCount = await rows.ThatWentStraightThrough(db).CountAsync(t => t.LinkedBy == LinkSource.Prospera && t.AmountCents > 0, ct);
         message.WaitingCount = await rows.CountAsync(t => t.TransferAccountId != null && db.Accounts.Any(a => a.Id == t.TransferAccountId && a.Source == BalanceSource.Transactions), ct);
     }
 

@@ -25,11 +25,25 @@
         }
     </Notice>
 }
+@if (State.Refused is null && Aside is { } aside)
+{
+    <Notice Icon="check">
+        <p>@(aside switch { 0 => "There was nothing left to set aside.", 1 => "1 payment set aside.", _ => $"{aside:N0} payments set aside." })@(Left switch { null or 0 => "", 1 => " 1 had changed meanwhile, so it was left.", _ => $" {Left:N0} had changed meanwhile, so they were left." })</p>
+        @if (aside > 0 && Lot is { Length: > 0 } && State.MayChange)
+        {
+            <form method="post" action="@UndoLot" hx-post="@UndoLot" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                <AntiforgeryToken />
+                <input type="hidden" name="token" value="@Lot" />
+                <button class="btn" type="submit">Undo @(aside == 1 ? "it" : "them all")</button>
+            </form>
+        }
+    </Notice>
+}
 @if (State.Refused is null && Undone is { } undone)
 {
     <Notice Icon="check"><p>@(undone switch { 0 => "There was nothing left to undo.", 1 => "1 transfer undone.", _ => $"{undone:N0} transfers undone." })@(undone > 0 ? " Prospera won't link them again by itself." : "")</p></Notice>
 }
-@if (asked.Show is TransfersAsked.Confirmed or TransfersAsked.Linked)
+@if (asked.Show is TransfersAsked.Confirmed or TransfersAsked.Linked or TransfersAsked.Through)
 {
     @if (lots.Count > 0 || olderLots.Length > 0)
     {
@@ -40,7 +54,7 @@
                     @foreach (var lot in lots)
                     {
                         <li>
-                            <div class="row-main"><span class="row-name">@(lot.Count == 1 ? "1 transfer" : $"{lot.Count:N0} transfers")</span><span class="row-meta">@For(lot), @When(lot)</span></div>
+                            <div class="row-main"><span class="row-name">@(lot.Origin == LinkedLotOrigin.SetAside ? $"{lot.Count:N0} set aside" : lot.Count == 1 ? "1 transfer" : $"{lot.Count:N0} transfers")</span><span class="row-meta">@For(lot), @When(lot)</span></div>
                             @if (State.MayChange)
                             {
                                 <form method="post" action="@UndoLot" hx-post="@UndoLot" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
@@ -74,6 +88,19 @@
 else
 {
     <section class="sheet">
+        @if (asked.Show.Length == 0 && straight.Count > 0)
+        {
+            <section class="part" id="straight">
+                <form method="post" action="@SetAside" hx-post="@SetAside" hx-target="#main" hx-select="#main" hx-swap="outerHTML" hx-disabled-elt="find button">
+                    <AntiforgeryToken />
+                    <div class="part-head">
+                        <h2>@(WentCount > 0 ? TransferText.WentStraightOut(WentCount) + "." : "You undid these before")<Explain Label="What setting them aside does">Both stay in the account's list, and neither counts as income or spending. Nothing about the balance changes. Those not ticked stay here. Give one a category and it isn't asked about any more.</Explain></h2>
+                        @if (State.MayChange) { <button class="btn btn--primary" type="submit">@(straight.Count == 1 ? "Set it aside" : "Set the ticked ones aside")</button> }
+                    </div>
+                    <ul class="rows tr-straight">@foreach (var pair in straight.Take(TransfersAsked.Most)) { @Straight(pair) }</ul>
+                </form>
+            </section>
+        }
         @if (SureCount > 0)
         {
             <section class="part" id="sure">
@@ -155,7 +182,7 @@ else
                 @All(TransfersAsked.Unsure, unclear.Count)
             </section>
         }
-        @if (clear.Count + unclear.Count == 0 && (asked.Show is TransfersAsked.Clear or TransfersAsked.Unsure || (asked.Show.Length == 0 && sure.Count == 0)))
+        @if (clear.Count + unclear.Count == 0 && (asked.Show is TransfersAsked.Clear or TransfersAsked.Unsure || (asked.Show.Length == 0 && sure.Count + straight.Count == 0)))
         {
             <section class="part">
                 <h2>Nothing to confirm</h2>
@@ -212,6 +239,7 @@ else
             <section class="part">
                 <ul class="rows tr-lists">
                     @if (automatic.TotalCount > 0) { @List("linked", TransfersAsked.Linked, "Linked by Prospera", "By itself, when certain", automatic.TotalCount) }
+                    @if (passed.TotalCount > 0) { @List("through", TransfersAsked.Through, TransferText.StraightThrough, "In and out of one account", passed.TotalCount) }
                     @List("confirmed", TransfersAsked.Confirmed, "Confirmed", "By one of you", confirmed.TotalCount)
                 </ul>
             </section>
@@ -232,7 +260,16 @@ else
     /// <summary>How many of those were just undone.</summary>
     [SupplyParameterFromQuery(Name = "undone")] private int? Undone { get; set; }
 
+    /// <summary>How many were just set aside, and how many of those ticked had changed by then.</summary>
+    [SupplyParameterFromQuery(Name = "aside")] private int? Aside { get; set; }
+    [SupplyParameterFromQuery(Name = "left")] private int? Left { get; set; }
+
     private TransfersAsked asked = new();
+    /// <summary>What may have gone straight through an account, the surest first.</summary>
+    private IReadOnlyList<StraightThroughPair> straight = [];
+    /// <summary>What did.</summary>
+    private ListTransfersResponse passed = new();
+    private int WentCount => straight.Count(p => p.Doubt != StraightThroughDoubt.Undone);
     /// <summary>What can be linked from what people confirmed, for each pair of accounts.</summary>
     private IReadOnlyList<LearntRoute> sure = [];
     private HouseholdNames? names;
@@ -253,6 +290,7 @@ else
 
     private string ConfirmAll => "/prospera/transfers/link-clear" + Context.Request.QueryString;
 
+    private string SetAside => "/prospera/transfers/set-aside" + Context.Request.QueryString;
     private string LinkSure => "/prospera/transfers/link-sure" + Context.Request.QueryString;
     private string UndoLot => "/prospera/transfers/undo-lot" + Context.Request.QueryString;
     private string MarkSure => "/prospera/transfers/mark-sure" + Context.Request.QueryString;
@@ -275,6 +313,7 @@ else
     {
         LinkedLotOrigin.Arrived => "When new transactions came in",
         LinkedLotOrigin.Asked => "When you asked for all it was sure of",
+        LinkedLotOrigin.SetAside => "Passed straight through, one of you said",
         LinkedLotOrigin.Followed => "After one of you linked one like them",
         _ => "Said to be the same as another",
     };
@@ -283,6 +322,7 @@ else
     {
         TransfersAsked.Confirmed => FormattableString.Invariant($"{confirmed.TotalCount:N0} confirmed"),
         TransfersAsked.Linked => FormattableString.Invariant($"{automatic.TotalCount:N0} linked by Prospera"),
+        TransfersAsked.Through => FormattableString.Invariant($"{passed.TotalCount:N0} passed straight through"),
         TransfersAsked.Clear => "Clear matches",
         TransfersAsked.Unsure => "Matches to check",
         TransfersAsked.Missing => "Missing sides",
@@ -297,8 +337,11 @@ else
         var (loading, suggesting, listing, linking) = (HouseholdNames.LoadAsync(Api, ct), Api.ListTransferSuggestionsAsync(ct), ListAsync(TransferLinker.Person, TransfersAsked.Confirmed), ListAsync(TransferLinker.Prospera, TransfersAsked.Linked));
         var (lost, joining) = (Api.ListMissingSidesAsync(ct), Api.ListJoinedPaymentsAsync(ct));
         var learning = asked.Show.Length == 0 ? Api.ListLearntTransfersAsync(ct) : Task.FromResult<IReadOnlyList<LearntRoute>>([]);
-        var lately = asked is { Show: TransfersAsked.Linked, PageToken.Length: 0 } ? LotsAsync(ct) : Task.FromResult(new ListLinkedLotsResponse());
-        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning, lately);
+        var passing = ListAsync(TransferLinker.Unspecified, TransfersAsked.Through);
+        var asking = asked.Show.Length == 0 ? Api.ListStraightThroughAsync(ct) : Task.FromResult<IReadOnlyList<StraightThroughPair>>([]);
+        var lately = asked is { Show: TransfersAsked.Linked or TransfersAsked.Through, PageToken.Length: 0 } ? LotsAsync(ct) : Task.FromResult(new ListLinkedLotsResponse());
+        await Task.WhenAll(loading, suggesting, listing, linking, lost, joining, learning, lately, passing, asking);
+        (passed, straight) = (await passing, await asking);
         (lots, olderLots) = (await lately) is var found ? (found.Lots, found.NextPageToken) : default;
         sure = await learning;
         joined = await joining;
@@ -311,22 +354,22 @@ else
 
         async Task<ListTransfersResponse> ListAsync(TransferLinker by, string show)
         {
-            if (asked.Show != show) return await Api.ListTransfersAsync(new() { LinkedBy = by }, ct);
+            if (asked.Show != show) return await Api.ListTransfersAsync(new() { LinkedBy = by, StraightThrough = show == TransfersAsked.Through }, ct);
             ListTransfersResponse page;
             try
             {
-                page = await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = asked.PageToken }, ct);
+                page = await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = asked.PageToken, StraightThrough = show == TransfersAsked.Through }, ct);
             }
             catch (ApiValidationException)
             {
                 asked = asked with { PageToken = "" }; // An address changed by hand: start from the newest.
-                page = await Api.ListTransfersAsync(new() { LinkedBy = by }, ct);
+                page = await Api.ListTransfersAsync(new() { LinkedBy = by, StraightThrough = show == TransfersAsked.Through }, ct);
             }
 
             var (first, rows) = (page, page.Transfers.ToList());
             while (rows.Count < asked.Shown && page.NextPageToken.Length > 0)
             {
-                page = await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = page.NextPageToken }, ct);
+                page = await Api.ListTransfersAsync(new() { LinkedBy = by, PageToken = page.NextPageToken, StraightThrough = show == TransfersAsked.Through }, ct);
                 rows.AddRange(page.Transfers);
             }
 
@@ -359,6 +402,21 @@ else
     /// <summary>A menu's name, which no other on the page may have: two transfers can be alike in every word.</summary>
     private string Unique(string label) => (menus[label] = menus.GetValueOrDefault(label) + 1) is > 1 and var nth ? $"{label}, {nth}" : label;
 
+    /// <summary>One that may have gone straight through. The row opens what came in; the likely ones are ticked, but not those just left when others were set aside.</summary>
+    private RenderFragment Straight(StraightThroughPair pair) =>
+        @<li>
+            @if (State.MayChange)
+            {
+                <label class="check"><input type="checkbox" name="pairs" value="@($"{pair.Outgoing.Id}:{pair.Incoming.Id}")" checked="@(pair.Likely && Aside is null)" aria-label="@Unique($"{MoneyText.Format(pair.Incoming.AmountCents)} on {DayText.Short(pair.Incoming.Date)}, {pair.Incoming.Description}")" /></label>
+            }
+            <div class="row-main">
+                <PanelLink Href="@($"/prospera/transactions/{pair.Incoming.Id}")" Query="false" Class="row-name">@pair.Incoming.Description</PanelLink>
+                <span class="row-meta">@DayText.Short(pair.Incoming.Date), @names!.AccountName(pair.Incoming.AccountId). Out: @pair.Outgoing.Description</span>
+                <span class="row-meta tr-why">@TransferText.Why(pair)</span>
+            </div>
+            <span class="amount"><Money Cents="pair.Incoming.AmountCents" /></span>
+        </li>;
+
     private RenderFragment Item(Transfer transfer)
     {
         var row = RowOf(transfer);
@@ -367,7 +425,7 @@ else
         var open = new[] { transfer.Outgoing, transfer.Incoming }.All(t => t is null || names.IsOpen(t.AccountId));
         return @<li id="@("transfer-" + row.Id)">
             <div class="row-main">
-                <PanelLink Href="@($"/prospera/transactions/{row.Id}")" Query="false" Class="row-name">@from to @to</PanelLink>
+                <PanelLink Href="@($"/prospera/transactions/{row.Id}")" Query="false" Class="row-name">@(row.StraightThrough ? $"Straight through {from}" : $"{from} to {to}")</PanelLink>
                 <span class="row-meta">@DayText.Short(row.Date), @row.Description</span>
                 @if (together.Contains(row.Id)) { <span class="row-meta">Taken together with its other side</span> }
                 else if (TransferText.IsWaiting(row, names)) { <span class="row-meta">@(names.AccountName(row.TransferAccountId)), @TransferText.NotInRecords@(waited.Contains(row.Id) ? ". What may be its other side is in the matches to check." : "")</span> }
@@ -379,7 +437,7 @@ else
                 @if (open)
                 {
                     <RowMenu Label="@Unique($"More for {MoneyText.Format(Math.Abs(row.AmountCents))} from {from} to {to} on {DayText.Short(row.Date)}")">
-                        <PanelLink Href="@($"/prospera/transfers/{row.Id}/unlink")" Class="is-danger"><Icon Name="close" />Unlink</PanelLink>
+                        <PanelLink Href="@($"/prospera/transfers/{row.Id}/unlink")" Class="is-danger"><Icon Name="close" />@(row.StraightThrough ? "Undo" : "Unlink")</PanelLink>
                     </RowMenu>
                 }
             </div>
@@ -388,6 +446,7 @@ else
 
     private string Why(TransferSuggestion pair)
     {
+        if (TransferText.Undoes(pair, names!) is { } undoes) return undoes;
         if (pair.Undone) return "You undid a link of one of these before, so Prospera leaves it to you.";
         if (pair.Outgoing.TransferAccountId.Length + pair.Incoming.TransferAccountId.Length > 0) return "One side is marked as a transfer already, but this may not be its other side.";
         var (ins, outs) = (unclear.Count(p => p.Outgoing.Id == pair.Outgoing.Id) - 1, unclear.Count(p => p.Incoming.Id == pair.Incoming.Id) - 1);

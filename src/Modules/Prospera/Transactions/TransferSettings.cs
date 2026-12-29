@@ -13,5 +13,9 @@ internal static class TransferSettings
     public static readonly Setting<bool> MarkOneSide = Setting.Flag("prospera.mark_one_side", Section + nameof(MarkOneSide), "Take one side for a transfer by its words",
         "When the other account's file isn't here yet, and the same words went to that account at least three times and never anywhere else. Off, Prospera asks first.", on: false) with { Group = Group };
 
-    public static IReadOnlyList<Setting> All { get; } = [LinkBothSides, MarkOneSide];
+    /// <summary>Whether money that came into an account and left it again at once is set aside as it arrives.</summary>
+    public static readonly Setting<bool> PairStraightThrough = Setting.Flag("prospera.pair_straight_through", Section + nameof(PairStraightThrough), "Set aside money that went straight through",
+        "When the same amount came into an account and was sent on, and both say the same or you confirmed one from the same sender. Off, they wait on the Transfers page.", on: true) with { Group = Group };
+
+    public static IReadOnlyList<Setting> All { get; } = [LinkBothSides, MarkOneSide, PairStraightThrough];
 }

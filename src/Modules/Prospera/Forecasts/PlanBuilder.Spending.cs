@@ -582,7 +582,7 @@ public sealed partial class PlanBuilder
             // All there ever were, since one is only a one-off when nothing like it came before.
             var linked = from t in db.Transactions.AsNoTracking().Where(t => t.Date <= last && t.TransferId != null && t.AmountCents < 0)
                          join o in db.Transactions on t.TransferId equals o.TransferId
-                         where o.Id != t.Id
+                         where o.Id != t.Id && o.AccountId != t.AccountId
                          select new { t.Id, OtherId = o.Id, t.Date, From = t.AccountId, To = o.AccountId, Cents = -t.AmountCents };
             // What was marked on both accounts moved once. The two are put together before the weeks are cut, or a side at the edge would count alone.
             var marked = Until(await BudgetLines.MarkedMovesAsync(db.Transactions, Transactions.TransferRules.Of(home), ct), last).Where(m => !matched.Overlaps(IdsOf(m.Move)) && !recurring.Overlaps(IdsOf(m.Move))).ToList();

@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Data;
+using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Transactions;
@@ -24,6 +25,7 @@ public sealed partial class TransactionGrpcService
 
         // One transaction stands for each: the one that took money out, or the only one there is.
         var query = db.Transactions.AsNoTracking().Where(t => t.TransferAccountId != null || (t.TransferId != null && t.AmountCents < 0));
+        query = request.StraightThrough ? query.ThatWentStraightThrough(db) : query.WithoutStraightThrough(db);
         if (request.LinkedBy != TransferLinker.Unspecified)
         {
             // Either side says so.
@@ -60,9 +62,12 @@ public sealed partial class TransactionGrpcService
         (await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == row.AccountId, ct)).RequireOpen();
 
         var (from, to) = (row.Date.AddDays(-OtherHalfDays), row.Date.AddDays(OtherHalfDays));
+        // What went straight through the same account, too, where neither side is marked as gone elsewhere.
+        var here = !row.IsTransfer && (await db.Accounts.Where(a => a.Id == row.AccountId).Select(a => a.Kind).SingleAsync(ct)).HoldsCash();
         var found = row.AmountCents == 0 ? [] : await db.Transactions.AsNoTracking()
-            .Where(t => t.TransferId == null && (t.TransferAccountId == null || t.TransferAccountId == row.AccountId || t.LinkedBy == LinkSource.Prospera) && !t.IsSplit
-                && t.AmountCents == -row.AmountCents && t.AccountId != row.AccountId && (guessed || awaited == null || t.AccountId == awaited)
+            .Where(t => (t.TransferId == null || (t.AccountId != row.AccountId && db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId)))
+                && (t.TransferAccountId == null || t.TransferAccountId == row.AccountId || t.LinkedBy == LinkSource.Prospera) && !t.IsSplit
+                && t.AmountCents == -row.AmountCents && (t.AccountId != row.AccountId || (here && t.TransferAccountId == null)) && (guessed || awaited == null || t.AccountId == awaited)
                 && t.Date >= from && t.Date <= to && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null))
             .ToListAsync(ct);
         var nearest = found.OrderBy(t => Math.Abs(t.Date.DayNumber - row.Date.DayNumber)).ThenByDescending(t => t.Date).ThenBy(t => t.Id).Take(OtherHalvesMax).ToList();
@@ -77,12 +82,20 @@ public sealed partial class TransactionGrpcService
         var rows = await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToListAsync(ct);
         var messages = (await ToMessagesAsync(rows, ct)).ToDictionary(m => m.Id);
         var response = new ListTransferSuggestionsResponse();
-        foreach (var (outId, inId, unambiguous, undone, _) in suggestions)
+        var setAside = messages.Values.Where(m => m.StraightThrough)
+            .Select(m => m.AmountCents < 0 ? (Out: m.Id, In: m.TransferTransactionId) : (Out: m.TransferTransactionId, In: m.Id)).Distinct().ToDictionary(p => Guid.Parse(p.Out), p => Guid.Parse(p.In));
+        foreach (var ((outId, inId, unambiguous, undone, _), onward) in StraightThrough.Joined(suggestions, setAside))
         {
             // One that was removed in between is left out.
             if (messages.TryGetValue(outId.ToString(), out var outgoing) && messages.TryGetValue(inId.ToString(), out var incoming))
             {
-                response.Suggestions.Add(new TransferSuggestion { Outgoing = outgoing, Incoming = incoming, Unambiguous = unambiguous, Undone = undone });
+                response.Suggestions.Add(new TransferSuggestion
+                {
+                    Outgoing = outgoing, Incoming = incoming, Undone = undone,
+                    // One that undoes what was set aside is asked about by itself.
+                    Unambiguous = unambiguous && !outgoing.StraightThrough && !incoming.StraightThrough,
+                    Onward = onward is not null && messages.TryGetValue(onward.OutId.ToString(), out var went) && messages.TryGetValue(onward.InId.ToString(), out var got) ? new() { Outgoing = went, Incoming = got } : null,
+                });
             }
         }
 
@@ -99,38 +112,53 @@ public sealed partial class TransactionGrpcService
         if (outId is not null && outId == inId) read.Wrong("in_id", "Choose two different transactions.");
         var alikeId = read.OptionalId("alike_id", request.AlikeId);
         if (alikeId is not null && alikeId != outId && alikeId != inId) read.Wrong("alike_id", "Choose one of the two transactions.");
+        var (goesId, comesId) = request.Onward is { } then ? (read.Id("onward", then.OutId), read.Id("onward", then.InId)) : (null, null);
         read.ThrowIfInvalid();
+        Guid[] all = [.. new[] { outId, inId, goesId, comesId }.OfType<Guid>()];
+        if (all.Distinct().Count() != all.Length) throw RpcErrors.Invalid("onward", "Choose each transaction once.");
         await current.RequireAsync(ct);
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var (rows, accounts) = await LockAsync([outId!.Value, inId!.Value], ct);
+        var (rows, accounts) = await LockAsync(all, ct);
         var (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
         // Prospera linked them to each other since the page was opened: what was asked for is so.
-        if (outgoing.TransferId is not null && outgoing.TransferId == incoming.TransferId && rows.Any(r => r.LinkedBy == LinkSource.Prospera))
+        if (goesId is null && outgoing.AccountId != incoming.AccountId && outgoing.TransferId is not null && outgoing.TransferId == incoming.TransferId && rows.Any(r => r.LinkedBy == LinkSource.Prospera))
         {
             var linked = await ToMessagesAsync([outgoing, incoming], ct);
             return new() { Outgoing = linked[0], Incoming = linked[1] };
         }
 
-        // One that waits for the other's account is what it was waiting for, and a person knows better than a mark Prospera made.
-        if (outgoing.TransferId is not null || incoming.TransferId is not null
-            || (outgoing.TransferAccountId is { } to && to != incoming.AccountId && outgoing.LinkedBy != LinkSource.Prospera)
-            || (incoming.TransferAccountId is { } source && source != outgoing.AccountId && incoming.LinkedBy != LinkSource.Prospera))
+        // What was set aside as gone straight through gives way to the real transfer. Whoever asks for that says so.
+        var passed = await db.Transactions.Where(t => all.Contains(t.Id)).ThatWentStraightThrough(db).ToListAsync(ct);
+        Check(outgoing, incoming);
+        var (goes, comes) = (rows.SingleOrDefault(r => r.Id == goesId), rows.SingleOrDefault(r => r.Id == comesId));
+        if (goes is not null && comes is not null)
         {
-            throw AlreadyTransfer();
+            // Only what was set aside together: anything else is a transfer of its own.
+            if (!(passed.Contains(incoming) && incoming.TransferId == goes.TransferId) && !(passed.Contains(outgoing) && outgoing.TransferId == comes.TransferId))
+            {
+                throw RpcErrors.Precondition("The two aren't what went straight through one account any more. Link each by itself.");
+            }
+
+            Check(goes, comes);
         }
 
-        if (outgoing.IsSplit || incoming.IsSplit) throw AlreadySplit();
-        if (outgoing.AccountId == incoming.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts.");
-        if (outgoing.AmountCents >= 0 || outgoing.AmountCents != -incoming.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
+        if (passed.Count > 0)
+        {
+            await TransferLinks.ClearAsync(db, changes, passed, accounts, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
         await ClearedCategories.ClearAsync(db, changes, rows, ct);
         // What was said of a payment while it waited still holds when it came from where it was said to.
         Guid[] waited = incoming.TransferAccountId == outgoing.AccountId ? [incoming.Id] : [];
+        if (comes is not null && comes.TransferAccountId == goes!.AccountId) waited = [.. waited, comes.Id];
         Link(outgoing, incoming, accounts);
+        if (goes is not null && comes is not null) Link(goes, comes, accounts);
         // A purchase that is a transfer after all wasn't what a payment was for.
         await PaymentSettler.DissolveAsync(db, changes, rows, ct, waited);
         await db.SaveChangesAsync(ct);
-        await settler.SettleCertainAsync([incoming.AccountId], incoming.Date, incoming.Date, ct);
+        foreach (var came in new[] { incoming, comes }.OfType<TransactionEntity>()) await settler.SettleCertainAsync([came.AccountId], came.Date, came.Date, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         // What a person says of one is known of those like it.
@@ -141,6 +169,21 @@ public sealed partial class TransactionGrpcService
         if (rows.Count == 2) (outgoing, incoming) = (rows.Single(r => r.Id == outId), rows.Single(r => r.Id == inId));
         var messages = await ToMessagesAsync([outgoing, incoming], ct);
         return new() { Outgoing = messages[0], Incoming = messages[1], Followed = followed.Count > 0 ? followed : null };
+
+        void Check(TransactionEntity left, TransactionEntity came)
+        {
+            // One that waits for the other's account is what it was waiting for, and a person knows better than a mark Prospera made.
+            if ((left.TransferId is not null && !passed.Contains(left)) || (came.TransferId is not null && !passed.Contains(came))
+                || (left.TransferAccountId is { } to && to != came.AccountId && left.LinkedBy != LinkSource.Prospera)
+                || (came.TransferAccountId is { } source && source != left.AccountId && came.LinkedBy != LinkSource.Prospera))
+            {
+                throw AlreadyTransfer();
+            }
+
+            if (left.IsSplit || came.IsSplit) throw AlreadySplit();
+            if (left.AccountId == came.AccountId) throw RpcErrors.Precondition("A transfer is between two different accounts. What went straight through one is set aside instead.");
+            if (left.AmountCents >= 0 || left.AmountCents != -came.AmountCents) throw RpcErrors.Precondition("A transfer takes an amount out of one account and puts the same amount in the other.");
+        }
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -154,7 +197,7 @@ public sealed partial class TransactionGrpcService
         // Asked again now that nothing in these accounts can change. An account that only came up since is left for next time.
         var candidates = (await TransferCandidates.FreeAsync(db, rules.RivalDays, ct)).ToDictionary(c => c.Id);
         var pairs = TransferMatcher.Suggest([.. candidates.Values], rules.DaysApart, rules.RivalDays)
-            .Where(s => s.Unambiguous && accounts.ContainsKey(candidates[s.OutId].AccountId) && accounts.ContainsKey(candidates[s.InId].AccountId)).ToList();
+            .Where(s => s.Unambiguous && !candidates[s.OutId].Passed && !candidates[s.InId].Passed && accounts.ContainsKey(candidates[s.OutId].AccountId) && accounts.ContainsKey(candidates[s.InId].AccountId)).ToList();
         var ids = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToList();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         await ClearedCategories.ClearAsync(db, changes, rows.Values, ct);
@@ -286,7 +329,8 @@ internal static class TransferLinks
             foreach (var (row, other) in new[] { (outgoing, incoming), (incoming, outgoing) })
             {
                 row.TransferId = null;
-                if (waiting?.Contains(row.Id) == true || (leaving is not null && !leaving.Contains(row.Id) && leaving.Contains(other.Id))) row.TransferAccountId = other.AccountId;
+                // One that passed straight through leaves nothing to wait for: its other side was on the same account.
+                if (!StraightThrough.Is(row.AccountId, other.AccountId) && (waiting?.Contains(row.Id) == true || (leaving is not null && !leaving.Contains(row.Id) && leaving.Contains(other.Id)))) row.TransferAccountId = other.AccountId;
                 else
                 {
                     (row.LinkedBy, row.LinkedReason, row.LinkLotId) = (undone ? LinkSource.Undone : LinkSource.None, "", null);
@@ -300,11 +344,11 @@ internal static class TransferLinks
         await PaymentSettler.DissolveAsync(db, changes, [.. sides.Where(s => !s.IsTransfer)], ct);
     }
 
-    /// <summary>What the change record keeps about a transfer.</summary>
+    /// <summary>What the change record keeps about a transfer. One that passed straight through has only the one account.</summary>
     public static RecordedField[] Describe(TransactionEntity outgoing, TransactionEntity incoming, IReadOnlyDictionary<Guid, AccountEntity> accounts) =>
     [
-        new("from_account", accounts[outgoing.AccountId].Name),
-        new("to_account", accounts[incoming.AccountId].Name),
+        .. StraightThrough.Is(outgoing.AccountId, incoming.AccountId) ? new RecordedField[] { new("account", accounts[outgoing.AccountId].Name) }
+            : [new("from_account", accounts[outgoing.AccountId].Name), new("to_account", accounts[incoming.AccountId].Name)],
         RecordedField.Date("date", outgoing.Date),
         RecordedField.Cents("amount_cents", incoming.AmountCents),
     ];

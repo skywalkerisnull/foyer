@@ -83,6 +83,9 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> TransferApart = Homes(Setting.Number("prospera.transfer_apart", Section + nameof(TransferApart), "The two sides of a transfer can be apart by",
         "How far apart the two banks can date one transfer. More days suggest more, and those further apart than usual are confirmed one at a time. " + Alone, 3, 2, 6)) with { Measure = "days", Group = Transfers };
 
+    public static readonly Setting<int> ThroughApart = Homes(Setting.Number("prospera.through_apart", Section + nameof(ThroughApart), "Money can go straight through an account within",
+        "How many days after it came in the same amount can leave and be asked about as one. More days ask about more. Nothing further apart than usual is set aside without asking.", 3, 0, 7)) with { Measure = "days", Group = Transfers };
+
     public static readonly Setting<int> TransferWaits = Homes(Setting.Number("prospera.transfer_waits", Section + nameof(TransferWaits), "Money can take this long to arrive",
         "When only one side of a transfer is here, how long Prospera looks for the other. With shared spending, fewer days than usual can also alter what budgets owed each other in past weeks. "
         + Alone, 10, 7, 20)) with { Measure = "days", Group = Transfers };
@@ -160,7 +163,7 @@ internal static partial class ProsperaSettings
     [
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         BillsFrom, BillsDays, BillsBigFrom, BillsBigDays, BillsAt, BillsWhose,
-        TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
+        TransferApart, ThroughApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
         Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,
     ];
