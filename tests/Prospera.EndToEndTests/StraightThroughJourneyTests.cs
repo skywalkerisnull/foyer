@@ -1,0 +1,64 @@
+using Microsoft.Playwright;
+using Prospera.Contracts.V1;
+using Prospera.IntegrationTests;
+
+namespace Prospera.EndToEndTests;
+
+/// <summary>Setting aside what came into an account and went straight out again, on a phone.</summary>
+public sealed class StraightThroughJourneyTests(E2eFixture fixture)
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Those_ticked_are_set_aside_in_one_tap_and_undone_in_another(bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await ThroughAsync(scene, 7, 41_37, "ALEXANDRA M EXAMPLEThanks", "ONLINE D7217 Dentist");
+        await ThroughAsync(scene, 9, 63_91, "ALEXANDRA M EXAMPLEPresent", "ONLINE D7220 Swimming");
+        var page = await scene.SignInAsync(javaScript, phone: true);
+
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transfers");
+        var part = page.Locator("#straight");
+        await Assertions.Expect(part).ToContainTextAsync("2 payments came in and went straight out again.");
+        foreach (var box in await part.GetByRole(AriaRole.Checkbox).AllAsync()) await Assertions.Expect(box).ToBeCheckedAsync();
+        await part.GetByRole(AriaRole.Checkbox).First.UncheckAsync();
+        await part.GetByRole(AriaRole.Button, new() { Name = "Set the ticked ones aside" }).ClickAsync();
+
+        // The one left is still there, and stays unticked.
+        await Assertions.Expect(page.GetByText("1 payment set aside.")).ToBeVisibleAsync();
+        await Assertions.Expect(part).ToContainTextAsync("1 payment came in and went straight out again.");
+        await Assertions.Expect(part.GetByRole(AriaRole.Checkbox)).Not.ToBeCheckedAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Undo it" }).ClickAsync();
+
+        await Assertions.Expect(page.GetByText("Prospera won't link them again by itself.")).ToBeVisibleAsync();
+        await Assertions.Expect(part).ToContainTextAsync("One of you undid it before");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task When_both_ends_come_later_one_tap_makes_two_transfers(bool javaScript)
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var (came, _) = await ThroughAsync(scene, 7, 41_37, "ALEXANDRA M EXAMPLELifeline", "ONLINE D7217 Lifeline");
+        var (own, pot) = (await scene.AddAccountAsync("Alexandra everyday", AccountKind.Transaction, 0), await scene.AddAccountAsync("Kids' pot", AccountKind.Savings, 0));
+        await AddAsync(scene, own, 7, -41_37, "To joint");
+        await AddAsync(scene, pot, 8, 41_37, "Deposit");
+        var page = await scene.SignInAsync(javaScript, phone: true);
+
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/transactions/{came.Id}");
+        await Assertions.Expect(page.GetByText("Passed straight through").First).ToBeVisibleAsync();
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transfers");
+        await Assertions.Expect(page.Locator("#unsure")).ToContainTextAsync("both ends are here, so these are two transfers.");
+        await page.Locator("#unsure").GetByRole(AriaRole.Button, new() { Name = "Confirm both" }).ClickAsync();
+
+        await Assertions.Expect(page.GetByText("2 transfers confirmed.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.Locator("#unsure")).ToHaveCountAsync(0);
+    }
+
+    private static async Task<(Transaction Came, Transaction Sent)> ThroughAsync(Scene scene, int day, long cents, string came, string sent) =>
+        (await AddAsync(scene, scene.Everyday, day, cents, came), await AddAsync(scene, scene.Everyday, day, -cents, sent));
+
+    private static Task<Transaction> AddAsync(Scene scene, Account account, int day, long cents, string description) => scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions",
+        new CreateTransactionRequest { AccountId = account.Id, Date = Scene.Day(new(2026, 12, day)), AmountCents = cents, Description = description });
+}

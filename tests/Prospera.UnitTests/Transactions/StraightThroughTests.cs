@@ -175,4 +175,53 @@ public class StraightThroughTests
         Assert.Equal(Find(rows), Find([.. rows.AsEnumerable().Reverse()]));
         Assert.Equal(4, Find(rows).Count);
     }
+
+    /// <summary>Whatever the rows are: each is in one pair at most, both sides are on one account and come to nothing, so every balance and income less spending over all time stay as they were.</summary>
+    [Fact]
+    public void Setting_aside_changes_no_balance_and_not_what_is_left_of_income()
+    {
+        var random = new Random(20_261_229);
+        string[] texts = ["ALEXANDRA M EXAMPLELifeline", "ALEXANDRA M EXAMPLEDentist", "ONLINE D7217 Lifeline EXAMPLE S", "ONLINE D7217 Dentist", "CORNER STORE 12", "REFUND CORNER STORE", "SAM T INVENTED", ""];
+        Guid[] accounts = [Joint, Guid.NewGuid()];
+        var found = 0;
+        for (var round = 0; round < 2000; round++)
+        {
+            var rows = Enumerable.Range(0, random.Next(2, 40)).Select(_ => Row(random.Next(0, 20), random.Next(1, 5) * 10_00 * (random.Next(2) == 0 ? 1 : -1), texts[random.Next(texts.Length)],
+                (ThroughHold)random.Next(3), accounts[random.Next(2)])).ToList();
+            var byId = rows.ToDictionary(r => r.Id);
+
+            var pairs = Find(rows, random.Next(2) == 0 ? Before : null, random.Next(0, 8));
+
+            var aside = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToList();
+            Assert.Equal(aside.Count, aside.Distinct().Count());
+            Assert.All(pairs, p =>
+            {
+                var (left, came) = (byId[p.OutId], byId[p.InId]);
+                Assert.True(left.AmountCents < 0 && left.AmountCents == -came.AmountCents && left.AccountId == came.AccountId);
+                Assert.True(left.Hold != ThroughHold.Taken && came.Hold != ThroughHold.Taken);
+            });
+            var rest = rows.Where(r => !aside.Contains(r.Id)).ToList();
+            foreach (var account in accounts) Assert.Equal(rows.Where(r => r.AccountId == account).Sum(r => r.AmountCents), rest.Where(r => r.AccountId == account).Sum(r => r.AmountCents));
+            found += pairs.Count;
+        }
+
+        Assert.True(found > 1000, $"Only {found} pairs in all, so this says little.");
+    }
+
+    [Fact]
+    public void Both_ends_of_what_was_set_aside_are_one_question()
+    {
+        var (sent, came, went, got) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Dictionary<Guid, Guid> aside = new() { [went] = came };
+        Suggestion first = new(sent, came, false), second = new(went, got, false), direct = new(sent, got, false);
+
+        // Straight from one end to the other is still there to choose.
+        Assert.Equal([(first, second), (direct, null)], StraightThrough.Joined([first, direct, second], aside));
+        // One end only, or two that could be it: each is its own question.
+        Assert.Equal([(first, null)], StraightThrough.Joined([first], aside));
+        Suggestion rival = new(Guid.NewGuid(), came, false);
+        Assert.Equal([(first, null), (rival, null), (second, null)], StraightThrough.Joined([first, rival, second], aside));
+        Assert.Equal([(first with { Undone = true }, null), (second, null)], StraightThrough.Joined([first with { Undone = true }, second], aside));
+        Assert.Equal([(first, null), (second, null)], StraightThrough.Joined([first, second], new Dictionary<Guid, Guid>()));
+    }
 }

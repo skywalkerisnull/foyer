@@ -1,0 +1,110 @@
+using Google.Protobuf;
+using Prospera.Contracts.V1;
+using Prospera.Server.Web.Components.Pages;
+
+namespace Prospera.UnitTests.Transactions;
+
+/// <summary>Where a person sets aside what went straight through an account. Drawn whole, as <see cref="AnswerPagesTests"/> draws its pages. Every name and amount is invented.</summary>
+public sealed class StraightThroughPageTests
+{
+    private static readonly string Joint = Guid.NewGuid().ToString(), Alexandras = Guid.NewGuid().ToString(), Pot = Guid.NewGuid().ToString();
+
+    private static Transaction Row(string account, int day, long cents, string text) =>
+        new() { Id = Guid.NewGuid().ToString(), AccountId = account, Date = new() { Year = 2026, Month = 12, Day = day }, AmountCents = cents, Description = text, Imported = true };
+
+    private static StraightThroughPair Pair(int came, int left, long cents, string arrived, string sent, StraightThroughDoubt doubt, bool likely, string reason = "") =>
+        new() { Incoming = Row(Joint, came, cents, arrived), Outgoing = Row(Joint, left, -cents, sent), Doubt = doubt, Likely = likely, Reason = reason };
+
+    private static Task<string> DrawAsync(string look, IEnumerable<StraightThroughPair> pairs, IEnumerable<TransferSuggestion>? suggested = null, bool mayChange = true, string query = "") =>
+        AnswerPagesTests.DrawAsync<Prospera.Server.Web.Components.Pages.Transfers>("/prospera/transfers", look, mayChange: mayChange, also: new Dictionary<string, IMessage>
+        {
+            ["accounts"] = new ListAccountsResponse
+            {
+                Accounts =
+                {
+                    new Account { Id = Joint, Name = "Joint everyday", Kind = AccountKind.Transaction }, new Account { Id = Alexandras, Name = "Alexandra everyday", Kind = AccountKind.Transaction },
+                    new Account { Id = Pot, Name = "Kids' pot", Kind = AccountKind.Savings },
+                },
+            },
+            ["transfers:straightThrough"] = new ListStraightThroughResponse { Pairs = { pairs } },
+            ["transfers:suggest"] = new ListTransferSuggestionsResponse { Suggestions = { suggested ?? [] } },
+            ["transfers:missing"] = new ListMissingSidesResponse(), ["transfers:learnt"] = new ListLearntTransfersResponse(), ["sharing/joinedPayments"] = new ListJoinedPaymentsResponse(),
+            ["transfers"] = new ListTransfersResponse { TotalCount = 6 },
+        });
+
+    private static readonly StraightThroughPair[] Asked =
+    [
+        Pair(3, 3, 13_50, "ALEXANDRA M EXAMPLELifeline", "ONLINE D7217 Lifeline EXAMPLE S", StraightThroughDoubt.None, true, "both say Lifeline"),
+        Pair(9, 9, 42_00, "ALEXANDRA M EXAMPLEThanks", "ONLINE D7217 Dentist EXAMPLE S", StraightThroughDoubt.NoOtherSign, true),
+        Pair(14, 15, 128_40, "ALEXANDRA M EXAMPLE", "ONLINE D7220 Swimming term four and the uniform", StraightThroughDoubt.NoOtherSign, true),
+        Pair(1, 1, 250_00, "ALEXANDRA M EXAMPLEHousekeeping", "ONLINE D7201 Savings", StraightThroughDoubt.Repeats, false),
+        Pair(12, 11, 18_00, "ALEXANDRA M EXAMPLELunch", "ONLINE D7215 Lunch order", StraightThroughDoubt.Days, false),
+        Pair(6, 6, 75_00, "ALEXANDRA M EXAMPLETickets", "ONLINE D7208 Tickets", StraightThroughDoubt.Several, false),
+    ];
+
+    [Fact]
+    public async Task The_likely_ones_are_ticked_and_each_says_why()
+    {
+        var html = await DrawAsync("through", Asked);
+
+        Assert.Contains("6 payments came in and went straight out again.", html, StringComparison.Ordinal);
+        Assert.Contains("Set the ticked ones aside", html, StringComparison.Ordinal);
+        foreach (var pair in Asked)
+        {
+            var box = html[html.LastIndexOf("<input", html.IndexOf($"{pair.Outgoing.Id}:{pair.Incoming.Id}", StringComparison.Ordinal), StringComparison.Ordinal)..];
+            Assert.Equal(pair.Likely, box[..box.IndexOf('>')].Contains("checked", StringComparison.Ordinal));
+        }
+
+        foreach (var why in new[] { "Both say Lifeline", "The same amount, the same day", "The same amount, the next day", "The same amount comes or goes on other days too", "It left 1 day before", "Another one fits too" }) Assert.Contains(why, html, StringComparison.Ordinal);
+        Assert.DoesNotContain("Nothing to confirm", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task What_was_undone_isnt_counted_and_who_may_only_look_gets_no_button()
+    {
+        var undone = Pair(3, 3, 13_50, "ALEXANDRA M EXAMPLELifeline", "ONLINE D7217 Lifeline", StraightThroughDoubt.Undone, false);
+
+        Assert.Contains("1 payment came in and went straight out again.", await DrawAsync("through-one", [Asked[0], undone]), StringComparison.Ordinal);
+        Assert.Contains("You undid these before", await DrawAsync("through-undone", [undone]), StringComparison.Ordinal);
+        var html = await DrawAsync("through-looking", Asked, mayChange: false);
+        Assert.DoesNotContain("type=\"checkbox\"", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("aside</button>", html, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_real_transfer_that_came_later_says_what_confirming_undoes()
+    {
+        var (came, went) = (Row(Joint, 3, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(Joint, 3, -13_50, "ONLINE D7217 Lifeline"));
+        (came.StraightThrough, went.StraightThrough, came.TransferAccountId, went.TransferAccountId) = (true, true, Joint, Joint);
+        var (sent, got) = (Row(Alexandras, 3, -13_50, "To joint, Lifeline"), Row(Pot, 4, 13_50, "Lifeline"));
+
+        var both = await DrawAsync("through-both", [], [new() { Outgoing = sent, Incoming = came, Onward = new() { Outgoing = went, Incoming = got } }]);
+        Assert.Contains("Then Joint everyday to Kids' pot", both, StringComparison.Ordinal);
+        Assert.Contains("Confirm both", both, StringComparison.Ordinal);
+        Assert.Contains($"name=\"onward_out\" value=\"{went.Id}\"", both, StringComparison.Ordinal);
+
+        var one = await DrawAsync("through-gives-way", [], [new() { Outgoing = sent, Incoming = came }]);
+        Assert.Contains("Confirming undoes that, and what went out of Joint everyday counts as spending again.", one, StringComparison.Ordinal);
+        Assert.DoesNotContain("Confirm both", one, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_transaction_says_that_it_went_straight_through_or_may_be_a_transfer()
+    {
+        var row = Row(Joint, 3, 13_50, "ALEXANDRA M EXAMPLELifeline");
+        (row.StraightThrough, row.TransferAccountId, row.TransferTransactionId, row.LinkedBy, row.LinkedReason) = (true, Joint, Guid.NewGuid().ToString(), TransferLinker.Prospera, "both say Lifeline");
+        var html = await OpenAsync(row, "through-row");
+        Assert.Contains("Passed straight through", html, StringComparison.Ordinal);
+        Assert.Contains("Set aside by Prospera", html, StringComparison.Ordinal);
+        Assert.DoesNotContain("/answer/", html, StringComparison.Ordinal);
+
+        var later = Row(Alexandras, 3, -13_50, "To joint, Lifeline");
+        later.MayBeTransferWithAccountId = Joint;
+        Assert.Contains("May be a transfer to Joint everyday", await OpenAsync(later, "through-asked"), StringComparison.Ordinal);
+
+        static Task<string> OpenAsync(Transaction row, string look) => AnswerPagesTests.DrawAsync<TransactionDetails>($"/prospera/transactions/{row.Id}", look, row: row, also: new()
+        {
+            ["accounts"] = new ListAccountsResponse { Accounts = { new Account { Id = Joint, Name = "Joint everyday", Kind = AccountKind.Transaction }, new Account { Id = Alexandras, Name = "Alexandra everyday", Kind = AccountKind.Transaction } } },
+        });
+    }
+}

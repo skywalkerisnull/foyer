@@ -792,7 +792,8 @@ public sealed partial class PlanBuilder
     private async Task<IReadOnlyList<(Transactions.Candidate Out, Transactions.Candidate In, bool IsOpen)>> UnlinkedAsync(HashSet<Guid> accounts, CancellationToken ct)
     {
         var apart = occurrences.Match.DaysApart;
-        var free = (await TransferCandidates.FreeAsync(db, apart, ct)).ToDictionary(c => c.Id);
+        // Beside what was set aside as gone straight through, what came later counts as what it looks like until someone says: only one side of that would move here.
+        var free = (await TransferCandidates.FreeAsync(db, apart, ct)).Where(c => !c.Passed).ToDictionary(c => c.Id);
         return [.. TransferMatcher.Suggest([.. free.Values], apart).Where(s => accounts.Contains(free[s.InId].AccountId) && !s.Undone)
             .Select(s => (free[s.OutId], free[s.InId], !free[s.OutId].Sorted && !free[s.InId].Sorted))];
     }

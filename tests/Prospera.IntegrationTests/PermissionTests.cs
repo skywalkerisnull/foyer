@@ -24,7 +24,7 @@ public class PermissionTests(Services services)
         CheckLoanInterest GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPlan GetImportPreview
         GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetPayDetail GetPaymentAnswer GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetShareReport GetSharing GetStartAgain GetTransaction GetUnlinkedPayments GetWeekStart PreviewWeekStart
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
-        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
+        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListStraightThrough ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListShareReports ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search

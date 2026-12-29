@@ -98,6 +98,7 @@ else
                         @if (State.MayChange) { <button class="btn btn--primary" type="submit">@(straight.Count == 1 ? "Set it aside" : "Set the ticked ones aside")</button> }
                     </div>
                     <ul class="rows tr-straight">@foreach (var pair in straight.Take(TransfersAsked.Most)) { @Straight(pair) }</ul>
+                    @if (straight.Count > TransfersAsked.Most) { <p class="part-note">And @(straight.Count - TransfersAsked.Most) more. They show as you deal with these.</p> }
                 </form>
             </section>
         }

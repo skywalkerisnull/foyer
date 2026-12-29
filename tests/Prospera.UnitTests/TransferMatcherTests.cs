@@ -21,6 +21,18 @@ public class TransferMatcherTests
     }
 
     [Fact]
+    public void One_set_aside_is_the_side_of_a_real_transfer_all_the_same_unless_a_person_set_it_aside()
+    {
+        var (came, arrived) = (Row(Everyday, 10, 500), Row(Savings, 10, -500));
+
+        Assert.True(Assert.Single(TransferMatcher.Suggest([came with { Passed = true }, arrived], 3)).Unambiguous);
+        Assert.False(Assert.Single(TransferMatcher.Suggest([came with { Passed = true, PassedByPerson = true }, arrived], 3)).Unambiguous);
+        // A category on what came later says that setting it aside was right.
+        Assert.Empty(TransferMatcher.Suggest([came with { Passed = true }, arrived with { Sorted = true }], 3));
+        Assert.Single(TransferMatcher.Suggest([came, arrived with { Sorted = true }], 3));
+    }
+
+    [Fact]
     public void Four_days_apart_or_unequal_do_not_pair()
     {
         Assert.Empty(TransferMatcher.Suggest([Row(Everyday, 10, -500), Row(Savings, 14, 500), Row(Savings, 6, 500), Row(Savings, 10, 501), Row(Savings, 10, -500)], 3));

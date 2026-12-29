@@ -27,10 +27,11 @@ public sealed class AnswerPagesTests
 
     private static Google.Type.Date Day(int year, int month, int day) => new() { Year = year, Month = month, Day = day };
 
-    private static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false) where T : IComponent
+    internal static async Task<string> DrawAsync<T>(string path, string look, RunForecastResponse? run = null, Transaction? row = null, PaymentAnswer? answer = null, bool mayChange = true, bool isClosed = false,
+        Dictionary<string, IMessage>? also = null) where T : IComponent
     {
         var closed = isClosed ? Day(2026, 12, 20) : null;
-        using var api = new Answers(new()
+        Dictionary<string, IMessage> known = new()
         {
             ["accounts"] = new ListAccountsResponse { Accounts = { new Account { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction, ClosedOn = closed }, new Account { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } } },
             ["people"] = new ListPeopleResponse { People = { new Person { Id = Alex, DisplayName = "Alex" } } },
@@ -40,7 +41,9 @@ public sealed class AnswerPagesTests
             ["forecast:run"] = run ?? new(),
             [$"transactions/{row?.Id}"] = row ?? new(),
             [$"transactions/{row?.Id}/answer"] = answer ?? new() { Kind = PaymentAnswerKind.None },
-        });
+        };
+        foreach (var (name, message) in also ?? []) known[name] = message;
+        using var api = new Answers(known);
         using var http = new HttpClient(api) { BaseAddress = new("http://localhost/") };
         var context = new DefaultHttpContext { Request = { Path = path, Method = "GET" } };
         await using var services = new ServiceCollection().AddSingleton<ISettings>(new Chosen()).AddSingleton<HomeChoices>().AddSingleton(new PageState { MayChange = mayChange, Me = new() { Person = new() { Id = Alex, DisplayName = "Alex" } } }).AddSingleton(new ProsperaApiClient(http, new Chosen()))
