@@ -453,7 +453,10 @@ public sealed partial class PlanBuilder
         // Those in the recent weeks are told already. What a bill or pay stood for before them says nothing of whether something else ever came before, even when the item only begins later.
         var answers = await db.PaymentAnswers.AsNoTracking().ToDictionaryAsync(a => a.TransactionId, ct);
         var usual = !isOn && !hasSeasons ? [] : LikeItems(every, [.. older.GroupBy(l => l.TransactionId).Select(t => new Recurring.Candidate(t.Key, t.First().AccountId, t.First().Date, t.Sum(l => l.AmountCents), t.First().MatchText))
-            .Concat(records.Where(r => r.On < first).Select(r => new Recurring.Candidate(r.Id, r.Account, r.On, r.Cents, r.Text))).DistinctBy(c => c.Id)], match, answers.ContainsKey, older.GroupBy(l => l.TransactionId).Where(t => t.First().CategoryId is not null && t.All(l => l.CategoryId == t.First().CategoryId)).ToDictionary(t => t.Key, t => t.First().CategoryId!.Value));
+            .Concat(records.Where(r => r.On < first).Select(r => new Recurring.Candidate(r.Id, r.Account, r.On, r.Cents, r.Text))).DistinctBy(c => c.Id)], match, answers.ContainsKey, CategoriesOf(older));
+        // A payment of the weeks that looks like an item's under other words. It stays in them, and only what is said of it goes by this.
+        var itemOf = InItsCategory([.. every.Where(i => i.Schedule.NextAfter(start.AddDays(-1)) is not null)], [.. lines.Where(l => l.Date <= last).GroupBy(l => l.TransactionId).Select(t => new Recurring.Candidate(t.Key, t.First().AccountId, t.First().Date, t.Sum(l => l.AmountCents), t.First().MatchText))],
+            matched, times.ToHashSet(), CategoriesOf(lines)).ToDictionary(s => s.Id, s => every.First(i => i.Id == s.Item).Name);
         if (usual.Count > 0) records = [.. records.Where(r => !usual.Contains(r.Id))];
         older.RemoveAll(l => usual.Contains(l.TransactionId) || paired.Contains(l.TransactionId) || PaysItself(l));
         bool PaysItself(HistoryLine l) => l.AmountCents > 0 && (l.Kind is null or CategoryKind.Income) && ((earning.Contains(l.AccountId) && Says(l.Category, l.MatchText, "Interest"))
@@ -547,17 +550,11 @@ public sealed partial class PlanBuilder
             void LeaveOut(Average of, ForecastGapKind kind, string recurring)
             {
                 if (of.Once.Count == 0) return;
-                var unusual = of.LeftOut.Where(l => l.Why == Signals.LeftOutFor.UnusualForItsFlow).Select(l => Math.Abs(l.Cents)).ToList();
+                var theirs = of.LeftOut.Where(l => itemOf.ContainsKey(l.Id)).Select(l => (l.Cents, Item: itemOf[l.Id])).ToList();
+                var unusual = of.LeftOut.Where(l => l.Why == Signals.LeftOutFor.UnusualForItsFlow && !itemOf.ContainsKey(l.Id)).Select(l => l.Cents).ToList();
                 var far = of.Once.ToList();
-                foreach (var one in unusual) far.Remove(one);
-                gaps.Add(new(kind, budget.Name, Said(far, $"far bigger than the rest since {Date(weeks.From)}") + Said(unusual, "far more than is usual for the category") + $"If {(of.Once.Count == 1 ? "it" : "one")} will come again, add it as {recurring}.", main) { OneOffs = of.LeftOut });
-
-                static string Said(IReadOnlyList<long> cents, string how)
-                {
-                    if (cents.Count == 0) return "";
-                    var (all, one) = (Web.MoneyText.Format(cents.Sum()), cents.Count == 1);
-                    return $"{(one ? $"One payment of {all} is" : $"{cents.Count} payments, {all} in all, are")} {how}, and nothing like {(one ? "it" : "them")} is in your records, so {(one ? "it isn't" : "they aren't")} repeated in the forecast. ";
-                }
+                foreach (var one in unusual.Concat(theirs.Select(t => t.Cents))) far.Remove(one);
+                gaps.Add(new(kind, budget.Name, LeftOutText(far, unusual, theirs, Date(weeks.From), recurring), main) { OneOffs = of.LeftOut });
             }
 
             // What the average doesn't show by itself.
@@ -574,15 +571,8 @@ public sealed partial class PlanBuilder
             }
 
             // Which of it isn't the average of these weeks.
-            string ByYear(Average of)
-            {
-                var its = of.Flows.Where(f => f.Season?.IsByLastYear(f.Goes, weeks.Count) == true && f.For(52) != 0).OrderBy(f => f.For(52)).ThenBy(f => f.Flow.Name, StringComparer.Ordinal)
-                    .Select(f => f.Flow.Name.Length > 0 ? f.Flow.Name : "what has no category").ToList();
-                if (its.Count == 0) return "";
-                List<string> told = [.. its.Take(MostByYearTold), .. its.Count > MostByYearTold ? [$"{its.Count - MostByYearTold} more"] : Array.Empty<string>()];
-                var all = Web.AccountText.List(told);
-                return $". {char.ToUpperInvariant(all[0])}{all[1..]} {(its.Count == 1 ? "goes" : "go")} by the last twelve full months instead, as these weeks say too little of a year of {(its.Count == 1 ? "it" : "them")}";
-            }
+            string ByYear(Average of) => ByYearText([.. of.Flows.Where(f => f.Season?.IsByLastYear(f.Goes, weeks.Count) == true && f.For(52) != 0).OrderBy(f => f.For(52)).ThenBy(f => f.Flow.Name, StringComparer.Ordinal)
+                .Select(f => (f.Flow.Name, f.Season!.HasTurned))]);
 
             // The weeks can have been dear or cheap ones, so what is told is evened out over the year.
             string ByMonth(Average of, long weekly)
@@ -896,6 +886,46 @@ public sealed partial class PlanBuilder
                 gaps.Add(new(ForecastGapKind.RepaymentLeftOut, open[loan].Name,
                     $"This was paid from {open[other].Name} besides what its own terms and your recurring transfers repay, and isn't in the forecast. If it goes on, add it as a recurring transfer.", loan, WeeklyCents: besides, Over: weeks));
             }
+        }
+    }
+
+    /// <summary>The category of each payment that has just one.</summary>
+    private static Dictionary<Guid, Guid> CategoriesOf(IEnumerable<HistoryLine> lines) =>
+        lines.GroupBy(l => l.TransactionId).Where(t => t.First().CategoryId is not null && t.All(l => l.CategoryId == t.First().CategoryId)).ToDictionary(t => t.Key, t => t.First().CategoryId!.Value);
+
+    /// <summary>Why one-offs aren't repeated, and what to do when they should be.</summary>
+    /// <param name="far">Those far bigger than all the rest, without a sign.</param>
+    /// <param name="unusual">Those far bigger than their category usually has.</param>
+    /// <param name="theirs">Those that look like a recurring item's, with its name. The item is in the forecast already, so there is nothing to add.</param>
+    /// <param name="recurring">What another would be added as.</param>
+    internal static string LeftOutText(IReadOnlyList<long> far, IReadOnlyList<long> unusual, IReadOnlyList<(long Cents, string Item)> theirs, string since, string recurring)
+    {
+        var all = Said(far, $"far bigger than the rest since {since}") + Said(unusual, "far more than is usual for the category")
+            + (far.Count + unusual.Count is > 0 and var count ? $"If {(count == 1 ? "it" : "one")} will come again, add it as {recurring}. " : "")
+            + string.Concat(theirs.Select(t => $"One payment of {Web.MoneyText.Format(t.Cents)} looks like {t.Item}, which is in the forecast by itself, so it isn't repeated. If it is that, change the item's words to the payment's. "));
+        return all.TrimEnd();
+
+        static string Said(IReadOnlyList<long> cents, string how)
+        {
+            if (cents.Count == 0) return "";
+            var (sum, one) = (Web.MoneyText.Format(cents.Sum()), cents.Count == 1);
+            return $"{(one ? $"One payment of {sum} is" : $"{cents.Count} payments, {sum} in all, are")} {how}, and nothing like {(one ? "it" : "them")} is in your records, so {(one ? "it isn't" : "they aren't")} repeated in the forecast. ";
+        }
+    }
+
+    /// <summary>Which categories don't go by the average of the weeks, to follow what does. Empty when all do.</summary>
+    /// <param name="its">By name, with whether something in it ended or began within the year.</param>
+    internal static string ByYearText(IReadOnlyList<(string Name, bool HasTurned)> its)
+    {
+        return Of([.. its.Where(i => !i.HasTurned).Select(i => i.Name)], one => $" by the last twelve full months instead, as these weeks say too little of a year of {(one ? "it" : "them")}")
+            + Of([.. its.Where(i => i.HasTurned).Select(i => i.Name)], _ => " by the last twelve full months instead, as if what ended or began in them had been so all year");
+
+        static string Of(IReadOnlyList<string> names, Func<bool, string> how)
+        {
+            if (names.Count == 0) return "";
+            List<string> told = [.. names.Take(MostByYearTold).Select(n => n.Length > 0 ? n : "what has no category"), .. names.Count > MostByYearTold ? [$"{names.Count - MostByYearTold} more"] : Array.Empty<string>()];
+            var all = Web.AccountText.List(told);
+            return $". {char.ToUpperInvariant(all[0])}{all[1..]} {(names.Count == 1 ? "goes" : "go")}{how(names.Count == 1)}";
         }
     }
 
