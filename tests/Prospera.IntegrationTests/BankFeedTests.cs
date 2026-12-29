@@ -1,0 +1,575 @@
+using System.Net;
+using Foyer.Tests;
+using Google.Protobuf;
+using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Prospera.Contracts.V1;
+using Prospera.Server.Auth;
+using Prospera.Server.Data;
+using Prospera.Server.Feeds;
+using Prospera.Server.Imports;
+using Prospera.UnitTests.Feeds;
+using static Prospera.IntegrationTests.Household;
+
+namespace Prospera.IntegrationTests;
+
+/// <summary>Bank feeds from adding a connection to payments in an account, with two invented companies. It is 20 December 2026 to begin with. Every name, number and amount is invented.</summary>
+public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifetime
+{
+    private const string Feeds = "/prospera/v1/bank-feeds", Accounts = "/prospera/v1/bank-feed-accounts";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly ProsperaFixture fixture;
+    private readonly StandInProvider first = new(), second = new("other", "Other company");
+    private readonly SetClock clock = new("2026-12-20T02:00:00Z");
+    private readonly ProsperaFactory host;
+    private readonly string subject = ProsperaFixture.NewSubject();
+    private Household home = null!;
+    private Account everyday = null!;
+
+    public BankFeedTests(ProsperaFixture fixture)
+    {
+        this.fixture = fixture;
+        host = fixture.OnNewDatabase(now: clock, feeds: [first, second]);
+    }
+
+    public async ValueTask InitializeAsync()
+    {
+        home = await CreateAsync(fixture, host, subject);
+        var request = home.NewAccount(opening: 1_000_00);
+        (request.Name, request.LastFour) = ("Everyday", "4321");
+        everyday = await home.AddAsync(request);
+        first.Accounts["acc-1"] = ("Everyday Example", "00114321", 1_000_00);
+        first.Settled["acc-1"] = [];
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        home?.Dispose();
+        await host.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task A_key_that_is_refused_is_not_kept_and_one_that_is_kept_is_never_given_back()
+    {
+        const string secret = "not-the-right-one";
+        var refused = await home.PostRawAsync(Feeds, Connect(first, secret)).AssertRefusedAsync(StatusCode.InvalidArgument);
+        Assert.Contains("\"token\"", refused.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(secret, refused.ToString(), StringComparison.Ordinal);
+        Assert.Empty((await ListAsync()).Feeds);
+
+        var feed = await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        Assert.Equal("Stand-in", feed.Name);
+        await home.PostRawAsync(Feeds, Connect(first)).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await host.Services.FetchDueAsync(Ct);
+
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        foreach (var page in (string[])["/prospera/bank-feeds", $"/prospera/bank-feeds/{feed.Id}/key", "/prospera/changes"]) Assert.DoesNotContain(StandInProvider.Token, await browser.ReadPageAsync(page), StringComparison.Ordinal);
+        Assert.DoesNotContain(StandInProvider.Token, (await ListAsync()).ToString(), StringComparison.Ordinal);
+        var stored = await DatabaseAsync(db => db.FeedConnections.Select(c => c.Secret).SingleAsync(Ct));
+        Assert.DoesNotContain(StandInProvider.Token, System.Text.Encoding.UTF8.GetString(stored!), StringComparison.Ordinal);
+        Assert.DoesNotContain(host.Logs.Lines, l => l.Contains(StandInProvider.Token, StringComparison.Ordinal) || l.Contains(secret, StringComparison.Ordinal) || l.Contains("00114321", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_first_fetch_is_looked_through_and_the_next_goes_in_by_itself()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+
+        Assert.Empty(await home.TransactionsAsync(everyday));
+        var preview = await WaitingAsync(at.Id);
+        Assert.Contains(FetchReason.First, preview.Fetch.Reasons);
+        Assert.Equal(2, preview.Counts.NewRows);
+        await ConfirmAsync(preview);
+        Assert.Equal([-9_50, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+
+        clock.Now = clock.Now.AddDays(1);
+        Bank(3, 20, -30_00, "Hardware");
+        await host.Services.FetchAgainAsync(Ct);
+
+        Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+        var now = await AccountAsync(at.Id);
+        Assert.Equal((BankFeedAccountState.On, "", null), (now.State, now.WaitingImportId, now.OffSince));
+        var imports = (await home.GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports;
+        Assert.All(imports, i => Assert.Equal((ImportFileFormat.Feed, at.Id), (i.Format, i.FeedAccountId)));
+
+        // A day without news makes no import.
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(imports.Count, (await home.GetAsync<ListImportsResponse>("/prospera/v1/imports")).Imports.Count);
+    }
+
+    [Fact]
+    public async Task The_same_payments_from_a_file_and_then_a_feed_are_here_once_and_taking_the_fetch_out_keeps_the_files()
+    {
+        await FileAsync("12/12/2026,-45.00,Grocer 12 card purchase", "14/12/2026,-9.50,Cafe", "14/12/2026,-9.50,Cafe");
+        Bank(1, 13, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe"); Bank(3, 14, -9_50, "Cafe"); Bank(4, 16, -5_00, "Bus");
+        var at = await MatchedAsync();
+        var fetched = await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Equal(4, (await home.TransactionsAsync(everyday)).Count);
+
+        await home.RemoveImportAsync(fetched);
+        Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+        Assert.Equal(BankFeedAccountState.TakenOut, (await AccountAsync(at.Id)).State);
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:restart", new RestartBankFeedAccountRequest());
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Equal(4, (await home.TransactionsAsync(everyday)).Count);
+    }
+
+    [Fact]
+    public async Task The_same_payments_from_a_feed_and_then_a_file_are_here_once_two_equal_ones_too()
+    {
+        Bank(1, 13, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe"); Bank(3, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", FileOf("12/12/2026,-45.00,Grocer 12 card purchase", "14/12/2026,-9.50,Cafe", "14/12/2026,-9.50,Cafe"));
+        var preview = await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{draft.Id}/preview");
+        Assert.Equal(0, preview.Counts.NewRows);
+        await ConfirmAsync(preview);
+        Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+    }
+
+    [Fact]
+    public async Task Other_ids_and_other_days_for_what_is_here_save_nothing_twice()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe"); Bank(3, 15, -7_25, "Bakery");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+
+        clock.Now = clock.Now.AddDays(1);
+        first.Settled["acc-1"] = [.. first.Settled["acc-1"].Select(p => p with { Id = p.Id + "-again", Date = p.Date.AddDays(1) })];
+        await host.Services.FetchAgainAsync(Ct);
+
+        Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+    }
+
+    [Fact]
+    public async Task A_round_that_lost_the_connection_saves_nothing_and_one_that_was_cut_off_is_made_good()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var state = await scope.ServiceProvider.GetRequiredService<ImportGrpcService>().TakeInAsync(new(Guid.Parse(at.Id), Guid.NewGuid(),
+                new FeedRead([new(FeedIds.Of(StandInProvider.Id, "p-9")!, new(2026, 12, 18), -1_00, "Kiosk")], new(2026, 12, 1), new(2026, 12, 20)), null), Ct);
+            Assert.Equal(FetchedState.Dropped, state);
+        }
+
+        Assert.Single(await home.TransactionsAsync(everyday));
+
+        // Read, but not listed any more: the company stops in the middle of a round.
+        Bank(2, 18, -1_00, "Kiosk");
+        first.Fails = FeedTrouble.TryLater;
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Single(await home.TransactionsAsync(everyday));
+        Assert.Equal(BankFeedTrouble.TryLater, (await ListAsync()).Feeds[0].Trouble);
+        first.Fails = null;
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(2, (await home.TransactionsAsync(everyday)).Count);
+        Assert.Equal(BankFeedTrouble.Unspecified, (await ListAsync()).Feeds[0].Trouble);
+    }
+
+    [Fact]
+    public async Task A_wrong_match_is_put_right_and_what_waited_for_it_is_dropped()
+    {
+        var other = await home.AddAsync(home.NewAccount(AccountKind.Savings));
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync(other);
+        var waited = await WaitingAsync(at.Id);
+
+        at = await AccountAsync(at.Id);
+        await home.PostRawAsync($"{Accounts}/{at.Id}:match", new MatchBankFeedAccountRequest { Version = at.Version + 1, AccountId = everyday.Id }).AssertRefusedAsync(StatusCode.Aborted);
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:match", new MatchBankFeedAccountRequest { Version = at.Version, AccountId = everyday.Id });
+        await home.PostRawAsync($"/prospera/v1/imports/{waited.Import.Id}:confirm", new ConfirmImportRequest { Version = waited.Import.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(at.Id));
+
+        Assert.Empty(await home.TransactionsAsync(other));
+        Assert.Single(await home.TransactionsAsync(everyday));
+    }
+
+    [Theory]
+    [InlineData(AccountKind.CreditCard)]
+    [InlineData(AccountKind.Mortgage)]
+    public async Task What_is_owed_is_asked_about_once_and_never_saved_the_wrong_way_round(AccountKind kind)
+    {
+        var request = home.NewAccount(kind, 0);
+        request.Source = BalanceSource.Transactions;
+        var debt = await home.AddAsync(request);
+        // This bank writes a purchase, and what is owed, above nothing.
+        first.Accounts["acc-1"] = ("Owed", "00118888", 45_00);
+        first.Settled["acc-1"] = [new("p-1", new(2026, 12, 12), 45_00, true, "Hardware")];
+        var at = await MatchedAsync(debt);
+
+        var preview = await WaitingAsync(at.Id);
+        Assert.True(preview.Fetch.AsksAmounts);
+        await home.PostRawAsync($"/prospera/v1/imports/{preview.Import.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:answerSigns", new AnswerBankFeedSignsRequest { AmountsTurned = true, BalanceTurned = true });
+        await ConfirmAsync(await WaitingAsync(at.Id));
+
+        Assert.Equal(-45_00, Assert.Single(await home.TransactionsAsync(debt)).AmountCents);
+        Assert.Equal(-45_00, (await home.AccountAsync(debt.Id)).BalanceCents);
+
+        clock.Now = clock.Now.AddDays(1);
+        first.Accounts["acc-1"] = ("Owed", "00118888", 50_00);
+        first.Settled["acc-1"].Add(new("p-2", new(2026, 12, 20), 5_00, true, "Bus"));
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(-50_00, (await home.AccountAsync(debt.Id)).BalanceCents);
+    }
+
+    [Fact]
+    public async Task After_forty_days_paused_nothing_in_between_is_passed_over()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        var feed = (await ListAsync()).Feeds[0];
+        await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:pause", new PauseBankFeedRequest { IsPaused = true });
+        await home.PostRawAsync($"{Feeds}/{feed.Id}:fetch", new FetchBankFeedRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        first.Settled["acc-1"].Add(new("p-2", new(2026, 12, 22), 11_00, false, "Bus"));
+        first.Settled["acc-1"].Add(new("p-3", new(2027, 1, 25), 12_00, false, "Hardware"));
+        clock.Now = clock.Now.AddDays(40);
+        Assert.Equal(0, await host.Services.FetchAgainAsync(Ct));
+        await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:pause", new PauseBankFeedRequest());
+        await host.Services.FetchAgainAsync(Ct);
+        if ((await AccountAsync(at.Id)).WaitingImportId.Length > 0) await ConfirmAsync(await WaitingAsync(at.Id));
+
+        Assert.Equal([-12_00, -11_00, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+    }
+
+    [Fact]
+    public async Task A_page_from_before_a_newer_fetch_saves_nothing_and_keeps_its_ticks()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+        var waited = await WaitingAsync(at.Id);
+        var address = $"/prospera/import/{waited.Import.Id}";
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var old = await browser.ReadPageAsync(address);
+        Assert.Contains("Look through what was fetched", old, StringComparison.Ordinal);
+        Assert.DoesNotContain("Discard file", old, StringComparison.Ordinal);
+
+        Bank(3, 15, -7_25, "Bakery");
+        clock.Now = clock.Now.AddDays(1);
+        await host.Services.FetchAgainAsync(Ct);
+        // The second row unticked.
+        using var answer = await browser.SendAsync(Pages.FormRequest(old, address + "/confirm", ("row", "0")), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, answer.StatusCode);
+        var page = await answer.ReadHtmlAsync();
+        Assert.Contains(ImportGrpcService.Newer, page, StringComparison.Ordinal);
+        Assert.Empty(await home.TransactionsAsync(everyday));
+        using var saved = await browser.SendAsync(Pages.FormRequest(page, address + "/confirm", ("row", "0"), ("row", "2")), Ct);
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Equal([-7_25, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+
+        // What was left out isn't fetched again until somebody wants it back.
+        var details = await home.GetAsync<GetBankFeedAccountResponse>($"{Accounts}/{at.Id}");
+        var left = Assert.Single(details.LeftOut);
+        Assert.Equal("Cafe", left.Description);
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(2, (await home.TransactionsAsync(everyday)).Count);
+        await home.PostAsync<BringBackLeftOutResponse>($"{Accounts}/{at.Id}:bringBack", new BringBackLeftOutRequest { FeedId = left.FeedId });
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+    }
+
+    [Fact]
+    public async Task What_the_bank_no_longer_shows_stays_and_is_said()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        first.Settled["acc-1"].RemoveAt(1);
+        await host.Services.FetchAgainAsync(Ct);
+
+        Assert.Equal(2, (await home.TransactionsAsync(everyday)).Count);
+        Assert.Equal("Cafe", Assert.Single((await home.GetAsync<GetBankFeedAccountResponse>($"{Accounts}/{at.Id}")).Gone).Description);
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        Assert.Contains("The bank no longer shows this one", await browser.ReadPageAsync($"/prospera/bank-feeds/accounts/{at.Id}"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Notes_of_no_money_on_a_loan_are_kept_and_offered_as_after_a_file()
+    {
+        var loan = await NotedTermsTests.AddLoanAsync(home);
+        first.Accounts["acc-1"] = ("Home loan", "00117777", -40_000_000);
+        first.Settled["acc-1"] = [new("p-1", new(2026, 12, 7), 0, false, "PLEASE NOTE FROM 07 Dec 2026 YOUR DEBIT INT RATE IS 5.10%"), new("p-2", new(2026, 12, 8), 1_000_00, false, "INTEREST CHARGED")];
+        var at = await MatchedAsync(loan);
+        var preview = await WaitingAsync(at.Id);
+        if (preview.Fetch.AsksAmounts || preview.Fetch.AsksBalance)
+        {
+            await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:answerSigns", new AnswerBankFeedSignsRequest { AmountsTurned = false, BalanceTurned = false });
+            preview = await WaitingAsync(at.Id);
+        }
+
+        await ConfirmAsync(preview);
+        Assert.Contains(await home.TransactionsAsync(loan), t => t.AmountCents == 0 && t.Description.Contains("5.10%", StringComparison.Ordinal));
+        Assert.Equal(NotedTermsState.Offered, (await home.GetAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms")).State);
+    }
+
+    [Fact]
+    public async Task An_account_moves_to_another_company_with_one_tap_and_nothing_twice_or_missed()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        // The other company has the same account with its own ids and words, and what came since.
+        clock.Now = clock.Now.AddDays(3);
+        second.Accounts["other-9"] = ("Example everyday", "00114321", 1_000_00);
+        second.Settled["other-9"] = [new("z-1", new(2026, 12, 12), 45_00, false, "GROCER 12 CARD"), new("z-2", new(2026, 12, 14), 9_50, false, "CAFE"), new("z-3", new(2026, 12, 21), 5_00, false, "Bus")];
+        await home.PostAsync<BankFeed>(Feeds, Connect(second));
+        await host.Services.FetchDueAsync(Ct);
+
+        var there = (await ListAsync()).Feeds[1].Banks[0].Accounts[0];
+        Assert.Equal((everyday.Id, true), (there.SuggestedAccountId, there.IsCarriedOn));
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var action = $"/prospera/bank-feeds/accounts/{there.Id}/match";
+        using var tapped = await browser.SendFormAsync("/prospera/bank-feeds", action);
+        Assert.Equal(HttpStatusCode.Redirect, tapped.StatusCode);
+        Assert.Equal(BankFeedAccountState.LeftOut, (await AccountAsync(at.Id)).State);
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(there.Id));
+
+        Assert.Equal([-5_00, -9_50, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+        // From then on by itself, and only through the new one.
+        clock.Now = clock.Now.AddDays(1);
+        second.Settled["other-9"].Add(new("z-4", new(2026, 12, 23), 6_00, false, "Kiosk"));
+        Bank(9, 23, -6_00, "Kiosk");
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(4, (await home.TransactionsAsync(everyday)).Count);
+    }
+
+    [Fact]
+    public async Task New_ids_for_the_bank_after_its_approval_ended_carry_on_from_where_it_was()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        first.ConsentIsOver = true;
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(BankFeedTrouble.ApprovalNeeded, (await ListAsync()).Feeds[0].Banks[0].Trouble);
+
+        // Thirty days later somebody says yes again, and it is another bank there with another account.
+        clock.Now = clock.Now.AddDays(30);
+        var payments = first.Settled["acc-1"];
+        (first.ConsentIsOver, first.Consent) = (false, "consent-2");
+        first.Accounts.Clear();
+        first.Accounts["acc-2"] = ("Everyday Example", "00114321", 1_000_00);
+        first.Settled["acc-2"] = [.. payments.Select(p => p with { Id = "new-" + p.Id }), new("new-3", new(2026, 12, 27), 8_00, false, "Bakery"), new("new-4", new(2027, 1, 15), 9_00, false, "Bus")];
+        await host.Services.FetchAgainAsync(Ct);
+
+        var there = (await ListAsync()).Feeds[0].Banks.SelectMany(b => b.Accounts).Single(a => a.State == BankFeedAccountState.New);
+        Assert.Equal((everyday.Id, true), (there.SuggestedAccountId, there.IsCarriedOn));
+        Assert.True(new DateOnly(there.FetchFrom.Year, there.FetchFrom.Month, there.FetchFrom.Day) <= new DateOnly(2026, 12, 20));
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{there.Id}:match", new MatchBankFeedAccountRequest { Version = there.Version, AccountId = everyday.Id });
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(there.Id));
+
+        Assert.Equal([-9_00, -8_00, -9_50, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+    }
+
+    [Fact]
+    public async Task An_account_that_is_new_here_opens_with_what_its_first_fetch_says()
+    {
+        first.Accounts["acc-1"] = ("Holiday savings", "00116666", 500_00);
+        first.Settled["acc-1"] = [new("p-1", new(2026, 12, 12), 100_00, true, "Transfer in")];
+        await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        await host.Services.FetchDueAsync(Ct);
+        var at = Assert.Single(Assert.Single((await ListAsync()).Feeds[0].Banks).Accounts);
+        Assert.Equal("", at.SuggestedAccountId);
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+
+        using var added = await browser.SendFormAsync($"/prospera/bank-feeds/accounts/{at.Id}/new", $"/prospera/bank-feeds/accounts/{at.Id}/new",
+            ("name", "Holiday savings"), ("kind", "Savings"), ("last_four", "6666"), ("owners", home.Alex.Id), ("fetch_from", "2026-11-01"));
+        Assert.True(added.StatusCode == HttpStatusCode.Redirect, await added.ReadHtmlAsync());
+        await host.Services.FetchDueAsync(Ct);
+        var preview = await WaitingAsync(at.Id);
+        Assert.Equal(400_00, preview.SuggestedOpening.BalanceCents);
+        Assert.True(preview.SuggestedOpeningFits);
+        await ConfirmAsync(preview, preview.SuggestedOpening);
+
+        Assert.Equal(500_00, (await home.AccountAsync((await AccountAsync(at.Id)).AccountId)).BalanceCents);
+    }
+
+    [Fact]
+    public async Task Removing_a_connection_keeps_its_payments_and_deletes_the_key_and_what_waited()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        first.Fails = null;
+        var feed = (await ListAsync()).Feeds[0];
+
+        (await home.DeleteRawAsync($"{Feeds}/{feed.Id}")).EnsureSuccessStatusCode();
+
+        Assert.Empty((await ListAsync()).Feeds);
+        Assert.Single(await home.TransactionsAsync(everyday));
+        Assert.Equal(0, await DatabaseAsync(async db => await db.FeedConnections.CountAsync(Ct) + await db.FeedTurns.CountAsync(Ct) + await db.FeedAccounts.CountAsync(Ct) + await db.Imports.CountAsync(i => i.State == ImportState.Draft, Ct)));
+        Assert.Equal(["deleted", "matched", "created"], (await home.ChangesAsync(feed.Id)).Select(c => c.Action));
+
+        // Connected again, what is here is known.
+        at = await MatchedAsync();
+        Assert.Equal(0, (await WaitingAsync(at.Id)).Counts.NewRows);
+    }
+
+    [Fact]
+    public async Task A_key_that_cannot_be_opened_any_more_is_asked_for_and_everything_else_stays()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        await DatabaseAsync(db => db.FeedConnections.ExecuteUpdateAsync(set => set.SetProperty(c => c.Secret, new byte[] { 1, 2, 3 }), Ct));
+        await host.Services.FetchAgainAsync(Ct);
+
+        var feed = (await ListAsync()).Feeds[0];
+        Assert.Equal(BankFeedTrouble.KeyLost, feed.Trouble);
+        await home.PostRawAsync($"{Feeds}/{feed.Id}:fetch", new FetchBankFeedRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var form = $"/prospera/bank-feeds/{feed.Id}/key";
+        using var refused = await browser.SendFormAsync(form, form, ("customer", "7"), ("token", "mistyped-secret"));
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+        Assert.DoesNotContain("mistyped-secret", await refused.ReadHtmlAsync(), StringComparison.Ordinal);
+        using var typed = await browser.SendFormAsync(form, form, ("customer", "7"), ("token", StandInProvider.Token));
+        Assert.Equal(HttpStatusCode.Redirect, typed.StatusCode);
+
+        Bank(2, 18, -1_00, "Kiosk");
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(BankFeedTrouble.Unspecified, (await ListAsync()).Feeds[0].Trouble);
+        Assert.Equal(2, (await home.TransactionsAsync(everyday)).Count);
+    }
+
+    [Fact]
+    public async Task What_a_feed_wants_of_somebody_is_said_without_the_connections_name()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        await home.PostAsync<BankFeed>(Feeds, Connect(first, name: "Private name"));
+        await host.Services.FetchDueAsync(Ct);
+        await MatchAsync(everyday);
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var list = await browser.ReadPageAsync("/prospera/attention");
+        Assert.Contains("Payments fetched for Everyday wait for you", list, StringComparison.Ordinal);
+        Assert.DoesNotContain("Private name", list, StringComparison.Ordinal);
+        // It isn't one of the files that wait.
+        Assert.DoesNotContain("Private name", await browser.ReadPageAsync("/prospera/import"), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_real_companies_are_offered_with_what_to_know_first_and_a_key_of_another_shape_goes_nowhere()
+    {
+        using var api = await CreateAsync(fixture);
+        var providers = (await api.GetAsync<ListFeedProvidersResponse>("/prospera/v1/bank-feed-providers")).Providers;
+        Assert.Equal(["banksync", "redbark"], providers.Select(p => p.Id));
+        using var browser = await fixture.PageClientAsync(ProsperaFixture.NewSubject());
+        foreach (var provider in providers)
+        {
+            var page = await browser.ReadPageAsync($"/prospera/bank-feeds/add?provider={provider.Id}");
+            Assert.All(provider.Before, b => Assert.Contains(b, page, StringComparison.Ordinal));
+            Assert.All(provider.Links, l => Assert.Contains($"href=\"{l.Address}\"", page, StringComparison.Ordinal));
+            await api.PostRawAsync(Feeds, new CreateBankFeedRequest { Provider = provider.Id, Values = { ["api_key"] = "not a key" } }).AssertRefusedAsync(StatusCode.InvalidArgument);
+        }
+    }
+
+    [Fact, Setting("prospera.feeds_at")]
+    public async Task The_next_fetch_is_at_the_time_the_home_chose()
+    {
+        await using var early = fixture.OnNewDatabase(feeds: [first], chosen: ("Prospera:FeedsAt", "05:30"));
+        using var other = await CreateAsync(fixture, early);
+        await other.PostAsync<BankFeed>(Feeds, Connect(first));
+        await early.Services.FetchDueAsync(Ct);
+
+        var next = (await other.GetAsync<ListBankFeedsResponse>(Feeds)).Feeds[0].NextAt.ToDateTimeOffset();
+        var there = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).TimeOfDay;
+        Assert.InRange(there, new(5, 30, 0), new(5, 51, 0));
+    }
+
+    [Fact]
+    public async Task Nobody_without_the_role_gets_to_any_of_it()
+    {
+        using var child = await fixture.ApiClientAsync(host, ProsperaFixture.Child, ProsperaFixture.NewSubject("child"));
+        using var nobody = await fixture.ApiClientAsync(host, null, "");
+        await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        await host.Services.FetchDueAsync(Ct);
+        var feed = (await ListAsync()).Feeds[0];
+        var at = feed.Banks[0].Accounts[0].Id;
+        foreach (var address in (string[])[Feeds, "/prospera/v1/bank-feed-providers", $"{Accounts}/{at}"])
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync(address, Ct)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync(address, Ct)).StatusCode);
+        }
+
+        foreach (var (address, body) in ((string, IMessage)[])[(Feeds, Connect(first)), ($"{Feeds}/{feed.Id}:setKey", new SetBankFeedKeyRequest()), ($"{Feeds}/{feed.Id}:pause", new PauseBankFeedRequest { IsPaused = true }), ($"{Feeds}/{feed.Id}:fetch", new FetchBankFeedRequest()),
+            ($"{Accounts}/{at}:match", new MatchBankFeedAccountRequest()), ($"{Accounts}/{at}:answerSigns", new AnswerBankFeedSignsRequest()), ($"{Accounts}/{at}:restart", new RestartBankFeedAccountRequest()), ($"{Accounts}/{at}:bringBack", new BringBackLeftOutRequest())])
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await child.CallRawAsync(HttpMethod.Post, address, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.CallRawAsync(HttpMethod.Post, address, body)).StatusCode);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.CallRawAsync(HttpMethod.Delete, $"{Feeds}/{feed.Id}")).StatusCode);
+        Assert.False((await ListAsync()).Feeds[0].IsPaused);
+        using var browser = host.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new("https://localhost") });
+        foreach (var page in (string[])["/prospera/bank-feeds", "/prospera/bank-feeds/add", $"/prospera/bank-feeds/{feed.Id}/key", $"/prospera/bank-feeds/{feed.Id}/remove", $"/prospera/bank-feeds/accounts/{at}", $"/prospera/bank-feeds/accounts/{at}/match", $"/prospera/bank-feeds/accounts/{at}/new"])
+        {
+            Assert.Equal(HttpStatusCode.Redirect, (await browser.GetAsync(page, Ct)).StatusCode);
+        }
+    }
+
+    private static CreateBankFeedRequest Connect(StandInProvider provider, string token = StandInProvider.Token, string name = "") =>
+        new() { Provider = provider.Info.Id, Name = name, Values = { ["customer"] = "7", ["token"] = token } };
+
+    /// <summary>A payment at the first company's bank, in December 2026. The balance there follows it.</summary>
+    private void Bank(int number, int day, long cents, string words)
+    {
+        first.Settled["acc-1"].Add(new($"p-{number}", new(2026, 12, day), Math.Abs(cents), cents > 0, words));
+        var (name, digits, balance) = first.Accounts["acc-1"];
+        first.Accounts["acc-1"] = (name, digits, balance + cents);
+    }
+
+    /// <summary>Connects to the first company, matches its account and fetches it for the first time.</summary>
+    private async Task<BankFeedAccount> MatchedAsync(Account? to = null)
+    {
+        await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        await host.Services.FetchDueAsync(Ct);
+        return await MatchAsync(to ?? everyday);
+    }
+
+    private async Task<BankFeedAccount> MatchAsync(Account to)
+    {
+        var at = (await ListAsync()).Feeds[0].Banks[0].Accounts[0];
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:match", new MatchBankFeedAccountRequest { Version = at.Version, AccountId = to.Id });
+        await host.Services.FetchDueAsync(Ct);
+        return await AccountAsync(at.Id);
+    }
+
+    private Task<ListBankFeedsResponse> ListAsync() => home.GetAsync<ListBankFeedsResponse>(Feeds);
+
+    private async Task<BankFeedAccount> AccountAsync(string id) => (await ListAsync()).Feeds.SelectMany(f => f.Banks).SelectMany(b => b.Accounts).Single(a => a.Id == id);
+
+    private async Task<ImportPreview> WaitingAsync(string id) => await home.GetAsync<ImportPreview>($"/prospera/v1/imports/{(await AccountAsync(id)).WaitingImportId}/preview");
+
+    /// <summary>Saves it as it is ticked to begin with.</summary>
+    private Task<Import> ConfirmAsync(ImportPreview preview, OpeningBalance? opening = null) =>
+        home.PostAsync<Import>($"/prospera/v1/imports/{preview.Import.Id}:confirm", new ConfirmImportRequest { Version = preview.Import.Version, PlanToken = preview.PlanToken, NewOpening = opening });
+
+    private StartImportRequest FileOf(params string[] rows) =>
+        new() { AccountId = everyday.Id, FileName = "bank.csv", Content = ByteString.CopyFromUtf8("Date,Amount,Description\n" + string.Concat(rows.Select(r => r + "\n"))) };
+
+    private async Task FileAsync(params string[] rows)
+    {
+        var draft = await home.PostAsync<Import>("/prospera/v1/imports", FileOf(rows));
+        await home.PostAsync<Import>($"/prospera/v1/imports/{draft.Id}:confirm", new ConfirmImportRequest { Version = draft.Version });
+    }
+
+    private Task<T> DatabaseAsync<T>(Func<ProsperaDbContext, Task<T>> work) => fixture.WithDatabaseAsync(work, host);
+}

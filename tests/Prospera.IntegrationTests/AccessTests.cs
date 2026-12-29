@@ -13,6 +13,8 @@ public class AccessTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixtur
     [Theory]
     [InlineData("/prospera/v1/me")]
     [InlineData("/prospera/v1/people")]
+    [InlineData("/prospera/v1/bank-feeds")]
+    [InlineData("/prospera/v1/bank-feed-providers")]
     [InlineData("/prospera/v1/no-such-route")]
     public async Task No_token_is_401(string url)
     {
@@ -27,6 +29,8 @@ public class AccessTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixtur
     [Theory]
     [InlineData("/prospera/v1/me")]
     [InlineData("/prospera/v1/people")]
+    [InlineData("/prospera/v1/bank-feeds")]
+    [InlineData("/prospera/v1/bank-feed-providers")]
     public async Task No_role_is_403(string url)
     {
         using var client = await fixture.ApiClientAsync(ProsperaFixture.NoRole);

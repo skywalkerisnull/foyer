@@ -23,7 +23,9 @@ internal static class AllPages
     /// <param name="rule">The address that a rule's panels are under.</param>
     /// <param name="report">The address of a shares report being checked.</param>
     /// <param name="due">The address of one date a recurring item is due, which has the item's own before it; null when there is none.</param>
-    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string category, string rule, string report, string? due = null)
+    /// <param name="feed">The address that a bank connection's panels are under; null when there is none.</param>
+    /// <param name="fed">The address of an account at a bank; null when there is none.</param>
+    public static IReadOnlyList<string> Addresses(string account, string draft, string envelope, string scenario, string holding, string payment, string person, string goal, string change, string transaction, string imported, string category, string rule, string report, string? due = null, string? feed = null, string? fed = null)
     {
         var accountId = account.Split("/prospera/accounts/")[1];
         var item = due?[..due.LastIndexOf('/')] ?? "/prospera/recurring";
@@ -112,6 +114,11 @@ internal static class AllPages
             ["/prospera/shares/{account:guid}/{security:guid}/splits/{date}/delete"] = holding + "/splits/2026-12-10/delete",
             ["/prospera/shares/{account:guid}/{security:guid}/entries/{entry:guid}/edit"] = $"{holding}/entries/{accountId}/edit",
             ["/prospera/shares/{account:guid}/{security:guid}/entries/{entry:guid}/delete"] = $"{holding}/entries/{accountId}/delete",
+            ["/prospera/bank-feeds/{id:guid}/key"] = feed is null ? "/prospera/bank-feeds" : feed + "/key",
+            ["/prospera/bank-feeds/{id:guid}/remove"] = feed is null ? "/prospera/bank-feeds" : feed + "/remove",
+            ["/prospera/bank-feeds/accounts/{id:guid}"] = fed ?? "/prospera/bank-feeds",
+            ["/prospera/bank-feeds/accounts/{id:guid}/match"] = fed is null ? "/prospera/bank-feeds" : fed + "/match",
+            ["/prospera/bank-feeds/accounts/{id:guid}/new"] = fed is null ? "/prospera/bank-feeds" : fed + "/new",
             ["/prospera/categories/{Id}/edit"] = category + "/edit",
             ["/prospera/categories/{Id}/archive"] = category + "/archive",
             ["/prospera/categories/{Id}/delete"] = category + "/delete",

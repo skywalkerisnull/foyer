@@ -3,6 +3,7 @@ using Deque.AxeCore.Playwright;
 using Microsoft.Playwright;
 using Prospera.Contracts.V1;
 using Prospera.IntegrationTests;
+using Prospera.UnitTests.Feeds;
 
 namespace Prospera.EndToEndTests;
 
@@ -17,7 +18,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
     [Fact]
     public async Task Every_page_is_in_order()
     {
-        await using var scene = await Scene.StartAsync(fixture);
+        var bank = new StandInProvider { ConsentEnds = new(2026, 12, 30, 2, 0, 0, TimeSpan.Zero) };
+        await using var scene = await Scene.StartAsync(fixture, [bank]);
         var opened = new System.Collections.Concurrent.ConcurrentDictionary<string, bool>();
         var (envelope, scenario) = await scene.SetUpAsync();
         // For the money flow: on through a holding account, some of it and back.
@@ -72,10 +74,12 @@ public sealed class PageCheckTests(E2eFixture fixture)
         var asking = new Uri(phone.Url).AbsolutePath;
         await phone.ChooseFileAsync(scene.Host.BaseUrl, Uploads.Csv("Date,Description,Amount\n25/12/2026,Hardware,-31.00\nnonsense,Bad date,-1.00\n"));
         await phone.ChooseAccountAsync("Everyday");
+        // A connected bank: one account with a fetch to look through, one nobody has matched, and a yes that ends soon.
+        var (feed, fed, fetched) = await FeedAsync();
         var addresses = AllPages.Addresses($"/prospera/accounts/{scene.Loan.Id}", new Uri(phone.Url).AbsolutePath, envelope, scenario, scene.Holding, waiting, $"/prospera/people/{scene.Alex.Id}", await scene.GoalAsync("Winter power bills"), await scene.ChangeAsync(scenario), $"/prospera/transactions/{linked.Id}", imported,
                 $"/prospera/categories/{scene.Category("Groceries")}", $"/prospera/rules/{(await scene.Api.CallAsync<ListRulesResponse>(HttpMethod.Get, "/prospera/v1/rules")).Rules[0].Id}", report,
-                $"/prospera/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
-            .Concat(["/prospera/recurring?show=year", "/prospera/categories?view=rules", "/prospera/changes?what=rules", scene.SetAside, "/prospera/accounts?by=goals", scene.Offset + "?became=offset", $"/prospera/accounts/{scene.Shares.Id}", "/prospera/shares/add?kind=already-own", "/prospera/shares/add?kind=sell", $"/prospera/accounts/{scene.Everyday.Id}", $"/prospera/week/settings/accounts/{scene.Everyday.Id}", $"/prospera/week?budget={scene.Alex.Id}", $"/prospera/week?budget={scene.Alex.Id}&view=month", "/prospera/week/starts?starts=Sunday", "/prospera/recurring/add?kind=bill", "/prospera/recurring?show=weeks", "/prospera/recurring?show=all", $"/prospera/forecast?years=30&who={scene.Alex.Id}", "/prospera/forecast?show=balances", "/prospera/forecast?show=worth&people=1", "/prospera/forecast?show=debts", "/prospera/forecast/events?month=2027-01", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Trip"), "/prospera/whatif?show=worth", scenario + "?show=worth", scenario + "/changes/add?add=item", "/prospera/whatif/new?start=property", "/prospera/search?q=e", "/prospera/search?q=zebra", $"/prospera/flow?pay={pay.Id}", $"/prospera/flow?account={scene.Everyday.Id}", "/prospera/flow?view=planned", "/prospera/flow?view=categories", $"/prospera/transactions/{bought.Id}", $"/prospera/transactions/{bought.Id}/split", "/prospera/transactions?tick=all", "/prospera/transfers?show=linked", "/prospera/transfers?show=confirmed", "/prospera/transfers?show=unsure", "/prospera/import?show=all",
+                $"/prospera/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}", feed, fed)
+            .Concat([fetched, "/prospera/bank-feeds/add?provider=standin", "/prospera/recurring?show=year", "/prospera/categories?view=rules", "/prospera/changes?what=rules", scene.SetAside, "/prospera/accounts?by=goals", scene.Offset + "?became=offset", $"/prospera/accounts/{scene.Shares.Id}", "/prospera/shares/add?kind=already-own", "/prospera/shares/add?kind=sell", $"/prospera/accounts/{scene.Everyday.Id}", $"/prospera/week/settings/accounts/{scene.Everyday.Id}", $"/prospera/week?budget={scene.Alex.Id}", $"/prospera/week?budget={scene.Alex.Id}&view=month", "/prospera/week/starts?starts=Sunday", "/prospera/recurring/add?kind=bill", "/prospera/recurring?show=weeks", "/prospera/recurring?show=all", $"/prospera/forecast?years=30&who={scene.Alex.Id}", "/prospera/forecast?show=balances", "/prospera/forecast?show=worth&people=1", "/prospera/forecast?show=debts", "/prospera/forecast/events?month=2027-01", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Trip"), "/prospera/whatif?show=worth", scenario + "?show=worth", scenario + "/changes/add?add=item", "/prospera/whatif/new?start=property", "/prospera/search?q=e", "/prospera/search?q=zebra", $"/prospera/flow?pay={pay.Id}", $"/prospera/flow?account={scene.Everyday.Id}", "/prospera/flow?view=planned", "/prospera/flow?view=categories", $"/prospera/transactions/{bought.Id}", $"/prospera/transactions/{bought.Id}/split", "/prospera/transactions?tick=all", "/prospera/transfers?show=linked", "/prospera/transfers?show=confirmed", "/prospera/transfers?show=unsure", "/prospera/import?show=all",
                 $"/prospera/import/{noted.Id}", imported, imported + "?remove=true", asking, brought, brought + "/undo"]).Concat(scene.AccountPanels).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
@@ -104,6 +108,24 @@ public sealed class PageCheckTests(E2eFixture fixture)
 
         var found = early.Concat(problems.SelectMany(p => p)).Concat(await scene.OfferedWithoutPermissionAsync(addresses)).Distinct().ToList();
         Assert.True(found.Count == 0, string.Join(Environment.NewLine, found));
+
+        async Task<(string Feed, string Account, string Import)> FeedAsync()
+        {
+            const string at = "/prospera/bank-feeds";
+            var into = await scene.AddAccountAsync("Fetched account", AccountKind.Transaction, 0, "4321");
+            bank.Accounts["acc-1"] = ("Everyday Example", "00114321", 20_000);
+            bank.Accounts["acc-2"] = ("An account at a bank that gives a long name to everything it has", "00118765", 1_000);
+            bank.Settled["acc-1"] = [new("p-1", new(2026, 12, 20), 25_000, true, "Transfer in"), new("p-2", new(2026, 12, 21), 5_000, false, "Corner Grocer")];
+            bank.Settled["acc-2"] = [];
+            var connected = await scene.Api.CallAsync<BankFeed>(HttpMethod.Post, "/prospera/v1/bank-feeds", new CreateBankFeedRequest { Provider = StandInProvider.Id, Values = { ["customer"] = "7", ["token"] = StandInProvider.Token } });
+            await scene.Host.Services.FetchDueAsync(TestContext.Current.CancellationToken);
+            var one = (await AccountsAsync()).Single(a => a.LastFour == "4321");
+            await scene.Api.CallAsync<BankFeedAccount>(HttpMethod.Post, $"/prospera/v1/bank-feed-accounts/{one.Id}:match", new MatchBankFeedAccountRequest { Version = one.Version, AccountId = into.Id });
+            await scene.Host.Services.FetchDueAsync(TestContext.Current.CancellationToken);
+            return ($"{at}/{connected.Id}", $"{at}/accounts/{one.Id}", $"/prospera/import/{(await AccountsAsync()).Single(a => a.Id == one.Id).WaitingImportId}");
+
+            async Task<IReadOnlyList<BankFeedAccount>> AccountsAsync() => [.. (await scene.Api.CallAsync<ListBankFeedsResponse>(HttpMethod.Get, "/prospera/v1/bank-feeds")).Feeds.SelectMany(f => f.Banks).SelectMany(b => b.Accounts)];
+        }
 
         async Task<List<string>> CheckAsync(IPage page, string on, IEnumerable<string> urls)
         {

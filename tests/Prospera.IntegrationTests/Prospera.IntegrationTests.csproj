@@ -27,6 +27,7 @@
   <ItemGroup>
     <Compile Include="../Support/*.cs" LinkBase="Support" />
     <Compile Include="../Prospera.UnitTests/Excel/ExcelFile.cs" Link="ExcelFile.cs" />
+    <Compile Include="../Prospera.UnitTests/Feeds/StandInProvider.cs" Link="StandInProvider.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="../Prospera.UnitTests/Holdings/Samples/*" LinkBase="Holdings/Samples" CopyToOutputDirectory="PreserveNewest" />

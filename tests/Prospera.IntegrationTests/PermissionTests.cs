@@ -28,10 +28,12 @@ public class PermissionTests(Services services)
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListShareReports ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
+        ListFeedProviders ListBankFeeds GetBankFeedAccount
         LinkMe AllowAssistant StopAssistant
         """;
 
     private const string Changes = """
+        CreateBankFeed SetBankFeedKey PauseBankFeed FetchBankFeed DeleteBankFeed MatchBankFeedAccount AnswerBankFeedSigns RestartBankFeedAccount BringBackLeftOut
         ConfirmShareReport DiscardShareReport ChangeWeekStart SetMovementWords SetShareReportAccount StartShareReport UndoShareReport
         PrepareImports PutBack SetBankCategories StartAgain UndoImports AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
         CreateAccount CreateCategory CreateEntry CreateEnvelope CreateGoal CreateLoan CreatePerson CreateRecurringItem CreateRule CreateScenario CreateTransaction DeleteAccount DeleteCategory

@@ -11,7 +11,9 @@ public sealed record StandInPayment(string Id, DateOnly Date, long Cents, bool I
 /// Another company than BankSync, with other habits, to keep <see cref="IBankFeedProvider"/> from fitting only the one: it has a second thing to type, tells which way money went in a word, gives the newest first
 /// and a page at a time, never more than so many rows for one question, keeps what is on its way apart, has consents that say when they end, and gives the balances of many accounts at once with how fresh they are.
 /// </summary>
-public sealed class StandInProvider : IBankFeedProvider
+/// <param name="id">Another short name, for a home with two companies.</param>
+/// <param name="name">What that one calls itself.</param>
+public sealed class StandInProvider(string id = StandInProvider.Id, string name = "Stand-in") : IBankFeedProvider
 {
     public const string Id = "standin";
     public const string Token = "invented-token";
@@ -23,12 +25,14 @@ public sealed class StandInProvider : IBankFeedProvider
     public bool ConsentIsOver { get; set; }
     public FeedTrouble? Fails { get; set; }
     public DateTimeOffset? FreshAt { get; set; }
+    /// <summary>The company's id of the bank: another one once somebody approved it again.</summary>
+    public string Consent { get; set; } = "consent-1";
     public Dictionary<string, (string Name, string Number, long BalanceCents)> Accounts { get; } = [];
     public Dictionary<string, List<StandInPayment>> Settled { get; } = [];
     /// <summary>The first day it has; it says so when asked for one before.</summary>
     public DateOnly Goes { get; set; } = new(2020, 1, 1);
 
-    public FeedProviderInfo Info { get; } = new(Id, "Stand-in", [new("customer", "Customer number", "On its first page.", false), new("token", "Token", "Under Keys.", true)],
+    public FeedProviderInfo Info { get; } = new(id, name, [new("customer", "Customer number", "On its first page.", false), new("token", "Token", "Under Keys.", true)],
         ["Nobody’s bank is read."], [new("Prices", new("https://standin.example/prices"))], new("https://standin.example/"), TimeSpan.Zero);
 
     public IReadOnlyDictionary<string, string> Wrong(IReadOnlyDictionary<string, string> values) =>
@@ -44,14 +48,14 @@ public sealed class StandInProvider : IBankFeedProvider
     {
         await AskAsync(access, ct);
         return ConsentIsOver
-            ? [new("consent-1", "Example Bank", [], FeedTrouble.ApprovalNeeded, new("https://standin.example/consents/1"), ConsentEnds)]
-            : [new("consent-1", "Example Bank", [.. Accounts.Select(a => new FeedBankAccount(new("consent-1", a.Key), FileAccount.Of(a.Value.Number, name: a.Value.Name, bank: "Example Bank")))], ApprovedUntil: ConsentEnds)];
+            ? [new(Consent, "Example Bank", [], FeedTrouble.ApprovalNeeded, new("https://standin.example/consents/1"), ConsentEnds)]
+            : [new(Consent, "Example Bank", [.. Accounts.Select(a => new FeedBankAccount(new(Consent, a.Key), FileAccount.Of(a.Value.Number, name: a.Value.Name, bank: "Example Bank")))], ApprovedUntil: ConsentEnds)];
     }
 
     public async Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var first = from < Goes ? Goes : from;
-        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(Id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to);
+        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to);
     }
 
     public async Task<IReadOnlyDictionary<FeedAccountRef, FeedBalance>> BalancesAsync(FeedAccess access, IReadOnlyCollection<FeedAccountRef> accounts, CancellationToken ct)
