@@ -1,5 +1,4 @@
 using Prospera.Contracts.V1;
-using Foyer.Tests;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -27,13 +26,10 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
     }
 
     /// <summary>$100 saved each fortnight for a year, and $3,000 taken out four weeks ago for a holiday.</summary>
-    [Theory, Setting("prospera.forecast_learns")]
-    [InlineData(null)]
-    [InlineData("13")]
-    [InlineData("104")]
-    public async Task Savings_that_grow_go_on_growing_after_a_large_withdrawal(string? weeks)
+    [Fact]
+    public async Task Savings_that_grow_go_on_growing_after_a_large_withdrawal()
     {
-        await using var host = fixture.OnNewDatabase(Today, chosen: weeks is null ? null : ("Prospera:ForecastLearns", weeks));
+        await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
         var everyday = await home.AddAsync(opening: 50_000_00);
         var savings = await home.AddAsync(AccountKind.Savings, opening: 20_000_00);
@@ -52,21 +48,24 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.Equal(everyday.Id, said.AccountId);
     }
 
-    /// <summary>A pay that rose in September is recurring at what it is now, so the months before aren't other money besides it.</summary>
+    /// <summary>$5,000 paid off a loan without terms, once. Both sides have it, so nothing is gained from nowhere.</summary>
     [Fact]
-    public async Task A_pay_from_before_a_rise_is_not_other_money()
+    public async Task A_one_off_to_a_loan_without_terms_is_on_both_sides_or_neither()
     {
         await using var host = fixture.OnNewDatabase(Today);
         using var home = await CreateAsync(fixture, host);
-        var everyday = await home.AddAsync(opening: 10_000_00);
-        for (var month = 1; month <= 12; month++) await home.SpendAsync(everyday, Day(2026, month, 15), month < 9 ? 5_000_00 : 5_600_00, "Any Employer");
+        var everyday = await home.AddAsync(opening: 50_000_00);
+        var request = home.NewAccount(AccountKind.CarLoan, -30_000_00);
+        request.Source = BalanceSource.Transactions;
+        var loan = await home.AddAsync(request);
+        for (var on = new DateOnly(2026, 1, 9); on < Today; on = on.AddDays(14)) await MoveAsync(home, everyday, loan, on, 100_00);
+        await MoveAsync(home, everyday, loan, new(2026, 11, 30), 5_000_00);
         await home.SpendAsync(everyday, Day(2026, 12, 27), -1);
-        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
-        {
-            Name = "Pay", Kind = RecurringKind.Income, AccountId = everyday.Id, AmountCents = 5_600_00, Frequency = Frequency.Monthly, FirstDue = Day(2027, 1, 15), MatchText = "Any Employer",
-            CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
-        });
 
-        Assert.DoesNotContain((await RunAsync(home)).Gaps, g => g.Kind is ForecastGapKind.OtherIncomeFromHistory);
+        var run = await RunAsync(home);
+
+        var (cash, owed) = (BalancesOf(run, everyday), BalancesOf(run, loan));
+        // To the cent a week that averages are rounded by, and the cent of spending.
+        Assert.InRange(Math.Abs(cash[^1] - cash[0] + owed[^1] - owed[0]), 0, 2_00);
     }
 }
