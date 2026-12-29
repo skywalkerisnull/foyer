@@ -15,8 +15,8 @@ internal static class ServersOwn
         "Camera", "Ecowitt", "Coles",
     ];
 
-    // The one key a part's setting already had elsewhere. What a server's files say of it goes on being read.
-    private static readonly (string Part, string Key) FromBefore = ("mise", "Coles:Enabled");
+    // The keys a part's setting already had elsewhere. What a server's files say of one goes on being read.
+    private static readonly (string Part, string Key)[] FromBefore = [("mise", "Coles:Enabled"), ("feeding", "Ecowitt:PollMinutes")];
 
     public static bool Has(string key) => Keys.Any(k => IsUnder(key, k));
 
@@ -24,7 +24,7 @@ internal static class ServersOwn
     public static bool HasSection(string part) => Keys.Any(k => k.Split(':')[0].Equals(part, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether a setting may have this key. A part's is under the part's own name, so nothing has to be thought of here for it to be refused.</summary>
-    public static bool Allows(string part, string key) => part == ModuleSet.Home ? key.Contains(':') && !Has(key) : (part, key) == FromBefore || (IsUnder(key, part) && key.Length > part.Length + 1);
+    public static bool Allows(string part, string key) => part == ModuleSet.Home ? key.Contains(':') && !Has(key) : FromBefore.Contains((part, key)) || (IsUnder(key, part) && key.Length > part.Length + 1);
 
     /// <summary>The people a key names, by what they sign in with, commas between.</summary>
     public static IReadOnlyList<string> Named(IConfiguration configuration, string key) =>

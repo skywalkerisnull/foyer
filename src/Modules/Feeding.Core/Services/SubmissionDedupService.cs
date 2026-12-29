@@ -25,7 +25,7 @@ public class SubmissionDedupService
     private readonly IMemoryCache _cache;
 
     /// <summary>How long a (operation, submissionKey) pair is remembered.</summary>
-    public static readonly TimeSpan TimeToLive = TimeSpan.FromMinutes(5);
+    public Func<TimeSpan> TimeToLive { get; init; } = () => TimeSpan.FromMinutes(5);
 
     public SubmissionDedupService(IMemoryCache cache)
     {
@@ -55,7 +55,7 @@ public class SubmissionDedupService
         }
 
         var result = await create();
-        _cache.Set(cacheKey, result, TimeToLive);
+        _cache.Set(cacheKey, result, TimeToLive());
         return result;
     }
 

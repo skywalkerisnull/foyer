@@ -1,5 +1,6 @@
 @inject FeedingClient Api
 @inject Household Home
+@inject Ways Ways
 <LogShell Name="log-feed">
     @if (began is not null)
     {
@@ -24,10 +25,10 @@
     </fieldset>
     <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
     <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
-    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="10" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? expressed)" Suggest="suggestedExpressed" />
+    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? expressed)" Suggest="suggestedExpressed" />
     @if (Formula)
     {
-    <Field Name="formula_ml" Label="Formula, mL" Step="10" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
+    <Field Name="formula_ml" Label="Formula, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
     }
     @if (VitaminD)
     {

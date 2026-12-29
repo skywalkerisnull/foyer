@@ -106,7 +106,7 @@
                         }
                         @if (lately.Count > Most)
                         {
-                            <div class="btns"><a class="btn" href="@Api.To("/feeding/observations?kind=medicine")">Every dose in 90 days</a></div>
+                            <div class="btns"><a class="btn" href="@Api.To("/feeding/observations?kind=medicine")">Every dose in @Ways.ObservationDays days</a></div>
                         }
                     </details>
                 </div>
@@ -123,7 +123,8 @@
 }
 
 @code {
-    private const int Days = 14, Most = 10;
+    private const int Most = 10;
+    private int Days => Ways.Get(FeedingSettings.DosesListed);
     private sealed record Given(string Kind, int Id, Google.Protobuf.WellKnownTypes.Timestamp Time, string Notes);
 
     [SupplyParameterFromQuery] private string? Done { get; set; }

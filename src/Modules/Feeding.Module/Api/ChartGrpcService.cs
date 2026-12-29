@@ -13,7 +13,7 @@ using Microsoft.Extensions.Configuration;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration, IFeatures features) : ChartService.ChartServiceBase
+internal sealed class ChartGrpcService(Records records, BabyProfileService profile, IDbContextFactory<FeedingContext> contexts, IConfiguration configuration, IFeatures features, Ways ways, IWeeks weeks) : ChartService.ChartServiceBase
 {
     private const int MostDays = 366;
     private const string Iso = "yyyy-MM-dd";
@@ -85,6 +85,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
 
         // Under way, but today isn't among the days asked for.
         var ended = slept.Select(s => (s.StartTime, End: s.EndTime ?? now)).Where(s => s.End >= from && s.End < to).ToList();
+        var night = ways.Night(WhoseRecords.Baby);
         foreach (var (start, end) in ended)
         {
             var day = Day(end);
@@ -97,7 +98,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             // From its times: the length kept beside them has been wrong.
             var minutes = (int)Math.Max(0, (end - start).TotalMinutes);
             day.Sleeps++;
-            if (LocalTimes.ToLocal(start, zone).Hour is >= 18 or < 6) day.NightMinutes += minutes; else day.DayMinutes += minutes;
+            if (night.Has(TimeOnly.FromDateTime(LocalTimes.ToLocal(start, zone)))) day.NightMinutes += minutes; else day.DayMinutes += minutes;
             day.LongestSleepMinutes = Math.Max(day.LongestSleepMinutes, minutes);
         }
 
@@ -197,13 +198,15 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
     public override async Task<ListSolidsWeeksResponse> ListSolidsWeeks(ListSolidsWeeksRequest request, ServerCallContext context)
     {
         var (_, first, last, _, _) = Range(request.First, request.Last, "UTC");
-        (first, last) = (Monday(first), Monday(last).AddDays(6));
+        var starts = weeks.Home;
+        DateOnly Week(DateOnly day) => IWeeks.StartOf(day, starts);
+        (first, last) = (Week(first), Week(last).AddDays(6));
         var ct = context.CancellationToken;
         await using var db = await contexts.CreateDbContextAsync(ct);
         var given = await db.SolidFoodLogs.Where(l => l.LogDate >= first && l.LogDate <= last).Select(l => new { l.LogDate, l.FoodId }).Distinct().ToListAsync(ct);
         var allergens = await db.SolidFoods.IgnoreQueryFilters([FeedingContext.Deleted]).Where(f => f.Classifications.Any(c => c.Name == "Allergen")).Select(f => f.Id).ToHashSetAsync(ct);
-        var reactions = (await db.FoodReactions.Where(r => r.ReactionDate >= first && r.ReactionDate <= last).Select(r => r.ReactionDate).ToListAsync(ct)).ToLookup(Monday);
-        var foods = given.ToLookup(l => Monday(l.LogDate), l => l.FoodId);
+        var reactions = (await db.FoodReactions.Where(r => r.ReactionDate >= first && r.ReactionDate <= last).Select(r => r.ReactionDate).ToListAsync(ct)).ToLookup(Week);
+        var foods = given.ToLookup(l => Week(l.LogDate), l => l.FoodId);
         return new()
         {
             Weeks =
@@ -257,7 +260,6 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         return zone;
     }
 
-    private static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
     private static int Period(Models.Medications.MedicineLimits l) => l.PeriodHours ?? 24;
 
     /// <summary>In months of the standard, which are a twelfth of a year.</summary>

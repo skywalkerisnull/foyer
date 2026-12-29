@@ -8,11 +8,8 @@ namespace Feeding.Module.Web;
 /// Who is watching the camera. The picture goes straight from the gateway to the browser, so Foyer's gate isn't on its way: a browser says every
 /// half a minute that it's still watching, through that gate, and one that can't any more has its picture ended at the gateway.
 /// </summary>
-internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider clock, ILogger<CameraWatchers> log) : BackgroundService
+internal sealed class CameraWatchers(IHttpClientFactory clients, Ways ways, TimeProvider clock, ILogger<CameraWatchers> log) : BackgroundService
 {
-    /// <summary>Long enough for a page behind others, which a browser wakes once a minute.</summary>
-    public static readonly TimeSpan Longest = TimeSpan.FromSeconds(150);
-    private const int Most = 10;
     private readonly ConcurrentDictionary<string, (string Person, string At, long Seen, bool Shut)> watching = new();
 
     /// <summary>One the gateway has just begun.</summary>
@@ -21,7 +18,7 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider cl
     /// <summary>False when it's someone else's. One not known here was begun before this server was, if it looks like the gateway's: more than a few aren't.</summary>
     public bool Saw(string session, string person, string at)
     {
-        if (!watching.ContainsKey(session) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Value.Person == person) >= Most)) return false;
+        if (!watching.ContainsKey(session) && (!Guid.TryParse(session, out _) || watching.Count(w => w.Value.Person == person) >= ways.Get(FeedingSettings.CameraWatching))) return false;
         var now = watching.AddOrUpdate(session, _ => (person, at, clock.GetTimestamp(), false), (_, was) => was.Person == person ? was with { Seen = clock.GetTimestamp() } : was);
         return now.Person == person;
     }
@@ -37,7 +34,7 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, TimeProvider cl
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30), clock);
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await EndAsync(Longest, stoppingToken);
+        while (await timer.WaitForNextTickAsync(stoppingToken)) await EndAsync(ways.Get(FeedingSettings.CameraUnwatched), stoppingToken);
     }
 
     /// <summary>Ends those shut out, and those not heard from for that long. One the gateway doesn't answer about is tried again next time.</summary>

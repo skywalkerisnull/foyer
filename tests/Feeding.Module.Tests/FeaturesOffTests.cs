@@ -304,7 +304,18 @@ public class FeaturesOffTests(Containers containers)
         page = Browsing.Inside(await adult.PageAsync($"/feeding/baby?baby={second}"));
         Assert.Single(System.Text.RegularExpressions.Regex.Matches(page, "Same as everyone</button>"));
         var back = new Dictionary<string, string>(fields) { ["seen"] = "true" };
-        using (var newer = await adult.PostAsync(action + "/reset", new FormUrlEncodedContent(back), Ct)) Assert.Contains("done=feature-not", newer.Headers.Location!.ToString(), StringComparison.Ordinal);
+        using (var newer = await adult.PostAsync(action + "/reset", new FormUrlEncodedContent(back), Ct)) 
+        {
+            // It says which wasn't changed, and that's where it leads: in the row itself, as in Foyer's own settings.
+            var why = newer.Headers.Location!.ToString();
+            Assert.Contains("done=feature-not&refused=on-solids&", why, StringComparison.Ordinal);
+            Assert.EndsWith("#on-solids-wrong", why, StringComparison.Ordinal);
+            var refused = Browsing.Inside(await adult.PageAsync(why));
+            Assert.Matches("(?s)value=\"feeding.solids\"(?:(?!</form>).)*<p class=\"wrong\" id=\"on-solids-wrong\">That wasn.{1,6}t changed. Try again.</p>(?:(?!</form>).)*aria-describedby=\"on-solids-about on-solids-wrong\"", refused);
+            Assert.Single(System.Text.RegularExpressions.Regex.Matches(refused, "That wasn.{1,6}t changed"));
+        }
+
+
         back["seen"] = "false";
         using (var same = await adult.PostAsync(action + "/reset", new FormUrlEncodedContent(back), Ct)) Assert.Contains("done=feature&", same.Headers.Location!.ToString(), StringComparison.Ordinal);
         await UntilAsync(HttpStatusCode.OK);

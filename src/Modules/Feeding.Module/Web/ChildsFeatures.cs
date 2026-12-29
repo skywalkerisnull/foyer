@@ -79,17 +79,22 @@ internal static class ChildsFeaturesEndpoints
     {
         // The switch comes after a hidden "false", which is all there is when it's off.
         routes.MapPost("/baby/features", ([FromForm] IFormCollection form, FeedingClient api, ChildsFeatures features, HttpContext http, CancellationToken ct) =>
-            SaveAsync(api, http, baby => features.TurnAsync(form["id"].ToString(), baby, form["on"].LastOrDefault() == "true", ct))).WithMetadata(Why);
+            SaveAsync(api, http, form["id"].ToString(), baby => features.TurnAsync(form["id"].ToString(), baby, form["on"].LastOrDefault() == "true", ct))).WithMetadata(Why);
         routes.MapPost("/baby/features/reset", ([FromForm] IFormCollection form, FeedingClient api, ChildsFeatures features, HttpContext http, CancellationToken ct) =>
-            SaveAsync(api, http, baby => features.AsEveryoneAsync(form["id"].ToString(), baby, form["seen"].ToString(), ct))).WithMetadata(Why);
+            SaveAsync(api, http, form["id"].ToString(), baby => features.AsEveryoneAsync(form["id"].ToString(), baby, form["seen"].ToString(), ct))).WithMetadata(Why);
     }
 
     private static NoFeatureAttribute Why => new("It's where they're turned on.");
 
-    private static async Task<IResult> SaveAsync(FeedingClient api, HttpContext http, Func<int, Task<bool>> save)
+    private static async Task<IResult> SaveAsync(FeedingClient api, HttpContext http, string feature, Func<int, Task<bool>> save)
     {
         if (!http.User.IsAdult() || http.User.IsAssistant()) throw new ApiForbiddenException();
-        var done = await api.WhoseAsync() is { } baby && await save(baby);
-        return Results.LocalRedirect(await api.ToAsync($"/feeding/baby?done={(done ? "feature" : "feature-not")}") + "#features");
+        if (await api.WhoseAsync() is { } baby && await save(baby)) return Results.LocalRedirect(await api.ToAsync("/feeding/baby?done=feature") + "#features");
+        // Its address says that it was refused, and which, as Foyer's own settings do: js/foyer.js then goes to why, and so does the browser without it.
+        var row = Switches.All.Any(f => f.ForEach && f.Id == feature) ? RowOf(feature) : "";
+        return Results.LocalRedirect(await api.ToAsync("/feeding/baby?done=feature-not&refused=" + row) + (row.Length > 0 ? $"#{row}-wrong" : "#features"));
     }
+
+    /// <summary>What its row on the child's page is called by.</summary>
+    public static string RowOf(string feature) => "on-" + feature[(FeedingModule.Id.Length + 1)..];
 }

@@ -1,10 +1,11 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
+using Foyer;
 
 namespace Feeding.Module.Web;
 
 /// <summary>Turns the API's figures into charts. A day with nothing recorded is a gap, and today isn't in an average, as it isn't over.</summary>
-public sealed partial class ChartMaker(FeedingClient api, Household home)
+public sealed partial class ChartMaker(FeedingClient api, Household home, Ways ways, IWeeks starts)
 {
     public async Task<Chart> MakeAsync(ChartAt at, CancellationToken ct)
     {
@@ -126,10 +127,11 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
                 ["Hour", "Asleep"], [.. answer.AsleepByHour.Select((share, hour) => (IReadOnlyList<string>)[$"{hour:00}:00", $"{share * 100:0}%"])]);
         }
 
+        var night = ways.Night(await api.WhoseAsync());
         return at.View == "longest"
             ? new($"{Span(Mean(days, d => d.LongestSleepMinutes))} at the longest", Belongs + Average + wrong,
                 [new Plot("Longest sleep", "hours", ["Longest sleep"]) { Colours = ["sleep"], Slots = Slots(at, days, [("", d => d.LongestSleepMinutes / 60d)], v => $"longest {Span(v[0] * 60)}"), Bottom = Dates(at) }.Scaled()], columns, rows)
-            : new($"{Span(Mean(days, d => d.NightMinutes + d.DayMinutes))} a day", $"Night is a sleep begun from 18:00 to before 06:00. {Belongs}{Average}{wrong}",
+            : new($"{Span(Mean(days, d => d.NightMinutes + d.DayMinutes))} a day", $"Night is a sleep begun from {night.Starts:HH:mm} to before {night.Ends:HH:mm}. {Belongs}{Average}{wrong}",
                 [
                     new Plot("Sleep", "hours", ["Night", "Day"])
                     {
@@ -374,7 +376,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         // Weeks are whole, so one that two askings share comes twice, the same.
         foreach (var (start, end) in Askings(at.First, at.Last)) foreach (var w in (await api.ChartSolidsAsync(start, end, ct)).Weeks) weeks[Day(w.Date)] = w;
         if (weeks.Count == 0) return Chart.Nothing("No solid food recorded in this time.");
-        var first = Monday(at.First);
+        var first = Week(at.First);
         var all = Enumerable.Range(0, (at.Last.DayNumber - first.DayNumber) / 7 + 1).Select(n => first.AddDays(7 * n)).ToList();
         // The weeks count different foods. How often allergens were given is in what was eaten, meals and all.
         var allergens = weeks.Values.Any(w => w.Allergens > 0) ? (await api.FoodsAsync(home.Zone.Id, ct, deleted: true)).Where(f => f.Allergen).Select(f => f.Id).ToHashSet() : [];
@@ -383,12 +385,12 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
         {
             foreach (var (start, end) in Askings(first, all[^1].AddDays(6), 91))
                 foreach (var s in await api.ServingsAsync(start, end, ct))
-                    given[Monday(Day(s.Date))] = given.GetValueOrDefault(Monday(Day(s.Date))) + s.Foods.Count(f => allergens.Contains(f.FoodId));
+                    given[Week(Day(s.Date))] = given.GetValueOrDefault(Week(Day(s.Date))) + s.Foods.Count(f => allergens.Contains(f.FoodId));
         }
 
         static string Times(int n) => Words.Count(n, "time", "times");
         IReadOnlyList<(double, string)> bottom = [.. new[] { 0, all.Count / 2, all.Count - 1 }.Distinct().Select(n => ((n + 0.5) / all.Count, Short(all[n])))];
-        return new($"{Words.Count(weeks.Values.Max(w => w.Foods), "food", "foods")} in the fullest week", "Different foods in each week, from Monday. Allergens are egg, nuts, milk and the other common ones.",
+        return new($"{Words.Count(weeks.Values.Max(w => w.Foods), "food", "foods")} in the fullest week", $"Different foods in each week, from {CultureInfo.InvariantCulture.DateTimeFormat.GetDayName(starts.Home)}. Allergens are egg, nuts, milk and the other common ones.",
             [
                 new Plot("Different foods", "foods", ["Allergens", "Other foods"])
                 {
@@ -397,14 +399,15 @@ public sealed partial class ChartMaker(FeedingClient api, Household home)
                 }.Scaled(),
                 .. at.Shows("given") ? [new Plot("Allergens, each time given", "times", ["Allergens given"]) { Colours = ["allergens"], Slots = [.. all.Select(w => given.GetValueOrDefault(w) is > 0 and var n ? new PlotSlot($"Week of {Short(w)}: an allergen {Times(n)}", [n]) : new PlotSlot($"Week of {Short(w)}: no allergens", null))], Bottom = bottom, Whole = true }.Scaled(least: 2)] : (Plot[])[],
                 .. at.Shows("reactions") ? [new Plot("Reactions", "reactions", ["Reactions"]) { Colours = ["reaction"], Slots = [.. all.Select(w => weeks.TryGetValue(w, out var had) && had.Reactions > 0 ? new PlotSlot($"Week of {Short(w)}: {Words.Count(had.Reactions, "reaction", "reactions")}", [had.Reactions]) : new PlotSlot($"Week of {Short(w)}: no reactions", null))], Bottom = bottom, Whole = true }.Scaled(least: 2)] : (Plot[])[],
-            ], ["Week from", "Foods", "Allergens", "Allergens given, times", "Reactions"], [.. weeks.OrderByDescending(w => w.Key).Select(w => (IReadOnlyList<string>)[Date(w.Key) + (w.Key == Monday(home.Today) ? ", so far" : ""), $"{w.Value.Foods}", $"{w.Value.Allergens}", $"{given.GetValueOrDefault(w.Key)}", $"{w.Value.Reactions}"])])
+            ], ["Week from", "Foods", "Allergens", "Allergens given, times", "Reactions"], [.. weeks.OrderByDescending(w => w.Key).Select(w => (IReadOnlyList<string>)[Date(w.Key) + (w.Key == Week(home.Today) ? ", so far" : ""), $"{w.Value.Foods}", $"{w.Value.Allergens}", $"{given.GetValueOrDefault(w.Key)}", $"{w.Value.Reactions}"])])
         {
             Parts = [Bar("allergens", "Allergens"), Bar("foods", "Other foods"), Bar("given", "Each time given", "allergens"), Bar("reactions", "Reactions", "reaction")],
             Sums = [.. at.Last == home.Today ? [("This week", Words.Count(weeks.GetValueOrDefault(all[^1])?.Foods ?? 0, "food", "foods"))] : ((string, string)[])[], ("Allergens given", Times(given.Values.Sum())), ("Reactions", $"{weeks.Values.Sum(w => w.Reactions)}")],
         };
     }
 
-    private static DateOnly Monday(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+    /// <summary>The first day of its week, as the home's weeks start.</summary>
+    private DateOnly Week(DateOnly day) => IWeeks.StartOf(day, starts.Home);
 
     private async Task<Chart> NurseryAsync(ChartAt at, CancellationToken ct)
     {

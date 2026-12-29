@@ -45,7 +45,7 @@
             }
             <div class="sifts">
                 <nav class="seg mini" id="tl-days" aria-label="How many days">
-                    @foreach (var days in TimelineAt.Stretches)
+                    @foreach (var days in at.Offered)
                     {
                         <a href="@((at with { From = null, Days = days }).Url())" aria-label="@days days" aria-current="@(at.From is null && at.Days == days ? "page" : null)">@(days)d</a>
                     }
@@ -78,7 +78,7 @@
                     <div class="field"><label for="from">From</label><input class="box" id="from" type="date" name="from" required min="2001-01-01" max="@Iso(Home.Today)" value="@Iso(first)" /></div>
                     <div class="field"><label for="day">To</label><input class="box" id="day" type="date" name="day" required min="2001-01-01" max="@Iso(Home.Today)" value="@Iso(last)" /></div>
                     <noscript><button class="btn p">Show</button></noscript>
-                    <p class="n">Up to 90 days, counted back from the last day.</p>
+                    <p class="n">Up to @at.Most days, counted back from the last day.</p>
                 </div>
             }
         </form>
@@ -173,7 +173,7 @@
     protected override async Task OnInitializedAsync()
     {
         version = Live.Version;
-        at = TimelineAt.Of(Context.Request.Query) with { Baby = await Api.OneOfSeveralAsync() };
+        at = TimelineAt.Of(Context.Request.Query, Ways) with { Baby = await Api.OneOfSeveralAsync() };
         kinds = [.. Marks.Kinds.Where(k => On[Switches.Of(k.Kind)])];
         // Of those there are: all of them ticked is no filter, and one that's turned off since isn't counted.
         if (!at.ShowsNone && at.Kinds.Count > 0) at = at with { Kinds = [.. at.Kinds.Where(k => kinds.Any(o => (int)o.Kind == k))] };

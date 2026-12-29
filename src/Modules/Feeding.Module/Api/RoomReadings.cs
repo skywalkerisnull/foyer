@@ -12,9 +12,9 @@ using Microsoft.Extensions.Options;
 namespace Feeding.Module.Api;
 
 /// <summary>Takes the house's room temperatures from its sensors' gateway, every few minutes. With several servers one takes each round.</summary>
-internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
+internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceScopeFactory scopes, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IOptions<EcowittOptions> options, Ways ways, TimeProvider clock, ILogger<RoomReadings> log) : BackgroundService
 {
-    private TimeSpan Every => TimeSpan.FromMinutes(Math.Max(1, options.Value.PollMinutes));
+    private TimeSpan Every => TimeSpan.FromMinutes(ways.Get(FeedingSettings.RoomEvery));
     private bool lost;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -33,7 +33,12 @@ internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceSco
         }
 
         using var timer = new PeriodicTimer(every, clock);
-        do await TakeAsync(stoppingToken);
+        do
+        {
+            await TakeAsync(stoppingToken);
+            // Changed in Foyer's settings, it holds from the next.
+            timer.Period = Every;
+        }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 

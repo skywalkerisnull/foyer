@@ -2,6 +2,7 @@
 @inject Household Home
 @inject Rights Rights
 @inject Uses Uses
+@inject Ways Ways
 @* Feeding on Foyer's Home. Its root is a section, as Foyer asks. *@
 @if (today is not null && on is not null || others.Count > 0)
 {
@@ -28,9 +29,9 @@
         {
             <p class="state"><Icon Name="moon" /><span>Awake <Since At="woke" />, since @Home.When(woke)</span></p>
         }
-        @if (Rights.Log && on![Switches.Feeds])
+        @if (Rights.Log && on!.Kind(Button))
         {
-            <div class="btns"><a class="btn" href="/feeding/log/feed@(whose)"><Icon Name="plus" />Log a feed</a></div>
+            <div class="btns"><a class="btn" href="@($"/feeding/log/{Button}{whose}")"><Icon Name="plus" />@Marks.ToLogOne(Button)</a></div>
         }
         @* This card is about one of them, and nobody chose which here. *@
         @foreach (var (id, called, fed) in others)
@@ -41,6 +42,7 @@
 }
 
 @code {
+    private string Button => Ways.Mine(FeedingSettings.CardButton);
     private GetTodayResponse? today;
     private Used? on;
     private string whose = "", name = "";

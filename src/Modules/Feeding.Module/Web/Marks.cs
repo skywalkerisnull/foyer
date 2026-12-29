@@ -49,6 +49,9 @@ internal static class Marks
     public static readonly IReadOnlyList<(string Kind, string Name, string Icon)> ToLog =
         [("feed", "Feed", "feeding"), ("nappy", "Nappy", "nappy"), ("sleep", "Sleep", "moon"), ("solids", "Solids", "mise"), ("dose", "Medicine", "pill"), ("measurement", "Measure", "scale"), ("event", "Event", "star"), ("reaction", "Reaction", "bell")];
 
+    /// <summary>What a button for one says, where it's by itself.</summary>
+    public static string ToLogOne(string kind) => kind switch { "dose" => "Give a medicine", "solids" => "Log solids", "measurement" => "Log a measurement", "event" => "Log an event", _ => $"Log a {NameOf(kind).ToLowerInvariant()}" };
+
     /// <summary>Each kind's own colour, as today's app has it (feeding.css). Never all that tells one from another.</summary>
     public static string Colour(string kind) => $"--k:var(--k-{(kind == "meal" ? "solids" : kind)})";
 

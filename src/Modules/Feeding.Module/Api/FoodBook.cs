@@ -10,14 +10,14 @@ using FoodTier = Feeding.Contracts.V1.FoodTier;
 namespace Feeding.Module.Api;
 
 /// <summary>Every food with what's known of it. What one food is depends on the others: what's made from it, and what's been reacted to.</summary>
-internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
+internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts, Ways ways)
 {
     /// <summary>The field a yes comes in, whose refusal gives the ids to say it with.</summary>
     private const string Yes = "even_if_reacted";
 
     public sealed record Given(DateOnly First, DateOnly Last, int Times, int Lately, DateTime Began = default, string? Meal = null);
 
-    public sealed class Page(IReadOnlyList<SolidFood> all, IReadOnlyDictionary<int, Given> given, IReadOnlySet<int> suspected, ILookup<int, int> meals, DateOnly today)
+    public sealed class Page(IReadOnlyList<SolidFood> all, IReadOnlyDictionary<int, Given> given, IReadOnlySet<int> suspected, ILookup<int, int> meals, DateOnly today, int soon)
     {
         private IReadOnlyList<AllergenGroup>? groups;
         private IReadOnlySet<int>? reacted, within;
@@ -107,7 +107,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             // Itself first, when it was given beside what it's in.
             if (ways.Where(given.ContainsKey).OrderBy(id => given[id].First).ThenBy(id => given[id].Began).ThenBy(id => id != f.Id).ThenBy(id => id).Cast<int?>().FirstOrDefault() is { } first)
                 (food.FirstHad, food.FirstHadVia) = (Text(given[first].First), given[first].Meal ?? (first == f.Id ? "" : Find(first)?.Name ?? ""));
-            food.State = ToContract(FoodRules.State(last, usual, today, Reacted.Contains(f.Id)));
+            food.State = ToContract(FoodRules.State(last, usual, today, Reacted.Contains(f.Id), soon));
             return food;
         }
 
@@ -116,7 +116,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
             var ids = g.Foods.Select(f => f.Id).ToHashSet();
             var (named, within) = (NamedReacted(g.Top.Id), Within.Contains(g.Top.Id));
             var (last, every) = (Last(ids), named || within ? null : FoodRules.EveryDays(g.Top));
-            var state = FoodRules.State(last, every, today, g.Reacted);
+            var state = FoodRules.State(last, every, today, g.Reacted, soon);
             return new()
             {
                 FoodId = g.Top.Id, Name = g.Top.Name, NamedReacted = named, WithinReacted = within, State = ToContract(state), LastGiven = Text(last), EveryDays = every ?? 0,
@@ -147,11 +147,11 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
     public async Task<Page> OpenAsync(DateOnly today, CancellationToken ct)
     {
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return await OpenAsync(db, today, ct);
+        return await OpenAsync(db, today, ct, ways.Get(FeedingSettings.DueSoon));
     }
 
     /// <summary>For the middle of a change: with its own connection, as many at once would wait for each other's.</summary>
-    public static async Task<Page> OpenAsync(FeedingContext db, DateOnly today, CancellationToken ct)
+    public static async Task<Page> OpenAsync(FeedingContext db, DateOnly today, CancellationToken ct, int soon = 2)
     {
         var foods = await db.SolidFoods.AsNoTrackingWithIdentityResolution().IgnoreQueryFilters([FeedingContext.Deleted])
             .Include(f => f.Classifications.Where(c => !c.IsDeleted)).Include(f => f.HierarchyAsChild).Include(f => f.HierarchyAsParent).AsSplitQuery()
@@ -167,7 +167,7 @@ internal sealed class FoodBook(IDbContextFactory<FeedingContext> contexts)
         foreach (var l in began) if (given.TryGetValue(l.FoodId, out var known)) given[l.FoodId] = known with { Began = l.LoggedAt, Meal = l.MealLogId is { } sitting ? named.GetValueOrDefault(sitting) : null };
         var suspected = await FoodReactionService.SuspectedAsync(db, foods, ct);
         var meals = (await db.Meals.SelectMany(m => m.Components.Select(c => new { c.FoodId, c.MealId })).ToListAsync(ct)).ToLookup(c => c.FoodId, c => c.MealId);
-        return new(foods, given, suspected, meals, today);
+        return new(foods, given, suspected, meals, today, soon);
     }
 
     /// <summary>

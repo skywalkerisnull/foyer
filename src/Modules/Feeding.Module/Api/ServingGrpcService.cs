@@ -17,7 +17,7 @@ namespace Feeding.Module.Api;
 
 /// <summary>What was eaten. A food on its own is one kind of row and a meal another, so an id says which.</summary>
 [Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids)]
-internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features) : ServingService.ServingServiceBase
+internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features, Ways ways) : ServingService.ServingServiceBase
 {
     private const string What = "Serving";
     private const int Most = 40;
@@ -119,7 +119,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
             if (!foods.Contains(food)) foods.Add(food);
 
         var (date, clock) = (LocalTimes.DayOf(at, zone), LocalTimes.ToLocal(at, zone));
-        var meal = request.MealOfDay == MealOfDay.Unspecified ? SolidsService.InferMealType(clock) : request.MealOfDay.ToStored();
+        var meal = request.MealOfDay == MealOfDay.Unspecified ? ways.Meals.At(TimeOnly.FromDateTime(clock)) : request.MealOfDay.ToStored();
         var rows = new Dictionary<int, (List<SolidFoodLog> Foods, List<MealLog> Meals)>();
         // All of it for all of them, or none.
         await using (var held = await db.Database.BeginTransactionAsync(ct))

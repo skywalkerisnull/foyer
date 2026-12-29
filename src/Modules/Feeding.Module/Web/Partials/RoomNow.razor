@@ -2,11 +2,12 @@
 @inject IConfiguration Configuration
 @inject Rights Rights
 @inject IFeatures Features
-@* The baby's room, or nothing when no sensor is said to be there. Asked for again each minute, so a reading is seen soon after it comes. *@
+@inject Ways Ways
+@* The baby's room, or nothing when no sensor is said to be there. Asked for again each minute or so, so a reading is seen soon after it comes. *@
 @if (room is { State: not RoomState.NoSensor } && Tile)
 {
     var (icon, band) = Band(room.TemperatureC);
-    <div id="room" hx-get="/feeding/room?tile=true" hx-trigger="every 60s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
+    <div id="room" hx-get="/feeding/room?tile=true" hx-trigger="every @(Again)s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
         <a class="nt" style="--k:var(--k-room)" href="@Api.To(Rights.Camera && Configuration.Gateway() is not null ? "/feeding/camera" : "/feeding/charts/nursery")">
             <small><Icon Name="flame" />@(room.Sensor.Length > 0 ? room.Sensor : "Nursery") </small>
             @if (room.State == RoomState.NoReading)
@@ -26,7 +27,7 @@
 }
 else if (room is { State: not RoomState.NoSensor })
 {
-    <section id="room" hx-get="/feeding/room" hx-trigger="every 60s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
+    <section id="room" hx-get="/feeding/room" hx-trigger="every @(Again)s" hx-target="this" hx-swap="outerHTML" hx-select="unset">
         <div class="sh"><h2>@(room.Sensor.Length > 0 ? room.Sensor : "Nursery")</h2><a href="@Api.To("/feeding/charts/nursery")">Chart</a></div>
         @if (room.State == RoomState.NoReading)
         {
@@ -47,6 +48,7 @@ else if (room is { State: not RoomState.NoSensor })
 @code {
     /// <summary>One of the four at the top of Today, rather than a section.</summary>
     [Parameter] public bool Tile { get; set; }
+    private int Again => (int)Ways.Get(FeedingSettings.RoomRefresh).TotalSeconds;
     private GetRoomResponse? room;
     private string Figure => $"{room!.TemperatureC.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} °C";
 

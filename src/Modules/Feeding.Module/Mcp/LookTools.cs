@@ -98,7 +98,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     [NeedsFeature(Switches.VitaminD)]
     [Rpc("GetVitaminD", "ListBabies")]
     [McpServerTool(Name = "get_vitamin_d", Title = "Vitamin D", ReadOnly = true, OpenWorld = false)]
-    [Description("Which of the last 30 days vitamin D was given, and how many in a row.")]
+    [Description("Which of the last days (30, unless the home has changed that) vitamin D was given, and how many in a row.")]
     public async Task<string> VitaminD([Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child, Switches.VitaminD));
@@ -150,7 +150,7 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
     [NeedsFeature(Switches.Solids)]
     [Rpc("ListSolidsWeeks", "ListBabies")]
     [McpServerTool(Name = "get_solids_weeks", Title = "Solids by week", ReadOnly = true, OpenWorld = false)]
-    [Description("How many different foods and allergens were eaten each week, from Monday, and reactions.")]
+    [Description("How many different foods and allergens were eaten each week, from the day the home's weeks start on, and reactions.")]
     public async Task<string> Solids([Description(First)] string from, [Description(Last)] string to, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));
