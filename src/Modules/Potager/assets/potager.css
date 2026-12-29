@@ -1,7 +1,7 @@
 /* The garden's own: its map (docs/adr/0016). The rest is Foyer's look. A length "in points" inside the map is multiplied by --u, the centimetres to one. */
 .garden>.head,#garden-edit>.head{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}.garden>.head h1,#garden-edit>.head h1{flex:1}.weather{flex-basis:100%}.weather .stale{color:var(--warn)}
 /* A row or a tick has its name on one line and each small thing under it on its own. */
-.pick>.grow>strong,.li>.grow>small,.pick>.grow>small{display:block}.pick:has(small){padding:12px 0;border-top:1px solid var(--line)}.pick:first-of-type{border-top:0}.narrow>.col{display:grid;gap:16px}
+.pick>.grow>strong,.li>.grow>small,.pick>.grow>small{display:block}.pick:has(small){padding:12px 0;border-top:1px solid var(--line)}.pick:first-of-type{border-top:0}.field .pick{display:flex;margin-bottom:0}.narrow>.col{display:grid;gap:16px}
 .numbers{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.marked{display:flex;align-items:center;gap:8px;font-weight:640;margin-top:6px}
 .areas{display:flex;gap:8px;overflow-x:auto;margin-bottom:10px;scrollbar-width:none}.areas a{flex:none;display:flex;align-items:center;min-height:44px;padding:0 16px;border-radius:999px;font-weight:640;color:var(--ink);text-decoration:none;box-shadow:inset 0 0 0 1.5px var(--strong)}.areas [aria-current]{background:var(--ink);color:var(--on-ink)}
 .about .btns{margin-top:8px}
@@ -19,7 +19,7 @@
 /* Something to climb: a solid line where no light gets through, else dotted, with a pale edge so it's told from a bed's own. */
 .map .support path{fill:none;stroke:var(--ink);stroke-width:7px;vector-effect:non-scaling-stroke}.map .support .edge{stroke:var(--surface);stroke-width:11px}.map .support:not(.solid) .ln{stroke-dasharray:1 10;stroke-linecap:round}.map .support .tent path{fill:var(--ink);stroke:var(--surface);stroke-width:2.5px}
 .map a.support:focus-visible .edge,.map .support.chosen .edge{stroke:var(--warn);stroke-width:14px}.map .shade{fill:var(--ink);opacity:.16;pointer-events:none}.map .end circle{fill:var(--ink);stroke:var(--surface);stroke-width:2.5px}
-[data-line]:has(#where option[value^="area:"]:checked) .on-bed,[data-line]:not(:has(#where option[value^="area:"]:checked)) .by-itself,html.js .no-js,form:has(#plant [data-climbs]:checked):not(:has(#plant [data-climbs=ask]:checked)) .asks-climbs,form:not(:has(#plant [data-climbs]:checked)) .asks-climbs,form:has(#plant [data-climbs=no]:checked) .may-climb,form:not(:has(#plant [value^="packet:"]:checked)) .from-packet{display:none}
+[data-line]:has(#where option[value^="area:"]:checked) .on-bed,[data-line]:not(:has(#where option[value^="area:"]:checked)) .by-itself,html.js .no-js,form:has(#plant [data-climbs]:checked):not(:has(#plant [data-climbs=ask]:checked)) .asks-climbs,form:not(:has(#plant [data-climbs]:checked)) .asks-climbs,form:has(#plant [data-climbs=no]:checked) .may-climb,form:not(:has(#plant [value^="packet:"]:checked)) .from-packet,form:not(:has(#product [value]:not([value=""]):not([data-days]):checked)) .ask-days,form:has(#bed [data-its]:checked) .bed-changed,form:has(#bed option:not([data-its]):checked) .bed-same{display:none}
 /* Each kind by its line, not its colour: dashed in the ground, solid raised, a tree's canopy dotted. */
 .map .shape{fill:var(--surface);stroke:var(--ink);stroke-width:2.5px;vector-effect:non-scaling-stroke}
 .map .soil .shape{stroke-dasharray:9 5}.map .raised .shape{stroke-width:4px}.map .tree .shape{fill:color-mix(in srgb,var(--good) 26%,var(--surface));stroke-dasharray:1 6;stroke-linecap:round;stroke-width:3.5px}.map .trunk{fill:var(--ink)}
@@ -43,7 +43,7 @@
 .map .tiny .shape,.map .tiny.wicking .shape{stroke-width:2px}.map .tiny .split,.map .tiny .gauge,.map .tiny .marks+.num{display:none}.map .tiny .plots rect{stroke-width:.75px}
 .map .tiny .words+.marks,.map .tiny .over .words.tight+.marks{transform:translateY(12px) scale(.6)}.map .small.chosen .shape{stroke-width:4px}
 div.gauge{height:18px;border:2.5px solid var(--ink);border-radius:9px;overflow:hidden;background:var(--sunken);margin:4px 0 10px}div.gauge span{display:block;height:100%;background:var(--ink)}#water .stale{color:var(--warn)}#water [data-fill]{margin-top:16px}#water [data-fill] .btns{margin-top:8px}
-.opens{display:inline-block;padding:10px 0;font-weight:640;text-decoration:underline;text-underline-offset:4px}.marked+h2{margin-top:14px}.marked+p:not(.marked){margin-top:6px}.n+.numbers{margin-top:12px}.btns+.numbers,.btns+.li,section>h2+form{margin-top:14px}.narrow>.head>h1+.btn{margin-top:12px}section>p+h2{margin-top:18px}.shades{padding:10px 6px 0}.shades .btns{margin-top:8px}
+.opens{display:inline-block;padding:10px 0;font-weight:640;text-decoration:underline;text-underline-offset:4px}.marked+h2{margin-top:14px}.marked+p:not(.marked){margin-top:6px}.n+.numbers{margin-top:12px}.btns+.numbers,.btns+.li,section>h2+form{margin-top:14px}.narrow>.head>h1+.btn,.two>.head>h1+.btn{margin-top:12px}section>p+div.li{border-top:0}section>p+h2{margin-top:18px}.shades{padding:10px 6px 0}.shades .btns{margin-top:8px}
 /* What's planted answers a tap through its name, and its name waits until there's room. */
 .map .of{pointer-events:none}.map .of text{font-size:12px;font-weight:640;paint-order:stroke;stroke:var(--surface);stroke-width:3px;stroke-linejoin:round}.map .of.tight{display:none}
 .map .hold .grip{fill:transparent;pointer-events:all}.map .hold :not(.grip){pointer-events:none}.map .hold .knob{fill:var(--ink)}.map .hold .sign{fill:none;stroke:var(--on-ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.map .hold path:first-child:not(.sign){stroke:var(--ink);stroke-width:2}
@@ -73,3 +73,7 @@ html:not(.js) .js{display:none}
  .wrap.garden{grid-template-columns:minmax(0,2fr) minmax(320px,1fr);align-items:start}.garden>.maps{position:sticky;top:0}.garden .frame{max-height:calc(100dvh - 190px)}.garden>.col{display:grid;gap:16px}
  #garden-edit{grid-template:auto minmax(0,1fr)/minmax(0,1fr) 360px}#garden-edit>.head{grid-column:1/-1}#garden-edit .sheet{max-height:none}
 }
+/* An answer shows only while its time runs (--left), and what says it's old is hidden only as long: with no animation at all, it's old. */
+.holds{visibility:hidden;height:0;animation:holds var(--left) step-end}.lapsed{animation:lapsed var(--left) step-end}
+@keyframes holds{from,to{visibility:visible;height:auto}}
+@keyframes lapsed{from,to{visibility:hidden;height:0}}

@@ -198,7 +198,7 @@ public sealed class DeployRehearsalTests(Services services)
                 using var api = await foyer.ApiAsync(who);
                 Assert.Equal(id, await MeAsync(api));
                 var sees = await SeenAsync(api);
-                foreach (var path in Seen) Assert.Equal(path + " " + (Grows(path) ? InBoth(saw[path], sees[path]) : saw[path]), path + " " + (Grows(path) ? InBoth(sees[path], saw[path]) : sees[path]));
+                foreach (var path in Seen) Assert.Equal(path + " " + InBoth(saw[path], sees[path], Grows(path)), path + " " + InBoth(sees[path], saw[path], Grows(path)));
                 if (i == 0) Assert.Equal(id, await foyer.SignInAsync(who));
             }
         }
@@ -216,20 +216,23 @@ public sealed class DeployRehearsalTests(Services services)
         Assert.Equal(given, await SqlAsync(data, Given));
     }
 
-    /// <summary>Settings and permissions, which one version may have more of.</summary>
-    private static bool Grows(string path) => path is "/v1/people/me/settings" or "/v1/people/me/access";
+    /// <summary>Settings, permissions and kinds of notification, which one version may have more of. Never anything a person has recorded: one of those gone is what this is for.</summary>
+    private static bool Grows(string path) => path is "/v1/people/me/settings" or "/v1/people/me/access" or "/v1/notification-preferences";
 
-    /// <summary>What these say of each thing with an id that those have too, and only what both say of it.</summary>
-    private static string InBoth(string these, string those)
+    /// <summary>What these say, less what those have no word for: a version may say more of a thing. Only where lists may grow is a thing left out that those don't have; elsewhere every one stays, so one lost or added shows.</summary>
+    private static string InBoth(string these, string those, bool grows)
     {
-        static JsonNode? Kept(JsonNode? mine, JsonNode? others) => (mine, others) switch
+        static string? Key(JsonNode? of) => of is JsonObject o ? (string?)(o["id"] ?? o["kind"]) : null;
+        JsonNode? Kept(JsonNode? mine, JsonNode? others) => (mine, others) switch
         {
             (JsonObject a, JsonObject b) => new JsonObject(a.Where(p => b.ContainsKey(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, Kept(p.Value, b[p.Key])))),
-            (JsonArray a, JsonArray b) when a.Concat(b).All(x => x is JsonObject o && o.ContainsKey("id")) => new JsonArray([.. from x in a join y in b on (string)x!["id"]! equals (string)y!["id"]! orderby (string)x["id"]! select Kept(x, y)]),
+            (JsonArray a, JsonArray b) when grows && a.Concat(b).All(x => Key(x) is not null) => new JsonArray([.. from x in a join y in b on Key(x) equals Key(y) orderby Key(x) select Kept(x, y)]),
+            (JsonArray a, JsonArray b) when !grows && a.Count == b.Count => new JsonArray([.. a.Zip(b, Kept)]),
             _ => mine?.DeepClone(),
         };
         var kept = Kept(JsonNode.Parse(these), JsonNode.Parse(those))!.ToJsonString();
-        Assert.Contains("\"id\"", kept);
+        if (grows) Assert.Matches("\"(id|kind)\"", kept);
+        else Assert.NotEqual("{}", kept);
         return kept;
     }
 

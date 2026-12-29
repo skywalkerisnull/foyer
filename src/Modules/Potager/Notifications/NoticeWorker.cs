@@ -14,6 +14,7 @@ internal sealed class NoticeWorker(IServiceScopeFactory scopes, TimeProvider clo
                 await RoundAsync("fill notices", s => s.GetRequiredService<FillNotices>().RunOnceAsync(stoppingToken), stoppingToken);
                 await RoundAsync("frost notices", s => s.GetRequiredService<FrostNotices>().RunOnceAsync(stoppingToken), stoppingToken);
                 await RoundAsync("sowing notices", s => s.GetRequiredService<SowNotices>().RunOnceAsync(stoppingToken), stoppingToken);
+                await RoundAsync("spray notices", s => s.GetRequiredService<SprayNotices>().RunOnceAsync(stoppingToken), stoppingToken);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

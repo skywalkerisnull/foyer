@@ -149,6 +149,12 @@ public static class SprayRules
     public static string Clock(DateTimeOffset at) => at is { Hour: 12, Minute: 0 } && !Wording.Is24Hours ? "noon"
         : at.ToString(at.Minute == 0 ? Wording.Hour : Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant();
 
+    /// <summary>"3 pm on Tuesday": whoever reads it may be reading an old page.</summary>
+    public static string Until(DateTimeOffset at) => $"{Clock(at)} on {at.ToString("dddd", System.Globalization.CultureInfo.GetCultureInfo("en-AU"))}";
+
+    /// <summary>"tomorrow, Wednesday", for the same reason.</summary>
+    public static string Day(DateOnly day, DateOnly today) => JobRules.Day(day, today) + (Math.Abs(day.DayNumber - today.DayNumber) < 2 ? day.ToString(", dddd", System.Globalization.CultureInfo.GetCultureInfo("en-AU")) : "");
+
     /// <summary>In a few words, after "Mostly".</summary>
     public static string Word(SprayRule rule) => rule switch
     {

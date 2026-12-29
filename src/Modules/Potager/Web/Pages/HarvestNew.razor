@@ -18,11 +18,24 @@
                         <option value="">Choose what was picked</option>
                         @if (growing.Count > 0)
                         {
-                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {GardenText.In(p)}" : p.PlantName) }</optgroup>
+                            <optgroup label="Growing now">@foreach (var p in growing) { @Option("planting:" + p.Id, p.BedName.Length > 0 ? $"{p.PlantName}, {GardenText.In(p)}" : p.PlantName, p) }</optgroup>
                         }
                         <optgroup label="Anything else">@foreach (var p in plants) { @Option("plant:" + p.Id, p.Name) }</optgroup>
                     </select>
                 </Field>
+                @if (trees.Count > 0)
+                {
+                    <Field Id="tree" Label="From a tree" Hint="Choose the tree if it came from one. If you don't, and Foyer doesn't know where it grows, every sprayed tree's days apply." Error="@Error("tree_id")">
+                        <select class="box" id="tree" name="Form.Tree" aria-describedby="tree-hint tree-error">
+                            <option value="">Not said</option>
+                            @foreach (var t in trees) { <option value="@t.Id" data-picks=" @t.Id" selected="@(t.Id == Form.Tree)">@JobRules.In(t.Name, t.AreaName)@(sprays.NoPicking.FirstOrDefault(n => n.PlantingId.Length == 0 && n.BedId == t.Id) is { } held ? " · " + held.Says : "")</option> }
+                        </select>
+                    </Field>
+                }
+                @if (sprays.NoPicking.Count > 0)
+                {
+                    <div class="note"><p><strong>Not to be picked yet</strong></p>@foreach (var held in sprays.NoPicking) { <p>@held.Name: @held.Says</p> }<p>If it's been picked already, record it: it's marked, and not put in the pantry.</p></div>
+                }
                 <Field Id="amount" Label="How much" Error="@Error("amount")"><input class="box" id="amount" name="Form.Amount" value="@Form.Amount" inputmode="decimal" autocomplete="off" required pattern="[0-9.,\s]*[1-9][0-9.,\s]*" title="A number, more than nothing" aria-invalid="@(Error("amount") is null ? null : "true")" aria-describedby="amount-error" /></Field>
                 <Choices T="HarvestUnit" Legend="In" Name="Form.Unit" Names="GardenText.Units" Value="Form.Unit" Error="@Error("unit")" />
                 <Field Id="on" Label="When" Error="@Error("picked_on")"><input class="box" type="date" id="on" name="Form.On" value="@Form.On" required max="@Today" aria-describedby="on-error" /></Field>
@@ -47,6 +60,7 @@
     {
         public string? Id { get; set; }
         public string? What { get; set; }
+        public string? Tree { get; set; }
         public string? Amount { get; set; }
         public HarvestUnit Unit { get; set; } = HarvestUnit.Gram;
         public string? On { get; set; }
@@ -57,15 +71,18 @@
 
     [SupplyParameterFromForm(FormName = "harvest")] private Input? Form { get; set; }
     [SupplyParameterFromQuery(Name = "planting")] private string? Planting { get; set; }
+    [SupplyParameterFromQuery(Name = "tree")] private string? Tree { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private IReadOnlyList<Planting> growing = [];
     private IReadOnlyList<Plant> plants = [];
+    private IReadOnlyList<Bed> trees = [];
     private Pantry pantry;
+    private ListSpraysResponse sprays = new();
     private IReadOnlyDictionary<string, string> errors = new Dictionary<string, string>();
 
     private string Today => Clock.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private string? Error(string field) => errors.GetValueOrDefault(field);
-    private RenderFragment Option(string value, string name) => @<option value="@value" selected="@(value == Form!.What)">@name</option>;
+    private RenderFragment Option(string value, string name, Planting? of = null) => @<option value="@value" data-picks="@(of is null ? null : $"{of.Id} {of.BedId}")" data-name="@name" selected="@(value == Form!.What)">@name@(of is { NoPicking.Length: > 0 } ? " · " + of.NoPicking : "")</option>;
 
     protected override async Task OnInitializedAsync()
     {
@@ -73,8 +90,10 @@
         // What's ready, then what will be soonest.
         growing = [.. (await g).OrderBy(x => x.ReadyOn.Length == 0).ThenBy(x => x.ReadyOn, StringComparer.Ordinal)];
         plants = await p;
+        trees = [.. (await Api.BedsAsync(Context.RequestAborted)).Where(b => b.Kind == BedKind.Tree || b.NoPicking.Length > 0).OrderBy(b => b.Name, StringComparer.CurrentCulture)];
         pantry = (await h).Pantry;
-        Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, On = Today, InPantry = true };
+        sprays = await Api.SpraysAsync(ct: Context.RequestAborted);
+        Form ??= new() { Id = Guid.CreateVersion7().ToString(), What = Planting is null ? "" : "planting:" + Planting, Tree = Tree, On = Today, InPantry = true };
     }
 
     private async Task SaveAsync()
@@ -85,7 +104,7 @@
         {
             saved = await Api.RecordAsync(new Harvest
             {
-                Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
+                Id = Form.Id ?? "", PlantingId = what is ["planting", var planting] ? planting : "", PlantId = what is ["plant", var plant] ? plant : "", TreeId = Form.Tree ?? "", PickedOn = Form.On ?? "", Amount = Numbers.Amount(Form.Amount), Unit = Form.Unit, Note = Form.Note ?? "",
             }, Form.InPantry, Form.Seed, Context.RequestAborted);
         }
         catch (ApiValidationException ex)
@@ -97,6 +116,6 @@
             return;
         }
 
-        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry));
+        Nav.NavigateTo(saved.SavedPacketId.Length > 0 && !Later.Is(Context) ? "/potager/seeds/" + saved.SavedPacketId : GardenEndpoints.Harvests(saved.Harvest.PickedOn, saved.Pantry) + (saved.Harvest.SprayWarning.Length > 0 ? "&early=" + saved.Harvest.Id : ""));
     }
 }

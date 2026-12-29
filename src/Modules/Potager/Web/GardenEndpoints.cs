@@ -61,6 +61,37 @@ internal static class GardenEndpoints
             await api.RemoveSprayProductAsync(id, ct);
             return Results.LocalRedirect("/potager/spray");
         }).RequireAuthorization(PotagerPolicies.Spray);
+        routes.MapPost("/spray/delete", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.RemoveSprayAsync(id, ct);
+            return Results.LocalRedirect("/potager/spray#diary");
+        }).RequireAuthorization(PotagerPolicies.Spray);
+        routes.MapPost("/spray/products/days", async ([FromForm] string id, [FromForm] string? days, [FromForm] bool wrong, [FromForm] string[] sprays, PotagerClient api, CancellationToken ct) =>
+        {
+            var request = new CorrectSprayDaysRequest { ProductId = id, WereWrong = wrong, SprayIds = { sprays } };
+            // Empty is none on the label.
+            if (!string.IsNullOrEmpty(days)) request.WithholdingDays = int.TryParse(days, out var its) ? its : -1;
+            try
+            {
+                await api.CorrectSprayDaysAsync(request, ct);
+            }
+            catch (ApiValidationException)
+            {
+                // Changed since: its page asks again, about what it is now.
+            }
+
+            return Results.LocalRedirect("/potager/spray/products/" + WebUtility.UrlEncode(id));
+        }).RequireAuthorization(PotagerPolicies.Spray);
+        routes.MapPost("/spray/tell", async ([FromForm] string? product, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.AskForSprayWindowAsync(product ?? "", ct);
+            return Results.LocalRedirect("/potager/spray" + (string.IsNullOrEmpty(product) ? "" : "?for=" + WebUtility.UrlEncode(product)));
+        }).RequireAuthorization(PotagerPolicies.Spray);
+        routes.MapPost("/spray/stop", async ([FromForm] string id, [FromForm] string? product, PotagerClient api, CancellationToken ct) =>
+        {
+            await api.StopAskingForSprayWindowAsync(id, ct);
+            return Results.LocalRedirect("/potager/spray" + (string.IsNullOrEmpty(product) ? "" : "?for=" + WebUtility.UrlEncode(product)));
+        }).RequireAuthorization(PotagerPolicies.Spray);
         // Back to what it was about, in the garden being changed.
         routes.MapPost("/garden/undo", async ([FromForm] string id, PotagerClient api, CancellationToken ct) =>
         {

@@ -16,7 +16,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228203118_Spraying";
+    public override string LastMigrationId => "20261229010222_MovedOn";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -359,6 +359,10 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("recorded_at");
 
+                b.Property<Guid?>("TreeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("tree_id");
+
                 b.Property<short>("Unit")
                     .HasColumnType("smallint")
                     .HasColumnName("unit");
@@ -372,6 +376,8 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("PlantId");
 
                 b.HasIndex("PlantingId");
+
+                b.HasIndex("TreeId");
 
                 b.ToTable("harvests", "potager", t =>
                     {
@@ -405,7 +411,7 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("job_ticks", "potager", t =>
                     {
-                        t.HasCheckConstraint("ck_job_ticks_kind", "kind BETWEEN 1 AND 4");
+                        t.HasCheckConstraint("ck_job_ticks_kind", "kind BETWEEN 1 AND 4 OR kind = 7");
                     });
             });
 
@@ -861,6 +867,43 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Potager.Data.PlantingMoveEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateOnly>("ArrivedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("arrived_on");
+
+                b.Property<Guid?>("FromBedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("from_bed_id");
+
+                b.Property<DateOnly>("LeftOn")
+                    .HasColumnType("date")
+                    .HasColumnName("left_on");
+
+                b.Property<DateTimeOffset>("MovedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("moved_at");
+
+                b.Property<Guid>("PlantingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("planting_id");
+
+                b.Property<Guid?>("ToBedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("to_bed_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PlantingId");
+
+                b.ToTable("planting_moves", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.SeedPacketEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -987,6 +1030,102 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("sow_notices", "potager");
             });
 
+        modelBuilder.Entity("Potager.Data.SprayBedEntity", b =>
+            {
+                b.Property<Guid>("SprayId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("spray_id");
+
+                b.Property<Guid>("BedId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("bed_id");
+
+                b.Property<bool>("Tree")
+                    .HasColumnType("boolean")
+                    .HasColumnName("tree");
+
+                b.HasKey("SprayId", "BedId");
+
+                b.HasIndex("BedId");
+
+                b.ToTable("spray_beds", "potager");
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<short?>("AskedDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("asked_days");
+
+                b.Property<bool>("AskedToCheck")
+                    .HasColumnType("boolean")
+                    .HasColumnName("asked_to_check");
+
+                b.Property<string>("Note")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("note");
+
+                b.Property<Guid>("ProductId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("product_id");
+
+                b.Property<DateTimeOffset>("RecordedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("recorded_at");
+
+                b.Property<DateTimeOffset>("SprayedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("sprayed_at");
+
+                b.Property<Guid?>("SprayedBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("sprayed_by");
+
+                b.Property<short?>("WithholdingDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("withholding_days");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProductId");
+
+                b.HasIndex("SprayedAt");
+
+                b.HasIndex("SprayedBy");
+
+                b.ToTable("sprays", "potager", t =>
+                    {
+                        t.HasCheckConstraint("ck_sprays_asked", "asked_days IS NULL OR (asked_days BETWEEN 0 AND 365 AND withholding_days IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_sprays_asked_to_check", "NOT asked_to_check OR (asked_days IS NULL AND withholding_days IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_sprays_withholding", "withholding_days BETWEEN 0 AND 365");
+                    });
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayPlantingEntity", b =>
+            {
+                b.Property<Guid>("SprayId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("spray_id");
+
+                b.Property<Guid>("PlantingId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("planting_id");
+
+                b.HasKey("SprayId", "PlantingId");
+
+                b.HasIndex("PlantingId");
+
+                b.ToTable("spray_plantings", "potager");
+            });
+
         modelBuilder.Entity("Potager.Data.SprayProductEntity", b =>
             {
                 b.Property<Guid>("Id")
@@ -1019,9 +1158,17 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(500)")
                     .HasColumnName("note");
 
+                b.Property<bool>("PutAway")
+                    .HasColumnType("boolean")
+                    .HasColumnName("put_away");
+
                 b.Property<short?>("RainFreeHours")
                     .HasColumnType("smallint")
                     .HasColumnName("rain_free_hours");
+
+                b.Property<short?>("ReapplyDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("reapply_days");
 
                 b.Property<DateTimeOffset>("UpdatedAt")
                     .IsConcurrencyToken()
@@ -1034,17 +1181,57 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(120)")
                     .HasColumnName("used_for");
 
+                b.Property<short?>("WithholdingDays")
+                    .HasColumnType("smallint")
+                    .HasColumnName("withholding_days");
+
                 b.HasKey("Id");
 
                 b.HasIndex("NameKey")
-                    .IsUnique();
+                    .IsUnique()
+                    .HasFilter("NOT put_away");
 
                 b.ToTable("spray_products", "potager", t =>
                     {
                         t.HasCheckConstraint("ck_spray_products_max", "max_c BETWEEN 10 AND 45");
 
                         t.HasCheckConstraint("ck_spray_products_rain_free", "rain_free_hours BETWEEN 1 AND 72");
+
+                        t.HasCheckConstraint("ck_spray_products_reapply", "reapply_days BETWEEN 1 AND 365");
+
+                        t.HasCheckConstraint("ck_spray_products_withholding", "withholding_days BETWEEN 0 AND 365");
                     });
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayWaitEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("ProductId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("product_id");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("subject");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("Id");
+
+                b.HasIndex("ProductId");
+
+                var index = b.HasIndex("Subject", "ProductId")
+                    .IsUnique();
+
+                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+
+                b.ToTable("spray_waits", "potager");
             });
 
         modelBuilder.Entity("Potager.Data.SupportEntity", b =>
@@ -1181,9 +1368,16 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("PlantingId")
                     .OnDelete(DeleteBehavior.SetNull);
 
+                b.HasOne("Potager.Data.BedEntity", "Tree")
+                    .WithMany()
+                    .HasForeignKey("TreeId")
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.Navigation("Plant");
 
                 b.Navigation("Planting");
+
+                b.Navigation("Tree");
             });
 
         modelBuilder.Entity("Potager.Data.JobTickEntity", b =>
@@ -1248,6 +1442,15 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Support");
             });
 
+        modelBuilder.Entity("Potager.Data.PlantingMoveEntity", b =>
+            {
+                b.HasOne("Potager.Data.PlantingEntity", null)
+                    .WithMany("Moves")
+                    .HasForeignKey("PlantingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Potager.Data.SeedPacketEntity", b =>
             {
                 b.HasOne("Potager.Data.PersonRow", null)
@@ -1280,6 +1483,68 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Potager.Data.SprayBedEntity", b =>
+            {
+                b.HasOne("Potager.Data.BedEntity", "Bed")
+                    .WithMany()
+                    .HasForeignKey("BedId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.SprayEntity", null)
+                    .WithMany("Beds")
+                    .HasForeignKey("SprayId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Bed");
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayEntity", b =>
+            {
+                b.HasOne("Potager.Data.SprayProductEntity", "Product")
+                    .WithMany()
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.PersonRow", null)
+                    .WithMany()
+                    .HasForeignKey("SprayedBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.Navigation("Product");
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayPlantingEntity", b =>
+            {
+                b.HasOne("Potager.Data.PlantingEntity", "Planting")
+                    .WithMany()
+                    .HasForeignKey("PlantingId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Potager.Data.SprayEntity", "Spray")
+                    .WithMany("Plantings")
+                    .HasForeignKey("SprayId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.Navigation("Planting");
+
+                b.Navigation("Spray");
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayWaitEntity", b =>
+            {
+                b.HasOne("Potager.Data.SprayProductEntity", "Product")
+                    .WithMany()
+                    .HasForeignKey("ProductId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.Navigation("Product");
+            });
+
         modelBuilder.Entity("Potager.Data.SupportEntity", b =>
             {
                 b.HasOne("Potager.Data.AreaEntity", null)
@@ -1293,6 +1558,18 @@ partial class PotagerDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Cascade);
 
                 b.Navigation("Bed");
+            });
+
+        modelBuilder.Entity("Potager.Data.PlantingEntity", b =>
+            {
+                b.Navigation("Moves");
+            });
+
+        modelBuilder.Entity("Potager.Data.SprayEntity", b =>
+            {
+                b.Navigation("Beds");
+
+                b.Navigation("Plantings");
             });
 #pragma warning restore 612, 618
     }

@@ -15,6 +15,8 @@ internal static class Later
     public static bool Is(HttpContext http) => http.Request.Headers.ContainsKey("X-Foyer-Change");
 
     public static string Refused(string page, ApiValidationException why) => Refused(page, string.Join(' ', why.Fields.Values));
+    /// <summary>One that stays on the phone, saying why, to be put right: nobody would know to record it again.</summary>
+    public static string Kept(string page, ApiValidationException why) => Refused(page, why) + "&keep=1";
     public static string Refused(string page, string why) => $"{page}?error={Uri.EscapeDataString(why)}";
 
     /// <summary>The day something was pressed on a phone that sends it later; empty, for today, when it's sent at once. A phone whose clock is ahead means now.</summary>

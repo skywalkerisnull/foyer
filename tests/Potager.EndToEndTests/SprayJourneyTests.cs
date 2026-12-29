@@ -46,10 +46,123 @@ public class SprayJourneyTests(Services services, Browser browser)
         await page.GetByRole(AriaRole.Navigation, new() { Name = "For", Exact = true }).GetByRole(AriaRole.Link, new() { Name = "Shed spray" }).TapAsync();
         await Expect(page.Locator("#next .li").First).ToContainTextAsync("but bees are about by day");
         await page.GetByText("How this is worked out").TapAsync();
-        await Expect(page.Locator("#worked-out")).ToContainTextAsync("The label of Shed spray");
+        await Expect(page.Locator("#worked-out")).ToContainTextAsync("the label of Shed spray");
         if (!script) return;
         var shed = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/spray-products", Ct))!["products"]![0]!["id"]!;
         await EachFitsAsync(foyer, context, "fine", "potager/spray", "potager/spray?for=" + shed, "potager/spray/products/" + shed);
+    }
+
+    /// <summary>What was sprayed is said wherever someone might pick it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Sprayed_and_it_says_no_picking_where_its_picked(bool script)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        (foyer.Weather.Rain, foyer.Weather.Gust) = (0, 15);
+        using var api = await foyer.ApiAsync("parent");
+        async Task<string> AddAsync(string path, object body)
+        {
+            using var answer = await api.PostAsJsonAsync("/potager/v1/" + path, body, Ct);
+            var said = await answer.Content.ReadAsStringAsync(Ct);
+            Assert.True(answer.IsSuccessStatusCode, said);
+            return (string)JsonNode.Parse(said)!["id"]!;
+        }
+
+        static string Day(int fromToday) => DateTime.UtcNow.AddHours(10).AddDays(fromToday).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        async Task<string> PlantAsync(string plant, string bed) => await AddAsync("plantings", new { plantId = (string)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/plants", Ct))!["plants"]!.AsArray().First(p => (string)p!["name"]! == plant)!["id"]!, bedId = bed, startedOn = Day(-60), readyOn = Day(0) });
+        var area = await AddAsync("areas", new { name = "Garden", widthCm = 900, lengthCm = 600 });
+        var bed = await AddAsync("beds", new { name = "Back bed", widthCm = 240, lengthCm = 120, placement = new { areaId = area, xCm = 200, yCm = 150 } });
+        var tomatoes = await PlantAsync("Tomatoes", bed);
+        await PlantAsync("Basil", bed);
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 150 && ((string?)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/spray-outlook", Ct))!["weatherAsOf"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+
+        var context = await browser.Chromium.NewContextAsync(new() { JavaScriptEnabled = script, HasTouch = true, ViewportSize = new() { Width = 390, Height = 844 } });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        async Task GoAsync(string path) => await page.GotoAsync(new Uri(foyer.Address, "/potager/" + path).ToString());
+
+        await GoAsync("spray/new");
+        await Expect(page.Locator("main")).ToContainTextAsync("First add what you spray");
+        await AddAsync("spray-products", new { name = "Shed oil", reapplyDays = 1 });
+        await GoAsync("spray");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Tell me when" }).TapAsync();
+        await Expect(page.Locator("#outlook")).ToContainTextAsync("You'll be told once");
+        await page.GetByRole(AriaRole.Link, new() { Name = "I've sprayed" }).TapAsync();
+        await page.GetByLabel("What", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · no days before picking recorded" });
+        // A tick box stands beside its words, in the middle of them.
+        var (box, words) = (await page.Locator("[name=beds]").First.BoundingBoxAsync(), await page.Locator("[name=beds]+span").First.BoundingBoxAsync());
+        Assert.InRange(words!.X - box!.X - box.Width, 8, 16);
+        Assert.InRange(words.Y + words.Height / 2 - box.Y - box.Height / 2, -2, 2);
+        await page.GetByText("Only some of what's in a bed").TapAsync();
+        await page.GetByRole(AriaRole.Checkbox, new() { Name = "Tomatoes", Exact = true }).CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
+        await Expect(page.Locator("#days-error")).ToContainTextAsync("Give the days before picking from the label");
+        await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = "Tomatoes", Exact = true })).ToBeCheckedAsync();
+        await page.GetByLabel("The label doesn't say").CheckAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
+        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("check the label before picking");
+
+        // The days are entered from there, and then there's a day.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Enter the days, for Tomatoes, Back bed" }).TapAsync();
+        await page.GetByLabel("Days before picking").FillAsync("3");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await Expect(page.Locator("#no-picking")).ToContainTextAsync("No picking until");
+        foreach (var path in (string[])["garden", "beds/" + bed, "plantings/" + tomatoes, "harvests/new"])
+        {
+            await GoAsync(path);
+            await Expect(page.Locator("main")).ToContainTextAsync("No picking until");
+        }
+
+        await page.GetByLabel("What", new() { Exact = true }).SelectOptionAsync("planting:" + tomatoes);
+        await page.GetByLabel("How much").FillAsync("300");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();
+        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Picked too early: sprayed today with Shed oil, 3 days on the label.");
+        await GoAsync("jobs");
+        await Expect(page.Locator("main")).ToContainTextAsync("Spray again: Shed oil on Back bed");
+        await Expect(page.Locator("main")).Not.ToContainTextAsync("Pick tomatoes");
+        // The days were wrong, and somebody has to say whether they were for that one too.
+        await GoAsync("spray");
+        await page.Locator("a[href^='/potager/spray/products/']").First.TapAsync();
+        await page.GetByLabel("Days before picking").FillAsync("7");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await Expect(page.Locator("#asked")).ToContainTextAsync("Was this wrong before too?");
+        var asking = new Uri(page.Url).AbsolutePath.TrimStart('/');
+        if (script) await EachFitsAsync(foyer, context, "asked", asking, "potager/spray");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Yes, use 7 for it too" }).TapAsync();
+        await Expect(page.Locator("#asked")).ToHaveCountAsync(0);
+        await GoAsync("spray");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Remove Shed oil" }).TapAsync();
+        await Expect(page.Locator("main")).ToContainTextAsync("Remove this spray?");
+        if (script) await EachFitsAsync(foyer, context, "remove", new Uri(page.Url).AbsolutePath.TrimStart('/'));
+        if (!script) return;
+        // Only another bed asks how it came to be there.
+        var other = await AddAsync("beds", new { name = "Trellis" });
+        await GoAsync("plantings/" + tomatoes);
+        await Expect(page.GetByLabel("It was always there")).ToBeHiddenAsync();
+        await page.Locator("#bed").SelectOptionAsync(other);
+        await Expect(page.GetByLabel("When did it move?")).Not.ToHaveValueAsync("");
+        await page.GetByLabel("It was always there").CheckAsync();
+        if (Environment.GetEnvironmentVariable("SHOTS") is { } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "spray-moved-390.png"), FullPage = true });
+        // Moved, its day is there to be put right, until it's another bed again.
+        await page.GetByLabel("It was always there").UncheckAsync();
+        await page.Locator("#moved").EvaluateAsync("box => box.form.requestSubmit()");
+        await Expect(page.Locator("#moved")).ToHaveCountAsync(0);
+        await GoAsync("plantings/" + tomatoes);
+        await Expect(page.GetByLabel("Moved here on")).ToBeVisibleAsync();
+        await page.Locator("#bed").SelectOptionAsync(bed);
+        await Expect(page.GetByLabel("Moved here on")).ToBeHiddenAsync();
+        await AddAsync("spray-products", new { name = "Copper" });
+        await AddAsync("beds", new { name = "Corner tree", kind = "BED_KIND_TREE" });
+        await GoAsync("garden");
+        // A tree with nothing under it has no line between its kind and what's next.
+        await Expect(page.Locator("section").Filter(new() { HasText = "Corner tree" }).Locator("p.n+.li")).ToHaveCSSAsync("border-top-width", "0px");
+        await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
     }
 
     /// <summary>An answer goes by the hour: a page left open asks again, and without a connection its yes doesn't stand.</summary>
@@ -73,10 +186,54 @@ public class SprayJourneyTests(Services services, Browser browser)
         }
 
         await LeftAsync();
-        await Expect(page.Locator("#outlook h2")).ToContainTextAsync("Can't say: nobody has said");
+        await Expect(page.Locator("#outlook .holds h2")).ToContainTextAsync("Can't say: nobody has said");
+        // Its words are there before its scripts are, and the connection goes from a page that has both.
+        await page.WaitForLoadStateAsync();
         await context.SetOfflineAsync(true);
         await LeftAsync();
-        await Expect(page.Locator("#outlook h2")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+    }
+
+    /// <summary>With none of the page's scripts started, its answer still comes down when its time is up, for a screen reader as well.</summary>
+    [Fact]
+    public async Task Without_its_scripts_an_answer_doesnt_outlast_its_hour()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        (foyer.Weather.Rain, foyer.Weather.Gust) = (0, 15);
+        using var api = await foyer.ApiAsync("parent");
+        (await api.PutAsJsonAsync("/v1/weather/place", new { latitude = -30.1, longitude = 150.0, town = "Mallee Hollow", climate = "CLIMATE_WARM_TEMPERATE" }, Ct)).EnsureSuccessStatusCode();
+        for (var i = 0; i < 150 && ((string?)(await api.GetFromJsonAsync<JsonNode>("/potager/v1/spray-outlook", Ct))!["weatherAsOf"] ?? "").Length == 0; i++) await Task.Delay(100, Ct);
+        var context = await browser.Chromium.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block, ReducedMotion = ReducedMotion.Reduce });
+        context.SetDefaultTimeout(10_000);
+        await context.RouteAsync("**/*.js*", route => route.AbortAsync());
+        var page = await context.NewPageAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        await page.GotoAsync(new Uri(foyer.Address, "/potager/spray").ToString());
+        Assert.Equal("undefined", await page.EvaluateAsync<string>("typeof foyer"));
+
+        var old = page.GetByRole(AriaRole.Heading, new() { Name = "Can't say: this was worked out earlier. Load the page again." });
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("The weather");
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Next", Exact = true })).ToBeVisibleAsync();
+        await Expect(old).ToHaveCountAsync(0);
+        // To the turn of the hour, and then there, with nobody touching the page.
+        var left = await page.EvaluateAsync<double[]>("[...document.querySelectorAll('.holds, .lapsed')].map(its => parseFloat(getComputedStyle(its).animationDuration))");
+        Assert.All(left, seconds => Assert.InRange((seconds + DateTimeOffset.UtcNow.ToUnixTimeSeconds()) % 3600, 0, 60));
+        await page.EvaluateAsync("document.getAnimations().forEach(its => its.currentTime = its.effect.getTiming().duration - 1500)");
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("The weather");
+        await Expect(old).ToBeVisibleAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveCountAsync(1);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Next", Exact = true })).ToHaveCountAsync(0);
+        if (Environment.GetEnvironmentVariable("SHOTS") is { } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "spray-lapsed-1280.png"), FullPage = true });
+
+        // Asked again, there's an answer again. One whose animation a browser drops has none.
+        await page.GetByRole(AriaRole.Link, new() { Name = "Load the page again" }).ClickAsync();
+        await Expect(old).ToHaveCountAsync(0);
+        await page.EvaluateAsync("document.querySelectorAll('.holds, .lapsed').forEach(its => its.style.animation = 'none')");
+        await Expect(old).ToBeVisibleAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveCountAsync(1);
     }
 
     /// <summary>On a phone and a desk, light and dark, nothing runs off the side. SHOTS names a folder to keep pictures in.</summary>
@@ -91,7 +248,7 @@ public class SprayJourneyTests(Services services, Browser browser)
             {
                 await page.GotoAsync(new Uri(foyer.Address, "/" + path).ToString());
                 await Expect(page.Locator("h1").First).ToBeVisibleAsync();
-                await page.EvaluateAsync("document.querySelectorAll('details').forEach(d => d.open = true)");
+                await page.EvaluateAsync("document.querySelectorAll('main details').forEach(d => d.open = true)");
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"), $"/{path} runs off the side at {width}");
                 if (shots is not null) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"spray-{called}-{width}-{scheme}-{n}.png") });
             }
