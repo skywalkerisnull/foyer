@@ -45,6 +45,13 @@ internal static class LoanFigures
 
     public static bool IsLoan(this Account account) => account.Kind.Terms() == Server.Data.TermsKind.Loan;
 
+    /// <summary>Whether two or more of a loan's offsets are everyday accounts of one budget. The forecast counts all that a budget earns and spends on the one used most.</summary>
+    public static bool ShareABudget(IEnumerable<Account> offsets, IEnumerable<Budget> budgets)
+    {
+        var ids = offsets.Where(o => o.Kind is AccountKind.Transaction or AccountKind.Offset).Select(o => o.Id).ToHashSet();
+        return budgets.Any(b => b.AccountIds.Count(ids.Contains) > 1);
+    }
+
     /// <summary>Home loans first, then car loans, then the rest; the most owed first among each.</summary>
     public static IEnumerable<Account> InOrder(IEnumerable<Account> accounts) => accounts.Where(IsLoan)
         .OrderBy(a => a.Kind switch { AccountKind.Mortgage => 0, AccountKind.CarLoan => 1, _ => 2 })

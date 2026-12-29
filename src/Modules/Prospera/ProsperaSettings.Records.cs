@@ -41,6 +41,10 @@ internal static partial class ProsperaSettings
     public static readonly Setting<string> WorthRange = Screens(Setting.Choice("prospera.worth_range", "Prospera:WorthRange", "Net worth over time opens on", "The other periods are still a tap away.",
         "1-year", [.. WorthPeriods.All.Select(p => (p.Slug, p.Name))])) with { Cookie = "prospera.worth-range", Group = Accounts, Everyday = true };
 
+    /// <summary>Someone's own, with none for the home: it is only how they look at it. The page's menu keeps it for the screen (<see cref="FlowPeriods.Save"/>).</summary>
+    public static readonly Setting<string> FlowOpens = Setting.Choice("prospera.flow_opens", null, "Money flow opens on", "Choosing another in the menu on Money flow changes it for that screen.",
+        FlowPeriods.All[0].Slug, [.. FlowPeriods.All.Select(p => (p.Slug, p.Name))]) with { Highest = SettingLevel.Person, Lowest = SettingLevel.Device, Cookie = "prospera.flow-period", Group = Accounts };
+
     public static readonly Setting<string> SharesPeriod = Screens(Setting.Choice("prospera.shares_period", "Prospera:SharesPeriod", "Gains on shares open on", "The other periods are still a tap away.",
         "all", [.. ShareText.Periods.Select(p => (p.Slug, p.Name))])) with { Cookie = "prospera.shares-period", Group = Accounts };
 
@@ -128,7 +132,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Records =>
     [
-        DuplicateDays, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
+        DuplicateDays, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, FlowOpens, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
         ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];

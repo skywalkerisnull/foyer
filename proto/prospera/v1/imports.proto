@@ -908,6 +908,8 @@ message ImportRemoval {
   int32 amounts_changed = 20;
   // How many of those kept have another amount in that file and keep their own, being split, a transfer or on a statement.
   int32 amounts_held = 21;
+  // Of how many of those going someone said whether they will happen again.
+  int32 answered = 22;
 }
 
 // An import that also found some of another's rows.

@@ -4,20 +4,16 @@
 @* The usual route: what recurring pays, transfers and bills say should move in the period, and whether each was seen. *@
 @if (Flow.Planned.Movements.Count == 0)
 {
-    <p>Nothing that comes again was due. Add your pays, transfers and bills to see the usual way your money goes.</p>
+    <p>Nothing that comes again @(Flow.Ongoing ? "is" : "was") due. Add your pays, transfers and bills to see the usual way your money goes.</p>
     <a class="btn" href="/prospera/recurring">Go to Bills and income</a>
 }
 else
 {
+    @if (picture is not null) { <div class="chart"><FlowChart Picture="picture" Narrow="narrow!" /></div> }
     <p>@PlannedView.Summary(Flow.Planned)</p>
-    @if (picture is not null)
-    {
-        <div class="chart"><FlowChart Picture="picture" /></div>
-        @foreach (var note in picture.Notes) { <p class="chart-notes flow-wide">@note</p> }
-    }
     @foreach (var loop in Flow.Planned.Loops)
     {
-        <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)).<span class="flow-wide"> The picture leaves it out.</span></p>
+        <p class="chart-notes">Goes round and comes back: @MoneyText.Format(loop.AmountCents), @string.Join(" → ", loop.AccountIds.Append(loop.AccountIds[0]).Select(Names.AccountName)). The picture leaves it out.</p>
     }
     <div id="planned">
         <h3 class="flow-title">Each payment<Explain Label="What is planned here">Only bills, pays and transfers that Prospera knows come again. Everyday spending isn't here. Amounts are the planned ones.</Explain></h3>
@@ -38,10 +34,15 @@ else
     [Parameter, EditorRequired] public GetFlowResponse Flow { get; set; } = null!;
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
 
-    private FlowPicture? picture;
+    private FlowPicture? picture, narrow;
 
     /// <summary>The period it is planned for.</summary>
-    public static string Title(GetFlowResponse flow) => flow.Period == FlowPeriod.Month ? FlowText.Period(flow) : $"{DayText.Short(flow.From)} to {DayText.Short(flow.Planned.To)}";
+    public static string Title(GetFlowResponse flow, int thisYear) => flow.Period switch
+    {
+        FlowPeriod.Month => FlowText.Period(flow),
+        FlowPeriod.PayCycle => $"{DayText.Short(flow.Planned.From)} to {DayText.Short(flow.Planned.To)}",
+        _ => FlowText.Span(flow.Planned.From.ToDay(), flow.Planned.To.ToDay(), thisYear),
+    };
 
     /// <summary>What wasn't seen comes first, since something may need doing; the rest by day.</summary>
     private IEnumerable<(FlowMovement Movement, Occurrence Due)> Dues => Flow.Planned.Movements.SelectMany(m => m.Dues.Select(d => (m.Movement, Due: d)))
@@ -68,5 +69,9 @@ else
             }
         </ul>;
 
-    protected override void OnParametersSet() => picture = FlowPicture.Of(PlannedView.AsFlow(Flow, Names), Flow.Planned.Movements);
+    protected override void OnParametersSet()
+    {
+        var planned = PlannedView.AsFlow(Flow, Names);
+        (picture, narrow) = (FlowPicture.Of(planned, Flow.Planned.Movements), FlowPicture.Narrow(planned, Flow.Planned.Movements));
+    }
 }

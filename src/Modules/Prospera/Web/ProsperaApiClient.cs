@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -182,6 +183,13 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
 
     public Task<Transaction> GetTransactionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}", null, ct);
+
+    /// <summary>What was said of whether a payment will happen again.</summary>
+    public Task<PaymentAnswer> GetPaymentAnswerAsync(string id, CancellationToken ct = default) =>
+        SendAsync<PaymentAnswer>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}/answer", null, ct);
+
+    public Task<PaymentAnswer> SetPaymentAnswerAsync(SetPaymentAnswerRequest request, CancellationToken ct = default) =>
+        SendAsync<PaymentAnswer>(HttpMethod.Put, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}/answer", request, ct);
 
     public Task<Transaction> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, "v1/transactions", request, ct);
@@ -584,9 +592,9 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
             .. Day("from", request.From), .. Day("to", request.To), ("page_token", request.PageToken), ("tax_person_id", request.TaxPersonId),
         ]), null, ct);
 
-    /// <summary>What moved through the accounts in a month or a pay cycle.</summary>
+    /// <summary>What moved through the accounts in a period.</summary>
     public Task<GetFlowResponse> GetFlowAsync(GetFlowRequest request, CancellationToken ct = default) =>
-        SendAsync<GetFlowResponse>(HttpMethod.Get, "v1/flow" + Query([("period", Number((int)request.Period)), .. Day("date", request.Date), ("pay_item_id", request.PayItemId), ("include_planned", request.IncludePlanned ? "true" : ""), ("account_id", request.AccountId)]), null, ct);
+        SendAsync<GetFlowResponse>(HttpMethod.Get, "v1/flow" + Query([("period", Number((int)request.Period)), .. Day("date", request.Date), ("pay_item_id", request.PayItemId), ("include_planned", request.IncludePlanned ? "true" : ""), ("account_id", request.AccountId), ("day_of_month", request.DayOfMonth == 0 ? "" : Number(request.DayOfMonth))]), null, ct);
 
     /// <param name="envelopeId">For only the goals on an envelope, which needs no forecast.</param>
     /// <param name="ct">Stops it.</param>
@@ -602,6 +610,26 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
 
     public Task<CheckLoanInterestResponse> CheckLoanInterestAsync(string accountId, CancellationToken ct = default) =>
         SendAsync<CheckLoanInterestResponse>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/interestCheck", null, ct);
+
+    /// <summary>What the bank's rows on a loan say of its rate and offsets.</summary>
+    public Task<NotedTerms> GetNotedTermsAsync(string accountId, CancellationToken ct = default) => GetNotedTermsAsync(accountId, "", [], ct);
+
+    /// <summary>The same with only some lines of an offer accepted.</summary>
+    public Task<NotedTerms> GetNotedTermsAsync(string accountId, string offer, IEnumerable<int> lines, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Get, $"v1/accounts/{Uri.EscapeDataString(accountId)}/notedTerms{(offer.Length == 0 ? "" : $"?offer={Uri.EscapeDataString(offer)}{string.Concat(lines.Select(l => string.Create(CultureInfo.InvariantCulture, $"&lines={l}")))}")}", null, ct);
+
+    /// <summary>The loans with something on offer.</summary>
+    public async Task<IReadOnlyList<NotedTerms>> ListNotedTermsAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListNotedTermsResponse>(HttpMethod.Get, "v1/notedTerms", null, ct)).Loans;
+
+    public Task<NotedTerms> UseNotedTermsAsync(UseNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:use", request, ct);
+
+    public Task<NotedTerms> UndoNotedTermsAsync(UndoNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:undo", request, ct);
+
+    public Task<NotedTerms> DismissNotedTermsAsync(DismissNotedTermsRequest request, CancellationToken ct = default) =>
+        SendAsync<NotedTerms>(HttpMethod.Post, $"v1/accounts/{Uri.EscapeDataString(request.AccountId)}/notedTerms:dismiss", request, ct);
 
     public Task<Goal> CreateGoalAsync(CreateGoalRequest request, CancellationToken ct = default) =>
         SendAsync<Goal>(HttpMethod.Post, "v1/goals", request, ct);

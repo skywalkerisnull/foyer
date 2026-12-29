@@ -136,7 +136,9 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         if (sent is not null)
         {
             answer.LeftOut.Add(sent.LeftOut);
-            if (sent.Unsure is { } unsure) answer.Warnings.Add(unsure);
+            answer.Warnings.Add(sent.Warnings);
+            answer.Problems.Add(sent.Problems.Take(MostSaid));
+            answer.ProblemCount = sent.Problems.Count;
             await PutAsync("Feeds and nappies", sent.Feeds, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
             await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
             await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
@@ -178,7 +180,7 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             await PutAsync("Reactions", table.Reactions, r => (told(r.ObservedAt), r.Description));
             answer.LeftOut.Add(table.LeftOut);
             answer.Warnings.Add(table.Warnings);
-            answer.Problems.Add(table.Problems.Take(50));
+            answer.Problems.Add(table.Problems.Take(MostSaid));
             answer.ProblemCount = table.Problems.Count;
         }
 
@@ -299,6 +301,8 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
         return new(all.Single(b => b.Id == WhoseRecords.Baby).ClientId, [.. all.Where(b => b.Id != WhoseRecords.Baby).Select(b => b.ClientId).OfType<Guid>()], await ChildNames.ReadAsync(db, ct), WhoseRecords.Baby);
     }
 
+    /// <summary>Of the rows that can't be brought in. The rest are counted.</summary>
+    private const int MostSaid = 50;
     private const string NotOurs = "This isn't a file of records. Choose one that was taken out here or in the old app.";
 
     /// <summary>The tables in it, told by its first bytes; null for JSON. A workbook says which time zone it's in.</summary>

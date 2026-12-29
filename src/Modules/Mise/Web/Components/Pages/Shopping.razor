@@ -2,7 +2,7 @@
 @page "/mise/shopping/{Week}"
 @inject MiseApiClient Api
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 
 <PageTitle>Shopping · Mise</PageTitle>
 
@@ -17,7 +17,7 @@
     </PageHeader>
     <Alert>Tick what we already have at home.</Alert>
     <ShoppingListView WeekStart="@list.WeekStart" Items="list.Items" Meals="list.Meals" People="people" Error="@Error" Coles="list.ColesTrolley" CanPlan="HttpContext.User.May(MisePolicies.Plan)" CanShop="HttpContext.User.May(MisePolicies.Shopping)"
-                      ShoppedOn="@(list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), Configuration) : null)" View="view" />
+                      ShoppedOn="@(list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), Zones) : null)" View="view" />
     @* "Feeds 4 · Everyone" opens who's eating here as a sheet. *@
     <div id="panel-host"></div>
 }
@@ -36,7 +36,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        today = Weeks.Today(Clock, Configuration);
+        today = Weeks.Today(Clock, Zones);
         view = ShoppingByMeal.ViewFrom(ViewQuery, HttpContext);
         if (ShoppingByMeal.Parse(ViewQuery) is { } chosen && !HttpContext.Response.HasStarted) WebEndpoints.RememberShoppingView(HttpContext, chosen, Clock);
         list = await Api.GetShoppingListAsync(Weeks.ToText(Weeks.TryParse(Week, out var w) ? w : today));

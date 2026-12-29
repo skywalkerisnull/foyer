@@ -68,7 +68,7 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
     {
         var ask = await store.AskAsync(person, assistant, tool.Part, true, tool, JsonSerializer.Serialize(arguments), says, ct);
         await store.RecordAsync(person, assistant, tool, AssistantActEntity.Held, ct);
-        return Say($"Held: this needs their yes each time, at {Link(Http)} within the hour. Tell them, then call {AssistantTools.Check} with callId \"{ask.Id}\". Don't make this call again.");
+        return Say($"Held: this needs their yes each time, at {Link(Http)} {store.Within}. Tell them, then call {AssistantTools.Check} with callId \"{ask.Id}\". Don't make this call again.");
     }
 
     private async Task<CallToolResult> DoAsync(RequestContext<CallToolRequestParams> context, ToolFacts tool, McpServerTool runs, Guid person, string assistant, IDictionary<string, JsonElement> arguments, CancellationToken ct)

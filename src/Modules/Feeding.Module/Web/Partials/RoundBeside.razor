@@ -6,12 +6,16 @@
 {
     <a class="whose" href="@address"><strong>@baby.Name</strong>@if (DateOnly.TryParseExact(baby.BirthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var born))
     {
-        <small>@Words.Age(born, Home.Today)</small>
+        <small>@Words.AgeToTheDay(born, Home.Today)</small>
     }</a>
 }
 
 @code {
     private Baby? baby;
     private string address = "";
-    protected override async Task OnInitializedAsync() => (baby, address) = (await Api.GetAsync<Baby>("baby", 0, default), await Api.ToAsync("/feeding/baby"));
+    protected override async Task OnInitializedAsync()
+    {
+        if (await Api.NobodysAsync()) return;
+        (baby, address) = (await Api.GetAsync<Baby>("baby", 0, default), await Api.ToAsync("/feeding/baby"));
+    }
 }

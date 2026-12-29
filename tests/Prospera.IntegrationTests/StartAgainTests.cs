@@ -22,9 +22,9 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
     private static readonly string[] Gone =
     [
         "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts",
-        "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
+        "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "bill_reminders", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
         "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "goals", "holding_entries", "import_answers", "import_files",
-        "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "people", "person_tax", "reconciliation_ticks", "reconciliations",
+        "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations",
         "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows",
         "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports",
         "transaction_splits", "transactions",
@@ -123,6 +123,56 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await PutBackAsync(cleared);
         var after = Assert.Single(await BudgetsAsync(), b => b.PersonId.Length == 0);
         Assert.Equal((before, Google.Type.DayOfWeek.Sunday, 1u), (after.StartWeek, after.WeekStarts, after.WeekNumber));
+    }
+
+    /// <summary>Both are read from the change record, which is cleared and put back with the rest.</summary>
+    [Fact]
+    public async Task Undoing_and_dismissing_a_banks_rates_behave_after_clearing_and_putting_back()
+    {
+        var me = await LinkAsync("Alex");
+        using var home = new Household { Client = api, Alex = me, Sam = me };
+        async Task<(Account Used, Account Dismissed)> LoansAsync()
+        {
+            var from = await AccountAsync("Everyday", 1_000_00);
+            var (used, dismissed) = (await NotedTermsTests.AddLoanAsync(home), await NotedTermsTests.AddLoanAsync(home));
+            foreach (var loan in new[] { used, dismissed })
+            {
+                await NotedTermsTests.ImportAsync(home, loan);
+                await NotedTermsTests.EnterAsync(home, loan, from, 0, (Household.Day(2026, 10, 15), 510));
+            }
+
+            return (used, dismissed);
+        }
+
+        Task<NotedTerms> ReadAsync(Account loan) => home.GetAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms");
+        async Task<NotedTerms> UseAsync(Account loan)
+        {
+            var seen = await ReadAsync(loan);
+            return await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms:use", new UseNotedTermsRequest { Version = seen.Version, Offer = seen.Offer, Lines = { seen.Rates.Where(r => r.Line > 0).Select(r => r.Line) } });
+        }
+
+        var (first, second) = await LoansAsync();
+        await UseAsync(first);
+        await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{second.Id}/notedTerms:dismiss", new DismissNotedTermsRequest { Offer = (await ReadAsync(second)).Offer });
+
+        var cleared = (await ClearAsync()).LatestId;
+
+        // Nothing of before counts for the new ones.
+        var again = await LinkAsync("Alex again");
+        using var anew = new Household { Client = api, Alex = again, Sam = again };
+        var fresh = await NotedTermsTests.AddLoanAsync(anew);
+        await NotedTermsTests.ImportAsync(anew, fresh);
+        Assert.Equal((NotedTermsState.Offered, null), ((await ReadAsync(fresh)).State, (await ReadAsync(fresh)).Undo));
+
+        await PutBackAsync(cleared);
+
+        var used = await ReadAsync(first);
+        Assert.Equal((NotedTermsState.Unspecified, 510), (used.State, Assert.Single(used.Undo.Rates).RateBp));
+        Assert.Equal(NotedTermsState.Dismissed, (await ReadAsync(second)).State);
+        var undone = await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{first.Id}/notedTerms:undo", new UndoNotedTermsRequest { Version = used.Version });
+        Assert.Equal((NotedTermsState.Dismissed, null), (undone.State, undone.Undo));
+        // What is recorded now comes after what was put back.
+        Assert.Single((await UseAsync(second)).Undo.Rates);
     }
 
     [Fact]

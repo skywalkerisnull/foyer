@@ -119,6 +119,48 @@ public sealed class RecurringSuggestionTests(ProsperaFixture fixture) : IClassFi
         Assert.Empty(await SuggestionsAsync());
     }
 
+    /// <summary>What comes once or twice a year is looked for over four years, and everything else as it always was.</summary>
+    [Fact]
+    public async Task Bills_that_come_seldom_are_found_from_further_back()
+    {
+        var opened = home.NewAccount();
+        opened.OpeningDate = Day(2022, 11, 1);
+        var old = await home.AddAsync(opened);
+        async Task PaidAsync(string description, params (Date On, long Cents)[] payments)
+        {
+            foreach (var (on, cents) in payments) await home.SpendAsync(old, on, cents, description);
+        }
+
+        await PaidAsync("Car rego", (Day(2025, 2, 10), -900_00), (Day(2026, 2, 12), -930_00));
+        await PaidAsync("Pest control", (Day(2025, 3, 1), -240_00), (Day(2025, 9, 1), -240_00), (Day(2026, 3, 1), -240_00), (Day(2026, 9, 1), -240_00));
+        await PaidAsync("Lunch club dues", (Day(2025, 4, 6), -120_00), (Day(2026, 4, 7), -120_00));
+        // Stopped, or already an item.
+        await PaidAsync("Old club", (Day(2023, 3, 1), -80_00), (Day(2024, 3, 1), -80_00), (Day(2025, 3, 1), -80_00));
+        await PaidAsync("Home insurance", (Day(2025, 5, 4), -1500_00), (Day(2026, 5, 5), -1520_00));
+        await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        {
+            Name = "Insurance", Kind = RecurringKind.Bill, AccountId = old.Id, CategoryId = (await home.AddCategoryAsync()).Id, AmountCents = -1520_00, Frequency = Frequency.Yearly, FirstDue = Day(2027, 5, 5), MatchText = "HOME INSURANCE",
+        });
+        // Money in isn't a bill, and is only looked for as it was.
+        await PaidAsync("Tax refund", (Day(2025, 8, 1), 700_00), (Day(2026, 8, 3), 700_00));
+        // Another price long ago neither hides what it is now nor counts in it.
+        await PaidAsync("Internet Co", (Day(2024, 3, 8), -30_00), (Day(2024, 4, 8), -30_00), (Day(2024, 5, 8), -30_00));
+        await SpendMonthlyAsync("Internet Co", -8900, from: old);
+
+        var found = await SuggestionsAsync();
+
+        Assert.Equal(
+            [
+                ("CAR REGO", Frequency.Yearly, Day(2027, 2, 12), 2), ("INTERNET CO", Frequency.Monthly, Day(2027, 1, 8), 4),
+                ("LUNCH CLUB DUES", Frequency.Yearly, Day(2027, 4, 7), 2), ("PEST CONTROL", Frequency.HalfYearly, Day(2027, 3, 1), 4),
+            ],
+            found.OrderBy(f => f.MatchText, StringComparer.Ordinal).Select(f => (f.MatchText, f.Frequency, f.NextDue, f.Evidence.Count)));
+        Assert.Equal((-8900L, false), found.Single(f => f.MatchText == "INTERNET CO") is var monthly ? (monthly.AmountCents, monthly.Varies) : default);
+
+        await home.PostAsync<DismissRecurringSuggestionResponse>("/prospera/v1/recurring/suggestions:dismiss", new DismissRecurringSuggestionRequest { AccountId = old.Id, Key = "LUNCH CLUB DUES" });
+        Assert.DoesNotContain(await SuggestionsAsync(), f => f.MatchText == "LUNCH CLUB DUES");
+    }
+
     [Fact]
     public async Task Accepting_a_suggestion_prefills_the_form()
     {

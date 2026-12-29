@@ -1,0 +1,37 @@
+@using System.Globalization
+@using Prospera.Server.Web.Components.Charts
+@* A year of bills: what they come to each month, then the ones that come quarterly or less often, with what each was last time. *@
+<section class="part" aria-labelledby="bills-year">
+    <h2 class="ahead-what" id="bills-year">Bills each month <Explain Label="What is counted">The bills you have added, those due every week too. This month has only what is still due. Likely ones aren't counted until you add them.</Explain></h2>
+    <ColumnChart Id="bills-months" Title="What your bills come to each month, for a year" DateFormat="MMM" Exact="true" Series="@([new ChartSeries("Bills", "col-out", Ahead.Months)])" />
+</section>
+<section class="part" aria-labelledby="bills-seldom">
+    <h2 id="bills-seldom">Quarterly, half-yearly and yearly</h2>
+    @if (Ahead.Seldom.Count == 0) { <p class="soft">None in the next year.</p> }
+    @foreach (var month in Ahead.Seldom.GroupBy(b => new DateOnly(b.Due.Year, b.Due.Month, 1)))
+    {
+        <h3 class="group-head">@month.Key.ToString("MMMM yyyy", CultureInfo.InvariantCulture)</h3>
+        <ul class="rows due-rows">
+            @foreach (var bill in month)
+            {
+                <li>
+                    <DateMark Day="bill.Due" />
+                    <span class="row-main">
+                        @if (bill.IsLikely && !MayChange) { <span class="row-name">@bill.Name</span> } else { <PanelLink Class="row-name" Href="@bill.Href">@bill.Name</PanelLink> }
+                        <span class="row-meta">@bill.Frequency.Words()@(bill.Last is { } last ? $", {MoneyText.Format(last.Cents)} last time, on {DayText.Short(last.On)}" : "")</span>
+                    </span>
+                    <span class="row-end">
+                        <span class="amount">@(bill.Varies || bill.IsLikely ? "About " : "")@MoneyText.Format(bill.Cents)</span>
+                        @if (bill.IsLikely) { <span class="badge"><Icon Name="repeat" />Likely</span> }
+                    </span>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public BillsAhead Ahead { get; set; } = null!;
+    /// <summary>Whether whoever is looking may add one that was found.</summary>
+    [Parameter] public bool MayChange { get; set; }
+}

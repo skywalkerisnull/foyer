@@ -45,15 +45,15 @@ internal static class WebEndpoints
         // htmx: the start sheet over the recipe page (the /recipes/{id}/prep page is its no-JS form), and its form,
         // re-rendered whole from its fields on every change (errors and hints depend on them, not only the preview). Any member may cook.
         app.MapGet("/recipes/{id}/_prep", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
-            IConfiguration configuration, CancellationToken ct) =>
+            IZones zones, CancellationToken ct) =>
         {
-            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
+            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), zones.Home, CookWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingPanel>(new { Model = model, Open = false });
         });
         app.MapGet("/recipes/{id}/_prep-sheet", async Task<IResult> (string id, [AsParameters] StartCookingQuery query, HttpContext http, MiseApiClient api, TimeProvider clock,
-            IConfiguration configuration, CancellationToken ct) =>
+            IZones zones, CancellationToken ct) =>
         {
-            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), Weeks.Zone(configuration), CookWays.For(http), ct);
+            var model = await StartCookingModel.LoadAsync(api, id, query, clock.GetUtcNow(), zones.Home, CookWays.For(http), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<StartCookingSheet>(new { Model = model });
         });
 
@@ -1183,7 +1183,7 @@ internal static class WebEndpoints
     {
         var list = await api.GetShoppingListAsync(weekStart, ct);
         var people = await api.ListPeopleAsync(ct);
-        var configuration = http.RequestServices.GetRequiredService<IConfiguration>();
+        var zones = http.RequestServices.GetRequiredService<IZones>();
         return new RazorComponentResult<ShoppingListView>(new
         {
             WeekStart = list.WeekStart,
@@ -1194,7 +1194,7 @@ internal static class WebEndpoints
             Coles = list.ColesTrolley,
             CanPlan = http.User.May(MisePolicies.Plan),
             CanShop = http.User.May(MisePolicies.Shopping),
-            ShoppedOn = list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), configuration) : (DateOnly?)null,
+            ShoppedOn = list.ShoppedTime is { } t ? Weeks.LocalDate(t.ToDateTimeOffset(), zones) : (DateOnly?)null,
             View = view ?? ShoppingByMeal.ViewFrom(null, http),
         });
     }
@@ -1256,7 +1256,7 @@ internal static class WebEndpoints
     private static bool IsHtmx(HttpContext http) => http.Request.Headers.ContainsKey("HX-Request");
 
     private static DateOnly Today(HttpContext http) =>
-        Weeks.Today(http.RequestServices.GetRequiredService<TimeProvider>(), http.RequestServices.GetRequiredService<IConfiguration>());
+        Weeks.Today(http.RequestServices.GetRequiredService<TimeProvider>(), http.RequestServices.GetRequiredService<IZones>());
 
     internal sealed class AddMealQuery
     {

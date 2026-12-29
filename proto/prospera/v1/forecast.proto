@@ -6,6 +6,7 @@ import "google/api/annotations.proto";
 import "google/type/date.proto";
 import "prospera/v1/accounts.proto";
 import "prospera/v1/frequency.proto";
+import "prospera/v1/transactions.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
@@ -184,8 +185,8 @@ message LoanTerms {
   // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
   // When setting terms, this counts only if offset_periods is left out. One that is named already keeps its days. One
   // that isn't becomes an offset from the day after it last was one, or for as long as the records go. One left out is no
-  // longer linked today, and its times that are over or still to come are kept. A transaction or savings account that is
-  // named becomes an offset account.
+  // longer linked today, and its times that are over or still to come are kept. A savings account that is named becomes an
+  // offset account; a transaction account stays one.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
@@ -205,7 +206,8 @@ message OffsetPeriods {
 // A time that an account is an offset of a loan. Its balance at the close of each day counts for that night's interest.
 message OffsetPeriod {
   // The account: an open transaction, savings or offset account, or for a time that is over any of these, open or closed.
-  // One that isn't an offset account yet becomes one when the time isn't over, and its change record says so.
+  // A savings account becomes an offset account when the time isn't over, and its change record says so. A transaction
+  // account stays one: these times, and not its kind, say that it is an offset.
   string account_id = 1;
   // The first day whose night counts. Not set when it is as long as the records go. When it is left out and the account
   // was an offset earlier, it is set to the day after that ended.
@@ -710,6 +712,71 @@ message RunForecastResponse {
   repeated ForecastSpending spending = 14;
   // Each person's part, in the order they were added, when by_person asks for it.
   repeated ForecastPart people = 15;
+  // How far off the averages would have been on past days. Not set for a person, for an assistant, when the household turned off
+  // leaving out what is unusual, or when the records are too short to say.
+  ForecastHindsight hindsight = 16;
+  // The payments of the weeks its averages are of that a person answered about, oldest first, as far as the averages have them. Empty for an
+  // assistant, and for a person's part.
+  repeated ForecastAnswered answered = 17;
+}
+
+// A payment or transfer that a person said was a one-off or will happen again.
+message ForecastAnswered {
+  // The id of the transaction that has the answer, to take it back from. Of two linked ones, the one the money left. Of two sides that are
+  // only marked as a transfer, or look like one, the one that was answered.
+  string transaction_id = 1;
+  // When it was.
+  google.type.Date date = 2;
+  // How much, without a sign.
+  int64 cents = 3;
+  // Whether it came in from outside the household's accounts.
+  bool money_in = 4;
+  // Its category's name. Empty when it has none, several, or is a transfer.
+  string category = 5;
+  // For a transfer, the id of the account it left; otherwise empty.
+  string from_account_id = 6;
+  // For a transfer, the id of the account it reached; otherwise empty.
+  string to_account_id = 7;
+  // What was said: a one-off, or that it will happen again.
+  PaymentAnswerKind kind = 8;
+  // The answer's version, to send back when taking it back.
+  uint32 version = 9;
+  // What it counts for a week in the average, without a sign: 0 for a one-off.
+  int64 weekly_cents = 10;
+  // Whether another side of it, that isn't linked, has an answer of its own. It holds once this one is taken back.
+  bool other_answered = 11;
+}
+
+// How far off each way of going by the records would have been, on past days, for the 13 weeks after each.
+message ForecastHindsight {
+  // How many days were tried, four weeks apart.
+  int32 days = 1;
+  // The ways, each with what the one before it does too.
+  repeated HindsightWay ways = 2;
+}
+
+// A way of going by the records.
+enum HindsightKind {
+  // Not given.
+  HINDSIGHT_KIND_UNSPECIFIED = 0;
+  // All of the last 13 weeks, divided by 13. It is only shown beside the others.
+  HINDSIGHT_KIND_PLAIN_AVERAGE = 1;
+  // What comes seldom counts for as often as it comes, and a very large one-off doesn't count.
+  HINDSIGHT_KIND_SELDOM_AND_LARGE = 2;
+  // What is far more than usual for its category, and like nothing before, doesn't count either.
+  HINDSIGHT_KIND_USUAL_SIZES = 3;
+}
+
+// How far off one way would have been.
+message HindsightWay {
+  // Which.
+  HindsightKind kind = 1;
+  // Whether the forecast goes by it now.
+  bool used = 2;
+  // The day it last stopped being used or began again. Not set when it is as it was at first.
+  google.type.Date since = 3;
+  // How far off it would have been a week, over all of the household's averages together.
+  int64 weekly_off_cents = 4;
 }
 
 // One person's part of the household's forecast, by what they own of each account. Every figure of everyone's parts adds up to
@@ -746,9 +813,9 @@ message ForecastLeftOut {
   string scenario_id = 1;
   // The change's id.
   string change_id = 2;
-  // What it was to do, in a few words.
+  // What it was to do, in a few words. Empty for an assistant.
   string summary = 3;
-  // Why it could not be made, in plain words.
+  // Why it could not be made, in plain words. Empty for an assistant.
   string reason = 4;
 }
 
@@ -1019,6 +1086,9 @@ enum ForecastGapKind {
   FORECAST_GAP_KIND_OUTSIDE_MONEY_LEFT_OUT = 31;
   // A budget has several everyday accounts, an offset that it spends from included, and all of its money is counted on this one.
   FORECAST_GAP_KIND_ONE_EVERYDAY_ACCOUNT = 32;
+  // Transfers between two accounts that nothing else was like aren't repeated. The
+  // account is the one the money went to, or the one it left when the other has no transactions here.
+  FORECAST_GAP_KIND_ONE_OFF_TRANSFER_LEFT_OUT = 33;
 }
 
 // Something a forecast lacks, took for granted or left out.
@@ -1031,7 +1101,7 @@ message ForecastGap {
   string account_id = 3;
   // The recurring item's id, or empty.
   string item_id = 4;
-  // What was done about it and what to enter instead, in plain words.
+  // What was done about it and what to enter instead, in plain words. Empty for an assistant.
   string message = 5;
   // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;
@@ -1042,6 +1112,27 @@ message ForecastGap {
   // For spending, how many payments are suggested as transfers but not linked. Those that can be only one transfer are taken as
   // that. A loan or card repayment that could be several is in the average, and counted twice until it is linked.
   int32 transfer_suggestions = 9;
+  // For one-offs, each of them, oldest first.
+  repeated ForecastOneOff one_offs = 10;
+  // For an average, each payment or transfer in it that is far bigger than the rest, oldest first, when the records are too short to tell
+  // whether it was a one-off. It is taken to go on until someone says. Empty for an assistant.
+  repeated ForecastOneOff unsure = 11;
+}
+
+// A payment or transfer that a forecast doesn't repeat, or that it can't tell of.
+message ForecastOneOff {
+  // When it was.
+  google.type.Date date = 1;
+  // How much, without a sign.
+  int64 cents = 2;
+  // Its category's name, or empty.
+  string category = 3;
+  // Whether it is left out for being far more than is usual for its category. Otherwise it is far bigger than all the rest.
+  bool unusual = 4;
+  // The transaction's id, to say whether it will happen again. Of a transfer it is the one the money left, or the one that arrived when only
+  // that is here. A split payment that is left out in several categories is there for each, with the same id: the answer is about all of it.
+  // Empty for an amount that is no transaction by itself.
+  string transaction_id = 5;
 }
 
 // What happened in an event.

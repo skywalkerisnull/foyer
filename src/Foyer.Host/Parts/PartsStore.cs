@@ -6,17 +6,30 @@ using Npgsql;
 namespace Foyer.Host.Parts;
 
 /// <summary>Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.</summary>
-public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock) : IParts
+public sealed class PartsStore : IParts
 {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(2);
-    private TimeSpan Keep => settings.Moment(ServerSettings.PartsKept);
-    private readonly SemaphoreSlim turn = new(1, 1);
-    private readonly Settles silence = new(clock, longerIsSafe: true);
+    private readonly NpgsqlDataSource data;
+    private readonly ModuleSet modules;
+    private readonly Assets assets;
+    private readonly ISettings settings;
+    private readonly TimeProvider clock;
+    private readonly KeptAnswer<Known> kept;
+    private readonly Settles silence;
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
-    // Kept by a clock that only goes forward.
-    private (long At, Known Known)? kept;
-    private long? failed;
+
+    public PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock)
+    {
+        (this.data, this.modules, this.assets, this.settings, this.clock) = (data, modules, assets, settings, clock);
+        kept = new(clock, () => LagOf(settings), () => settings.Get(ServerSettings.PartsMakeDo), ReadAsync);
+        silence = new(clock, longerIsSafe: true);
+    }
+
+    /// <summary>
+    /// The longest that what's taken away from someone still holds, in every container, counted from when it's saved to when they ask. In the one it's changed in, it holds no longer at all.
+    /// While the database doesn't answer it can be <see cref="ServerSettings.PartsMakeDo"/>: that's decided (ADR-0007).
+    /// </summary>
+    public static TimeSpan LagOf(ISettings settings) => settings.Moment(ServerSettings.PartsKept);
 
     /// <param name="Said">By sign-in, what an adult has said of that person.</param>
     /// <param name="Zones">By sign-in, the time zone their device was last in.</param>
@@ -51,45 +64,14 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
     public async Task<string?> ZoneAsync(string subject, CancellationToken ct) => (await KnownAsync(ct)).Zones.GetValueOrDefault(subject);
 
     /// <summary>What was kept is out of date: an adult has just changed something here.</summary>
-    public void Forget() => kept = null;
+    public void Forget() => kept.Forget();
 
     public async Task<bool> IsOnAsync(string id, CancellationToken ct = default) => (await AllAsync(ct)).GetValueOrDefault(id) is { On: true };
 
     /// <summary>Every installed part, whoever may open it.</summary>
     public async Task<IReadOnlyDictionary<string, PartStatus>> AllAsync(CancellationToken ct = default) => (await KnownAsync(ct)).Parts;
 
-    private async Task<Known> KnownAsync(CancellationToken ct)
-    {
-        if (kept is { } k && clock.GetElapsedTime(k.At) < Keep) return k.Known;
-        await turn.WaitAsync(ct);
-        try
-        {
-            if (kept is { } again && clock.GetElapsedTime(again.At) < Keep) return again.Known;
-            // Those who waited for one that failed don't each wait for their own.
-            if (failed is { } f && clock.GetElapsedTime(f) < Keep) return LastKnown(null);
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(Limit);
-            try
-            {
-                var known = await ReadAsync(limit.Token);
-                kept = (clock.GetTimestamp(), known);
-                failed = null;
-                return known;
-            }
-            catch (Exception ex) when (ex is NpgsqlException or OperationCanceledException && !ct.IsCancellationRequested)
-            {
-                failed = clock.GetTimestamp();
-                return LastKnown(ex);
-            }
-        }
-        finally
-        {
-            turn.Release();
-        }
-    }
-
-    private Known LastKnown(Exception? why) =>
-        kept is { } k && clock.GetElapsedTime(k.At) < settings.Get(ServerSettings.PartsMakeDo) ? k.Known : throw new PartsUnknownException(why);
+    private Task<Known> KnownAsync(CancellationToken ct) => kept.GetAsync(ct);
 
     private async Task<Known> ReadAsync(CancellationToken ct)
     {
@@ -171,7 +153,7 @@ public sealed class PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets 
                 AND (($4::boolean AND NOT was.let_in_only AND p.signed_in_as_adult IS NULL) OR (NOT $4::boolean AND was.let_in_only AND p.signed_in_as_adult)))
             UPDATE home.parts p SET is_on = coalesce($2::boolean, p.is_on), adults_only = coalesce($3::boolean, p.adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
             """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow(), by, SettingChanges.OfPart + id, (short)From.Household);
-        kept = null;
+        Forget();
         return changed > 0;
     }
 

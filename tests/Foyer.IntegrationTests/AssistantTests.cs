@@ -229,7 +229,7 @@ public class AssistantTests(Services services)
         await using var helper = await ConnectAsync(foyer, "parent");
         await LetAsync(helper, person, "alpha", true);
         var asked = await Task.WhenAll(Enumerable.Range(0, 30).Select(i => CallAsync(helper, "shout", new() { ["text"] = $"n{i}" })));
-        Assert.Equal(10, asked.Count(a => a.Text.StartsWith("Held:", StringComparison.Ordinal)));
+        Assert.Equal(10, asked.Count(a => a.Text.StartsWith("Held:", StringComparison.Ordinal) && a.Text.Contains(" within the hour. ", StringComparison.Ordinal)));
         Assert.Contains(asked, a => a.Text.StartsWith("Too much is waiting", StringComparison.Ordinal));
         Assert.Equal(10, (await ReadAsync(person, "/v1/assistant-asks")).GetProperty("asks").GetArrayLength());
         // One push for all of that.
@@ -257,8 +257,8 @@ public class AssistantTests(Services services)
         await using var helper = await ConnectAsync(foyer, "parent");
         await LetAsync(helper, person, "alpha", true);
         var asked = await Task.WhenAll(Enumerable.Range(0, 12).Select(i => CallAsync(helper, "shout", new() { ["text"] = $"n{i}" })));
-        Assert.Equal(5, asked.Count(a => a.Text.StartsWith("Held:", StringComparison.Ordinal)));
-        Assert.Equal(5L, await SqlAsync("SELECT count(*) FROM home.assistant_asks WHERE state = 0 AND runs_out_at BETWEEN now() + interval '119 minutes' AND now() + interval '121 minutes'"));
+        Assert.Equal(5, asked.Count(a => a.Text.StartsWith("Held:", StringComparison.Ordinal) && a.Text.Contains(" within 2 hours. ", StringComparison.Ordinal)));
+        Assert.Equal(5L, await SqlAsync("SELECT count(*) FROM home.assistant_asks WHERE state = 1 AND runs_out_at BETWEEN now() + interval '119 minutes' AND now() + interval '121 minutes'"));
         Assert.Single(foyer.Pushes.Sent);
 
         (await AnswerAsync(person)).EnsureSuccessStatusCode();

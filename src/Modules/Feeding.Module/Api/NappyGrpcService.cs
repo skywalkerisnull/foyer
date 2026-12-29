@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member), NeedsFeature(Switches.Nappies)]
-internal sealed class NappyGrpcService(Records records, FeedingService feeds) : NappyService.NappyServiceBase
+internal sealed class NappyGrpcService(Records records, FeedingService feeds, Turns turns, MedicationService medicines) : NappyService.NappyServiceBase
 {
     private const string What = "Nappy";
 
@@ -37,22 +37,27 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
         var problems = new Problems();
         var entry = new FeedingEntry { ClientId = problems.ClientId(nappy.ClientId), DateTime = problems.Time(nappy.Time, "time", records.Now) };
         Apply(entry, nappy, problems);
-        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry), context.CancellationToken)) };
+        return new() { Nappy = ToContract(await records.MakeOnceAsync(entry.ClientId, What, IsNappy, () => feeds.CreateEntryAsync(entry, logged: request.LoggedTime?.ToDateTime()), context.CancellationToken)) };
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<UpdateNappyResponse> UpdateNappy(UpdateNappyRequest request, ServerCallContext context)
     {
         var nappy = request.Nappy ?? new();
-        return new()
+        var was = await records.GetAsync<FeedingEntry>(nappy.Id, What, IsNappy, context.CancellationToken);
+        // Vitamin D given at that feed is a dose, and takes its turn with them.
+        return new() { Nappy = ToContract(was.VitaminDAdministered ? await turns.TakeAsync("doses", ChangeAsync, context.CancellationToken) : await ChangeAsync()) };
+
+        async Task<FeedingEntry> ChangeAsync()
         {
-            Nappy = ToContract(await records.UpdateAsync<FeedingEntry>(nappy.Id, nappy.UpdateTime, What, IsNappy, entry =>
+            if (request.OnlyIfDue && was.VitaminDAdministered) await FeedGrpcService.DueAsync(medicines, was, nappy.Time);
+            return await records.UpdateAsync<FeedingEntry>(nappy.Id, nappy.UpdateTime, What, IsNappy, entry =>
             {
                 var problems = new Problems();
                 entry.DateTime = problems.Time(nappy.Time, "time", records.Now, required: true);
                 Apply(entry, nappy, problems);
-            }, context.CancellationToken)),
-        };
+            }, context.CancellationToken);
+        }
     }
 
     [Authorize(Policy = FeedingPolicies.Log)]
@@ -102,7 +107,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds) : 
     {
         Id = e.Id, Time = e.DateTime.ToTimestamp(), Wet = Size(e.WetNappies), Dirty = Size(e.DirtyNappies),
         Bowels = e.Bowels switch { BowelsType.Wet => Bowels.Wet, BowelsType.Dry => Bowels.Dry, _ => Bowels.Unspecified },
-        Colour = Colour(e), ColourNote = ColourNote(e), Notes = e.ClinicalComments ?? "", WithFeed = FeedGrpcService.IsFeed(e),
+        Colour = Colour(e), ColourNote = ColourNote(e), Notes = e.ClinicalComments ?? "", WithFeed = FeedGrpcService.IsFeed(e), VitaminD = e.VitaminDAdministered,
         UpdateTime = Records.Version(e).ToTimestamp(), ClientId = e.ClientId?.ToString() ?? "", Deleted = e.IsDeleted,
     };
 }

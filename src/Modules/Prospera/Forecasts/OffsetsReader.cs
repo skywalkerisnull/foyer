@@ -46,7 +46,7 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
         var wanted = new List<Asked>();
         foreach (var one in asked)
         {
-            // An open everyday or savings account becomes an offset account by being linked (see BecomingOffset). What it was before may
+            // Any open account that holds cash can be linked. A savings account becomes an offset account by it (see BecomingOffset). What it was before may
             // since have been closed or become something else, and its dates can still be put right.
             if (!others.GetValueOrDefault(one.OffsetId).HoldsCash() && !stored.Exists(o => o.OffsetId == one.OffsetId)
                 && !(one.To < today && kinds.GetValueOrDefault(one.OffsetId).HoldsCash()))
@@ -113,18 +113,15 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
 internal static class OffsetPeriodsOf
 {
     /// <summary>
-    /// The accounts among these that aren't offset accounts yet and are linked for a day that isn't over, so they become one: a bank file
-    /// doesn't say that an account is an offset. One that only was an offset stays what it is.
+    /// The savings accounts among these that are linked for a day that isn't over, so they become offset accounts: they earn no interest from
+    /// then on, and a bank file doesn't say that an account is an offset. An everyday account stays one, whatever loan it is linked to, since bills and spending
+    /// go through it all the same. So whether an account is a loan's offset is only ever told by its row, never by its kind.
     /// </summary>
     public static IEnumerable<AccountEntity> BecomingOffset(this IEnumerable<AccountOffsetEntity> wanted, IEnumerable<AccountEntity> accounts, DateOnly today)
     {
         var ids = wanted.Where(o => !(o.To < today)).Select(o => o.OffsetId).ToHashSet();
-        return accounts.Where(a => ids.Contains(a.Id) && a.ClosedOn is null && a.Kind != AccountKind.Offset && a.Kind.HoldsCash());
+        return accounts.Where(a => ids.Contains(a.Id) && a.ClosedOn is null && a.Kind == AccountKind.Savings);
     }
-
-    /// <summary>Whether an account that becomes an offset needs an answer of its own to stay in its budget. One that someone gave stands.</summary>
-    public static bool StaysInBudget(AccountEntity account, bool isAnswered) =>
-        !isAnswered && Budgets.BudgetLines.IsInBudget(account.Source, account.Kind, null) && !Budgets.BudgetLines.IsInBudget(account.Source, AccountKind.Offset, null);
 
     /// <summary>By account, and then by date.</summary>
     public static IEnumerable<OffsetPeriod> ToMessages(this IEnumerable<AccountOffsetEntity> offsets) => offsets.OrderBy(o => o.OffsetId).ThenBy(o => o.From is not null).ThenBy(o => o.From)

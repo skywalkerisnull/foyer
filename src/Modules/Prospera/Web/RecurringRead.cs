@@ -1,5 +1,6 @@
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Recurring;
 using Prospera.Server.Web.Components.Shared;
 
 namespace Prospera.Server.Web;
@@ -42,11 +43,27 @@ internal static class RecurringRead
     /// <summary>The next date from today on, leaving out what is paid already.</summary>
     public static DateOnly? NextOf(RecurringItem item) => item.NextUnpaid?.ToDay() > item.NextDue?.ToDay() ? item.NextUnpaid.ToDay() : item.NextDue?.ToDay();
 
+    /// <summary>"$1,240.00 last time, on 12 Jan 2026"; null when nothing is known to have paid it, and for a transfer.</summary>
+    public static string? LastTime(RecurringItem? item) => item?.LastPaidOn is { } on ? $"{MoneyText.Format(Math.Abs(item.LastPaidCents))} last time, on {DayText.Short(on)}" : null;
+
+    /// <summary>The same in a list, where it is only said of what comes seldom: everyone knows what came last month.</summary>
+    public static string? LastTimeInList(RecurringItem? item) => item is not null && Frequencies.FromProto(item.Frequency)?.IsSeldom() == true ? LastTime(item) : null;
+
     /// <summary>Why nothing more is due: its last date has passed, or an account it uses is closed.</summary>
     public static string Ended(RecurringItem item, HouseholdNames names)
     {
         var closed = new[] { item.AccountId, item.OtherAccountId }.Select(id => names.Account(id)?.ClosedOn?.ToDay()).Min();
         return closed is { } day && (item.LastDue is null || item.LastDue.ToDay() > day) ? $"Its account is closed, since {DayText.Short(day)}" : $"Last due {DayText.Short(item.LastDue)}";
+    }
+
+    /// <summary>"Sam isn't reminded until they sign in.", of those the bill is for; empty when everyone can be, or nobody is to be. Notices go to a sign-in, so nothing else would say it.</summary>
+    /// <param name="owners">Whose the account is that pays it.</param>
+    public static string NotReminded(RecurringItem item, IEnumerable<AccountOwner> owners, IReadOnlyList<Person> people)
+    {
+        if (item.Kind != RecurringKind.Bill || item is { HasRemindDays: true, RemindDays: < 0 }) return "";
+        var ids = owners.Select(o => o.PersonId).ToHashSet();
+        var unseen = people.Where(p => ids.Contains(p.Id) && !p.HasSignIn).Select(p => p.DisplayName).ToList();
+        return unseen.Count == 0 ? "" : $"{AccountText.List(unseen)} {(unseen.Count == 1 ? "isn't" : "aren't")} reminded until they sign in.";
     }
 
     /// <summary>"Everyday to Savings", the way the money goes.</summary>

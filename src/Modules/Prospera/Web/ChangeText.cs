@@ -1,5 +1,6 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
+using Prospera.Server.Loans;
 
 namespace Prospera.Server.Web;
 
@@ -70,6 +71,8 @@ internal static class ChangeText
                 return new(without.Count == 0 ? $"reopened {name}" : $"reopened {name} without its offset account {string.Join(" and ", without)}", []);
             case "offset_moved" when Value(fields, "offset_accounts") is { } offset && Value(fields, "moved_to") is { } loan:
                 return new($"moved the offset account {offset} from {name}, which is closed, to {loan}", []);
+            case "offset_returned" when Value(fields, "offset_accounts") is { } offset && Value(fields, "moved_from") is { } loan:
+                return new($"gave the offset account {offset} back to {name}, which is closed, from {loan}", []);
             case "value_recorded" when fields.TryGetValue("amount_cents", out var amount) && Value(fields, "date") is { } date:
                 var (now, on) = (Show("amount_cents", amount.NewValue), Show("date", date));
                 return new(amount.HasOldValue
@@ -92,6 +95,12 @@ internal static class ChangeText
                     ? $"said {key} in {name} isn't recurring" : $"said a transaction in {name} isn't recurring", []);
             case "terms_changed":
                 return new($"changed the forecast terms of {name}", Lines(change));
+            case LoanNotesGrpcService.Used:
+                return new($"took what the bank's notes give for {name}", NotedLines(change));
+            case LoanNotesGrpcService.Undone:
+                return new($"put back the rates and offset accounts {name} had before the bank's notes were used", NotedLines(change));
+            case LoanNotesGrpcService.Dismissed:
+                return new($"chose not to be offered the rates in the bank's notes for {name}", []);
             case "terms_removed":
                 return new($"removed the forecast terms of {name}", Lines(change));
             case "rental_changed":
@@ -137,6 +146,12 @@ internal static class ChangeText
             "settled_none" => new($"said a card payment{Of(fields)} wasn't for particular purchases", []),
             "settling_undone" => new($"took back what a card payment{Of(fields)} was for", []),
             "for" => new(Value(fields, "for") is { } budget ? $"said a purchase was for {Whom(budget)}" : "let a purchase go by its category and account again", []),
+            "answered" => new(Value(fields, "answer") switch
+            {
+                "one-off" => "said a payment was a one-off",
+                { } again => $"said a payment {again}",
+                null => "took back whether a payment will happen again",
+            }, []),
             _ => Changed(change, "a transaction"),
         };
 
@@ -316,6 +331,10 @@ internal static class ChangeText
 
     private static IReadOnlyList<ChangeLine> Lines(Change change, string? except = null) => [.. change.Fields.Where(f => f.Field != except).Select(Line)];
 
+    /// <summary>Without what is only kept to be read back.</summary>
+    private static IReadOnlyList<ChangeLine> NotedLines(Change change) =>
+        [.. change.Fields.Where(f => f.Field is not (RecordedRates.BankField or RecordedOffsets.BankField or RecordedOffsets.Field or RecordedOffsets.KindsField or RecordedOffsets.TakenField)).Select(Line)];
+
     private static ChangeLine Line(ChangedField field) =>
         new(Label(field.Field), field.HasOldValue ? Show(field.Field, field.OldValue) : null, field.HasNewValue ? Show(field.Field, field.NewValue) : null);
 
@@ -381,6 +400,7 @@ internal static class ChangeText
         "last_due" => "Last due",
         "match_text" => "Text on the statement",
         "time_zone" => "Time zone",
+        "remind" => "Remind us",
         "opening_cents" => "Already set aside",
         "weekly_cents" => "A week",
         "start_week" => "First week",

@@ -12,6 +12,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<CategoryEntity> Categories => Set<CategoryEntity>();
     public DbSet<CategoryRuleEntity> CategoryRules => Set<CategoryRuleEntity>();
     public DbSet<LinkLotEntity> LinkLots => Set<LinkLotEntity>();
+    public DbSet<PaymentAnswerEntity> PaymentAnswers => Set<PaymentAnswerEntity>();
     public DbSet<ImportEntity> Imports => Set<ImportEntity>();
     public DbSet<AccountNumberEntity> AccountNumbers => Set<AccountNumberEntity>();
     public DbSet<AccountNumberKeyEntity> AccountNumberKeys => Set<AccountNumberKeyEntity>();
@@ -29,6 +30,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<AssumptionsEntity> Assumptions => Set<AssumptionsEntity>();
     public DbSet<RecurringItemEntity> RecurringItems => Set<RecurringItemEntity>();
     public DbSet<RecurringExceptionEntity> RecurringExceptions => Set<RecurringExceptionEntity>();
+    public DbSet<BillReminderEntity> BillReminders => Set<BillReminderEntity>();
     public DbSet<RecurringDismissalEntity> RecurringDismissals => Set<RecurringDismissalEntity>();
     public DbSet<BudgetEntity> Budgets => Set<BudgetEntity>();
     public DbSet<OwedOpeningEntity> OwedOpenings => Set<OwedOpeningEntity>();
