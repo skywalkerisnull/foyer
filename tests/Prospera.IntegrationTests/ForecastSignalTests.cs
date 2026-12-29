@@ -143,6 +143,30 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
     }
 
+    /// <summary>
+    /// A hundred weeks of spending that grew by $1 each, $100 to $199, so that every past day is off by the same and the root mean square is just that. By hand:
+    /// The average of 13 weeks is what was spent seven weeks before the day. The 26 weeks after it have $19.50 a week more than that on the mean and the 52 weeks $32.50: $507 and $1,690. Eight past days
+    /// had 52 weeks to be wrong in, and eight are enough. 1.45 times those is $735.15 and $2,450.50. 31 December is day 368, on the line through both: 735.15 + 1,715.35 x 186 / 182 = $2,488.20 either way.
+    /// The last 13 weeks had $193 on the mean. $50,000.00 today, less 26 weeks and three days of that to June ($5,100.71) and 26 weeks and two days of 2.5% more, $197.83, from July ($5,200.10), is $39,699.19.
+    /// </summary>
+    [Fact]
+    public async Task The_likely_range_is_as_wide_as_the_averages_were_off()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        // $14,950 was spent since.
+        var request = home.NewAccount(AccountKind.Transaction, 64_950_00);
+        request.OpeningDate = Day(2025, 1, 1);
+        var everyday = await home.AddAsync(request);
+        for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((7 * (week - 99)) - 1)), -(100 + week) * 100, "Any Shop");
+
+        var hand = (await RunAsync(home)).AtHand;
+
+        Assert.Equal((Day(2026, 12, 28), 50_000_00, 50_000_00, 50_000_00), (hand[0].Date, hand[0].Cents, hand[0].LowCents, hand[0].HighCents));
+        Assert.Equal((Day(2027, 12, 31), 39_699_19), (hand[^1].Date, hand[^1].Cents));
+        Assert.Equal((37_210_99, 42_187_39), (hand[^1].LowCents, hand[^1].HighCents));
+    }
+
     /// <summary>$2,000 a month to the agent, entered as a bill from January, and $2,900 to them once in November. The months before say nothing of that one.</summary>
     [Fact]
     public Task A_bill_that_only_begins_later_does_not_make_a_one_off_a_habit() =>
