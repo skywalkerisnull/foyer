@@ -1,5 +1,5 @@
 @* What the forecast had to do without: the most useful detail first, then the rest, then what it took from the past. *@
-@if (Gaps.Count == 0) { return; }
+@if (Gaps.Count == 0 && Answered.Count == 0) { return; }
 <div class="stack">
     @if (steps.Count > 0)
     {
@@ -19,9 +19,14 @@
             <details class="data-table"><summary>Show @(steps.Count - 1 - FewSteps) more</summary><ul class="list list--steps">@foreach (var gap in steps.Skip(1 + FewSteps)) { @Row(gap) }</ul></details>
         }
     }
+    @if (Answered.Count > 0)
+    {
+        <h2 id="answered">What was said</h2>
+        <ul class="list list--steps">@foreach (var one in Answered) { @Answer(one) }</ul>
+    }
     @if (assumed.Count > 0)
     {
-        if (steps.Count > 0) { <h2>What it is based on</h2> }
+        if (steps.Count > 0 || Answered.Count > 0) { <h2>What it is based on</h2> }
         <p>@Based</p>
         <details class="data-table"><summary>@(assumed.Count == 1 ? "Show what was assumed" : $"Show all {assumed.Count}")</summary><ul class="list list--steps">@foreach (var gap in assumed) { @Row(gap) }</ul></details>
     }
@@ -35,6 +40,8 @@
     /// <summary>As the forecast gave them.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<ForecastGap> Gaps { get; set; } = [];
     [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    /// <summary>The payments that someone answered about.</summary>
+    [Parameter] public IReadOnlyList<ForecastAnswered> Answered { get; set; } = [];
 
     private List<ForecastGap> steps = [];
     private List<ForecastGap> assumed = [];
@@ -164,7 +171,25 @@
 
     /// <summary>When each one-off was, how much, and why it is left out. Never what it says on the statement.</summary>
     private static RenderFragment Each(ForecastGap gap) =>
-        @<text>@foreach (var one in gap.OneOffs) { <small>@MoneyText.Format(one.Cents) on @DayText.Long(one.Date)@(one.Category.Length > 0 ? $", {one.Category}" : ""): @(!one.Unusual ? "far bigger than the rest" : gap.Kind == ForecastGapKind.OneOffTransferLeftOut ? "far more than usual between these accounts" : "far more than usual for its category")</small> }</text>;
+        @<text>
+            @foreach (var one in gap.OneOffs)
+            {
+                <div class="actions">
+                    <small>@When(one.Cents, one.Date, one.Category): @(!one.Unusual ? "far bigger than the rest" : gap.Kind == ForecastGapKind.OneOffTransferLeftOut ? "far more than usual between these accounts" : "far more than usual for its category")</small>
+                    @if (one.TransactionId.Length > 0) { <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" About="@When(one.Cents, one.Date, "")" OnlyAgain="true" /> }
+                </div>
+            }
+        </text>;
+
+    private static string When(long cents, Google.Type.Date on, string category) => $"{MoneyText.Format(cents)} on {DayText.Long(on)}{(category.Length > 0 ? $", {category}" : "")}";
+
+    private RenderFragment Answer(ForecastAnswered one) =>
+        @<li>
+            <div class="list-main">@When(one.Cents, one.Date, one.FromAccountId.Length > 0 ? $"{Names.AccountName(one.FromAccountId)} to {Names.AccountName(one.ToAccountId)}" : one.Category)
+                <small>@AnswerButtons.Said(one.Kind)@(one.Kind == PaymentAnswerKind.Again ? $": {MoneyText.Dollars(one.WeeklyCents)} a week" : ", so it isn't repeated")</small>
+            </div>
+            <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" Kind="one.Kind" Version="one.Version" About="@When(one.Cents, one.Date, "")" Words="false" />
+        </li>;
 
     private string Weekly(ForecastGap gap) => Math.Abs(gap.WeeklyCents) < 50 && IsLoan(gap, Names) ? "About the same owed each week" : MoneyText.Dollars(Math.Abs(gap.WeeklyCents)) + (!IsLoan(gap, Names) || gap.Kind is ForecastGapKind.TransfersFromHistory or ForecastGapKind.RepaymentLeftOut ? " a week" : gap.WeeklyCents < 0 ? " more owed each week" : " less owed each week");
 }

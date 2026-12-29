@@ -183,6 +183,13 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<Transaction> GetTransactionAsync(string id, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}", null, ct);
 
+    /// <summary>What was said of whether a payment will happen again.</summary>
+    public Task<PaymentAnswer> GetPaymentAnswerAsync(string id, CancellationToken ct = default) =>
+        SendAsync<PaymentAnswer>(HttpMethod.Get, $"v1/transactions/{Uri.EscapeDataString(id)}/answer", null, ct);
+
+    public Task<PaymentAnswer> SetPaymentAnswerAsync(SetPaymentAnswerRequest request, CancellationToken ct = default) =>
+        SendAsync<PaymentAnswer>(HttpMethod.Put, $"v1/transactions/{Uri.EscapeDataString(request.TransactionId)}/answer", request, ct);
+
     public Task<Transaction> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct = default) =>
         SendAsync<Transaction>(HttpMethod.Post, "v1/transactions", request, ct);
 

@@ -41,6 +41,13 @@
             @if (!Row.Imported) { <PanelLink Href="@(Self + "/delete")" Class="btn btn--danger"><Icon Name="bin" />Delete</PanelLink> }
         </div>
     }
+    @if (IsAnswered || (CanAnswer && State.MayChange && Math.Abs(Row.AmountCents) >= Prospera.Server.Forecasts.RecentPayments.LeastToSpreadCents))
+    {
+        <div role="group" class="stack stack--tight" aria-labelledby="answer-title">
+            <h2 class="small" id="answer-title">In the forecast</h2>
+            <div class="actions"><AnswerButtons Action="@(Self + "/answer")" Kind="answer.Kind" Version="answer.Version" About="@Row.Description" Can="CanAnswer" /></div>
+        </div>
+    }
     <ul class="tx-facts">
         @if (IsOpen && !State.MayChange)
         {
@@ -120,14 +127,20 @@
 
     private Import? from;
     private IReadOnlyList<Change> changes = [];
+    private PaymentAnswer answer = new();
+
+    private bool IsAnswered => answer.Kind is PaymentAnswerKind.OneOff or PaymentAnswerKind.Again;
+    /// <summary>It is about the payment and not about an account, so one open account is enough.</summary>
+    private bool CanAnswer => IsOpen || (IsTransfer && Names.IsOpen(Row!.TransferAccountId));
 
     /// <summary>What a change names by its id.</summary>
     private Dictionary<string, string> NamesById => Names.Accounts.Select(a => (a.Id, a.Name)).Concat(Names.Categories.Select(c => (c.Id, c.Name))).Concat(Names.People.Select(p => (p.Id, Name: p.DisplayName))).ToDictionary(n => n.Id, n => n.Name);
 
     protected override async Task LoadAsync(Transaction row, CancellationToken ct)
     {
-        var history = Api.ListChangesAsync(new() { RecordId = row.Id }, ct);
+        var (history, said) = (Api.ListChangesAsync(new() { RecordId = row.Id }, ct), Api.GetPaymentAnswerAsync(row.Id, ct));
         if (row.ImportId.Length > 0) from = (await Api.ListImportsAsync(row.AccountId, ct)).FirstOrDefault(i => i.Id == row.ImportId);
         changes = (await history).Changes;
+        answer = await said;
     }
 }
