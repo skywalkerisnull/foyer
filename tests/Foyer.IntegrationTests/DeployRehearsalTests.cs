@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Npgsql;
 
 namespace Foyer.Tests;
@@ -197,7 +198,7 @@ public sealed class DeployRehearsalTests(Services services)
                 using var api = await foyer.ApiAsync(who);
                 Assert.Equal(id, await MeAsync(api));
                 var sees = await SeenAsync(api);
-                foreach (var path in Seen) Assert.Equal(path + " " + (path == Chosen ? InBoth(saw[path], sees[path]) : saw[path]), path + " " + (path == Chosen ? InBoth(sees[path], saw[path]) : sees[path]));
+                foreach (var path in Seen) Assert.Equal(path + " " + (Grows(path) ? InBoth(saw[path], sees[path]) : saw[path]), path + " " + (Grows(path) ? InBoth(sees[path], saw[path]) : sees[path]));
                 if (i == 0) Assert.Equal(id, await foyer.SignInAsync(who));
             }
         }
@@ -215,16 +216,21 @@ public sealed class DeployRehearsalTests(Services services)
         Assert.Equal(given, await SqlAsync(data, Given));
     }
 
-    private const string Chosen = "/v1/people/me/settings";
+    /// <summary>Settings and permissions, which one version may have more of.</summary>
+    private static bool Grows(string path) => path is "/v1/people/me/settings" or "/v1/people/me/access";
 
-    /// <summary>What's chosen for each setting both versions have: one version may have more of them, and say more about each.</summary>
+    /// <summary>What these say of each thing with an id that those have too, and only what both say of it.</summary>
     private static string InBoth(string these, string those)
     {
-        static Dictionary<string, string> Read(string said) => JsonDocument.Parse(said).RootElement.GetProperty("settings").EnumerateArray()
-            .ToDictionary(s => s.GetProperty("id").GetString()!, s => s.GetProperty("value").GetString()!);
-        var (mine, others) = (Read(these), Read(those));
-        Assert.Contains("home.week_starts", mine.Keys.Intersect(others.Keys));
-        return string.Join(", ", mine.Where(s => others.ContainsKey(s.Key)).OrderBy(s => s.Key, StringComparer.Ordinal).Select(s => $"{s.Key}={s.Value}"));
+        static JsonNode? Kept(JsonNode? mine, JsonNode? others) => (mine, others) switch
+        {
+            (JsonObject a, JsonObject b) => new JsonObject(a.Where(p => b.ContainsKey(p.Key)).OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => KeyValuePair.Create(p.Key, Kept(p.Value, b[p.Key])))),
+            (JsonArray a, JsonArray b) when a.Concat(b).All(x => x is JsonObject o && o.ContainsKey("id")) => new JsonArray([.. from x in a join y in b on (string)x!["id"]! equals (string)y!["id"]! orderby (string)x["id"]! select Kept(x, y)]),
+            _ => mine?.DeepClone(),
+        };
+        var kept = Kept(JsonNode.Parse(these), JsonNode.Parse(those))!.ToJsonString();
+        Assert.Contains("\"id\"", kept);
+        return kept;
     }
 
     /// <summary>Others who sign in for the first time, one of Alex's first name and one of the baby's, are people of their own with nothing of anybody's.</summary>

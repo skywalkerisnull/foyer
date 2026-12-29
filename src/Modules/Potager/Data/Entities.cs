@@ -315,3 +315,17 @@ public sealed class PersonRow
 {
     public Guid Id { get; set; }
 }
+
+/// <summary>What the family sprays, as its label says. There's no column for an amount, a rate or a mix, and none is ever added.</summary>
+public sealed class SprayProductEntity
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string NameKey { get; set; } = "";
+    public string UsedFor { get; set; } = "";
+    public short? RainFreeHours { get; set; }
+    public short? MaxC { get; set; }
+    public bool BeeWarning { get; set; }
+    public string Note { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}

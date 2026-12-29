@@ -26,7 +26,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, TimeProvider 
         var sun = Enumerable.Range(0, Math.Max(0, last.DayNumber - first.DayNumber + 1)).Select(first.AddDays).ToDictionary(d => d, d => Sun.On(d, latitude, longitude));
         return new(place.Town, (Climate)(place.Climate != 0 ? place.Climate : place.SuggestedClimate), latitude, longitude, place.LastOkAt,
             [.. hours.Select(h => new WeatherHour(h.At, (double?)h.TemperatureC, h.HumidityPct, (double?)h.DewPointC, (double?)h.RainMm, h.RainChancePct, (double?)h.WindKmh, (double?)h.GustKmh, h.WindFromDeg, h.CloudPct, (double?)h.Et0Mm, (double?)h.SoilC, h.Forecast,
-                sun[WeatherRules.DayOf(h.At, zone)] is { } s && h.At >= s.Rises && h.At < s.Sets))],
+                sun[WeatherRules.DayOf(h.At, zone)] is { } s && h.At >= s.Rises && h.At < s.Sets) { ForecastWindKmh = (double?)h.ForecastWindKmh })],
             [.. days.Select(d => new WeatherDay(d.Day, (double?)d.MinC, (double?)d.MaxC, (double?)d.RainMm, (double?)d.Et0Mm, (double?)d.GustKmh, d.Forecast, sun[d.Day]?.Rises, sun[d.Day]?.Sets, d.Et0Rough))],
             [.. (await UsualAsync(ct)).Select(m => new ClimateMonth(m.Month, (double)m.MeanMinC, (double)m.MeanMaxC, (double)m.MeanRainMm, (double)m.MeanEt0Mm, (double)m.FrostNights))], place.UsualFirstFrost, place.UsualLastFrost, WeatherRules.Credit(place), place.AsksOpenMeteo ? OpenMeteo.Address : "", place.Trouble)
         { HoursAt = place.HoursAt };
