@@ -87,6 +87,76 @@ public class RecentPaymentsTests
         Assert.Equal(5 * 500_00, Of(false, Long, [.. Every(7, new(2026, 9, 30)).Take(5).Select(d => Paid(d, 500_00, "Any Employer"))]).Cents);
     }
 
+    private static GoingOn Moved(params IEnumerable<(DateOnly On, long Cents)> moves) => RecentPayments.Moved([.. moves.Where(m => m.On <= Recent.To).Select(m => Paid(m.On, m.Cents, ""))], Recent, Long);
+
+    /// <summary>What an average of these weeks makes of transfers one way, by the week, and what they really come to.</summary>
+    [Fact]
+    public void Someone_who_saves_steadily_goes_on_saving_after_a_large_withdrawal()
+    {
+        var into = Moved(Every(7, new(2025, 10, 1)).Select(d => (d, 200_00L)));
+        var from = Moved((new(2026, 11, 30), 6_000_00));
+
+        Assert.Equal([6_000_00], from.Once);
+        Assert.Equal(200_00, Recent.Average(RecentPayments.NetMoved(into.Cents, from.Cents, 0, 0), moneyOut: true));
+        // A large sum put in once is no more a habit.
+        Assert.Equal(200_00, Recent.Average(Moved([.. Every(7, new(2025, 10, 1)).Select(d => (d, 200_00L)), (new(2026, 11, 30), 9_000_00)]).Cents, moneyOut: true));
+    }
+
+    [Fact]
+    public void What_is_saved_every_quarter_or_half_year_goes_on()
+    {
+        var quarters = Moved(Enumerable.Range(0, 5).Select(i => (new DateOnly(2026, 12, 8).AddDays(-91 * i), 1_500_00L)));
+        // $4,000 each June and $7,000 each December is $11,000 a year, $211 a week.
+        var halves = Moved((new(2024, 12, 10), 7_000_00), (new(2025, 6, 10), 4_000_00), (new(2025, 12, 10), 7_000_00), (new(2026, 6, 10), 4_000_00), (new(2026, 12, 10), 7_000_00));
+
+        Assert.Equal((0, 0), (quarters.Once.Count, halves.Once.Count));
+        Assert.InRange(Recent.Average(quarters.Cents, moneyOut: true), 115_00, 116_00);
+        Assert.InRange(Recent.Average(halves.Cents, moneyOut: true), 200_00, 235_00);
+    }
+
+    /// <summary>What replaces something isn't counted besides it for longer than these weeks show, as before: these are sums, not one-offs.</summary>
+    [Fact]
+    public void Ordinary_transfers_are_the_sum_of_what_moved()
+    {
+        var raised = Moved([.. Every(7, new(2025, 10, 1)).Where(d => d < new DateOnly(2026, 11, 23)).Select(d => (d, 200_00L)), .. Every(7, new(2026, 11, 25)).Select(d => (d, 350_00L))]);
+        var leave = Moved(Enumerable.Range(0, 4).Select(i => (new DateOnly(2026, 10, 7).AddDays(7 * i), 1_000_00L)));
+
+        Assert.Equal((8 * 200_00) + (5 * 350_00), raised.Cents);
+        Assert.Equal(4_000_00, leave.Cents);
+    }
+
+    /// <summary>What someone draws from their savings now goes on, whatever single transfer there was years ago.</summary>
+    [Fact]
+    public void One_old_transfer_does_not_thin_out_what_goes_on_now()
+    {
+        var uneven = Moved((new(2023, 12, 5), 1_000_00), (new(2026, 10, 6), 1_000_00), (new(2026, 11, 20), 1_000_00), (new(2026, 12, 8), 1_000_00));
+        var months = Moved((new(2024, 12, 5), 2_000_00), (new(2026, 11, 5), 1_500_00), (new(2026, 12, 5), 1_500_00));
+
+        Assert.Equal((3_000_00, 3_000_00), (uneven.Cents, months.Cents));
+        Assert.Equal((0, 0), (uneven.Seldom.Count, months.Seldom.Count));
+    }
+
+    [Fact]
+    public void In_the_first_two_months_a_large_one_counts_and_is_said()
+    {
+        Payment[] one = [Paid(new(2026, 12, 1), 3_000_00, "")];
+        var weeks = new Weeks(new(2026, 11, 23), Recent.To);
+
+        var early = RecentPayments.Moved(one, weeks, weeks.From);
+        var later = RecentPayments.Moved(one, weeks, Recent.To.AddDays(-70));
+
+        Assert.Equal((3_000_00, 0, 1), (early.Cents, early.Once.Count, early.Unsure.Count));
+        Assert.Equal((0, 1, 0), (later.Cents, later.Once.Count, later.Unsure.Count));
+    }
+
+    [Fact]
+    public void Two_large_ones_in_a_week_are_one_occasion()
+    {
+        var both = Moved((new(2026, 11, 30), 3_000_00), (new(2026, 12, 2), 2_000_00));
+
+        Assert.Equal((0, 2), (both.Cents, both.Once.Count));
+    }
+
     /// <summary>What someone calls it now, or a pay that rose, is still that pay: the recurring income has it already.</summary>
     [Theory]
     [InlineData(2_600_00, 2_600_00)]
