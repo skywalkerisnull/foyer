@@ -484,18 +484,17 @@ public class SignalTests
     [InlineData(true)]
     public void A_large_household_is_quick(bool areAllLarge)
     {
-        var random = new Random(1);
-        // Two years of 34 a day in 40 flows, one in twelve of them $200 or more; or all of them, which no household has.
-        var flows = Enumerable.Range(0, 40).Select(f => Out([.. Enumerable.Range(0, 625).Select(i => Paid(Today.AddDays(-1 - random.Next(728)),
-            areAllLarge || random.Next(12) == 0 ? -random.Next(200_00, 2_000_00) : -random.Next(5_00, 200_00), $"Shop {(char)('A' + random.Next(26))}{(char)('A' + random.Next(26))} {i}"))]) with { Name = $"{f}" }).ToList();
-        List<Payment> records = [.. flows.SelectMany(f => f.Payments).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)];
-        SignalFinder.Find(flows[..2], records);
-        var timer = Stopwatch.StartNew();
+        var (quarter, whole) = (Household(10, 13), Household(40, 26));
 
-        SignalFinder.Find(flows, records);
+        Growth.StaysEven(() => SignalFinder.Find(quarter.Flows, quarter.Records), () => SignalFinder.Find(whole.Flows, whole.Records));
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"25,000 payments: {timer.ElapsedMilliseconds} ms");
-        // The second takes about one by itself, and more while the other tests run.
-        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(areAllLarge ? 5 : 2), $"It took {timer.Elapsed}.");
+        // Two years, 34 payments a day in the whole one, and as many more flows and shops. One in twelve is $200 or more; or all of them, which no household has.
+        (List<PaymentFlow> Flows, List<Payment> Records) Household(int count, int letters)
+        {
+            var random = new Random(1);
+            var flows = Enumerable.Range(0, count).Select(f => Out([.. Enumerable.Range(0, 625).Select(i => Paid(Today.AddDays(-1 - random.Next(728)),
+                areAllLarge || random.Next(12) == 0 ? -random.Next(200_00, 2_000_00) : -random.Next(5_00, 200_00), $"Shop {(char)('A' + random.Next(letters))}{(char)('A' + random.Next(letters))} {i}"))]) with { Name = $"{f}" }).ToList();
+            return (flows, [.. flows.SelectMany(f => f.Payments).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)]);
+        }
     }
 }

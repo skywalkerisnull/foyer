@@ -382,13 +382,13 @@ public class RecentPaymentsTests
     [Fact]
     public void A_large_household_is_quick()
     {
-        var many = Enumerable.Range(0, 25_000).Select(i => Paid(new DateOnly(2026, 1, 1).AddDays(i % 350), -73_910_00 - i, $"Shop {i}")).ToList();
-        var recent = many.Where(p => p.On >= Recent.From && p.On <= Recent.To).ToList();
-        var timer = System.Diagnostics.Stopwatch.StartNew();
+        var (quarter, whole) = (Household(6_250), Household(25_000));
 
-        var went = RecentPayments.Of(recent, many, Recent, true, Long);
+        Growth.StaysEven(() => Went(quarter), () => Went(whole));
 
-        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(5), $"It took {timer.Elapsed}.");
-        Assert.True(went.Cents < 0 && went.Once.Count == 0);
+        Assert.True(Went(whole) is { Cents: < 0, Once.Count: 0 });
+
+        static List<Payment> Household(int count) => [.. Enumerable.Range(0, count).Select(i => Paid(new DateOnly(2026, 1, 1).AddDays(i % 350), -73_910_00 - i, $"Shop {i}"))];
+        static GoingOn Went(List<Payment> many) => RecentPayments.Of([.. many.Where(p => p.On >= Recent.From && p.On <= Recent.To)], many, Recent, true, Long);
     }
 }
