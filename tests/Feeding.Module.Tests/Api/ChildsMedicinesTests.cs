@@ -152,7 +152,7 @@ public class ChildsMedicinesTests(Containers containers)
         Assert.Equal(["for_baby.interval_hours", "for_baby.notes", "for_baby.period_hours"], (await api.RefusedAsync(HttpMethod.Put, $"medicines/{made.Id}?baby_id=1", made)).Keys.Order());
     }
 
-    /// <summary>The version before knows only the medicine's own, and going back to it is safe while there's one child: a longer wait would become the usual one again.</summary>
+    /// <summary>One place for them while there's one child: beside a limit of their own, the usual one could be changed and nothing would come of it.</summary>
     [Fact]
     public async Task While_theres_one_child_the_limits_are_the_medicines()
     {
@@ -176,7 +176,7 @@ public class ChildsMedicinesTests(Containers containers)
         made.IntervalHours = 8;
         made = await api.PutAsync<Medicine>($"medicines/{made.Id}", made);
         Assert.Equal(8, made.ForBaby.Limits.IntervalHours);
-        // With a second there's no going back, and one who's deleted again counts.
+        // With a second each may have their own, and one who's deleted again counts.
         var second = await ChildrenTests.SecondAsync(api);
         made.ForBaby.IntervalHours = 10;
         made = await api.PutAsync<Medicine>($"medicines/{made.Id}?baby_id=1", made);
