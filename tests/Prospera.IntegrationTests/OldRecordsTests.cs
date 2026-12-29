@@ -36,9 +36,9 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         for (var week = times - 1; week >= 0; week--) await home.SpendAsync(account, On(last.AddDays(-7 * week)), cents, text);
     }
 
-    private static async Task<RecurringItem> PayAsync(Household home, Account account) => await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+    private static async Task<RecurringItem> PayAsync(Household home, Account account, long cents = 3_000_00) => await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
     {
-        Name = "Employer", Kind = RecurringKind.Income, AccountId = account.Id, PersonId = home.Alex.Id, AmountCents = 3_000_00, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
+        Name = "Employer", Kind = RecurringKind.Income, AccountId = account.Id, PersonId = home.Alex.Id, AmountCents = cents, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
         Frequency = Frequency.Fortnightly, FirstDue = Day(2026, 12, 4), MatchText = "Employer",
     });
 
@@ -79,10 +79,11 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         // 28 days at 700 a week, and the pays of 4 and 18 December.
         Assert.Equal([("Employer", everyday.Id, 3_000_00), ("Employer", everyday.Id, 3_000_00), ("Usual spending since the last file", everyday.Id, -2_800_00)], await FirstDayAsync(home));
         var gap = Assert.Single(before.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
-        Assert.Equal(28, gap.DaysFilled);
+        // 6,000 in less 2,800.
+        Assert.Equal((28, 3_200_00), (gap.DaysFilled, gap.FilledCents));
         Assert.Contains("latest transaction is from 29 November 2026. The 28 days since are filled in", gap.Message);
         // The page says it once, under the graph.
-        Assert.Contains("The days since the last file from Everyday are filled in with what is usual.", await browser.GetStringAsync("/prospera/forecast", Ct));
+        Assert.Contains("The days since the last file from Everyday are filled in with what was due and what is usual: $3,200.00 more in all.", await browser.GetStringAsync("/prospera/forecast", Ct));
 
         await WeeklyAsync(home, everyday, -700_00, Yesterday, 4);
         await home.SpendAsync(everyday, Day(2026, 12, 4), 3_000_00, "Employer");
@@ -90,7 +91,7 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         var after = await RunAsync(home);
 
         Assert.Empty(await FirstDayAsync(home));
-        Assert.DoesNotContain("filled in with what is usual", await browser.GetStringAsync("/prospera/forecast", Ct));
+        Assert.DoesNotContain("filled in with what was due", await browser.GetStringAsync("/prospera/forecast", Ct));
         Assert.DoesNotContain(after.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
         Assert.Equal(after.Points.Skip(1).Select(p => p.NetWorthCents), before.Points.Skip(1).Select(p => p.NetWorthCents));
         // 20,000 less 17 weeks at 700, with the two pays.
@@ -115,6 +116,50 @@ public class OldRecordsTests(ProsperaFixture fixture) : IClassFixture<ProsperaFi
         // Four weeks of the card's 350, on the account that all of the budget's money is counted on.
         Assert.Equal([("Usual spending since the last file", everyday.Id, -1_400_00)], await FirstDayAsync(home));
         Assert.Equal(card.Id, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OldRecords).AccountId);
+    }
+
+    /// <summary>The card was dropped four weeks ago and its $350 a week is on the everyday account since: the average is right, and nothing was spent on the card.</summary>
+    [Fact]
+    public async Task A_card_that_another_account_took_over_from_is_not_filled_in()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, card) = (await OpenAsync(home, "Everyday", 20_000_00), await OpenAsync(home, "Card", kind: AccountKind.CreditCard));
+        await WeeklyAsync(home, everyday, -300_00, Yesterday, 13);
+        await WeeklyAsync(home, everyday, -350_00, Yesterday, 4, "Another Market");
+        await WeeklyAsync(home, card, -350_00, Ended, 9);
+
+        var run = await RunAsync(home);
+
+        // (13 x 300 + 4 x 350 + 9 x 350) / 13.
+        Assert.Equal(650_00, Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory).WeeklyCents);
+        Assert.Empty(await FirstDayAsync(home));
+        var gap = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OldRecords);
+        Assert.Equal((card.Id, 0, 0), (gap.AccountId, gap.DaysFilled, gap.FilledCents));
+        // 20,000 less 13 weeks at 650.
+        Assert.Equal(11_550_00, run.Points[0].NetWorthCents);
+    }
+
+    /// <summary>The pay of $4,000 goes to a new bank since the old one's file. Its item still has the old account.</summary>
+    [Fact]
+    public async Task A_pay_that_another_account_has_is_not_made_up()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (old, bank) = (await OpenAsync(home, "Old bank", 20_000_00), await OpenAsync(home, "New bank"));
+        await WeeklyAsync(home, old, -700_00, Ended, 9);
+        await WeeklyAsync(home, bank, -700_00, Yesterday, 4);
+        await PayAsync(home, old, 4_000_00);
+        await home.SpendAsync(bank, Day(2026, 12, 4), 4_000_00, "Employer");
+
+        // That of the 18th is nowhere, so it is taken to have come.
+        Assert.Equal([("Employer", old.Id, 4_000_00)], await FirstDayAsync(home));
+
+        await home.SpendAsync(bank, Day(2026, 12, 18), 4_000_00, "Employer");
+
+        Assert.Empty(await FirstDayAsync(home));
+        // 20,000 less 13 weeks at 700, and the two pays.
+        Assert.Equal(18_900_00, (await RunAsync(home)).Points[0].NetWorthCents);
     }
 
     [Fact]

@@ -1120,6 +1120,8 @@ message ForecastGap {
   // For an account with old records, how many of the days since its latest transaction or recorded balance are filled in with what is usual. Zero
   // when nothing is, as after months without any.
   int32 days_filled = 12;
+  // What those days add to the account's balance on the first day, by what was due and what is usual; negative when they take off.
+  int64 filled_cents = 13;
 }
 
 // A payment or transfer that a forecast doesn't repeat, or that it can't tell of.

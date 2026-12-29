@@ -40,6 +40,9 @@ internal static class SafeText
     /// <summary>The accounts whose latest transaction is older than is usual for them. None while there is no figure to doubt.</summary>
     public static IReadOnlyList<AccountCash> Old(SafeToSpend safe) => View(safe) == SafeView.NotSetUp ? [] : [.. safe.Accounts.Where(a => a.RecordsOld)];
 
+    /// <summary>Whether the forecast has the days since these old records filled in, and so says something else. What has been silent for longer than its averages go back isn't filled in there either.</summary>
+    public static bool IsBesideForecast(SafeToSpend safe) => Old(safe).Any(a => a.LatestTransaction is { } latest && safe.AsAt.ToDay().DayNumber - 1 - latest.ToDay().DayNumber <= Forecasts.MissingDays.Most);
+
     /// <summary>The pays and contributions due today that aren't here yet. The figure is for today until they are.</summary>
     public static IReadOnlyList<BudgetDue> DueInToday(SafeToSpend safe) =>
         View(safe) != SafeView.Safe ? [] : [.. safe.Scheduled.Where(d => d.AmountCents > 0 && d.Kind is RecurringKind.Income or RecurringKind.Transfer && d.Due.Equals(safe.AsAt))];

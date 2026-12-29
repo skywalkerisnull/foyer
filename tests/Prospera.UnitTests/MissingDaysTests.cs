@@ -10,7 +10,7 @@ public class MissingDaysTests
     private static readonly Weeks Weeks = new(new(2026, 9, 28), new(2026, 12, 27));
     private static readonly DateOnly CardEnds = new(2026, 11, 29);
 
-    private static List<(Guid, DateOnly, long)> Weekly(Guid account, long cents, int from, int to) => [.. Enumerable.Range(from, to - from).Select(w => (account, Weeks.From.AddDays((7 * w) + 3), cents))];
+    private static List<(Guid, DateOnly, long, bool)> Weekly(Guid account, long cents, int from, int to) => [.. Enumerable.Range(from, to - from).Select(w => (account, Weeks.From.AddDays((7 * w) + 3), cents, false))];
 
     [Fact]
     public void An_account_that_ends_before_the_others_has_its_own_weeks_and_lacks_its_own_part()
@@ -28,7 +28,7 @@ public class MissingDaysTests
     public void The_week_that_the_records_end_in_is_left_out()
     {
         // The card ends on Wednesday 2 December, with $50 in that week: it goes by the nine before.
-        var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 13), .. Weekly(Card, 350_00, 0, 9), (Card, new(2026, 12, 2), 50_00)], new Dictionary<Guid, DateOnly> { [Card] = new(2026, 12, 2) });
+        var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 13), .. Weekly(Card, 350_00, 0, 9), (Card, new(2026, 12, 2), 50_00, false)], new Dictionary<Guid, DateOnly> { [Card] = new(2026, 12, 2) });
 
         Assert.Equal((4_550_00L, 1_350_00L), (covered.ByAccount[Card], covered.AddedCents));
     }
@@ -42,6 +42,8 @@ public class MissingDaysTests
         var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 9), .. Weekly(Everyday, after, 9, 13), .. Weekly(Card, 350_00, 0, 9)], new Dictionary<Guid, DateOnly> { [Card] = CardEnds });
 
         Assert.Equal(isStretched ? 1_400_00L : 0, covered.AddedCents);
+        // And nothing is filled in for it: the others have shown what was spent since.
+        Assert.Equal(isStretched ? [Card] : [], MissingDays.Lacking(650_00, covered, new Dictionary<Guid, int> { [Card] = 28 }, Everyday, moneyOut: true).Keys);
     }
 
     /// <summary>With three weeks left nobody can say what a fourth would have been, so an account that isn't used any more fades out as its weeks go by.</summary>
@@ -54,6 +56,25 @@ public class MissingDaysTests
         var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 13), .. Weekly(Card, 350_00, 0, weeks)], new Dictionary<Guid, DateOnly> { [Card] = Weeks.From.AddDays((7 * weeks) - 1) });
 
         Assert.Equal(comesTo, covered.ByAccount.GetValueOrDefault(Card));
+    }
+
+    /// <summary>Two weeks are too few to stretch, and enough to see that the others took over.</summary>
+    [Fact]
+    public void One_that_stopped_long_ago_is_taken_over_too()
+    {
+        var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 2), .. Weekly(Everyday, 650_00, 2, 13), .. Weekly(Card, 350_00, 0, 2)], new Dictionary<Guid, DateOnly> { [Card] = Weeks.From.AddDays(13) });
+
+        Assert.Equal([Card], covered.Moved);
+        Assert.Empty(MissingDays.Lacking(650_00, covered, new Dictionary<Guid, int> { [Card] = 77 }, Everyday, moneyOut: true));
+    }
+
+    /// <summary>A yearly bill of $900 on the card counts for $225 of the 13 weeks already: 350 x 13 + 225.</summary>
+    [Fact]
+    public void What_counts_for_all_the_weeks_already_is_not_stretched()
+    {
+        var covered = MissingDays.Of(Weeks, [.. Weekly(Everyday, 300_00, 0, 13), .. Weekly(Card, 350_00, 0, 9), (Card, Weeks.From.AddDays(9), 225_00, true)], new Dictionary<Guid, DateOnly> { [Card] = CardEnds });
+
+        Assert.Equal((4_775_00L, 1_400_00L), (covered.ByAccount[Card], covered.AddedCents));
     }
 
     [Fact]

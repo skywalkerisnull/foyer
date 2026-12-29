@@ -5,8 +5,9 @@ namespace Prospera.Server.Forecasts;
 /// <summary>What came or went in the weeks an average is of, by account.</summary>
 /// <param name="ByAccount">What each account comes to over all the weeks: one whose records end before the others' has its own weeks' sum stretched over the rest.</param>
 /// <param name="Stretched">Those that were.</param>
+/// <param name="Moved">Those that the others have taken over from. Their days without records are days without money, so nothing is filled in for them.</param>
 /// <param name="AddedCents">What the stretching added to the sum of all of them.</param>
-internal sealed record Covered(IReadOnlyDictionary<Guid, long> ByAccount, IReadOnlyList<Guid> Stretched, long AddedCents);
+internal sealed record Covered(IReadOnlyDictionary<Guid, long> ByAccount, IReadOnlyList<Guid> Stretched, IReadOnlySet<Guid> Moved, long AddedCents);
 
 /// <summary>
 /// What usually comes or goes in the days that an account has no records of. Its weeks without records aren't weeks without spending, so they are left out of
@@ -23,26 +24,34 @@ internal static class MissingDays
     /// <summary>
     /// What each account comes to over the weeks. One that the others have taken over from, as after a change of bank, isn't stretched: the others show it.
     /// </summary>
-    /// <param name="counted">What came or went in the weeks and counts, more than zero for the way that is asked.</param>
+    /// <param name="counted">What came or went in the weeks and counts, more than zero for the way that is asked. What counts for all of the weeks already, such as a yearly bill for a quarter of itself, isn't stretched.</param>
     /// <param name="ends">The last day there are records for, of the accounts whose records are old.</param>
-    public static Covered Of(Weeks weeks, IReadOnlyCollection<(Guid Account, DateOnly On, long Cents)> counted, IReadOnlyDictionary<Guid, DateOnly> ends)
+    public static Covered Of(Weeks weeks, IReadOnlyCollection<(Guid Account, DateOnly On, long Cents, bool ForAll)> counted, IReadOnlyDictionary<Guid, DateOnly> ends)
     {
-        var (by, stretched, added) = (new Dictionary<Guid, long>(), new List<Guid>(), 0L);
+        var (by, stretched, moved, added) = (new Dictionary<Guid, long>(), new List<Guid>(), new HashSet<Guid>(), 0L);
         foreach (var account in counted.GroupBy(c => c.Account).OrderBy(g => g.Key))
         {
             var all = account.Sum(c => c.Cents);
             by[account.Key] = all;
-            if (!ends.TryGetValue(account.Key, out var end) || Full(weeks, end) is not (>= LeastWeeks and var full) || full == weeks.Count) continue;
+            if (!ends.TryGetValue(account.Key, out var end) || Full(weeks, end) is not (> 0 and var full) || full == weeks.Count) continue;
             var last = weeks.From.AddDays((7 * full) - 1);
             // The week that the records end in may lack some, so it is left out like those after it.
             var own = account.Where(c => c.On <= last).Sum(c => c.Cents);
-            if (own <= 0 || HasMoved(account.Key, own, last, full)) continue;
-            by[account.Key] = Forecasting.Rates.Portion(own, weeks.Count, full);
+            if (own <= 0) continue;
+            if (HasMoved(account.Key, own, last, full))
+            {
+                moved.Add(account.Key);
+                continue;
+            }
+
+            if (full < LeastWeeks) continue;
+            var once = account.Where(c => c.ForAll).ToList();
+            by[account.Key] = Forecasting.Rates.Portion(own - once.Where(c => c.On <= last).Sum(c => c.Cents), weeks.Count, full) + once.Sum(c => c.Cents);
             added += by[account.Key] - all;
             stretched.Add(account.Key);
         }
 
-        return new(by, stretched, added);
+        return new(by, stretched, moved, added);
 
         // Whether the others have had more since then, by half of what this one had or more. Those that are old too say nothing of it.
         bool HasMoved(Guid account, long own, DateOnly last, int full)
@@ -70,7 +79,7 @@ internal static class MissingDays
         var total = some.Aggregate((Int128)0, (sum, p) => sum + p.Value);
         foreach (var (account, part) in some)
         {
-            if (weekly <= 0 || !days.TryGetValue(account, out var its)) continue;
+            if (weekly <= 0 || !days.TryGetValue(account, out var its) || parts?.Moved.Contains(account) == true) continue;
             var cents = Divided((Int128)weekly * part * its, total * 7, moneyOut);
             if (cents > 0) lacks[account] = cents;
         }

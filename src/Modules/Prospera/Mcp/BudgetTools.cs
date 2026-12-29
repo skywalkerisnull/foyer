@@ -113,7 +113,7 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
                 SafeView.Safe => "safe to spend until the next pay",
                 SafeView.Spare => $"what the accounts can spare over the next {SpanText.Next(ahead)}; no pay is known in them, so don't call it safe to spend",
                 _ => "not set up yet, so there is no amount",
-            },
+            } + (SafeText.IsBesideForecast(safe) ? ". Some balances are old: the forecast fills in the days since, and this doesn't" : ""),
             view == SafeView.NotSetUp ? null : Said.Money(safe.SafeCents), Said.DayOrNone(safe.NextPay), Said.Money(safe.CashCents), Said.Money(safe.LowPointCents), Said.DayOrNone(safe.LowPointOn),
             Said.Money(safe.HeldCents), Said.Money(safe.LeftInEnvelopesCents),
             [.. safe.Scheduled.Select(d => new DueFigures(Said.Name(d.Name), Said.Kind(d.Kind), Said.Day(d.Due), Said.Money(d.AmountCents), d.Late))],
