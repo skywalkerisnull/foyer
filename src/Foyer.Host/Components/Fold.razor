@@ -1,0 +1,18 @@
+@* One group of a long list of settings, closed until it's asked for. Closed, it says how it's set, so that a page of them can be read without opening any. *@
+<details class="group" id="@Id" tabindex="@(Lands ? -1 : null)" data-land="@Lands" open="@Open">
+    <summary><span class="grow">@Name@if (Says is { Length: > 0 }) { <small>@Says</small> }</span>@if (Count.Length > 0) { <small>@Count</small> }<Icon Name="down" /></summary>
+    @ChildContent
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+    /// <summary>What's set in it, in a line.</summary>
+    [Parameter] public string? Says { get; set; }
+    /// <summary>How many there are, and of them changed.</summary>
+    [Parameter] public string Count { get; set; } = "";
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public string? Id { get; set; }
+    /// <summary>They were sent to the group itself.</summary>
+    [Parameter] public bool Lands { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

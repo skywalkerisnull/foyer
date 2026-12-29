@@ -22,7 +22,7 @@
                 @if (Subject is not null) { <input type="hidden" name="subject" value="@Subject" /> }
                 @if (!Back) { <input type="hidden" name="value" value="@value" /><input type="hidden" name="deletes" value="@effect.Deletes" /> }
                 else if (Seen is not null) { <input type="hidden" name="seen" value="@Seen" /> }
-                <div class="btns"><button class="btn @(effect.Deletes == 0 ? "p" : "danger")">@(effect.Deletes == 0 ? "Change it" : "Change it and delete them")</button><a class="btn" href="@("/settings#" + Uri.EscapeDataString(SettingsLook.IdOf(setting.Id, Subject)))">Leave it as it is</a></div>
+                <div class="btns"><button class="btn @(effect.Deletes == 0 ? "p" : "danger")">@(effect.Deletes == 0 ? "Change it" : "Change it and delete them")</button><a class="btn" href="@SettingsPlace.To(SettingsLook.IdOf(setting.Id, Subject))">Leave it as it is</a></div>
             </form>
         </section>
     </div>

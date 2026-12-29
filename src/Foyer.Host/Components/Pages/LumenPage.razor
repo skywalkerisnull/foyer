@@ -24,7 +24,7 @@
             <section>
                 <h2>There's no model to answer here</h2>
                 <p>None has been chosen, or the one that was isn't there any more. An adult can choose one in Settings.</p>
-                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/settings#models">Settings</a></div> }
+                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="@SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models)">Settings</a></div> }
             </section>
         }
         else if (about.Parts.Count == 0)
@@ -32,7 +32,7 @@
             <section>
                 <h2>Lumen can't look anywhere for you yet</h2>
                 <p>It's off in every part until an adult turns it on, one part at a time@(Context.User.IsAdult() ? "" : ", in Settings").</p>
-                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/settings#models">Settings</a></div> }
+                @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="@SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models)">Settings</a></div> }
             </section>
         }
         else

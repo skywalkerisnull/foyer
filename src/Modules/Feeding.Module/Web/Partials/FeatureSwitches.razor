@@ -9,7 +9,7 @@
     }
     else if (found.Each.Count == 0)
     {
-        <p class="n">What isn't needed can be turned off in <a href="/settings">Foyer's settings</a>.</p>
+        <p class="n">What isn't needed can be turned off in <a href="/settings/apps/feeding">Foyer's settings</a>.</p>
     }
     else
     {
@@ -37,7 +37,7 @@
         }
         @if (found.OffForAll.Count > 0)
         {
-            <p class="n">Off for every child, in <a href="/settings">Foyer's settings</a>: @Words.And([.. found.OffForAll.Select(f => f.Title.ToLowerInvariant())]).</p>
+            <p class="n">Off for every child, in <a href="/settings/apps/feeding">Foyer's settings</a>: @Words.And([.. found.OffForAll.Select(f => f.Title.ToLowerInvariant())]).</p>
         }
     }
 </section>
