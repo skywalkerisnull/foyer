@@ -199,7 +199,33 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
             Assert.Equal((14, LikelyRangeWait.NewerRecords), (run.AtHand.Count, run.LikelyWaits));
             Assert.All(run.AtHand, a => Assert.False(a.HasLowCents || a.HasHighCents));
             using var browser = await ProsperaFixture.PageClientAsync(host, subject);
-            Assert.Contains("Import a newer file to see the likely range.", await browser.ReadPageAsync("/prospera/forecast"));
+            Assert.Contains($"Import a newer file for {everyday.Name} to see the likely range, or close it", await browser.ReadPageAsync("/prospera/forecast"));
+        }
+    }
+
+    /// <summary>
+    /// $300 a week on a fresh account and $100 on a card. Its file ended 15 weeks before, so the range only holds if it is no longer used, and the page says so. With one that ended over a year before nobody asks.
+    /// </summary>
+    [Fact]
+    public async Task The_likely_range_says_which_account_it_takes_to_be_out_of_use()
+    {
+        foreach (var (weeksAgo, isSaid) in new[] { (15, true), (60, false) })
+        {
+            await using var one = fixture.OnNewDatabase(Today);
+            var subject = ProsperaFixture.NewSubject();
+            using var home = await CreateAsync(fixture, one, subject);
+            var (fresh, old) = (home.NewAccount(AccountKind.Transaction, 90_000_00), home.NewAccount(AccountKind.CreditCard, 0));
+            fresh.OpeningDate = old.OpeningDate = Day(2025, 1, 1);
+            var (everyday, card) = (await home.AddAsync(fresh), await home.AddAsync(old));
+            for (var week = 0; week < 100; week++) await home.SpendAsync(everyday, On(Today.AddDays((-7 * week) - 1)), -300_00, "Any Shop");
+            for (var week = weeksAgo; week < 100; week++) await home.SpendAsync(card, On(Today.AddDays((-7 * week) - 1)), -100_00, "Other Shop");
+
+            var run = await RunAsync(home);
+
+            Assert.True(run.AtHand[^1].HasLowCents);
+            Assert.Equal(isSaid ? [(card.Id, card.Name, On(Today.AddDays((-7 * weeksAgo) - 1)), false)] : [], run.LikelyIf.Select(a => (a.AccountId, a.AccountName, a.LatestTransaction, a.IsReplaced)));
+            using var browser = await ProsperaFixture.PageClientAsync(one, subject);
+            Assert.Equal(isSaid, (await browser.ReadPageAsync("/prospera/forecast")).Contains($", if {card.Name} is no longer used: about eight times in ten"));
         }
     }
 
@@ -221,7 +247,7 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
 
             var run = await RunAsync(home);
 
-            Assert.Equal((LikelyRangeWait.NewerRecords, false), (run.LikelyWaits, run.AtHand[^1].HasLowCents));
+            Assert.Equal((LikelyRangeWait.NewerRecords, other.Name, false), (run.LikelyWaits, Assert.Single(run.LikelyWaitsFor), run.AtHand[^1].HasLowCents));
         }
 
         await using (var host = fixture.OnNewDatabase(Today))

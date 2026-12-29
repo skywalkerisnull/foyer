@@ -724,8 +724,23 @@ message RunForecastResponse {
   // Why at_hand has no likely range when it could have one later. Not set when it has one, and when the household turned off leaving out
   // what is unusual.
   LikelyRangeWait likely_waits = 19;
-  // The budgets it waits for, by name, when it waits for some of them only.
+  // The budgets it waits for, by name, when it waits for some of them only. For a newer file, the accounts that need one.
   repeated string likely_waits_for = 20;
+  // The accounts that at_hand's likely range takes to be out of use, those that most went through first. It only holds if they are. Empty
+  // when little went through them, when they had their last payment over a year ago, and when there is no range.
+  repeated LikelyRangeCondition likely_if = 21;
+}
+
+// An account that the likely range takes to be out of use, as its records end long before today or other accounts seem to have taken over.
+message LikelyRangeCondition {
+  // The account.
+  string account_id = 1;
+  // Its name.
+  string account_name = 2;
+  // The day of its latest transaction.
+  google.type.Date latest_transaction = 3;
+  // Whether other accounts seem to have replaced it. If not, it had nothing for so long that it is taken to be used no more.
+  bool is_replaced = 4;
 }
 
 // What the likely range of the money at hand waits for.

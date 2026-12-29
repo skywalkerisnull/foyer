@@ -191,17 +191,37 @@ public sealed class AnswerPagesTests
             (LikelyRangeWait.LongerRecords, ["Alex"], "The likely range comes once the records of Alex's budget go back a year and a half."),
             (LikelyRangeWait.LongerRecords, ["Joint", "Sam"], "The likely range comes once the records of the joint budget and Sam's budget go back a year and a half."),
             (LikelyRangeWait.NewerRecords, [], "Import a newer file to see the likely range."),
+            (LikelyRangeWait.NewerRecords, ["Card"], "Import a newer file for Card to see the likely range, or close it if you don't use it any more."),
+            (LikelyRangeWait.NewerRecords, ["Card", "Visa", "Store card"], "Import newer files for Card, Visa and 1 more to see the likely range, or close those you don't use any more."),
             (LikelyRangeWait.FirstRecords, ["Sam"], "There is no likely range while Sam's budget has envelopes and no transactions."),
         })
             Assert.Contains(words, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-waits", Ahead(likely: false, waits: waits, waitsFor: whose)));
         Assert.DoesNotContain(Later, await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-none", Ahead(likely: false)));
         Assert.DoesNotContain("Money at hand", await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-person", Ahead(likely: false, isPerson: true)));
 
-        static RunForecastResponse Ahead(bool likely, LikelyRangeWait waits = LikelyRangeWait.Unspecified, string[]? waitsFor = null, bool isPerson = false)
+        // It says what it takes for granted.
+        const string Tail = ": about eight times in ten, going by your own past. ";
+        var (card, visa, store, old) = (Unused("Card", 14), Unused("Visa", 14), Unused("Store card", 2), Unused("Old card", 20));
+        foreach (var (accounts, words) in new (LikelyRangeCondition[], string)[]
+        {
+            ([card], $", if Card is no longer used{Tail}Its records end on 14 September. Import a newer file, or close it."),
+            ([card, visa], $", if Card and Visa are no longer used{Tail}Their records end on 14 September. Import newer files, or close them."),
+            ([card, visa, store, old], $", if Card, Visa and 2 more are no longer used{Tail}Their records end between 2 September and 20 September. Import newer files, or close them."),
+            ([Replaced(card)], $", if Card has been replaced{Tail}Its records end on 14 September."),
+            ([Replaced(card), Replaced(visa)], $", if Card and Visa have been replaced{Tail}"),
+            ([card, Replaced(store)], $", if Card is no longer used and Store card has been replaced{Tail}"),
+        })
+            Assert.Contains($"In 12 months, likely $40,000 to $64,000{words}", await DrawAsync<ForecastPage>("/prospera/forecast", "at-hand-if", Ahead(likely: true, only: accounts)));
+
+        static LikelyRangeCondition Unused(string name, int day) => new() { AccountId = $"{Guid.NewGuid()}", AccountName = name, LatestTransaction = Day(2026, 9, day) };
+
+        static LikelyRangeCondition Replaced(LikelyRangeCondition one) => new(one) { IsReplaced = true };
+
+        static RunForecastResponse Ahead(bool likely, LikelyRangeWait waits = LikelyRangeWait.Unspecified, string[]? waitsFor = null, bool isPerson = false, LikelyRangeCondition[]? only = null)
         {
             var run = new RunForecastResponse
             {
-                Start = Day(2026, 12, 29), End = Day(2027, 12, 31), LowestCashCents = 52_000_00, LowestCashOn = Day(2027, 12, 31), LikelyWaits = waits, LikelyWaitsFor = { waitsFor ?? [] }, Assumptions = new() { Years = 1 },
+                Start = Day(2026, 12, 29), End = Day(2027, 12, 31), LowestCashCents = 52_000_00, LowestCashOn = Day(2027, 12, 31), LikelyWaits = waits, LikelyWaitsFor = { waitsFor ?? [] }, LikelyIf = { only ?? [] }, Assumptions = new() { Years = 1 },
                 Accounts = { new ForecastAccount { Id = Everyday, Name = "Everyday", Kind = AccountKind.Transaction }, new ForecastAccount { Id = Savings, Name = "Rainy day", Kind = AccountKind.Savings } },
             };
             for (var month = -1; month <= 12; month++)

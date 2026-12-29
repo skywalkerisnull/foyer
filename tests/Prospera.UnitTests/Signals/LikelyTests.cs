@@ -199,7 +199,7 @@ public class LikelyTests
     {
         var (card, end) = (new Guid(1, 0, 0, new byte[8]), Start.AddDays((-7 * weeksOld) - 1));
 
-        Assert.Equal((Start.AddDays((-7 * counted) - 1), isThin), Likely.Through([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(card, 20_00, weeksOld)])], new Dictionary<Guid, DateOnly> { [card] = end }, _ => end, Start));
+        Assert.Equal((Start.AddDays((-7 * counted) - 1), isThin), Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(card, 20_00, weeksOld)])], new Dictionary<Guid, DateOnly> { [card] = end }, _ => end, Start)));
     }
 
     /// <summary>Four cards of 8% each decide together, and one alone doesn't.</summary>
@@ -208,11 +208,11 @@ public class LikelyTests
     {
         List<Guid> cards = [.. Enumerable.Range(1, 4).Select(i => new Guid(i, 0, 0, new byte[8]))];
         var end = Start.AddDays((-7 * 10) - 1);
-        (DateOnly, bool)? With(int old) => Likely.Through([(Before, [.. EachWeek(Guid.Empty, 68_00, 0), .. cards.Index().SelectMany(c => EachWeek(c.Item, 8_00, c.Index < old ? 10 : 0))])], cards.Take(old).ToDictionary(c => c, _ => end), _ => end, Start);
+        (DateOnly, bool)? With(int old) => Likely.Through(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 68_00, 0), .. cards.Index().SelectMany(c => EachWeek(c.Item, 8_00, c.Index < old ? 10 : 0))])], cards.Take(old).ToDictionary(c => c, _ => end), _ => end, Start));
 
         Assert.Equal((Start.AddDays(-1), false), With(1));
         Assert.Equal((end, true), With(4));
-        Assert.Null(Likely.Through([(Before, [])], new Dictionary<Guid, DateOnly>(), _ => end, Start));
+        Assert.Null(Likely.Through(Likely.Shares([(Before, [])], new Dictionary<Guid, DateOnly>(), _ => end, Start)));
     }
 
     /// <summary>$71.43 usually went in the days that a file from this week lacks: the line stays, and only the low side is lower. When more came in it is the high one.</summary>
@@ -225,6 +225,32 @@ public class LikelyTests
         Assert.Equal((2_457L, 10_400L), (range with { NotYetCents = -7_143 }).On(Start.AddDays(28), 10_000));
         Assert.Equal((9_600L, 17_543L), (range with { NotYetCents = 7_143 }).On(Start.AddDays(28), 10_000));
         Assert.Null((range with { Range = null }).On(Start, 10_000));
+    }
+
+    /// <summary>
+    /// $80 a week on a fresh account and two cards of $10 and $6, whose files end 14 weeks before: 16 of 96 is more than a tenth, and the bigger is first. The smaller alone is 6 of 96. One that was replaced counts with
+    /// one that isn't used any more. A year after the last payment nobody asks, and what went through it then counts for nothing.
+    /// </summary>
+    [Fact]
+    public void Accounts_that_seem_out_of_use_are_a_condition_for_a_year()
+    {
+        var (big, small) = (new Guid(1, 0, 0, new byte[8]), new Guid(2, 0, 0, new byte[8]));
+
+        Assert.Equal([big, small], If(14, 14));
+        Assert.Equal([big], If(14, 0));
+        Assert.Empty(If(0, 14));
+        Assert.Empty(If(8, 8));
+        Assert.Equal([big, small], If(8, 14, big));
+        Assert.Equal([big], If(52, 0));
+        Assert.Empty(If(53, 0));
+        // 6 of 86.
+        Assert.Empty(If(53, 14));
+
+        IReadOnlyList<Guid> If(int bigs, int smalls, params Guid[] replaced)
+        {
+            var ends = new[] { (big, bigs), (small, smalls) }.Where(a => a.Item2 > 0).ToDictionary(a => a.Item1, a => Start.AddDays((-7 * a.Item2) - 1));
+            return Likely.OutOfUse(Likely.Shares([(Before, [.. EachWeek(Guid.Empty, 80_00, 0), .. EachWeek(big, 10_00, bigs), .. EachWeek(small, 6_00, smalls)])], ends, a => ends[a], Start), replaced.ToHashSet(), a => ends[a], Start);
+        }
     }
 
     /// <summary>A Monday, and the 13 weeks before it.</summary>

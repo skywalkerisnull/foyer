@@ -97,26 +97,44 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
     }
 
     /// <summary>
-    /// The last day that the records of the household's money go to: of several accounts the oldest file decides, unless little goes through it. An account has its own last weeks for how much that is, as in
-    /// the weeks that the averages are of an old one has less the older it is. One that the others seem to have taken over from counts too: that is a guess, and when it is wrong its spending is missing.
+    /// What went through each account in its own last weeks: in the weeks that the averages are of an old one has less the older it is. One that the others seem to have taken over from counts too: that is a guess,
+    /// and when it is wrong its spending is missing.
     /// </summary>
     /// <param name="some">The payments of each budget, those further back too, with the weeks its averages are of.</param>
     /// <param name="ends">The last day there are records for, of the accounts whose records are old.</param>
     /// <param name="through">The last day that an old account's balance is known for.</param>
-    /// <returns>With whether the account that decides has too few full weeks to fill in the rest by. Null when there are no payments.</returns>
-    public static (DateOnly On, bool IsThin)? Through(IEnumerable<(Weeks Weeks, IEnumerable<Payment> Payments)> some, IReadOnlyDictionary<Guid, DateOnly> ends, Func<Guid, DateOnly> through, DateOnly start)
-    {
-        var accounts = some.SelectMany(b => b.Payments.Select(p => (b.Weeks, Payment: p))).GroupBy(p => p.Payment.Account).Select(a =>
+    /// <returns>Those with anything, the oldest first.</returns>
+    public static IReadOnlyList<AccountShare> Shares(IEnumerable<(Weeks Weeks, IEnumerable<Payment> Payments)> some, IReadOnlyDictionary<Guid, DateOnly> ends, Func<Guid, DateOnly> through, DateOnly start) =>
+        [.. some.SelectMany(b => b.Payments.Select(p => (b.Weeks, Payment: p))).GroupBy(p => p.Payment.Account).Select(a =>
         {
             var (isOld, to) = (ends.TryGetValue(a.Key, out var end), a.Max(p => p.Weeks.To));
             if (isOld && end < to) to = end;
-            return (On: isOld ? through(a.Key) : start.AddDays(-1), IsThin: isOld && a.Any(p => MissingDays.Full(p.Weeks, end) < MissingDays.LeastWeeks),
-                Cents: a.Where(p => p.Payment.On <= to && p.Payment.On > to.AddDays(-MissingDays.Most)).Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Payment.Cents)));
-        // One that has had nothing for longer is taken to be used no more.
-        }).Where(a => a.Cents > 0 && start.DayNumber - 1 - a.On.DayNumber <= MissingDays.Most).OrderBy(a => a.On).ToList();
+            var on = isOld ? through(a.Key) : start.AddDays(-1);
+            return new AccountShare(a.Key, on, a.Where(p => p.Payment.On <= to && p.Payment.On > to.AddDays(-MissingDays.Most)).Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Payment.Cents)),
+                isOld && a.Any(p => MissingDays.Full(p.Weeks, end) < MissingDays.LeastWeeks), start.DayNumber - 1 - on.DayNumber > MissingDays.Most);
+        }).Where(a => a.Cents > 0).OrderBy(a => a.On).ThenBy(a => a.Account)];
+
+    /// <summary>The last day that the records of the household's money go to: of several accounts the oldest file decides, unless little goes through it.</summary>
+    /// <returns>With whether the account that decides has too few full weeks to fill in the rest by. Null when no account is in use.</returns>
+    public static (DateOnly On, bool IsThin)? Through(IReadOnlyList<AccountShare> shares)
+    {
+        var accounts = shares.Where(a => !a.IsUnused).ToList();
         if (accounts.Count == 0) return null;
         var on = First(accounts.Select(a => (a.On, a.Cents)));
         return (on, accounts.Any(a => a.On == on && a.IsThin));
+    }
+
+    /// <summary>
+    /// The accounts that the range takes to be out of use, those that most went through first, when more than a little did. Nobody but the household knows whether they are, and it holds only if so. After a
+    /// year without a payment there is no doubt left.
+    /// </summary>
+    /// <param name="replaced">Those that the others seem to have taken over from.</param>
+    /// <param name="latest">The day of an account's latest payment.</param>
+    public static IReadOnlyList<Guid> OutOfUse(IReadOnlyList<AccountShare> shares, IReadOnlySet<Guid> replaced, Func<Guid, DateOnly> latest, DateOnly start)
+    {
+        var known = shares.Where(a => !a.IsUnused || latest(a.Account) >= start.AddYears(-1)).ToList();
+        var its = known.Where(a => a.IsUnused || replaced.Contains(a.Account)).OrderByDescending(a => a.Cents).ThenBy(a => a.Account).ToList();
+        return its.Aggregate((Int128)0, (sum, a) => sum + a.Cents) * Little > known.Aggregate((Int128)0, (sum, a) => sum + a.Cents) ? [.. its.Select(a => a.Account)] : [];
     }
 
     /// <summary>The first of some days, in the order they are in, that more than a little of the money has been counted by.</summary>
@@ -154,3 +172,9 @@ internal sealed record Likely(IReadOnlyList<long>? Halves, IReadOnlyList<DateOnl
         return root;
     }
 }
+
+/// <summary>What went through an account in its own last 13 weeks, either way.</summary>
+/// <param name="On">The last day that its balance is known for.</param>
+/// <param name="IsThin">Whether it has too few full weeks in the averages to fill in the rest by.</param>
+/// <param name="IsUnused">Whether it had nothing for so long that it is taken to be used no more.</param>
+internal sealed record AccountShare(Guid Account, DateOnly On, Int128 Cents, bool IsThin, bool IsUnused);

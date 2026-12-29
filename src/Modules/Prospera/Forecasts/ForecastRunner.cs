@@ -236,6 +236,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             response.AtHand.Add(AtHand(built, response));
             response.LikelyWaits = built.Likely?.Waits ?? LikelyRangeWait.Unspecified;
             response.LikelyWaitsFor.Add(built.Likely?.For ?? []);
+            response.LikelyIf.Add((built.Likely?.If ?? []).Select(a => new LikelyRangeCondition { AccountId = $"{a.Id}", AccountName = a.Name, LatestTransaction = a.Latest.ToProto(), IsReplaced = a.IsReplaced }));
         }
 
         if (byPerson)
