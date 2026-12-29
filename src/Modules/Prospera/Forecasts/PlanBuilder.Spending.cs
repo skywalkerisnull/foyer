@@ -453,7 +453,7 @@ public sealed partial class PlanBuilder
         // Those in the recent weeks are told already. What a bill or pay stood for before them says nothing of whether something else ever came before, even when the item only begins later.
         var answers = await db.PaymentAnswers.AsNoTracking().ToDictionaryAsync(a => a.TransactionId, ct);
         var usual = !isOn && !hasSeasons ? [] : LikeItems(every, [.. older.GroupBy(l => l.TransactionId).Select(t => new Recurring.Candidate(t.Key, t.First().AccountId, t.First().Date, t.Sum(l => l.AmountCents), t.First().MatchText))
-            .Concat(records.Where(r => r.On < first).Select(r => new Recurring.Candidate(r.Id, r.Account, r.On, r.Cents, r.Text))).DistinctBy(c => c.Id)], match, answers.ContainsKey);
+            .Concat(records.Where(r => r.On < first).Select(r => new Recurring.Candidate(r.Id, r.Account, r.On, r.Cents, r.Text))).DistinctBy(c => c.Id)], match, answers.ContainsKey, older.GroupBy(l => l.TransactionId).Where(t => t.First().CategoryId is not null && t.All(l => l.CategoryId == t.First().CategoryId)).ToDictionary(t => t.Key, t => t.First().CategoryId!.Value));
         if (usual.Count > 0) records = [.. records.Where(r => !usual.Contains(r.Id))];
         older.RemoveAll(l => usual.Contains(l.TransactionId) || paired.Contains(l.TransactionId) || PaysItself(l));
         bool PaysItself(HistoryLine l) => l.AmountCents > 0 && (l.Kind is null or CategoryKind.Income) && ((earning.Contains(l.AccountId) && Says(l.Category, l.MatchText, "Interest"))
@@ -513,7 +513,7 @@ public sealed partial class PlanBuilder
             // The lines of a split payment are one payment.
             Signals.PaymentFlow Flow(IEnumerable<HistoryLine> of, string name, string? group) =>
                 new(name, moneyOut, [.. of.GroupBy(l => l.TransactionId).Select(g => new Payment(g.Key, g.First().AccountId, g.First().Date, g.Sum(l => l.AmountCents), g.First().MatchText))],
-                    budget.History!, budget.Since ?? budget.History!.From, Group: group, Began: began);
+                    budget.History!, budget.Since ?? budget.History!.From, Group: group, Began: began, Ended: balances.Often.Ends);
         }
 
         foreach (var (budget, came, went, comes, goes) in its)
@@ -573,6 +573,17 @@ public sealed partial class PlanBuilder
                     + (count == 1 ? "it was a one-off" : "each was a one-off") + ", or import older files. ";
             }
 
+            // Which of it isn't the average of these weeks.
+            string ByYear(Average of)
+            {
+                var its = of.Flows.Where(f => f.Season?.IsByLastYear(f.Goes, weeks.Count) == true && f.For(52) != 0).OrderBy(f => f.For(52)).ThenBy(f => f.Flow.Name, StringComparer.Ordinal)
+                    .Select(f => f.Flow.Name.Length > 0 ? f.Flow.Name : "what has no category").ToList();
+                if (its.Count == 0) return "";
+                List<string> told = [.. its.Take(MostByYearTold), .. its.Count > MostByYearTold ? [$"{its.Count - MostByYearTold} more"] : Array.Empty<string>()];
+                var all = Web.AccountText.List(told);
+                return $". {char.ToUpperInvariant(all[0])}{all[1..]} {(its.Count == 1 ? "goes" : "go")} by the last twelve full months instead, as these weeks say too little of a year of {(its.Count == 1 ? "it" : "them")}";
+            }
+
             // The weeks can have been dear or cheap ones, so what is told is evened out over the year.
             string ByMonth(Average of, long weekly)
             {
@@ -598,7 +609,7 @@ public sealed partial class PlanBuilder
                 var twice = unlinked.Count(t => budget.Accounts.Contains(t.AccountId) && t.Date >= weeks.From && t.Date <= weeks.To);
                 var taken = pairs.Count(p => budget.Accounts.Contains(p.Out.AccountId) && p.Out.Date >= weeks.From && p.Out.Date <= weeks.To);
                 gaps.Add(new(ForecastGapKind.SpendingFromHistory, budget.Name,
-                    "Spending is the average of these weeks, rising with inflation, without transfers and recurring items. " + twice switch
+                    $"Spending is the average of these weeks, rising with inflation, without transfers and recurring items{ByYear(goes)}. " + twice switch
                     {
                         0 => "",
                         1 => "One loan or card repayment in it isn't linked as a transfer, so it is counted twice. Link it under Transfers. ",
@@ -625,7 +636,7 @@ public sealed partial class PlanBuilder
                     spending.Add(new(budget.Scheme.Budget.Id, "Spending outside the envelopes", main, average, Months: goes.Months));
                     Missing(goesBy, average, moneyOut: true, goes.Months);
                     gaps.Add(new(ForecastGapKind.SpendingOutsideEnvelopes, budget.Name,
-                        "This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. " + Ends(goesBy) + Unsure(goes) + ByMonth(goes, average) + "Give the categories an envelope to use your own plan instead.",
+                        $"This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation{ByYear(goes)}. " + Ends(goesBy) + Unsure(goes) + ByMonth(goes, average) + "Give the categories an envelope to use your own plan instead.",
                         main, WeeklyCents: average, Over: weeks) { Unsure = goes.Unsure });
                 }
 
@@ -1003,6 +1014,40 @@ public sealed partial class PlanBuilder
         }
 
         return OneEach(pairs);
+    }
+
+    /// <summary>
+    /// What was paid before for a bill that comes a few times a year, when it isn't recognised: the insurance was with another company, or the price has more than halved since. It is in the item's own
+    /// category, on any account, near one of its dates that nothing else paid, and no further from its amount than a quarter; or with the item's words, between a third of it and three times. Only for what is
+    /// before the recent weeks: without this the item and the time of year would both have the bill.
+    /// </summary>
+    /// <param name="categories">The category of each payment that has just one.</param>
+    internal static IReadOnlyList<StoodFor> InItsCategory(IReadOnlyList<RecurringItemEntity> items, IReadOnlyCollection<Recurring.Candidate> rows, IReadOnlySet<Guid> taken,
+        IReadOnlySet<(Guid Item, DateOnly? On)> had, IReadOnlyDictionary<Guid, Guid> categories)
+    {
+        if (rows.Count == 0) return [];
+        var pairs = new List<(RecurringItemEntity Item, DateOnly Due, Recurring.Candidate Row, int Days, long Off)>();
+        var (first, last) = (rows.Min(r => r.Date), rows.Max(r => r.Date));
+        var free = rows.Where(r => !taken.Contains(r.Id) && categories.ContainsKey(r.Id)).ToLookup(r => categories[r.Id]);
+        var paid = had.Where(h => h.On is not null).ToLookup(h => h.Item, h => h.On!.Value.DayNumber);
+        foreach (var item in items.Where(i => i.Kind == RecurringKind.Bill && i.CategoryId is not null && i.Schedule.PerYear is >= 1 and <= 4))
+        {
+            var may = free[item.CategoryId!.Value].Select(r => (Row: r, Now: RecurringOccurrences.ToDue(item, r.Date).PlannedCents)).Where(r => IsAbout(item, r.Row, r.Now))
+                .Select(r => (r.Row, Off: (long)((Int128)Math.Abs(r.Row.AmountCents - r.Now) * 10_000 / Math.Abs(r.Now)))).ToList();
+            if (may.Count == 0) continue;
+            var (from, to) = (first.AddDays(-MostAway), last.AddDays(MostAway));
+            foreach (var due in item.Schedule.BackTo(from).Concat(item.Schedule.Between(from, to)).Where(d => d >= from && d <= to && !paid[item.Id].Any(p => Math.Abs(p - d.DayNumber) <= MostAway)).Distinct())
+                pairs.AddRange(may.Select(r => (item, due, r.Row, Days: Math.Abs(r.Row.Date.DayNumber - due.DayNumber), r.Off)).Where(p => p.Days <= MostAway));
+        }
+
+        return OneEach(pairs);
+
+        static bool IsAbout(RecurringItemEntity item, Recurring.Candidate row, long now)
+        {
+            if (now == 0 || Math.Sign(row.AmountCents) != Math.Sign(now)) return false;
+            var (was, its) = ((Int128)Math.Abs(row.AmountCents), (Int128)Math.Abs(now));
+            return Math.Abs(row.AmountCents - now) * (Int128)4 <= its || (item.MatchText.Length > 0 && row.MatchText.Contains(item.MatchText, StringComparison.Ordinal) && was * 3 >= its && was <= its * 3);
+        }
     }
 
     /// <summary>

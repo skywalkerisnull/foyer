@@ -271,4 +271,29 @@ public class ItemsBeforeTests
             Assert.All(told, g => Assert.Equal((kind, "Joint", "", 0, 0, 123_00, Everyday), (g.Kind, g.Name, g.Message, g.OneOffs.Count, g.Unsure.Count, g.WeeklyCents, g.AccountId)));
         }
     }
+
+    /// <summary>A yearly insurance of $2,000 on 5 January: another company had it a year before, at another price and by other days. It is this item's only when it is about as much, in its category and near its date.</summary>
+    [Theory]
+    [InlineData(-1_700_00, 12, "OTHER INSURER", true, true)]
+    [InlineData(-2_500_00, -20, "OTHER INSURER", true, true)]
+    [InlineData(-1_499_99, 0, "OTHER INSURER", true, false)]
+    [InlineData(-1_700_00, 32, "OTHER INSURER", true, false)]
+    [InlineData(-1_700_00, 0, "OTHER INSURER", false, false)]
+    [InlineData(1_700_00, 0, "OTHER INSURER", true, false)]
+    [InlineData(-4_400_00, 0, "ANY WORDS", true, true)]
+    [InlineData(-6_000_01, 0, "ANY WORDS", true, false)]
+    public void A_yearly_bill_under_other_words_is_the_items_when_its_category_says_so(long paid, int late, string words, bool isSame, bool isTaken)
+    {
+        var item = Item(RecurringKind.Bill, -2_000_00);
+        (item.Frequency, item.CategoryId) = (Frequency.Yearly, Guid.NewGuid());
+        var before = new Candidate(Guid.NewGuid(), Savings, new DateOnly(2026, 1, 5).AddDays(late), paid, words);
+        var last = new Candidate(Guid.NewGuid(), Savings, new DateOnly(2026, 9, 1), -5_00, "ANY SHOP");
+        var categories = new Dictionary<Guid, Guid> { [before.Id] = isSame ? item.CategoryId.Value : Guid.NewGuid(), [last.Id] = item.CategoryId.Value };
+
+        Assert.Equal(isTaken ? [before.Id] : [], PlanBuilder.LikeItems([item], [before, last], Usual.Match, null, categories));
+        // Not when someone answered about it, nor for one that comes often.
+        Assert.Empty(PlanBuilder.LikeItems([item], [before, last], Usual.Match, id => id == before.Id, categories));
+        item.Frequency = Frequency.Monthly;
+        if (words == "OTHER INSURER") Assert.Empty(PlanBuilder.LikeItems([item], [before, last], Usual.Match, null, categories));
+    }
 }

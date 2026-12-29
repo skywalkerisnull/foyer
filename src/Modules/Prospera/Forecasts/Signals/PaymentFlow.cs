@@ -9,8 +9,9 @@ namespace Prospera.Server.Forecasts.Signals;
 /// <param name="IsTransfer">Whether it is between two accounts, and so has no words to go by and only its own payments to be like.</param>
 /// <param name="Group">What it was split from: a budget's money one way. The ordinary rule goes by all of that together, so with nothing found it says what it would without a split. Null is alone.</param>
 /// <param name="Began">When each account's own records begin, for telling a month of nothing from one that isn't here. Null when all began with the flow's.</param>
+/// <param name="Ended">The last day of the records of the accounts that are missing some since. Null when none is.</param>
 internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, string? Group = null,
-    IReadOnlyDictionary<Guid, DateOnly>? Began = null);
+    IReadOnlyDictionary<Guid, DateOnly>? Began = null, IReadOnlyDictionary<Guid, DateOnly>? Ended = null);
 
 /// <summary>The rule for ordinary weeks that the steps build on. Everything it is given is from before the day it is asked on.</summary>
 /// <param name="payments">Those in the weeks that are to count, of all flows of its group.</param>
