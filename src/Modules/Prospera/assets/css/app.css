@@ -44,6 +44,10 @@ ul, ol { margin: 0; padding: 0; list-style: none; }
 .bullets { list-style: disc; padding-left: var(--s-5); }
 a { color: inherit; text-decoration-thickness: 1.5px; text-underline-offset: .2em; }
 a:hover { text-decoration-thickness: 2.5px; }
+/* A button among words, as a link is: what it does is remembered, so it isn't one. */
+.in-words { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline 1.5px; text-underline-offset: .2em; cursor: pointer; }
+.in-words.tap--after { margin-block: -.875rem; }
+.in-words:hover { text-decoration-thickness: 2.5px; }
 :focus-visible { outline: 3px solid var(--c-focus); outline-offset: 2px; border-radius: var(--r-mark); }
 .icon { width: 1.25rem; height: 1.25rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -143,18 +147,19 @@ main:scope:has(> #panel) { padding-inline: max(var(--gutter), (100% - var(--over
 
 /* A choice among a few: budgets, week or month. With .switch--figures each choice carries its own figure. */
 .switch { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: calc(var(--r-control) + 3px); background: var(--c-sunken); max-width: 100%; }
-.switch a {
+.switch button { border: 0; background: none; font: inherit; cursor: pointer; }
+.switch :is(a, button) {
   display: grid; align-content: center; min-width: var(--tap); min-height: var(--tap); padding: 0 var(--s-3); border-radius: var(--r-control);
   text-align: center; text-decoration: none; font-weight: var(--fw-medium); color: var(--c-ink-soft); overflow-wrap: anywhere;
 }
-.switch a:hover { color: var(--c-ink); }
-.switch a[aria-current] { background: var(--c-raised); color: var(--c-ink); font-weight: var(--fw-bold); box-shadow: 0 0 0 1.5px var(--c-ink); }
+.switch :is(a, button):hover { color: var(--c-ink); }
+.switch :is(a, button)[aria-current] { background: var(--c-raised); color: var(--c-ink); font-weight: var(--fw-bold); box-shadow: 0 0 0 1.5px var(--c-ink); }
 .switch--figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: 34rem; }
 .switch--figures a { padding: var(--s-2) var(--s-3); gap: 0; text-align: left; }
 .switch--figures b { font-size: var(--fs-row); color: var(--c-ink); }
 .switch :is(.who, .num) { white-space: normal; } /* a long name or sum wraps in its choice, rather than widening the page */
 .period { display: inline-flex; align-items: center; gap: var(--s-1); font-weight: var(--fw-medium); }
-@media (min-width: 48rem) { .switch a { min-height: calc(var(--control) - 4px); } }
+@media (min-width: 48rem) { .switch :is(a, button) { min-height: calc(var(--control) - 4px); } }
 
 /* ---------- a sheet: one surface for a page's content, its parts divided by rules, not boxed one by one ---------- */
 .cols { display: grid; gap: var(--s-4); align-items: start; grid-template-columns: minmax(0, 1fr); }
@@ -825,7 +830,6 @@ main:scope > .search-status { margin-top: var(--s-2); min-height: 1.5em; }
 .flow-narrow { max-width: 28rem; margin-inline: auto; }
 .flow-narrow > svg { touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .chart .flow-picture svg { overflow: visible; }
-.chart .flow-picture > svg { min-width: 58rem; max-width: 100%; }
 .flow-under { padding-bottom: var(--s-4); }
 .flow-under > * { margin: var(--s-4) 0 0; }
 .flow-under .key svg { width: 1.625rem; height: .75rem; }
@@ -842,9 +846,14 @@ main:scope > .search-status { margin-top: var(--s-2); min-height: 1.5em; }
 pattern.flow-in circle { fill: var(--c-flow); }
 pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); stroke-width: 1.5; }
 .flow-band--missing { --c-flow: var(--c-warn); stroke-dasharray: 9 4; }
+.flow-back { --c-flow: var(--c-s1); fill: var(--c-flow); fill-opacity: .1; stroke: var(--c-flow); stroke-width: 1.25; }
+.flow-back.flow-band--open { stroke-width: 1.75; }
+.flow-arrow { fill: none; stroke: var(--c-s1); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.flow-arrow--back { stroke: var(--c-ink); stroke-width: 1.75; }
 .flow-end { fill: var(--c-flow); }
 .flow-box { fill: var(--c-surface); stroke: var(--c-line-strong); stroke-width: 1.5; }
 .flow-picture a:hover .flow-band { stroke-opacity: .6; fill-opacity: .6; }
+.flow-picture a:hover .flow-back, .flow-narrow .is-at .flow-back { fill-opacity: .4; }
 .flow-picture a:hover .flow-band--open { stroke-opacity: 1; stroke-width: 3; }
 .flow-picture a:hover .flow-box { fill: var(--c-sunken); }
 .flow-narrow .is-at .flow-band { stroke-opacity: .6; fill-opacity: .6; }
@@ -866,7 +875,18 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .flow-bar--out > span { background: transparent; box-shadow: inset 0 0 0 1px var(--c-ink); }
 @media (max-width: 47.99rem) { .flow-sums tr:not(.flow-sum) > * { padding-block: 0 var(--s-2); } .flow-sums tr:not(.flow-sum) td { line-height: var(--tap); } .flow-sums tr:not(.flow-sum) small { margin-top: calc(-1 * var(--s-2)); } }
 @media (min-width: 48rem) { .flow-wide { display: block; } span.flow-wide { display: inline; } }
-@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } .flow-narrow { display: none; } }
+/* From left to right only where the whole of it has room (FlowPicture.ShownFrom), so that its letters are never drawn smaller. With no ways back it is so from 44rem on, and scrolls in its card before its letters are under 11px (Least). */
+@container (min-width: 44rem) { .flow-from-44 { display: block; } .flow-from-44 + .flow-narrow { display: none; } }
+.flow-from-44 { overflow-x: auto; }
+.chart .flow-least-58 > svg { min-width: 58rem; }
+.chart .flow-least-72 > svg { min-width: 72rem; }
+.chart .flow-least-90 > svg { min-width: 90rem; }
+.chart .flow-least-112 > svg { min-width: 112rem; }
+.chart .flow-least-144 > svg { min-width: 144rem; }
+@container (min-width: 60rem) { .flow-from-60 { display: block; } .flow-from-60 + .flow-narrow { display: none; } }
+@container (min-width: 64rem) { .flow-from-64 { display: block; } .flow-from-64 + .flow-narrow { display: none; } }
+@container (min-width: 68rem) { .flow-from-68 { display: block; } .flow-from-68 + .flow-narrow { display: none; } }
+@container (min-width: 71rem) { .flow-from-71 { display: block; } .flow-from-71 + .flow-narrow { display: none; } }
 
 /* ---------- figures that come after the page (js/pages.js) ---------- */
 /* Grey shapes stand where they will be, as large as what replaces them, so that nothing moves. */
@@ -896,5 +916,4 @@ pattern:is(.flow-out, .flow-balance) path { fill: none; stroke: var(--c-flow); s
 .later > .later-slow { position: absolute; inset: 7rem 0 auto; margin: 0; text-align: center; visibility: hidden; animation: later-slow 0s 10s forwards; }
 .later ~ .later > .later-slow { display: none; }
 
-@container (min-width: 44rem) { .flow-picture { display: block; overflow-x: auto; } .flow-narrow { display: none; } }
 }
