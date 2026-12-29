@@ -255,7 +255,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
     /// </summary>
     private async Task<Dictionary<Guid, string>> OutsideAsync(List<AccountEntity> stored, IReadOnlyList<RecurringItemEntity> items, DateOnly start, CancellationToken ct)
     {
-        var names = (await db.OnlyNamesAsync(start, ct)).ToHashSet();
+        var names = (await db.OutsideNamesAsync(start, ct)).ToHashSet();
         if (names.Count == 0) return [];
         var moved = (await db.Transactions.Where(t => t.TransferAccountId != null && names.Contains(t.TransferAccountId.Value)).Select(t => t.TransferAccountId!.Value).Distinct().ToListAsync(ct)).ToHashSet();
         moved.UnionWith(items.Where(i => i.Kind == RecurringKind.Transfer).SelectMany(i => new[] { i.AccountId, i.OtherAccountId!.Value }));

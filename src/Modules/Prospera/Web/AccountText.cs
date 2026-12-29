@@ -27,11 +27,12 @@ internal static class AccountText
 
     /// <summary>What changing an account's kind does besides, said in its form.</summary>
     /// <param name="isOffset">Whether it is linked to a loan now, or will be.</param>
-    public static IEnumerable<string> OnKindChange(AccountKind kind, bool isOffset)
+    /// <param name="hasLoan">Whether a home loan has its rate and term, without which nothing can be linked to it.</param>
+    public static IEnumerable<string> OnKindChange(AccountKind kind, bool isOffset, bool hasLoan)
     {
-        if (kind == AccountKind.Transaction && !isOffset) yield return "To be a loan's offset it needn't change its kind. Link it to the loan on its own page.";
+        if (kind == AccountKind.Transaction && !isOffset) yield return $"To be a loan's offset it needn't change its kind. {(hasLoan ? "Link" : "Add the loan's rate and term, then link")} it to the loan on this account's page.";
         if (isOffset) yield return $"If you change its kind{(kind == AccountKind.Offset ? "" : " to anything but offset")}, its loan counts it as an offset up to last night. To have it count after that, link it again.";
-        if (kind is AccountKind.Transaction) yield return "Changing it to savings or offset takes it out of its budget and safe to spend. You can count it there again in the budget's settings.";
+        if (kind is AccountKind.Transaction) yield return "Changing it to anything but a credit card takes it out of its budget and safe to spend. Savings and offset accounts can be counted there again in the budget's settings.";
         if (kind is AccountKind.Savings or AccountKind.Offset) yield return "Changing it to an everyday account puts it in its budget and safe to spend, unless you chose that it isn't.";
     }
 

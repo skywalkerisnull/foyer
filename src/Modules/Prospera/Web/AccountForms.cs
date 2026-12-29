@@ -40,7 +40,7 @@ internal static class AccountForms
             typed.ThrowIfInvalid();
             await api.UpdateAccountAsync(request, ct);
             // An everyday account can be linked already.
-            var asks = request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset && (await OffsetTimes.LoadAsync(api, $"{id}", await api.ListAccountsAsync(includeClosed: true, ct), ct)).Times.All(t => t.Period.IsOver(clock.Today()));
+            var asks = request.Kind == AccountKind.Offset && before.Kind != AccountKind.Offset && !(await OffsetTimes.LoadAsync(api, $"{id}", await api.ListAccountsAsync(includeClosed: true, ct), ct)).IsLinked(clock.Today());
             return Results.Redirect(asks ? $"/prospera/accounts/{id}/offset/add?became=offset" : $"/prospera/accounts/{id}");
         });
 

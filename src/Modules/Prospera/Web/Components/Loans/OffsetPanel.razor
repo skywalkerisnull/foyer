@@ -1,6 +1,7 @@
 @using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
-@* When an account is, was or will be a loan's offset. Shown for an offset account, for any other that is or was one, and for an everyday account while there is a loan to link it to. *@
+@inject PageState State
+@* When an account is, was or will be a loan's offset. Shown for an offset account, for any other that is or was one, and for an everyday account while there is a home loan that somebody could link it to. *@
 @if (all is null || (all.Times.Count == 0 && !CanBeLinked)) { return; }
 <section class="part" id="offset" aria-labelledby="offset-head">
     <div class="part-head">
@@ -39,7 +40,7 @@
 
     private OffsetTimes? all;
 
-    private bool CanBeLinked => Account.ClosedOn is null && (Account.Kind == AccountKind.Offset || (Account.Kind == AccountKind.Transaction && all!.Open.Count > 0));
+    private bool CanBeLinked => Account.ClosedOn is null && (Account.Kind == AccountKind.Offset || (Account.Kind == AccountKind.Transaction && State.MayChange && all!.HasHomeLoan));
 
     private string Add => $"/prospera/accounts/{Account.Id}/offset/add";
 

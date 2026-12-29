@@ -323,9 +323,10 @@ public class RecentPaymentsTests
     [Fact]
     public void An_accounts_form_says_what_changing_its_kind_does()
     {
-        string Said(AccountKind kind, bool isOffset) => string.Join(" ", Prospera.Server.Web.AccountText.OnKindChange(kind, isOffset));
+        string Said(AccountKind kind, bool isOffset, bool hasLoan = true) => string.Join(" ", Prospera.Server.Web.AccountText.OnKindChange(kind, isOffset, hasLoan));
 
-        Assert.Contains("needn't change its kind", Said(AccountKind.Transaction, false), StringComparison.Ordinal);
+        Assert.Contains("needn't change its kind. Link it to the loan", Said(AccountKind.Transaction, false), StringComparison.Ordinal);
+        Assert.Contains("Add the loan's rate and term, then link it", Said(AccountKind.Transaction, false, hasLoan: false), StringComparison.Ordinal);
         Assert.All([false, true], linked => Assert.Contains("takes it out of its budget and safe to spend", Said(AccountKind.Transaction, linked), StringComparison.Ordinal));
         Assert.Contains("to anything but offset, its loan counts it as an offset up to last night. To have it count after that, link it again.", Said(AccountKind.Transaction, true), StringComparison.Ordinal);
         Assert.Contains("If you change its kind, its loan", Said(AccountKind.Offset, true), StringComparison.Ordinal);

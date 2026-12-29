@@ -20,7 +20,7 @@ internal static class MissingSides
         var late = today.AddDays(-rules.WaitingDays);
         var apart = rules.DaysApart;
         // One that is only a name has no records to be late with.
-        var names = db.OnlyNames(today).Select(a => a.Id);
+        var names = db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).Select(a => a.Id);
         return (from t in db.Transactions.AsNoTracking()
                 join a in db.Accounts on t.TransferAccountId equals a.Id
                 where a.Source == BalanceSource.Transactions && t.Date >= a.OpeningDate && !names.Contains(a.Id)

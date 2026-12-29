@@ -554,6 +554,24 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         Assert.Equal(owed, await OwedAsync());
     }
 
+    /// <summary>Nothing says more of its records once it is linked, so nothing is late, and the transfer page and its own page speak of it as before.</summary>
+    [Fact]
+    public async Task A_linked_account_without_records_misses_no_other_sides_and_is_still_told_as_not_here()
+    {
+        var bare = await AddAsync(AccountKind.Transaction, "Our offset", 0);
+        var (old, newer) = (await home.SpendAsync(everyday, Day(2026, 6, 3), -700_00, "Put aside"), await home.SpendAsync(everyday, Day(2026, 7, 3), -650_00, "Put aside again"));
+        await home.PostAsync<Transaction>($"/prospera/v1/transactions/{old.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = bare.Id });
+
+        await SetAsync(loan, Loan([Time(bare, Day(2026, 3, 14))]));
+
+        Assert.Empty((await home.GetAsync<ListMissingSidesResponse>("/prospera/v1/transfers:missing")).Missing);
+        Assert.True((await home.AccountAsync(bare.Id)).OnlyAName);
+        Assert.Contains("Not known yet", await browser.ReadPageAsync($"/prospera/accounts/{bare.Id}"), StringComparison.Ordinal);
+        var page = System.Net.WebUtility.HtmlDecode(await browser.ReadPageAsync($"/prospera/transactions/{newer.Id}/transfer"));
+        Assert.Contains("Our offset, not in Prospera yet", page, StringComparison.Ordinal);
+        Assert.DoesNotContain($"{home.Alex.DisplayName}'s account, not in Prospera yet", page, StringComparison.Ordinal);
+    }
+
     /// <summary>The tax on a contract is settled through the account it is paid into, though savings earn taxed interest too.</summary>
     [Fact]
     public async Task Tax_is_still_settled_through_a_linked_everyday_account()
@@ -605,12 +623,17 @@ public sealed class OffsetDatesTests(ProsperaFixture fixture) : IClassFixture<Pr
         await home.PostAsync<Account>($"/prospera/v1/accounts/{small.Id}:close", new CloseAccountRequest { Version = (await home.AccountAsync(small.Id)).Version, ClosedOn = Day(2026, 12, 4) });
 
         Assert.False(await IsFoundAsync());
+        // Nor is it a link that changing its kind would end.
+        Assert.DoesNotContain("its loan counts it as an offset", await browser.ReadPageAsync($"/prospera/accounts/{everyday.Id}/edit"), StringComparison.Ordinal);
     }
 
     [Fact]
     public async Task An_everyday_accounts_page_links_it_to_a_loan_that_has_terms_and_its_form_says_that_its_kind_can_stay()
     {
         var page = $"/prospera/accounts/{everyday.Id}";
+        Assert.Contains("Add the loan's rate and term, then link it", await browser.ReadPageAsync($"{page}/edit"), StringComparison.Ordinal);
+        // Only a home loan is asked about: another seldom has an offset.
+        await SetAsync(await AddAsync(AccountKind.CarLoan, "Car", -1_000_000), Loan([]));
         Assert.DoesNotContain("Link it to a loan", await browser.ReadPageAsync(page), StringComparison.Ordinal);
         await SetAsync(loan, Loan([]));
         Assert.Contains("Link it to a loan", await browser.ReadPageAsync(page), StringComparison.Ordinal);
