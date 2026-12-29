@@ -1,0 +1,23 @@
+@* What a setting does: its first sentence, and the rest of a long one when it's asked for. *@
+@First@if (More.Length > 0) { <details class="about"><summary>More about this</summary>@More</details> }
+
+@code {
+    [Parameter, EditorRequired] public string Of { get; set; } = "";
+    /// <summary>About two lines on a phone.</summary>
+    internal const int Short = 110;
+
+    private string First => Split(Of).First;
+    private string More => Split(Of).More;
+
+    internal static (string First, string More) Split(string said)
+    {
+        if (said.Length <= Short) return (said, "");
+        // Not after "e.g." or in "7.30 am": a sentence begins with a capital.
+        for (var at = said.IndexOf(". ", StringComparison.Ordinal); at > 0 && at + 2 < said.Length; at = said.IndexOf(". ", at + 1, StringComparison.Ordinal))
+        {
+            if (char.IsUpper(said[at + 2])) return (said[..(at + 1)], said[(at + 2)..]);
+        }
+
+        return (said, "");
+    }
+}

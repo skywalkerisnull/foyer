@@ -90,7 +90,7 @@ public class CalendarJourneyTests(Services services, Browser browser)
         Assert.Equal(0, await phone.Locator("main .col").EvaluateAllAsync<int>("all => all.filter(c => getComputedStyle(c).display === 'none').length"));
 
         var page = await SignInAsync(foyer, new() { ViewportSize = new() { Width = 1280, Height = 900 } }, "alex");
-        await page.GotoAsync(foyer.Address + "settings");
+        await page.GotoAsync(foyer.Address + "settings/apps");
         var beta = page.Locator("#on-beta");
         await Expect(beta).ToBeCheckedAsync();
         await page.RunAndWaitForResponseAsync(() => beta.ClickAsync(), r => r.Request.Method == "POST" && r.Url.EndsWith("/settings/part", StringComparison.Ordinal));

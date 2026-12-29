@@ -4,7 +4,7 @@
     var many = whom.SelectMany(h => h.Settings).Count();
     @($"{(i > 0 ? " " : "")}{SettingsLook.Isnt(many, whom.Key)} because ")@foreach (var (h, n) in whom.Select((h, n) => (h, n)))
     {
-        @(n == 0 ? "" : n == whom.Count() - 1 ? " and " : ", ")@if (Link) { <a href="@("/settings#" + Uri.EscapeDataString(h.Feature))">@h.Title</a> } else { @h.Title }
+        @(n == 0 ? "" : n == whom.Count() - 1 ? " and " : ", ")@if (Link) { <a href="@SettingsPlace.To(h.Feature)">@h.Title</a> } else { @h.Title }
     }@(whom.Count() == 1 ? " is off." : " are off.")
 }</p>
 

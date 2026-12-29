@@ -283,7 +283,7 @@ public class FeaturesOffTests(Containers containers)
         var alone = Browsing.Inside(await adult.PageAsync("/feeding/baby"));
         Assert.DoesNotContain("role=\"switch\"", alone, StringComparison.Ordinal);
         Assert.Contains("Foyer's settings", Browsing.Words(alone), StringComparison.Ordinal);
-        Assert.DoesNotContain(Switches.Solids + "-1", await adult.PageAsync("/settings"), StringComparison.Ordinal);
+        Assert.DoesNotContain(Switches.Solids + "-1", await adult.PageAsync("/settings/apps/feeding"), StringComparison.Ordinal);
 
         var second = await ChildrenTests.SecondAsync(api, "Jay");
         await app.TurnAsync(Switches.Events, false);
