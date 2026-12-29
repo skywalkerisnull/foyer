@@ -1,7 +1,9 @@
 @page "/prospera/week/settings"
 @attribute [Panel]
 @using Prospera.Server.Web.Components.Budgets
+@using Prospera.Server.Infrastructure
 @inject ProsperaApiClient Api
+@inject PageState State
 @if (names is null) { return; } @* still loading *@
 <PanelPage Title="Budget settings" Back="/prospera/week">
     <HoldingOffers Offers="holding" Budgets="names.Budgets" Names="names" />
@@ -17,6 +19,7 @@
                 </li>
             }
         </ul>
+        <p>Weeks start on @names.Budgets[0].WeekStarts.ToDay(). @if (State.MayChange) { <PanelLink Class="tap" Href="@BudgetForms.WeekStartsPage">Change the day</PanelLink> }</p>
     </section>
     <section aria-labelledby="accounts">
         <div class="part-head"><h2 id="accounts">Accounts the budgets spend from</h2>

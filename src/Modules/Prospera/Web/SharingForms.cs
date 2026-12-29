@@ -102,6 +102,7 @@ internal static class SharingForms
     {
         var typed = new TypedFields();
         var choice = Read(form, typed);
+        choice.WeekNumber = BudgetForms.WeekNumber(form);
         typed.ThrowIfWrong();
         return choice;
     }

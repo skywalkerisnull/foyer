@@ -17,6 +17,10 @@ internal static partial class ProsperaSettings
     public static readonly Setting<string> BudgetPeriod = Own(Setting.Choice("prospera.budget_period", Section + nameof(BudgetPeriod), "Budget opens on",
         "Whether Budget opens on this week or this month.", Week, [(Week, "The week"), (Month, "The month")])) with { Group = Budgets };
 
+    /// <summary>Kept beside the budgets, and changed only at <see cref="Web.BudgetForms.WeekStartsPage"/>: read it from <see cref="Prospera.Server.Budgets.WeekRule"/>, never from the settings.</summary>
+    public static readonly Setting<DayOfWeek> WeekStarts = Homes(Setting.Weekday("prospera.week_starts", null, "Budget weeks start on",
+        "Weekly totals change with it, past weeks' too. No balance and no record does.", DayOfWeek.Monday)) with { Takes = Takes.Converts, Group = Budgets, Everyday = true };
+
     // At most three months: AccountCover and SafeToSpend look at every bill in it on every page that shows a budget.
     public static readonly Setting<int> SafeWindow = Homes(Setting.Number("prospera.safe_window", Section + nameof(SafeWindow), "Safe to spend looks ahead",
         "Safe to spend keeps money for the bills due up to the next payday, or for this long when no pay is planned. The warning that an account will run short looks as far. Longer keeps more money back.", 35, 7, 92)) with { Measure = "days", Group = Budgets, Everyday = true };
@@ -123,7 +127,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Planning =>
     [
-        BudgetOpens, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
+        BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         TransferApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
         Horizons, FirstGraph, EachPerson, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,

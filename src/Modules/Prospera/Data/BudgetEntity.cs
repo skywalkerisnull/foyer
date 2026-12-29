@@ -17,9 +17,9 @@ public sealed class BudgetEntity
     /// <summary>Whose it is; null for the joint one.</summary>
     public Guid? PersonId { get; set; }
     public PersonEntity? Person { get; set; }
-    /// <summary>The Monday it starts on. Earlier transactions and moves are ignored.</summary>
+    /// <summary>The first day of the week it starts in. Earlier transactions and moves are ignored.</summary>
     public DateOnly StartWeek { get; set; }
-    /// <summary>On the joint budget: the Monday shared spending started; null while it is off.</summary>
+    /// <summary>On the joint budget: the day shared spending started, the first of a week; null while it is off.</summary>
     public DateOnly? SharedFrom { get; set; }
     /// <summary>
     /// On a person's budget: what the household owed them on the day shared spending started. <see cref="OwedOpeningEntity"/> is what is read. This is kept in
@@ -36,7 +36,7 @@ public sealed class BudgetEntity
 /// </summary>
 public sealed class OwedOpeningEntity
 {
-    /// <summary>The Monday it started.</summary>
+    /// <summary>The day it started: the first of its week then.</summary>
     public DateOnly From { get; set; }
     /// <summary>The two budgets are always the same way round, the joint one as the debtor.</summary>
     public Guid DebtorId { get; set; }
@@ -60,7 +60,6 @@ internal sealed class BudgetConfiguration : IEntityTypeConfiguration<BudgetEntit
         e.ToTable("budgets", t =>
         {
             t.HasCheckConstraint("ck_budgets_id_says_whose", $"id = COALESCE(person_id, '{BudgetEntity.JointId}')");
-            t.HasCheckConstraint("ck_budgets_start_week", "EXTRACT(ISODOW FROM start_week) = 1");
         });
         e.HasKey(b => b.Id);
         e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
