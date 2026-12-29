@@ -25,7 +25,7 @@ service SettingsService {
     };
   }
 
-  // What changing a setting would delete, for a caller to say before asking for it. Nothing, for nearly all of them.
+  // What changing a setting would do that isn't plain from what it's called, for a caller to say before asking for it. Nothing, for nearly all of them.
   rpc GetSettingEffect(GetSettingEffectRequest) returns (GetSettingEffectResponse) {
     option (google.api.http) = {get: "/v1/settings/{id}/effect"};
   }
@@ -183,6 +183,21 @@ message ListSettingsRequest {}
 
 message ListSettingsResponse {
   repeated Setting settings = 1;
+  // What isn't among them because the feature it's part of is off.
+  repeated HiddenSettings hidden = 2;
+}
+
+// Settings that aren't listed and can't be changed while a feature is off. What was chosen stays, and they come back with the feature.
+message HiddenSettings {
+  // The part's id.
+  string part = 1;
+  // The feature that's off, and what it's called: "Spraying".
+  string feature = 2;
+  string title = 3;
+  // What the settings are called.
+  repeated string settings = 4;
+  // The one of what the part looks after that it's off for, by name. Empty when it's off for the household.
+  string subject = 5;
 }
 
 message UpdateSettingRequest {
@@ -199,6 +214,10 @@ message GetSettingEffectRequest {
   string id = 1;
   // What it would be changed to.
   string value = 2;
+  // Left out, it's for the household.
+  optional string subject = 3;
+  // What putting it back would do (ResetSetting). Then value isn't read.
+  bool back = 4;
 }
 
 message GetSettingEffectResponse {
@@ -207,6 +226,13 @@ message GetSettingEffectResponse {
   string what = 2;
   // From when, were it changed now. Until then it can be changed back and nothing is deleted. Absent when nothing would be.
   google.protobuf.Timestamp deletes_at = 3;
+  // What its part says of it: "Nothing will remind you to water Box 1: it has no days set." Empty when there's nothing to say.
+  string says = 4;
+  // One of the part's own pages where something can be done about it, and what the link says. Often empty.
+  string link = 5;
+  string link_title = 6;
+  // The part may have something to say and didn't answer. The change can still be made.
+  bool unchecked = 7;
 }
 
 message UpdateSettingResponse {
@@ -274,12 +300,16 @@ message YourSetting {
   bool locked = 12;
   // What a number counts, as it's said after it: "days", or "a minute". Often empty.
   string measure = 13;
+  // What it's listed under among its part's own. Often empty.
+  string group = 14;
 }
 
 message ListYourSettingsRequest {}
 
 message ListYourSettingsResponse {
   repeated YourSetting settings = 1;
+  // What isn't among them because the feature it's part of is off.
+  repeated HiddenSettings hidden = 2;
 }
 
 message UpdateYourSettingRequest {

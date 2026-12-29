@@ -190,8 +190,8 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                 built.Gaps.Where(g => g.AccountId is not { } id || shown.Contains(id)).Select(g => new ForecastGap
                 {
                     Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
-                    HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
-                    OneOffs = { g.OneOffs.Select(o => new ForecastOneOff { Date = o.On.ToProto(), Cents = o.Cents, Category = o.Category, Unusual = o.Why == Signals.LeftOutFor.UnusualForItsFlow, TransactionId = o.Id.ToString() }) },
+                    HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions, DaysFilled = g.DaysFilled, FilledCents = g.FilledCents, LatestTransactionId = $"{g.LatestId}",
+                    OneOffs = { g.OneOffs.Select(ToMessage) }, Unsure = { g.Unsure.Select(ToMessage) },
                 }),
                 // Only a run knows when a loan is cleared.
                 view.Warnings.Where(w => w.Kind == WarningKind.EnvelopeFreed).Select(w => new ForecastGap
@@ -272,6 +272,9 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
             yield return one;
         }
     }
+
+    private static ForecastOneOff ToMessage(LargeOnce one) =>
+        new() { Date = one.On.ToProto(), Cents = one.Cents, Category = one.Category, Unusual = one.Why == Signals.LeftOutFor.UnusualForItsFlow, TransactionId = one.Id.ToString() };
 
     /// <summary>What a scenario bought: the car or property, or the loan for it.</summary>
     private static AccountKind BoughtAs(PlanAccount account, IReadOnlyList<PlanAccount> all) => account.Type switch

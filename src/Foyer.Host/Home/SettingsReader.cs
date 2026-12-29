@@ -90,6 +90,15 @@ internal sealed class SettingsReader : ISettings
     /// <summary>The home's as it would be if Foyer started now, or what it would be without the home's choice.</summary>
     public Worked WorkNext(Setting setting, bool withoutHome = false) => Work(kept, Declared(setting.Id), null, "", null, withoutHome);
 
+    /// <summary>What's in force for the home or a subject, and what would be if this were chosen for it.</summary>
+    /// <param name="value">Null for putting it back.</param>
+    public (string Now, string Then) Change(Setting setting, string? value, string? subject)
+    {
+        var (now, at, whose) = (kept, subject is null ? F.Household : F.Subject, subject ?? "");
+        var row = new KeptSetting(setting.Id, at, null, whose, (now.Says(setting.Id, at, null, whose) ?? new()) with { Value = value });
+        return (Work(now, Declared(setting.Id), null, whose, null, false).Value, Work(now.With([row], now.People, now.Version), Declared(setting.Id), null, whose, null, false).Value);
+    }
+
     /// <summary>For someone who isn't here, by who they are.</summary>
     public Worked Work(Setting setting, Guid person) => Work(InUse(Declared(setting.Id)), declared[setting.Id], person, "", null, false);
 
@@ -130,7 +139,8 @@ internal sealed class SettingsReader : ISettings
         }
 
         // One that follows another depends on what's kept of that too, so it's worked out each time.
-        var keep = device is null && setting.Follows is null;
+        // And nothing is kept with "nothing", which every reader in the process begins with.
+        var keep = device is null && setting.Follows is null && from != KeptSettings.Nothing;
         if (keep && from.Answers.TryGetValue((setting.Id, person, subject), out var before)) return before;
 
         Add(F.Files, Files(setting.Id, from));

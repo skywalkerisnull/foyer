@@ -106,7 +106,7 @@ else
                                 <span class="rec-amount"><Money Cents="line.AmountCents" Flow="true" /></span>
                                 <span class="rec-meta">
                                     <span>@AccountText.Day(line.Date, open.StatementDate.ToDay())</span>
-                                    @if (line.TransferAccountId.Length > 0) { <span><Icon Name="transfer" />Transfer @(line.AmountCents < 0 ? "to" : "from") @names!.AccountName(line.TransferAccountId)</span> }
+                                    @if (line.TransferAccountId.Length > 0) { <span><Icon Name="transfer" />@TransferText.Where(line.AmountCents, Id.ToString(), line.TransferAccountId, names!)</span> }
                                     @if (LastDate is { } last && line.Date.ToDay() <= last) { <span>Not on the last statement</span> }
                                 </span>
                             </li>

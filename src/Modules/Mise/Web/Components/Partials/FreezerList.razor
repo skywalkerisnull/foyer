@@ -1,5 +1,5 @@
 @inject TimeProvider Clock
-@inject IConfiguration Configuration
+@inject IZones Zones
 @inject ISettings Settings
 
 <div id="freezer-list">
@@ -75,5 +75,5 @@
 
     private static string Text(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    protected override void OnInitialized() => today = Weeks.Today(Clock, Configuration);
+    protected override void OnInitialized() => today = Weeks.Today(Clock, Zones);
 }

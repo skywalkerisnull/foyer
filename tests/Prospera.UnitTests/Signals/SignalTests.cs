@@ -88,7 +88,7 @@ public class SignalTests
                 var within = flow.Payments.Where(p => p.On >= flow.Weeks.From && p.On <= flow.Weeks.To).ToList();
                 var all = Estimators.AsItIs(flow, within, flow.IsTransfer ? flow.Payments : household.Records, flow.Weeks);
                 var some = Estimators.Of(Step.Recent, Caution.Usual, Estimators.AsItIs)(Known.Now(flow, records))!.Goes;
-                Assert.Equal((all.Cents, all.Once.Order(), all.Seldom.Order(), all.Unsure.Order()), (some.Cents, some.Once.Order(), some.Seldom.Order(), some.Unsure.Order()), (a, b) =>
+                Assert.Equal((all.Cents, all.Once.Order(), all.Seldom.Order(), all.Unsure.Select(p => p.Id).Order()), (some.Cents, some.Once.Order(), some.Seldom.Order(), some.Unsure.Select(p => p.Id).Order()), (a, b) =>
                     a.Cents == b.Cents && a.Item2.SequenceEqual(b.Item2) && a.Item3.SequenceEqual(b.Item3) && a.Item4.SequenceEqual(b.Item4));
             }
         }
@@ -292,7 +292,7 @@ public class SignalTests
 
             List<Payment> records = [.. flows.Where(f => !f.IsTransfer).SelectMany(f => f.Payments).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)];
             List<PaymentFlow> split = [.. flows.SelectMany(f => f.IsTransfer ? [f] : f.Payments.Select((p, i) => (p, i)).GroupBy(p => p.i % 3).Select(g => f with { Payments = [.. g.Select(p => p.p)], Group = f.Name }))];
-            var (one, parts) = (SignalFinder.Find(flows, records, isOn: false).Flows, SignalFinder.Find(split, records, isOn: false).Flows.ToLookup(f => f.Flow.Name));
+            var (one, parts) = (SignalFinder.Find(flows, records, isOn: false, hasSeasons: false).Flows, SignalFinder.Find(split, records, isOn: false, hasSeasons: false).Flows.ToLookup(f => f.Flow.Name));
             foreach (var found in one)
             {
                 var flow = found.Flow;
@@ -315,7 +315,7 @@ public class SignalTests
         {
             Assert.True(then.Cents == now.Sum(f => f.For(f.Flow.Weeks.Count)), $"{which}: {then.Cents} and {now.Sum(f => f.Goes.Cents)}");
             Assert.True(then.Once.Order().SequenceEqual(now.SelectMany(f => f.Goes.Once).Order()), which);
-            if (now is [{ Flow.Group: null } whole]) Assert.True(then.Unsure.Order().SequenceEqual(whole.Goes.Unsure.Order()) && then.Seldom.Order().SequenceEqual(whole.Goes.Seldom.Order()), which);
+            if (now is [{ Flow.Group: null } whole]) Assert.True(then.Unsure.Select(p => p.Id).Order().SequenceEqual(whole.Goes.Unsure.Select(p => p.Id).Order()) && then.Seldom.Order().SequenceEqual(whole.Goes.Seldom.Order()), which);
 
             Assert.True(then.IsByYear == now.Any(f => f.Goes.IsByYear), which);
             Assert.All(now.SelectMany(f => f.Goes.Counted), c => Assert.Equal(then.Counted[c.Key], c.Value));

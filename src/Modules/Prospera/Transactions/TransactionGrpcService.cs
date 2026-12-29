@@ -14,7 +14,7 @@ namespace Prospera.Server.Transactions;
 
 /// <summary>Transactions and what the household says about them. Every write locks the accounts it touches first.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, PaymentLinker linker, PaymentSettler settler, BudgetLines budgetLines, HomeChoices home, Accounts.AccountGrpcService accountService)
+public sealed partial class TransactionGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock clock, PersonClock theirs, PaymentLinker linker, StraightThroughFinder through, HouseholdMemory memory, TimeProvider time, PaymentSettler settler, BudgetLines budgetLines, HomeChoices home, Accounts.AccountGrpcService accountService)
     : TransactionService.TransactionServiceBase
 {
     private const int PageSize = 50;
@@ -325,6 +325,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var splits = (splitIds.Count == 0 ? [] : await db.TransactionSplits.AsNoTracking().Where(s => splitIds.Contains(s.TransactionId)).OrderBy(s => s.Part).ToListAsync(ct)).ToLookup(s => s.TransactionId);
         var whose = await ForAsync(rows, splits, row => row.TransferAccountId ?? (row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id)?.AccountId), ct);
         var payments = await PaymentSettler.PaymentsOfAsync(db, rows, ct);
+        var free = rows.Where(r => !r.IsTransfer && r.AmountCents != 0).Select(r => r.Id).ToArray();
+        var asked = free.Length > 0 ? await StraightThrough.MayBelongToAsync(db, free, TransferRules.Of(home).DaysApart, ct) : new Dictionary<Guid, Guid>();
         var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(row =>
         {
@@ -345,6 +347,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 Version = row.Version,
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",
                 TransferTransactionId = other?.Id.ToString() ?? "",
+                StraightThrough = other is not null && StraightThrough.Is(row.AccountId, other.AccountId),
+                MayBeTransferWithAccountId = !row.IsTransfer && asked.TryGetValue(row.Id, out var passing) ? passing.ToString() : "",
                 Parts =
                 {
                     splits[row.Id].Select(s => new SplitPart

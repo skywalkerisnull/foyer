@@ -5,11 +5,11 @@
 @attribute [Panel(Modal = true)]
 @inherits TransactionPanelBase
 @if (Row is null) { return; } @* still loading *@
-<PanelPage Title="Not a transfer?" Subtitle="@What" Back="@Behind">
+<PanelPage Title="@(Row.StraightThrough ? "Didn't it go straight through?" : "Not a transfer?")" Subtitle="@What" Back="@Behind">
     @if (IsTransfer)
     {
         <p>@TransferText.Undoing(IsLinked)</p>
-        <PostForm Action="@Context.Request.Path" Submit="Unlink transfer" Danger="true" Keep="Keep it linked" Said="Unlinked" />
+        <PostForm Action="@Context.Request.Path" Submit="@(Row.StraightThrough ? "Undo" : "Unlink transfer")" Danger="true" Keep="@(Row.StraightThrough ? "Keep it" : "Keep it linked")" Said="@(Row.StraightThrough ? "Undone" : "Unlinked")" />
     }
     else { <p>It isn't a transfer any more.</p> }
 </PanelPage>

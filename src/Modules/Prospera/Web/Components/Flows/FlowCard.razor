@@ -41,7 +41,7 @@
     private bool IsExact => Flow.Followed?.Cards.Any(c => c.Exact && c.AccountId == Account.AccountId) == true;
 
     private FlowAccount Account => Route.Account;
-    private string Words => (IsExact ? "what its payments were for" : Route.OnlyReceived ? FlowRoute.Received(Account) : Route.OutCents == 0 ? "nothing left it" : FlowRoute.Words(Route)) + (Route.From.Count > 1 ? $", from {AccountText.List(Route.From)}" : "");
+    private string Words => (IsExact ? "what its payments were for" : Route.OnlyReceived ? FlowRoute.Received(Account) : Route.InCents + Route.OutCents == 0 && Route.CameBackCents > 0 ? "" : Route.OutCents == 0 ? "nothing left it" : FlowRoute.Words(Route)) + (Route.From.Count > 1 ? $", from {AccountText.List(Route.From)}" : "") + (Route.CameBackCents > 0 && !IsExact ? $"{(Route.InCents + Route.OutCents > 0 ? ", " : "")}{MoneyText.Format(Route.CameBackCents)} went round and came back" : "");
     private bool IsCard => Account.Kind == AccountKind.CreditCard;
     private List<FlowMovement> into = [], outOf = [];
     private long change, most;
@@ -70,7 +70,7 @@
         @<tr>
             <th scope="row">
                 <a href="@Href(movement, end)"><span class="visually-hidden">@(from ? "from " : "to ")</span>@FlowText.End(end, from)</a>
-                <small class="soft">@FlowText.Count(Flow, movement), @FlowText.Days(movement.FirstDate.ToDay(), movement.LastDate.ToDay())</small>
+                <small class="soft">@FlowText.Count(Flow, movement), @FlowText.Days(movement.FirstDate.ToDay(), movement.LastDate.ToDay())@FlowText.Other(Flow, movement, from)</small>
                 <span class="@($"flow-bar {(from ? "flow-bar--in" : "flow-bar--out")}")" aria-hidden="true"><span style="@FormattableString.Invariant($"width:{movement.AmountCents * 100.0 / most:0.#}%")"></span></span>
             </th>
             <td class="r"><Money Cents="movement.AmountCents" /></td>

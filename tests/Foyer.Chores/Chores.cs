@@ -22,12 +22,26 @@ public sealed class ChoresPart : IModule
         [new("/chores/jobs", "Jobs", "list"), new("/chores/rota", "Rota", "week", Feature: Rota)], [], Notifications: [Turn], Permissions: [new("chores.change", "Change the rota", "Whose turn it is.")],
         Switches: [new(Rota, "Rota", "Whose turn it is.", ForEach: true), new(Stars, "Stars", "For a job done well.", On: false)]);
 
+    /// <summary>With one that goes with the rota, and is asked about with the stars before either is changed. Only where a test wants it.</summary>
+    public static ChoresPart Asking(Func<ChangeAsked, CancellationToken, Task<WhatChanges?>>? says = null)
+    {
+        var part = new ChoresPart();
+        return new()
+        {
+            Info = part.Info with { Settings = [Most], Switches = [.. part.Info.Switches!.Select(s => s.Id == Stars ? s with { AsksFirst = true } : s)] },
+            Says = says ?? ((_, _) => Task.FromResult<WhatChanges?>(null)),
+        };
+    }
+
+    public static Setting<int> Most { get; } = Setting.Number("chores.most", "Chores:Most", "Most jobs", "For each child in a day.", 3, 1, 9) with { Lowest = SettingLevel.Subject, Feature = Rota, AsksFirst = true };
+    public Func<ChangeAsked, CancellationToken, Task<WhatChanges?>> Says { get; init; } = (_, _) => Task.FromResult<WhatChanges?>(null);
+
     /// <summary>What its database would say.</summary>
     public ConcurrentQueue<string> Turns { get; } = new(["Robin: dishes"]);
     public List<FeatureSubject> Children { get; } = [new("1", "Robin"), new("2", "Juno")];
 
     public void AddServices(IServiceCollection services, IConfiguration configuration) =>
-        services.AddSingleton(this).AddSingleton<IFeatureSubjects, WhoIsThere>().AddSingleton<IDates, Days>();
+        services.AddSingleton(this).AddSingleton<IFeatureSubjects, WhoIsThere>().AddSingleton<IDates, Days>().AddSingleton<ISaysWhatChanges, WhatItDoes>();
 
     public void Map(IEndpointRouteBuilder routes)
     {
@@ -52,6 +66,12 @@ public sealed class ChoresPart : IModule
         public string Module => "chores";
         public string Noun => "child";
         public Task<IReadOnlyList<FeatureSubject>> GetAsync(ClaimsPrincipal user, CancellationToken ct) => Task.FromResult<IReadOnlyList<FeatureSubject>>([.. part.Children]);
+    }
+
+    private sealed class WhatItDoes(ChoresPart part) : ISaysWhatChanges
+    {
+        public string Module => "chores";
+        public Task<WhatChanges?> GetAsync(ChangeAsked change, ClaimsPrincipal user, CancellationToken ct) => part.Says(change, ct);
     }
 
     private sealed class Days : IDates

@@ -43,7 +43,7 @@ public sealed partial class FeaturesTests(Services services)
     /// <summary>As the settings page does, its form's token and all.</summary>
     private static async Task<string> TickAsync(HttpClient browser, string feature, bool on, string? child = null)
     {
-        var fields = new List<KeyValuePair<string, string>> { new("__RequestVerificationToken", TokenField().Match(await browser.GetStringAsync("/settings", Ct)).Groups[1].Value), new("id", feature), new("value", "false") };
+        var fields = new List<KeyValuePair<string, string>> { new("__RequestVerificationToken", TokenField().Match(await browser.GetStringAsync("/settings/apps/chores", Ct)).Groups[1].Value), new("id", feature), new("value", "false") };
         if (on) fields.Add(new("value", "true"));
         if (child is not null) fields.Add(new("subject", child));
         var answer = await browser.PostAsync("/settings/value", new FormUrlEncodedContent(fields), Ct);
@@ -129,6 +129,98 @@ public sealed partial class FeaturesTests(Services services)
         foreach (var who in new[] { child, helper }) Assert.NotEqual(HttpStatusCode.OK, (await who.PutAsJsonAsync("/v1/settings/" + Rota, new { value = "true", subject = "1" }, Ct)).StatusCode);
     }
 
+    private static async Task<(string[] Shown, JsonElement[] Hidden)> SettingsAsync(HttpClient http)
+    {
+        var all = await http.GetFromJsonAsync<JsonElement>("/v1/settings", Ct);
+        return ([.. all.GetProperty("settings").EnumerateArray().Select(s => s.GetProperty("id").GetString()!)], all.TryGetProperty("hidden", out var hidden) ? [.. hidden.EnumerateArray()] : []);
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_setting_is_away_with_its_feature_and_comes_back_as_it_was(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), ChoresPart.Asking()], null);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        const string Most = "/v1/settings/chores.most";
+        (await parent.PutAsJsonAsync(Most, new { value = "5" }, Ct)).EnsureSuccessStatusCode();
+
+        await SetAsync(parent, Rota, new { on = false });
+        await Arrangement.SettleAsync();
+        var (shown, hidden) = await SettingsAsync(parent);
+        Assert.DoesNotContain("chores.most", shown);
+        Assert.Contains(hidden, h => h.GetProperty("title").GetString() == "Rota");
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync(Most, new { value = "6" }, Ct)).StatusCode);
+        var page = await alex.GetStringAsync("/settings/apps/chores", Ct);
+        Assert.DoesNotContain("chores.most-value", page);
+        Assert.Contains("href=\"/settings/at/chores.rota\"", page);
+
+        await SetAsync(parent, Rota, new { on = true });
+        await Arrangement.SettleAsync();
+        var back = (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "chores.most");
+        Assert.Equal("5", back.GetProperty("value").GetString());
+
+        // Off for Robin alone, it's the home's and Juno's still.
+        await SetAsync(parent, Rota, new { subject = "1", on = false });
+        await Arrangement.SettleAsync();
+        (shown, hidden) = await SettingsAsync(parent);
+        Assert.Contains("chores.most", shown);
+        Assert.Contains(hidden, h => h.TryGetProperty("subject", out var whom) && whom.GetString() == "Robin");
+        Assert.Equal(HttpStatusCode.BadRequest, (await parent.PutAsJsonAsync(Most, new { value = "6", subject = "1" }, Ct)).StatusCode);
+        (await parent.PutAsJsonAsync(Most, new { value = "6", subject = "2" }, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Theory, MemberData(nameof(Both))]
+    public async Task A_part_says_what_a_change_would_do_before_its_made(bool split)
+    {
+        static async Task<WhatChanges?> SaysAsync(ChangeAsked c, CancellationToken ct)
+        {
+            if (c.Value == "9") await Task.Delay(Timeout.Infinite, ct);
+            return c.Setting == Stars ? new("Nobody has any stars yet.") : c.Value == "8" ? new($"No day off for {c.Subject ?? "anyone"}.", "/chores/rota", "Change the rota") : null;
+        }
+
+        await using var foyer = await Arrangement.StartAsync(services, split, ["alpha", "chores"], () => [new Alpha(), ChoresPart.Asking(SaysAsync)], null);
+        var alex = await foyer.SignInAsync("alex");
+        using var parent = await foyer.ApiAsync("parent");
+        const string Effect = "/v1/settings/chores.most/effect?value=";
+        async Task<string?> SaidAsync(string path) => (await parent.GetFromJsonAsync<JsonElement>(path, Ct)).TryGetProperty("says", out var says) ? says.GetString() : "";
+        Assert.Equal("No day off for anyone.", await SaidAsync(Effect + "8"));
+        Assert.Equal("No day off for 2.", await SaidAsync(Effect + "8&subject=2"));
+        Assert.Equal("", await SaidAsync(Effect + "4"));
+        Assert.Equal("Nobody has any stars yet.", await SaidAsync($"/v1/features/{Stars}/effect?on=true"));
+        // It's off already.
+        Assert.Equal("", await SaidAsync($"/v1/features/{Stars}/effect?on=false"));
+        Assert.Equal("", await SaidAsync(Effect + "3&subject=1"));
+        using var child = await foyer.ApiAsync("child-robin");
+        Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync(Effect + "8", Ct)).StatusCode);
+
+        async Task<string> SendAsync(params (string, string)[] fields) => (await ConnectionTests.PostAsync(alex, "/settings/value", [("id", "chores.most"), .. fields])).Headers.Location!.ToString();
+        async Task<string?> ValueAsync() => (await parent.GetFromJsonAsync<JsonElement>("/v1/settings", Ct)).GetProperty("settings").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "chores.most").GetProperty("value").GetString();
+
+        // Nothing to say, nothing asked.
+        Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "4")));
+        Assert.Equal("4", await ValueAsync());
+        var asks = await SendAsync(("value", "8"));
+        Assert.Equal("/settings/deletes?id=chores.most&value=8", asks);
+        Assert.Equal("4", await ValueAsync());
+        var page = await alex.GetStringAsync(asks, Ct);
+        Assert.Contains("No day off for anyone.", page);
+        Assert.Contains("href=\"/chores/rota\"", page);
+        Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "8"), ("told", "No day off for anyone.")));
+        Assert.Equal("8", await ValueAsync());
+
+        // No answer in time: said so, and theirs to go on with.
+        asks = await SendAsync(("value", "9"));
+        Assert.Contains("check what this changes", await alex.GetStringAsync(asks, Ct));
+        Assert.DoesNotContain("/settings/deletes", await SendAsync(("value", "9"), ("told", "")));
+        Assert.Equal("9", await ValueAsync());
+
+        // Turned off, the part isn't asked, and there's no doubt to tell anyone of.
+        (await parent.PutAsJsonAsync("/v1/parts/chores", new { on = false }, Ct)).EnsureSuccessStatusCode();
+        var off = await parent.GetFromJsonAsync<JsonElement>(Effect + "8", Ct);
+        Assert.False(Is(off, "unchecked"));
+        Assert.False(off.TryGetProperty("says", out var still) && still.GetString() is { Length: > 0 });
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task Off_its_tab_pages_and_api_are_gone_and_nothing_else(bool split)
     {
@@ -201,21 +293,21 @@ public sealed partial class FeaturesTests(Services services)
         var (alex, sam) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("sam"));
         using var parent = await foyer.ApiAsync("parent");
         // Each has their page open, and with it the cookie their forms are for.
-        foreach (var browser in new[] { alex, sam }) await browser.GetStringAsync("/settings", Ct);
+        foreach (var browser in new[] { alex, sam }) await browser.GetStringAsync("/settings/apps/chores", Ct);
         for (var round = 0; round < 5; round++)
         {
             var on = round % 2 == 1;
             var said = await Task.WhenAll(TickAsync(alex, Rota, on, "1"), TickAsync(sam, Rota, !on, "2"), TickAsync(sam, Stars, on), TickAsync(alex, Rota, true));
-            Assert.All(said, to => Assert.StartsWith("/settings?saved=chores.", to));
+            Assert.All(said, to => Assert.StartsWith("/settings/apps/chores?saved=chores.", to));
             var rota = await ReadAsync(parent, Rota);
             Assert.Equal((true, on, !on, on), (Is(rota, "on"), Is(rota.GetProperty("subjects")[0], "on"), Is(rota.GetProperty("subjects")[1], "on"), Is(await ReadAsync(parent, Stars), "on")));
         }
 
         // The same one at the same moment: one of the two answers stands, and neither is an error.
-        Assert.All(await Task.WhenAll(TickAsync(alex, Rota, true, "1"), TickAsync(sam, Rota, false, "1"), TickAsync(alex, Stars, true), TickAsync(sam, Stars, false)), to => Assert.StartsWith("/settings?saved=chores.", to));
+        Assert.All(await Task.WhenAll(TickAsync(alex, Rota, true, "1"), TickAsync(sam, Rota, false, "1"), TickAsync(alex, Stars, true), TickAsync(sam, Stars, false)), to => Assert.StartsWith("/settings/apps/chores?saved=chores.", to));
         var last = (await ReadAsync(parent, Rota)).GetProperty("subjects")[0];
         Assert.Equal(Is(last, "on") ? "alex" : "sam", last.GetProperty("changedBy").GetString());
-        Assert.Contains("Off. Changed by sam", await AfterAsync(TickAsync(sam, Rota, false, "1"), () => alex.GetStringAsync("/settings", Ct)));
+        Assert.Contains("Off. Changed by sam", await AfterAsync(TickAsync(sam, Rota, false, "1"), () => alex.GetStringAsync("/settings/apps/chores", Ct)));
 
         static async Task<T> AfterAsync<T>(Task first, Func<Task<T>> then)
         {
@@ -231,19 +323,20 @@ public sealed partial class FeaturesTests(Services services)
         var alex = await foyer.SignInAsync("alex");
         using var parent = await foyer.ApiAsync("parent");
         await SetAsync(parent, Rota, new { subject = "1", on = false });
-        Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings/apps/chores", Ct));
 
         // Closed to this adult alone.
-        await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", TokenField().Match(await alex.GetStringAsync("/settings", Ct)).Groups[1].Value), new("id", "me"), new("shown", "chores"), new("was", "chores")]), Ct);
+        await alex.PostAsync("/people/access", new FormUrlEncodedContent([new("__RequestVerificationToken", TokenField().Match(await alex.GetStringAsync("/settings/apps/chores", Ct)).Groups[1].Value), new("id", "me"), new("shown", "chores"), new("was", "chores")]), Ct);
         await Arrangement.SettleAsync();
-        var page = await alex.GetStringAsync("/settings", Ct);
+        var page = await alex.GetStringAsync("/settings/apps/chores", Ct);
         Assert.DoesNotContain("Robin", page);
         Assert.Contains("while Chores is running and open to you", page);
         // The household's own is still theirs to change; a child's isn't, whether or not there is one.
-        Assert.Equal($"/settings?saved={Rota}#{Rota}", await TickAsync(alex, Rota, true));
+        Assert.Equal($"/settings/apps/chores?saved={Rota}#{Rota}", await TickAsync(alex, Rota, true));
         var (there, not) = (await TickAsync(alex, Rota, true, "1"), await TickAsync(alex, Rota, true, "9"));
         Assert.Contains("isn%27t%20open%20to%20you", there);
-        Assert.Equal(there, not);
+        // But for the row they named themselves.
+        Assert.Equal(there, not.Replace($"{Rota}-9", $"{Rota}-1", StringComparison.Ordinal));
         var subjects = (await ReadAsync(parent, Rota)).GetProperty("subjects");
         Assert.Equal(("Robin", false), (subjects[0].GetProperty("name").GetString(), Is(subjects[0], "on")));
     }
@@ -261,7 +354,7 @@ public sealed partial class FeaturesTests(Services services)
         await Arrangement.SettleAsync();
 
         foreach (var path in new[] { "/v1/features", "/v1/features?part=chores", "/v1/settings" }) Assert.DoesNotContain("chores", await outside.GetStringAsync(path, Ct));
-        Assert.DoesNotContain("What's used in", WebUtility.HtmlDecode(await gran.GetStringAsync("/settings", Ct)));
+        Assert.DoesNotContain("What's used in", WebUtility.HtmlDecode(await gran.GetStringAsync("/settings/apps/chores", Ct)));
         async Task<string> AnswerAsync(string feature, object change)
         {
             using var answer = await outside.PutAsJsonAsync("/v1/features/" + feature, change, Ct);
@@ -271,14 +364,18 @@ public sealed partial class FeaturesTests(Services services)
 
         var none = await AnswerAsync("chores.nothing", new { on = false });
         foreach (var change in new object[] { new { on = false }, new { subject = "1", on = false }, new { subject = "9", on = false }, new { } }) Assert.Equal(none, await AnswerAsync(Rota, change));
-        Assert.Equal(await TickAsync(gran, "chores.nothing", false), await TickAsync(gran, Rota, false));
+        // But for what they named themselves, it's one answer, and so is what a link to it comes to.
+        Assert.Equal((await TickAsync(gran, "chores.nothing", false)).Replace("chores.nothing", Rota, StringComparison.Ordinal), await TickAsync(gran, Rota, false));
+        async Task<string?> SentAsync(string id) => (await gran.GetAsync("/settings/at/" + id, Ct)).Headers.Location?.ToString();
+        Assert.Equal((await SentAsync("chores.nothing"))?.Replace("chores.nothing", Rota, StringComparison.Ordinal), await SentAsync(Rota));
+        foreach (var id in new[] { "chores.nothing", Rota }) Assert.Contains("That setting isn’t here any more.", WebUtility.HtmlDecode(await gran.GetStringAsync("/settings/apps/chores?at=" + id, Ct)));
 
         // Nothing was changed by any of it, and whoever's in has them all.
-        Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
-        Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/apps/chores", Ct)));
+        Assert.Contains("Rota for Robin", await alex.GetStringAsync("/settings/apps/chores", Ct));
         // By its page, as a browser's sign-in opens no API and whoever has a token here isn't in.
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync(Page, Ct)).StatusCode);
-        Assert.Equal($"/settings?saved={Rota}#{Rota}", await TickAsync(alex, Rota, false));
+        Assert.Equal($"/settings/apps/chores?saved={Rota}#{Rota}", await TickAsync(alex, Rota, false));
         // The part's own container asks what's new every two seconds.
         for (var i = 0; i < 40 && (await alex.GetAsync(Page, Ct)).StatusCode != HttpStatusCode.NotFound; i++) await Task.Delay(150, Ct);
         Assert.Equal(HttpStatusCode.NotFound, (await alex.GetAsync(Page, Ct)).StatusCode);
@@ -311,7 +408,7 @@ public sealed partial class FeaturesTests(Services services)
         Assert.DoesNotContain("chores", history, StringComparison.OrdinalIgnoreCase);
         // Put back by what they were shown.
         (await outside.PostAsJsonAsync($"/v1/settings/{order}:reset", new { chosen = "alpha,beta" }, Ct)).EnsureSuccessStatusCode();
-        Assert.Contains("Chores", await alex.GetStringAsync("/settings", Ct), StringComparison.Ordinal);
+        Assert.Contains("Chores", await alex.GetStringAsync("/settings/shared", Ct), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -324,7 +421,7 @@ public sealed partial class FeaturesTests(Services services)
         var rota = await ReadAsync(parent, Rota);
         Assert.True(Is(rota, "subjectsUnavailable"));
         Assert.False(rota.TryGetProperty("subjects", out var none) && none.GetArrayLength() > 0);
-        Assert.Contains("while Chores is running", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("while Chores is running", await alex.GetStringAsync("/settings/apps/chores", Ct));
         Assert.Equal(HttpStatusCode.BadRequest, await SetAsync(parent, Rota, new { subject = "1", on = false }));
         Assert.Equal(HttpStatusCode.OK, await SetAsync(parent, Rota, new { on = false }));
 
@@ -358,7 +455,7 @@ public sealed partial class FeaturesTests(Services services)
         using var parent = await foyer.ApiAsync("parent");
         await SetAsync(parent, Rota, new { on = false });
         await UntilAsync(parent, "/chores/v1/on?feature=" + Rota, "false");
-        var token = TokenField().Match(await alex.GetStringAsync("/settings", Ct)).Groups[1].Value;
+        var token = TokenField().Match(await alex.GetStringAsync("/settings/apps/chores", Ct)).Groups[1].Value;
         var id = Guid.NewGuid().ToString();
         async Task<HttpResponseMessage> SendAsync(bool queued)
         {
@@ -451,8 +548,8 @@ public sealed partial class FeaturesTests(Services services)
         var before = await alex.GetStringAsync("/alpha/plan", Ct);
         await SetAsync(parent, Rota, new { on = false });
         Assert.Equal(Without(before), Without(await alex.GetStringAsync("/alpha/plan", Ct)));
-        Assert.DoesNotContain("What's used in Alpha", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
-        Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings", Ct)));
+        Assert.DoesNotContain("What's used in Alpha", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/apps/alpha", Ct)));
+        Assert.Contains("What's used in Chores", WebUtility.HtmlDecode(await alex.GetStringAsync("/settings/apps/chores", Ct)));
         Assert.DoesNotContain("alpha.", await parent.GetStringAsync("/v1/features", Ct));
 
         static string Without(string page) => TokenField().Replace(page, "");

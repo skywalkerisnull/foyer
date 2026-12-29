@@ -6,6 +6,7 @@ using Prospera.Server.Accounts;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Budgets;
 
@@ -63,7 +64,7 @@ public sealed partial class BudgetGrpcService
         if (accounts.Count > 0)
         {
             var ids = accounts.Select(a => a.Id).ToList();
-            var rows = (await (from t in db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date >= @from && t.Date <= today)
+            var rows = (await (from t in db.Transactions.AsNoTracking().WithoutStraightThrough(db).Where(t => ids.Contains(t.AccountId) && t.Date >= @from && t.Date <= today)
                                from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == t.TransferId && p.Id != t.Id).DefaultIfEmpty()
                                select new { t.AccountId, t.AmountCents, Other = t.TransferAccountId ?? (Guid?)pair.AccountId }).ToListAsync(ct)).ToLookup(r => r.AccountId);
             foreach (var account in accounts)

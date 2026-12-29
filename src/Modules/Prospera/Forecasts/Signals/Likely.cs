@@ -43,11 +43,14 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
     /// and not with its root: each time ahead goes by its own misses.
     /// </summary>
     /// <param name="flows">All that is averaged. What an answer said was a one-off is in none of them.</param>
+    /// <param name="planned">Spending that goes by envelopes, which are the same in every month.</param>
+    /// <param name="ask">What the way that is used said on a day of a flow, and what was known of its months. The second says whether it is of envelopes.</param>
     /// <returns>Null when there is nothing to go by.</returns>
-    public static Likely? Of(IReadOnlyList<Known> flows, Estimator way)
+    public static Likely? Of(IReadOnlyList<Known> flows, IReadOnlyList<Known> planned, Func<Known, bool, (Estimate? Said, Season? Season)> ask)
     {
         // Two accounts that only lately had money moved between them don't make the household's records shorter.
-        var own = flows.Where(f => !f.Flow.IsTransfer).ToList();
+        var all = flows.Select(f => (Flow: f, IsPlanned: false)).Concat(planned.Select(f => (Flow: f, IsPlanned: true))).ToList();
+        var own = all.Select(f => f.Flow).Where(f => !f.Flow.IsTransfer).ToList();
         if (own.Count == 0) return null;
         // The shortest records decide: a person whose own only began lately would make too few misses.
         var (since, end) = (own.Max(f => f.Flow.Since), own.Min(f => f.Before));
@@ -60,11 +63,11 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
         var last = end.AddDays(-7 * Ahead[0]);
         for (var on = last.AddDays(-(last.DayNumber % (7 * Hindsight.WeeksApart))); on >= first; on = on.AddDays(-7 * Hindsight.WeeksApart))
         {
-            var then = flows.Where(f => f.Flow.AtHand != 0 && f.Flow.Since <= on.AddDays(-7 * Hindsight.WeeksToLearn)).Select(f => (Flow: f, Said: way(f.On(on)))).ToList();
+            var then = all.Where(f => f.Flow.Flow.AtHand != 0 && f.Flow.Flow.Since <= on.AddDays(-7 * Hindsight.WeeksToLearn)).Select(f => (f.Flow, Then: ask(f.Flow.On(on), f.IsPlanned))).ToList();
             foreach (var (at, weeks) in Ahead.Index())
             {
-                var until = on.AddDays((7 * weeks) - 1);
-                if (until < end) missed[at].Add(then.Aggregate((Int128)0, (sum, f) => sum + (f.Flow.Flow.AtHand * (f.Flow.In(new(on, until)).Aggregate((Int128)0, (came, p) => came + p.Cents) - (f.Said?.For(weeks) ?? 0)))));
+                var ahead = new Weeks(on, on.AddDays((7 * weeks) - 1));
+                if (ahead.To < end) missed[at].Add(then.Aggregate((Int128)0, (sum, f) => sum + (f.Flow.Flow.AtHand * (f.Flow.In(ahead).Aggregate((Int128)0, (came, p) => came + p.Cents) - Said(f.Then.Said, f.Then.Season, ahead)))));
             }
         }
 
@@ -78,6 +81,9 @@ internal sealed record Likely(IReadOnlyList<long>? Halves)
         }
 
         return new(halves);
+
+        static long Said(Estimate? said, Season? season, Weeks ahead) =>
+            said is null ? 0 : season is null ? said.For(ahead.Count) : Seasons.Of(season.Months, season.YearCents(said.Goes, said.Over.Count), ahead);
     }
 
     /// <summary>The root mean square, in whole cents.</summary>

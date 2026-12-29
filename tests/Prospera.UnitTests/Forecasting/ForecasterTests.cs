@@ -53,6 +53,27 @@ public class ForecasterTests
         AssertAddsUp(result);
     }
 
+    /// <summary>$70 a week with twice as much a day in January and less in the rest. A change is to the amount, and leaves what the months are to each other.</summary>
+    [Fact]
+    public void Spending_can_differ_by_month()
+    {
+        int[] months = [20_000, 9_000, 9_000, 9_000, 9_000, 9_000, 9_000, 9_000, 9_000, 9_000, 9_000, 9_000];
+        var plan = Of(D(2027, 1, 1), D(2027, 12, 31), Account(Cash, AccountType.Cash, 100_000_000)) with { Spending = [new(Id(103), "Everything", Cash, 70_00, Indexation.None, Months: months)] };
+
+        var result = Forecaster.Run(plan);
+
+        Assert.Equal((-140_00, -63_00), (Spent(result, D(2027, 1, 4)), Spent(result, D(2027, 3, 1))));
+        // What is told of it is the amount, which is what a what-if changes.
+        Assert.Equal(70_00, Assert.Single(result.Spending).WeeklyCents);
+        var half = Forecaster.Run(ScenarioApplier.Apply(plan, [new ChangeSpending(Id(300), null, D(2027, 1, 1), null, null, 5_000)]).Plan);
+        Assert.Equal((-70_00, -31_50), (Spent(half, D(2027, 1, 4)), Spent(half, D(2027, 3, 1))));
+        var set = Forecaster.Run(ScenarioApplier.Apply(plan, [new ChangeSpending(Id(300), Id(103), D(2027, 1, 1), null, 100_00, null)]).Plan);
+        Assert.Equal((-200_00, -90_00), (Spent(set, D(2027, 1, 4)), Spent(set, D(2027, 3, 1))));
+        AssertAddsUp(set);
+
+        static long Spent(ForecastResult of, DateOnly monday) => of.Events.Where(e => e.Kind == EventKind.Spending && e.Date >= monday && e.Date <= monday.AddDays(6)).Sum(e => e.AmountCents);
+    }
+
     [Fact]
     public void Same_plan_twice_gives_equal_results()
     {

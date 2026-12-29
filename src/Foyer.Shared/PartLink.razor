@@ -2,6 +2,7 @@
 @typeparam T where T : class
 @inject IParts Parts
 @inject ILogger<PartLink<T>> Log
+@inject ISettings Settings
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Logging
 @*
@@ -18,7 +19,6 @@ else if (state == PartState.NotAnswering)
 }
 
 @code {
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(1);
     private PartState state = PartState.Hidden;
     private T? found;
 
@@ -38,7 +38,7 @@ else if (state == PartState.NotAnswering)
         var asked = await Parts.StateAsync(To, (await Auth).User, Feature);
         if (asked == PartState.Ready)
         {
-            using var limit = new CancellationTokenSource(Limit);
+            using var limit = new CancellationTokenSource(Settings.AnswerWithin());
             try
             {
                 found = await Load(limit.Token).WaitAsync(limit.Token);

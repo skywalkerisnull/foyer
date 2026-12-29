@@ -36,13 +36,28 @@
             }
         </Notice>
         @if (batch.Count > 1) { <ImportedTogether Batch="batch" Current="@import.Id" Accounts="accounts" Waiting="waiting" /> }
-        else if (waiting > 0) { <p>@ImportWords.Count(waiting, "file still waits", "files still wait") to be checked. <a class="tap" href="@ImportsTogether.Address">Check @(waiting == 1 ? "it" : "them")</a></p> }
+        else if (noted is not null) { <p><a class="tap" href="@($"/prospera/accounts/{import.AccountId}#bank-notes")">@NotedText.InImport(noted, accountName)</a></p> }
+        @if (batch.Count <= 1 && waiting > 0) { <p>@ImportWords.Count(waiting, "file still waits", "files still wait") to be checked. <a class="tap" href="@ImportsTogether.Address">Check @(waiting == 1 ? "it" : "them")</a></p> }
         @if (import.LinkedCount + import.WaitingCount > 0)
         {
             <Notice Icon="transfer">
                 @if (import.LinkedCount > 0) { <p><strong>@ImportWords.Count(import.LinkedCount, "transfer") linked</strong> to the other account by itself.</p> }
                 @if (import.WaitingCount > 0) { <p>@ImportWords.Count(import.WaitingCount, "transfer is", "transfers are") not in the other account's records yet. Import its file and they link by themselves.</p> }
                 <a class="btn" href="/prospera/transfers?show=linked">See or undo them</a>
+            </Notice>
+        }
+        @if (import.StraightThroughCount > 0)
+        {
+            <Notice Icon="transfer">
+                <p><strong>@TransferText.WentStraightOut(import.StraightThroughCount).</strong> Prospera zeroed @(import.StraightThroughCount == 1 ? "it" : "them") out.</p>
+                <a class="btn" href="@(new TransfersAsked(TransfersAsked.Through).Url())">See or undo @(import.StraightThroughCount == 1 ? "it" : "them")</a>
+            </Notice>
+        }
+        @if (import.EarlierChangedCount > 0)
+        {
+            <Notice Icon="alert">
+                <p><strong>Figures from @DayText.Short(import.EarlierChangedFrom) on have changed.</strong> With this file, @(import.EarlierChangedCount == 1 ? "1 earlier transaction counts" : $"{import.EarlierChangedCount:N0} earlier transactions count") differently: money that Prospera thought went straight through an account and didn't, or the other way round.</p>
+                <a class="btn" href="@TransfersAsked.Page">See Transfers</a>
             </Notice>
         }
         @if (import.RepeatCount > 0)
@@ -244,6 +259,8 @@ else
     private List<Import> siblings = [];
     private IReadOnlyList<Import> batch = [];
     private int waiting;
+    /// <summary>The rates on offer for the loan it went into; null when there are none.</summary>
+    private NotedTerms? noted;
     private IReadOnlyList<Category> categories = [];
     private string accountName = "the account";
     private bool choicesWereDropped;
@@ -333,6 +350,7 @@ else
             fileNames = all.ToDictionary(i => i.Id, i => i.FileName);
             batch = ImportsTogether.Batch(import, all);
             waiting = all.Count(i => i.State == ImportState.Draft);
+            if (import.State == ImportState.Confirmed) noted = (await Api.ListNotedTermsAsync()).FirstOrDefault(n => n.AccountId == import.AccountId);
             return;
         }
 

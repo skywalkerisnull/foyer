@@ -19,10 +19,14 @@ internal sealed record Answered(Payment Payment, Data.PaymentSaid Said, long Cen
 /// <param name="Goes">What counts, over the flow's weeks.</param>
 /// <param name="LeftOut">What of the flow's own weeks doesn't count, oldest first.</param>
 /// <param name="Answered">What of the flow's own weeks a person answered about, oldest first.</param>
-internal sealed record FlowSignal(PaymentFlow Flow, GoingOn Goes, IReadOnlyList<LeftOut> LeftOut, IReadOnlyList<Answered>? Answered = null)
+/// <param name="Season">What its months are like. Null is all the same.</param>
+internal sealed record FlowSignal(PaymentFlow Flow, GoingOn Goes, IReadOnlyList<LeftOut> LeftOut, IReadOnlyList<Answered>? Answered = null, Season? Season = null)
 {
-    /// <summary>What it comes to over so many weeks, with the sign of its payments.</summary>
-    public long For(int weeks) => Forecasting.Rates.Portion(Goes.Cents, weeks, Flow.Weeks.Count);
+    /// <summary>What it comes to over so many weeks, with the sign of its payments. With a season it is evened out over the year.</summary>
+    public long For(int weeks) => Season is null ? Forecasting.Rates.Portion(Goes.Cents, weeks, Flow.Weeks.Count) : Forecasting.Rates.Portion(Season.YearCents(Goes, Flow.Weeks.Count), weeks, 52);
+
+    /// <summary>What it comes to over some days from now on, each with its month's part.</summary>
+    public long In(Weeks days) => Season is null ? For(days.Count) : Seasons.Of(Season.Months, For(52), days);
 
     /// <summary>What it comes to a week, without a sign, rounded as <see cref="Weeks.Average"/> does.</summary>
     public long WeeklyCents => Flow.Weeks.Average(Flow.MoneyOut ? -Goes.Cents : Goes.Cents, Flow.MoneyOut || Flow.IsTransfer);
@@ -46,23 +50,32 @@ internal static class SignalFinder
 {
     /// <param name="records">What the household has paid or been paid besides transfers, of <see cref="RecentPayments.LeastAlikeCents"/> or more: what a payment can be like.</param>
     /// <param name="isOn">Whether the steps are used at all. If not, it is the ordinary rule, and nothing is judged.</param>
-    /// <param name="ordinary">The rule that the steps build on. Null is <see cref="Estimators.AsItIs"/>.</param>
+    /// <param name="hasSeasons">Whether it is asked which months are dearer than others.</param>
+    /// <param name="leastOnce">From what size a payment can be a one-off by the ordinary rule, which the steps build on.</param>
     /// <param name="answers">What people said of payments, by the payment's id. It decides before any of the rules, turned on or off.</param>
     /// <param name="planned">Spending that the forecast takes from envelopes. No average is asked of it: only the likely range goes by it too, as a plan isn't kept to better than its spending ever went by its average.</param>
-    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null,
-        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null, IReadOnlyList<PaymentFlow>? planned = null)
+    /// <param name="readFrom">The first day that payments were read from. Null when it is all there are.</param>
+    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, Caution caution = Caution.Usual, bool isOn = true, long leastOnce = RecentPayments.UsualOnceCents,
+        IReadOnlyDictionary<Guid, Data.PaymentSaid>? answers = null, DateOnly? readFrom = null, bool hasSeasons = true, IReadOnlyList<PaymentFlow>? planned = null)
     {
         if (answers is { Count: > 0 })
         {
             // What was a one-off is taken away before anything is asked, so it is in no figure and makes nothing else a habit.
-            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records), caution, isOn, ordinary, planned: planned is null ? null : [.. planned.Select(f => f with { Payments = Without(f.Payments) })]);
+            var found = Find([.. flows.Select(f => f with { Payments = Without(f.Payments) })], Without(records),
+                answers.Where(a => a.Value == Data.PaymentSaid.Again).Select(a => a.Key).ToHashSet(), caution, isOn, leastOnce, readFrom, hasSeasons, planned is null ? [] : [.. planned.Select(f => f with { Payments = Without(f.Payments) })]);
             return found with { Flows = [.. found.Flows.Zip(flows, (signal, flow) => Answer(signal, flow, records, answers))] };
 
             IReadOnlyList<Payment> Without(IReadOnlyCollection<Payment> some) => [.. some.Where(p => !answers.TryGetValue(p.Id, out var said) || said != Data.PaymentSaid.OneOff)];
         }
 
-        var rule = ordinary ?? Estimators.AsItIs;
-        var known = new Records(records);
+        return Find(flows, records, null, caution, isOn, leastOnce, readFrom, hasSeasons, planned ?? []);
+    }
+
+    private static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, IReadOnlySet<Guid>? again, Caution caution, bool isOn, long leastOnce, DateOnly? readFrom,
+        bool hasSeasons, IReadOnlyList<PaymentFlow> planned)
+    {
+        var rule = Estimators.From(leastOnce);
+        var known = new Records(records, leastOnce);
         var now = Now(flows);
         var stands = isOn ? Hindsight.Stands(flows) : [];
         Dictionary<Step, Estimator> ways = Enum.GetValues<Step>().ToDictionary(s => s, s => Estimators.Of(s, caution, rule));
@@ -71,7 +84,12 @@ internal static class SignalFinder
         var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(Past)])).ToList();
         var past = judged.Select((step, i) => (step, i)).ToDictionary(j => j.step, j => errors.ConvertAll(e => e[j.i]));
         var (used, steps) = isOn ? Choice.Of(stands, past) : (Step.Recent, []);
-        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count, isOn ? Likely.Of([.. now, .. Now(planned ?? [])], Past(used)) : null);
+        return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used]) with { Season = SeasonOf(k) })], used, steps, Sum(past[Step.PlainAverage]), stands.Count, isOn ? Likely.Of(now, Now(planned), On) : null);
+
+        // Only a time of year asks which payments made what was said, and it takes two years before the day.
+        (Estimate?, Season?) On(Known then, bool isPlanned) => (isPlanned ? null : SeasonOf(then)) is { } season ? (ways[used](then), season) : (Past(used)(then), null);
+
+        Season? SeasonOf(Known its) => hasSeasons ? Seasons.Of(its, readFrom ?? DateOnly.MinValue, caution, isOn, again) : null;
 
         // What was said on a past day is asked for twice: to choose by, and for the likely range.
         Estimator Past(Step step) => known =>
@@ -107,12 +125,7 @@ internal static class SignalFinder
             }
 
             // Nobody has to look further back to know.
-            if (said == Data.PaymentSaid.Again && goes.Unsure.Contains(Math.Abs(one.Cents)))
-            {
-                List<long> unsure = [.. goes.Unsure];
-                unsure.Remove(Math.Abs(one.Cents));
-                goes = goes with { Unsure = unsure };
-            }
+            if (said == Data.PaymentSaid.Again) goes = goes with { Unsure = [.. goes.Unsure.Where(p => p.Id != one.Id)] };
 
             answered.Add(new(one, said, counts));
         }

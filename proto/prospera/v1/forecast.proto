@@ -185,8 +185,8 @@ message LoanTerms {
   // Naming one that a closed loan still has moves it to this loan, and the change record of each says so.
   // When setting terms, this counts only if offset_periods is left out. One that is named already keeps its days. One
   // that isn't becomes an offset from the day after it last was one, or for as long as the records go. One left out is no
-  // longer linked today, and its times that are over or still to come are kept. A transaction or savings account that is
-  // named becomes an offset account.
+  // longer linked today, and its times that are over or still to come are kept. A savings account that is named becomes an
+  // offset account; a transaction account stays one.
   repeated string offset_account_ids = 9;
   // The day of the month interest is charged, 1 to 31; the last day of a shorter month. The 1st when left out.
   int32 charge_day = 10;
@@ -206,7 +206,8 @@ message OffsetPeriods {
 // A time that an account is an offset of a loan. Its balance at the close of each day counts for that night's interest.
 message OffsetPeriod {
   // The account: an open transaction, savings or offset account, or for a time that is over any of these, open or closed.
-  // One that isn't an offset account yet becomes one when the time isn't over, and its change record says so.
+  // A savings account becomes an offset account when the time isn't over, and its change record says so. A transaction
+  // account stays one: these times, and not its kind, say that it is an offset.
   string account_id = 1;
   // The first day whose night counts. Not set when it is as long as the records go. When it is left out and the account
   // was an offset earlier, it is set to the day after that ended.
@@ -1110,6 +1111,9 @@ enum ForecastGapKind {
   // Transfers between two accounts that nothing else was like aren't repeated. The
   // account is the one the money went to, or the one it left when the other has no transactions here.
   FORECAST_GAP_KIND_ONE_OFF_TRANSFER_LEFT_OUT = 33;
+  // The latest payments of a recurring item were another amount than it says. They aren't counted besides it, and the forecast goes on with
+  // what it says.
+  FORECAST_GAP_KIND_ITEM_AMOUNT_CHANGED = 34;
 }
 
 // Something a forecast lacks, took for granted or left out.
@@ -1124,7 +1128,8 @@ message ForecastGap {
   string item_id = 4;
   // What was done about it and what to enter instead, in plain words. Empty for an assistant.
   string message = 5;
-  // For an average, what it comes to a week. For a loan, how much less is owed each week, negative for more.
+  // For an average, what it comes to a week. Spending whose months differ in the same way each year has each month's part of it
+  // in the forecast, and this is a usual week of the year. For a loan, how much less is owed each week, negative for more.
   int64 weekly_cents = 6;
   // For an average, the first day it is of. Not set otherwise.
   google.type.Date history_from = 7;
@@ -1135,9 +1140,19 @@ message ForecastGap {
   int32 transfer_suggestions = 9;
   // For one-offs, each of them, oldest first.
   repeated ForecastOneOff one_offs = 10;
+  // For an average, each payment or transfer in it that is far bigger than the rest, oldest first, when the records are too short to tell
+  // whether it was a one-off. It is taken to go on until someone says. Empty for an assistant.
+  repeated ForecastOneOff unsure = 11;
+  // For an account with old records, how many of the days since its latest transaction or recorded balance are filled in with what is usual. Zero
+  // when nothing is, as after months without any.
+  int32 days_filled = 12;
+  // What those days add to the account's balance on the first day, by what was due and what is usual; negative when they take off.
+  int64 filled_cents = 13;
+  // For a recurring item whose latest payments were another amount, the id of the latest one. Empty otherwise, and for an assistant.
+  string latest_transaction_id = 14;
 }
 
-// A payment or transfer that a forecast doesn't repeat.
+// A payment or transfer that a forecast doesn't repeat, or that it can't tell of.
 message ForecastOneOff {
   // When it was.
   google.type.Date date = 1;
@@ -1147,7 +1162,7 @@ message ForecastOneOff {
   string category = 3;
   // Whether it is left out for being far more than is usual for its category. Otherwise it is far bigger than all the rest.
   bool unusual = 4;
-  // The transaction's id, to say that it will happen again. Of a transfer it is the one the money left, or the one that arrived when only
+  // The transaction's id, to say whether it will happen again. Of a transfer it is the one the money left, or the one that arrived when only
   // that is here. A split payment that is left out in several categories is there for each, with the same id: the answer is about all of it.
   // Empty for an amount that is no transaction by itself.
   string transaction_id = 5;

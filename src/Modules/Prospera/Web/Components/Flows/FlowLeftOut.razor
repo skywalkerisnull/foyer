@@ -1,0 +1,10 @@
+@* Why a box of the net picture can say less than the table: what went round isn't in it. Its button is the switch's, so it works without scripts. *@
+@if (Loops.Count > 0)
+{
+    <p class="chart-notes">The picture leaves out the @MoneyText.Format(Loops.Sum(l => l.AmountCents)) that @(IsPlanned ? "goes" : "went") round. <button class="in-words tap tap--after" type="submit" form="@FlowForms.Switch" name="ways" value="@FlowDrawn.Both">Both ways</button> shows it.</p>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<FlowLoop> Loops { get; set; } = [];
+    [Parameter] public bool IsPlanned { get; set; }
+}

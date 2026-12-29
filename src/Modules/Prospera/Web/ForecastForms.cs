@@ -20,7 +20,15 @@ internal static class ForecastForms
             var (account, saved) = (api.GetAccountAsync(id.ToString(), ct), api.GetAccountTermsAsync(id.ToString(), ct));
             await Task.WhenAll(account, saved);
             var typed = new TermsInput(context.Request.Form, clock.Today());
-            var asked = typed.Read((await account).Kind, await saved, version);
+            var stored = await saved;
+            // The form for a loan's first terms starts with the bank's rate and offsets. The rates before it and the offsets that are over are saved with them.
+            if ((await account).IsLoan() && stored.TermsCase == AccountTerms.TermsOneofCase.None)
+            {
+                var noted = (await api.GetNotedTermsAsync(id.ToString(), ct)).Result;
+                stored = new() { AccountId = stored.AccountId, Loan = new() { Rates = { noted.Rates }, OffsetPeriods = new() { Periods = { noted.Offsets } } } };
+            }
+
+            var asked = typed.Read((await account).Kind, stored, version);
             try
             {
                 await api.SetAccountTermsAsync(asked, ct);

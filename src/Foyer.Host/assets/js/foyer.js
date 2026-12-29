@@ -93,7 +93,7 @@
   // Where a link goes. One drawn in a picture has an object for its href, and for its target.
   const to = a => new URL(a.getAttribute('href'), location.href).href;
   const NOT_PAGES = /^\/(signout|signin|v1|mcp|health|_foyer)(\/|-|$)|^\/[a-z]+\/(v1|hubs|_assets|_parts|offline)(\/|$)|\.[a-z0-9]+$/i;
-  const FRESH = 30000, AHEAD_AFTER = 2000, whole = [];
+  const FRESH = foyer.waits.fresh ?? 30000, AHEAD_AFTER = foyer.waits.ahead ?? 2000, whole = [];
   let ahead = {}, aheadTimer = null, taps = 0;
   foyer.loadsWhole = pattern => { whole.push(pattern); }; // a part's pages that aren't in the shell
   foyer.forgetAhead = () => { ahead = {}; };
@@ -174,7 +174,8 @@
         arrived();
         document.dispatchEvent(new CustomEvent('foyer:page'));
         // To what the address points at, as a page that's loaded does.
-        const at = new URL(got.href, location.href).hash, there = at && document.getElementById(decodeURIComponent(at.slice(1)));
+        const at = new URL(got.href, location.href).hash, there = (at && document.getElementById(decodeURIComponent(at.slice(1)))) || document.querySelector('#main [data-land]');
+        unfold(there);
         if (there && !there.matches('a, button, input, select, textarea, [tabindex]')) there.tabIndex = -1;
         (there || document.getElementById('main'))?.focus({ preventScroll: true });
         if (there) there.scrollIntoView({ block: 'center' });
@@ -191,6 +192,17 @@
     if (event.detail.successful) quiet();
   });
 
+  // What somebody is brought to isn't left inside something closed.
+  function unfold(e) { for (let d = e?.closest('details:not([open])'); d; d = d.parentElement?.closest('details:not([open])')) d.open = true; }
+
+  // Settings was one page, and a setting's address its row there. Only a browser knows what comes after a #.
+  const moved = () => {
+    const at = location.pathname === '/settings' && !location.search ? decodeURIComponent(location.hash.slice(1)) : '';
+    if (at && !document.getElementById(at)) location.replace('/settings/at/' + encodeURIComponent(at));
+  };
+  moved();
+  addEventListener('hashchange', moved);
+
   // Where they were in a page that comes back to itself: a list of settings, each saved on its own.
   let stay = null;
   document.addEventListener('submit', e => { if (e.target.closest?.('form.part')) stay = e.submitter?.dataset.stay || e.submitter?.id || stay; });
@@ -205,8 +217,7 @@
     // Why it was refused comes before where they were: that could be a long way from it.
     const back = (stay && (document.querySelector('#main .note.wrong[role=alert]') || document.getElementById(stay))) || document.querySelector('#main [data-land]');
     stay = null;
-    const folded = back?.closest('details:not([open])');
-    if (folded) folded.open = true;
+    unfold(back);
     if (back) {
       back.focus({ preventScroll: true });
       // After htmx has gone to the top, which it does for a new page.
@@ -277,7 +288,7 @@
     try { foyer.newest((await foyer.live('/health/live')).response.headers.get('X-Foyer')); } catch { /* js/offline.js deals with being offline */ }
   };
   setInterval(() => update(false), 2000);
-  setInterval(() => { if (Date.now() - looked > 300000) look(); }, 30000);
+  setInterval(() => { if (Date.now() - looked > (foyer.waits.look ?? 300000)) look(); }, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
   document.addEventListener('click', e => { if (e.target.closest?.('#update-now')) update(true); });
 

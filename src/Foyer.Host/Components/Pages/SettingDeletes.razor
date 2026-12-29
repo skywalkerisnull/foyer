@@ -3,19 +3,26 @@
 @using Foyer.Host.Lumen
 @inject HomeClient Api
 @inject IZones Zones
-<PageTitle>Delete these?</PageTitle>
+<PageTitle>@(effect?.Deletes > 0 ? "Delete these?" : "Change this?")</PageTitle>
 @if (setting is not null && effect is not null)
 {
-    var words = SettingsLook.Words(setting, Value!);
+    var words = SettingsLook.Words(setting, value);
+    var whom = setting.Subjects.FirstOrDefault(s => s.Id == Subject)?.Name;
     <div class="wrap narrow settings-page">
-        <div class="head"><h1>@(effect.Deletes == 0 ? setting.Title : $"Delete {effect.Deletes} {effect.What}?")</h1></div>
+        <div class="head"><h1>@(effect.Deletes > 0 ? $"Delete {effect.Deletes} {effect.What}?" : $"Change \u201c{setting.Title}\u201d{(whom is null ? "" : " for " + whom)} to \u201c{words}\u201d?")</h1></div>
         <section>
-            @if (effect.Deletes == 0) { <p>Changing it to “@words” deletes nothing now.</p> }
-            else { <p>Changing “@setting.Title” to “@words” deletes @(effect.Deletes == 1 ? "it" : "them") on @LumenKeeping.On(effect.DeletesAt.ToDateTimeOffset(), zone), whoever's @(effect.Deletes == 1 ? "it is" : "they are"). You can put it back until then, and nothing is deleted. After that @(effect.Deletes == 1 ? "it" : "they") can't be had back. Whoever's @(effect.Deletes == 1 ? "it is" : "they are") is told under the bell.</p> }
-            <form method="post" action="/settings/value">
+            @if (effect.Deletes > 0) { <p>Changing “@setting.Title” to “@words” deletes @(effect.Deletes == 1 ? "it" : "them") on @LumenKeeping.On(effect.DeletesAt.ToDateTimeOffset(), zone), whoever's @(effect.Deletes == 1 ? "it is" : "they are"). You can put it back until then, and nothing is deleted. After that @(effect.Deletes == 1 ? "it" : "they") can't be had back. Whoever's @(effect.Deletes == 1 ? "it is" : "they are") is told under the bell.</p> }
+            else if (setting.Id == LumenSettings.TalksKept.Id) { <p>That deletes nothing now.</p> }
+            else if (!effect.Unchecked && effect.Says.Length == 0) { <p>That changes nothing else now.</p> }
+            @if (effect.Unchecked) { <p>@SettingEffect.NotChecked You can change it all the same.</p> }
+            @if (effect.Says.Length > 0) { <p>@effect.Says @if (effect.Link.Length > 0) { @(" ")<a href="@effect.Link">@effect.LinkTitle</a> }</p> }
+            <form method="post" action="@(Back ? "/settings/reset" : "/settings/value")">
                 <AntiforgeryToken />
-                <input type="hidden" name="id" value="@setting.Id" /><input type="hidden" name="value" value="@Value" /><input type="hidden" name="deletes" value="@effect.Deletes" />
-                <div class="btns"><button class="btn @(effect.Deletes == 0 ? "p" : "danger")">@(effect.Deletes == 0 ? "Change it" : "Change it and delete them")</button><a class="btn" href="/settings#@setting.Id">Leave it as it is</a></div>
+                <input type="hidden" name="id" value="@setting.Id" /><input type="hidden" name="told" value="@effect.Says" />
+                @if (Subject is not null) { <input type="hidden" name="subject" value="@Subject" /> }
+                @if (!Back) { <input type="hidden" name="value" value="@value" /><input type="hidden" name="deletes" value="@effect.Deletes" /> }
+                else if (Seen is not null) { <input type="hidden" name="seen" value="@Seen" /> }
+                <div class="btns"><button class="btn @(effect.Deletes == 0 ? "p" : "danger")">@(effect.Deletes == 0 ? "Change it" : "Change it and delete them")</button><a class="btn" href="@SettingsPlace.To(SettingsLook.IdOf(setting.Id, Subject))">Leave it as it is</a></div>
             </form>
         </section>
     </div>
@@ -26,7 +33,13 @@
     [Inject] private NavigationManager Nav { get; set; } = null!;
     [SupplyParameterFromQuery] public string? Id { get; set; }
     [SupplyParameterFromQuery] public string? Value { get; set; }
+    /// <summary>For one of what its part looks after.</summary>
+    [SupplyParameterFromQuery] public string? Subject { get; set; }
+    /// <summary>Put back, rather than changed to a value.</summary>
+    [SupplyParameterFromQuery] public bool Back { get; set; }
+    [SupplyParameterFromQuery] public string? Seen { get; set; }
     private Contracts.Home.V1.Setting? setting;
+    private string value = "";
     private GetSettingEffectResponse? effect;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
@@ -35,9 +48,10 @@
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
         try
         {
-            var (id, value) = (Id ?? "", Value ?? "");
-            effect = await Api.SettingEffectAsync(id, value, Context.RequestAborted);
-            setting = (await Api.SettingsAsync(Context.RequestAborted)).FirstOrDefault(s => s.Id == id);
+            var id = Id ?? "";
+            effect = await Api.SettingEffectAsync(id, Back ? null : Value ?? "", Subject, Context.RequestAborted);
+            setting = (await Api.SettingsAsync(Context.RequestAborted)).Settings.FirstOrDefault(s => s.Id == id);
+            value = !Back ? Value ?? "" : Subject is null ? setting?.UsualValue ?? "" : setting?.Value ?? "";
         }
         catch (Exception e) when (e is ApiValidationException or ApiNotFoundException)
         {

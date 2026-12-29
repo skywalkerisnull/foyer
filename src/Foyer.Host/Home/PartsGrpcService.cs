@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, PersonDirectory people, ModuleSet modules, TimeProvider clock) : PartsService.PartsServiceBase
+public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, PersonDirectory people, ModuleSet modules, ISettings settings, TimeProvider clock) : PartsService.PartsServiceBase
 {
     public override async Task<ListPartsResponse> ListParts(ListPartsRequest request, ServerCallContext context)
     {
@@ -47,7 +47,7 @@ public sealed class PartsGrpcService(PartsStore parts, LettingIn letting, Person
         var nobody = p.LetInOnly && (await letting.AdultsInAsync(p.Id, ct)).Count == 0;
         return new Part
         {
-        Id = info.Id, Name = info.Name, About = info.About, On = p.On, AdultsOnly = p.AdultsOnly, LetInOnly = p.LetInOnly, NobodyIn = nobody, YoursToEnter = p.LetInOnly && !open && letting.MayEnter(user), NoChildren = info.NoChildren, Open = open, Answering = p.SeenAt is { } seen && clock.GetUtcNow() - seen <= PartRules.Silence,
+        Id = info.Id, Name = info.Name, About = info.About, On = p.On, AdultsOnly = p.AdultsOnly, LetInOnly = p.LetInOnly, NobodyIn = nobody, YoursToEnter = p.LetInOnly && !open && letting.MayEnter(user), NoChildren = info.NoChildren, Open = open, Answering = p.SeenAt is { } seen && clock.GetUtcNow() - seen <= PartSettings.SilenceOf(settings),
             Changes = { p.LetInOnly && open && user.IsAdult() ? (await letting.ChangesAsync(p.Id, ct)).Select(c => new AccessChange { Who = c.Who, By = c.ByWhom, Allowed = c.Allowed, At = Timestamp.FromDateTimeOffset(c.At) }) : [] },
         };
     }

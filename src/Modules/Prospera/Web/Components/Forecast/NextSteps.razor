@@ -8,7 +8,8 @@
         <h2>@Heading(first)</h2>
         @if (first.HistoryFrom is not null) { <p><strong>@Weekly(first)</strong>, over @DayText.Short(first.HistoryFrom) to @DayText.Short(first.HistoryTo).</p> }
         <p>@first.Message</p>
-        <div class="actions"><PanelLink Class="btn btn--primary" Href="@Link(first).Href" Query="@ComesBack(Link(first).Href)">@Link(first).Text</PanelLink></div>
+        @Each(first)
+        <div class="actions"><PanelLink Class="btn btn--primary" Href="@Link(first).Href" Query="@ComesBack(Link(first).Href)">@Link(first).Text</PanelLink>@Varies(first)</div>
     }
     @if (steps.Count > 1)
     {
@@ -53,7 +54,7 @@
         steps = Steps(Gaps, Names);
         assumed = [.. Gaps.Except(steps)];
         // As they are drawn, so the first that is seen is the one with the button.
-        asked = steps.Concat(assumed).SelectMany(g => g.OneOffs).Where(o => o.TransactionId.Length > 0).DistinctBy(o => o.TransactionId).ToHashSet<ForecastOneOff>(ReferenceEqualityComparer.Instance);
+        asked = steps.Concat(assumed).SelectMany(g => g.OneOffs.Concat(g.Unsure)).Where(o => o.TransactionId.Length > 0).DistinctBy(o => o.TransactionId).ToHashSet<ForecastOneOff>(ReferenceEqualityComparer.Instance);
     }
 
     /// <summary>The gaps that a detail fills, by how much each is likely to change the forecast.</summary>
@@ -75,7 +76,7 @@
         ForecastGapKind.OldRecords => 1,
         ForecastGapKind.IncomeFromHistory => 2,
         ForecastGapKind.NoPayDetails or ForecastGapKind.PayAmountNotUsed or ForecastGapKind.PayWithoutPerson => 3,
-        ForecastGapKind.SuperLeftOut or ForecastGapKind.DividendsReinvested => 3,
+        ForecastGapKind.SuperLeftOut or ForecastGapKind.DividendsReinvested or ForecastGapKind.ItemAmountChanged => 3,
         ForecastGapKind.NoHistory => 4,
         ForecastGapKind.NoBalance => 5,
         ForecastGapKind.NoTerms or ForecastGapKind.NoPayingAccount => 6,
@@ -95,10 +96,10 @@
             var replaced = assumed.Count(g => g.Kind == ForecastGapKind.RepaidByTerms);
             return string.Join(" ", new[]
             {
-                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, the average of recent weeks, rising with inflation."
+                spending > 0 ? $"Spending goes on at {MoneyText.Dollars(spending)} a week, going by your records, rising with inflation."
                     : Gaps.All(g => g.Kind != ForecastGapKind.NoHistory) ? "Spending follows your envelopes, rising with inflation." : "",
                 Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: > 0 }) ? "Money that comes in besides recurring income goes on at its recent average." : "",
-                Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: 0 }) ? "Some money that came in is taken to be your recurring income under other words, so it isn't counted twice." : "",
+                Gaps.Any(g => g is { Kind: ForecastGapKind.OtherIncomeFromHistory, WeeklyCents: 0 }) ? "Some money that came in is taken to be your recurring income, so it isn't counted twice." : "",
                 Gaps.Any(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut) ? "Large one-off payments aren't repeated." : "",
                 Gaps.Any(g => g.Kind == ForecastGapKind.OneOffTransferLeftOut) ? "Large one-off transfers between accounts aren't repeated." : "",
                 transfers ? "Some transfers go on at their recent average too." : "",
@@ -153,6 +154,7 @@
         ForecastGapKind.TransfersFromHistory or ForecastGapKind.OneOffTransferLeftOut or ForecastGapKind.EnvelopeTransfer => ("/prospera/recurring/add?kind=transfer", "Add a transfer"),
         ForecastGapKind.SpendingFromHistory when gap.TransferSuggestions > 0 => ("/prospera/transfers", "Link transfers"),
         ForecastGapKind.UnsortedSpending => ("/prospera/transactions?uncategorised=true", "Sort them"),
+        ForecastGapKind.ItemAmountChanged => ($"/prospera/recurring/{gap.ItemId}/edit?as={gap.LatestTransactionId}", "Change its amount"),
         ForecastGapKind.SuperLeftOut => ($"/prospera/recurring/{gap.ItemId}?{ForecastForms.FromForecast}#pay", "Choose a super account"),
         ForecastGapKind.DividendsReinvested => ($"/prospera/accounts/{gap.AccountId}/terms?{ForecastForms.FromForecast}", "Choose an account"),
         ForecastGapKind.DueLeftOut when gap.ItemId.Length == 0 => ($"/prospera/transactions?account_id={gap.AccountId}", "See its transactions"),
@@ -167,20 +169,31 @@
             <div class="list-main">@Heading(gap)
                 @if (gap.HistoryFrom is not null) { <small>@Weekly(gap), over @DayText.Short(gap.HistoryFrom) to @DayText.Short(gap.HistoryTo)</small> }
                 <small>@gap.Message</small>
-                @if (gap.OneOffs.Count > 3) { <details class="data-table"><summary>Show all @gap.OneOffs.Count</summary>@Each(gap)</details> }
-                else { @Each(gap) }
+                @Each(gap)
             </div>
-            <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>
+            <PanelLink Href="@Link(gap).Href" Query="@ComesBack(Link(gap).Href)">@Link(gap).Text</PanelLink>@Varies(gap)
         </li>;
 
-    /// <summary>When each one-off was, how much, and why it is left out. Never what it says on the statement.</summary>
+    /// <summary>The other thing that a new amount can mean.</summary>
+    private RenderFragment Varies(ForecastGap gap) =>
+        @<text>@if (gap.Kind == ForecastGapKind.ItemAmountChanged) { <PanelLink Href="@($"/prospera/recurring/{gap.ItemId}/edit?varies=true")" Query="false">It varies</PanelLink> }</text>;
+
+    /// <summary>When each one-off was, how much, and why it is left out, or that nobody can tell yet. Never what it says on the statement.</summary>
     private RenderFragment Each(ForecastGap gap) =>
+        @<text>
+            @if (gap.OneOffs.Count > 3) { <details class="data-table"><summary>Show all @gap.OneOffs.Count</summary>@List(gap, gap.OneOffs, isLeftOut: true)</details> }
+            else if (gap.OneOffs.Count > 0) { @List(gap, gap.OneOffs, isLeftOut: true) }
+            @if (gap.Unsure.Count > 3) { <details class="data-table"><summary>Show all @gap.Unsure.Count</summary>@List(gap, gap.Unsure, isLeftOut: false)</details> }
+            else if (gap.Unsure.Count > 0) { @List(gap, gap.Unsure, isLeftOut: false) }
+        </text>;
+
+    private RenderFragment List(ForecastGap gap, IEnumerable<ForecastOneOff> some, bool isLeftOut) =>
         @<div class="stack stack--tight">
-            @foreach (var one in gap.OneOffs)
+            @foreach (var one in some)
             {
                 <div class="actions">
-                    <small>@When(one.Cents, one.Date, one.Category): @(!one.Unusual ? "far bigger than the rest" : gap.Kind == ForecastGapKind.OneOffTransferLeftOut ? "far more than usual between these accounts" : "far more than usual for its category")</small>
-                    @if (asked.Contains(one)) { <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" About="@When(one.Cents, one.Date, "")" OnlyAgain="true" /> }
+                    <small>@When(one.Cents, one.Date, one.Category): @(!isLeftOut ? "taken to go on" : !one.Unusual ? "far bigger than the rest" : gap.Kind == ForecastGapKind.OneOffTransferLeftOut ? "far more than usual between these accounts" : "far more than usual for its category")</small>
+                    @if (asked.Contains(one)) { <AnswerButtons Action="@($"/prospera/forecast/details/{one.TransactionId}")" About="@When(one.Cents, one.Date, "")" OnlyAgain="isLeftOut" /> }
                     else if (one.TransactionId.Length > 0) { <small>Part of a payment that is above.</small> }
                 </div>
             }

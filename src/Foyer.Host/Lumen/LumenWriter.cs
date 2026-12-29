@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Foyer.Host.Assistants;
 using Foyer.Host.Data;
+using Foyer.Host.Home;
 using Foyer.Host.Models;
 using Microsoft.EntityFrameworkCore;
 using ModelContextProtocol.Server;
@@ -14,10 +15,9 @@ namespace Foyer.Host.Lumen;
 /// Writes one answer: gives the model the question and the tools at hand, does the looking it asks for, and so on until it answers. A tool that would change
 /// something isn't run, whatever the model says or was told by something it read: it becomes a draft.
 /// </summary>
-internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts parts, ModelChoices choices, ToolSet tools, IReadOnlyList<IModule> catalogue, IConfiguration configuration, ISettings settings, IZones zones, HomeDbContext db, TimeProvider clock, IHttpContextAccessor accessor)
+internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts parts, ModelChoices choices, ToolSet tools, IReadOnlyList<IModule> catalogue, ISettings settings, IZones zones, HomeDbContext db, TimeProvider clock, IHttpContextAccessor accessor)
 {
     public const string FindTools = "find_tools", Search = "search_foyer", Waiting = "needs_a_look";
-    private const int MostHistory = 20, MostHistoryLetters = 30_000, MostFound = 24_000, MostTools = 100, MostAtOnce = 8, MostDrafts = 10;
     private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private const string Rules =
@@ -39,19 +39,19 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
     {
         var user = accessor.HttpContext!.User;
         if (choices.ForTalk(talk.Part).Model is not { } to || await gateway.IsGoneAsync(to.Alias, ct)) throw new NoAnswerException(LumenSays.NoModel, NoAnswer.NoModel);
-        var going = await Outgoing.OpenAsync(to, await parts.ForAsync(user, to.SentTo, ct), Of, accessor.HttpContext!.RequestServices, ct);
+        var going = await Outgoing.OpenAsync(to, await parts.ForAsync(user, to.SentTo, ct), Of, accessor.HttpContext!.RequestServices, settings.Get(ServerSettings.NamesWait), clock, ct);
         live.Going = going;
         var open = going.Parts;
         var usable = calls.In(open);
         var here = open.FirstOrDefault(p => p.Id == talk.Part);
-        var atHand = usable.Where(t => tools.Find(t.ProtocolTool.Name)!.Part == here?.Id).OrderBy(t => tools.Find(t.ProtocolTool.Name)!.Changes).Take(MostTools).ToDictionary(t => t.ProtocolTool.Name);
+        var atHand = usable.Where(t => tools.Find(t.ProtocolTool.Name)!.Part == here?.Id).OrderBy(t => tools.Find(t.ProtocolTool.Name)!.Changes).Take(settings.Get(ServerSettings.LumenTools)).ToDictionary(t => t.ProtocolTool.Name);
 
         var before = await HistoryAsync(talk.Id, question, going, ct);
         going.Say("system", Told(open, [.. (await parts.LeftOutAsync(user, to.SentTo, ct)).Select(p => p.Part.Name)], here, await zones.OfAsync(user, ct), before.LeftOut));
         foreach (var said in before.Said) going.Say(said.Question ? "user" : "assistant", said.Text);
 
         var (words, drafts, suggested) = (new DraftWords(), new List<LumenDraftEntity>(), new HashSet<(string Tool, string Asked)>());
-        var (rounds, longest) = (configuration.GetValue(LumenSettings.RoundsKey, 6), configuration.GetValue(LumenSettings.LengthKey, 8000));
+        var (rounds, longest) = (settings.Get(LumenSettings.Rounds), settings.Get(LumenSettings.Length));
         for (var round = 0; ; round++)
         {
             live.Begin();
@@ -80,8 +80,8 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
             going.Asked(text, end);
             foreach (var (ask, i) in end.Tools.Select((t, i) => (t, i)))
             {
-                var answer = i >= MostAtOnce ? "Not done: too many at once. Ask again for this one." : await DoAsync(ask);
-                going.Found(ask, answer, MostFound);
+                var answer = i >= settings.Get(ServerSettings.LumenAtOnce) ? "Not done: too many at once. Ask again for this one." : await DoAsync(ask);
+                going.Found(ask, answer, settings.Get(ServerSettings.LumenFound));
             }
         }
 
@@ -104,7 +104,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
                     live.Looked("Found what it can do");
                     if (Word("words") is not { Length: > 0 and <= 100 } wanting) return "Say what it should do in a few words.";
                     var fits = ToolSet.Matching(usable, wanting.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                    foreach (var fit in fits.Where(f => atHand.Count < MostTools)) atHand[fit.Name] = usable.First(t => t.ProtocolTool.Name == fit.Name);
+                    foreach (var fit in fits.Where(f => atHand.Count < settings.Get(ServerSettings.LumenTools))) atHand[fit.Name] = usable.First(t => t.ProtocolTool.Name == fit.Name);
                     return fits.Count == 0
                         ? "Nothing fits. There is: " + string.Join("; ", usable.GroupBy(t => tools.Find(t.ProtocolTool.Name)!.Part).Select(g => $"{g.Key}: {string.Join(", ", g.Select(t => t.ProtocolTool.Name))}"))
                         : "You can use these now: " + string.Join("; ", fits.Select(f => $"{f.Name} ({f.Title})"));
@@ -125,7 +125,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
                 return found;
             }
 
-            if (drafts.Count == MostDrafts) return "Not suggested: that's as many as one answer has.";
+            if (drafts.Count == settings.Get(ServerSettings.LumenDrafts)) return "Not suggested: that's as many as one answer has.";
             // As it asked for it, but for an id of its own making, which would make the same thing another.
             var same = arguments.DeepClone().AsObject();
             same.Remove(ToolFacts.OnceId);
@@ -155,7 +155,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
     /// <summary>The conversation up to this question, without what can't go (<see cref="Outgoing.Covers"/>), the oldest left out when it's long. What came of a draft is said, or the model would think it still waiting.</summary>
     private async Task<(IReadOnlyList<(bool Question, string Text)> Said, bool LeftOut)> HistoryAsync(Guid talk, long question, Outgoing going, CancellationToken ct)
     {
-        var all = await db.LumenMessages.AsNoTracking().Where(m => m.ConversationId == talk && m.Id <= question).OrderByDescending(m => m.Id).Take(MostHistory).ToListAsync(ct);
+        var all = await db.LumenMessages.AsNoTracking().Where(m => m.ConversationId == talk && m.Id <= question).OrderByDescending(m => m.Id).Take(settings.Get(ServerSettings.LumenHistory)).ToListAsync(ct);
         if (!going.Covers(all[0].Kept, asking: true))
         {
             // Nothing it was hidden under is known any more, so asking again puts it back in the box.
@@ -172,7 +172,7 @@ internal sealed class LumenWriter(Gateway gateway, LumenCalls calls, LumenParts 
         foreach (var m in all)
         {
             var text = string.Join("\n\n", drafts[m.Id].Select(d => $"[Draft: {tools.Find(d.Tool)?.Title ?? d.Tool}. {d.Says}. {(d.State == LumenDraftEntity.Done ? "They pressed it and it was done." : "Not done.")}]").Prepend(m.Text));
-            if (kept.Count > 0 && (letters += text.Length) > MostHistoryLetters) break;
+            if (kept.Count > 0 && (letters += text.Length) > settings.Get(ServerSettings.LumenHistoryLetters)) break;
             kept.Insert(0, (m.Question, text));
         }
 

@@ -12,6 +12,9 @@ namespace Prospera.Server.Web;
 /// <param name="NotSortedCents">What left it that nobody has sorted.</param>
 public sealed record FlowRouteLine(FlowAccount Account, int Depth, IReadOnlyList<string> From, long InCents, long PassedOnCents, long SpentCents, long NotSortedCents)
 {
+    /// <summary>What left it for another account and came back, or came to it and went back: one or the other.</summary>
+    public long CameBackCents { get; init; }
+
     public long OutCents => PassedOnCents + SpentCents + NotSortedCents;
 
     /// <summary>Whether money only came to it: a loan that was repaid, or savings that were left alone.</summary>
@@ -43,10 +46,13 @@ public static class FlowRoute
             lines.Add(new(account, depths[account.AccountId], [.. from.Select(m => m.From.Name)],
                 moved.Where(m => m.To.Kind == FlowEndKind.Account && m.To.AccountId == account.AccountId).Sum(m => m.OneWayCents),
                 outOf.Where(g => g.Key is not (FlowEndKind.Spending or FlowEndKind.Income or FlowEndKind.NotSorted or FlowEndKind.NotMatched)).Sum(g => g.Sum()),
-                outOf[FlowEndKind.Spending].Sum() + outOf[FlowEndKind.Income].Sum(), outOf[FlowEndKind.NotSorted].Sum() + outOf[FlowEndKind.NotMatched].Sum()));
+                outOf[FlowEndKind.Spending].Sum() + outOf[FlowEndKind.Income].Sum(), outOf[FlowEndKind.NotSorted].Sum() + outOf[FlowEndKind.NotMatched].Sum())
+                { CameBackCents = flow.Movements.Where(m => m.From.Kind == FlowEndKind.Account && m.From.AccountId == account.AccountId && IsKept(m.To) && m.To.AccountId != account.AccountId).Sum(m => m.AmountCents - m.OneWayCents) });
             foreach (var next in pays[account.AccountId].OrderByDescending(m => m.OneWayCents)) Visit(accounts[next.To.AccountId]);
         }
     }
+
+    private static bool IsKept(FlowEnd end) => end.Kind is FlowEndKind.Account or FlowEndKind.ValuedAccount;
 
     /// <summary>What an account that only received money did with it.</summary>
     public static string Received(FlowAccount account) => account.Kind.IsLoan() ? "repaid" : account.Kind.IsDebt() ? "paid to it" : "left there";

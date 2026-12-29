@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Npgsql;
 
 namespace Foyer.Tests;
 
@@ -33,6 +34,40 @@ public sealed class AccessTests(Services services)
         Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync($"/v1/people/{other}/access", Ct)).StatusCode);
     }
 
+    /// <summary>What's known of the parts is kept from when it was asked for: a slow answer from before a part was closed holds no longer than a quick one.</summary>
+    [Fact]
+    public async Task A_part_closed_while_its_answer_is_on_its_way_isnt_open_for_longer()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        var alex = await foyer.SignInAsync("alex");
+        Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
+        await Arrangement.SettleAsync();
+
+        await using var data = NpgsqlDataSource.Create(foyer.Database);
+        await using var holder = await data.OpenConnectionAsync(Ct);
+        // The parts are read before who may open them, so the answer waits here with the parts as they were.
+        await using var held = await holder.BeginTransactionAsync(Ct);
+        await using (var take = new NpgsqlCommand("LOCK TABLE home.person_access IN ACCESS EXCLUSIVE MODE", holder, held)) await take.ExecuteNonQueryAsync(Ct);
+        var slow = alex.GetAsync("/beta/week", Ct);
+        await using (var waits = data.CreateCommand("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND relation = 'home.person_access'::regclass)"))
+        {
+            for (var tries = 0; !(bool)(await waits.ExecuteScalarAsync(Ct))!; tries++)
+            {
+                Assert.True(tries < 100, "Nothing asked who may open it.");
+                await Task.Delay(10, Ct);
+            }
+        }
+
+        // As another container would.
+        await using (var close = data.CreateCommand("UPDATE home.parts SET is_on = false WHERE id = 'beta'")) Assert.Equal(1, await close.ExecuteNonQueryAsync(Ct));
+        var settled = Arrangement.SettleAsync();
+        await Task.Delay(800, Ct);
+        await held.CommitAsync(Ct);
+        await slow;
+        await settled;
+        Assert.NotEqual(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task A_part_closed_to_one_adult_isnt_there_for_them_and_is_for_the_other(bool split)
     {
@@ -51,7 +86,7 @@ public sealed class AccessTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
         Assert.Contains("/beta/", await alex.GetStringAsync("/", Ct));
         // Still in Settings: an adult manages the parts, their own to open or not.
-        Assert.Contains("Beta", await gran.GetStringAsync("/settings", Ct));
+        Assert.Contains("Beta", await gran.GetStringAsync("/settings/apps", Ct));
     }
 
     [Fact]
@@ -161,10 +196,10 @@ public sealed class AccessTests(Services services)
         Assert.Contains("changed=", await SayAsync(gran, ids["gran"], "beta", true));
         Assert.Contains("changed=", await SayAsync(gran, ids["alex"], "beta", true));
         Assert.Contains("error=", await WhoAsync(gran, "adults"));
-        Assert.Contains("settings say who may let themselves in", await gran.GetStringAsync("/settings", Ct));
+        Assert.Contains("settings say who may let themselves in", await gran.GetStringAsync("/settings/apps", Ct));
         Assert.False(await In(gran));
 
-        Assert.Contains("Let yourself in", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("Let yourself in", await alex.GetStringAsync("/settings/apps", Ct));
         Assert.Contains("changed=", await SayAsync(alex, ids["gran"], "beta", true));
         Assert.Contains("saved=1", await SayAsync(alex, ids["alex"], "beta", true));
         Assert.True(await In(alex));
@@ -184,11 +219,11 @@ public sealed class AccessTests(Services services)
 
         Assert.Contains("saved=1", await SayAsync(alex, ids["gran"], "beta", true));
         Assert.True(await In(gran));
-        Assert.Contains("child-robin was let in by alex", await gran.GetStringAsync("/settings", Ct));
+        Assert.Contains("child-robin was let in by alex", await gran.GetStringAsync("/settings/apps/beta", Ct));
         Assert.Contains("saved=1", await SayAsync(gran, ids["alex"], "beta", false));
         Assert.False(await In(alex));
-        Assert.Contains("alex was put out by gran", await gran.GetStringAsync("/settings", Ct));
-        Assert.DoesNotContain("was put out by", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("alex was put out by gran", await gran.GetStringAsync("/settings/apps/beta", Ct));
+        Assert.DoesNotContain("was put out by", await alex.GetStringAsync("/settings/apps/beta", Ct));
         Assert.Contains("saved=1", await SayAsync(gran, JsonDocument.Parse(mine).RootElement.GetProperty("personId").GetString()!, "beta", true));
         Assert.Contains("beta.secret", await parent.GetStringAsync("/v1/people/me/access", Ct));
     }
@@ -246,7 +281,7 @@ public sealed class AccessTests(Services services)
         ids = await PeopleAsync(foyer);
         Assert.Contains("changed=", await SayAsync(sam, ids["sam"], "beta", true));
         await Arrangement.SettleAsync();
-        Assert.Contains("Let yourself in", await alex.GetStringAsync("/settings", Ct));
+        Assert.Contains("Let yourself in", await alex.GetStringAsync("/settings/apps", Ct));
         Assert.Contains("saved=1", await SayAsync(alex, ids["alex"], "beta", true));
         Assert.Equal(HttpStatusCode.OK, await WeekAsync(alex));
 
@@ -260,7 +295,7 @@ public sealed class AccessTests(Services services)
         Assert.Equal(0, await SqlAsync($"SELECT count(*) FROM home.person_access WHERE person_id = '{ids["child-robin"]}'"));
 
         // Opened to adults again, no adult's yes is left behind.
-        Assert.EndsWith("/settings?saved=part-beta#part-beta", await WhoAsync(alex, "adults"));
+        Assert.EndsWith("/settings/apps?saved=part-beta#part-beta", await WhoAsync(alex, "adults"));
         Assert.Equal(0, await SqlAsync("SELECT count(*) FROM home.person_access WHERE allowed"));
     }
 
@@ -276,7 +311,7 @@ public sealed class AccessTests(Services services)
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/beta/week", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await sam.GetAsync("/beta/week", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await gran.GetAsync("/beta/week", Ct)).StatusCode);
-        Assert.EndsWith("/settings?saved=part-beta#part-beta", await WhoAsync(sam, "adults"));
+        Assert.EndsWith("/settings/apps?saved=part-beta#part-beta", await WhoAsync(sam, "adults"));
         await Arrangement.SettleAsync();
         Assert.Equal(HttpStatusCode.OK, (await gran.GetAsync("/beta/week", Ct)).StatusCode);
     }

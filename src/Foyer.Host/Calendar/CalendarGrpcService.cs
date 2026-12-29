@@ -13,12 +13,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Foyer.Host.Calendar;
 
 [Authorize(Policy = Policies.Member)]
-internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, PersonDirectory people, PartsGateway gateway, TimeProvider clock, IZones zones, CalendarReach reach) : CalendarService.CalendarServiceBase
+internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore connections, CalendarReader reader, WebCalendars web, PersonDirectory people, PartsGateway gateway, ISettings settings, TimeProvider clock, IZones zones, CalendarReach reach) : CalendarService.CalendarServiceBase
 {
     /// <summary>Parts are asked for a day more at each end.</summary>
     private const int Most = IDates.MostDays - 2;
-    /// <summary>Missed twice, and a bit.</summary>
-    private static readonly TimeSpan Late = TimeSpan.FromMinutes(40);
 
     public override async Task<ListCalendarEntriesResponse> ListCalendarEntries(ListCalendarEntriesRequest request, ServerCallContext context)
     {
@@ -69,13 +67,13 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
             }
         }
 
-        var before = clock.GetUtcNow() - Late;
+        var before = clock.GetUtcNow() - ServerSettings.LateOf(settings);
         var behind = await (from c in db.Calendars.AsNoTracking()
                             join p in db.People on c.PersonId equals p.Id
                             where c.IsListed && c.Address == null && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < before) && db.Connections.Any(x => x.Service == ConnectionStore.Microsoft365 && x.PersonId == p.Id)
                             group c by p.Name into g
                             select new { g.Key, Read = g.Any(c => c.ReadAt == null) ? null : g.Min(c => c.ReadAt) }).ToListAsync(ct);
-        var hours = clock.GetUtcNow() - WebCalendars.Late;
+        var hours = clock.GetUtcNow() - ServerSettings.WebLateOf(settings);
         var webBehind = await db.Calendars.AsNoTracking().Where(c => c.Address != null && c.Sharing != CalendarEntity.NotShared && (c.ReadAt == null || c.ReadAt < hours))
             .OrderBy(c => c.Name).Join(db.People, c => c.PersonId, p => p.Id, (c, p) => new { c.Name, Person = p.Name, c.ReadAt }).ToListAsync(ct);
         // Connected, and not even its list has been read.

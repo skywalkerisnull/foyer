@@ -12,6 +12,7 @@ namespace Feeding.Module.Web;
 /// <summary>What of Feeding is on for one child, on that child's page. Kept, checked and written down by Foyer: it's asked as the person, so its rules decide who may.</summary>
 public sealed class ChildsFeatures(HttpClient http, ILogger<ChildsFeatures> log)
 {
+    /// <summary>The child's page waits for this, and is of use without it.</summary>
     public static readonly TimeSpan Limit = TimeSpan.FromSeconds(3);
 
     // As proto/foyer/home/v1/settings.proto has them.

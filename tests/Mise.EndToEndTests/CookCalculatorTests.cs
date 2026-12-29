@@ -286,6 +286,27 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    /// <summary>A meal's time on a day the clocks change, before and after they do, at a time that doesn't exist and at one that comes twice.</summary>
+    [Theory]
+    [InlineData("Australia/Sydney", "2026-10-03", "18:00")]
+    [InlineData("Australia/Sydney", "2026-10-04", "18:00")]
+    [InlineData("Australia/Sydney", "2026-10-04", "02:30")]
+    [InlineData("Australia/Sydney", "2027-04-03", "18:00")]
+    [InlineData("Australia/Sydney", "2027-04-04", "02:30")]
+    [InlineData("America/New_York", "2026-03-08", "05:00")]
+    [InlineData("America/New_York", "2026-03-08", "02:30")]
+    [InlineData("America/New_York", "2026-11-01", "01:30")]
+    [InlineData("Pacific/Auckland", "2026-09-26", "18:00")]
+    [InlineData("Australia/Brisbane", "2026-10-03", "18:00")]
+    public async Task A_meal_is_at_the_same_moment_when_the_clocks_change(string zone, string date, string time)
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        var ours = Mise.Server.Plans.ServeTimes.At(DateOnly.Parse(date, System.Globalization.CultureInfo.InvariantCulture), TimeOnly.Parse(time, System.Globalization.CultureInfo.InvariantCulture), TimeZoneInfo.FindSystemTimeZoneById(zone));
+        Assert.Equal(ours.ToUnixTimeMilliseconds(), await page.EvaluateAsync<long>("([zone, date, time]) => { window.miseCalc.setZone(zone); return window.miseCalc.at(date, time); }", new object[] { zone, date, time }));
+        await page.Context.CloseAsync();
+    }
+
     [Theory, InlineData("12"), InlineData("24")]
     public async Task Times_are_said_by_the_same_clock(string clock)
     {

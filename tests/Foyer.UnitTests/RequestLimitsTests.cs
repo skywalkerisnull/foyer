@@ -47,8 +47,8 @@ public sealed class RequestLimitsTests : IDisposable
         limits = Limits(modules, out settings);
     }
 
-    private static RequestLimits Limits(ModuleSet modules, out SettingsReader settings) =>
-        new(settings = new(modules), modules, new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance);
+    private static RequestLimits Limits(ModuleSet modules, out SettingsReader settings, bool givesBack = false) =>
+        new(settings = new(modules), modules, new(Keys, TimeProvider.System), new ModelProof(Keys, TimeProvider.System), new SignInAt(), TimeProvider.System, NullLogger<RequestLimits>.Instance, givesBack);
 
     public void Dispose() => limits.Dispose();
 
@@ -72,17 +72,17 @@ public sealed class RequestLimitsTests : IDisposable
     public void Each_person_is_counted_alone_and_the_home_never_together()
     {
         // One stops at about their own; the others at the same address, a child and whoever is only signing in, don't notice.
-        Assert.InRange(Through(() => Asked("/alpha/plan", Someone("alex")), 5000), 3000, 3200);
+        Assert.Equal(3000, Through(() => Asked("/alpha/plan", Someone("alex")), 5000));
         Assert.Equal(2000, Through(() => Asked("/alpha/plan", Someone("robin", Roles.Child)), 2000));
         Assert.Equal(200, Through(() => Asked("/alpha/plan"), 200));
         // Nor does going elsewhere give anyone more.
-        Assert.InRange(Through(() => Asked("/alpha/plan", Someone("alex"), "198.51.100.1"), 1000), 0, 100);
+        Assert.Equal(0, Through(() => Asked("/alpha/plan", Someone("alex"), "198.51.100.1"), 1000));
     }
 
     [Fact]
     public void An_assistant_never_uses_up_its_persons()
     {
-        Assert.InRange(Through(() => Asked("/mcp", Someone("alex", assistant: "helper")), 2000), 600, 700);
+        Assert.Equal(600, Through(() => Asked("/mcp", Someone("alex", assistant: "helper")), 2000));
         Assert.Equal(100, Through(() => Asked("/mcp", Someone("alex", assistant: "other")), 100));
         Assert.Equal(1000, Through(() => Asked("/alpha/plan", Someone("alex")), 1000));
     }
@@ -90,7 +90,7 @@ public sealed class RequestLimitsTests : IDisposable
     [Fact]
     public void Signed_out_is_by_address_and_the_least()
     {
-        Assert.InRange(Through(() => Asked("/"), 1000), 300, 340);
+        Assert.Equal(300, Through(() => Asked("/"), 1000));
         Assert.Equal(100, Through(() => Asked("/", from: "198.51.100.1"), 100));
         // Signed in without a place here is no better than signed out.
         Assert.Equal(RequestLimits.SignedOut, limits.Now(Asked("/", new(new ClaimsIdentity([new("sub", "who")], "test"))))!.Value.By);
@@ -106,8 +106,11 @@ public sealed class RequestLimitsTests : IDisposable
         // Though the address has nothing left for the rest, signing in still goes.
         Through(() => Asked("/"), 1000);
         Assert.Null(limits.Take(counted));
-        Assert.InRange(Enumerable.Range(0, 100).Count(_ => limits.Take(counted) is null), 29, 32);
-        Assert.InRange(limits.Take(counted)!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
+        // With the one above, 30.
+        Assert.Equal(29, Enumerable.Range(0, 100).Count(_ => limits.Take(counted) is null));
+        // How long until there's another.
+        using var usual = Limits(new ModuleSet([new Watched()], new ConfigurationBuilder().Build()), out _, givesBack: true);
+        Assert.InRange(Enumerable.Range(0, 100).Select(_ => usual.Take(counted)).First(w => w is not null)!.Value, TimeSpan.FromSeconds(1), TimeSpan.FromMinutes(1));
     }
 
     [Theory]
@@ -137,10 +140,12 @@ public sealed class RequestLimitsTests : IDisposable
             return context;
         }
 
+        // In the middle: the last letter can stand for bits that aren't read.
+        static string Flipped(string word) => word[..(word.Length / 2)] + (word[word.Length / 2] == 'A' ? 'B' : 'A') + word[(word.Length / 2 + 1)..];
         var own = new OwnCall(Keys, TimeProvider.System).Word();
         Assert.Null(limits.Now(With(OwnCall.Header, own)));
         Assert.Null(limits.Now(With(ModelProof.Header, new ModelProof(Keys, TimeProvider.System).Make("/a", []))));
-        foreach (var forged in new[] { "", "yes", own[..^2] + "AA", new OwnCall(new EphemeralDataProtectionProvider(), TimeProvider.System).Word(), Keys.CreateProtector("foyer.model-question.v1").Protect("1"), new('x', 5000) }) Assert.NotNull(limits.Now(With(OwnCall.Header, forged)));
+        foreach (var forged in new[] { "", "yes", Flipped(own), new OwnCall(new EphemeralDataProtectionProvider(), TimeProvider.System).Word(), Keys.CreateProtector("foyer.model-question.v1").Protect("1"), new('x', 5000) }) Assert.NotNull(limits.Now(With(OwnCall.Header, forged)));
     }
 
     [Fact]
@@ -190,9 +195,9 @@ public sealed class RequestLimitsTests : IDisposable
             HttpContext One() => Asked(limit == RequestLimits.SignIn ? "/signin-oidc" : "/alpha/plan", limit == RequestLimits.Person ? Someone("alex") : limit == RequestLimits.Assistant ? Someone("alex", assistant: "helper") : null);
             int Go(int tries) => Enumerable.Range(0, tries).Count(_ => limits.Take((limits.BeforeSignIn(One()) ?? limits.Now(One()))!.Value) is null);
             Go(settings.Get((Setting<int>)limit) * 2);
-            Assert.InRange(Go(10), 0, 2);
+            Assert.Equal(0, Go(10));
             settings.TakeUp(new([new(limit.Id, From.Platform, null, "", new(limit.Least.ToString(System.Globalization.CultureInfo.InvariantCulture)))], new Dictionary<string, Guid>(), 1));
-            Assert.InRange(Go(limit.Least * 2), limit.Least, limit.Least + limit.Least / 10 + 2);
+            Assert.Equal(limit.Least, Go(limit.Least * 2));
         }
     }
 
