@@ -143,8 +143,7 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
         {
             Signals.Step.PlainAverage => HindsightKind.PlainAverage,
             Signals.Step.Recent => HindsightKind.SeldomAndLarge,
-            Signals.Step.UsualSizes => HindsightKind.UsualSizes,
-            _ => HindsightKind.Levels,
+            _ => HindsightKind.UsualSizes,
         },
         Used = step.IsUsed, Since = step.Since?.ToProto(), WeeklyOffCents = step.WeeklyOffCents,
     };
@@ -193,7 +192,6 @@ public sealed class ForecastRunner(ProsperaDbContext db, HouseholdClock clock, P
                     Kind = g.Kind, Name = g.Name, AccountId = $"{g.AccountId}", ItemId = $"{g.ItemId}", Message = g.Message, WeeklyCents = g.WeeklyCents,
                     HistoryFrom = g.Over?.From.ToProto(), HistoryTo = g.Over?.To.ToProto(), TransferSuggestions = g.TransferSuggestions,
                     OneOffs = { g.OneOffs.Select(o => new ForecastOneOff { Date = o.On.ToProto(), Cents = o.Cents, Category = o.Category, Unusual = o.Why == Signals.LeftOutFor.UnusualForItsFlow }) },
-                    ChangedOn = g.Before?.On.ToProto(), WeeklyBeforeCents = g.Before?.WeeklyCents ?? 0,
                 }),
                 // Only a run knows when a loan is cleared.
                 view.Warnings.Where(w => w.Kind == WarningKind.EnvelopeFreed).Select(w => new ForecastGap

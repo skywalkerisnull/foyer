@@ -218,7 +218,7 @@ public class PlanningSettingsTests
 
         Assert.Equal((1, 0, 1), (LeftOut(Usual.Home), LeftOut(With(ProsperaSettings.UnusualCaution, "OnlyWhatIsPlain")), LeftOut(With(ProsperaSettings.UnusualCaution, "More"))));
 
-        int LeftOut(HomeChoices home) => Prospera.Server.Forecasts.Signals.SignalFinder.Find([flow], payments, new Dictionary<Guid, DateOnly>(), PlanBuilder.CautionOf(home)).Flows[0].LeftOut.Count;
+        int LeftOut(HomeChoices home) => Prospera.Server.Forecasts.Signals.SignalFinder.Find([flow], payments, PlanBuilder.CautionOf(home)).Flows[0].LeftOut.Count;
     }
 
     [Fact, Setting("prospera.index_month"), Setting("prospera.index_day")]

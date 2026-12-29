@@ -56,7 +56,7 @@ public class ItemsBeforeTests
         ForecastGapKind[] once = [ForecastGapKind.OneOffSpendingLeftOut, ForecastGapKind.OneOffIncomeLeftOut, ForecastGapKind.OneOffTransferLeftOut];
         var other = new Gap(ForecastGapKind.SpendingFromHistory, "Joint", "The average of these weeks.");
 
-        var told = PlanBuilder.ForAssistant([.. once.Select(k => new Gap(k, "Joint", "$900.00 is far more than usual.") { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel")] }), new(ForecastGapKind.LevelChanged, "Rent", "It rose."), other]);
+        var told = PlanBuilder.ForAssistant([.. once.Select(k => new Gap(k, "Joint", "$900.00 is far more than usual.") { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel")] }), other]);
 
         Assert.Equal([.. once, other.Kind], told.Select(g => g.Kind));
         Assert.All(told.SkipLast(1), g => Assert.Equal(("", 0), (g.Message, g.OneOffs.Count)));

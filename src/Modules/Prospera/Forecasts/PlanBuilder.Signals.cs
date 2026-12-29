@@ -23,9 +23,9 @@ internal sealed record Judged(IReadOnlyList<JudgedStep> Steps, int Days)
 {
     public static Judged? Of(Signals.HouseholdSignals found)
     {
-        if (found.Stands < Signals.Hindsight.LeastStands || found.Steps is not [var sizes, var levels]) return null;
+        if (found.Stands < Signals.Hindsight.LeastStands || found.Steps is not [var sizes]) return null;
         return new([new(Step.PlainAverage, false, null, Weekly(found.Plain)), new(Step.Recent, true, null, Weekly(sizes.Without)),
-            new(sizes.Step, sizes.IsUsed, sizes.Since, Weekly(sizes.With)), new(levels.Step, levels.IsUsed, levels.Since, Weekly(levels.With))], found.Stands);
+            new(sizes.Step, sizes.IsUsed, sizes.Since, Weekly(sizes.With))], found.Stands);
 
         long Weekly(Signals.Errors errors) => (long)(errors.OffCents / (found.Stands * Signals.Hindsight.WeeksJudged));
     }
@@ -33,64 +33,27 @@ internal sealed record Judged(IReadOnlyList<JudgedStep> Steps, int Days)
 
 public sealed partial class PlanBuilder
 {
-    /// <summary>One of the flows an average is made of, and for spending and income the lines of it in the recent weeks.</summary>
-    private sealed record SplitFlow(Signals.PaymentFlow Flow, IReadOnlyList<HistoryLine> Lines);
-
     /// <summary>What moved between two accounts. The flows, one from each, are only there when they are averaged.</summary>
-    private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To)> Moves, SplitFlow? Forward, SplitFlow? Backward);
+    private sealed record PairMoves(Guid One, Guid Two, IReadOnlyList<(DateOnly Date, long Cents, Guid From, Guid To)> Moves, Signals.PaymentFlow? Forward, Signals.PaymentFlow? Backward);
 
-    /// <summary>The flows of one average whose figures are of the same weeks.</summary>
-    private sealed record SameWeeks(Weeks Weeks, IReadOnlyList<(SplitFlow Of, Signals.FlowSignal Signal)> Flows)
+    /// <summary>What a budget earns or spends, or what moves one way between two accounts, by its flows.</summary>
+    private sealed record Average(IReadOnlyList<Signals.FlowSignal> Flows)
     {
-        public IEnumerable<HistoryLine> Lines => Flows.SelectMany(f => f.Of.Lines).Where(l => l.Date >= Weeks.From && l.Date <= Weeks.To);
+        public IReadOnlyList<long> Once { get; } = [.. Flows.SelectMany(f => f.Goes.Once)];
+        public IReadOnlyList<long> Unsure { get; } = [.. Flows.SelectMany(f => f.Goes.Unsure)];
+        public IReadOnlyList<long> Seldom { get; } = [.. Flows.SelectMany(f => f.Goes.Seldom)];
 
-        public IEnumerable<Payment> Payments => Flows.SelectMany(f => f.Of.Flow.Payments).Where(p => p.On >= Weeks.From && p.On <= Weeks.To);
-
-        public long Counted(Guid payment) => Flows.Sum(f => f.Signal.Goes.Counted.GetValueOrDefault(payment));
-    }
-
-    /// <summary>What a budget earns or spends, or what moves one way between two accounts, by its flows. One that changed is of fewer weeks than the others.</summary>
-    private sealed record Average(IReadOnlyList<(SplitFlow Of, Signals.FlowSignal Signal)> Flows)
-    {
-        public IReadOnlyList<long> Once { get; } = [.. Flows.SelectMany(f => f.Signal.Goes.Once)];
-        public IReadOnlyList<long> Unsure { get; } = [.. Flows.SelectMany(f => f.Signal.Goes.Unsure)];
-        public IReadOnlyList<long> Seldom { get; } = [.. Flows.SelectMany(f => f.Signal.Goes.Seldom)];
-
-        /// <summary>The one-offs, oldest first. What came before a change isn't one.</summary>
-        public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.Signal.LeftOut.Where(l => l.Why != LeftOutFor.BeforeTheChange).Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Signal.Flow.Name))).OrderBy(o => o.On)];
+        /// <summary>The one-offs, oldest first.</summary>
+        public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name))).OrderBy(o => o.On)];
 
         /// <summary>What it all comes to over some weeks.</summary>
-        public long For(Weeks weeks) => Flows.Sum(f => f.Signal.For(weeks.Count));
+        public long For(Weeks weeks) => Flows.Sum(f => f.For(weeks.Count));
 
-        /// <summary>
-        /// Works something out for those of the same weeks, each over its own, and gives what that comes to over others. What a recurring item stands for must come off the
-        /// same weeks that its payments are averaged over.
-        /// </summary>
-        public long Over(Weeks weeks, Func<SameWeeks, long> of) => Flows.GroupBy(f => f.Signal.Over).Sum(g => Rates.Portion(of(new(g.Key, [.. g])), weeks.Count, g.Key.Count));
+        /// <summary>What a payment is in it for, all its parts together.</summary>
+        public long Counted(Guid payment) => Flows.Sum(f => f.Goes.Counted.GetValueOrDefault(payment));
     }
 
     internal static Signals.Caution CautionOf(HomeChoices home) => Enum.Parse<Signals.Caution>(home.Get(ProsperaSettings.UnusualCaution));
-
-    /// <summary>What changed, never whose or what for beyond the category's name.</summary>
-    private static string WhatIs(Signals.PaymentFlow flow) => (flow.MoneyOut, flow.Name) switch
-    {
-        (true, "") => "Spending without a category",
-        (false, "") => "Money in without a category",
-        (true, var name) => name,
-        (false, var name) => $"Money in as {name}",
-    };
-
-    private static void TellChange(Signals.FlowSignal signal, string what, Guid? account, List<Gap> gaps)
-    {
-        if (signal.Change is not { } change) return;
-        var (before, now, on) = (Web.MoneyText.Dollars(change.FromWeeklyCents), Web.MoneyText.Dollars(change.ToWeeklyCents), Date(change.On));
-        gaps.Add(new(ForecastGapKind.LevelChanged, what, change switch
-        {
-            { ToWeeklyCents: 0 } => $"{what}, besides what is recurring, came to about {before} a week until {on}, and to nothing since, so it is taken to be over.",
-            { FromWeeklyCents: 0 } => $"{what} began in the week of {on}, and comes to about {now} a week, so the forecast goes by the weeks since.",
-            _ => $"{what} went from about {before} a week to {now} in the week of {on}, so the forecast goes by the weeks since.",
-        }, account, WeeklyCents: change.ToWeeklyCents, Over: signal.Over) { Before = (change.On, change.FromWeeklyCents) });
-    }
 
     /// <summary>
     /// The payments from before the recent weeks that recurring items stand for, whenever the items begin. As <see cref="RecurringAsync"/> has it for those in the weeks, an item
@@ -113,7 +76,7 @@ public sealed partial class PlanBuilder
         return taken;
     }
 
-    /// <summary>What an assistant is told of the gaps: neither what is about tax, nor what was left out, what changed or why (ADR-0004). That something was left out it may know, not what.</summary>
-    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind) && g.Kind != ForecastGapKind.LevelChanged)
+    /// <summary>What an assistant is told of the gaps: neither what is about tax, nor what was left out or why (ADR-0004). That something was left out it may know, not what.</summary>
+    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind))
         .Select(g => g.Kind is ForecastGapKind.OneOffSpendingLeftOut or ForecastGapKind.OneOffIncomeLeftOut or ForecastGapKind.OneOffTransferLeftOut ? g with { Message = "", OneOffs = [] } : g)];
 }

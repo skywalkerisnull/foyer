@@ -7,9 +7,8 @@ namespace Prospera.Server.Forecasts.Signals;
 /// <param name="Weeks">Those that its average is of now. How it would have done before is judged with as many.</param>
 /// <param name="Since">When its records begin, whether or not it had a payment then.</param>
 /// <param name="IsTransfer">Whether it is between two accounts, and so has no words to go by and only its own payments to be like.</param>
-/// <param name="Latest">The last day that both accounts of a transfer have records for. Null is when the household's say it.</param>
 /// <param name="Group">What it was split from: a budget's money one way. The ordinary rule goes by all of that together, so with nothing found it says what it would without a split. Null is alone.</param>
-internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, DateOnly? Latest = null, string? Group = null);
+internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, string? Group = null);
 
 /// <summary>The rule for ordinary weeks that the steps build on. Everything it is given is from before the day it is asked on.</summary>
 /// <param name="payments">Those in the weeks that are to count, of all flows of its group.</param>
@@ -25,13 +24,9 @@ internal sealed class Records
     private readonly Dictionary<(int Way, string Words), Payment[]> bySaying;
     private readonly Dictionary<(int Way, Guid Account), Payment[]> byAccount;
 
-    private readonly IReadOnlyDictionary<Guid, DateOnly> latest;
-
     /// <param name="all">What a payment that isn't a transfer can be like.</param>
-    /// <param name="latest">The last day each account has anything on.</param>
-    public Records(IEnumerable<Payment> all, IReadOnlyDictionary<Guid, DateOnly> latest)
+    public Records(IEnumerable<Payment> all)
     {
-        this.latest = latest;
         var words = new Dictionary<string, string>();
         var known = all.Where(p => p.Cents != 0).Select(p =>
         {
@@ -85,9 +80,6 @@ internal sealed class Records
             return false;
         }
     }
-
-    /// <summary>Whether an account has records up to a day, or to a few days before it. One whose file wasn't imported lately hasn't stopped being paid from.</summary>
-    public bool GoTo(DateOnly day, Guid account) => !latest.TryGetValue(account, out var last) || last.AddDays(7) > day;
 
     /// <summary>The first that isn't smaller than a part of it.</summary>
     private static int First(Payment[] from, long size, int part, int whole)
@@ -195,26 +187,8 @@ internal sealed class Known
         ? Ever.Any(m => Math.Sign(m.Cents) == Math.Sign(one.Cents) && 3 * Int128.Abs(m.Cents) >= Math.Abs(one.Cents) && Math.Abs(m.Cents) <= 3 * Int128.Abs(one.Cents) && Math.Abs(m.On.DayNumber - one.On.DayNumber) >= UsualSizes.DaysApart)
         : records.HasLike(one, alikeBefore);
 
-    private readonly Dictionary<Caution, Estimate> usual = [];
-
-    /// <summary>What it comes to without what is unusual. Where the level didn't change, that is the answer to the next step too.</summary>
-    public Estimate WithUsualSizes(Caution caution, Func<Estimate> work) => usual.TryGetValue(caution, out var said) ? said : usual[caution] = work();
-
     /// <summary>All that some of its payments could be like.</summary>
     public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some) => records.Near(some, alikeBefore);
-
-    /// <summary>Whether the accounts that some of its payments are on have records up to a day.</summary>
-    public bool GoTo(DateOnly day, ReadOnlySpan<Payment> some)
-    {
-        if (Flow.IsTransfer) return Flow.Latest is not { } both || both.AddDays(7) > day;
-        var seen = Guid.Empty;
-        foreach (var one in some)
-        {
-            if (one.Account != seen && !records.GoTo(day, seen = one.Account)) return false;
-        }
-
-        return true;
-    }
 
     /// <summary>Where the first is that isn't before a day.</summary>
     internal static int Position(Payment[] all, DateOnly day)

@@ -7,7 +7,7 @@ namespace Prospera.UnitTests.Signals;
 internal sealed record KnownFlow(PaymentFlow Flow, long TruthWeekly);
 
 /// <summary>Records whose truth is known, up to <see cref="InventedHouseholds.Today"/>.</summary>
-internal sealed record InventedHousehold(IReadOnlyList<KnownFlow> Known, IReadOnlyDictionary<Guid, DateOnly> Latest)
+internal sealed record InventedHousehold(IReadOnlyList<KnownFlow> Known)
 {
     public IReadOnlyList<PaymentFlow> Flows => [.. Known.Select(k => k.Flow)];
 
@@ -55,7 +55,6 @@ internal static class InventedHouseholds
         private readonly Random random = new(seed);
         private readonly DateOnly since = Today.AddDays(-7 * weeks);
         private readonly List<KnownFlow> flows = [];
-        private readonly Dictionary<Guid, DateOnly> latest = [];
         private readonly Guid everyday = Id(seed, 1), joint = Id(seed, 2);
         private int ids;
 
@@ -88,8 +87,8 @@ internal static class InventedHouseholds
             }
         }
 
-        private void Add(string name, bool moneyOut, IEnumerable<Payment> payments, long truth, bool isTransfer = false, DateOnly? both = null) =>
-            flows.Add(new(new(name, moneyOut, [.. payments.Where(p => p.On >= since && p.On < Today)], new(WeeksAgo(Math.Min(13, weeks)), Today.AddDays(-1)), since, isTransfer, both, isTransfer ? null : moneyOut ? "out" : "in"), truth));
+        private void Add(string name, bool moneyOut, IEnumerable<Payment> payments, long truth, bool isTransfer = false) =>
+            flows.Add(new(new(name, moneyOut, [.. payments.Where(p => p.On >= since && p.On < Today)], new(WeeksAgo(Math.Min(13, weeks)), Today.AddDays(-1)), since, isTransfer, isTransfer ? null : moneyOut ? "out" : "in"), truth));
 
         /// <summary>Adds to what a flow has, without a change to what goes on.</summary>
         private void AddTo(string name, params Payment[] more)
@@ -180,7 +179,7 @@ internal static class InventedHouseholds
         public Maker Quiet()
         {
             var last = new DateOnly(2026, 7, random.Next(1, 29));
-            Add("to the quiet account", false, Every(7, since.AddDays(1), last).Select(d => Paid(d, 200_00, "")), 0, isTransfer: true, both: last);
+            Add("to the quiet account", false, Every(7, since.AddDays(1), last).Select(d => Paid(d, 200_00, "")), 0, isTransfer: true);
             return this;
         }
 
@@ -228,10 +227,6 @@ internal static class InventedHouseholds
             return this;
         }
 
-        public InventedHousehold Done()
-        {
-            foreach (var account in flows.SelectMany(f => f.Flow.Payments).Select(p => p.Account).Distinct()) latest[account] = Today.AddDays(-1);
-            return new(flows, latest);
-        }
+        public InventedHousehold Done() => new(flows);
     }
 }

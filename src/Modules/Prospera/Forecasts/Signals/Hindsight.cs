@@ -25,7 +25,7 @@ internal static class Hindsight
     public const int MostStands = 26;
 
     /// <summary>How far back anything here looks for what is summed: a year before the first day stood on. What a payment can be like goes back to the first record.</summary>
-    public const int WeeksRead = WeeksJudged + (WeeksApart * (MostStands + 1)) + Levels.WeeksBack;
+    public const int WeeksRead = WeeksJudged + (WeeksApart * (MostStands + 1)) + UsualSizes.WeeksOfSizes;
 
     /// <summary>With fewer nobody can say which way does better.</summary>
     public const int LeastStands = 4;

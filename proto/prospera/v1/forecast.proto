@@ -733,8 +733,6 @@ enum HindsightKind {
   HINDSIGHT_KIND_SELDOM_AND_LARGE = 2;
   // What is far more than usual for its category, and like nothing before, doesn't count either.
   HINDSIGHT_KIND_USUAL_SIZES = 3;
-  // Where an amount changed for good, only the weeks since count.
-  HINDSIGHT_KIND_LEVELS = 4;
 }
 
 // How far off one way would have been.
@@ -1059,16 +1057,13 @@ enum ForecastGapKind {
   // Transfers between two accounts that nothing else was like aren't repeated. The
   // account is the one the money went to, or the one it left when the other has no transactions here.
   FORECAST_GAP_KIND_ONE_OFF_TRANSFER_LEFT_OUT = 33;
-  // What a category or a transfer comes to changed for good in the weeks averaged, so only those since count. The amount is what it
-  // comes to a week since.
-  FORECAST_GAP_KIND_LEVEL_CHANGED = 34;
 }
 
 // Something a forecast lacks, took for granted or left out.
 message ForecastGap {
   // What it is.
   ForecastGapKind kind = 1;
-  // The name of the account, item or budget. The joint budget is "Joint". For a change, what changed.
+  // The name of the account, item or budget. The joint budget is "Joint".
   string name = 2;
   // The account's id, or empty.
   string account_id = 3;
@@ -1087,10 +1082,6 @@ message ForecastGap {
   int32 transfer_suggestions = 9;
   // For one-offs, each of them, oldest first.
   repeated ForecastOneOff one_offs = 10;
-  // For a change, the Monday of the first week at the new level. Not set otherwise.
-  google.type.Date changed_on = 11;
-  // For a change, what it came to a week before.
-  int64 weekly_before_cents = 12;
 }
 
 // A payment or transfer that a forecast doesn't repeat.

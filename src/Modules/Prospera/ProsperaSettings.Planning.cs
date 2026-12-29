@@ -92,7 +92,7 @@ internal static partial class ProsperaSettings
 
     // No is the rule there was before: a payment of $1,000 or more that is far bigger than all the rest is still left out.
     public static readonly Setting<bool> LeaveOutUnusual = Homes(Setting.Flag("prospera.leave_out_unusual", Section + nameof(LeaveOutUnusual), "Forecasts leave out what's unusual",
-        "Payments far bigger than usual for their category aren't repeated, and where an amount changed for good, only the weeks since count. If no, only the very largest one-offs are left out.", true)) with { Group = Forecasts };
+        "Payments far bigger than usual for their category aren't repeated. If no, only the very largest one-offs are left out.", true)) with { Group = Forecasts };
 
     // The values are the names in Caution: four, three and two and a half spreads.
     public static readonly Setting<string> UnusualCaution = Homes(Setting.Choice("prospera.unusual_caution", Section + nameof(UnusualCaution), "How much forecasts leave out",
