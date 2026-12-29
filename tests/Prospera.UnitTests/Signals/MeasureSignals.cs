@@ -13,7 +13,8 @@ public class MeasureSignals
     internal static long Off(InventedHousehold household, Estimator way)
     {
         var records = new Records(household.Records, household.Latest);
-        return household.Known.Sum(k => Math.Abs((way(Known.Now(k.Flow, records))?.For(1) ?? 0) - k.TruthWeekly));
+        var groups = household.Flows.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
+        return household.Known.Sum(k => Math.Abs((way(k.Flow.Group is { } group ? Known.Now(k.Flow, groups[group], records) : Known.Now(k.Flow, records))?.For(1) ?? 0) - k.TruthWeekly));
     }
 
     [Fact]
@@ -36,12 +37,12 @@ public class MeasureSignals
         static int Used(List<(InventedHousehold House, HouseholdSignals Signals)> some) => some.Count(f => f.Signals.Used == Step.Levels);
         Estimator Lv(LevelRule rule) => Estimators.Of(Step.Levels, Caution.Usual, Estimators.AsItIs, rule);
         var text = new StringBuilder("dollars a week from the truth, mean over seeds; hs = hindsight error in % of money moved\n");
-        text.AppendLine($"{"",-28}" + string.Concat(ways.Keys.Select(k => $"{k,9}")) + $"{"chosen",9}{"unless-",9} | levels used | hs: plain recent usual levels");
+        text.AppendLine($"{"",-28}" + string.Concat(ways.Keys.Select(k => $"{k,9}")) + $"{"chosen",9} | levels used | hs: plain recent usual levels");
         foreach (var (name, make) in InventedHouseholds.All)
         {
             var all = seeds.Select(make).ToList();
-            var (gated, free) = (all.ConvertAll(h => (House: h, Signals: SignalFinder.Find(h.Flows, h.Records, h.Latest))), all.ConvertAll(h => (House: h, Signals: SignalFinder.Find(h.Flows, h.Records, h.Latest, levelsUnlessWorse: true))));
-            text.Append($"{name,-28}" + string.Concat(ways.Values.Select(w => $"{all.Average(h => Off(h, w)) / 100,9:0.00}")) + $"{Mean(gated),9:0.00}{Mean(free),9:0.00} | {Used(gated),5} {Used(free),5} | ");
+            var gated = all.ConvertAll(h => (House: h, Signals: SignalFinder.Find(h.Flows, h.Records, h.Latest)));
+            text.Append($"{name,-28}" + string.Concat(ways.Values.Select(w => $"{all.Average(h => Off(h, w)) / 100,9:0.00}")) + $"{Mean(gated),9:0.00} | {Used(gated),11} | ");
             text.AppendLine($"{gated.Average(f => f.Signals.Plain.PartBp) / 100,6:0.0} {gated.Average(f => f.Signals.Steps[0].Without.PartBp) / 100,6:0.0} {gated.Average(f => f.Signals.Steps[0].With.PartBp) / 100,6:0.0} {gated.Average(f => f.Signals.Steps[1].With.PartBp) / 100,6:0.0}");
         }
 

@@ -24,7 +24,13 @@ namespace Prospera.Server.Forecasts;
 /// <param name="Over">For an average, the days it is of.</param>
 /// <param name="Ends">For what an item's end frees, its last date. It is only worth saying of a run that goes on after it.</param>
 /// <param name="TransferSuggestions">How many repayments in an average look like transfers that nobody has linked.</param>
-internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0, DateOnly? Ends = null);
+internal sealed record Gap(ForecastGapKind Kind, string Name, string Message, Guid? AccountId = null, Guid? ItemId = null, long WeeklyCents = 0, Weeks? Over = null, int TransferSuggestions = 0, DateOnly? Ends = null)
+{
+    /// <summary>For one-offs, each of them.</summary>
+    public IReadOnlyList<LargeOnce> OneOffs { get; init; } = [];
+    /// <summary>For a change of level, when it was, and what it came to a week before.</summary>
+    public (DateOnly On, long WeeklyCents)? Before { get; init; }
+}
 
 /// <summary>What a loan with terms is repaid in a year: by those, and by recurring transfers.</summary>
 internal sealed record LoanRepaid(long TermsCents, long RecurringCents, Schedule Repayments);
@@ -32,8 +38,9 @@ internal sealed record LoanRepaid(long TermsCents, long RecurringCents, Schedule
 /// <param name="ValuedOn">The date of the recorded value an account's opening balance is from, for those that go by values.</param>
 /// <param name="EnteredGrowth">The growth rates that were entered for an account itself, not taken from the assumptions.</param>
 /// <param name="Kinds">What each of the household's accounts is.</param>
+/// <param name="Judged">How well its averages would have done. Null when that is turned off, or the records are too short.</param>
 internal sealed record BuiltPlan(Plan Plan, IReadOnlyList<Gap> Gaps, IReadOnlyDictionary<Guid, DateOnly> ValuedOn, IReadOnlyDictionary<Guid, AccountKind> Kinds,
-    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth)
+    AssumptionsEntity Assumptions, IReadOnlyDictionary<Guid, int> EnteredGrowth, Judged? Judged = null)
 {
     /// <summary>The same plan, run to a day. What was read for it is the same however far it goes.</summary>
     public BuiltPlan Until(DateOnly end) => this with { Plan = Plan with { End = end }, Gaps = [.. Gaps.Where(g => !(g.Ends >= end))] };
@@ -238,8 +245,9 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 InterestYearlyCents: interest.GetValueOrDefault(r.PropertyAccountId), InterestUntil: r.LoanAccountId is { } owed ? paidDown.GetValueOrDefault(owed)?.Last : null))],
             new PlanAssumptions(RisesOn(home), assumptions.InflationBp, assumptions.WageGrowthBp, null, assumptions.SettlementMonth, assumptions.SettlementDay), new(paysBefore, flowsBefore, await EarnedAsync(accounts, open, start, gaps, ct)));
         var valued = opening.Where(b => b.Value.ValueDate is not null && open.ContainsKey(b.Key)).ToDictionary(b => b.Key, b => b.Value.ValueDate!.Value);
-        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind))]);
-        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered);
+        // An assistant has better figures for it, and neither what was left out nor why.
+        if (withoutTax) (plan, gaps) = (WithoutTax(plan), [.. gaps.Where(g => !AboutTax.Contains(g.Kind) && g.Kind != ForecastGapKind.LevelChanged).Select(g => g.OneOffs.Count == 0 ? g : g with { OneOffs = [] })]);
+        return new(plan, gaps, valued, stored.ToDictionary(a => a.Id, a => a.Kind), assumptions, entered, withoutTax ? null : history.Judged);
     }
 
     /// <summary>

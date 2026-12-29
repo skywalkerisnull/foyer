@@ -3,15 +3,16 @@ namespace Prospera.Server.Forecasts.Signals;
 /// <summary>What one average is made of: one budget's spending in a category, its money in by category, or what moved one way between two accounts. What recurring items stand for isn't in it.</summary>
 /// <param name="Name">What tells it from the others. It is only handed back.</param>
 /// <param name="MoneyOut">Which sign its payments have. One can have the other, as a refund does. Transfers are positive, so for them this is false.</param>
-/// <param name="Payments">All there are, not only recent ones, in any order.</param>
+/// <param name="Payments">All there are, not only recent ones, in any order. A part of a split payment has the payment's id, and is there once for all that the flow has of it.</param>
 /// <param name="Weeks">Those that its average is of now. How it would have done before is judged with as many.</param>
 /// <param name="Since">When its records begin, whether or not it had a payment then.</param>
 /// <param name="IsTransfer">Whether it is between two accounts, and so has no words to go by and only its own payments to be like.</param>
 /// <param name="Latest">The last day that both accounts of a transfer have records for. Null is when the household's say it.</param>
-internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, DateOnly? Latest = null);
+/// <param name="Group">What it was split from: a budget's money one way. The ordinary rule goes by all of that together, so with nothing found it says what it would without a split. Null is alone.</param>
+internal sealed record PaymentFlow(string Name, bool MoneyOut, IReadOnlyList<Payment> Payments, Weeks Weeks, DateOnly Since, bool IsTransfer = false, DateOnly? Latest = null, string? Group = null);
 
 /// <summary>The rule for ordinary weeks that the steps build on. Everything it is given is from before the day it is asked on.</summary>
-/// <param name="payments">Those in the weeks that are to count.</param>
+/// <param name="payments">Those in the weeks that are to count, of all flows of its group.</param>
 /// <param name="alike">All that any of them could be like. For a transfer, all its flow's payments that are to count.</param>
 internal delegate GoingOn OrdinaryRule(PaymentFlow flow, IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> alike, Weeks weeks);
 
@@ -103,6 +104,30 @@ internal sealed class Records
     }
 }
 
+/// <summary>What the flows of a group come to together, with the parts of a split payment as one, and what the ordinary rule said of it.</summary>
+internal sealed class Whole
+{
+    private readonly Payment[] all;
+    private readonly Dictionary<(DateOnly Before, Weeks Weeks), GoingOn> said = [];
+
+    public Whole(IEnumerable<PaymentFlow> flows)
+    {
+        all = [.. flows.SelectMany(f => f.Payments).GroupBy(p => p.Id).Select(g => g.Count() == 1 ? g.First() : g.First() with { Cents = g.Sum(p => p.Cents) }).Where(p => p.Cents != 0).OrderBy(p => p.On).ThenBy(p => p.Id)];
+        Cents = all.ToDictionary(p => p.Id, p => p.Cents);
+    }
+
+    public IReadOnlyDictionary<Guid, long> Cents { get; }
+
+    public ArraySegment<Payment> In(Weeks weeks, DateOnly before)
+    {
+        var from = Known.Position(all, weeks.From);
+        var to = weeks.To < before ? weeks.To.AddDays(1) : before;
+        return new(all, from, Math.Max(0, Known.Position(all, to) - from));
+    }
+
+    public GoingOn Remember(DateOnly before, Weeks weeks, Func<GoingOn> rule) => said.TryGetValue((before, weeks), out var known) ? known : said[(before, weeks)] = rule();
+}
+
 /// <summary>What was known of a flow on a day. It is all that an estimator is given, and it has no way to anything on that day or after.</summary>
 internal sealed class Known
 {
@@ -110,12 +135,13 @@ internal sealed class Known
     private readonly int count;
     private readonly Records records;
     private readonly DateOnly alikeBefore;
-    private readonly Dictionary<Weeks, GoingOn> remembered = [];
+    private readonly Whole whole;
+    private readonly bool isNow;
 
-    private Known(PaymentFlow flow, Payment[] all, Records records, DateOnly before, DateOnly alikeBefore)
+    private Known(PaymentFlow flow, Payment[] all, Whole whole, Records records, DateOnly before, bool isNow)
     {
-        (Flow, this.all, this.records, Before, this.alikeBefore) = (flow, all, records, before, alikeBefore);
-        count = Position(before);
+        (Flow, this.all, this.whole, this.records, Before, this.isNow, alikeBefore) = (flow, all, whole, records, before, isNow, isNow ? DateOnly.MaxValue : before);
+        count = Position(all, before);
     }
 
     /// <summary>What it is, without its payments.</summary>
@@ -125,11 +151,16 @@ internal sealed class Known
     public DateOnly Before { get; }
 
     /// <summary>For now. What came after the last full week isn't counted, but one that counts can be like it.</summary>
-    public static Known Now(PaymentFlow flow, Records records) =>
-        new(flow with { Payments = [] }, [.. flow.Payments.Where(p => p.Cents != 0).OrderBy(p => p.On).ThenBy(p => p.Id)], records, flow.Weeks.To.AddDays(1), DateOnly.MaxValue);
+    public static Known Now(PaymentFlow flow, Records records) => Now(flow, new([flow]), records);
+
+    public static Known Now(PaymentFlow flow, Whole whole, Records records) =>
+        new(flow with { Payments = [] }, [.. flow.Payments.Where(p => p.Cents != 0).OrderBy(p => p.On).ThenBy(p => p.Id)], whole, records, flow.Weeks.To.AddDays(1), true);
 
     /// <summary>For an earlier day.</summary>
-    public Known On(DateOnly day) => day <= Before ? new(Flow, all, records, day, day) : throw new ArgumentOutOfRangeException(nameof(day));
+    public Known On(DateOnly day) => day <= Before ? new(Flow, all, whole, records, day, false) : throw new ArgumentOutOfRangeException(nameof(day));
+
+    /// <summary>The weeks that its average is of on the day: for now those it was given, and as many for an earlier day.</summary>
+    public Weeks? Usual => isNow ? Flow.Weeks : Last(Flow.Weeks.Count);
 
     /// <summary>The last weeks before the day, as many as there are records for at most. Null when there isn't a full one.</summary>
     public Weeks? Last(int most)
@@ -144,19 +175,30 @@ internal sealed class Known
     /// <summary>Its payments in some weeks, oldest first.</summary>
     public ArraySegment<Payment> In(Weeks weeks)
     {
-        var from = Math.Min(Position(weeks.From), count);
-        return new(all, from, Math.Max(from, Math.Min(Position(weeks.To.AddDays(1)), count)) - from);
+        var from = Math.Min(Position(all, weeks.From), count);
+        return new(all, from, Math.Max(from, Math.Min(Position(all, weeks.To.AddDays(1)), count)) - from);
     }
 
     /// <summary>All its payments that were known.</summary>
     public ArraySegment<Payment> Ever => new(all, 0, count);
 
-    /// <summary>What the ordinary rule says of all payments of some weeks. Most steps leave out nothing most of the time, and then ask the same.</summary>
-    public GoingOn Ordinarily(Weeks weeks, Func<GoingOn> rule) => remembered.TryGetValue(weeks, out var said) ? said : remembered[weeks] = rule();
+    /// <summary>Its group's payments in some weeks, whole.</summary>
+    public ArraySegment<Payment> Group(Weeks weeks) => whole.In(weeks, Before);
+
+    /// <summary>What all of a payment came to that this flow may have a part of.</summary>
+    public long WholeOf(Payment part) => whole.Cents.GetValueOrDefault(part.Id);
+
+    /// <summary>What the ordinary rule says of all payments of its group in some weeks. Every flow of the group asks the same, and so do most steps.</summary>
+    public GoingOn Ordinarily(Weeks weeks, Func<GoingOn> rule) => whole.Remember(alikeBefore, weeks, rule);
 
     public bool HasLike(Payment one) => Flow.IsTransfer
         ? Ever.Any(m => Math.Sign(m.Cents) == Math.Sign(one.Cents) && 3 * Int128.Abs(m.Cents) >= Math.Abs(one.Cents) && Math.Abs(m.Cents) <= 3 * Int128.Abs(one.Cents) && Math.Abs(m.On.DayNumber - one.On.DayNumber) >= UsualSizes.DaysApart)
         : records.HasLike(one, alikeBefore);
+
+    private readonly Dictionary<Caution, Estimate> usual = [];
+
+    /// <summary>What it comes to without what is unusual. Where the level didn't change, that is the answer to the next step too.</summary>
+    public Estimate WithUsualSizes(Caution caution, Func<Estimate> work) => usual.TryGetValue(caution, out var said) ? said : usual[caution] = work();
 
     /// <summary>All that some of its payments could be like.</summary>
     public IReadOnlyCollection<Payment> Near(IReadOnlyCollection<Payment> some) => records.Near(some, alikeBefore);
@@ -174,7 +216,8 @@ internal sealed class Known
         return true;
     }
 
-    private int Position(DateOnly day)
+    /// <summary>Where the first is that isn't before a day.</summary>
+    internal static int Position(Payment[] all, DateOnly day)
     {
         var (low, high) = (0, all.Length);
         while (low < high)

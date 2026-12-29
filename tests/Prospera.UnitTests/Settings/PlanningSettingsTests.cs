@@ -208,6 +208,19 @@ public class PlanningSettingsTests
         Assert.Equal("1 year", Horizons.Words(Horizons.Offered(With<IReadOnlyList<int>>(ProsperaSettings.Horizons, [1]))));
     }
 
+    /// <summary>Groceries of $100 to $300 a fortnight, and one of $450: plain enough for all but the most careful.</summary>
+    [Fact, Setting("prospera.unusual_caution")]
+    public void How_much_is_left_out_is_chosen()
+    {
+        long[] sizes = [-100_00, -150_00, -200_00, -250_00, -300_00];
+        List<Payment> payments = [.. Enumerable.Range(0, 50).Select(i => new Payment(Guid.NewGuid(), Everyday, Today.AddDays((-14 * i) - 3), sizes[i % 5], "Any Market")), new(Guid.NewGuid(), Everyday, Today.AddDays(-30), -450_00, "A party")];
+        var flow = new Prospera.Server.Forecasts.Signals.PaymentFlow("groceries", true, payments, new(Today.AddDays(-91), Today.AddDays(-1)), Today.AddDays(-728));
+
+        Assert.Equal((1, 0, 1), (LeftOut(Usual.Home), LeftOut(With(ProsperaSettings.UnusualCaution, "OnlyWhatIsPlain")), LeftOut(With(ProsperaSettings.UnusualCaution, "More"))));
+
+        int LeftOut(HomeChoices home) => Prospera.Server.Forecasts.Signals.SignalFinder.Find([flow], payments, new Dictionary<Guid, DateOnly>(), PlanBuilder.CautionOf(home)).Flows[0].LeftOut.Count;
+    }
+
     [Fact, Setting("prospera.index_month"), Setting("prospera.index_day")]
     public void Prices_rise_on_the_day_chosen()
     {

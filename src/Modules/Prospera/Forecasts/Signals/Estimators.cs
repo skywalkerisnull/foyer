@@ -38,18 +38,23 @@ internal static class Estimators
 
     /// <summary>What there is without any of this, on what is settled for it.</summary>
     public static GoingOn AsItIs(PaymentFlow flow, IReadOnlyCollection<Payment> payments, IReadOnlyCollection<Payment> alike, Weeks weeks) =>
-        flow.IsTransfer ? RecentPayments.Moved(alike, weeks) : RecentPayments.Of(payments, alike, weeks, flow.MoneyOut, flow.Since);
+        flow.IsTransfer ? RecentPayments.Moved(alike, weeks, flow.Since) : RecentPayments.Of(payments, alike, weeks, flow.MoneyOut, flow.Since);
 
     public static Estimator Of(Step step, Caution caution, OrdinaryRule ordinary, LevelRule? levels = null) => known =>
     {
-        if (known.Last(known.Flow.Weeks.Count) is not { } weeks) return null;
+        if (known.Usual is not { } weeks) return null;
         if (step == Step.PlainAverage) return new(weeks, Plain(known.In(weeks)), [], null);
         var changed = step == Step.Levels ? Levels.Changed(known, levels ?? LevelRule.Settled) : null;
         // One from before the weeks changes nothing: they are all at the new level.
         if (changed > weeks.From) weeks = weeks with { From = changed.Value };
-        else changed = null;
-        var unusual = step >= Step.UsualSizes ? UsualSizes.Unusual(known, weeks, caution) : [];
-        return Counted(known, weeks, unusual, ordinary, step >= Step.UsualSizes) with { ChangedOn = changed };
+        else if (step == Step.Levels) return known.WithUsualSizes(caution, () => Usual(null));
+        return step == Step.UsualSizes ? known.WithUsualSizes(caution, () => Usual(null)) : Usual(changed);
+
+        Estimate Usual(DateOnly? changed)
+        {
+            var unusual = step >= Step.UsualSizes ? UsualSizes.Unusual(known, weeks, caution) : [];
+            return Counted(known, weeks, unusual, ordinary, step >= Step.UsualSizes) with { ChangedOn = changed };
+        }
     };
 
     private static GoingOn Plain(ArraySegment<Payment> payments) => new(payments.Sum(p => p.Cents), [], [], payments.ToDictionary(p => p.Id, p => p.Cents), []);
@@ -57,12 +62,45 @@ internal static class Estimators
     private static Estimate Counted(Known known, Weeks weeks, IReadOnlyList<Payment> unusual, OrdinaryRule ordinary, bool isAdjusted)
     {
         var without = unusual.Select(p => p.Id).ToHashSet();
-        var payments = without.Count == 0 ? (IReadOnlyCollection<Payment>)known.In(weeks) : [.. known.In(weeks).Where(p => !without.Contains(p.Id))];
-        var goes = without.Count == 0 ? known.Ordinarily(weeks, Rule) : Rule();
+        IReadOnlyCollection<Payment> payments = without.Count == 0 ? known.In(weeks) : [.. known.In(weeks).Where(p => !without.Contains(p.Id))];
+        var goes = Own(known, without.Count == 0 ? known.Ordinarily(weeks, Rule) : Rule(), payments);
         if (isAdjusted) goes = WithoutWhatIsMissing(goes, payments, weeks);
         return new(weeks, unusual.Count == 0 ? goes : goes with { Once = [.. goes.Once, .. unusual.Select(p => Math.Abs(p.Cents))] }, unusual, null);
 
-        GoingOn Rule() => ordinary(known.Flow, payments, known.Flow.IsTransfer ? (without.Count == 0 ? known.Ever : [.. known.Ever.Where(p => !without.Contains(p.Id))]) : known.Near(payments), weeks);
+        GoingOn Rule()
+        {
+            if (known.Flow.IsTransfer) return ordinary(known.Flow, payments, without.Count == 0 ? known.Ever : [.. known.Ever.Where(p => !without.Contains(p.Id))], weeks);
+            // Only this flow's part of a split payment is left out.
+            var parts = unusual.ToLookup(p => p.Id, p => p.Cents);
+            IReadOnlyCollection<Payment> all = without.Count == 0 ? known.Group(weeks) : [.. known.Group(weeks).Select(p => p with { Cents = p.Cents - parts[p.Id].Sum() }).Where(p => p.Cents != 0)];
+            return ordinary(known.Flow, all, known.Near(all), weeks);
+        }
+    }
+
+    /// <summary>This flow's part of what the rule said of its group.</summary>
+    private static GoingOn Own(Known known, GoingOn goes, IReadOnlyCollection<Payment> own)
+    {
+        // The usual case for one that is alone.
+        if (known.Flow.Group is null) return goes;
+        var (cents, once, unsure, seldom, counted) = (0L, new List<long>(), new List<long>(), new List<long>(), new Dictionary<Guid, long>());
+        foreach (var part in own)
+        {
+            var (size, all) = (Math.Abs(part.Cents), known.WholeOf(part));
+            // Two parts that cancel out are nothing together, and each still counts for its category.
+            var whole = all == 0 ? part.Cents : goes.Counted.TryGetValue(part.Id, out var said) ? said : (long?)null;
+            if (whole is not { } counts)
+            {
+                once.Add(size);
+                continue;
+            }
+
+            var its = all is 0 || all == part.Cents ? counts : Rates.Portion(Math.Sign(all) * counts, part.Cents, Math.Abs(all));
+            if (Math.Abs(counts) < Math.Abs(all) && goes.Seldom.Contains(Math.Abs(all))) seldom.Add(size);
+            if (goes.Unsure.Contains(Math.Abs(all))) unsure.Add(size);
+            cents += counted[part.Id] = its;
+        }
+
+        return new(cents, once, unsure, counted, seldom);
     }
 
     /// <summary>

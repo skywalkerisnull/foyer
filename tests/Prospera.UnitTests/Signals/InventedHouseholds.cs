@@ -89,7 +89,7 @@ internal static class InventedHouseholds
         }
 
         private void Add(string name, bool moneyOut, IEnumerable<Payment> payments, long truth, bool isTransfer = false, DateOnly? both = null) =>
-            flows.Add(new(new(name, moneyOut, [.. payments.Where(p => p.On >= since && p.On < Today)], new(WeeksAgo(Math.Min(13, weeks)), Today.AddDays(-1)), since, isTransfer, both), truth));
+            flows.Add(new(new(name, moneyOut, [.. payments.Where(p => p.On >= since && p.On < Today)], new(WeeksAgo(Math.Min(13, weeks)), Today.AddDays(-1)), since, isTransfer, both, isTransfer ? null : moneyOut ? "out" : "in"), truth));
 
         /// <summary>Adds to what a flow has, without a change to what goes on.</summary>
         private void AddTo(string name, params Payment[] more)

@@ -38,6 +38,8 @@ internal static class UsualSizes
         var limit = ((Int128)middle * 10_000) + (Int128.Max((Int128)spread * 14_826, (Int128)middle * 2_500) * (int)caution / 10);
         return [.. known.In(weeks).Where(p =>
         {
+            // What a transfer paid back is taken off it, whatever it comes to.
+            if (known.Flow.IsTransfer && p.Cents < 0) return false;
             var size = Math.Abs(p.Cents);
             // A refund isn't among the sizes, so what it is worth is held against all of them.
             var rest = total - (p.Cents < 0 == known.Flow.MoneyOut ? size : 0);

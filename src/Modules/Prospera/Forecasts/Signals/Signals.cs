@@ -24,18 +24,21 @@ internal sealed record LeftOut(Payment Payment, LeftOutFor Why);
 /// <param name="Change">The change that <paramref name="Over"/> begins with, if any.</param>
 internal sealed record FlowSignal(PaymentFlow Flow, Weeks Over, GoingOn Goes, IReadOnlyList<LeftOut> LeftOut, LevelChange? Change)
 {
+    /// <summary>What it comes to over so many weeks, with the sign of its payments.</summary>
+    public long For(int weeks) => Forecasting.Rates.Portion(Goes.Cents, weeks, Over.Count);
+
     /// <summary>What it comes to a week, without a sign, rounded as <see cref="Weeks.Average"/> does.</summary>
     public long WeeklyCents => Over.Average(Flow.MoneyOut ? -Goes.Cents : Goes.Cents, Flow.MoneyOut || Flow.IsTransfer);
 }
 
 /// <summary>Whether a step is used for the household, and what says so.</summary>
-/// <param name="Since">The day it was last begun or stopped: when the 13 weeks that said so were over. Null when it is as it was at first.</param>
+/// <param name="Since">The day it last stopped or began again: when the 13 weeks that said so were over. Null when it is as it was at first.</param>
 /// <param name="With">How far off it would have been, over all days stood on.</param>
 /// <param name="Without">How far off what was used without it would have been.</param>
 internal sealed record StepUse(Step Step, bool IsUsed, DateOnly? Since, Errors With, Errors Without);
 
 /// <param name="Used">The way that is used for all flows.</param>
-/// <param name="Steps">Those there was a choice of, in the order they build on each other. None when all is turned off.</param>
+/// <param name="Steps">Those there was a choice of, in the order they build on each other. None when all is turned off, and then no days were stood on.</param>
 /// <param name="Plain">How far off the plain average would have been.</param>
 /// <param name="Stands">How many days were stood on. With fewer than <see cref="Hindsight.LeastStands"/> nothing was chosen by them.</param>
 internal sealed record HouseholdSignals(IReadOnlyList<FlowSignal> Flows, Step Used, IReadOnlyList<StepUse> Steps, Errors Plain, int Stands);
@@ -45,20 +48,20 @@ internal static class SignalFinder
 {
     /// <param name="records">What the household has paid or been paid besides transfers, of <see cref="RecentPayments.LeastAlikeCents"/> or more: what a payment can be like.</param>
     /// <param name="latest">The last day each account has anything on. What stopped on one whose file is behind hasn't stopped.</param>
-    /// <param name="isOn">Whether anything is left out at all. If not, it is the plain average.</param>
+    /// <param name="isOn">Whether the steps are used at all. If not, it is the ordinary rule, and nothing is judged.</param>
     /// <param name="ordinary">The rule that the steps build on. Null is <see cref="Estimators.AsItIs"/>.</param>
-    /// <param name="levelsUnlessWorse">Whether changes of level count from the fourth day stood on, until they are worse by a tenth. Otherwise they wait until they are better by a tenth, which one flow's change seldom makes a whole household.</param>
-    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, IReadOnlyDictionary<Guid, DateOnly> latest, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null, bool levelsUnlessWorse = false)
+    public static HouseholdSignals Find(IReadOnlyList<PaymentFlow> flows, IReadOnlyCollection<Payment> records, IReadOnlyDictionary<Guid, DateOnly> latest, Caution caution = Caution.Usual, bool isOn = true, OrdinaryRule? ordinary = null)
     {
         var rule = ordinary ?? Estimators.AsItIs;
         var known = new Records(records, latest);
-        var now = flows.Select(f => Known.Now(f, known)).ToList();
-        var stands = Hindsight.Stands(flows);
+        var wholes = flows.Where(f => f.Group is not null).GroupBy(f => f.Group!).ToDictionary(g => g.Key, g => new Whole(g));
+        var now = flows.Select(f => f.Group is null ? Known.Now(f, known) : Known.Now(f, wholes[f.Group], known)).ToList();
+        var stands = isOn ? Hindsight.Stands(flows) : [];
         Dictionary<Step, Estimator> ways = Enum.GetValues<Step>().ToDictionary(s => s, s => Estimators.Of(s, caution, rule));
-        List<Step> judged = isOn ? [.. ways.Keys] : [Step.PlainAverage];
+        List<Step> judged = [.. ways.Keys];
         var errors = stands.Select(s => Hindsight.On(s, now, [.. judged.Select(j => ways[j])])).ToList();
         var past = judged.Select((step, i) => (step, i)).ToDictionary(j => j.step, j => errors.ConvertAll(e => e[j.i]));
-        var (used, steps) = isOn ? Choice.Of(stands, past, levelsUnlessWorse) : (Step.PlainAverage, []);
+        var (used, steps) = isOn ? Choice.Of(stands, past) : (Step.Recent, []);
         return new([.. now.Zip(flows, (k, f) => Signal(k, f, ways[used], ways[Step.UsualSizes]))], used, steps, Sum(past[Step.PlainAverage]), stands.Count);
     }
 
@@ -79,17 +82,18 @@ internal static class SignalFinder
 }
 
 /// <summary>
-/// Which steps a household uses. A step begins only when it would have been better by a tenth, and stops only when it would have been worse by a tenth, so that one more import
+/// Which steps a household uses. They are used until they would have been worse by a tenth, and one that stopped begins again only when it would have been better by a tenth, so that one more import
 /// doesn't change it back and forth. What was used before isn't stored: it is gone through again from the oldest day.
 /// </summary>
 internal static class Choice
 {
     /// <param name="past">For each way, how far off it would have been on each of the days.</param>
-    public static (Step Used, IReadOnlyList<StepUse> Steps) Of(IReadOnlyList<DateOnly> stands, IReadOnlyDictionary<Step, List<Errors>> past, bool levelsUnlessWorse = false)
+    public static (Step Used, IReadOnlyList<StepUse> Steps) Of(IReadOnlyList<DateOnly> stands, IReadOnlyDictionary<Step, List<Errors>> past)
     {
         var sums = past.ToDictionary(p => p.Key, _ => new Errors());
-        // Leaving out what is unusual is safe on short records, since it asks for half a year by itself.
-        var (sizes, levels) = (new State(true), new State(levelsUnlessWorse && stands.Count >= Hindsight.LeastStands));
+        // Both are used until they are shown to be worse. Leaving out what is unusual is safe on short records, since it asks for half a year by itself. Changes of level wait until
+        // there are days enough to be judged by. Waiting until they were better by a tenth, one flow's change would hardly ever make a whole household.
+        var (sizes, levels) = (new State(true), new State(stands.Count >= Hindsight.LeastStands));
         for (var i = 0; i < stands.Count; i++)
         {
             foreach (var (step, errors) in past) sums[step] += errors[i];

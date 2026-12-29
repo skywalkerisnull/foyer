@@ -25,7 +25,7 @@ public class SignalTests
 
     public static TheoryData<string> Households => [.. InventedHouseholds.All.Keys];
 
-    private static HouseholdSignals Find(InventedHousehold h, bool levelsUnlessWorse = false) => SignalFinder.Find(h.Flows, h.Records, h.Latest, levelsUnlessWorse: levelsUnlessWorse);
+    private static HouseholdSignals Find(InventedHousehold h) => SignalFinder.Find(h.Flows, h.Records, h.Latest);
 
     /// <summary>The rule at the bottom is asked for every step on every day stood on, and is never given a payment from that day or later.</summary>
     [Theory]
@@ -113,7 +113,7 @@ public class SignalTests
     [Fact]
     public void Noise_alone_has_nothing_to_find()
     {
-        var found = Enumerable.Range(2_000, 100).Select(InventedHouseholds.Noise).Select(h => Find(h, levelsUnlessWorse: true)).ToList();
+        var found = Enumerable.Range(2_000, 100).Select(InventedHouseholds.Noise).Select(h => Find(h)).ToList();
 
         Assert.All(found, f => Assert.Equal(Step.Levels, f.Used));
         var (changes, unusual) = (found.Count(f => f.Flows.Any(s => s.Change is not null)), found.Count(f => f.Flows.Any(s => s.LeftOut.Any(l => l.Why != LeftOutFor.BeforeTheChange))));
@@ -160,15 +160,77 @@ public class SignalTests
         Assert.Equal(by, new[] { Caution.More, Caution.Usual, Caution.OnlyWhatIsPlain }.Count(c => Now(flow, Step.UsualSizes, c).Unusual.Count > 0));
     }
 
-    [Fact]
-    public void Turned_off_it_is_the_plain_average()
+    /// <summary>What the forecast did before any of this: the ordinary rule over a budget's whole spending, however it is split by category here.</summary>
+    [Theory]
+    [MemberData(nameof(Households))]
+    public void Turned_off_it_is_the_rule_there_was(string name)
     {
-        var household = InventedHouseholds.All["car, holiday, refund"](1);
+        for (var seed = 0; seed < 10; seed++)
+        {
+            var household = InventedHouseholds.All[name](seed);
 
-        var found = SignalFinder.Find(household.Flows, household.Records, household.Latest, isOn: false);
+            var found = SignalFinder.Find(household.Flows, household.Records, household.Latest, isOn: false);
 
-        Assert.Equal((Step.PlainAverage, 0), (found.Used, found.Steps.Count));
-        Assert.All(found.Flows, f => Assert.Equal((f.Flow.Payments.Where(p => p.On >= f.Flow.Weeks.From).Sum(p => p.Cents), 0), (f.Goes.Cents, f.LeftOut.Count)));
+            Assert.Equal((Step.Recent, 0, 0), (found.Used, found.Steps.Count, found.Stands));
+            foreach (var group in found.Flows.GroupBy(f => f.Flow.Group ?? f.Flow.Name))
+            {
+                var flow = group.First().Flow;
+                var all = group.SelectMany(f => f.Flow.Payments).ToList();
+                var then = flow.IsTransfer ? RecentPayments.Moved(all, flow.Weeks, flow.Since) : RecentPayments.Of([.. all.Where(p => p.On >= flow.Weeks.From && p.On <= flow.Weeks.To)], household.Records, flow.Weeks, flow.MoneyOut, flow.Since);
+                Assert.Equal((then.Cents, then.Once.Count, then.Seldom.Count), (group.Sum(f => f.For(flow.Weeks.Count)), group.Sum(f => f.Goes.Once.Count), group.Sum(f => f.Goes.Seldom.Count)));
+                Assert.All(group, f => Assert.Null(f.Change));
+            }
+        }
+    }
+
+    /// <summary>One payment of $900 for two things: each category has its part of what the rule says of all of it, to the cent.</summary>
+    [Fact]
+    public void A_split_payment_is_one_for_the_rule_and_two_for_its_categories()
+    {
+        var (one, other) = (Paid(Today.AddDays(-20), -600_01, "Any Store"), Paid(Today.AddDays(-20), -299_99, "Any Store"));
+        other = other with { Id = one.Id };
+        var before = Paid(Today.AddDays(-20 - 182), -900_00, "Any Store");
+        PaymentFlow The(string name, params Payment[] some) => Out(some) with { Name = name, Group = "out" };
+
+        var found = SignalFinder.Find([The("tools", one), The("garden", other)], [before, one with { Cents = -900_00 }], new Dictionary<Guid, DateOnly>());
+
+        // Two in half a year: 91 of 182 days, so half of it.
+        Assert.Equal((-300_01, -150_00), (found.Flows[0].Goes.Cents, found.Flows[1].Goes.Cents));
+        Assert.Equal((600_01, 299_99), (Assert.Single(found.Flows[0].Goes.Seldom), Assert.Single(found.Flows[1].Goes.Seldom)));
+    }
+
+    /// <summary>
+    /// What happens now, and isn't right: with nothing else to go by, a first pay from a new employer is like nothing before, so it is left out until the second comes. It is
+    /// said, with a way to add it. Beside the pays of an old job it counts at once.
+    /// </summary>
+    [Fact]
+    public void A_first_pay_can_look_like_a_one_off_until_the_second()
+    {
+        var interest = Enumerable.Range(0, 24).Select(m => Paid(Today.AddDays((-30 * m) - 2), 12_00, "Interest paid")).ToList();
+        var first = Paid(Today.AddDays(-16), 3_700_00, "New Employer");
+        var second = Paid(Today.AddDays(-2), 3_700_00, "New Employer");
+        FlowSignal The(params IEnumerable<Payment> some) => Assert.Single(SignalFinder.Find([Out(some) with { MoneyOut = false }], [.. some.Where(p => p.Cents >= RecentPayments.LeastAlikeCents)], new Dictionary<Guid, DateOnly>()).Flows);
+
+        Assert.Equal(first, Assert.Single(The([.. interest, first]).LeftOut).Payment);
+        Assert.Empty(The([.. interest, first, second]).LeftOut);
+        // The old pays stopped a fortnight before the new one began, and then two months before.
+        Assert.Empty(The([.. Enumerable.Range(2, 40).Select(i => Paid(Today.AddDays(-14 * i), 2_600_00, "Old Employer")), first]).LeftOut);
+        Assert.Contains(The([.. Enumerable.Range(5, 40).Select(i => Paid(Today.AddDays(-14 * i), 2_600_00, "Old Employer")), first]).LeftOut, l => l.Payment == first);
+    }
+
+    /// <summary>
+    /// What happens now, and isn't right: a shop that someone gave another category five weeks ago is a fall in one and a rise in the other, though nothing changed. What is spent
+    /// in all stays the same.
+    /// </summary>
+    [Fact]
+    public void Another_category_for_a_shop_looks_like_two_changes()
+    {
+        var (before, since) = (Out(Weekly(104, 5, -200_00)) with { Name = "groceries", Group = "out" }, Out(Weekly(5, 0, -200_00)) with { Name = "household", Group = "out" });
+
+        var found = SignalFinder.Find([before, since], [.. before.Payments, .. since.Payments], new Dictionary<Guid, DateOnly>()).Flows;
+
+        Assert.Equal([(200_00L, 0L), (0L, 200_00L)], found.Select(f => (f.Change!.FromWeeklyCents, f.Change.ToWeeklyCents)));
+        Assert.Equal(200_00, found.Sum(f => f.WeeklyCents));
     }
 
     /// <summary>$500 until five weeks ago, and $600 elsewhere since: never $1,100, and never more than either. After one payment the average goes on as it was.</summary>
@@ -193,7 +255,7 @@ public class SignalTests
     {
         var flow = Out([.. Weekly(104, 8, -300_00), .. Weekly(8, 0, -400_00)]);
 
-        var said = Assert.Single(SignalFinder.Find([flow], [.. flow.Payments], new Dictionary<Guid, DateOnly>(), levelsUnlessWorse: true).Flows);
+        var said = Assert.Single(SignalFinder.Find([flow], [.. flow.Payments], new Dictionary<Guid, DateOnly>()).Flows);
 
         Assert.Equal((new LevelChange(Today.AddDays(-56), 300_00, 400_00), 400_00, 8), (said.Change, said.WeeklyCents, said.Over.Count));
         Assert.Equal(5, said.LeftOut.Count(l => l.Why == LeftOutFor.BeforeTheChange));
@@ -256,7 +318,7 @@ public class SignalTests
     {
         var flow = Out([.. Weekly(104, 0, -10_000_000_000_000_000), Paid(Today.AddDays(-2), 900_000_000_000_000_000, "Back")]);
 
-        var found = SignalFinder.Find([flow], [.. flow.Payments], new Dictionary<Guid, DateOnly>(), levelsUnlessWorse: true);
+        var found = SignalFinder.Find([flow], [.. flow.Payments], new Dictionary<Guid, DateOnly>());
 
         Assert.Equal(10_000_000_000_000_000, found.Flows[0].WeeklyCents);
     }
@@ -268,24 +330,26 @@ public class SignalTests
         return Choice.Of(stands, new Dictionary<Step, List<Errors>> { [Step.PlainAverage] = Each(_ => 100), [Step.Recent] = Each(_ => 100), [Step.UsualSizes] = Each(_ => 100), [Step.Levels] = Each(l => l) });
     }
 
-    /// <summary>It begins at a tenth better over all the days so far, stays while it is less than a tenth worse, and then stops.</summary>
+    /// <summary>It is used from the fourth day, stops at a tenth worse over all the days so far, and begins again at a tenth better.</summary>
     [Fact]
     public void A_step_does_not_flip()
     {
+        // With three days nobody can say.
         Assert.Equal(Step.UsualSizes, Chosen(0, 0, 0).Item1);
-        Assert.Equal(Step.UsualSizes, Chosen(91, 91, 91, 91, 91).Item1);
-        var (used, steps) = Chosen(90, 90, 90, 90, 100, 100, 130);
-        Assert.Equal((Step.Levels, true, Today.AddDays((28 * 3) + 91)), (used, steps[1].IsUsed, steps[1].Since));
-        Assert.Equal((new Errors(690, 7_000), new Errors(700, 7_000)), (steps[1].With, steps[1].Without));
-        (used, steps) = Chosen(90, 90, 90, 90, 200, 200);
-        Assert.Equal((Step.UsualSizes, false, Today.AddDays((28 * 4) + 91)), (used, steps[1].IsUsed, steps[1].Since));
+        var (used, steps) = Chosen(109, 109, 109, 109);
+        Assert.Equal((Step.Levels, true, null), (used, steps[1].IsUsed, steps[1].Since));
+        Assert.Equal((new Errors(436, 4_000), new Errors(400, 4_000)), (steps[1].With, steps[1].Without));
+        (used, steps) = Chosen(110, 110, 110, 110, 100);
+        Assert.Equal((Step.UsualSizes, false, Today.AddDays((28 * 3) + 91)), (used, steps[1].IsUsed, steps[1].Since));
+        // 640 of 700 is less than a tenth better, and 700 of 800 is more.
+        Assert.Equal(Step.UsualSizes, Chosen(110, 110, 110, 110, 100, 50, 50).Item1);
+        (used, steps) = Chosen(110, 110, 110, 110, 100, 50, 50, 60);
+        Assert.Equal((Step.Levels, Today.AddDays((28 * 7) + 91)), (used, steps[1].Since));
     }
 
     /// <summary>The same household looked at each week for half a year. Records only grow, so the days stood on are the same but for a new one each fourth week.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void The_choice_stays_from_week_to_week(bool levelsUnlessWorse)
+    [Fact]
+    public void The_choice_stays_from_week_to_week()
     {
         var changes = 0;
         foreach (var household in InventedHouseholds.All.Values.Select(make => make(8)))
@@ -295,7 +359,7 @@ public class SignalTests
             {
                 var to = Today.AddDays((-7 * ago) - 1);
                 var flows = household.Flows.Where(f => f.Weeks.Count == 13).Select(f => f with { Weeks = new(to.AddDays(-90), to), Payments = [.. f.Payments.Where(p => p.On <= to)] }).ToList();
-                var used = SignalFinder.Find(flows, [.. household.Records.Where(p => p.On <= to)], household.Latest, levelsUnlessWorse: levelsUnlessWorse).Used;
+                var used = SignalFinder.Find(flows, [.. household.Records.Where(p => p.On <= to)], household.Latest).Used;
                 if (before is not null && used != before) changes++;
                 before = used;
             }
@@ -303,6 +367,41 @@ public class SignalTests
 
         // Of 468 weeks.
         Assert.InRange(changes, 0, 9);
+    }
+
+    /// <summary>A transfer that also paid a budget back is less by that. However much it was, it comes off, or money would be made from nothing.</summary>
+    [Fact]
+    public void What_a_transfer_paid_back_always_comes_off()
+    {
+        var flow = new PaymentFlow("any", false, [.. Weekly(104, 0, 200_00, ""), Paid(Today.AddDays(-9), -5_000_00, "")], Recent, Today.AddDays(-728), IsTransfer: true);
+
+        Assert.Equal((13 * 200_00) - 5_000_00, Now(flow, Step.UsualSizes).Goes.Cents);
+    }
+
+    /// <summary>Ten years of a household: 100,000 payments in 60 categories and 10 ways between accounts, of which the last three and a half years are summed, as the forecast reads them.</summary>
+    [Fact]
+    public void Ten_years_add_little_to_a_forecast()
+    {
+        var random = new Random(1);
+        var read = Today.AddDays(-7 * Hindsight.WeeksRead);
+        Payment One() => Paid(Today.AddDays(-1 - random.Next(3_650)), -(random.Next(12) == 0 ? random.Next(200_00, 3_000_00) : random.Next(5_00, 200_00)), $"Shop {(char)('A' + random.Next(26))}{(char)('A' + random.Next(26))} {random.Next(10_000)}");
+        var spent = Enumerable.Range(0, 60).Select(f => Enumerable.Range(0, 1_600).Select(_ => One()).ToList()).ToList();
+        List<PaymentFlow> flows = [.. spent.Select((s, i) => Out([.. s.Where(p => p.On >= read)], 520) with { Name = $"{i}", Group = $"{i / 20}" }),
+            .. Enumerable.Range(0, 10).Select(i => new PaymentFlow($"t{i}", false, [.. Weekly(400, 0, 200_00 + i, "")], Recent, Today.AddDays(-3_650), IsTransfer: true))];
+        List<Payment> records = [.. spent.SelectMany(s => s).Where(p => Math.Abs(p.Cents) >= RecentPayments.LeastAlikeCents)];
+        SignalFinder.Find(flows[..2], records, new Dictionary<Guid, DateOnly>());
+
+        var (off, on) = (Time(false), Time(true));
+
+        TestContext.Current.TestOutputHelper?.WriteLine($"ten years: {off.TotalMilliseconds:0} ms as it was, {on.TotalMilliseconds:0} ms with this");
+        Assert.True(on < TimeSpan.FromSeconds(3), $"It took {on}.");
+
+        TimeSpan Time(bool isOn)
+        {
+            var timer = Stopwatch.StartNew();
+            SignalFinder.Find(flows, records, new Dictionary<Guid, DateOnly>(), isOn: isOn);
+            return timer.Elapsed;
+        }
     }
 
     [Theory]
