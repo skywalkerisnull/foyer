@@ -157,12 +157,9 @@ public class GiveDoseJourneyTests(Containers containers, Browsers browsers) : Jo
             await Expect(reason).ToBeFocusedAsync();
         }
 
-        async Task<int> DosesAsync() => (await api.GetAsync<ListDosesResponse>($"doses?from={Rest.Ago(3).ToDateTime():yyyy-MM-ddTHH:mm:ssZ}")).Doses.Count;
-
-        await AskedAsync(save => save.ClickAsync());
-        foreach (var said in (ILocator[])[reason.GetByText("There's another dose at"), reason.GetByText("Nothing has been recorded."), anyway])
+        // Not only within the window: the tabs are over the bottom of it.
+        async Task SeenAsync(ILocator said)
         {
-            // Not only within the window: the tabs are over the bottom of it.
             for (var tries = 0; !await said.EvaluateAsync<bool>("el => { const r = el.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && el.contains(at); }"); tries++)
             {
                 Assert.True(tries < 25, $"Out of sight: {said}");
@@ -170,7 +167,18 @@ public class GiveDoseJourneyTests(Containers containers, Browsers browsers) : Jo
             }
         }
 
+        async Task<int> DosesAsync() => (await api.GetAsync<ListDosesResponse>($"doses?from={Rest.Ago(3).ToDateTime():yyyy-MM-ddTHH:mm:ssZ}")).Doses.Count;
+
+        await AskedAsync(save => save.ClickAsync());
+        foreach (var said in (ILocator[])[reason.GetByText("There's another dose at"), reason.GetByText("Nothing has been recorded."), anyway]) await SeenAsync(said);
         await visit.LooksRightAsync($"dose-refused-{width}{(sheet ? "-sheet" : script ? "" : "-plain")}");
+
+        if (script)
+        {
+            // In text twice the size the reason is long, and its box is still in sight.
+            await AskedAsync(async save => { await page.AddStyleTagAsync(new() { Content = "p, label { font-size: 34px !important; line-height: 1.4 !important }" }); await save.ClickAsync(); });
+            await SeenAsync(anyway);
+        }
 
         // Space, and Space again as soon as it can be.
         await AskedAsync(async save => { await save.FocusAsync(); await page.Keyboard.PressAsync(" "); });

@@ -433,7 +433,14 @@
   // "Record it anyway" comes up by Save, or under it. A second tap, or a key still down from the first, was for Save and is no yes.
   const seen = new WeakMap(), asks = el => el.matches?.('[data-asks]');
   let pressed = null;
-  const asked = () => { for (const box of document.querySelectorAll('[data-asks]')) if (!seen.has(box)) seen.set(box, performance.now()); };
+  const asked = () => {
+    for (const box of document.querySelectorAll('[data-asks]')) {
+      if (seen.has(box)) continue;
+      seen.set(box, performance.now());
+      // Once the reason has been put in the middle: in large text it can push its box under the tabs.
+      requestAnimationFrame(() => setTimeout(() => (box.closest('label') ?? box).scrollIntoView({ block: 'nearest' })));
+    }
+  };
   document.addEventListener('click', event => { if (asks(event.target) && !(performance.now() - seen.get(event.target) > 800)) event.preventDefault(); }, true);
   for (const kind of ['keydown', 'keyup']) document.addEventListener(kind, event => {
     if (kind === 'keydown' && !event.repeat) pressed = event.target;

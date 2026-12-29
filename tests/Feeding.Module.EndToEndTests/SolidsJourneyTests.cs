@@ -125,6 +125,15 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await Expect(sure).Not.ToBeCheckedAsync();
         await visit.LooksRightAsync(Named("plan-reacted", script, width));
 
+        // Save pressed twice with Space is no yes: the second goes to whatever has the focus when the question comes up.
+        await Button(page, "Save").FocusAsync();
+        await sure.EvaluateAsync("box => box.dataset.before = ''");
+        await page.Keyboard.PressAsync(" ");
+        await Expect(page.Locator("[name=even_if_reacted_ids]:not([data-before])")).ToHaveCountAsync(1);
+        await Expect(page.Locator("[data-land]:focus")).ToHaveCountAsync(1);
+        await page.Keyboard.PressAsync(" ");
+        await Expect(sure).Not.ToBeCheckedAsync();
+
         // Yes to egg isn't yes to an omelette.
         await YesAsync(sure);
         await Food(page, "Omelette").CheckAsync();
