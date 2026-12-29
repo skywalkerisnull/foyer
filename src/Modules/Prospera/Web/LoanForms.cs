@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
@@ -8,6 +9,13 @@ namespace Prospera.Server.Web;
 internal static class LoanForms
 {
     private const string AccountPage = "/prospera/accounts/{id:guid}";
+
+    /// <summary>The part of an account's page with its terms, where an offer is once it is dismissed.</summary>
+    public const string TermsPart = "forecast";
+
+    /// <summary>The lines of an offer that are ticked.</summary>
+    private static IEnumerable<int> Ticked(IFormCollection form) =>
+        form["lines"].Select(l => int.TryParse(l, NumberStyles.None, CultureInfo.InvariantCulture, out var line) ? line : 0).Where(l => l > 0);
 
     public static void MapLoanForms(this IEndpointRouteBuilder app)
     {
@@ -51,6 +59,28 @@ internal static class LoanForms
             }
 
             return Results.Redirect($"/prospera/accounts/{id}");
+        });
+
+        app.MapForm("/prospera/accounts/{id:guid}/bank-notes/use", AccountPage, async (Guid id, [FromForm] uint version, [FromForm] string? offer, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UseNotedTermsAsync(new() { AccountId = id.ToString(), Version = version, Offer = offer ?? "", Lines = { Ticked(form) } }, ct);
+            return Results.Redirect($"/prospera/accounts/{id}?notes=used");
+        });
+
+        // Only asks: the page says what the ticked lines come to, there where they were ticked. Once dismissed, that is with the terms.
+        app.MapForm("/prospera/accounts/{id:guid}/bank-notes/look", AccountPage, (Guid id, [FromForm] string? offer, [FromForm] string? at, IFormCollection form) =>
+            Results.Redirect($"/prospera/accounts/{id}?offer={Uri.EscapeDataString(offer ?? "")}&lines={string.Join('.', Ticked(form))}#{(at == TermsPart ? TermsPart : "bank-notes")}"));
+
+        app.MapForm("/prospera/accounts/{id:guid}/bank-notes/undo", AccountPage, async (Guid id, [FromForm] uint version, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.UndoNotedTermsAsync(new() { AccountId = id.ToString(), Version = version }, ct);
+            return Results.Redirect($"/prospera/accounts/{id}?notes=undone");
+        });
+
+        app.MapForm("/prospera/accounts/{id:guid}/bank-notes/dismiss", AccountPage, async (Guid id, [FromForm] string? offer, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            await api.DismissNotedTermsAsync(new() { AccountId = id.ToString(), Offer = offer ?? "" }, ct);
+            return Results.Redirect($"/prospera/accounts/{id}?notes=dismissed");
         });
 
         app.MapForm("/prospera/accounts/{id:guid}/paid-from", AccountPage, async (Guid id, [FromForm] uint version, [FromForm(Name = "paid_from_account_id")] string? paidFrom, ProsperaApiClient api, CancellationToken ct) =>

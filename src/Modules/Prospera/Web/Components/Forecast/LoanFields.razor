@@ -2,7 +2,8 @@
 @* A loan's terms, in a PostForm. *@
 <p>Most of this is on a statement or in the bank's app. The balance here is taken to be what you owe today, with the interest charged so far already in it.</p>
 @if (Found is not null) { <p class="small soft">The repayments are filled in from your transactions. Check them.</p> }
-<RateFieldset Rates="Loan.Rates" Today="Today">
+@if (Saved is null && Noted is { Rates.Count: > 0 }) { <p class="small soft">The rate@(Noted.Offsets.Count > 0 ? " and offset accounts are" : " is") from your bank's notes@(Noted.Rates.Count > 1 ? ", and the earlier rates are saved with it" : "").@(" ")Saving a loan's first terms has no Undo, but each can be changed here later.</p> }
+<RateFieldset Rates="@(Saved is null ? Noted?.Rates ?? [] : Loan.Rates)" Today="Today">
     <Field Name="fixed_until" Label="Fixed until (optional)" Type="date" Value="@DayOf(Loan.FixedUntil)" Hint="Leave empty if the rate is variable." />
 </RateFieldset>
 <div class="form-grid">
@@ -24,7 +25,7 @@
     <CashAccountField Name="paid_from_account_id" Label="Repaid from" Names="Names" Value="@Loan.PaidFromAccountId" />
     <Field Name="charge_day" Label="Day of the month interest is charged" Value="@(Loan.ChargeDay == 0 ? "" : $"{Loan.ChargeDay}")" Hint="The 1st when left empty." inputmode="numeric" autocomplete="off" />
 </div>
-<OffsetChoices Names="Names" Today="Today" Saved="@(Loan.OffsetPeriods?.Periods ?? [])" WithEnd="true" ForHome="ForHome" />
+<OffsetChoices Names="Names" Today="Today" Saved="@(Saved is null ? Noted?.Offsets ?? [] : Loan.OffsetPeriods?.Periods ?? [])" WithEnd="true" ForHome="ForHome" />
 
 @code {
     [CascadingParameter] private PostForm Form { get; set; } = null!;
@@ -37,6 +38,9 @@
     [Parameter] public LoanTerms? Saved { get; set; }
     /// <summary>What the household's transactions say about its repayments.</summary>
     [Parameter] public LoanTerms? Found { get; set; }
+
+    /// <summary>The rates and offsets in the bank's notes, for when there are no terms.</summary>
+    [Parameter] public NotedResult? Noted { get; set; }
 
     private LoanTerms Loan => Saved ?? Found ?? new();
     private static string DayOf(Google.Type.Date? date) => date is null ? "" : DayText.ForInput(date.ToDay());

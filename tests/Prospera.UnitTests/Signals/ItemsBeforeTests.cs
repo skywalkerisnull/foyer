@@ -61,12 +61,12 @@ public class ItemsBeforeTests
         ];
         foreach (var kind in Enum.GetValues<ForecastGapKind>())
         {
-            var gap = new Gap(kind, "Joint", "One payment of $900.00 counts for less than it was.", Everyday, WeeklyCents: 123_00) { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel", Everyday)] };
+            var gap = new Gap(kind, "Joint", "One payment of $900.00 counts for less than it was.", Everyday, WeeklyCents: 123_00) { OneOffs = [new(new(2026, 11, 3), 900_00, default, "Fuel", Everyday)], Unsure = [new(new(2026, 11, 4), 24_000_00, default, "Car", Everyday)] };
 
             var told = PlanBuilder.ForAssistant([gap]);
 
             Assert.Equal(never.Contains(kind) ? 0 : 1, told.Count);
-            Assert.All(told, g => Assert.Equal((kind, "Joint", "", 0, 123_00, Everyday), (g.Kind, g.Name, g.Message, g.OneOffs.Count, g.WeeklyCents, g.AccountId)));
+            Assert.All(told, g => Assert.Equal((kind, "Joint", "", 0, 0, 123_00, Everyday), (g.Kind, g.Name, g.Message, g.OneOffs.Count, g.Unsure.Count, g.WeeklyCents, g.AccountId)));
         }
     }
 }
