@@ -378,7 +378,7 @@ public class SignalTests
         Assert.Equal((13 * 200_00) - 5_000_00, Now(flow, Step.UsualSizes).Goes.Cents);
     }
 
-    /// <summary>Ten years of a household: 100,000 payments in 60 categories and 10 ways between accounts, of which the last three and a half years are summed, as the forecast reads them.</summary>
+    /// <summary>Ten years of a household: 100,000 payments in 60 categories and 10 ways between accounts, of which the last three years and four months are summed, as the forecast reads them.</summary>
     [Fact]
     public void Ten_years_add_little_to_a_forecast()
     {

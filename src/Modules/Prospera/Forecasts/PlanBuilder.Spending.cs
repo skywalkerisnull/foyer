@@ -388,7 +388,7 @@ public sealed partial class PlanBuilder
         var owing = await budgetLines.OwingAsync(known[0].Scheme, last, ct);
 
         // The first and last day of each account's records.
-        var kept = await db.Transactions.Where(t => t.Date <= last).GroupBy(t => t.AccountId).Select(g => new { g.Key, First = g.Min(t => t.Date), Latest = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key, ct);
+        var kept = await db.Transactions.GroupBy(t => t.AccountId).Select(g => new { g.Key, First = g.Min(t => t.Date), Latest = g.Max(t => t.Date) }).ToDictionaryAsync(g => g.Key, ct);
         var sides = known.Select(budget =>
         {
             var weeks = budget.History!;
@@ -400,8 +400,8 @@ public sealed partial class PlanBuilder
         }).ToList();
         var pairsOf = await PairsAsync();
         // One choice of how to go by the records, for all of the household's money.
-        var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.SelectMany(p => new[] { p.Forward, p.Backward }).OfType<SplitFlow>()).ToList();
-        var found = Signals.SignalFinder.Find([.. all.Select(a => a.Flow)], records, kept.ToDictionary(k => k.Key, k => k.Value.Latest), CautionOf(home), isOn);
+        var all = sides.SelectMany(s => s.Earned.Concat(s.Spent)).Concat(pairsOf.Where(p => !IsWhole(p)).SelectMany(p => new[] { p.Forward, p.Backward }).OfType<SplitFlow>()).ToList();
+        var found = Signals.SignalFinder.Find([.. all.Select(a => a.Flow)], records, kept.ToDictionary(k => k.Key, k => k.Value.Latest < last ? k.Value.Latest : last), CautionOf(home), isOn);
         // By which they are and not by what is in them: two with nothing would be the same.
         var signals = all.Zip(found.Flows).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
         var its = sides.Select(s => (s.Budget, s.Came, s.Went, Earned: Of(s.Earned), Spent: Of(s.Spent))).ToList();
@@ -606,7 +606,7 @@ public sealed partial class PlanBuilder
                 // A loan's terms say what repays it, and a card's pay all it needs.
                 if (new[] { one, two }.Any(a => byLoan.ContainsKey(a) || repaid.Contains(a)) || known.FirstOrDefault(b => b.Main == one || b.Main == two) is not { History: { } weeks }) return new PairMoves(one, two, moved, null, null);
                 var began = new[] { one, two }.Where(kept.ContainsKey).Select(a => kept[a].First).DefaultIfEmpty(weeks.From).Max();
-                var until = new[] { one, two }.Where(kept.ContainsKey).Select(a => kept[a].Latest).DefaultIfEmpty(weeks.To).Min();
+                var until = new[] { one, two }.Where(kept.ContainsKey).Select(a => kept[a].Latest).Append(last).Min();
                 return new(one, two, moved, Flow(one), Flow(two));
 
                 // What one paid back comes off that one, or it would be left when the transfer is left out.
@@ -623,6 +623,9 @@ public sealed partial class PlanBuilder
                 })], weeks, began, IsTransfer: true, Latest: until), []);
             })];
         }
+
+        // A loan without terms goes on by its own records, which have the one-off, so what pays it must have it too.
+        bool IsWhole(PairMoves pair) => still.Contains(pair.One) || still.Contains(pair.Two);
 
         // Everything a budget earns and spends is on its main account, so its transfers are too.
         Guid At(Guid account) => MainOf(account, budgets) ?? account;
@@ -649,13 +652,11 @@ public sealed partial class PlanBuilder
                 var budget = known.FirstOrDefault(b => b.Main == one || b.Main == two);
                 if (budget is null || pair.Forward is not { } goesOne || pair.Backward is not { } goesTwo) continue;
                 var weeks = budget.History!;
-                // A loan without terms goes on by its own records, which have the one-off, so what pays it must have it too.
-                var isWhole = still.Contains(one) || still.Contains(two);
                 var (forward, backward) = (Moved(goesOne), Moved(goesTwo));
                 var net = RecentPayments.NetMoved(forward.For(weeks), backward.For(weeks), TheirsFor(one), TheirsFor(two));
                 Average Moved(SplitFlow of)
                 {
-                    if (!isWhole) return Of([of]);
+                    if (!IsWhole(pair)) return Of([of]);
                     var recently = of.Flow.Payments.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
                     return new([(of, new(of.Flow, weeks, new(recently.Sum(m => m.Cents), [], [], recently.ToDictionary(m => m.Id, m => m.Cents), []), [], null))]);
                 }

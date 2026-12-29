@@ -86,7 +86,7 @@ public sealed partial class PlanBuilder
         var (before, now, on) = (Web.MoneyText.Dollars(change.FromWeeklyCents), Web.MoneyText.Dollars(change.ToWeeklyCents), Date(change.On));
         gaps.Add(new(ForecastGapKind.LevelChanged, what, change switch
         {
-            { ToWeeklyCents: 0 } => $"{what} came to about {before} a week until {on}, and to nothing since, so it isn't in the forecast.",
+            { ToWeeklyCents: 0 } => $"{what}, besides what is recurring, came to about {before} a week until {on}, and to nothing since, so it is taken to be over.",
             { FromWeeklyCents: 0 } => $"{what} began in the week of {on}, and comes to about {now} a week, so the forecast goes by the weeks since.",
             _ => $"{what} went from about {before} a week to {now} in the week of {on}, so the forecast goes by the weeks since.",
         }, account, WeeklyCents: change.ToWeeklyCents, Over: signal.Over) { Before = (change.On, change.FromWeeklyCents) });
