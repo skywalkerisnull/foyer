@@ -90,12 +90,7 @@ internal static class SignalFinder
             }
 
             // Nobody has to look further back to know.
-            if (said == Data.PaymentSaid.Again && goes.Unsure.Contains(Math.Abs(one.Cents)))
-            {
-                List<long> unsure = [.. goes.Unsure];
-                unsure.Remove(Math.Abs(one.Cents));
-                goes = goes with { Unsure = unsure };
-            }
+            if (said == Data.PaymentSaid.Again) goes = goes with { Unsure = [.. goes.Unsure.Where(p => p.Id != one.Id)] };
 
             answered.Add(new(one, said, counts));
         }

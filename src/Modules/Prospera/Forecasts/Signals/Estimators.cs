@@ -64,7 +64,7 @@ internal static class Estimators
     {
         // The usual case for one that is alone.
         if (known.Flow.Group is null) return goes;
-        var (cents, once, unsure, seldom, counted) = (0L, new List<long>(), new List<long>(), new List<long>(), new Dictionary<Guid, long>());
+        var (cents, once, unsure, seldom, counted) = (0L, new List<long>(), new List<Payment>(), new List<long>(), new Dictionary<Guid, long>());
         foreach (var part in own)
         {
             var (size, all) = (Math.Abs(part.Cents), known.WholeOf(part));
@@ -78,7 +78,7 @@ internal static class Estimators
 
             var its = all is 0 || all == part.Cents ? counts : Rates.Portion(Math.Sign(all) * counts, part.Cents, Math.Abs(all));
             if (Math.Abs(counts) < Math.Abs(all) && goes.Seldom.Contains(Math.Abs(all))) seldom.Add(size);
-            if (goes.Unsure.Contains(Math.Abs(all))) unsure.Add(size);
+            if (goes.Unsure.Any(p => p.Id == part.Id)) unsure.Add(part);
             cents += counted[part.Id] = its;
         }
 

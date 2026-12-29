@@ -465,8 +465,15 @@ public sealed partial class PlanBuilder
             // What the average doesn't show by itself.
             string Unsure(Average of) => (of.Seldom.Count == 0 ? "" : (of.Seldom.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Seldom[0])} counts for less than it was, as nothing like it came" : $"{of.Seldom.Count} payments, {Web.MoneyText.Format(of.Seldom.Sum())} in all, count for less than they were, as nothing like them came")
                 + " for a long time before: they go by how often they came. If one comes regularly now, add it as a recurring item. ")
-                + (of.Unsure.Count == 0 ? "" : (of.Unsure.Count == 1 ? $"One payment of {Web.MoneyText.Format(of.Unsure[0])} in it is" : $"{of.Unsure.Count} payments in it, {Web.MoneyText.Format(of.Unsure.Sum())} in all, are")
-                + $" far bigger than the rest. The records don't go back far enough to tell whether {(of.Unsure.Count == 1 ? "it was a one-off, so it is" : "they were one-offs, so they are")} taken to go on: import older files to be sure. ");
+                + Short(of.Unsure);
+
+            // The parts of a split payment are one. Whoever paid it knows what the records don't, so that is asked for before older files are.
+            static string Short(IReadOnlyList<LargeOnce> unsure)
+            {
+                var (count, all) = (unsure.DistinctBy(u => u.Id).Count(), Web.MoneyText.Format(unsure.Sum(u => u.Cents)));
+                return count == 0 ? "" : (count == 1 ? $"One payment of {all} in it is" : $"{count} payments in it, {all} in all, are") + " far bigger than the rest and taken to go on, as the records are too short to tell. Say whether "
+                    + (count == 1 ? "it was a one-off" : "each was a one-off") + ", or import older files. ";
+            }
 
             if (!budget.HasEnvelopes)
             {
@@ -486,7 +493,7 @@ public sealed partial class PlanBuilder
                         1 => "One payment that looks like a transfer to your own account is taken as one, so it isn't in this. Check it under Transfers. ",
                         _ => $"{taken} payments that look like transfers to your own accounts are taken as that, so they aren't in this. Check them under Transfers. ",
                     } + Unsure(goes) + "Set up envelopes to use your own plan instead.",
-                    main, WeeklyCents: average, Over: weeks, TransferSuggestions: twice + taken));
+                    main, WeeklyCents: average, Over: weeks, TransferSuggestions: twice + taken) { Unsure = goes.Unsure });
             }
 
             else
@@ -502,7 +509,7 @@ public sealed partial class PlanBuilder
                     spending.Add(new(budget.Scheme.Budget.Id, "Spending outside the envelopes", main, average));
                     gaps.Add(new(ForecastGapKind.SpendingOutsideEnvelopes, budget.Name,
                         "This is spent in categories that no envelope covers, besides what the envelopes have. It is the average of these weeks, rising with inflation. " + Unsure(goes) + "Give the categories an envelope to use your own plan instead.",
-                        main, WeeklyCents: average, Over: weeks));
+                        main, WeeklyCents: average, Over: weeks) { Unsure = goes.Unsure });
                 }
 
                 if (unsorted > 0)
@@ -529,14 +536,14 @@ public sealed partial class PlanBuilder
                 var guessed = theirs == 0 ? "" : $"{Web.MoneyText.Format(theirs)} that came in these weeks looks like your recurring income under other words, so it isn't counted besides it. If it was someone else's money, add that as recurring income too. ";
                 if (other == 0)
                 {
-                    gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name, (guessed + Unsure(comes)).TrimEnd(), main));
+                    gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name, (guessed + Unsure(comes)).TrimEnd(), main) { Unsure = comes.Unsure });
                     continue;
                 }
 
                 gaps.Add(new(ForecastGapKind.OtherIncomeFromHistory, budget.Name,
                     "This comes in besides the recurring income, such as what someone pays in from an account that isn't here. It is the average of these weeks, rising with inflation. "
                     + guessed + Unsure(comes) + "Add what comes regularly as recurring income to use your own plan instead.",
-                    main, WeeklyCents: other, Over: weeks));
+                    main, WeeklyCents: other, Over: weeks) { Unsure = comes.Unsure });
                 continue;
             }
 
@@ -544,7 +551,7 @@ public sealed partial class PlanBuilder
             flows.Add(new(budget.Scheme.Budget.Id, "Recent income", FlowKind.Income, main, null, earned, weekly, Indexation.Wages));
             gaps.Add(new(ForecastGapKind.IncomeFromHistory, budget.Name,
                 "Income is the average of these weeks, taken to be after tax and to rise with wages. " + Unsure(comes) + "Add each regular pay, with its amount before tax, so that tax and super can be worked out.",
-                main, WeeklyCents: earned, Over: weeks));
+                main, WeeklyCents: earned, Over: weeks) { Unsure = comes.Unsure });
         }
 
         AddTransfers();
@@ -676,6 +683,7 @@ public sealed partial class PlanBuilder
                 LeftOut(backward, two, one);
                 var (from, to) = net >= 0 ? (one, two) : (two, one);
                 var average = weeks.Average(Math.Abs(net), moneyOut: true);
+                IReadOnlyList<LargeOnce> unsure = [.. forward.Unsure.Concat(backward.Unsure).OrderBy(u => u.On)];
                 // An envelope that covers it has it in its own amount.
                 if (budgets.FirstOrDefault(b => b.HasEnvelopes && b.Main == from && b.Scheme.OfTransfer(to, false, start) is { Kind: LineKind.Envelope }) is { } covering)
                 {
@@ -690,8 +698,8 @@ public sealed partial class PlanBuilder
                     name ??= outside[to];
                     flows.Add(new(Between(one, two), $"Transfers {(comes ? "from" : "to")} {name}", comes ? FlowKind.Income : FlowKind.Bill, comes ? to : from, null, average, weekly));
                     gaps.Add(new(ForecastGapKind.TransfersFromHistory, name,
-                        $"{name} has no transactions here, so what {(comes ? "comes from" : "goes to")} it is taken as money {(comes ? "from" : "to")} outside: the average of these weeks{(planned[(one, two)].Any() ? ", besides the recurring transfers" : "")}{ByYear()}. It stays the same while spending and pay grow. " + Early([.. forward.Unsure, .. backward.Unsure])
-                        + "Import that account's transactions to forecast it too.", comes ? to : from, WeeklyCents: average, Over: weeks));
+                        $"{name} has no transactions here, so what {(comes ? "comes from" : "goes to")} it is taken as money {(comes ? "from" : "to")} outside: the average of these weeks{(planned[(one, two)].Any() ? ", besides the recurring transfers" : "")}{ByYear()}. It stays the same while spending and pay grow. " + Early(unsure)
+                        + "Import that account's transactions to forecast it too.", comes ? to : from, WeeklyCents: average, Over: weeks) { Unsure = unsure });
                     continue;
                 }
 
@@ -699,10 +707,11 @@ public sealed partial class PlanBuilder
                 if (average == 0 || Standing(flow, still, paidDown, budgets) is not { } kept) continue;
                 flows.Add(kept);
                 gaps.Add(new(ForecastGapKind.TransfersFromHistory, open[to].Name,
-                    $"Transfers from {open[from].Name}{(planned[(one, two)].Any() ? " besides the recurring ones" : "")} are the average of these weeks{ByYear()}. They stay the same while spending and pay grow. {Early([.. forward.Unsure, .. backward.Unsure])}Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks));
+                    $"Transfers from {open[from].Name}{(planned[(one, two)].Any() ? " besides the recurring ones" : "")} are the average of these weeks{ByYear()}. They stay the same while spending and pay grow. {Early(unsure)}Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks) { Unsure = unsure });
             }
 
-            static string Early(IReadOnlyList<long> unsure) => unsure.Count == 0 ? "" : $"{Web.MoneyText.Format(unsure.Sum())} of it moved in the first two months of the records, too soon to tell a one-off from a regular transfer, so it is taken to go on. ";
+            static string Early(IReadOnlyList<LargeOnce> unsure) => unsure.Count == 0 ? ""
+                : $"{Web.MoneyText.Format(unsure.Sum(u => u.Cents))} of it moved in the first two months of the records, too soon to tell a one-off from a regular transfer. It is taken to go on: say whether {(unsure.Count == 1 ? "it" : "each")} was a one-off. ";
 
             void LeftOut(Average of, Guid from, Guid to)
             {

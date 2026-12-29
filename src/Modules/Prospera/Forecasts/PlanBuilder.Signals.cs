@@ -8,7 +8,7 @@ using Step = Prospera.Server.Forecasts.Signals.Step;
 
 namespace Prospera.Server.Forecasts;
 
-/// <summary>A payment that isn't repeated.</summary>
+/// <summary>A payment far bigger than the rest that is told by itself: one that isn't repeated, or one that is as nobody can say yet.</summary>
 /// <param name="Cents">Without a sign.</param>
 /// <param name="Category">Its category's name, or empty.</param>
 /// <param name="Id">The transaction, of two the one that the money left.</param>
@@ -50,7 +50,6 @@ public sealed partial class PlanBuilder
     private sealed record Average(IReadOnlyList<Signals.FlowSignal> Flows)
     {
         public IReadOnlyList<long> Once { get; } = [.. Flows.SelectMany(f => f.Goes.Once)];
-        public IReadOnlyList<long> Unsure { get; } = [.. Flows.SelectMany(f => f.Goes.Unsure)];
         public IReadOnlyList<long> Seldom { get; } = [.. Flows.SelectMany(f => f.Goes.Seldom)];
 
         /// <summary>Whether large transfers in it go by the year.</summary>
@@ -58,6 +57,9 @@ public sealed partial class PlanBuilder
 
         /// <summary>The one-offs, oldest first.</summary>
         public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name, l.Payment.Id))).OrderBy(o => o.On)];
+
+        /// <summary>Those the records are too short to tell of, which are in it, oldest first.</summary>
+        public IReadOnlyList<LargeOnce> Unsure { get; } = [.. Flows.SelectMany(f => f.Goes.Unsure.Select(p => new LargeOnce(p.On, Math.Abs(p.Cents), LeftOutFor.FarBiggerThanTheRest, f.Flow.Name, p.Id))).OrderBy(o => o.On)];
 
         /// <summary>What it all comes to over some weeks.</summary>
         public long For(Weeks weeks) => Flows.Sum(f => f.For(weeks.Count));
@@ -127,5 +129,5 @@ public sealed partial class PlanBuilder
     /// What an assistant is told of the gaps: nothing about tax, and of the others the kind, the name and the average, never the sentence or what was left out (ADR-0004). The sentences have
     /// single payments in them, with why they count or don't.
     /// </summary>
-    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind)).Select(g => g with { Message = "", OneOffs = [] })];
+    internal static IReadOnlyList<Gap> ForAssistant(IEnumerable<Gap> gaps) => [.. gaps.Where(g => !AboutTax.Contains(g.Kind)).Select(g => g with { Message = "", OneOffs = [], Unsure = [] })];
 }

@@ -10,9 +10,9 @@ internal sealed record Payment(Guid Id, Guid Account, DateOnly On, long Cents, s
 /// <param name="Once">The sizes of those that aren't likely to come again, which aren't in it.</param>
 /// <param name="Seldom">The sizes of those that are in it for less than they were, since ones like them came further apart than these weeks show.</param>
 /// <param name="Counted">What each payment is in it for, with its sign; without the one-offs.</param>
-/// <param name="Unsure">The sizes of those that would be one-offs if the records went back far enough to tell. They are in it.</param>
+/// <param name="Unsure">Those that would be one-offs if the records went back far enough to tell. They are in it.</param>
 /// <param name="IsByYear">Whether large transfers are in it for as often as they came in the last year, though two came in these weeks.</param>
-internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<long> Unsure, IReadOnlyDictionary<Guid, long> Counted, IReadOnlyList<long> Seldom, bool IsByYear = false);
+internal sealed record GoingOn(long Cents, IReadOnlyList<long> Once, IReadOnlyList<Payment> Unsure, IReadOnlyDictionary<Guid, long> Counted, IReadOnlyList<long> Seldom, bool IsByYear = false);
 
 /// <summary>
 /// Works out what recent weeks say of the weeks to come. An average would repeat a car bought once for ever, and count last month's yearly
@@ -75,7 +75,7 @@ internal static class RecentPayments
         var way = payments.Where(p => p.Cents < 0 == moneyOut).ToList();
         var total = way.Aggregate((Int128)0, (sum, p) => sum + Math.Abs(p.Cents));
         var isLong = since <= weeks.From.AddDays(-DaysBefore);
-        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
+        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<Payment>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
         var bySaying = new Sayings(records);
         foreach (var one in payments)
@@ -98,8 +98,13 @@ internal static class RecentPayments
 
             if (isBig && dates.Count == 1 && !records.Any(r => r.Id != one.Id && IsClose(one, r) && Math.Abs(r.On.DayNumber - one.On.DayNumber) >= DaysApart))
             {
-                (isLong ? once : unsure).Add(size);
-                if (isLong) continue;
+                if (isLong)
+                {
+                    once.Add(size);
+                    continue;
+                }
+
+                unsure.Add(one);
             }
 
             cents += counted[one.Id] = Spread(one.Cents, dates, weeks);
@@ -177,7 +182,7 @@ internal static class RecentPayments
         var within = moves.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
         var total = within.Aggregate((Int128)0, (sum, m) => sum + m.Cents);
         var isNew = since > weeks.To.AddDays(1 - DaysNew);
-        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
+        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<Payment>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
         var byYear = ByYear(moves, within, total, weeks, since, leastOnce);
         foreach (var one in within)
@@ -194,8 +199,13 @@ internal static class RecentPayments
                 var dates = Apart([.. alike.Select(m => m.On)]);
                 if (dates.Count == 1)
                 {
-                    (isNew ? unsure : once).Add(one.Cents);
-                    if (!isNew) continue;
+                    if (!isNew)
+                    {
+                        once.Add(one.Cents);
+                        continue;
+                    }
+
+                    unsure.Add(one);
                 }
 
                 // Two in these weeks are what goes on now, whatever came long before.
