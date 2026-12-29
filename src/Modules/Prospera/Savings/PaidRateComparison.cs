@@ -21,8 +21,8 @@ internal sealed record EnteredTerms(IReadOnlyList<EnteredRate> Rates, int BonusB
 /// <param name="UseBp">The rate that accepting enters, without the bonus. Null when it can't be.</param>
 internal sealed record PaidRateComparison(PaidRateState State, int? EnteredBp, int? UseBp)
 {
-    /// <summary>While a rate keeps moving, how far it goes from what was last answered before it is said again.</summary>
-    public const int SaidAgainBp = 50;
+    /// <summary>While a rate keeps moving, how many times as far as no longer fits it goes from what was last answered before it is said again. The setting's own words say so too.</summary>
+    public const int SaidAgain = 5;
 
     /// <param name="canUse">Whether the forecast takes a rate for this account.</param>
     /// <param name="answered">The rate somebody last used, undid or dismissed.</param>
@@ -42,9 +42,16 @@ internal sealed record PaidRateComparison(PaidRateState State, int? EnteredBp, i
 
         // It is asked about again once the account has paid another rate since, even if that is over. While it moves nearly every month, one answer is
         // until it stays or has gone much further: another each month would be a nuisance.
-        bool IsAnswered() => (answered is { } told && paid.Moving.Count > 1 && told.From >= paid.Moving[1].From && Math.Abs(paid.RateBp - told.RateBp) < SaidAgainBp) || IsTheSame();
+        bool IsAnswered() => (answered is { } told && paid.Moving.Count > 1 && told.From >= paid.Moving[1].From && Math.Abs(paid.RateBp - told.RateBp) < SaidAgain * limitBp) || IsTheSame();
         bool IsTheSame() => answered is { } told && Math.Abs(paid.RateBp - told.RateBp) < limitBp && !paid.Earlier.Any(e => e.From > told.From && Math.Abs(e.RateBp - told.RateBp) >= limitBp);
     }
+
+    /// <summary>
+    /// Since when it is one thing to be told of: from the rate's first night, or while it moves from the first month of that, or from the last that was
+    /// as far again from the one it was said for.
+    /// </summary>
+    public static DateOnly SaidSince(PaidRate paid, int limitBp) => paid.Moving.Count < 2 ? paid.From
+        : paid.Moving.Skip(2).Aggregate(paid.Moving[1], (said, next) => Math.Abs(next.RateBp - said.RateBp) >= SaidAgain * limitBp ? next : said).From;
 
     /// <summary>The rates with this one from the first night it was paid for. Those from before stay, and those from while it was paid go.</summary>
     public static IReadOnlyList<EnteredRate> Taking(IReadOnlyList<EnteredRate> rates, DateOnly from, int useBp)

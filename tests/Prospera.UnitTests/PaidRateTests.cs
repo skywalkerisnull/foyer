@@ -132,12 +132,26 @@ public sealed class PaidRateTests
         Assert.Equal(PaidRateState.Differs, Beside(Moving(470, 9, steady), Entered(450)).State);
         // What was dismissed or used in September isn't asked about again in October, and October's can be used.
         Assert.Equal(new(PaidRateState.Dismissed, 470, 500), Beside(Moving(500, 10, steady, september), Entered(470), new(new(2026, 9, 1), 470)));
-        // Half a percent from what was answered, it is.
+        // Five times the setting from what was answered, it is.
         Assert.Equal((PaidRateState.Dismissed, PaidRateState.Differs), (Beside(Moving(519, 11, steady, september), Entered(470), new(new(2026, 9, 1), 470)).State, Beside(Moving(520, 11, steady, september), Entered(470), new(new(2026, 9, 1), 470)).State));
         // Something answered while it still stayed was about another rate.
         Assert.Equal(PaidRateState.Differs, Beside(Moving(500, 10, steady, september), Entered(450), new(new(2026, 2, 1), 450)).State);
         // It stays from October on, far from what was used.
         Assert.Equal(PaidRateState.Differs, Beside(Paid(500), Entered(470), new(new(2026, 9, 1), 470)).State);
+    }
+
+    [Fact, Setting("prospera.paid_rate_fits")]
+    public void While_it_moves_it_is_said_again_at_five_times_what_no_longer_fits()
+    {
+        PaidMove At(int month, int bp) => new(new DateOnly(2026, 1, 1).AddMonths(month - 1), bp, false);
+        var moving = Paid(515) with { Moving = [At(3, 450), At(9, 465), At(10, 478), At(11, 514), At(12, 515)] };
+
+        Assert.Equal((new(2026, 12, 1), new(2026, 11, 1), new DateOnly(2026, 9, 1)),
+            (PaidRateComparison.SaidSince(moving, 10), PaidRateComparison.SaidSince(moving, 2), PaidRateComparison.SaidSince(moving, 20)));
+        Assert.Equal(October, PaidRateComparison.SaidSince(Paid(475), 10));
+        // An answer holds for as far.
+        var told = new EnteredRate(new(2026, 9, 1), 465);
+        Assert.Equal((PaidRateState.Differs, PaidRateState.Dismissed), (Beside(moving, Entered(450), told).State, Beside(moving, Entered(450), told, limit: 11).State));
     }
 
     [Fact]
@@ -173,13 +187,13 @@ public sealed class PaidRateTests
         Assert.Contains("Paid 4.9% a year in November 2026.</strong> The rate has been moving: about 4.65%, about 4.78%, 4.9%. The forecast goes by 5%.", await DrawAsync(rate), StringComparison.Ordinal);
         Assert.Contains("until the rate stays, or has moved a lot further", await DrawAsync(rate, said: "dismissed"), StringComparison.Ordinal);
         Assert.Equal("It paid 4.9% in November 2026, and the forecast goes by 5%.", PaidRateText.Both(rate));
-        // The next month's is the same thing to be told of.
+        // Since when is the service's to say, so that the next month's is the same thing to be told of.
+        rate.SaidSince = new DateOnly(2026, 9, 1).ToProtoDate();
         var next = rate.Clone();
         next.From = new DateOnly(2026, 12, 1).ToProtoDate();
         next.Moving.Add(Move(12, 505));
         Assert.Equal(PaidRateText.Occasion(rate), PaidRateText.Occasion(next));
-        // Until it is half a percent from where it was first said, which is another thing.
-        next.Moving.Add(new Contracts.V1.PaidMove { From = new DateOnly(2027, 1, 1).ToProtoDate(), RateBp = 515 });
+        next.SaidSince = new DateOnly(2027, 1, 1).ToProtoDate();
         Assert.NotEqual(PaidRateText.Occasion(rate), PaidRateText.Occasion(next));
 
         rate.Moving.RemoveAt(1);
@@ -197,11 +211,31 @@ public sealed class PaidRateTests
         Assert.DoesNotContain("%", unproven, StringComparison.Ordinal);
     }
 
-    private static Task<string> DrawAsync(Contracts.V1.PaidRate rate, bool mayChange = true, string? said = null)
+    [Fact]
+    public async Task One_that_is_paid_none_only_says_so()
     {
-        var parameters = new Dictionary<string, object> { ["AccountId"] = "one" };
+        var none = new Contracts.V1.PaidRate { AccountId = "one", State = PaidRateState.NoInterest };
+        var linked = await DrawAsync(none, loan: "Home loan");
+        Assert.Contains("Pays no interest: it takes it off Home loan instead.", linked, StringComparison.Ordinal);
+        Assert.DoesNotContain("<form", linked, StringComparison.Ordinal);
+        Assert.DoesNotContain("%", linked, StringComparison.Ordinal);
+
+        // What somebody said can be taken back.
+        var said = await DrawAsync(none, account: new() { Id = "one", Kind = AccountKind.Savings, NoInterest = true, Version = 7 });
+        Assert.Contains("No interest.", said, StringComparison.Ordinal);
+        Assert.Contains("action=\"/prospera/accounts/one/interest\"", said, StringComparison.Ordinal);
+
+        var (still, on) = (none.Clone(), new DateOnly(2026, 12, 1));
+        (still.StillPaidOn, still.Offer) = (on.ToProtoDate(), "none-20261015");
+        Assert.Contains("But it was paid interest on 1 Dec 2026.", await DrawAsync(still, loan: "Home loan "), StringComparison.Ordinal);
+    }
+
+    private static Task<string> DrawAsync(Contracts.V1.PaidRate rate, bool mayChange = true, string? said = null, Account? account = null, string? loan = null)
+    {
+        var parameters = new Dictionary<string, object> { ["Account"] = account ?? new Account { Id = "one", Kind = AccountKind.Savings } };
+        if (loan is not null) parameters["LoanName"] = loan;
         if (said is not null) parameters["Said"] = said;
-        return PageDrawing.DrawAsync<PaidRatePart>("/prospera/accounts/one", $"paid-rate-{rate.State}-{said}", new() { ["accounts/one/paidRate"] = rate }, parameters, mayChange);
+        return PageDrawing.DrawAsync<PaidRatePart>("/prospera/accounts/one", $"paid-rate-{rate.State}-{said}{loan}", new() { ["accounts/one/paidRate"] = rate }, parameters, mayChange);
     }
 
     [Fact]
@@ -227,7 +261,7 @@ public sealed class PaidRateTests
     public async Task The_page_offers_nothing_for_a_kind_the_forecast_has_no_rate_for_and_says_nothing_where_nothing_is_known()
     {
         var told = await DrawAsync(Shown(PaidRateState.OnlyTold));
-        Assert.Contains("The forecast counts interest on savings accounts only.", told, StringComparison.Ordinal);
+        Assert.Contains("The forecast counts interest on savings and offset accounts only.", told, StringComparison.Ordinal);
         Assert.DoesNotContain("<form", told, StringComparison.Ordinal);
 
         Assert.DoesNotContain("paid-rate", await DrawAsync(new() { AccountId = "one" }), StringComparison.Ordinal);
@@ -238,7 +272,7 @@ public sealed class PaidRateTests
     [Fact]
     public void The_words_say_the_months_that_were_less_and_needs_a_look_says_no_money()
     {
-        var rate = new Contracts.V1.PaidRate { RateBp = 475, From = October.AddDays(-1).ToProtoDate(), Agreeing = 4, Less = 1, EnteredBp = 500, State = PaidRateState.Differs };
+        var rate = new Contracts.V1.PaidRate { RateBp = 475, From = October.AddDays(-1).ToProtoDate(), Agreeing = 4, Less = 1, EnteredBp = 500, State = PaidRateState.Differs, SaidSince = October.ToProtoDate() };
 
         Assert.Equal("Has paid about 4.75% a year since October 2026.", PaidRateText.Paid(rate));
         Assert.Equal("1 of those 5 payments was much less, as when a bonus isn't earned.", PaidRateText.Besides(rate));

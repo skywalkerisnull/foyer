@@ -7,7 +7,7 @@ using Prospera.Server.StartAgain;
 namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
-[CopiesFit(true, because: "an older copy doesn't say what the banks' files gave, as no import from before this does, and then none counts as proof")]
+[CopiesFit(true, because: "an older copy doesn't say what the banks' files gave, as no import from before this does, and then none counts as proof; nor that an account is paid no interest, which nobody could say then")]
 public partial class _20261229232526_ImportsKeepTheBanksBalance : Migration
 {
     /// <inheritdoc />
@@ -29,11 +29,22 @@ public partial class _20261229232526_ImportsKeepTheBanksBalance : Migration
             name: "ck_imports_bank_balance_whole",
             table: "imports",
             sql: "num_nulls(bank_balance_cents, bank_balance_on) IN (0, 2)");
+
+        migrationBuilder.AddColumn<bool>(
+            name: "no_interest",
+            table: "accounts",
+            type: "boolean",
+            nullable: false,
+            defaultValue: false);
     }
 
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropColumn(
+            name: "no_interest",
+            table: "accounts");
+
         migrationBuilder.DropCheckConstraint(
             name: "ck_imports_bank_balance_whole",
             table: "imports");

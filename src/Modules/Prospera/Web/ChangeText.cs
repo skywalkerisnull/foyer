@@ -109,6 +109,8 @@ internal static class ChangeText
                 return new($"took the rate {name} has paid for the forecast", PaidLines(change));
             case PaidRatesGrpcService.Undone:
                 return new($"put back the rate the forecast had for {name}", PaidLines(change));
+            case PaidRatesGrpcService.Dismissed when fields.ContainsKey(PaidRatesGrpcService.StillPaid):
+                return new($"said that the interest {name} is still paid is right", []);
             case PaidRatesGrpcService.Dismissed:
                 return new($"chose to keep the forecast's rate for {name} as it is", []);
             case "terms_removed":
@@ -117,6 +119,8 @@ internal static class ChangeText
                 return new($"changed the rental details of {name}", Lines(change));
             case "rental_removed":
                 return new($"removed the rental details of {name}", Lines(change));
+            case "changed" when fields.Count == 1 && fields.TryGetValue(PaidRatesGrpcService.NoInterest, out var none):
+                return new(none.HasNewValue ? $"said that {name} is paid no interest" : $"said that {name} is paid interest", []);
             case "changed" when fields.Count == 1 && fields.TryGetValue("in_budget", out var inBudget):
                 return new(inBudget.NewValue == "Yes" ? $"put {name} in its owners' budget" : $"took {name} out of the budgets", []);
             default:
@@ -365,6 +369,7 @@ internal static class ChangeText
         "source" => "Balance source",
         "opening_date" => "Opening date",
         "opening_balance_cents" => "Opening balance",
+        PaidRatesGrpcService.NoInterest => "Paid no interest",
         "closed_on" => "Closing date",
         "sign_in" => "Sign-in",
         "amount_cents" => "Amount",

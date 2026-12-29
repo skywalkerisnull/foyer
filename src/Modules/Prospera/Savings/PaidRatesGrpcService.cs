@@ -29,11 +29,24 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
     /// <summary>The field with the rate that was shown when somebody answered.</summary>
     internal const string Field = "paid_rate";
 
+    /// <summary>The account's own field, and what it holds when somebody said that it is paid none.</summary>
+    internal const string NoInterest = "no_interest", Yes = "Yes";
+    /// <summary>The field with the day from which it is to be paid none, once somebody has said that what still comes is right.</summary>
+    internal const string StillPaid = "still_paid";
+    /// <summary>Interest and a bonus this many days apart are one payment.</summary>
+    private const int OnePayment = 4;
+    /// <summary>One older than this doesn't go on.</summary>
+    private const int PaidLately = 100;
+
+    /// <summary>Interest that goes on coming to an account that is to be paid none.</summary>
+    /// <param name="Since">The first day it is to be paid none.</param>
+    private sealed record Still(DateOnly On, DateOnly Since);
+
     /// <param name="Paid">Null when the records show no rate, or one that nothing of the bank's bears out.</param>
     /// <param name="Undo">The rates to put back, none for no terms. Null when there is nothing to undo.</param>
-    private sealed record Look(AccountEntity Account, AccountTermsEntity? Terms, EnteredTerms Entered, Shown? Paid, PaidRateComparison Beside, IReadOnlyList<EnteredRate>? Undo)
+    private sealed record Look(AccountEntity Account, AccountTermsEntity? Terms, EnteredTerms Entered, Shown? Paid, PaidRateComparison Beside, IReadOnlyList<EnteredRate>? Undo, Still? Still, int LimitBp)
     {
-        public string Offer => Paid is null ? "" : string.Create(CultureInfo.InvariantCulture, $"{Paid.RateBp}-{Paid.From:yyyyMMdd}");
+        public string Offer => Still is { } still ? string.Create(CultureInfo.InvariantCulture, $"none-{still.Since:yyyyMMdd}") : Paid is null ? "" : string.Create(CultureInfo.InvariantCulture, $"{Paid.RateBp}-{Paid.From:yyyyMMdd}");
 
         public bool IsAsked => Beside.State is PaidRateState.Offered or PaidRateState.Differs;
     }
@@ -45,7 +58,7 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
     {
         var ct = context.CancellationToken;
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var accounts = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Kind == AccountKind.Savings && a.Source == BalanceSource.Transactions && db.AccountTerms.Any(t => t.AccountId == a.Id && t.Kind == TermsKind.Savings))
+        var accounts = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && (a.Kind == AccountKind.Savings || a.Kind == AccountKind.Offset) && a.Source == BalanceSource.Transactions && db.AccountTerms.Any(t => t.AccountId == a.Id && t.Kind == TermsKind.Savings))
             .OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct);
         return new() { Rates = { (await LookAsync(accounts, ct)).Where(l => l.Beside.State == PaidRateState.Differs).Select(l => ToMessage(l, withMonths: false)) } };
     }
@@ -97,7 +110,12 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
             // Of two at once, the second finds it done.
             var look = await LockedAsync(id, ct);
             if (look.Offer.Length == 0 || look.Offer != request.Offer) throw RpcErrors.Stale();
-            if (look.IsAsked)
+            if (look.Still is { } still)
+            {
+                changes.Record(RecordTypes.Account, id, Dismissed, [new(StillPaid, null, RecordedField.Date(StillPaid, still.Since).Value)]);
+                await db.SaveChangesAsync(ct);
+            }
+            else if (look.IsAsked)
             {
                 changes.Record(RecordTypes.Account, id, Dismissed, [Answered(look.Paid!)]);
                 await db.SaveChangesAsync(ct);
@@ -150,27 +168,43 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
                             from c in sorted.DefaultIfEmpty()
                             orderby l.Date, l.TransactionId, l.Part
                             select new { t.AccountId, Line = new LoanLine(l.TransactionId, l.Part > 0, l.Date, l.AmountCents, t.MatchText, c!.Name) }).ToListAsync(ct)).ToLookup(l => l.AccountId, l => l.Line);
+        var linked = await db.LinkedAsync(ids, ct);
         var banks = await BankBalances.ReadAsync(db, accounts, ledgers, ct);
         var terms = await db.AccountTerms.AsNoTracking().Include(t => t.RateSteps).Where(t => ids.Contains(t.AccountId)).ToDictionaryAsync(t => t.AccountId, ct);
-        var told = (await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordType == RecordTypes.Account && ids.Contains(c.RecordId) && c.Fields.Any(f => f.Field == RecordedRates.Field || f.Field == Field))
+        var told = (await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordType == RecordTypes.Account && ids.Contains(c.RecordId) && c.Fields.Any(f => f.Field == RecordedRates.Field || f.Field == Field || f.Field == NoInterest || f.Field == StillPaid))
             .OrderBy(c => c.Id).ToListAsync(ct)).ToLookup(c => c.RecordId);
 
         return [.. accounts.Select(account =>
         {
             // Terms from when it was another kind of account count for their version only.
             var stored = terms.GetValueOrDefault(account.Id);
-            var entered = stored is { Kind: TermsKind.Savings } && account.Kind == AccountKind.Savings
+            var takesRate = account.Kind.Terms() == TermsKind.Savings;
+            var entered = stored is { Kind: TermsKind.Savings } && takesRate
                 ? new EnteredTerms([.. stored.RateSteps.OrderBy(s => s.From).Select(s => new EnteredRate(s.From, s.RateBp))], stored.BonusBp ?? 0, stored.BonusRule ?? BonusRule.Never) : EnteredTerms.None;
+            if (account.ClosedOn is null && (account.NoInterest || linked[account.Id].On(today) is not null))
+                return new Look(account, stored, entered, null, new(PaidRateState.NoInterest, null, null), null, StillOf(account), limit);
             var shown = account is { ClosedOn: null, Source: BalanceSource.Transactions } ? PaidOf(account) : null;
             var paid = shown is { IsProven: true } ? shown : null;
-            var beside = paid is null ? new(shown is null ? PaidRateState.Unspecified : PaidRateState.Unproven, null, null) : PaidRateComparison.Of(paid, entered, account.Kind == AccountKind.Savings, LastAnswer(told[account.Id]), limit);
-            return new Look(account, stored, entered, paid, beside, account is { ClosedOn: null, Kind: AccountKind.Savings } ? UndoOf(entered, told[account.Id]) : null);
+            var beside = paid is null ? new(shown is null ? PaidRateState.Unspecified : PaidRateState.Unproven, null, null) : PaidRateComparison.Of(paid, entered, takesRate, LastAnswer(told[account.Id]), limit);
+            return new Look(account, stored, entered, paid, beside, account.ClosedOn is null && takesRate ? UndoOf(entered, told[account.Id]) : null, null, limit);
         })];
 
         Shown? PaidOf(AccountEntity account)
         {
             var (paid, doubtful) = InterestReceived.Find(lines[account.Id]);
-            return paid.Count == 0 ? null : InterestChecker.Paid(new(ledgers.Of(account), paid, doubtful, today, [.. banks[account.Id]]));
+            return paid.Count == 0 ? null : InterestChecker.Paid(new(ledgers.Of(account), paid, doubtful, today, [.. banks[account.Id]], [.. linked[account.Id].Select(l => l.Days)]));
+        }
+
+        // The first payment after it stops is for the nights before, so only one that has another before it, since then too, is a sign that it goes on.
+        Still? StillOf(AccountEntity account)
+        {
+            if (account.Source != BalanceSource.Transactions) return null;
+            var since = linked[account.Id].On(today) is { } link ? link.Days.From ?? account.OpeningDate
+                : told[account.Id].LastOrDefault(c => c.Fields.Exists(f => f is { Field: NoInterest, New: Yes })) is { } said ? DateOnly.FromDateTime(clock.Local(said.At)) : today;
+            var days = InterestReceived.Find(lines[account.Id]).Paid.Select(p => p.On).Where(d => d >= since).Order().ToList();
+            if (days.Count == 0 || days[^1] < today.AddDays(-PaidLately) || days[^1].DayNumber - days[0].DayNumber <= OnePayment) return null;
+            var isRight = told[account.Id].SelectMany(c => c.Fields).Any(f => f.Field == StillPaid && f.New == RecordedField.Date(StillPaid, since).Value);
+            return isRight ? null : new(days[^1], since);
         }
     }
 
@@ -192,7 +226,9 @@ public sealed class PaidRatesGrpcService(ProsperaDbContext db, CurrentPerson cur
     {
         var message = new PaidRate { AccountId = look.Account.Id.ToString(), State = look.Beside.State, Version = look.Terms?.Version ?? 0, Offer = look.Offer, BonusBp = look.Entered.Added };
         if (look.Undo is { } undo) message.Undo = new() { Rates = { ToMessages(undo) } };
+        if (look.Still is { } still) message.StillPaidOn = still.On.ToProto();
         if (look.Paid is not { } paid) return message;
+        message.SaidSince = PaidRateComparison.SaidSince(paid, look.LimitBp).ToProto();
         (message.RateBp, message.From, message.Through, message.Agreeing, message.Less) = (paid.RateBp, paid.From.ToProto(), paid.Through.ToProto(), paid.Agreeing, paid.Less);
         message.Earlier.Add(paid.Earlier.Select(e => new RateStep { From = e.From.ToProto(), RateBp = e.RateBp }));
         message.Moving.Add(paid.Moving.Select(m => new PaidMove { From = m.From.ToProto(), RateBp = m.RateBp, IsBetween = m.IsBetween }));

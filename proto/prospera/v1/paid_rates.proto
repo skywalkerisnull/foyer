@@ -57,7 +57,7 @@ service PaidRatesService {
     };
   }
 
-  // Stops offering this rate, for everyone, until the account pays another. It is kept in the change record, and the terms stay as they
+  // Stops offering this rate, for everyone, until the account pays another. For one with still_paid_on, says that what still comes is right. It is kept in the change record, and the terms stay as they
   // are. ABORTED when the rate changed since it was read. Dismissing again does nothing.
   rpc DismissPaidRate(DismissPaidRateRequest) returns (DismissPaidRateResponse) {
     option (google.api.http) = {
@@ -79,12 +79,14 @@ enum PaidRateState {
   // The rate entered no longer fits it, by the home's setting for how far out that is.
   PAID_RATE_STATE_DIFFERS = 3;
   // The same as one of the two before, but somebody dismissed or undid it, or answered another while the rate kept moving: then it is quiet
-  // until the rate stays or is half a percent from the one that was answered, and can still be used.
+  // until the rate stays or is five times as far from the one that was answered as no longer fits, and can still be used.
   PAID_RATE_STATE_DISMISSED = 4;
   // The forecast takes no rate for an account of this kind.
   PAID_RATE_STATE_ONLY_TOLD = 5;
   // Its interest comes to a rate, but no balance of the bank's own agrees with the account's, so the rate may be wrong and isn't given.
   PAID_RATE_STATE_UNPROVEN = 6;
+  // It is paid none: today it is a loan's offset, or somebody said so. The account says which. No rate is asked for or given.
+  PAID_RATE_STATE_NO_INTEREST = 7;
 }
 
 // How one payment of interest compares with the rate.
@@ -139,7 +141,8 @@ message PaidRateUndo {
 message PaidRate {
   // The account's id.
   string account_id = 1;
-  // How it stands beside the terms. When it is UNSPECIFIED or UNPROVEN, only the account, the version and what can be undone are set.
+  // How it stands beside the terms. When it is UNSPECIFIED, UNPROVEN or NO_INTEREST, only the account, the version, what can be
+  // undone and still_paid_on are set, with an offer when that is.
   PaidRateState state = 2;
   // The yearly rate it has lately paid, any bonus included, in basis points.
   int32 rate_bp = 3;
@@ -170,6 +173,11 @@ message PaidRate {
   // Empty for a rate that stays. While it moves from month to month, the rate is only the last payment's, and this is what it came from, in
   // date order and itself included.
   repeated PaidMove moving = 16;
+  // When interest was last paid into an account whose state is NO_INTEREST and that is still paid some. The first payment after it stops is for the time
+  // before, so only one after that counts. Not set when there is none, or once DismissPaidRate has said that it is right.
+  google.type.Date still_paid_on = 17;
+  // Since when this rate is one thing to be told of. It stays while the rate moves, until that has gone much further.
+  google.type.Date said_since = 18;
 }
 
 // Asks what an account has paid.

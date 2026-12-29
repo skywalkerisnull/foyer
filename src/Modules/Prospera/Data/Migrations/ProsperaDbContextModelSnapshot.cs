@@ -75,6 +75,12 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .HasColumnName("name");
 
+                b.Property<bool>("NoInterest")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("no_interest");
+
                 b.Property<long>("OpeningBalanceCents")
                     .HasColumnType("bigint")
                     .HasColumnName("opening_balance_cents");

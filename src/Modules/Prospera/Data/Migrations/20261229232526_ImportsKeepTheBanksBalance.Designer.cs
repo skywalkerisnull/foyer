@@ -73,6 +73,12 @@ partial class _20261229232526_ImportsKeepTheBanksBalance
                     .HasColumnType("character varying(100)")
                     .HasColumnName("name");
 
+                b.Property<bool>("NoInterest")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("no_interest");
+
                 b.Property<long>("OpeningBalanceCents")
                     .HasColumnType("bigint")
                     .HasColumnName("opening_balance_cents");

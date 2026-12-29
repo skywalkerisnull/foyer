@@ -247,6 +247,20 @@ public sealed class InterestPaidTests
     }
 
     [Fact]
+    public void Months_as_a_loans_offset_say_nothing_and_are_no_gap()
+    {
+        var all = Savings(At(475)).Run().Records();
+        // The row of 1 May stays, as money of another kind, so that the balance is right.
+        var linked = all with { Paid = [.. all.Paid.Where(p => p.On != D(2026, 5, 1))], Unpaid = [new(D(2026, 4, 1), D(2026, 4, 30))] };
+
+        var rate = InterestChecker.Paid(linked)!;
+
+        Assert.Equal(475, rate.RateBp);
+        Assert.All(rate.Periods.Where(p => p.From <= D(2026, 4, 30) && p.To >= D(2026, 4, 1)), p => Assert.Equal(PaidState.Unknown, p.State));
+        Assert.Null(InterestChecker.Paid(all with { Unpaid = [DaySpan.Always] }));
+    }
+
+    [Fact]
     public void A_night_overdrawn_leaves_its_month_out()
     {
         var rate = InterestChecker.Paid(Savings(At(475), moves: [new(D(2026, 3, 5), -21_000_00), new(D(2026, 3, 9), 21_000_00)]).Run().Records())!;

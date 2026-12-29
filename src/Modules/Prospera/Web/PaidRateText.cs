@@ -1,7 +1,6 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
-using Prospera.Server.Savings;
 
 namespace Prospera.Server.Web;
 
@@ -10,6 +9,16 @@ internal static class PaidRateText
 {
     /// <summary>The most of a moving rate that is said: the last few tell which way it goes.</summary>
     private const int MostMoves = 3;
+
+    /// <summary>Whether it is paid none today, so nobody is asked for its rate.</summary>
+    public static bool IsPaidNone(this Account account) => account.NoInterest || account.OffsetLoanId.Length > 0;
+
+    /// <param name="loan">The loan that has it as an offset today; null when none has and somebody said so.</param>
+    public static string None(string? loan) => loan is null ? "No interest." : $"Pays no interest: it takes it off {loan} instead.";
+
+    /// <summary>For one that is to be paid none and still is.</summary>
+    public static string StillPaid(Google.Type.Date on, string? loan) =>
+        $"But it was paid interest on {DayText.Short(on)}. {(loan is null ? "If it is paid some after all, say so." : "Check that it is linked for the right days.")}";
 
     /// <summary>"Has paid about 4.75% a year since October 2026", or "Paid 4.9% a year in November 2026" while it moves.</summary>
     public static string Paid(PaidRate rate) => rate.Moving.Count > 0 ? $"Paid {RateText.Format(rate.RateBp)} a year in {Month(rate.From)}." : $"Has paid about {RateText.Format(rate.RateBp)} a year since {Month(rate.From)}.";
@@ -33,7 +42,7 @@ internal static class PaidRateText
     /// <summary>How it stands beside what the forecast goes by, and what accepting it does.</summary>
     public static string Beside(PaidRate rate) => (rate.State, rate.HasEnteredBp) switch
     {
-        (PaidRateState.OnlyTold, _) => "The forecast counts interest on savings accounts only.",
+        (PaidRateState.OnlyTold, _) => "The forecast counts interest on savings and offset accounts only.",
         (PaidRateState.Fits, _) => $"The forecast goes by {RateText.Format(rate.EnteredBp)}, which fits.",
         (_, true) => $"The forecast goes by {RateText.Format(rate.EnteredBp)}.{(rate is { BonusBp: > 0, HasUseBp: true } ? $" With this it goes by {RateText.Format(rate.UseBp)} and the bonus of {RateText.Format(rate.BonusBp)}." : "")}",
         _ => "The forecast has no rate for this account yet.",
@@ -45,11 +54,7 @@ internal static class PaidRateText
     public static string Both(PaidRate rate) => $"It {(rate.Moving.Count > 0 ? $"paid {RateText.Format(rate.RateBp)} in" : $"has paid about {RateText.Format(rate.RateBp)} since")} {Month(rate.From)}, and the forecast goes by {RateText.Format(rate.EnteredBp)}.";
 
     /// <summary>What two people asking at different times are told is the same thing: which rate no longer fits, and since when. One that moves is the same thing until it has gone much further.</summary>
-    public static string Occasion(PaidRate rate) => $"{rate.EnteredBp} {DayText.ForInput((rate.Moving.Count > 1 ? LastSaid(rate.Moving) : rate.From).ToDay())}";
-
-    /// <summary>The first month of a movement, or the last that was as far again from the one it was said for.</summary>
-    private static Google.Type.Date LastSaid(IReadOnlyList<PaidMove> moving) =>
-        moving.Skip(2).Aggregate(moving[1], (said, next) => Math.Abs(next.RateBp - said.RateBp) >= PaidRateComparison.SaidAgainBp ? next : said).From;
+    public static string Occasion(PaidRate rate) => $"{rate.EnteredBp} {DayText.ForInput(rate.SaidSince.ToDay())}";
 
     /// <summary>The month a payment is mostly for: many are for the last night of a month to the one before the last of the next.</summary>
     public static string Month(Google.Type.Date from) => from.ToDay().AddDays(14).ToString("MMMM yyyy", CultureInfo.InvariantCulture);

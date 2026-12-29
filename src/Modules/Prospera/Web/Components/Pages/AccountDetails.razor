@@ -166,8 +166,8 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     </div>
     <div class="sheet">
         @if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
-        @if (account.ClosedOn is null && account.Kind.HoldsCash() && HasTransactions) { <Prospera.Server.Web.Components.Savings.PaidRatePart AccountId="@account.Id" Said="@Paid" /> }
-        @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" Noted="noted" SaysUndo="!JustUsed" IsChosen="IsChosen" /> }
+        @if (account.ClosedOn is null && account.Kind.HoldsCash() && HasTransactions) { <Prospera.Server.Web.Components.Savings.PaidRatePart Account="account" LoanName="@(names.Account(account.OffsetLoanId)?.Name)" Said="@Paid" /> }
+        @if (account.ClosedOn is null && account.Kind.Terms() is not null && !account.IsPaidNone()) { <TermsPanel Account="account" Names="names" Today="today" Noted="noted" SaysUndo="!JustUsed" IsChosen="IsChosen" /> }
         @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" /> }
         <section class="part" aria-labelledby="about">
             <div class="part-head"><h2 id="about">About this account</h2></div>
@@ -278,7 +278,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         (fromValues, holds) = (found.Source == BalanceSource.Values, found.Source == BalanceSource.Holdings);
         var isOpen = found.ClosedOn is null;
         if (isOpen && found.Kind.Terms() is not null) hasTerms = (await Api.GetAccountTermsAsync(found.Id)).TermsCase != AccountTerms.TermsOneofCase.None;
-        if (isOpen && !hasTerms && found.Kind.Terms() is not null && From == "forecast")
+        if (isOpen && !hasTerms && found.Kind.Terms() is not null && !found.IsPaidNone() && From == "forecast")
         {
             Navigation.NavigateTo($"{Address}/terms?{ForecastForms.FromForecast}");
             return;

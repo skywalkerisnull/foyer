@@ -6,7 +6,8 @@ namespace Prospera.Forecasting.Checks;
 /// <param name="Doubtful">Days with something else about its interest, such as tax taken out or a correction: the payment there says nothing.</param>
 /// <param name="Today">A payment long before it says nothing of what is paid now.</param>
 /// <param name="Banks">Balances that are the bank's own, on the days they are for. A rate is only as right as the balance, so one of these has to agree with it.</param>
-public sealed record PaidRecords(Ledger Account, IReadOnlyList<Entry> Paid, IReadOnlyList<DateOnly> Doubtful, DateOnly Today, IReadOnlyList<Entry> Banks);
+/// <param name="Unpaid">Times whose nights it is paid nothing for, such as while it was a loan's offset. A payment for any of those says nothing, and one that isn't there is none that is missing.</param>
+public sealed record PaidRecords(Ledger Account, IReadOnlyList<Entry> Paid, IReadOnlyList<DateOnly> Doubtful, DateOnly Today, IReadOnlyList<Entry> Banks, IReadOnlyList<DaySpan>? Unpaid = null);
 
 public enum PaidState
 {
@@ -110,6 +111,7 @@ public static partial class InterestChecker
         bool Known(Nights nights, Charge before, Charge charge, DateOnly from, DateOnly end)
         {
             if (from < mirrored.Opened || end <= from || charge.On.DayNumber - before.On.DayNumber > usual * 3 / 2 || (charge.On.DayNumber - before.On.DayNumber) * 2 < usual) return false;
+            if (IsUnpaid(from, end.AddDays(-1))) return false;
             if (records.Doubtful.Any(d => payments.LastOrDefault(p => p.On <= d) == charge || (d < charge.On && d >= charge.On.AddDays(-OnePayment)))) return false;
             for (var night = from; night < end; night = night.AddDays(1))
             {
@@ -119,12 +121,14 @@ public static partial class InterestChecker
             // Where payments are missing, other rows may be too, so its balance is only known where a statement says so.
             foreach (var (last, next) in payments.Zip(payments.Skip(1)))
             {
-                if (next.On.DayNumber - last.On.DayNumber <= usual * 3 / 2 || !nights.IsWorthPaying(last.On, next.On)) continue;
+                if (next.On.DayNumber - last.On.DayNumber <= usual * 3 / 2 || IsUnpaid(last.On, next.On) || !nights.IsWorthPaying(last.On, next.On)) continue;
                 if (from >= last.On ? !mirrored.Stated!.Any(s => s.On >= next.On.AddDays(-1) && Agrees(s)) : !mirrored.Stated!.Any(s => s.On <= last.On && Agrees(s))) return false;
             }
 
             // Between two statements, a balance is known when both agree.
             return (mirrored.Stated!.Where(s => s.On < from).MaxBy(s => s.On) is not { } then || Agrees(then)) && (mirrored.Stated!.Where(s => s.On >= from).OrderBy(s => s.On).ToList() is var later && (later.Count == 0 || Agrees(later.Find(s => s.On >= end) ?? later[^1])) && later.TakeWhile(s => s.On < end).All(Agrees));
+
+            bool IsUnpaid(DateOnly first, DateOnly last) => records.Unpaid?.Any(u => u.Overlaps(new(first, last))) == true;
 
             bool Agrees(Entry stated) => nights.Closed(mirrored.Id, stated.On) == stated.Cents;
         }

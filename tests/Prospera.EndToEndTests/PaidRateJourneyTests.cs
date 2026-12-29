@@ -63,6 +63,31 @@ public sealed class PaidRateJourneyTests(E2eFixture fixture)
         await Assertions.Expect(said).ToHaveCountAsync(0);
     }
 
+    [Fact]
+    public async Task One_linked_to_a_loan_says_so_and_one_whose_loan_is_elsewhere_can_be_told()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        var (linked, elsewhere) = (await scene.AddAccountAsync("Rainy day", AccountKind.Savings, 2_000_000), await scene.AddAccountAsync("Holidays", AccountKind.Savings, 2_000_000));
+        await scene.EnterLoanAsync(new() { RepaymentType = RepaymentType.PrincipalAndInterest, OffsetPeriods = new() { Periods = { new OffsetPeriod { AccountId = linked.Id } } } });
+
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{linked.Id}");
+        var (part, forecast) = (page.Locator("#paid-rate"), page.Locator("#forecast"));
+        await Assertions.Expect(part).ToContainTextAsync($"Pays no interest: it takes it off {scene.Loan.Name} instead.");
+        await Assertions.Expect(forecast).ToHaveCountAsync(0);
+        await NothingSidewaysAsync(page);
+
+        await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{elsewhere.Id}");
+        await Assertions.Expect(forecast).ToContainTextAsync("Add its interest rate");
+        await forecast.GetByRole(AriaRole.Button, new() { Name = "It's paid no interest" }).ClickAsync();
+        await Assertions.Expect(part).ToContainTextAsync("No interest.");
+        await Assertions.Expect(forecast).ToHaveCountAsync(0);
+
+        await part.GetByRole(AriaRole.Button, new() { Name = "It's paid interest" }).ClickAsync();
+        await Assertions.Expect(forecast).ToContainTextAsync("Add its interest rate");
+        await Assertions.Expect(part).ToHaveCountAsync(0);
+    }
+
     /// <summary>Interest on each 1st up to December, each for the month before at its own rate, on $20,000 and what was paid before, and a finished statement of the last.</summary>
     internal static Task PayAsync(Scene scene, Account account, params int[] rates) => PayAsync(scene, account, proven: true, rates);
 

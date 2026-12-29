@@ -6,8 +6,18 @@
     <div class="part-head"><h2 id="paid-rate-head">What it pays</h2></div>
     @if (State.MayChange && Said == "used" && rate.Undo is not null) { <p>The forecast goes by this now.</p> }
     else if (Said == "undone") { <p>The forecast's rate is as it was.</p> }
-    else if (Said == "dismissed") { <p>You won't be told again @(rate.Moving.Count > 0 ? "until the rate stays, or has moved a lot further" : "unless it pays another rate").</p> }
-    @if (rate.State == PaidRateState.Unproven)
+    else if (Said == "dismissed" && rate.State != PaidRateState.NoInterest) { <p>You won't be told again @(rate.Moving.Count > 0 ? "until the rate stays, or has moved a lot further" : "unless it pays another rate").</p> }
+    @if (rate.State == PaidRateState.NoInterest)
+    {
+        <p>@PaidRateText.None(LoanName)</p>
+        @if (rate.StillPaidOn is { } on)
+        {
+            <p>@PaidRateText.StillPaid(on, LoanName)</p>
+            @if (State.MayChange) { <PostButton Action="@($"{Address}/dismiss")" Label="It's right as it is" Quiet="true"><input type="hidden" name="offer" value="@rate.Offer" /></PostButton> }
+        }
+        @if (State.MayChange && LoanName is null) { <PaidInterestButton Account="Account" /> }
+    }
+    else if (rate.State == PaidRateState.Unproven)
     {
         @* What BankBalances goes by. *@
         <p><a href="/prospera/import">Import a newer file</a>, or <a href="/prospera/accounts/@AccountId/reconcile">reconcile a statement</a>, to see what it pays.</p>
@@ -46,15 +56,21 @@
             </StackedTable>
         </details>
     }
+    @* One with a rate for the forecast is asked beside that. *@
+    @if (State.MayChange && Account.Kind == AccountKind.Transaction && rate.State is not (PaidRateState.Unspecified or PaidRateState.NoInterest)) { <PaidInterestButton Account="Account" /> }
     @if (State.MayChange && rate.Undo is not null) { <PostButton Action="@($"{Address}/undo")" Label="Undo using what it paid" Quiet="true"><input type="hidden" name="version" value="@rate.Version" /></PostButton> }
 </section>
 
 @code {
-    [Parameter, EditorRequired] public string AccountId { get; set; } = "";
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+    /// <summary>The loan that has it as an offset today, if any.</summary>
+    [Parameter] public string? LoanName { get; set; }
     /// <summary>"used", "undone" or "dismissed" just after that was done.</summary>
     [Parameter] public string? Said { get; set; }
 
     private PaidRate? rate;
+
+    private string AccountId => Account.Id;
 
     private string Address => $"/prospera/accounts/{AccountId}/paid-rate";
 

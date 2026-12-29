@@ -42,7 +42,7 @@ internal static partial class ProsperaSettings
     /// In hundredths of a percent, as the engine has rates. Never under 0.05%: what the interest shows can be out by that much itself.
     /// </summary>
     public static readonly Setting<int> PaidRateFits = Homes(Setting.Number("prospera.paid_rate_fits", "Prospera:PaidRateFits", "A savings rate no longer fits when it's out by",
-        "Prospera works out what a savings account has paid from its interest. When that is this far from the rate you entered, the account and Needs a look say so. 10 is 0.10% a year.", 10, 5, 100)) with { Measure = "hundredths of a percent", Group = Accounts };
+        "Prospera works out what a savings account has paid from its interest. When that is this far from the rate you entered, the account and Needs a look say so. While a rate keeps moving, Needs a look says it again each time it has moved five times this. 10 is 0.10% a year.", 10, 5, 100)) with { Measure = "hundredths of a percent", Group = Accounts };
 
     public static readonly Setting<string> WorthRange = Screens(Setting.Choice("prospera.worth_range", "Prospera:WorthRange", "Net worth over time opens on", "The other periods are still a tap away.",
         "1-year", [.. WorthPeriods.All.Select(p => (p.Slug, p.Name))])) with { Cookie = "prospera.worth-range", Group = Accounts, Everyday = true };

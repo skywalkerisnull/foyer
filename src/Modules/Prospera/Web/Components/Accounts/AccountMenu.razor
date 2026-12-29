@@ -23,7 +23,7 @@
         {
             <PanelLink Href="@($"{Address}/edit")" Query="false"><Icon Name="edit" />Change its details</PanelLink>
             @if (HasTerms && Account.IsLoan()) { <PanelLink Href="@($"{Address}/rate")" Query="false"><Icon Name="loan" />Change the rate</PanelLink> }
-            @if (Account.Kind.Terms() is not null) { <PanelLink Href="@($"{Address}/terms")" Query="false"><Icon Name="ahead" />@TermsText.Title(Account, HasTerms)</PanelLink> }
+            @if (Account.Kind.Terms() is not null && !Account.IsPaidNone()) { <PanelLink Href="@($"{Address}/terms")" Query="false"><Icon Name="ahead" />@TermsText.Title(Account, HasTerms)</PanelLink> }
             @if (Account.Kind == AccountKind.Property) { <PanelLink Href="@($"{Address}/rental")" Query="false"><Icon Name="home" />@(IsRented ? "Change rental details" : "It is rented out")</PanelLink> }
             @if (HasTransactions) { <PanelLink Href="@($"{Address}/balance")" Query="false"><Icon Name="edit" />Correct the balance</PanelLink> }
             @if (HasTransactions) { <PanelLink Href="@($"{Address}/value")" Query="false"><Icon Name="equal" />Record a balance</PanelLink> }

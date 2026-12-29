@@ -3,7 +3,10 @@ using Foyer.Tests;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
+using Prospera.Server.Forecasts;
 using static Prospera.IntegrationTests.Household;
 
 namespace Prospera.IntegrationTests;
@@ -299,11 +302,10 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
         Assert.DoesNotContain("paid-rate", await browser.ReadPageAsync($"/prospera/accounts/{offset.Id}"), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData(AccountKind.Offset), InlineData(AccountKind.Transaction)]
-    public async Task Another_account_that_is_paid_interest_is_told_and_has_nothing_to_use(AccountKind kind)
+    [Fact]
+    public async Task An_everyday_account_that_is_paid_interest_is_told_and_has_nothing_to_use()
     {
-        var account = await AddAsync(kind);
+        var account = await AddAsync(AccountKind.Transaction);
         await PayAsync(account, 150, 150, 150, 150, 150, 150);
 
         var seen = await ReadAsync(account);
@@ -311,6 +313,152 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
         Assert.Equal((PaidRateState.OnlyTold, 150, false), (seen.State, seen.RateBp, seen.HasUseBp));
         Assert.DoesNotContain("/paid-rate/use", await browser.ReadPageAsync($"/prospera/accounts/{account.Id}"), StringComparison.Ordinal);
         await home.PostRawAsync(At(account) + ":use", new UsePaidRateRequest { Version = seen.Version, Offer = seen.Offer }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+    }
+
+    /// <summary>Links the account to a new home loan for a time.</summary>
+    private async Task LinkAsync(Account account, Google.Type.Date? from = null, Google.Type.Date? to = null)
+    {
+        var (loan, everyday) = (home.NewAccount(AccountKind.Mortgage, -500_000_00), await home.AddAsync(opening: 90_000_00));
+        (loan.Name, loan.Source) = ("Home loan", BalanceSource.Transactions);
+        await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{(await home.AddAsync(loan)).Id}/terms", new SetAccountTermsRequest
+        {
+            Loan = new()
+            {
+                Rates = { new RateStep { From = Day(2026, 1, 1), RateBp = 600 } }, RepaymentType = RepaymentType.PrincipalAndInterest, TermEnds = Day(2053, 1, 1), RepaymentFrequency = Frequency.Monthly,
+                FirstRepayment = Day(2026, 2, 1), PaidFromAccountId = everyday.Id, ChargeDay = 1, OffsetPeriods = new() { Periods = { new OffsetPeriod { AccountId = account.Id, From = from, To = to } } },
+            },
+        });
+    }
+
+    /// <summary>What the forecast goes by for the account, and the gaps that name it.</summary>
+    private async Task<(Forecasting.SavingsTerms? Terms, int Gaps)> PlannedAsync(Account account)
+    {
+        await using var scope = host.Services.CreateAsyncScope();
+        var plan = (await scope.ServiceProvider.GetRequiredService<PlanBuilder>().BuildAsync(new(2026, 12, 5), TestContext.Current.CancellationToken)).Until(new(2027, 12, 31));
+        return (plan.Plan.Accounts.Single(a => a.Id == Guid.Parse(account.Id)).Terms as Forecasting.SavingsTerms, await GapsAsync(account));
+    }
+
+    private async Task<int> GapsAsync(Account account) =>
+        (await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 })).Gaps.Count(g => g.Kind == ForecastGapKind.NoTerms && g.AccountId == account.Id);
+
+    [Fact]
+    public async Task One_linked_to_a_loan_is_paid_none_and_is_asked_for_nothing()
+    {
+        var savings = await AddAsync();
+        await PayAsync(savings, 500, 500, 500, 475, 475, 475);
+        Assert.Equal(1, (await PlannedAsync(savings)).Gaps);
+        await EnterAsync(savings, 0, 500);
+        Assert.Equal((500, 1), ((await PlannedAsync(savings)).Terms!.BaseRates[0].RateBp, await ListedAsync()));
+
+        // The interest of 1 December is for the time before, so it is no sign that it goes on.
+        await LinkAsync(savings, from: Day(2026, 11, 28));
+
+        var seen = await ReadAsync(savings);
+        Assert.Equal((PaidRateState.NoInterest, 0, "", null, 0), (seen.State, seen.RateBp, seen.Offer, seen.StillPaidOn, await ListedAsync()));
+        Assert.Equal((null, 0), await PlannedAsync(savings));
+        var page = await browser.ReadPageAsync($"/prospera/accounts/{savings.Id}");
+        Assert.Contains("Pays no interest: it takes it off Home loan instead.", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("interest rate", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("But it was paid interest", page, StringComparison.Ordinal);
+        Assert.Equal([(Day(2026, 1, 1), 500)], await RatesAsync(savings));
+    }
+
+    [Fact]
+    public async Task One_linked_for_a_time_goes_back_by_itself()
+    {
+        var (until, over, later) = (await AddAsync(), await AddAsync(), await AddAsync());
+        foreach (var account in new[] { until, over }) await EnterAsync(account, 0, 475);
+
+        await LinkAsync(until, from: Day(2026, 11, 1), to: Day(2027, 1, 31));
+        await LinkAsync(over, to: Day(2026, 8, 31));
+        await LinkAsync(later, from: Day(2027, 3, 1));
+
+        Assert.Equal(PaidRateState.NoInterest, (await ReadAsync(until)).State);
+        var terms = (await PlannedAsync(until)).Terms!;
+        Assert.Equal((475, false, true), (terms.BaseRates[0].RateBp, terms.IsPaidFor(new(2027, 1, 31)), terms.IsPaidFor(new(2027, 2, 1))));
+        Assert.True((await PlannedAsync(over)).Terms!.IsPaidFor(new(2026, 12, 5)));
+        Assert.NotEqual(PaidRateState.NoInterest, (await ReadAsync(over)).State);
+        Assert.Equal(PaidRateState.Unspecified, (await ReadAsync(later)).State);
+    }
+
+    [Fact]
+    public async Task Somebody_can_say_that_it_is_paid_none_and_take_it_back()
+    {
+        var savings = await AddAsync();
+        await PayAsync(savings, 500, 500, 500, 475, 475, 475);
+        await EnterAsync(savings, 0, 500);
+        var address = $"/prospera/accounts/{savings.Id}";
+
+        using var said = await browser.SendFormAsync(address, $"{address}/interest");
+        Assert.Equal(HttpStatusCode.Redirect, said.StatusCode);
+
+        Assert.Equal((true, PaidRateState.NoInterest, 0), ((await home.AccountAsync(savings.Id)).NoInterest, (await ReadAsync(savings)).State, await ListedAsync()));
+        Assert.Equal((null, 0), await PlannedAsync(savings));
+        var page = await browser.ReadPageAsync(address);
+        Assert.Contains("No interest.", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("interest rate", page, StringComparison.Ordinal);
+        // Another change to the account leaves it.
+        var renamed = Edit(await home.AccountAsync(savings.Id));
+        renamed.Name = "Holidays";
+        Assert.True((await home.PutAsync<Account>($"/prospera/v1/accounts/{savings.Id}", renamed)).NoInterest);
+
+        using var back = await browser.SendFormAsync(address, $"{address}/interest");
+        Assert.Equal((false, PaidRateState.Differs), ((await home.AccountAsync(savings.Id)).NoInterest, (await ReadAsync(savings)).State));
+        Assert.Equal(500, (await PlannedAsync(savings)).Terms!.BaseRates[0].RateBp);
+        Assert.Equal(2, (await home.ChangesAsync(savings.Id)).Count(c => c.Fields.Any(f => f.Field == "no_interest")));
+
+        var card = Edit(await AddAsync(AccountKind.CreditCard, -1_000_00));
+        card.NoInterest = true;
+        await home.PutRawAsync($"/prospera/v1/accounts/{card.Id}", card).AssertRefusedAsync(StatusCode.InvalidArgument);
+    }
+
+    [Fact]
+    public async Task Interest_that_goes_on_coming_is_said_on_the_page_once_and_turns_nothing_back()
+    {
+        var savings = await AddAsync();
+        await PayAsync(savings, 475, 475, 475, 475, 475, 475);
+        await LinkAsync(savings, from: Day(2026, 10, 15));
+
+        var seen = await ReadAsync(savings);
+        Assert.Equal((PaidRateState.NoInterest, Day(2026, 12, 1), 0), (seen.State, seen.StillPaidOn, await ListedAsync()));
+        var address = $"/prospera/accounts/{savings.Id}";
+        Assert.Contains("But it was paid interest on 1 Dec 2026.", await browser.ReadPageAsync(address), StringComparison.Ordinal);
+
+        using var right = await browser.SendFormAsync(address, $"{address}/paid-rate/dismiss");
+        Assert.Equal((PaidRateState.NoInterest, null), ((await ReadAsync(savings)).State, (await ReadAsync(savings)).StillPaidOn));
+        Assert.DoesNotContain("But it was paid interest", await browser.ReadPageAsync(address), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_account_whose_imports_are_from_before_balances_were_kept_shows_no_figure()
+    {
+        var savings = await AddAsync();
+        await ImportAsync(savings, InterestFile(balance: 0), "before.csv");
+        Assert.Equal(PaidRateState.Offered, (await ReadAsync(savings)).State);
+        var id = Guid.Parse(savings.Id);
+        await fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.AccountId == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.BankBalanceCents, (long?)null).SetProperty(i => i.BankBalanceOn, (DateOnly?)null)), host);
+
+        var seen = await ReadAsync(savings);
+
+        Assert.Equal(6, (await home.TransactionsAsync(savings)).Count);
+        Assert.Equal((PaidRateState.Unproven, 0, "", 0), (seen.State, seen.RateBp, seen.Offer, await ListedAsync()));
+        Assert.Empty(seen.Months);
+        var page = await browser.ReadPageAsync($"/prospera/accounts/{savings.Id}");
+        Assert.Contains("Import a newer file</a>", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("% a year", page, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task An_offset_account_linked_to_nothing_can_use_what_it_has_paid()
+    {
+        var offset = await AddAsync(AccountKind.Offset);
+        await PayAsync(offset, 150, 150, 150, 150, 150, 150);
+        Assert.Equal((null, 0), await PlannedAsync(offset));
+
+        var used = await UseAsync(offset, await ReadAsync(offset));
+
+        Assert.Equal((PaidRateState.Fits, 150), (used.State, (await PlannedAsync(offset)).Terms!.BaseRates[0].RateBp));
     }
 
     [Fact]
