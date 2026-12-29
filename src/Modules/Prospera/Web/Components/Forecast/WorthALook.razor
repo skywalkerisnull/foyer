@@ -15,6 +15,7 @@
 
 @code {
     internal const string OldMore = "The forecast starts from that figure.";
+    private const string OneOff = "A large one-off transfer into it isn't repeated, but what that paid for may still be in the average spending.";
     private const int Few = 3, LongName = 70;
 
     [Parameter, EditorRequired] public ForecastAsk Ask { get; set; } = null!;
@@ -44,7 +45,7 @@
         warnings = [.. Run.Warnings.GroupBy(w => (w.Kind, About: w.Kind == ForecastWarningKind.Shortfall ? w.AccountId : w.Label)).Select(g => g.ToList()).OrderBy(g => Said(g[0]).Urgent ? 0 : 1)];
     }
 
-    private (string Label, bool Urgent, string Title, string More) Said(ForecastWarning warning) => Say(warning, Ask.PersonId.Length > 0, CapConfirmed);
+    private (string Label, bool Urgent, string Title, string More) Said(ForecastWarning warning) => Say(warning, Ask.PersonId.Length > 0, CapConfirmed, Run.Gaps);
 
     private IEnumerable<RenderFragment> Rows => [.. warnings.Select(Row), .. old.Select(Row)];
 
@@ -80,13 +81,15 @@
 
     /// <param name="ofPerson">Whether the forecast is one person's share.</param>
     /// <param name="capConfirmed">See <see cref="CapConfirmed"/>.</param>
-    internal static (string Label, bool Urgent, string Title, string More) Say(ForecastWarning warning, bool ofPerson, bool capConfirmed)
+    /// <param name="gaps">What the forecast left out. Money that a one-off transfer brought isn't repeated, while what it paid for may be.</param>
+    internal static (string Label, bool Urgent, string Title, string More) Say(ForecastWarning warning, bool ofPerson, bool capConfirmed, IEnumerable<ForecastGap> gaps)
     {
+        var oneOff = gaps.Any(g => g.Kind == ForecastGapKind.OneOffTransferLeftOut && g.AccountId == warning.AccountId) ? $" {OneOff}" : "";
         var (on, amount) = (DayText.Short(warning.Date), MoneyText.Dollars(warning.Cents));
         return warning.Kind switch
         {
             ForecastWarningKind.Shortfall => ("Runs short", true, $"{warning.Label} goes below zero",
-                $"From {on}, down to {amount}.{(ofPerson ? " That is the whole account." : "")} Money in other accounts isn't moved to cover it."),
+                $"From {on}, down to {amount}.{(ofPerson ? " That is the whole account." : "")} Money in other accounts isn't moved to cover it.{oneOff}"),
             ForecastWarningKind.LoanNotCleared => ("Not paid off", true, $"{warning.Label} isn't paid off by the end of its term", $"{amount} is still owed on {on}."),
             ForecastWarningKind.InterestOnlyEnded => ("Repayment changes", true, warning.Label, $"Its interest-only period ends on {on}."),
             ForecastWarningKind.ConcessionalCapPassed => ("Over the cap", true, warning.Label,

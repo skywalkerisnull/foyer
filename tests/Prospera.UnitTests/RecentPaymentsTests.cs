@@ -87,7 +87,7 @@ public class RecentPaymentsTests
         Assert.Equal(5 * 500_00, Of(false, Long, [.. Every(7, new(2026, 9, 30)).Take(5).Select(d => Paid(d, 500_00, "Any Employer"))]).Cents);
     }
 
-    private static GoingOn Moved(params IEnumerable<(DateOnly On, long Cents)> moves) => RecentPayments.Moved([.. moves.Where(m => m.On <= Recent.To).Select(m => Paid(m.On, m.Cents, ""))], Recent);
+    private static GoingOn Moved(params IEnumerable<(DateOnly On, long Cents)> moves) => RecentPayments.Moved([.. moves.Where(m => m.On <= Recent.To).Select(m => Paid(m.On, m.Cents, ""))], Recent, Long);
 
     /// <summary>What an average of these weeks makes of transfers one way, by the week, and what they really come to.</summary>
     [Fact]
@@ -123,6 +123,30 @@ public class RecentPaymentsTests
 
         Assert.Equal((8 * 200_00) + (5 * 350_00), raised.Cents);
         Assert.Equal(4_000_00, leave.Cents);
+    }
+
+    /// <summary>What someone draws from their savings now goes on, whatever single transfer there was years ago.</summary>
+    [Fact]
+    public void One_old_transfer_does_not_thin_out_what_goes_on_now()
+    {
+        var uneven = Moved((new(2023, 12, 5), 1_000_00), (new(2026, 10, 6), 1_000_00), (new(2026, 11, 20), 1_000_00), (new(2026, 12, 8), 1_000_00));
+        var months = Moved((new(2024, 12, 5), 2_000_00), (new(2026, 11, 5), 1_500_00), (new(2026, 12, 5), 1_500_00));
+
+        Assert.Equal((3_000_00, 3_000_00), (uneven.Cents, months.Cents));
+        Assert.Equal((0, 0), (uneven.Seldom.Count, months.Seldom.Count));
+    }
+
+    [Fact]
+    public void In_the_first_two_months_a_large_one_counts_and_is_said()
+    {
+        Payment[] one = [Paid(new(2026, 12, 1), 3_000_00, "")];
+        var weeks = new Weeks(new(2026, 11, 23), Recent.To);
+
+        var early = RecentPayments.Moved(one, weeks, weeks.From);
+        var later = RecentPayments.Moved(one, weeks, Recent.To.AddDays(-70));
+
+        Assert.Equal((3_000_00, 0, 1), (early.Cents, early.Once.Count, early.Unsure.Count));
+        Assert.Equal((0, 1, 0), (later.Cents, later.Once.Count, later.Unsure.Count));
     }
 
     [Fact]

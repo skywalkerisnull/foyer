@@ -25,6 +25,9 @@ internal static class RecentPayments
     /// <summary>How long before the weeks the records must begin for a payment to be called a one-off: a quarter, or a quarterly bill would be one.</summary>
     public const int DaysBefore = 91;
 
+    /// <summary>How long the records of a transfer are too short to tell a monthly one from a one-off.</summary>
+    private const int DaysNew = 62;
+
     /// <summary>The smallest payment that any of these could be like.</summary>
     public const long LeastAlikeCents = LeastToSpreadCents * 2 / 3;
 
@@ -122,15 +125,17 @@ internal static class RecentPayments
 
     /// <summary>
     /// What moved one way between two accounts, as far as it goes on. Savings that a large sum was once taken from would otherwise lose it again every
-    /// quarter. One far bigger than the rest that nothing was like isn't repeated, however short the records are: it is left out on both accounts, so the
+    /// quarter. One far bigger than the rest that nothing was like isn't repeated: it is left out on both accounts, so the
     /// household has no less for it, and it is said. One that others were like but seldom counts for as often as they came, at what they come to on average.
     /// </summary>
     /// <param name="moves">All there ever were. A transfer has no words to go by, so those from a third to three times as much are alike.</param>
-    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks)
+    /// <param name="since">When both accounts have records from. For the first two months a monthly transfer has come once, so one counts, and that is said.</param>
+    public static GoingOn Moved(IReadOnlyCollection<Payment> moves, Weeks weeks, DateOnly since)
     {
         var within = moves.Where(m => m.On >= weeks.From && m.On <= weeks.To).ToList();
         var total = within.Aggregate((Int128)0, (sum, m) => sum + m.Cents);
-        var (cents, once, seldom) = (0L, new List<long>(), new List<long>());
+        var isNew = since > weeks.To.AddDays(1 - DaysNew);
+        var (cents, once, unsure, seldom) = (0L, new List<long>(), new List<long>(), new List<long>());
         var counted = new Dictionary<Guid, long>();
         foreach (var one in within)
         {
@@ -141,11 +146,12 @@ internal static class RecentPayments
                 var dates = Apart([.. alike.Select(m => m.On)]);
                 if (dates.Count == 1)
                 {
-                    once.Add(one.Cents);
-                    continue;
+                    (isNew ? unsure : once).Add(one.Cents);
+                    if (!isNew) continue;
                 }
 
-                if (IsSeldom(dates, weeks))
+                // Two in these weeks are what goes on now, whatever came long before.
+                else if (Within(dates, weeks).Count == 1 && IsSeldom(dates, weeks))
                 {
                     // All that came on those days over the time between them, shared among the ones in these weeks.
                     var each = (long)(alike.Aggregate((Int128)0, (sum, m) => sum + m.Cents) / dates.Count);
@@ -158,7 +164,7 @@ internal static class RecentPayments
             cents += counted[one.Id] = counts;
         }
 
-        return new(cents, once, [], counted, seldom);
+        return new(cents, once, unsure, counted, seldom);
     }
 
     /// <summary>Whether it is $1,000 or more, and more than all the rest comes to in four weeks.</summary>
