@@ -82,20 +82,6 @@ internal sealed partial class StraightThroughWords
         return telling.Length >= SharedLetters && !SaysLittle.Any(w => w.Contains(telling, StringComparison.Ordinal)) ? best : null;
     }
 
-    /// <summary>
-    /// Whether both say what for. One that says nothing, or only when or which pot of money ("February contribution", "Savings"), may be a home's money being shared out.
-    /// </summary>
-    public bool SayWhatFor(string arrived, string left)
-    {
-        var name = SenderOf(arrived) is { } sender ? Words().Matches(sender).Select(m => m.Value).ToHashSet() : [];
-        return new[] { arrived, left }.All(text => Said(text) is { Count: > 0 } said && !said.Exists(SaysLittle.Contains));
-
-        List<string> Said(string text) => [.. Words().Matches(RunTogether().Replace(WithoutName(text), " ").ToUpperInvariant()).Select(m => m.Value).Where(w => w.Length > 1 && !SaysNothing.Contains(w) && !name.Contains(w))];
-
-        // The bank runs the name and the words together, and both can be in capitals.
-        string WithoutName(string text) => SenderOf(text) is { } known && WithoutBank(text) is var plain && plain.StartsWith(known, StringComparison.OrdinalIgnoreCase) ? plain[known.Length..] : text;
-    }
-
     /// <summary>Whether somebody sent it or a card bought something.</summary>
     public static Leaving Of(string description)
     {

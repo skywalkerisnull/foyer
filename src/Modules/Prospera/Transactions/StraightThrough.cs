@@ -87,7 +87,7 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
             [.. rows.Select(t => new ThroughRow(t.Id, t.AccountId, t.Date, t.AmountCents, t.Description,
                 taken.Contains(t.Id) ? ThroughHold.Taken : t.LinkedBy == LinkSource.Undone ? ThroughHold.Undone : ThroughHold.None,
                 t.AmountCents > 0 && IsRegular(regular, t)))],
-            words, daysApart, await ConfirmedAsync(on, words, regular, ct));
+            words, daysApart);
     }
 
     /// <summary>Those that are something else already, or that someone has said something about.</summary>
@@ -148,17 +148,5 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
         if (made.Count == 0) return [];
         var rows = await db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && amounts.Contains(t.AmountCents)).Select(t => new ThroughRow(t.Id, t.AccountId, t.Date, t.AmountCents, "", ThroughHold.None, false)).ToListAsync(ct);
         return [.. StraightThroughMatcher.CameAgain(rows, [.. made.Select(m => new ThroughPair(m.OutId, m.Id, ThroughDoubt.None))]).Select(p => p.InId)];
-    }
-
-    /// <summary>When a person last confirmed one from each sender, but for pay: an employer passes nothing on. Prospera's own say nothing, and as many undone as confirmed take it back.</summary>
-    private async Task<IReadOnlyDictionary<(Guid AccountId, string Sender), DateOnly>> ConfirmedAsync(
-        Guid[] accounts, StraightThroughWords words, IReadOnlyList<RegularIncome> regular, CancellationToken ct)
-    {
-        var came = db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.AmountCents > 0);
-        var said = (await came.ThatWentStraightThrough(db).Where(t => t.LinkedBy == LinkSource.Person).ToListAsync(ct)).Where(t => !StraightThroughWords.SaysPay(t.Description) && !IsRegular(regular, t)).ToList();
-        if (said.Count == 0) return new Dictionary<(Guid, string), DateOnly>();
-        var undone = (await came.Where(t => t.LinkedBy == LinkSource.Undone).Select(t => new { t.AccountId, t.Description }).ToListAsync(ct)).CountBy(t => (t.AccountId, words.SenderOf(t.Description))).ToDictionary();
-        return said.Select(t => (t.AccountId, Sender: words.SenderOf(t.Description), t.Date)).Where(t => t.Sender is not null).GroupBy(t => (t.AccountId, Sender: t.Sender!))
-            .Where(g => g.Count() > undone.GetValueOrDefault((g.Key.AccountId, g.Key.Sender))).ToDictionary(g => g.Key, g => g.Max(t => t.Date));
     }
 }

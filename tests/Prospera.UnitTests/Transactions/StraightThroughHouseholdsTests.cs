@@ -3,7 +3,7 @@ using Prospera.Server.Transactions;
 namespace Prospera.UnitTests.Transactions;
 
 /// <summary>
-/// Invented households whose truth is known, imported a week at a time, where one sender was confirmed before the first week. That sender shares out money, regularly and once, some of it is saved,
+/// Invented households whose truth is known, imported a week at a time, where one sender passes money on. That sender also shares out money, regularly and once, some of it is saved,
 /// and people are paid by transfer: in amounts that meet by chance. What Prospera zeroes out by itself must never be spending or income.
 /// </summary>
 public sealed class StraightThroughHouseholdsTests
@@ -29,6 +29,7 @@ public sealed class StraightThroughHouseholdsTests
     public void Nothing_that_was_spent_earned_or_saved_is_zeroed_out(bool putBy, bool ownWords)
     {
         var (wrong, left, right, there) = (new List<string>(), new List<string>(), 0, 0);
+        var (ticked, unticked, tickedWrong) = (new HashSet<Guid>(), new HashSet<Guid>(), 0);
         for (var seed = 0; seed < Households; seed++)
         {
             var all = Household(new Random(51_000 + seed), putBy, ownWords);
@@ -44,8 +45,13 @@ public sealed class StraightThroughHouseholdsTests
                 foreach (var back in StraightThroughMatcher.CameAgain(here, made)) made.Remove(back);
                 var held = made.SelectMany(p => new[] { p.OutId, p.InId }).ToHashSet();
                 var isFresh = fresh.Select(r => r.Id).ToHashSet();
-                var found = StraightThroughMatcher.Find([.. here.Select(r => held.Contains(r.Id) ? r with { Hold = ThroughHold.Taken } : r)], new(here.Where(r => r.AmountCents > 0).Select(r => r.Description)), 3,
-                    new Dictionary<(Guid, string), DateOnly> { [(here[0].AccountId, Sender)] = Start.AddDays(-9) }).Where(p => p.IsCertain && (isFresh.Contains(p.OutId) || isFresh.Contains(p.InId))).ToList();
+                var asked = StraightThroughMatcher.Find([.. here.Select(r => held.Contains(r.Id) ? r with { Hold = ThroughHold.Taken } : r)], new(here.Where(r => r.AmountCents > 0).Select(r => r.Description)), 3)
+                    .Where(p => isFresh.Contains(p.OutId) || isFresh.Contains(p.InId)).ToList();
+                var found = asked.Where(p => p.IsCertain).ToList();
+                // Those that a person sees after this import.
+                ticked.UnionWith(asked.Where(p => !p.IsCertain && p.IsLikely && IsRight(p)).Select(p => p.OutId));
+                unticked.UnionWith(asked.Where(p => !p.IsCertain && !p.IsLikely && IsRight(p)).Select(p => p.OutId));
+                tickedWrong += asked.Count(p => !p.IsCertain && p.IsLikely && !IsRight(p));
                 made.AddRange(found);
                 wrong.AddRange(found.Where(p => !IsRight(p)).Select(Told));
             }
@@ -57,10 +63,10 @@ public sealed class StraightThroughHouseholdsTests
             string Told(ThroughPair p) => $"{real[p.InId].Kind} + {real[p.OutId].Kind}: {real[p.InId].Row.AmountCents} \"{real[p.InId].Row.Description}\" and \"{real[p.OutId].Row.Description}\", {p.Reason}";
         }
 
-        TestContext.Current.TestOutputHelper?.WriteLine($"{Households} households, {Weeks} weeks each: {wrong.Count} wrong by itself, {left.Count} of them still there at the end; {right} of {there} right.");
+        TestContext.Current.TestOutputHelper?.WriteLine($"{Households} households, {Weeks} weeks each: {wrong.Count} wrong by itself, {left.Count} of them still there at the end; {right} of {there} right by itself, {ticked.Count} asked and ticked, {unticked.Count} asked and unticked. {tickedWrong} others asked and ticked.");
         foreach (var kind in wrong.CountBy(w => w[..w.IndexOf(':', StringComparison.Ordinal)])) TestContext.Current.TestOutputHelper?.WriteLine($"  {kind.Value} {kind.Key}");
-        // The first of a new contribution in an odd amount, in words of its own, looks the same as money that went straight through when as much leaves that day. It is taken back when both come again.
-        if (ownWords) wrong.RemoveAll(w => w.StartsWith("contribution + ", StringComparison.Ordinal));
+        // Not nothing where both sides call a contribution the same in words that no list has: its first looks just like money that went straight through. That is why it starts switched off.
+        if (ownWords) wrong.RemoveAll(w => w.StartsWith("contribution + put by", StringComparison.Ordinal));
         Assert.True(wrong.Count == 0 && left.Count == 0, $"{wrong.Count} wrong, {left.Count} left at the end, such as: {string.Join("; ", wrong.Take(9))}");
         // Finding nothing would be right too, and of no use.
         Assert.True(right * 10 > there * 3, $"Only {right} of {there} were found.");

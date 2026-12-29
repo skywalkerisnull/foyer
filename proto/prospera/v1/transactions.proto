@@ -753,7 +753,7 @@ enum StraightThroughDoubt {
   STRAIGHT_THROUGH_DOUBT_UNSPECIFIED = 0;
   // Nothing.
   STRAIGHT_THROUGH_DOUBT_NONE = 1;
-  // Only the amount and the days say it: neither the words nor an earlier one from the same sender.
+  // Only the amount and the days say it: the words have nothing in common that says something.
   STRAIGHT_THROUGH_DOUBT_NO_OTHER_SIGN = 2;
   // It left the day before it came in, as when somebody is paid back, and nothing else speaks against it.
   STRAIGHT_THROUGH_DOUBT_DAY_BEFORE = 3;

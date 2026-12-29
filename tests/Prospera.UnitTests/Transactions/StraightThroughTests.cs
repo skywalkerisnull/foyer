@@ -8,15 +8,13 @@ public class StraightThroughTests
     private const string Sender = "ALEXANDRA M EXAMPLE";
     private static readonly Guid Joint = Guid.NewGuid();
     private static readonly DateOnly First = new(2026, 3, 2);
-    private static readonly Dictionary<(Guid, string), DateOnly> NoneBefore = [];
-    private static readonly Dictionary<(Guid, string), DateOnly> Before = new() { [(Joint, Sender)] = new(2026, 1, 3) };
 
     private static ThroughRow Row(int day, long cents, string text, ThroughHold hold = ThroughHold.None, Guid? account = null) => new(Guid.NewGuid(), account ?? Joint, First.AddDays(day), cents, text, hold);
 
-    private static IReadOnlyList<ThroughPair> Find(IReadOnlyList<ThroughRow> rows, Dictionary<(Guid, string), DateOnly>? confirmed = null, int days = 3) =>
-        StraightThroughMatcher.Find(rows, new(rows.Where(r => r.AmountCents > 0).Select(r => r.Description)), days, confirmed ?? NoneBefore);
+    private static IReadOnlyList<ThroughPair> Find(IReadOnlyList<ThroughRow> rows, int days = 3) =>
+        StraightThroughMatcher.Find(rows, new(rows.Where(r => r.AmountCents > 0).Select(r => r.Description)), days);
 
-    private static ThroughDoubt DoubtOf(IReadOnlyList<ThroughRow> rows, Dictionary<(Guid, string), DateOnly>? confirmed = null, int days = 3) => Assert.Single(Find(rows, confirmed, days)).Doubt;
+    private static ThroughDoubt DoubtOf(IReadOnlyList<ThroughRow> rows, int days = 3) => Assert.Single(Find(rows, days)).Doubt;
 
     [Fact]
     public void What_came_in_and_left_with_the_same_words_is_certain()
@@ -59,22 +57,17 @@ public class StraightThroughTests
     [InlineData("EFTPOS TRANSFER STATION", Leaving.Bought)]
     public void How_it_left_goes_by_the_banks_words(string text, object how) => Assert.Equal(how, StraightThroughWords.Of(text));
 
-    [Fact]
-    public void Without_shared_words_an_earlier_one_from_the_same_sender_makes_an_odd_amount_certain_on_the_same_day()
+    /// <summary>Whoever sent it, and however often a person confirmed one of theirs: they also send money for groceries, or to put by.</summary>
+    [Theory]
+    [InlineData(0, 81_35, "Gym", "ANY CLUB")]
+    [InlineData(0, 512_35, "Nest egg", "Rainy day")]
+    [InlineData(2, 150_00, "Groceries", "Cleaner")]
+    [InlineData(1, 81_35, "", "ANY CLUB")]
+    public void Without_shared_words_it_is_asked_and_starts_ticked(int days, long cents, string wrote, string left)
     {
-        ThroughRow[] rows = [Row(0, 81_35, "ALEXANDRA M EXAMPLEGym"), Row(0, -81_35, "ONLINE D7217 ANY CLUB")];
-        // The next day, or a round amount, says nothing: money for groceries, and the cleaner.
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0], rows[1] with { Date = First.AddDays(1) }], Before));
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0] with { AmountCents = 150_00 }, rows[1] with { AmountCents = -150_00 }], Before));
-        // Money for a pot, or into one.
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0] with { Description = "ALEXANDRA M EXAMPLEFebruary contribution" }, rows[1]], Before));
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0], rows[1] with { Description = "ONLINE D7217 Savings" }], Before));
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([Row(0, 150_00, "ALEXANDRA M EXAMPLEGroceries"), Row(2, -150_00, "ONLINE D7217 Cleaner")], Before));
+        var pair = Assert.Single(Find([Row(0, cents, Sender + wrote), Row(days, -cents, "ONLINE D7217 " + left)]));
 
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf(rows));
-        Assert.True(Assert.Single(Find(rows)).IsLikely);
-        Assert.Equal((ThroughDoubt.None, "as on 3 Jan, from the same sender"), (DoubtOf(rows, Before), Assert.Single(Find(rows, Before)).Reason));
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0] with { Description = "SAM T INVENTEDGym" }, rows[1]], Before));
+        Assert.Equal((ThroughDoubt.NoOtherSign, false, true), (pair.Doubt, pair.IsCertain, pair.IsLikely));
     }
 
     [Fact]
@@ -83,7 +76,7 @@ public class StraightThroughTests
         var (one, other) = (Row(0, 20_00, "ALEXANDRA M EXAMPLELifeline"), Row(0, 20_00, "ALEXANDRA M EXAMPLESwimming"));
         var (swimming, lifeline) = (Row(0, -20_00, "ONLINE D1111 Swimming"), Row(0, -20_00, "ONLINE D2222 Lifeline"));
 
-        var pairs = Find([one, other, swimming, lifeline], Before);
+        var pairs = Find([one, other, swimming, lifeline]);
 
         Assert.All(pairs, p => Assert.Equal(ThroughDoubt.Several, p.Doubt));
         Assert.Equal([(lifeline.Id, one.Id), (swimming.Id, other.Id)], pairs.Select(p => (p.OutId, p.InId)).OrderBy(p => p.InId != one.Id));
@@ -95,7 +88,7 @@ public class StraightThroughTests
         var left = Row(1, -20_00, "ONLINE D1111 Lifeline");
         ThroughRow[] rows = [Row(0, 20_00, "ALEXANDRA M EXAMPLERent"), Row(0, 20_00, "ALEXANDRA M EXAMPLELifeline"), Row(1, 20_00, "ALEXANDRA M EXAMPLEFood"), left];
 
-        var pair = Assert.Single(Find(rows, Before));
+        var pair = Assert.Single(Find(rows));
 
         Assert.Equal((left.Id, rows[1].Id, ThroughDoubt.Several, false), (pair.OutId, pair.InId, pair.Doubt, pair.IsLikely));
     }
@@ -103,15 +96,15 @@ public class StraightThroughTests
     [Fact]
     public void A_contribution_each_fortnight_and_savings_of_the_same_amount_never_pair_by_themselves()
     {
-        // The same words, and one confirmed from the same sender: everything else would say yes.
+        // The same words: everything else would say yes.
         var rows = Enumerable.Range(0, 6).SelectMany(i => new[] { Row(14 * i, 500_00, "ALEXANDRA M EXAMPLEHoliday"), Row((14 * i) + 1, -500_00, "ONLINE D7217 Holiday savings") }).ToList();
 
-        var pairs = Find(rows, Before);
+        var pairs = Find(rows);
 
         Assert.Equal(6, pairs.Count);
         Assert.All(pairs, p => Assert.Equal((ThroughDoubt.Repeats, false), (p.Doubt, p.IsLikely)));
         // Also when only the savings were sent before.
-        Assert.Equal(ThroughDoubt.Repeats, DoubtOf([rows[1], rows[4], rows[5]], Before));
+        Assert.Equal(ThroughDoubt.Repeats, DoubtOf([rows[1], rows[4], rows[5]]));
     }
 
     [Theory]
@@ -122,20 +115,20 @@ public class StraightThroughTests
     [InlineData("Groceries", "Groceries")]
     [InlineData("Contributions", "Contribution")]
     public void Words_that_say_only_when_or_which_pot_make_nothing_certain(string wrote, string left) =>
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([Row(0, 150_00, "ALEXANDRA M EXAMPLE" + wrote), Row(1, -150_00, "ONLINE D7217 " + left)], Before));
+        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([Row(0, 150_00, "ALEXANDRA M EXAMPLE" + wrote), Row(1, -150_00, "ONLINE D7217 " + left)]));
 
     [Fact]
     public void An_amount_that_was_there_at_any_time_before_is_asked()
     {
-        Assert.Equal(ThroughDoubt.Repeats, DoubtOf([Row(-122, 500_00, "ALEXANDRA M EXAMPLERates"), Row(0, 500_00, "ALEXANDRA M EXAMPLELifeline"), Row(1, -500_00, "ONLINE D7217 Lifeline")], Before));
-        Assert.Equal(ThroughDoubt.Repeats, DoubtOf([Row(-1000, -500_00, "ONLINE D1111 Rates"), Row(0, 500_00, "ALEXANDRA M EXAMPLELifeline"), Row(1, -500_00, "ONLINE D7217 Lifeline")], Before));
+        Assert.Equal(ThroughDoubt.Repeats, DoubtOf([Row(-122, 500_00, "ALEXANDRA M EXAMPLERates"), Row(0, 500_00, "ALEXANDRA M EXAMPLELifeline"), Row(1, -500_00, "ONLINE D7217 Lifeline")]));
+        Assert.Equal(ThroughDoubt.Repeats, DoubtOf([Row(-1000, -500_00, "ONLINE D1111 Rates"), Row(0, 500_00, "ALEXANDRA M EXAMPLELifeline"), Row(1, -500_00, "ONLINE D7217 Lifeline")]));
     }
 
     [Fact]
     public void Pay_that_goes_out_as_rent_starts_unticked()
     {
         var rent = Row(1, -1_900_00, "ONLINE D7217 Rent");
-        foreach (var pay in new[] { "EXAMPLE WORKS PTY LTD", "SALARY EXAMPLE WORKS", "EXAMPLE WORKS PAY 0412" }) Assert.Equal(ThroughDoubt.Pay, DoubtOf([Row(0, 1_900_00, pay), rent], Before));
+        foreach (var pay in new[] { "EXAMPLE WORKS PTY LTD", "SALARY EXAMPLE WORKS", "EXAMPLE WORKS PAY 0412" }) Assert.Equal(ThroughDoubt.Pay, DoubtOf([Row(0, 1_900_00, pay), rent]));
         var pair = Assert.Single(Find([Row(0, 1_900_00, "EXAMPLE WORKS") with { IsRegular = true }, rent]));
         Assert.Equal((ThroughDoubt.Pay, false), (pair.Doubt, pair.IsLikely));
         Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([Row(0, 81_35, "PAY ANYONE ALEXANDRA M EXAMPLELunch"), Row(1, -81_35, "ONLINE D7217 ANY CAFE")]));
@@ -163,14 +156,14 @@ public class StraightThroughTests
     [InlineData(0, "ONLINE D7217 Any shop", 0, "ANY SHOP REFUND")]
     [InlineData(0, "ONLINE D7217 Any shop", 1, "RETURNED PAYMENT D7217")]
     public void A_purchase_and_its_refund_are_neither_paired_nor_asked_about(int outDay, string left, int inDay, string arrived) =>
-        Assert.Empty(Find([Row(outDay, -45_00, left), Row(inDay, 45_00, arrived)], Before));
+        Assert.Empty(Find([Row(outDay, -45_00, left), Row(inDay, 45_00, arrived)]));
 
     [Fact]
     public void One_that_left_first_or_by_words_that_do_not_say_how_is_asked()
     {
-        Assert.Equal(ThroughDoubt.DayBefore, DoubtOf([Row(1, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")], Before));
-        Assert.Equal(ThroughDoubt.Days, DoubtOf([Row(2, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")], Before));
-        Assert.Equal(ThroughDoubt.HowItLeft, DoubtOf([Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "SOMETHING ELSE")], Before));
+        Assert.Equal(ThroughDoubt.DayBefore, DoubtOf([Row(1, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")]));
+        Assert.Equal(ThroughDoubt.Days, DoubtOf([Row(2, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")]));
+        Assert.Equal(ThroughDoubt.HowItLeft, DoubtOf([Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "SOMETHING ELSE")]));
     }
 
     [Fact]
@@ -178,9 +171,9 @@ public class StraightThroughTests
     {
         var (arrived, linked) = (Row(0, 500_00, "ALEXANDRA M EXAMPLEHoliday"), Row(0, -500_00, "ONLINE D7217 Holiday", ThroughHold.Taken));
 
-        Assert.Empty(Find([arrived, linked], Before));
-        Assert.Equal(ThroughDoubt.Several, DoubtOf([arrived, linked, Row(1, -500_00, "ONLINE D9999 Holiday")], Before));
-        Assert.Empty(Find([arrived with { Hold = ThroughHold.Taken }, linked with { Hold = ThroughHold.None }], Before));
+        Assert.Empty(Find([arrived, linked]));
+        Assert.Equal(ThroughDoubt.Several, DoubtOf([arrived, linked, Row(1, -500_00, "ONLINE D9999 Holiday")]));
+        Assert.Empty(Find([arrived with { Hold = ThroughHold.Taken }, linked with { Hold = ThroughHold.None }]));
     }
 
     [Fact]
@@ -188,9 +181,9 @@ public class StraightThroughTests
     {
         var rows = new[] { Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline", ThroughHold.Undone), Row(0, -13_50, "ONLINE D7217 Lifeline", ThroughHold.Undone) };
 
-        Assert.Equal((ThroughDoubt.Undone, false), (DoubtOf(rows, Before), Assert.Single(Find(rows, Before)).IsLikely));
+        Assert.Equal((ThroughDoubt.Undone, false), (DoubtOf(rows), Assert.Single(Find(rows)).IsLikely));
         // Only one of them: it was a transfer with another account that was undone, which says nothing against this.
-        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0], rows[1] with { Hold = ThroughHold.None }], Before));
+        Assert.Equal(ThroughDoubt.NoOtherSign, DoubtOf([rows[0], rows[1] with { Hold = ThroughHold.None }]));
     }
 
     [Fact]
@@ -198,8 +191,8 @@ public class StraightThroughTests
     {
         var (arrived, left) = (Row(0, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline"));
 
-        Assert.Empty(Find([arrived], Before));
-        Assert.Empty(Find([left], Before));
+        Assert.Empty(Find([arrived]));
+        Assert.Empty(Find([left]));
         Assert.Equal(ThroughDoubt.None, DoubtOf([arrived, left with { Id = Guid.NewGuid() }]));
     }
 
@@ -230,14 +223,14 @@ public class StraightThroughTests
     public void What_left_the_day_before_starts_ticked_unless_something_speaks_against_it()
     {
         ThroughRow[] rows = [Row(1, 13_50, "ALEXANDRA M EXAMPLELifeline"), Row(0, -13_50, "ONLINE D7217 Lifeline")];
-        var pair = Assert.Single(Find(rows, Before));
+        var pair = Assert.Single(Find(rows));
         Assert.Equal((false, true), (pair.IsCertain, pair.IsLikely));
 
-        Assert.Equal(ThroughDoubt.Several, Find([.. rows, Row(2, -13_50, "ONLINE D7219 Lifeline")], Before)[0].Doubt);
-        Assert.Equal(ThroughDoubt.Repeats, Find([.. rows, Row(30, 13_50, "ALEXANDRA M EXAMPLELifeline")], Before)[0].Doubt);
-        Assert.Equal(ThroughDoubt.Undone, DoubtOf([.. rows.Select(r => r with { Hold = ThroughHold.Undone })], Before));
+        Assert.Equal(ThroughDoubt.Several, Find([.. rows, Row(2, -13_50, "ONLINE D7219 Lifeline")])[0].Doubt);
+        Assert.Equal(ThroughDoubt.Repeats, Find([.. rows, Row(30, 13_50, "ALEXANDRA M EXAMPLELifeline")])[0].Doubt);
+        Assert.Equal(ThroughDoubt.Undone, DoubtOf([.. rows.Select(r => r with { Hold = ThroughHold.Undone })]));
         // Not said to be sent, it may be a purchase whose money came back.
-        Assert.Empty(Find([rows[0], rows[1] with { Description = "LIFELINE SHOP" }], Before));
+        Assert.Empty(Find([rows[0], rows[1] with { Description = "LIFELINE SHOP" }]));
     }
 
     /// <summary>Whatever the rows are: each is in one pair at most, both sides are on one account and come to nothing, so every balance and income less spending over all time stay as they were.</summary>
@@ -254,7 +247,7 @@ public class StraightThroughTests
                 (ThroughHold)random.Next(3), accounts[random.Next(2)])).ToList();
             var byId = rows.ToDictionary(r => r.Id);
 
-            var pairs = Find(rows, random.Next(2) == 0 ? Before : null, random.Next(0, 8));
+            var pairs = Find(rows, random.Next(0, 8));
 
             var aside = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToList();
             Assert.Equal(aside.Count, aside.Distinct().Count());

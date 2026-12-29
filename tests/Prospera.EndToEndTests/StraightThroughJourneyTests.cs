@@ -40,7 +40,9 @@ public sealed class StraightThroughJourneyTests(E2eFixture fixture)
     public async Task When_both_ends_come_later_one_tap_makes_two_transfers(bool javaScript)
     {
         await using var scene = await Scene.StartAsync(fixture);
-        var (came, _) = await ThroughAsync(scene, 7, 41_37, "ALEXANDRA M EXAMPLELifeline", "ONLINE D7217 Lifeline");
+        var (came, sent) = await ThroughAsync(scene, 7, 41_37, "ALEXANDRA M EXAMPLELifeline", "ONLINE D7217 Lifeline");
+        await scene.Api.CallAsync<SetStraightThroughResponse>(HttpMethod.Post, "/prospera/v1/transfers:setStraightThrough",
+            new SetStraightThroughRequest { Pairs = { new TransactionPair { OutId = sent.Id, InId = came.Id } } });
         var (own, pot) = (await scene.AddAccountAsync("Alexandra everyday", AccountKind.Transaction, 0), await scene.AddAccountAsync("Kids' pot", AccountKind.Savings, 0));
         await AddAsync(scene, own, 7, -41_37, "To joint");
         await AddAsync(scene, pot, 8, 41_37, "Deposit");

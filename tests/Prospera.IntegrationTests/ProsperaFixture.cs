@@ -103,7 +103,10 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
     private ProsperaFactory? factory, withAssistants;
 
     /// <summary>Started once something asks for it: many classes only use databases of their tests' own.</summary>
-    public ProsperaFactory Factory => factory ??= new(shared, Issuer);
+    public ProsperaFactory Factory => factory ??= new(shared, Issuer) { Chosen = Chosen };
+
+    /// <summary>A setting that the class's own server has other than usual. Before anything asks for the server.</summary>
+    public (string Key, string Value)? Chosen { get; set; }
 
     /// <summary>The same household, with a way in for AI assistants that Foyer doesn't have (<see cref="AssistantDoor"/>).</summary>
     public ProsperaFactory WithAssistants => withAssistants ??= new(shared, Issuer, assistants: true);

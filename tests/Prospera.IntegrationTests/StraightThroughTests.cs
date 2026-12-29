@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
+using Foyer.Tests;
 using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,15 @@ namespace Prospera.IntegrationTests;
 [Collection(TimedCollection.Name)]
 public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
+    // Off to begin with. Most of this is about what it does by itself.
+    private readonly ProsperaFixture fixture = On(fixture);
+
+    private static ProsperaFixture On(ProsperaFixture fixture)
+    {
+        fixture.Chosen = ("Prospera:Transfers:PairStraightThrough", "true");
+        return fixture;
+    }
+
     private const string Came = "ALEXANDRA M EXAMPLELifeline", Sent = "ONLINE D7217 Lifeline EXAMPLE S", Thanks = "ALEXANDRA M EXAMPLEThanks", Dentist = "ONLINE D7217 Dentist";
 
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
@@ -301,16 +311,14 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
         Assert.Equal((pair.Out.Id, StraightThroughDoubt.NoOtherSign, true), (asked.Outgoing.Id, asked.Doubt, asked.Likely));
     }
 
-    /// <summary>One file a month. What came and went in an odd amount on the day looks like money that went straight through, until it has come and gone again.</summary>
+    /// <summary>One file a month. What came and went with the same words looks like money that went straight through, until it has come and gone again.</summary>
     [Fact]
     public async Task A_new_contribution_that_is_put_by_is_taken_back_when_both_have_come_again_and_the_import_says_so()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
-        // A person confirmed one from the same sender.
-        await SetAsync(home, await ThroughAsync(home, joint, NewAmount(), Thanks, Dentist, day: 1));
         var cents = NewAmount() + 5;
-        const string Kitty = "ALEXANDRA M EXAMPLENest egg", PutBy = "ONLINE D7217 Rainy day";
+        const string Kitty = "ALEXANDRA M EXAMPLENest egg", PutBy = "ONLINE D7217 Nest egg";
 
         Assert.Equal(1, (await ImportAsync(home, joint, (3, cents, Kitty), (3, -cents, PutBy))).StraightThroughCount);
         var first = (await home.TransactionsAsync(joint)).Where(r => Math.Abs(r.AmountCents) == cents).ToList();
@@ -336,40 +344,54 @@ public class StraightThroughTests(ProsperaFixture fixture) : IClassFixture<Prosp
     }
 
     [Fact]
-    public async Task From_a_confirmed_sender_only_an_odd_amount_on_the_day_goes_by_itself()
+    public async Task A_confirmed_sender_without_shared_words_is_asked_and_starts_ticked()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
         await SetAsync(home, await ThroughAsync(home, joint, NewAmount(), Thanks, Dentist, day: 1));
-        var (odd, late) = (NewAmount() + 5, NewAmount() + 5);
+        var cents = NewAmount() + 5;
 
-        var import = await ImportAsync(home, joint, (3, odd, "ALEXANDRA M EXAMPLETennis"), (3, -odd, "ONLINE D7217 Racquets"),
-            (4, late, "ALEXANDRA M EXAMPLEGroceries"), (6, -late, "ONLINE D7217 Cleaner"), (5, 91_350_00, "ALEXANDRA M EXAMPLETennis"), (5, -91_350_00, "ONLINE D7217 Racquets"));
+        var import = await ImportAsync(home, joint, (3, cents, "ALEXANDRA M EXAMPLETennis"), (3, -cents, "ONLINE D7217 Racquets"));
 
-        Assert.Equal(1, import.StraightThroughCount);
-        Assert.Equal([late, 91_350_00], (await AskedAsync(home, joint)).Select(p => p.Incoming.AmountCents).Order());
+        Assert.Equal(0, import.StraightThroughCount);
+        var asked = Assert.Single(await AskedAsync(home, joint));
+        Assert.Equal((cents, StraightThroughDoubt.NoOtherSign, true), (asked.Incoming.AmountCents, asked.Doubt, asked.Likely));
     }
 
     [Fact]
-    public async Task Pay_that_goes_out_as_rent_starts_unticked_and_teaches_nothing()
+    [Setting("prospera.pair_straight_through")]
+    public async Task To_begin_with_it_does_nothing_by_itself_and_asks_ticked()
+    {
+        await using var factory = fixture.OnNewDatabase();
+        using var home = await CreateAsync(fixture, factory);
+        var joint = await home.AddAsync();
+        var cents = NewAmount();
+
+        var import = await ImportAsync(home, joint, (3, cents, Came), (3, -cents, Sent));
+
+        Assert.Equal(0, import.StraightThroughCount);
+        var asked = Assert.Single(await AskedAsync(home, joint));
+        Assert.Equal((StraightThroughDoubt.None, true, "both say Lifeline"), (asked.Doubt, asked.Likely, asked.Reason));
+        await SetAsync(home, (asked.Incoming, asked.Outgoing));
+        Assert.True((await home.ReadAsync(asked.Incoming)).StraightThrough);
+    }
+
+    [Fact]
+    public async Task Pay_that_goes_out_as_rent_starts_unticked()
     {
         using var home = await CreateAsync(fixture);
         var joint = await home.AddAsync();
         const string Employer = "EXAMPLE WORKS";
-        var (pay, other) = (NewAmount() + 5, NewAmount() + 5);
+        var pay = NewAmount();
         // By its words it could be anyone's. What comes regularly says what it is, though this isn't one of its days.
         await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
             Kind = RecurringKind.Income, Name = "Works", AccountId = joint.Id, AmountCents = 60_000_00, Frequency = Frequency.Monthly, FirstDue = Day(2026, 5, 20), MatchText = Employer, CategoryId = (await home.AddCategoryAsync(CategoryKind.Income)).Id,
         });
-        var pair = await ThroughAsync(home, joint, pay, $"{Employer}Bonus", "ONLINE D7217 Rent");
+        await ThroughAsync(home, joint, pay, $"{Employer}Bonus", "ONLINE D7217 Rent");
 
         var asked = Assert.Single(await AskedAsync(home, joint));
         Assert.Equal((StraightThroughDoubt.Pay, false), (asked.Doubt, asked.Likely));
-
-        await SetAsync(home, pair);
-        await ThroughAsync(home, joint, other, $"{Employer}Tennis", "ONLINE D7217 Racquets", day: 4);
-        Assert.Equal(other, Assert.Single(await AskedAsync(home, joint)).Incoming.AmountCents);
     }
 
     /// <summary>"Needs a look" asks after every change, on every page. The time is said, and only what no person would wait for fails.</summary>

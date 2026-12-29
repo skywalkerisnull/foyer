@@ -25,7 +25,7 @@ internal enum ThroughDoubt
 {
     /// <summary>Nothing: it is certain.</summary>
     None,
-    /// <summary>Only the amount and the days say it: neither their words nor an earlier one from the same sender.</summary>
+    /// <summary>Only the amount and the days say it: their words have nothing in common that says something.</summary>
     NoOtherSign,
     /// <summary>It left the day before it came in, as when somebody is paid back. Nothing else speaks against it.</summary>
     DayBefore,
@@ -58,18 +58,10 @@ internal sealed record ThroughPair(Guid OutId, Guid InId, ThroughDoubt Doubt, st
 /// </summary>
 internal static class StraightThroughMatcher
 {
-    /// <summary>
-    /// An amount in whole tens of dollars says nothing: money to share out and what a person pays are both so, and meet by chance. Measured on invented households, that alone was behind every wrong pair on
-    /// one day from a sender whom somebody had confirmed.
-    /// </summary>
-    private const long RoundCents = 10_00;
-
     /// <summary>The pairs to make or ask about, each transaction in one at most: the certain ones first, then the likeliest.</summary>
     /// <param name="rows">Everything on the accounts, whatever it is by now.</param>
     /// <param name="daysApart">How far apart the two may be, as the home chose. Further than usual is only asked.</param>
-    /// <param name="confirmed">When a person last confirmed one from a sender on an account, and didn't undo as many.</param>
-    public static IReadOnlyList<ThroughPair> Find(
-        IReadOnlyList<ThroughRow> rows, StraightThroughWords words, int daysApart, IReadOnlyDictionary<(Guid AccountId, string Sender), DateOnly> confirmed)
+    public static IReadOnlyList<ThroughPair> Find(IReadOnlyList<ThroughRow> rows, StraightThroughWords words, int daysApart)
     {
         var usual = TransferRules.Usually.DaysApart;
         var byId = rows.ToDictionary(r => r.Id);
@@ -108,10 +100,8 @@ internal static class StraightThroughMatcher
             if (days < 0) return (ThroughDoubt.DayBefore, "");
             // Somebody undid a transfer of one of them, so it may well be this. A person says.
             if (arrived.Hold == ThroughHold.Undone || left.Hold == ThroughHold.Undone) return (ThroughDoubt.NoOtherSign, "");
-            if (words.Shared(arrived.Description, left.Description) is { } said) return (ThroughDoubt.None, $"both say {said[0]}{said[1..].ToLowerInvariant()}");
-            // Who sent it says only that it can be one. A sender also shares out money and sends presents, so without the words it takes the very day and an amount that isn't there by chance.
-            return days == 0 && arrived.AmountCents % RoundCents != 0 && words.SayWhatFor(arrived.Description, left.Description) && words.SenderOf(arrived.Description) is { } sender && confirmed.TryGetValue((arrived.AccountId, sender), out var last)
-                ? (ThroughDoubt.None, $"as on {last.ToString("d MMM", CultureInfo.InvariantCulture)}, from the same sender") : (ThroughDoubt.NoOtherSign, "");
+            // Only what both say makes it certain. Who sent it doesn't, even where a person confirmed others: a sender also shares out money, which can be put by the same day.
+            return words.Shared(arrived.Description, left.Description) is { } said ? (ThroughDoubt.None, $"both say {said[0]}{said[1..].ToLowerInvariant()}") : (ThroughDoubt.NoOtherSign, "");
         }
 
         int Near(ThroughRow row, long cents) => alike[(row.AccountId, cents)].Count(o => Math.Abs(o.Date.DayNumber - row.Date.DayNumber) <= reach);
