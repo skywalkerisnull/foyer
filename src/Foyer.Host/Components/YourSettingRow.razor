@@ -2,27 +2,29 @@
 @using Kind = Foyer.Contracts.Home.V1.SettingKind
 @if (Of.Locked)
 {
-    <div class="li part setting" id="@Id">
-        <span class="grow"><strong>@Of.Title</strong><small>@Of.Description It's the same for everyone here.</small></span>
+    <div class="li part setting" id="@Id" tabindex="@(View.At == Id ? -1 : null)" data-land="@(View.At == Id)">
+        <span class="grow"><strong>@Of.Title</strong><small><About Of="@Of.Description" /> It's the same for everyone here.</small></span>
         <span>@Words(Of.Value)</span>
     </div>
 }
 else
 {
-    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Id" method="post" action="/settings/yours">
+    <form class="@($"li part setting{(Of.Kind == Kind.Flag ? " now" : "")}")" id="@Id" tabindex="@(View.At == Id ? -1 : null)" data-land="@(View.At == Id)" method="post" action="/settings/yours">
         <AntiforgeryToken />
         <input type="hidden" name="id" value="@Of.Id" />
-        <ViewFields Of="View" />
-        <span class="grow"><strong id="@(Id + "-title")">@Of.Title<span class="unseen">, for you</span></strong><small id="@(Id + "-about")">@Of.Description @(Of.HasChosen ? $"Home: {Words(Of.Household)}. You: {Words(Of.Value)}." : $"As at home: {Words(Of.Household)}.")</small>@if (Saved == Id) { <small role="status"> Saved.</small> }</span>
+        <span class="grow"><strong id="@(Id + "-title")">@Of.Title<span class="unseen">, for you</span></strong><small id="@(Id + "-about")"><About Of="@Of.Description" /> @(Of.HasChosen ? $"Home: {Words(Of.Household)}. You: {Words(Of.Value)}." : $"As at home: {Words(Of.Household)}.")</small>@if (Saved == Id) { <small role="status"> Saved.</small> }</span>
         <SettingControl Kind="Of.Kind" Value="@Of.Value" Choices="Of.Choices" Least="Of.Least" Most="Of.Most" Measure="@Of.Measure" Input="@(Id + "-value")" Title="@(Id + "-title")" About="@(Id + "-about")" />
         <button class="btn save" id="@(Id + "-save")" aria-label="Save @Of.Title.ToLowerInvariant(), for you">Save</button>
         @if (Of.HasChosen) { <button class="btn" id="@(Id + "-back")" formaction="/settings/yours/reset" formnovalidate data-stay="@(Id + "-value")" aria-label="@Of.Title for you as at home, @Words(Of.Household)">As at home</button> }
     </form>
 }
+@if (Homes) { <p class="n theirs"><a href="@SettingsPlace.To(Of.Id)">The home's<span class="unseen">: @Of.Title.ToLowerInvariant()</span></a> is for whoever hasn't their own.</p> }
 
 @code {
     [Parameter, EditorRequired] public YourSetting Of { get; set; } = null!;
     [Parameter] public SettingsView View { get; set; } = SettingsView.All;
+    /// <summary>The home's is theirs to look at too.</summary>
+    [Parameter] public bool Homes { get; set; }
     /// <summary>The id on the page of what was just saved.</summary>
     [Parameter] public string? Saved { get; set; }
 

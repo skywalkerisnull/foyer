@@ -251,7 +251,7 @@ public sealed class RunningFoyerTests(Services services)
             Assert.Equal(HttpStatusCode.BadRequest, (await RotaAsync("1", "true")).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await parent.PostAsJsonAsync($"/v1/settings/{Rota}:reset", new { subject = "1" }, Ct)).StatusCode);
             // Only the child it's on for has a switch, and nobody has a way back.
-            var page = await alex.GetStringAsync("/settings", Ct);
+            var page = await alex.GetStringAsync("/settings/apps/chores", Ct);
             Assert.DoesNotContain($"id=\"{Rota}-1-value\"", page);
             Assert.Contains($"id=\"{Rota}-2-value\"", page);
             Assert.DoesNotContain("formaction=\"/settings/reset\"", page);
