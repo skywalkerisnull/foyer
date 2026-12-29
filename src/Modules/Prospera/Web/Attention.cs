@@ -89,12 +89,13 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var payments = api.ListCardPaymentsAsync(countOnly: true, ct);
         var imports = api.ListImportsAsync(ct: ct);
         var reports = api.ListShareReportsAsync(ct);
+        var feeds = api.ListBankFeedsAsync(ct);
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
         var noted = api.ListNotedTermsAsync(ct);
         var recurring = api.ListRecurringSuggestionsAsync(ct);
         var cleared = api.GetStartAgainAsync(ct);
-        await Task.WhenAll(noted, cleared, recurring, periods, occurrences, shortfalls, unlinked, straight, missing, uncategorised, payments, imports, reports, worth, statements);
+        await Task.WhenAll(noted, cleared, recurring, periods, occurrences, shortfalls, unlinked, straight, missing, uncategorised, payments, imports, reports, feeds, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -146,11 +147,13 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
             found.Add(new(AttentionAbout.Activity, false, "tag", FormattableString.Invariant($"{without:N0} {(without == 1 ? "transaction has" : "transactions have")} no category"), null, "/prospera/transactions?uncategorised=true", "Choose", (await uncategorised).Transactions.FirstOrDefault()?.Id));
         }
 
-        found.AddRange((await imports).Where(i => i.State == ImportState.Draft)
+        found.AddRange((await imports).Where(i => i.State == ImportState.Draft && i.Format != ImportFileFormat.Feed)
             .Select(i => new AttentionItem(AttentionAbout.Activity, false, "import", $"{i.FileName} isn't imported yet", "It waits for you to check it.", $"/prospera/import/{i.Id}", "Check")));
 
         found.AddRange((await reports).Where(r => r.State == ImportState.Draft)
             .Select(r => new AttentionItem(AttentionAbout.Activity, false, "import", $"{r.FileName} isn't imported yet", "It waits for you to check it.", ShareReportForms.Address(r.Id), "Check")));
+
+        found.AddRange((await feeds).SelectMany(f => OfFeed(f, names, today)));
 
         found.AddRange((await statements).Where(s => s.DisagreesOn is not null)
             .Select(s => new AttentionItem(AttentionAbout.Accounts, false, "equal", $"{names.AccountName(s.AccountId)} no longer agrees with its statement of {DayText.Short(s.DisagreesOn)}",
@@ -165,6 +168,31 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
             .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record", a.ValueDate is { } valued ? DayText.ForInput(valued.ToDay()) : null)));
 
         return new(before, await occurrences, found, (await cleared).Events.Any(e => e.Copy == KeptCopyState.Kept));
+    }
+
+    /// <summary>
+    /// What a bank feed wants of somebody. It names an account of Prospera's at most: not the connection, the bank, a number or anything the company said, since an assistant may be shown the list.
+    /// </summary>
+    private static IEnumerable<AttentionItem> OfFeed(BankFeed feed, HouseholdNames names, DateOnly today)
+    {
+        if (feed.IsPaused) yield break;
+        if (feed.NeedsKey()) yield return new(AttentionAbout.Activity, false, "alert", "A bank feed needs its key again", "Nothing is fetched until then.", $"{BankFeedForms.Page}/{feed.Id}/key", "Type it", $"{feed.Id} {feed.Trouble}");
+        foreach (var bank in feed.Banks)
+        {
+            if (bank.Trouble == BankFeedTrouble.ApprovalNeeded) yield return new(AttentionAbout.Activity, false, "alert", "A bank needs your yes again", "Nothing is fetched from it until then.", BankFeedForms.Page, "Look", $"{bank.Id} needed");
+            else if (FeedText.EndsSoon(bank, today)) yield return new(AttentionAbout.Activity, false, "clock", $"Your yes to a bank ends on {DayText.Short(bank.ApprovedUntil)}", "Give it again before then, and nothing stops.", BankFeedForms.Page, "Look", $"{bank.Id} {bank.ApprovedUntil}");
+            foreach (var account in bank.Accounts)
+            {
+                if (account.WaitingImportId.Length > 0)
+                {
+                    yield return new(AttentionAbout.Activity, false, "import", $"Payments fetched for {names.AccountName(account.AccountId)} wait for you", "Nothing of them is saved yet.", $"/prospera/import/{account.WaitingImportId}", "Look through", account.WaitingImportId);
+                }
+                else if (FeedText.IsOff(account, today))
+                {
+                    yield return new(AttentionAbout.Accounts, false, "equal", $"{names.AccountName(account.AccountId)} differs from its bank’s balance", $"It has since {DayText.Short(account.OffSince)}.", BankFeedForms.Account(account.Id), "Look", $"{account.Id} {account.OffSince}");
+                }
+            }
+        }
     }
 
     /// <summary>What somebody else cleared or put back, for as long as that can be undone. For everyone, whether they may change records or not.</summary>

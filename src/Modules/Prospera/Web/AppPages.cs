@@ -55,6 +55,7 @@ internal static class AppPages
             new("/prospera/transfers", "Transfers", "transfer"),
             new("/prospera/flow", "Money flow", "flow"),
             new("/prospera/import", "Import", "import"),
+            new("/prospera/bank-feeds", "Bank feeds", "repeat"),
         ], Ahead: true),
     ]);
 

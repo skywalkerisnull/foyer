@@ -1,0 +1,40 @@
+@page "/prospera/bank-feeds/add"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Web.Components.Feeds
+@inject ProsperaApiClient Api
+@if (providers.Count == 0) { return; } @* still loading *@
+@if (chosen is null)
+{
+    <PanelPage Title="Add a connection" Back="@BankFeedForms.Page">
+        <p>Which company reads your bank for you?</p>
+        <ul class="rows">
+            @foreach (var each in providers) { <li><div class="row-main"><PanelLink Href="@($"/prospera/bank-feeds/add?provider={each.Id}")" Class="row-name">@each.Name</PanelLink></div></li> }
+        </ul>
+    </PanelPage>
+    return;
+}
+<PanelPage Title="@($"Connect {chosen.Name}")" Back="@BankFeedForms.Page">
+    <h2>Before you connect</h2>
+    <ul class="list">@foreach (var each in chosen.Before) { <li>@each</li> }</ul>
+    <p>Read more there: @foreach (var (at, link) in chosen.Links.Index()) { @(at == 0 ? "" : ", ")<a href="@link.Address" target="_blank" rel="noopener noreferrer">@link.Label</a> }.</p>
+    <PostForm Action="/prospera/bank-feeds/add" Submit="@($"Connect {chosen.Name}")" Cancel="true">
+        <input type="hidden" name="provider" value="@chosen.Id" />
+        <FeedKeyFields Provider="chosen" />
+        <Field Name="name" Label="What to call it (optional)" Hint="@($"{chosen.Name}, unless you choose another name.")" maxlength="60" autocomplete="off" />
+        <p class="small soft">The key is tried before it is saved. It’s kept locked, and isn’t shown again.</p>
+    </PostForm>
+</PanelPage>
+
+@code {
+    private IReadOnlyList<FeedProvider> providers = [];
+    private FeedProvider? chosen;
+
+    [SupplyParameterFromQuery] private string? Provider { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        providers = await Api.ListFeedProvidersAsync();
+        chosen = providers.Count == 1 ? providers[0] : providers.FirstOrDefault(p => p.Id == Provider);
+    }
+}

@@ -44,7 +44,7 @@ public sealed class ProsperaModule : IModule, IHasCard
             new("/prospera/week", "Budget", "week", ["/prospera/recurring", "/prospera/settle"]),
             new("/prospera/accounts", "Accounts", "bank", ["/prospera/loans", "/prospera/shares", "/prospera/reconcile"]),
             new("/prospera/goals", "Plan", "up", ["/prospera/forecast", "/prospera/whatif"]),
-            new("/prospera/transactions", "Activity", "list", ["/prospera/transfers", "/prospera/flow", "/prospera/import"]),
+            new("/prospera/transactions", "Activity", "list", ["/prospera/transfers", "/prospera/flow", "/prospera/import", "/prospera/bank-feeds"]),
         ],
         [],
         AdultsOnly: true,
@@ -134,6 +134,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<ShareGrpcService>(grpc);
         Guard<ShareReportGrpcService>(grpc, ShareReportGrpcService.MaxRequestBytes);
         Guard<GoalGrpcService>(grpc);
+        Guard<BankFeedGrpcService>(grpc);
         Guard<ReconciliationGrpcService>(grpc);
         Guard<FlowGrpcService>(grpc);
         Guard<LoanInterestGrpcService>(grpc);
@@ -187,6 +188,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGrpcService<ShareGrpcService>();
         routes.MapGrpcService<ShareReportGrpcService>();
         routes.MapGrpcService<GoalGrpcService>();
+        routes.MapGrpcService<BankFeedGrpcService>();
         routes.MapGrpcService<ReconciliationGrpcService>();
         routes.MapGrpcService<FlowGrpcService>();
         routes.MapGrpcService<LoanInterestGrpcService>();

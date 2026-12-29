@@ -1,0 +1,37 @@
+@page "/prospera/bank-feeds/accounts/{id:guid}/new"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Data
+@using Prospera.Server.Web.Components.Accounts
+@inject ProsperaApiClient Api
+@inject Prospera.Server.Infrastructure.PersonClock Clock
+@if (found is null) { return; } @* still loading *@
+<PanelPage Title="Add the account" Subtitle="@FeedText.Name(found.Account)" Back="@BankFeedForms.Page">
+    <PostForm Action="@($"{BankFeedForms.Account(found.Account.Id)}/new")" Submit="Add it and fetch" Said="Account added">
+        <input type="hidden" name="version" value="@found.Account.Version" />
+        <AccountFields People="people" Today="Clock.Today" Start="FromBank" OpensWithFetch="true" />
+        <Field Name="fetch_from" Label="Fetch from" Type="date" Value="@DayText.ForInput(found.NewFetchFrom.ToDay())" Hint="Two years back at most. What it had on that day is worked out from the bank’s balance, and you check it with the first fetch." />
+    </PostForm>
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GetBankFeedAccountResponse? found;
+    private IReadOnlyList<Person> people = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        people = await Api.ListPeopleAsync();
+        found = await Api.GetBankFeedAccountAsync(Id.ToString());
+    }
+
+    private Account FromBank
+    {
+        get
+        {
+            var kind = found!.Account.Kind == AccountKind.Unspecified ? AccountKind.Transaction : found.Account.Kind;
+            return new() { Name = found.Account.Name, Institution = found.Bank.Name, Kind = kind, IsDebt = kind is AccountKind.CreditCard or AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan, LastFour = found.Account.LastFour, Source = BalanceSource.Transactions };
+        }
+    }
+}

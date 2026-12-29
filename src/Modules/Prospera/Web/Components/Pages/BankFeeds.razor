@@ -1,0 +1,121 @@
+@page "/prospera/bank-feeds"
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (feeds is null) { return; } @* still loading *@
+@if (feeds.Count == 0)
+{
+    <PageHead Title="Bank feeds" />
+    <EmptyState Title="No bank connected">
+        <p>Have your payments fetched once a day, instead of downloading files. It takes a paid plan at a company that reads your bank for you.</p>
+        <PanelLink Href="/prospera/bank-feeds/add" Class="btn btn--primary" Query="false"><Icon Name="plus" />Add a connection</PanelLink>
+        <p class="small soft">Files work as they always have, on <a href="/prospera/import">Import</a>.</p>
+    </EmptyState>
+    return;
+}
+<PageHead Title="Bank feeds">
+    <PanelLink Href="/prospera/bank-feeds/add" Class="btn btn--primary" Query="false"><Icon Name="plus" />Add a connection</PanelLink>
+</PageHead>
+@foreach (var feed in feeds)
+{
+    var wrong = FeedText.Of(feed);
+    <section class="sheet" aria-labelledby="@("feed-" + feed.Id)" data-feed="@feed.Id">
+        <div class="part">
+            <div class="part-head">
+                <h2 id="@("feed-" + feed.Id)">@feed.Name</h2>
+                <span class="row-end--acts">
+                    <RowMenu Label="@($"More for {feed.Name}")" Key="@feed.Id">
+                        @if (!feed.IsPaused && !feed.NeedsKey()) { <PostButton Action="@($"{BankFeedForms.Page}/{feed.Id}/fetch")" Label="Fetch now" Quiet="true" /> }
+                        <PostButton Action="@($"{BankFeedForms.Page}/{feed.Id}/{(feed.IsPaused ? "resume" : "pause")}")" Label="@(feed.IsPaused ? "Go on" : "Pause")" Quiet="true" />
+                        <PanelLink Href="@($"{BankFeedForms.Page}/{feed.Id}/key")" Query="false"><Icon Name="edit" />Type the key again</PanelLink>
+                        <PanelLink Href="@($"{BankFeedForms.Page}/{feed.Id}/remove")" Query="false" Class="is-danger"><Icon Name="bin" />Remove</PanelLink>
+                    </RowMenu>
+                </span>
+            </div>
+            <p class="small soft">@How(feed)</p>
+            @if (wrong.Length > 0)
+            {
+                <Notice Tone="@(feed.Trouble == BankFeedTrouble.TryLater ? Notice.NoticeTone.Info : Notice.NoticeTone.Warn)">
+                    <p>@wrong</p>
+                    @if (feed.NeedsKey()) { <PanelLink Href="@($"{BankFeedForms.Page}/{feed.Id}/key")" Query="false" Class="btn">Type the key</PanelLink> }
+                </Notice>
+            }
+            else if (feed.CanDoMore) { <p class="small soft">This key can do more than read. Make one that only reads at @FeedText.Company(feed), and <PanelLink Href="@($"{BankFeedForms.Page}/{feed.Id}/key")" Query="false">type that instead</PanelLink>.</p> }
+            @if (feed.Banks.Count == 0 && wrong.Length == 0 && !feed.IsBusy && !feed.IsPaused)
+            {
+                <p>There is no bank here yet. Give your yes for one at <a href="@feed.Site" target="_blank" rel="noopener noreferrer">@FeedText.Company(feed)</a>, then choose “Fetch now” from the menu.</p>
+            }
+        </div>
+        @foreach (var bank in feed.Banks)
+        {
+            var trouble = FeedText.Of(feed, bank);
+            <div class="part">
+                <h3>@FeedText.Name(bank)</h3>
+                @if (trouble.Length > 0)
+                {
+                    <Notice Tone="@(bank.Trouble == BankFeedTrouble.TryLater ? Notice.NoticeTone.Info : Notice.NoticeTone.Warn)">
+                        <p>@trouble</p>
+                        @if (bank.Trouble == BankFeedTrouble.ApprovalNeeded) { @Approve(feed, bank) }
+                    </Notice>
+                }
+                else if (FeedText.EndsSoon(bank, Clock.Today()))
+                {
+                    <Notice Icon="clock"><p>Your yes at the bank ends on @DayText.Short(bank.ApprovedUntil). Give it again before then, and nothing stops.</p>@Approve(feed, bank)</Notice>
+                }
+                <ul class="rows">
+                    @foreach (var account in bank.Accounts)
+                    {
+                        var ours = accounts.GetValueOrDefault(account.AccountId);
+                        <li data-feed-account="@account.Id">
+                            <div class="row-main">
+                                <PanelLink Href="@BankFeedForms.Account(account.Id)" Query="false" Class="row-name" Words="true">@FeedText.Name(account)</PanelLink>
+                                @if (ours is not null) { <span class="row-meta">Goes into <a href="@($"/prospera/accounts/{ours.Id}")">@ours.Name</a></span> }
+                                <span class="row-meta">@FeedText.Of(feed, account, Clock)</span>
+                                @if (accounts.GetValueOrDefault(account.SuggestedAccountId) is { } suggested)
+                                {
+                                    <span class="row-meta">It looks like @suggested.Name, as @FeedText.Why(account.SuggestedBy). @(account.IsCarriedOn ? "It would carry on from here, and the way it’s fetched now would stop." : "") Its first fetch would go back to @DayText.Short(account.FetchFrom).</span>
+                                }
+                                @if (account.OffSince is not null) { <span class="row-meta">@FeedText.Difference(account)</span> }
+                            </div>
+                            <div class="row-end--acts">
+                                @if (account.State == BankFeedAccountState.New && account is { IsOurCurrency: true, IsThere: true })
+                                {
+                                    @if (accounts.GetValueOrDefault(account.SuggestedAccountId) is { } fits)
+                                    {
+                                        <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/match")" Label="@(account.IsCarriedOn ? "Carry on here" : $"Yes, it’s {fits.Name}")" Says="@($"{FeedText.Name(account)} is {fits.Name}")">
+                                            <input type="hidden" name="version" value="@account.Version" /><input type="hidden" name="account_id" value="@fits.Id" />
+                                        </PostButton>
+                                    }
+                                    <PanelLink Href="@($"{BankFeedForms.Account(account.Id)}/match")" Query="false" Class="row-act" aria-label="@($"Choose the account for {FeedText.Name(account)}")">Choose</PanelLink>
+                                }
+                                else if (account.WaitingImportId.Length > 0 && State.MayChange) { <a class="btn" href="@($"/prospera/import/{account.WaitingImportId}")">Look through<span class="visually-hidden"> what was fetched for @FeedText.Name(account)</span></a> }
+                                else if (account.State == BankFeedAccountState.TakenOut)
+                                {
+                                    <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/restart")" Label="Start again" Says="@($"Start fetching {FeedText.Name(account)} again")" />
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<BankFeed>? feeds;
+    private Dictionary<string, Account> accounts = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        accounts = (await Api.ListAccountsAsync(true)).ToDictionary(a => a.Id);
+        feeds = await Api.ListBankFeedsAsync();
+    }
+
+    private string How(BankFeed feed) => $"Through {FeedText.Company(feed)}. " + (feed.IsPaused ? "Paused."
+        : feed.IsBusy ? "Being fetched. Open this page again in a minute or two."
+        : (feed.AnsweredAt is { } at ? $"Last fetched {FeedText.When(at, Clock)}." : "") + (feed.NextAt is { } next && !feed.NeedsKey() ? $" Next {FeedText.When(next, Clock)}." : ""));
+
+    private static RenderFragment Approve(BankFeed feed, BankFeedBank bank) =>
+        @<a class="btn" href="@(bank.FixAddress.Length > 0 ? bank.FixAddress : feed.Site)" target="_blank" rel="noopener noreferrer">Go to @FeedText.Company(feed)</a>;
+}

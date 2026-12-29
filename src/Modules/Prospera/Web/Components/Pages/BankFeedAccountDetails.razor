@@ -1,0 +1,91 @@
+@page "/prospera/bank-feeds/accounts/{id:guid}"
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@inject PageState State
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@if (found is null) { return; } @* still loading *@
+@{ var account = found.Account; }
+<PanelPage Title="@FeedText.Name(account)" Subtitle="@($"{FeedText.Name(found.Bank)}, through {FeedText.Company(found.Feed)}")" Back="@BankFeedForms.Page">
+    @if (ours is not null) { <p>Goes into <a href="@($"/prospera/accounts/{ours.Id}")">@ours.Name</a>.</p> }
+    <p>@FeedText.Of(found.Feed, account, Clock)</p>
+    @if (account.WaitingImportId.Length > 0 && State.MayChange) { <p><a class="btn btn--primary" href="@($"/prospera/import/{account.WaitingImportId}")">Look through it</a></p> }
+    @if (account.State == BankFeedAccountState.TakenOut) { <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/restart")" Label="Start again" /> }
+    @if (account.OffSince is { } since)
+    {
+        <Notice Tone="Notice.NoticeTone.Warn">
+            <p><strong>@FeedText.Difference(account)</strong> They have differed since @DayText.Short(since). A payment may be missing, or here twice. Nothing is changed to make them agree.</p>
+            <a class="btn" href="@($"/prospera/transactions?account_id={account.AccountId}")">See its transactions</a>
+        </Notice>
+    }
+    @if (found.Gone.Count > 0)
+    {
+        <section aria-labelledby="gone">
+            <h2 id="gone">The bank no longer shows @(found.Gone.Count == 1 ? "this one" : "these")</h2>
+            <p class="small soft">@(found.Gone.Count == 1 ? "It stays here until you delete it" : "They stay here until you delete them"). The bank may have taken it back, or given it another id.</p>
+            <ul class="rows">
+                @foreach (var payment in found.Gone)
+                {
+                    <li><div class="row-main"><a class="row-name" href="@($"/prospera/transactions/{payment.TransactionId}")">@Words(payment)</a><span class="row-meta">@DayText.Short(payment.Date)</span></div><Money Cents="payment.AmountCents" Flow="true" /></li>
+                }
+            </ul>
+        </section>
+    }
+    @if (found.LeftOut.Count > 0)
+    {
+        <section aria-labelledby="left-out">
+            <h2 id="left-out">Left out by you</h2>
+            <p class="small soft">These aren’t fetched again unless you bring them back. You then see the fetch before it is saved.</p>
+            <ul class="rows">
+                @foreach (var payment in found.LeftOut)
+                {
+                    <li>
+                        <div class="row-main"><span class="row-name">@Words(payment)</span><span class="row-meta">@DayText.Short(payment.Date), @MoneyText.Format(payment.AmountCents, plus: true)</span></div>
+                        <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/bring-back")" Label="Bring back" Says="@($"Bring back {Words(payment)} of {DayText.Short(payment.Date)}")"><input type="hidden" name="feed_id" value="@payment.FeedId" /></PostButton>
+                    </li>
+                }
+            </ul>
+        </section>
+    }
+    @if (fetches.Count > 0)
+    {
+        <section aria-labelledby="fetches">
+            <h2 id="fetches">Last fetches with something new</h2>
+            <ul class="rows">
+                @foreach (var fetch in fetches.Take(Shown))
+                {
+                    <li><div class="row-main">
+                        @if (State.MayChange) { <a class="row-name" href="@($"/prospera/import/{fetch.Id}")">@Fetched(fetch)</a> } else { <span class="row-name">@Fetched(fetch)</span> }
+                        <span class="row-meta">@(fetch.State == ImportState.Undone ? "Taken out again." : ImportWords.Result(fetch.Result))</span>
+                    </div></li>
+                }
+            </ul>
+        </section>
+    }
+    @if (account is { IsOurCurrency: true, IsThere: true }) { <PanelLink Href="@($"{BankFeedForms.Account(account.Id)}/match")" Query="false" Class="btn">@(ours is null ? "Choose the account" : "It’s another account")</PanelLink> }
+</PanelPage>
+
+@code {
+    private const int Shown = 10;
+
+    [Parameter] public Guid Id { get; set; }
+
+    private GetBankFeedAccountResponse? found;
+    private Account? ours;
+    private List<Import> fetches = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var response = await Api.GetBankFeedAccountAsync(Id.ToString());
+        if (response.Account.AccountId.Length > 0)
+        {
+            ours = await Api.GetAccountAsync(response.Account.AccountId);
+            fetches = [.. (await Api.ListImportsAsync(ours.Id)).Where(i => i.FeedAccountId == response.Account.Id && (i.State is ImportState.Confirmed or ImportState.Undone))];
+        }
+
+        found = response;
+    }
+
+    private static string Words(BankFeedPayment payment) => payment.Description.Length > 0 ? payment.Description : "No description";
+
+    private string Fetched(Import fetch) => $"Fetched {FeedText.When(fetch.CreatedAt, Clock)}";
+}

@@ -10,7 +10,7 @@
     }
     @if (Row.State == ImportRowState.Problem)
     {
-        <span class="imp-desc">@(Format == ImportFileFormat.Ofx ? $"Transaction {Row.Line} of the file" : $"Line {Row.Line} of the file")</span>
+        <span class="imp-desc">@(Format == ImportFileFormat.Feed ? "A payment fetched before" : Format == ImportFileFormat.Ofx ? $"Transaction {Row.Line} of the file" : $"Line {Row.Line} of the file")</span>
     }
     else
     {

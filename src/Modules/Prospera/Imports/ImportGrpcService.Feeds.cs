@@ -169,7 +169,7 @@ public sealed partial class ImportGrpcService
         var from = content.Lines.Select(l => l.Date).Append(content.From).Min().AddDays(-around);
         var to = content.To.AddDays(around);
         var rows = await db.Transactions.Where(t => t.AccountId == accountId && ((t.Date >= from && t.Date <= to) || db.FeedIds.Any(i => i.TransactionId == t.Id && ids.Contains(i.FeedId))))
-            .OrderBy(t => t.Date).ThenBy(t => t.Id).Select(t => new { t.Id, t.Date, t.AmountCents, t.MatchText, t.Occurrence, FileAt = db.Imports.Where(i => i.Id == t.ImportId && i.FeedAccountId == null).Select(i => (DateTimeOffset?)i.CreatedAt).FirstOrDefault() }).ToListAsync(ct);
+            .OrderBy(t => t.Date).ThenBy(t => t.Id).Select(t => new { t.Id, t.Date, t.AmountCents, t.MatchText, t.Occurrence, FileAt = db.Imports.Where(i => i.Id == t.ImportId && i.Format != ImportFormat.Feed).Select(i => (DateTimeOffset?)i.CreatedAt).FirstOrDefault() }).ToListAsync(ct);
         var here = rows.Select(r => r.Id).ToList();
         var theirIds = (await db.FeedIds.Where(i => here.Contains(i.TransactionId)).OrderBy(i => i.FeedId).Select(i => new { i.TransactionId, i.FeedId }).ToListAsync(ct)).ToLookup(i => i.TransactionId, i => i.FeedId);
         return rows.ConvertAll(r => new FeedExisting(r.Id, r.Date, r.AmountCents, r.MatchText, r.Occurrence, [.. theirIds[r.Id]],

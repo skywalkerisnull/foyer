@@ -1,0 +1,41 @@
+@page "/prospera/bank-feeds/accounts/{id:guid}/match"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@inject ProsperaApiClient Api
+@if (found is null) { return; } @* still loading *@
+<PanelPage Title="Which account is it?" Subtitle="@FeedText.Name(found.Account)" Back="@BankFeedForms.Page">
+    @if (found.Targets.Count > 0)
+    {
+        <PostForm Action="@($"{BankFeedForms.Account(found.Account.Id)}/match")" Submit="Use this account">
+            <input type="hidden" name="version" value="@found.Account.Version" />
+            <Field Name="account_id" Label="Account" Value="@found.Account.SuggestedAccountId" Hint="The day is where its first fetch begins. You look through that one before anything is saved." Context="f">
+                <select class="select" @attributes="f.Attributes">
+                    <option value="">Choose one</option>
+                    @foreach (var target in found.Targets)
+                    {
+                        <option value="@target.AccountId" selected="@(f.Value == target.AccountId)">@($"{names.GetValueOrDefault(target.AccountId, "An account")}, from {DayText.Short(target.FetchFrom)}{(target.IsCarriedOn ? ", carrying on from another feed" : "")}")</option>
+                    }
+                </select>
+            </Field>
+            <Field Name="fetch_from" Label="Begin on another day (optional)" Type="date" Hint="Two years back at most. For an account with payments it can only be earlier, so that no day is passed over." />
+        </PostForm>
+    }
+    <PanelLink Href="@($"{BankFeedForms.Account(found.Account.Id)}/new")" Query="false" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
+    @if (found.Account.State != BankFeedAccountState.LeftOut)
+    {
+        <PostButton Action="@($"{BankFeedForms.Account(found.Account.Id)}/leave-out")" Label="Leave it out"><input type="hidden" name="version" value="@found.Account.Version" /></PostButton>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private GetBankFeedAccountResponse? found;
+    private Dictionary<string, string> names = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        names = (await Api.ListAccountsAsync()).ToDictionary(a => a.Id, a => a.LastFour.Length > 0 ? $"{a.Name}, ending {a.LastFour}" : a.Name);
+        found = await Api.GetBankFeedAccountAsync(Id.ToString());
+    }
+}

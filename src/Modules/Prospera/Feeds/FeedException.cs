@@ -39,4 +39,7 @@ internal static class FeedTroubles
 {
     /// <summary>Whether nothing will be right until somebody has done something, so that nothing more is asked of the provider meanwhile.</summary>
     public static bool NeedsPerson(this FeedTrouble trouble) => trouble is FeedTrouble.KeyRefused or FeedTrouble.KeyTooWeak or FeedTrouble.KeyLost or FeedTrouble.ApprovalNeeded;
+
+    /// <summary>Whether what was typed has to be typed again.</summary>
+    public static bool NeedsKey(this FeedTrouble trouble) => trouble is FeedTrouble.KeyRefused or FeedTrouble.KeyTooWeak or FeedTrouble.KeyLost;
 }

@@ -32,7 +32,7 @@ internal sealed record ChangeFilter
         new("goals", "Goals", RecordTypes.Goal),
         new("forecast", "Forecast and what-ifs", RecordTypes.Assumptions, RecordTypes.Scenario),
         new("transactions", "Transactions and transfers", RecordTypes.Transaction, RecordTypes.Transfer),
-        new("imports", "Imports", RecordTypes.Import),
+        new("imports", "Imports and bank feeds", RecordTypes.Import, RecordTypes.BankFeed),
         new("rules", "Rules", RecordTypes.Rule),
         new("people", "People and AI assistants", RecordTypes.Person, RecordTypes.Assistant),
     ];

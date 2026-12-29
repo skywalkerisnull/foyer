@@ -1,0 +1,13 @@
+@* What a company needs typed. A secret one is never written into a page, not even after a refusal: it is typed again. *@
+@foreach (var field in Provider.Fields)
+{
+    @if (field.IsSecret)
+    {
+        <Field Name="@field.Id" Label="@field.Label" Hint="@field.Help" Context="f"><input class="input" type="password" autocomplete="off" spellcheck="false" @attributes="f.Attributes" /></Field>
+    }
+    else { <Field Name="@field.Id" Label="@field.Label" Hint="@field.Help" autocomplete="off" /> }
+}
+
+@code {
+    [Parameter, EditorRequired] public FeedProvider Provider { get; set; } = null!;
+}

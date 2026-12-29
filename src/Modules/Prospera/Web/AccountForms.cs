@@ -184,6 +184,20 @@ internal sealed class AccountFormReader(IFormCollection form)
         };
     }
 
+    /// <summary>
+    /// The account to add for one at a bank. It opens on the day its first fetch begins, with nothing until that fetch says what it had: nobody is asked for what the bank will tell.
+    /// </summary>
+    public CreateAccountRequest NewFrom(string dateField)
+    {
+        var (kind, _) = Kind();
+        if (string.IsNullOrWhiteSpace(Text(dateField))) errors.TryAdd(dateField, "Enter a date.");
+        return new()
+        {
+            Name = Name(), Institution = Text("institution"), Kind = kind, LastFour = Text("last_four"), Source = BalanceSource.Transactions,
+            OpeningDate = Day(dateField), Owners = { Owners() },
+        };
+    }
+
     /// <summary>The input for the balance after a file's last row.</summary>
     public const string LatestBalance = "latest_balance_cents";
 

@@ -71,6 +71,7 @@ else
 @* One line at most: the first thing that wants a look. The rest is in the parts below. *@
 @if (shortfalls.Count > 0) { <p class="nudge"><Icon Name="alert" /><span>@CoverText.Short(shortfalls[0], account.Name)</span><PanelLink Href="@($"{Address}/cover")" Query="false">See why</PanelLink></p> }
 else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.AmountCents != v.CalculatedCents) is { } wrong && account.ClosedOn is null) { <p class="nudge"><Icon Name="alert" /><span>The statement of @DayText.Short(wrong.Date) no longer agrees.</span><a href="@Address/reconcile">Reconcile</a></p> }
+else if (atBank?.OffSince is not null) { <p class="nudge"><Icon Name="equal" /><span>@FeedText.Difference(atBank)</span><PanelLink Href="@BankFeedForms.Account(atBank.Id)" Query="false">See why</PanelLink></p> }
 @if (paidFrom is not null)
 {
     <Notice Icon="transfer">
@@ -230,6 +231,8 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 
     private Account? account;
     private Import? lastImport;
+    /// <summary>The account at the bank that is fetched into it.</summary>
+    private BankFeedAccount? atBank;
     /// <summary>The import whose first day is the day it opens, so most likely where its opening balance came from.</summary>
     private Import? openingImport;
     private HouseholdNames? names;
@@ -318,6 +321,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     {
         var imports = (await Api.ListImportsAsync(found.Id)).Where(i => i.State == ImportState.Confirmed).ToList();
         lastImport = imports.FirstOrDefault();
+        if (found.ClosedOn is null) atBank = (await Api.ListBankFeedsAsync()).SelectMany(f => f.Banks).SelectMany(b => b.Accounts).FirstOrDefault(a => a.AccountId == found.Id);
         openingImport = imports.LastOrDefault(i => i.FirstDate is not null && i.FirstDate.Equals(found.OpeningDate));
         most = Settings.Get(ProsperaSettings.PageMost);
         var latest = await Api.ListTransactionsAsync(new() { AccountId = found.Id });
