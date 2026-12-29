@@ -131,7 +131,7 @@ public class FlowPeriodTests
         var theirs = new Chosen().With(ProsperaSettings.FlowOpens, "to-date");
         Assert.Equal(FlowPeriod.MonthToDate, FlowPeriods.OpensOn(theirs, context).Period);
 
-        FlowPeriods.Save(context, FlowPeriods.Find("28-days")!);
+        FlowPeriods.Save(context, "28-days");
         var kept = context.Response.Headers.SetCookie.ToString();
         Assert.StartsWith("prospera.flow-period=28-days;", kept, StringComparison.Ordinal);
         context.Request.Headers.Cookie = kept.Split(';')[0];
@@ -141,6 +141,55 @@ public class FlowPeriodTests
 
         Assert.Equal((SettingLevel.Person, SettingLevel.Device), (ProsperaSettings.FlowOpens.Highest, ProsperaSettings.FlowOpens.Lowest));
         Assert.Throws<InvalidOperationException>(() => Usual.Home.Get(ProsperaSettings.FlowOpens));
+    }
+
+    private const string Pay = "6f1c2f3e-0000-4000-8000-000000000001";
+
+    /// <summary>It isn't one of the setting's values: where it can't be shown, the page opens on the person's own.</summary>
+    [Fact]
+    public void A_pay_chosen_in_the_menu_is_kept_beside_the_lengths()
+    {
+        var context = new DefaultHttpContext();
+        Assert.Equal("", FlowPeriods.PayIn(context));
+        FlowPeriods.Save(context, Pay);
+        context.Request.Headers.Cookie = context.Response.Headers.SetCookie.ToString().Split(';')[0];
+        Assert.Equal(Pay, FlowPeriods.PayIn(context));
+        Assert.Equal(FlowPeriod.FourWeeks, FlowPeriods.OpensOn(new Chosen().With(ProsperaSettings.FlowOpens, "28-days"), context).Period);
+        context.Request.Headers.Cookie = "prospera.flow-period=28-days";
+        Assert.Equal("", FlowPeriods.PayIn(context));
+
+        Assert.Equal(new FlowTime("", Pay), FlowTime.Read(null, null, null, null, FlowPeriods.All[0], Pay));
+        Assert.Equal(new FlowTime("28-days"), FlowTime.Read("28-days", null, null, null, FlowPeriods.All[0], Pay));
+        Assert.Equal(new FlowTime("month", Date: Today), FlowTime.Read(null, null, "2026-12-29", null, FlowPeriods.All[0], Pay));
+    }
+
+    [Theory]
+    [InlineData("month", "", "2027-01-05", "2026-12-20", true)] // January has nothing yet
+    [InlineData("month", "", "2027-01-05", "2027-01-01", false)]
+    [InlineData("5-weeks", "", "2027-01-05", "2026-12-20", false)]
+    [InlineData("28-days", "", "2027-01-05", "2026-12-09", false)]
+    [InlineData("28-days", "", "2027-01-05", "2026-12-08", true)]
+    [InlineData("to-date", "", "2027-03-01", "2027-02-02", false)] // the shortest month
+    [InlineData("5-weeks", Pay, "2027-01-05", "2027-01-04", true)]
+    public void An_accounts_link_goes_to_a_time_with_its_latest_transaction_in_it(string opensOn, string pay, string today, string latest, bool dated)
+    {
+        var day = DateOnly.Parse(latest, null);
+        Assert.Equal(dated ? new FlowTime(Date: day) : new(), FlowTime.With(day, DateOnly.Parse(today, null), FlowPeriods.Find(opensOn)!, pay));
+    }
+
+    /// <summary>A week on, the time that ended today still does.</summary>
+    [Fact]
+    public void The_switcher_comes_back_to_a_time_that_isnt_over_without_its_dates()
+    {
+        var flow = new GetFlowResponse { Period = FlowPeriod.MonthToDate, From = new DateOnly(2027, 2, 1).ToProto(), To = new DateOnly(2027, 2, 28).ToProto(), Ongoing = true, DayOfMonth = 31 };
+        Assert.Equal(new FlowTime("to-date"), FlowTime.ToComeBackTo(flow, "", ""));
+        flow.Period = FlowPeriod.Month;
+        Assert.Equal(new FlowTime("month"), FlowTime.ToComeBackTo(flow, "", Pay));
+        // A pay that is asked for, though none had arrived. The one kept is left to the page, which knows if it has ended by then.
+        Assert.Equal(new FlowTime("", Pay), FlowTime.ToComeBackTo(flow, Pay, ""));
+        Assert.Equal(new FlowTime(), FlowTime.ToComeBackTo(flow, Pay, Pay));
+        flow.Ongoing = false;
+        Assert.Null(FlowTime.ToComeBackTo(flow, "", ""));
     }
 
     private static (DateOnly, DateOnly) Days(FlowDates dates) => (dates.From, dates.To);

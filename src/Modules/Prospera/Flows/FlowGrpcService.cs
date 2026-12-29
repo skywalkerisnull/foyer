@@ -59,7 +59,7 @@ public sealed class FlowGrpcService(ProsperaDbContext db, HouseholdClock clock, 
             Accounts = { flow.Accounts.Select(a => ToMessage(a, dates)) },
             Movements = { flow.Movements.Select(ToMessage) },
             Loops = { flow.Loops.Select(ToMessage) },
-            Pays = { pays.Where(p => IsPay(p) || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name }) },
+            Pays = { pays.Where(p => IsPay(p) || p.Id == payId).Select(p => new FlowPay { ItemId = p.Id.ToString(), Name = p.Name, Past = !IsPay(p) || p.Schedule.Last < today }) },
         };
         var moved = flow.Accounts.Select(a => a.Account.Id).ToHashSet();
         var names = await db.OnlyNamesAsync(ct);

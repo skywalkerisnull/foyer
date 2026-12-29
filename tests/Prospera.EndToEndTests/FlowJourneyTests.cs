@@ -48,7 +48,7 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         var period = page.Locator("details.flow-by", new() { HasText = "Period:" });
         await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: 5 weeks");
         await period.Locator("summary").ClickAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "Employer Pay", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Employer Pay", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "11 Dec 2026 to today" })).ToBeVisibleAsync();
         await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: from one pay to the next");
         await page.GetByRole(AriaRole.Link, new() { Name = "Pay before" }).ClickAsync();
@@ -85,7 +85,7 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(Heading("21 Nov to 25 Dec")).ToBeVisibleAsync();
 
         await period.Locator("summary").ClickAsync();
-        Assert.Equal(["5 weeks", "A month to today", "28 days", "Calendar month"], await period.GetByRole(AriaRole.Button).AllInnerTextsAsync());
+        Assert.Equal(["5 weeks", "A month to today", "28 days", "Employer Pay", "Calendar month"], await period.GetByRole(AriaRole.Button).AllInnerTextsAsync());
         foreach (var button in await period.GetByRole(AriaRole.Button).AllAsync()) Assert.True((await button.BoundingBoxAsync())!.Height >= 44);
         Assert.Empty(await page.EvaluateAsync<string[]>(Checks.TooWide));
         await period.GetByRole(AriaRole.Button, new() { Name = "A month to today" }).ClickAsync();
@@ -100,6 +100,35 @@ public sealed class FlowJourneyTests(E2eFixture fixture)
         await Assertions.Expect(period.Locator("summary")).ToHaveTextAsync("Period: a month to today");
 
         ILocator Heading(string dates) => page.GetByRole(AriaRole.Heading, new() { Name = dates });
+    }
+
+    /// <summary>The switcher keeps the address of the page it left, and a period that ends today isn't over a week later.</summary>
+    [Fact]
+    public async Task Coming_back_from_another_part_a_week_on_shows_the_period_that_ends_then()
+    {
+        await using var scene = await Scene.StartAsync(fixture);
+        await scene.AddPayAsync();
+        var page = await scene.SignInAsync(phone: true);
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow");
+        foreach (var (choice, then, later) in new[] { ("28 days", "28 Nov to 25 Dec", "5 Dec 2026 to 1 Jan 2027"), ("Employer Pay", "11 Dec 2026 to today", "11 Dec 2026 to today") })
+        {
+            scene.Host.GoOnTo(Scene.Today);
+            await page.Locator("details.flow-by summary", new() { HasText = "Period:" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = choice, Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = then })).ToBeVisibleAsync();
+
+            await page.Locator("#switcher summary").ClickAsync();
+            await page.Locator("#switcher nav a:not([data-to=prospera])").First.ClickAsync();
+            await Assertions.Expect(page.Locator("#app")).Not.ToHaveAttributeAsync("data-area", "prospera");
+            scene.Host.GoOnTo(Scene.Today.AddDays(7));
+            await page.Locator("#switcher summary").ClickAsync();
+            await page.Locator("#switcher nav a[data-to=prospera]").ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = later })).ToBeVisibleAsync();
+        }
+
+        // One that is over is come back to as it was.
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/flow?period=28-days&date=2026-12-04");
+        await Assertions.Expect(page.Locator("#switcher nav a[data-to=prospera]")).ToHaveAttributeAsync("href", "/prospera/flow?period=28-days&date=2026-12-04");
     }
 
     /// <summary>All the accounts, one of them, and what was planned.</summary>

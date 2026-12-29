@@ -135,6 +135,8 @@ message FlowPay {
   string item_id = 1;
   // What it is called.
   string name = 2;
+  // Whether it isn't one to go on with: it has ended, or it is interest that is nobody's and was asked for.
+  bool past = 3;
 }
 
 // What the payments to one card were for, as far as anyone has said. They came from the account followed or one it led to.

@@ -18,7 +18,8 @@
     </EmptyState>
     return;
 }
-<div class="flow-asks">
+@* What the switcher comes back to (js/foyer.js): a time that isn't over, without its dates. *@
+<div class="flow-asks" data-remember="@(FlowTime.ToComeBackTo(flow, asked.Pay, FlowPeriods.PayIn(Context)) is { } again ? Url(again) : null)">
     <nav class="switch" aria-label="Show">
         <a href="@FlowText.Url(Shown, account: Followed)" aria-current="@(IsPlanned || IsByCategory ? null : "true")">What happened</a>
         <a href="@FlowText.Url(Shown, categories: true, account: Followed)" aria-current="@(IsByCategory ? "true" : null)">By category</a>
@@ -42,19 +43,19 @@
     <details class="flow-by" name="flow-by">
         <summary><span>Period: <strong>@(length is null ? "from one pay to the next" : PeriodName)</strong></span><Icon Name="down" /></summary>
         <nav aria-label="Period">
-            @* What is chosen here is remembered, so it is sent. The pays are links, and aren't. *@
+            @* What is chosen here is remembered, so it is sent. *@
             <form method="post" action="@(FlowForms.Period + Context.Request.QueryString)">
                 <AntiforgeryToken />
-                <input type="hidden" name="date" value="@DayText.ForInput(Ends)" />
-                @foreach (var choice in FlowPeriods.All.SkipLast(1)) { @Choose(choice) }
+                <input type="hidden" name="date" value="@(flow.Ongoing ? "" : DayText.ForInput(flow.To.ToDay()))" />
+                @foreach (var choice in FlowPeriods.All.SkipLast(1)) { @Choose(choice.Slug, choice.Name, choice == length) }
                 @if (Pays.Any())
                 {
                     <p id="flow-by-pay">From one pay to the next. Which pay?</p>
                     <ul aria-labelledby="flow-by-pay">
-                        @foreach (var pay in Pays) { <li><a href="@Url(new("", pay.ItemId, flow.Ongoing ? null : flow.To.ToDay()))" aria-current="@(pay.ItemId == flow.PayItemId ? "true" : null)">@pay.Name</a></li> }
+                        @foreach (var pay in Pays) { <li>@Choose(pay.ItemId, pay.Name, pay.ItemId == flow.PayItemId)</li> }
                     </ul>
                 }
-                @Choose(FlowPeriods.All[^1])
+                @Choose(FlowPeriods.All[^1].Slug, FlowPeriods.All[^1].Name, FlowPeriods.All[^1] == length)
             </form>
             @if (!Pays.Any()) { <p>To see it from one pay to the next, <PanelLink Query="false" Words="true" Href="/prospera/recurring/add?kind=income">add the pay as recurring income</PanelLink>.</p> }
         </nav>
@@ -194,9 +195,6 @@
     private bool HasCharges => shown!.Accounts.Any(a => a.ChargedCents != 0);
     private IEnumerable<FlowPay> Pays => flow!.Pays.Take(MostPays).Concat(flow.Pays.Skip(MostPays).Where(p => p.ItemId == flow.PayItemId));
 
-    /// <summary>What another length of time is to end on: the last day shown, or today.</summary>
-    private DateOnly Ends => flow!.Ongoing ? Clock.Today() : flow.To.ToDay();
-
     private bool EndsToday => flow!.Ongoing && FlowDates.IsUpToADate(flow.Period);
     /// <summary>In the menu's words. It is a month to today only while it is.</summary>
     private string PeriodName => length!.Period == FlowPeriod.MonthToDate && !flow!.Ongoing ? "a month to a date" : char.ToLowerInvariant(length.Name[0]) + length.Name[1..];
@@ -206,16 +204,14 @@
     /// <summary>What is planned from today comes after what was planned up to yesterday.</summary>
     private FlowTime? Earlier => IsPlanned && EndsToday ? FlowTime.Of(flow!) with { Date = Clock.Today().AddDays(-1), Day = 0 } : flow!.Earlier is { } earlier ? Beside(earlier.ToDay()) : null;
 
-    private RenderFragment Choose(FlowLength choice) =>
-        @<button type="submit" name="period" value="@choice.Slug" aria-current="@(choice == length ? "true" : null)">@choice.Name</button>;
+    private RenderFragment Choose(string value, string name, bool isShown) => @<button type="submit" name="period" value="@value" aria-current="@(isShown ? "true" : null)">@name</button>;
 
     protected override async Task OnInitializedAsync()
     {
         var ct = Context.RequestAborted;
-        asked = FlowTime.Read(Period, Pay, Date, Day, FlowPeriods.OpensOn(Settings, Context));
-        var request = asked.Ask();
-        (request.IncludePlanned, request.AccountId) = (IsPlanned, IsWhatHappened ? Followed : "");
-        var (loading, asking, offering, covering) = (HouseholdNames.LoadAsync(Api, ct), Api.GetFlowAsync(request, ct), Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
+        var opensOn = FlowPeriods.OpensOn(Settings, Context);
+        asked = FlowTime.Read(Period, Pay, Date, Day, opensOn, FlowPeriods.PayIn(Context));
+        var (loading, asking, offering, covering) = (HouseholdNames.LoadAsync(Api, ct), AskAsync(), Api.SuggestBudgetAccountsAsync(ct), Api.ListAccountShortfallsAsync(ct));
         await Task.WhenAll(loading, asking, offering, covering);
         (holding, shortfalls) = (await offering, await covering);
         if (holding.Count > 0) budgets = await Api.ListBudgetsAsync(ct);
@@ -238,6 +234,28 @@
         }
 
         names = await loading;
+
+        async Task<GetFlowResponse> AskAsync()
+        {
+            // The pay last chosen here, which may have ended or gone since. Then it is as if none had been chosen.
+            var isKept = asked.Pay.Length > 0 && !Guid.TryParse(Pay, out _);
+            try
+            {
+                var answer = await Api.GetFlowAsync(Request(), ct);
+                if (!isKept || answer.Pays.Any(p => p.ItemId == asked.Pay && !p.Past)) return answer;
+            }
+            catch (ApiNotFoundException) when (isKept) { }
+
+            asked = new(opensOn.Slug);
+            return await Api.GetFlowAsync(Request(), ct);
+        }
+
+        GetFlowRequest Request()
+        {
+            var request = asked.Ask();
+            (request.IncludePlanned, request.AccountId) = (IsPlanned, IsWhatHappened ? Followed : "");
+            return request;
+        }
 
         async Task<GetMoneyInOutResponse?> LastAsync(Google.Type.Date from, Google.Type.Date to) => await Api.GetMoneyInOutAsync(from, to, ct);
     }

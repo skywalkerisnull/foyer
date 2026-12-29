@@ -33,8 +33,11 @@ internal static class FlowPeriods
 
     public static FlowLength OpensOn(ISettings settings, HttpContext context) => Find(settings.Get(ProsperaSettings.FlowOpens, context)) ?? All[0];
 
-    /// <summary>Only its kind and never its dates, so the page opens on the one that ends today.</summary>
-    public static void Save(HttpContext context, FlowLength chosen) => context.Response.Cookies.Append(ProsperaSettings.FlowOpens.Cookie!, chosen.Slug,
+    /// <summary>The recurring income whose pays were last chosen in the menu; empty where that was a length. It is a record of the home's and no value of the setting's, which goes on to the person's own.</summary>
+    public static string PayIn(HttpContext context) => Guid.TryParse(context.Request.Cookies[ProsperaSettings.FlowOpens.Cookie!], out var id) ? id.ToString() : "";
+
+    /// <summary>A length's slug or an income's id: only what kind it is and never its dates, so the page opens on the one that ends today.</summary>
+    public static void Save(HttpContext context, string chosen) => context.Response.Cookies.Append(ProsperaSettings.FlowOpens.Cookie!, chosen,
         new() { MaxAge = TimeSpan.FromDays(365), HttpOnly = true, SameSite = SameSiteMode.Lax, Secure = context.Request.IsHttps, IsEssential = true });
 }
 
@@ -45,11 +48,24 @@ internal static class FlowPeriods
 /// <param name="Day">For a month to a date, the day of the month they end on, where the date's own isn't that.</param>
 internal sealed record FlowTime(string Slug = "", string Pay = "", DateOnly? Date = null, int Day = 0)
 {
+    /// <summary>One that has <paramref name="latest"/> in it: the page as it opens where that is sure to, otherwise that day's month.</summary>
+    /// <param name="pay">What <see cref="FlowPeriods.PayIn"/> says. Where its present cycle began isn't known here.</param>
+    public static FlowTime With(DateOnly latest, DateOnly today, FlowLength opensOn, string pay) =>
+        pay.Length == 0 && latest >= (opensOn.Period == FlowPeriod.Month ? new(today.Year, today.Month, 1) : today.AddDays(-27)) ? new() : new(Date: latest);
+
+    /// <summary>What Foyer's switcher comes back to: a time that isn't over, whatever day it is by then. Null where the address itself will do.</summary>
+    /// <param name="pay">The income asked for, if any.</param>
+    /// <param name="kept">What <see cref="FlowPeriods.PayIn"/> says. The page opens on it by itself, and knows when it has ended.</param>
+    public static FlowTime? ToComeBackTo(GetFlowResponse flow, string pay, string kept) =>
+        !flow.Ongoing ? null : pay.Length > 0 ? pay == kept ? new() : new("", pay) : new(FlowPeriods.Of(flow)?.Slug ?? "");
+
     /// <summary>What an address asks for. A date alone is its calendar month, as it was before there were other lengths, and nothing is what the page opens on. What can't be read is left out.</summary>
-    public static FlowTime Read(string? period, string? pay, string? date, string? day, FlowLength opensOn)
+    /// <param name="opensOnPay">Before <paramref name="opensOn"/>, where one is kept.</param>
+    public static FlowTime Read(string? period, string? pay, string? date, string? day, FlowLength opensOn, string opensOnPay = "")
     {
         DateOnly? on = DayText.TryParse(date, out var read) && read.Year >= Fields.EarliestYear ? read : null;
         if (Guid.TryParse(pay, out var id)) return new("", id.ToString(), on);
+        if (opensOnPay.Length > 0 && on is null && FlowPeriods.Find(period) is null) return new("", opensOnPay);
         var length = FlowPeriods.Find(period) ?? (on is null ? opensOn : FlowPeriods.All.Single(l => l.Period == FlowPeriod.Month));
         return new(length.Slug, "", on, length.Period == FlowPeriod.MonthToDate && on is { } end && int.TryParse(day, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number is >= 1 and <= 31 && FlowDates.EndsOn(end, number) ? number : 0);
     }

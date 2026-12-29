@@ -309,6 +309,67 @@ public sealed class FlowTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("Period: <strong>28 days", await PageAsync("/prospera/flow"));
     }
 
+    /// <summary>It is kept as a length is. Once it can't be gone on with, the page opens as if none had been chosen.</summary>
+    [Fact]
+    public async Task A_pay_chosen_in_the_menu_is_remembered_until_it_ends_or_is_gone()
+    {
+        var pay = await ItemAsync("Employer pay", RecurringKind.Income, everyday, 3_000_00, 17, category: "Salary");
+        var other = await ItemAsync("Side job", RecurringKind.Income, everyday, 100_00, 30, category: "Salary");
+        await ChooseAsync(other);
+        // None of its pays has arrived: the month, and why.
+        Assert.Contains("No pay from that income had arrived by then", await PageAsync("/prospera/flow"));
+        await home.Client.DeleteAsync($"/prospera/v1/recurring/{other.Id}", TestContext.Current.CancellationToken);
+        var page = await PageAsync("/prospera/flow");
+        Assert.Contains("Period: <strong>5 weeks", page);
+        Assert.DoesNotContain("No pay from that income", page);
+
+        await home.SpendAsync(everyday, Day(2026, 12, 17), 3_000_00, "Employer pay", categories["Salary"].Id);
+        Assert.Equal($"/prospera/flow?pay={pay.Id}", (await ChooseAsync(pay)).Headers.Location!.OriginalString);
+        Assert.Contains("17 Dec 2026 to today", await PageAsync("/prospera/flow"));
+        Assert.Contains("data-remember=\"/prospera/flow?view=categories\"", await PageAsync("/prospera/flow?view=categories"));
+        Assert.Contains("Period: <strong>28 days", await PageAsync("/prospera/flow?period=28-days"));
+
+        pay = (await home.GetAsync<ListRecurringItemsResponse>("/prospera/v1/recurring")).Items.Single(i => i.Id == pay.Id);
+        await home.PostAsync<RecurringItem>($"/prospera/v1/recurring/{pay.Id}:end", new EndRecurringItemRequest { LastDue = Day(2026, 12, 17), Version = pay.Version });
+        Assert.True((await FlowAsync("")).Pays.Single(p => p.ItemId == pay.Id).Past);
+        Assert.Contains("Period: <strong>5 weeks", await PageAsync("/prospera/flow"));
+        // Asked for, it is still there.
+        Assert.Contains("17 Dec 2026 to today", await PageAsync($"/prospera/flow?pay={pay.Id}"));
+
+        Task<HttpResponseMessage> ChooseAsync(RecurringItem item) => browser.SendFormAsync("/prospera/flow", "/prospera/flow/period", ("period", item.Id));
+    }
+
+    /// <summary>What the page says for the switcher, and what its menu sends once the page was open past midnight.</summary>
+    [Fact]
+    public async Task Only_a_time_that_is_over_keeps_its_dates_when_it_is_come_back_to_or_changed()
+    {
+        var page = await PageAsync("/prospera/flow?period=28-days&date=2026-12-25&view=categories");
+        Assert.Contains("data-remember=\"/prospera/flow?period=28-days&view=categories\"", page);
+        Assert.Contains("name=\"date\" value=\"\"", page);
+        page = await PageAsync("/prospera/flow?period=28-days&date=2026-12-24");
+        Assert.DoesNotContain("data-remember", page);
+        Assert.Contains("name=\"date\" value=\"2026-12-24\"", page);
+
+        // The day it is by then.
+        var chosen = await browser.SendFormAsync("/prospera/flow", "/prospera/flow/period", ("period", "28-days"));
+        Assert.Equal("/prospera/flow?period=28-days&date=2026-12-25", chosen.Headers.Location!.OriginalString);
+    }
+
+    /// <summary>Links from elsewhere: one with the month's own figures, and one to where an account's money is.</summary>
+    [Fact]
+    public async Task Links_from_other_pages_go_to_the_time_they_are_about()
+    {
+        await home.SpendAsync(everyday, Day(2026, 11, 28), -5_00, "Corner store", categories["Groceries"].Id);
+        Assert.Contains("href=\"/prospera/flow?period=month\"", await PageAsync("/prospera/overview"));
+        var link = $"href=\"/prospera/flow?account={everyday.Id}\"";
+        Assert.Contains(link, await PageAsync($"/prospera/accounts/{everyday.Id}"));
+
+        await browser.SendFormAsync("/prospera/flow", "/prospera/flow/period", ("period", "month"));
+
+        // This month has nothing of it.
+        Assert.Contains($"href=\"/prospera/flow?date=2026-11-28&account={everyday.Id}\"", await PageAsync($"/prospera/accounts/{everyday.Id}"));
+    }
+
     private Task<GetFlowResponse> FlowAsync(string query) => home.GetAsync<GetFlowResponse>("/prospera/v1/flow" + query);
 
     private async Task<string> PageAsync(string url)
