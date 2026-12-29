@@ -180,6 +180,66 @@ public class SprayJourneyTests(Services services, Browser browser)
 
         await LeftAsync();
         await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("Can't say: nobody has said");
+        // Its words are there before its scripts are, and the connection goes from a page that has both.
+        await page.WaitForLoadStateAsync();
+        await context.SetOfflineAsync(true);
+        await LeftAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+    }
+
+    /// <summary>An answer goes by the hour: a page left open asks again, and without a connection its yes doesn't stand.</summary>
+    [Fact]
+    public async Task TEMP_late_scripts()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var context = await browser.Chromium.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        await page.GotoAsync(new Uri(foyer.Address, "/potager/spray").ToString());
+        async Task LeftAsync()
+        {
+            await page.EvaluateAsync("document.querySelector('#outlook h2').textContent = 'Left open'");
+            await page.Clock.FastForwardAsync("01:00:30");
+        }
+
+        await page.RouteAsync("**/waits*.js*", async route => { var got = await route.FetchAsync(); await Task.Delay(2000); await route.FulfillAsync(new() { Response = got }); });
+        await LeftAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("Can't say: nobody has said");
+        await context.SetOfflineAsync(true);
+        await LeftAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
+    }
+
+    /// <summary>An answer goes by the hour: a page left open asks again, and without a connection its yes doesn't stand.</summary>
+    [Fact]
+    public async Task TEMP_late_but_waited()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, ["potager"], () => [new Mise.Server.MiseModule(), new PotagerModule()], null, "--Push:Enabled=false");
+        var context = await browser.Chromium.NewContextAsync(new() { ServiceWorkers = ServiceWorkerPolicy.Block });
+        context.SetDefaultTimeout(10_000);
+        var page = await context.NewPageAsync();
+        await page.Clock.InstallAsync();
+        await page.GotoAsync(foyer.Address.ToString());
+        await page.Locator("input[name=username]").FillAsync("alex");
+        await page.Locator("input[type=submit], button[type=submit]").First.ClickAsync();
+        await Expect(page.Locator("#switcher")).ToBeVisibleAsync();
+        await page.GotoAsync(new Uri(foyer.Address, "/potager/spray").ToString());
+        async Task LeftAsync()
+        {
+            await page.EvaluateAsync("document.querySelector('#outlook h2').textContent = 'Left open'");
+            await page.Clock.FastForwardAsync("01:00:30");
+        }
+
+        await page.RouteAsync("**/waits*.js*", async route => { var got = await route.FetchAsync(); await Task.Delay(2000); await route.FulfillAsync(new() { Response = got }); });
+        await LeftAsync();
+        await Expect(page.Locator("#outlook h2:visible")).ToContainTextAsync("Can't say: nobody has said");
+        // Its words are there before its scripts are, and the connection goes from a page that has both.
+        await page.WaitForLoadStateAsync();
         await context.SetOfflineAsync(true);
         await LeftAsync();
         await Expect(page.Locator("#outlook h2:visible")).ToHaveTextAsync("Can't say: this was worked out earlier, and there's no connection.");
