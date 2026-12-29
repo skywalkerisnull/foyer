@@ -43,7 +43,7 @@ else if (outlook is not null)
             @if (outlook.NeedsWeather && Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="/weather/place">Choose where the weather comes from</a></div> }
             @if (may)
             {
-                @if (wait is not null) { <p class="n">You'll be told once, when the weather looks suitable. This lasts until @GardenText.Day(DayOf(wait.Until), Clock.Today).</p> }
+                @if (wait is not null) { <p class="n">You'll be told once, when the weather looks suitable. This lasts until @SprayRules.Day(Clock.DayOf(Read(wait.Until)), Clock.Today).</p> }
                 <div class="btns">
                     <a class="btn @(outlook.NeedsWeather ? null : "p")" href="/potager/spray/new@(product is null ? "" : "?for=" + product.Id)">I've sprayed</a>
                     @if (wait is not null) { <form method="post" action="/potager/spray/stop"><AntiforgeryToken /><input type="hidden" name="id" value="@wait.Id" /><input type="hidden" name="product" value="@product?.Id" /><button class="btn">Stop waiting</button></form> }
@@ -120,7 +120,6 @@ else if (outlook is not null)
     private SprayWait? wait;
     private bool may, removed;
     private int Shown => All is null ? 10 : int.MaxValue;
-    private string DayOf(string at) => Potager.Api.Rpc.Day(Clock.DayOf(Read(at)));
     private static DateTimeOffset Read(string at) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture);
     private string At(string at) => GardenText.Moment(at, Clock);
     // The answer goes by the hour, so it stands until the hour turns. The style sheet takes it down, as no script may have started.

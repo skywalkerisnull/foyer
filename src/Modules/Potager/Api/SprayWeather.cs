@@ -19,6 +19,6 @@ public sealed class SprayWeather(IWeather weather, ISettings settings, GardenClo
 
     public string Until(DateTimeOffset at) => SprayRules.Until(TimeZoneInfo.ConvertTime(at, clock.Zone));
 
-    /// <summary>"tomorrow, 9 am to noon".</summary>
-    public string When(SpraySpell w) => $"{JobRules.Day(clock.DayOf(w.From), clock.Today)}, {Clock(w.From)} to {Clock(w.To)}";
+    /// <summary>"tomorrow, Wednesday, 9 am to noon".</summary>
+    public string When(SpraySpell w) => $"{SprayRules.Day(clock.DayOf(w.From), clock.Today)}, {Clock(w.From)} to {Clock(w.To)}";
 }

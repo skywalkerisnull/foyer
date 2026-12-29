@@ -44,8 +44,8 @@ public class SprayWindowsTests
     {
         var (settings, clock) = (new Theirs(), new GardenClock(new Morning(), new Zones()));
         var notices = new SprayNotices(null!, null!, clock, new(null!, settings, clock), settings);
-        Assert.Equal("The weather looks suitable to spray today, 9 am to noon", notices.Words("robin", Window(5, 9, 12), null).Title);
-        Assert.Equal("The weather looks suitable to spray today, 09:00 to 12:00", notices.Words("alex", Window(5, 9, 12), null).Title);
+        Assert.Equal("The weather looks suitable to spray today, Tuesday, 9 am to noon", notices.Words("robin", Window(5, 9, 12), null).Title);
+        Assert.Equal("The weather looks suitable to spray today, Tuesday, 09:00 to 12:00", notices.Words("alex", Window(5, 9, 12), null).Title);
     }
 
     private sealed class Theirs : ISettings
@@ -64,6 +64,10 @@ public class SprayWindowsTests
         public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => throw new InvalidOperationException();
         public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => throw new InvalidOperationException();
     }
+
+    [Theory]
+    [InlineData(29, "today, Tuesday"), InlineData(30, "tomorrow, Wednesday"), InlineData(31, "Thursday 31 December")]
+    public void Each_time_offered_names_its_day(int day, string says) => Assert.Equal(says, SprayRules.Day(new(2026, 12, day), new(2026, 12, 29)));
 
     /// <summary>With its day, so a page that's read another day is known for an old one.</summary>
     [Fact]

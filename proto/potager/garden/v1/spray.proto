@@ -157,7 +157,7 @@ message SprayWindow {
   // ISO 8601, UTC.
   string from = 1;
   string to = 2;
-  // "Tomorrow, 9 am to noon", at home.
+  // "Tomorrow, Wednesday, 9 am to noon", at home.
   string when = 3;
   // How it looks, with what the label has to do with it.
   string says = 4;

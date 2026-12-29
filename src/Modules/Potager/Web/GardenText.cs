@@ -80,9 +80,12 @@ internal static class GardenText
     public static (Mark Value, string Name, string Icon)[] Marks { get; } = [(Mark.NeedsWater, "Needs water", "drop"), (Mark.NeedsFilling, "Needs filling", "drop"), (Mark.Ready, "Ready to pick", "check"), (Mark.Frost, "Frost's likely tonight", "thermometer"), (Mark.NoPicking, "Sprayed: no picking yet", "spray")];
 
     /// <summary>"3 days before picking", as its label says.</summary>
-    /// <summary>"Yesterday, 7:30 am", at home.</summary>
+    /// <summary>"Tomorrow, Wednesday": right even on a page that's read another day.</summary>
+    public static string Named(DateOnly day, DateOnly today) => SprayRules.Day(day, today) is var said ? char.ToUpper(said[0], Here) + said[1..] : "";
+
+    /// <summary>"Yesterday, Monday, 7:30 am", at home.</summary>
     public static string Moment(string at, GardenClock clock) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture) is var when
-        ? $"{Day(Api.Rpc.Day(clock.DayOf(when)), clock.Today)}, {TimeZoneInfo.ConvertTime(when, clock.Zone).ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant()}" : "";
+        ? $"{Named(clock.DayOf(when), clock.Today)}, {TimeZoneInfo.ConvertTime(when, clock.Zone).ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant()}" : "";
 
     public static string Withheld(SprayProduct p) => !p.HasWithholdingDays ? "no days before picking recorded" : p.WithholdingDays switch { 0 => "no wait before picking", 1 => "1 day before picking", var days => $"{days} days before picking" };
 
