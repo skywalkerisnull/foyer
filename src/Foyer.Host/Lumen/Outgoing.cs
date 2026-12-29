@@ -11,7 +11,6 @@ namespace Foyer.Host.Lumen;
 /// </summary>
 internal sealed class Outgoing
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly IReadOnlyList<(ModuleInfo Part, Hidden? Hidden)> all;
     private readonly NameHiding hiding;
@@ -41,7 +40,7 @@ internal sealed class Outgoing
     public static Outgoing Of(Model to, ModuleInfo part, Hidden hidden) => new(to, [(part, hidden)]);
 
     /// <summary>Asks each part what to keep back, as the person asking. One that can't say means there's no answer.</summary>
-    public static async Task<Outgoing> OpenAsync(Model to, IReadOnlyList<ModuleInfo> parts, Func<ModuleInfo, ILumen> of, IServiceProvider services, CancellationToken ct)
+    public static async Task<Outgoing> OpenAsync(Model to, IReadOnlyList<ModuleInfo> parts, Func<ModuleInfo, ILumen> of, IServiceProvider services, TimeSpan patience, TimeProvider clock, CancellationToken ct)
     {
         if (parts.Count == 0) throw new NoAnswerException("Lumen can't look in any part for you just now.");
         var all = new List<(ModuleInfo, Hidden?)>();
@@ -49,7 +48,7 @@ internal sealed class Outgoing
         {
             try
             {
-                all.Add((part, await of(part).HidingAsync(services, ct).WaitAsync(Patience, ct)));
+                all.Add((part, await of(part).HidingAsync(services, ct).WaitAsync(patience, clock, ct)));
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
             {

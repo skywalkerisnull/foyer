@@ -1,0 +1,300 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/type/date.proto";
+import "prospera/v1/forecast.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// The rates and offset accounts a bank tells of in rows of no money. They are read each time they are asked for and offered
+// together, and never change a loan's terms until somebody accepts them. Rates without the offsets would make the interest check
+// call right charges wrong, so the two are one offer, of which any line can be left out.
+//
+// Only a mortgage, car loan or other loan has an offer. Only wordings that are known are read: any other row is left alone. No
+// message here carries a row's words, and no assistant may call any of these methods.
+//
+// Removing an import takes its rows, so what they said is no longer offered. What was already accepted stays: it is the loan's
+// own from then on.
+//
+// Every method needs the "member" role. Every change also needs the right to change records and a sign-in linked to a person.
+// Everyone who is let in to Prospera sees every account, so an offer names any of them. Should somebody ever be let in to only
+// some accounts, an offer must not tell them of another: not its name, its number or that it is there.
+//
+// Rates are in whole basis points.
+service LoanNotesService {
+  // Reads what the bank's rows say of one loan, beside its terms, whether it is still offered or not. With an offer and lines it
+  // works out what accepting only those would come to. NOT_FOUND for an account that isn't a loan. ABORTED when an offer is given
+  // that has changed. Changes nothing.
+  rpc GetNotedTerms(GetNotedTermsRequest) returns (GetNotedTermsResponse) {
+    option (google.api.http) = {
+      get: "/v1/accounts/{account_id}/notedTerms"
+      response_body: "terms"
+    };
+  }
+
+  // Lists the open loans with something on offer: those whose state is OFFERED. The interest isn't checked for them. Changes
+  // nothing, and never needs a forecast.
+  rpc ListNotedTerms(ListNotedTermsRequest) returns (ListNotedTermsResponse) {
+    option (google.api.http) = {get: "/v1/notedTerms"};
+  }
+
+  // Puts the chosen lines in the loan's terms at once, as SetAccountTerms would with the same rates and offset periods: checked the
+  // same way, and a savings account becomes an offset account while an everyday one stays what it is. The rest of the terms stays. INVALID_ARGUMENT for no
+  // line, one that isn't in the offer, or two for one date. FAILED_PRECONDITION when the loan is closed or has no terms yet, since a rate alone isn't
+  // enough for them. ABORTED when the terms or the offer changed since they were read.
+  rpc UseNotedTerms(UseNotedTermsRequest) returns (UseNotedTermsResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/notedTerms:use"
+      body: "*"
+      response_body: "terms"
+    };
+  }
+
+  // Puts back the rates and offset periods from before the last UseNotedTerms, both together, and leaves the rest of the terms as it
+  // is now. A savings account that became an offset account by it is a savings account again, and a closed loan has again what it gave up. They are read from the change record that
+  // UseNotedTerms wrote, and it can be done for as long as the rates and the offsets are both still exactly what was accepted.
+  // FAILED_PRECONDITION after that, or when it was undone already, or when the change record can't be read whole. ABORTED when the
+  // terms changed since the version given. The same lines then count as dismissed.
+  rpc UndoNotedTerms(UndoNotedTermsRequest) returns (UndoNotedTermsResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/notedTerms:undo"
+      body: "*"
+      response_body: "terms"
+    };
+  }
+
+  // Stops offering all of these lines, for everyone. What later rows tell of is offered again. It is kept in the change record, and
+  // the terms stay as they are. ABORTED when the offer changed since it was read. Dismissing again does nothing.
+  rpc DismissNotedTerms(DismissNotedTermsRequest) returns (DismissNotedTermsResponse) {
+    option (google.api.http) = {
+      post: "/v1/accounts/{account_id}/notedTerms:dismiss"
+      body: "*"
+      response_body: "terms"
+    };
+  }
+}
+
+// Whether what a loan's bank tells of is offered.
+enum NotedTermsState {
+  // There is nothing to offer: the bank's rows say nothing, or the terms have all of it.
+  NOTED_TERMS_STATE_UNSPECIFIED = 0;
+  // It is offered.
+  NOTED_TERMS_STATE_OFFERED = 1;
+  // Somebody dismissed or undid it, or accepted only some lines. The rest can still be accepted.
+  NOTED_TERMS_STATE_DISMISSED = 2;
+}
+
+// What accepting does with one line.
+enum NotedEffect {
+  // Not given.
+  NOTED_EFFECT_UNSPECIFIED = 0;
+  // It is added.
+  NOTED_EFFECT_ADDED = 1;
+  // The terms have it already, so nothing changes.
+  NOTED_EFFECT_SAME = 2;
+  // The terms say something else for these days. That stays unless this line is chosen.
+  NOTED_EFFECT_DIFFERS = 3;
+  // For a rate: the terms have it from this date, and the bank gives the same one from an earlier date. Once that is added, the
+  // later entry isn't needed any more and goes.
+  NOTED_EFFECT_JOINED = 4;
+  // For an offset: it can't be offered. See its reason.
+  NOTED_EFFECT_NOT_OFFERED = 5;
+}
+
+// One date, with the loan's rate from it now and the rate the bank gives.
+message NotedRate {
+  // Its number in the offer, from 1, by which it is chosen. Only good with that offer. 0 when there is nothing to choose.
+  int32 line = 1;
+  // The date. The one in the row's words when they have one, otherwise the row's own.
+  google.type.Date from = 2;
+  // The yearly rate the loan's terms give on that date now, in basis points. Not set when it has no terms.
+  optional int32 current_bp = 3;
+  // The yearly rate the bank gives on that date, in basis points, 1 to 2500.
+  int32 noted_bp = 4;
+  // What accepting does with it.
+  NotedEffect effect = 5;
+  // The other rates the bank's rows give for the same date, in basis points. Empty nearly always. The row with the latest date
+  // holds, and whoever shows the offer says that there were two.
+  repeated int32 other_noted_bp = 6;
+  // Whether the bank only confirmed the rate on this date, so it may have begun earlier.
+  bool by_then = 7;
+  // Whether nothing says which of several rates holds from this date, because the rows that disagree are from one day. Each is a line
+  // of its own, none is chosen at first, and at most one can be.
+  bool undecided = 8;
+}
+
+// Why an offset that the bank named isn't offered.
+enum NotedOffsetReason {
+  // It is offered, or the terms have it.
+  NOTED_OFFSET_REASON_UNSPECIFIED = 0;
+  // No account ends in these digits.
+  NOTED_OFFSET_REASON_NOT_FOUND = 1;
+  // More than one account does, so it isn't guessed which.
+  NOTED_OFFSET_REASON_SEVERAL = 2;
+  // The account is closed.
+  NOTED_OFFSET_REASON_CLOSED = 3;
+  // The account isn't an everyday, savings or offset account, so it can't be an offset.
+  NOTED_OFFSET_REASON_OTHER_KIND = 4;
+  // The bank says that less than all of its balance counts, which the terms can't say.
+  NOTED_OFFSET_REASON_NOT_WHOLE = 5;
+  // It is another loan's offset on some of these nights. That was entered by somebody, so it has to be changed first. A closed loan
+  // that still had it when it closed gives it up instead, from the day it closed.
+  NOTED_OFFSET_REASON_OTHER_LOAN = 6;
+}
+
+// An account that a row on the loan names as its offset.
+message NotedOffset {
+  // Its number in the offer, from 1, by which it is chosen. Only good with that offer. 0 when there is nothing to choose.
+  int32 line = 1;
+  // The account's id. Empty when none or several end in these digits.
+  string account_id = 2;
+  // The last four digits of the number in the row.
+  string last_four = 3;
+  // The day the row on the loan named it. This is all that the row proves: not that the account is still an offset today.
+  google.type.Date named_on = 4;
+  // The first night that counts: the date in the account's own note when it has one from about then, otherwise named_on. The day that a
+  // closed loan which had it until then closed, when that is later.
+  google.type.Date from = 5;
+  // The last night that counts, when a later note on the account says that it stopped. Not set otherwise.
+  google.type.Date to = 6;
+  // What accepting does with it.
+  NotedEffect effect = 7;
+  // Why it isn't offered.
+  NotedOffsetReason reason = 8;
+  // The periods in the terms that this one would replace, when it differs.
+  repeated OffsetPeriod current = 9;
+  // The ids of the closed loans that still have the account on some of these nights. Accepting takes it from them from the first night.
+  repeated string given_up_by = 10;
+  // Whether the terms have it without a first date, and all this does is give it one. Nobody stated otherwise, so it is chosen at first
+  // though its effect is that it differs.
+  bool first_date = 11;
+}
+
+// How a loan's past charges of interest compare with some terms, by the interest check's own rule.
+message NotedInterest {
+  // How many past charges there are.
+  int32 charges = 1;
+  // How many agree, to within rounding.
+  int32 agreeing = 2;
+  // How many can't be checked, such as one from before the records.
+  int32 unknown = 3;
+}
+
+// A loan's rates and offsets with some lines accepted.
+message NotedResult {
+  // The rates, in date order. A rate that somebody entered and that differs stays where the bank's isn't chosen.
+  repeated RateStep rates = 1;
+  // The offset periods.
+  repeated OffsetPeriod offsets = 2;
+  // The past charges by these. Not set in a list, for a loan without terms, or when there are no charges to check.
+  NotedInterest interest = 3;
+}
+
+// What undoing would put back.
+message NotedUndo {
+  // The rates, in date order.
+  repeated RateStep rates = 1;
+  // The offset periods. Empty when there were none.
+  repeated OffsetPeriod offsets = 2;
+}
+
+// What the bank's rows say of one loan.
+message NotedTerms {
+  // The loan's account id.
+  string account_id = 1;
+  // Whether it is offered.
+  NotedTermsState state = 2;
+  // Each date with a rate in order, those that change nothing too.
+  repeated NotedRate rates = 3;
+  // Each account named as its offset, by date, those that change nothing or can't be offered too. When one can't, the interest check
+  // may not agree, and whoever shows the offer says so.
+  repeated NotedOffset offsets = 4;
+  // The rate the bank's rows give for today, in basis points; 0 when they give none that has begun, or nothing says which of two holds.
+  int32 noted_now_bp = 5;
+  // Which offer this is. Send it back with the lines. Empty when there is nothing to offer.
+  string offer = 6;
+  // Whether the loan has terms. Without them there is nothing to add to: the form for the terms starts with the result.
+  bool has_terms = 7;
+  // The version of the loan's terms; 0 when it has none. Send it back to accept or undo.
+  uint32 version = 8;
+  // The lines that result is for: those asked for, otherwise all that are added or only give a first date. Any other that differs or is undecided is only
+  // among them when it was asked for. None after a change.
+  repeated int32 lines = 9;
+  // The loan's rates and offsets as they are once those lines are accepted; as they are now when there are none.
+  NotedResult result = 10;
+  // Not set when there is nothing to undo.
+  NotedUndo undo = 11;
+}
+
+// Asks what the bank's rows say of a loan.
+message GetNotedTermsRequest {
+  // The loan's account id.
+  string account_id = 1;
+  // The offer that lines are of. Left out, lines are too.
+  string offer = 2;
+  // The lines to work the result out for. None gives the terms as they are.
+  repeated int32 lines = 3;
+}
+
+// What they say.
+message GetNotedTermsResponse {
+  // The rates and offsets.
+  NotedTerms terms = 1;
+}
+
+// Asks for the loans with something on offer.
+message ListNotedTermsRequest {}
+
+// The loans with something on offer.
+message ListNotedTermsResponse {
+  // One for each loan, in the order of the accounts.
+  repeated NotedTerms loans = 1;
+}
+
+// Accepts lines of an offer.
+message UseNotedTermsRequest {
+  // The loan's account id.
+  string account_id = 1;
+  // The version of the loan's terms that the offer was shown with.
+  uint32 version = 2;
+  // The offer that was shown.
+  string offer = 3;
+  // The lines to accept. The others count as dismissed.
+  repeated int32 lines = 4;
+}
+
+// The loan after accepting.
+message UseNotedTermsResponse {
+  // The rates and offsets, with what undoing would put back and how the past charges compare now.
+  NotedTerms terms = 1;
+}
+
+// Puts back the rates and offsets from before.
+message UndoNotedTermsRequest {
+  // The loan's account id.
+  string account_id = 1;
+  // The version of the loan's terms.
+  uint32 version = 2;
+}
+
+// The loan after undoing.
+message UndoNotedTermsResponse {
+  // The rates and offsets, now dismissed.
+  NotedTerms terms = 1;
+}
+
+// Stops offering what a loan's bank tells of.
+message DismissNotedTermsRequest {
+  // The loan's account id.
+  string account_id = 1;
+  // The offer that was shown.
+  string offer = 2;
+}
+
+// The loan after dismissing.
+message DismissNotedTermsResponse {
+  // The rates and offsets, now dismissed.
+  NotedTerms terms = 1;
+}

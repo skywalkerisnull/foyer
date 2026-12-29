@@ -46,6 +46,8 @@ public sealed class PageCheckTests(E2eFixture fixture)
         await scene.SpendAsync(new(2026, 12, 18), -21_247, "Card 9020", "");
         await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest
             { AccountId = card.Id, Date = Scene.Day(new(2026, 12, 18)), AmountCents = 9_900, Description = "Payment thank you" });
+        // The loan's page then offers what its bank's notes give.
+        var (_, _, noted) = await scene.BankNotesAsync();
         // What a card payment was for: one is waiting, and once shared spending is on another has its purchases.
         var (sams, _) = await scene.SamsCardAsync(daysLater: 13);
         var bought = await scene.Api.CallAsync<Transaction>(HttpMethod.Post, "/prospera/v1/transactions", new CreateTransactionRequest { AccountId = sams.Id, Date = Scene.Day(new(2026, 12, 22)), AmountCents = -1_234, Description = "Kiosk" });
@@ -74,7 +76,7 @@ public sealed class PageCheckTests(E2eFixture fixture)
                 $"/prospera/categories/{scene.Category("Groceries")}", $"/prospera/rules/{(await scene.Api.CallAsync<ListRulesResponse>(HttpMethod.Get, "/prospera/v1/rules")).Rules[0].Id}", report,
                 $"/prospera/recurring/{pay.Id}/{pay.NextDue.Year:0000}-{pay.NextDue.Month:00}-{pay.NextDue.Day:00}")
             .Concat(["/prospera/recurring?show=year", "/prospera/categories?view=rules", "/prospera/changes?what=rules", scene.SetAside, "/prospera/accounts?by=goals", scene.Offset + "?became=offset", $"/prospera/accounts/{scene.Shares.Id}", "/prospera/shares/add?kind=already-own", "/prospera/shares/add?kind=sell", $"/prospera/accounts/{scene.Everyday.Id}", $"/prospera/week/settings/accounts/{scene.Everyday.Id}", $"/prospera/week?budget={scene.Alex.Id}", $"/prospera/week?budget={scene.Alex.Id}&view=month", "/prospera/week/starts?starts=Sunday", "/prospera/recurring/add?kind=bill", "/prospera/recurring?show=weeks", "/prospera/recurring?show=all", $"/prospera/forecast?years=30&who={scene.Alex.Id}", "/prospera/forecast?show=balances", "/prospera/forecast?show=worth&people=1", "/prospera/forecast?show=debts", "/prospera/forecast/events?month=2027-01", await scene.GoalAsync("Emergency fund"), await scene.GoalAsync("Trip"), "/prospera/whatif?show=worth", scenario + "?show=worth", scenario + "/changes/add?add=item", "/prospera/whatif/new?start=property", "/prospera/search?q=e", "/prospera/search?q=zebra", $"/prospera/flow?pay={pay.Id}", $"/prospera/flow?account={scene.Everyday.Id}", "/prospera/flow?view=planned", "/prospera/flow?view=categories", $"/prospera/transactions/{bought.Id}", $"/prospera/transactions/{bought.Id}/split", "/prospera/transactions?tick=all", "/prospera/transfers?show=linked", "/prospera/transfers?show=confirmed", "/prospera/transfers?show=unsure", "/prospera/import?show=all",
-                imported, imported + "?remove=true", asking, brought, brought + "/undo"]).Concat(scene.AccountPanels).ToList();
+                $"/prospera/import/{noted.Id}", imported, imported + "?remove=true", asking, brought, brought + "/undo"]).Concat(scene.AccountPanels).ToList();
 
         // What shared spending would change is seen before it is turned on, and every page then has it.
         var sharing = await scene.Api.CallAsync<SharedSpending>(HttpMethod.Get, "/prospera/v1/sharing");

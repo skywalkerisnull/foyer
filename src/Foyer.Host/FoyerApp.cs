@@ -49,6 +49,7 @@ public static class FoyerApp
         services.AddSingleton<ISettings>(sp => sp.GetRequiredService<SettingsReader>());
         services.AddSingleton<HouseholdSettings>();
         services.AddHostedService<SettingsWatch>();
+        LogLevels.Use(services);
         services.AddSingleton<HouseholdFeatures>();
         services.AddSingleton<IFeatures>(sp => sp.GetRequiredService<HouseholdFeatures>());
         services.AddSingleton<IFeatureChoices>(sp => sp.GetRequiredService<HouseholdFeatures>());
@@ -79,14 +80,14 @@ public static class FoyerApp
         services.AddScoped<ConnectionStore>();
         services.AddScoped<HomeAssistantLink>();
         services.AddScoped<IHomeAssistant>(sp => sp.GetRequiredService<HomeAssistantLink>());
-        services.AddHttpClient(HomeAssistantLink.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(8), 1 << 20)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
+        services.AddHttpClient(HomeAssistantLink.Client, Limits(ServerSettings.HouseWait, ServerSettings.HouseSize)).ConfigurePrimaryHttpMessageHandler(HomeAssistantLink.CreateHandler);
         services.AddSingleton<AccessTokens>();
         services.AddSingleton<Calendar.CalendarReach>();
         services.AddScoped<Calendar.CalendarDesk>();
         services.AddScoped<Calendar.CalendarReader>();
         if (modules.IsFront) services.AddHostedService<Calendar.CalendarWatch>();
         services.AddScoped<Calendar.WebCalendars>();
-        services.AddHttpClient(Calendar.WebCalendars.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), Calendar.WebCalendars.MostBytes))
+        services.AddHttpClient(Calendar.WebCalendars.Client, Limits(ServerSettings.WebCalendarWait, ServerSettings.WebCalendarSize))
             .ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler).RemoveAllLoggers();
         if (modules.IsFront) services.AddHostedService<Calendar.WebCalendarWatch>();
         // The weather where home is: kept in home for every part, and fetched by whichever container gets to it first.
@@ -94,12 +95,12 @@ public static class FoyerApp
         services.AddScoped<HouseWeather>();
         services.AddScoped<IWeather>(sp => sp.GetRequiredService<WeatherStore>());
         services.AddSingleton<OpenMeteo>();
-        services.AddHttpClient(OpenMeteo.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(10), OpenMeteo.MostBytes))
+        services.AddHttpClient(OpenMeteo.Client, Limits(ServerSettings.WeatherWait, ServerSettings.WeatherSize))
             .ConfigurePrimaryHttpMessageHandler(() => OpenMeteo.CreateHandler(builder.Configuration)).RemoveAllLoggers();
         services.AddHostedService<WeatherWorker>();
         services.AddScoped<Microsoft365Link>();
-        services.AddHttpClient(Microsoft365Link.Client, c => (c.Timeout, c.MaxResponseContentBufferSize) = (TimeSpan.FromSeconds(15), 8 << 20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
-        services.AddHttpClient<IPushTransport, WebPushTransport>(c => c.Timeout = TimeSpan.FromSeconds(15)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
+        services.AddHttpClient(Microsoft365Link.Client, Limits(ServerSettings.MicrosoftWait, ServerSettings.MicrosoftSize)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) });
+        services.AddHttpClient<IPushTransport, WebPushTransport>((sp, c) => c.Timeout = sp.GetRequiredService<ISettings>().Get(ServerSettings.PushWait)).ConfigurePrimaryHttpMessageHandler(SafeHttp.CreateHandler);
         if (modules.IsFront) services.AddHostedService<SentNotificationsTidy>().AddHostedService<AfterQuiet>();
 
         services.AddHttpContextAccessor();
@@ -107,7 +108,7 @@ public static class FoyerApp
         services.AddSingleton<OwnCall>();
         services.AddSingleton<RequestLimits>();
         services.AddFoyerApiClient<HomeClient>(builder.Configuration);
-        services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = PartsGateway.Limit });
+        services.AddHttpClient<PartsGateway>().ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 
         // The API: gRPC services, served as REST/JSON through google.api.http transcoding.
         services.AddGrpc(o =>
@@ -214,6 +215,10 @@ public static class FoyerApp
         return app;
     }
 
+    /// <summary>How long to wait for an answer and how big it may be, read for each client as it's made: one is made for each use.</summary>
+    private static Action<IServiceProvider, HttpClient> Limits(Setting<TimeSpan> wait, Setting<int> size) => (services, client) =>
+        (client.Timeout, client.MaxResponseContentBufferSize) = (services.GetRequiredService<ISettings>().Get(wait), services.GetRequiredService<ISettings>().Get(size));
+
     /// <summary>Brings the database up to date, then answers.</summary>
     public static async Task StartFoyerAsync(this WebApplication app, CancellationToken ct = default)
     {
@@ -222,6 +227,7 @@ public static class FoyerApp
         await using (var scope = app.Services.CreateAsyncScope()) await scope.ServiceProvider.GetRequiredService<HouseholdRecords>().FillAsync(ct);
         await app.ShareSessionKeysAsync(ct);
         app.SayModelsInDoubt();
+        if (Lumen.LumenOptions.QuietInDoubt(app.Configuration) is { } doubt) app.Logger.LogWarning("{Doubt}", doubt);
         app.SayWhoRunsFoyer();
         await app.Services.GetRequiredService<HouseholdSettings>().BeginAsync(ct);
         var modules = app.Services.GetRequiredService<ModuleSet>();

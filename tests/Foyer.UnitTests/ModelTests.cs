@@ -66,6 +66,7 @@ public class ModelTests
         public Parts Parts { get; } = new();
         public HttpContextAccessor Accessor { get; } = new() { HttpContext = Someone(Roles.Child) };
         public IModelCount Count { get; set; } = new CountInMemory();
+        public TimeProvider Clock { get; set; } = TimeProvider.System;
         /// <summary>As they were last opened, to change while something is asked.</summary>
         public ModelChoices Opened { get; private set; } = null!;
 
@@ -83,7 +84,8 @@ public class ModelTests
             var choices = new ModelChoices(Modules, configuration);
             choices.TakeUp(new Dictionary<string, string>(Rows));
             Opened = choices;
-            var desk = new ModelDesk(new Gateway(new Clients(Gateway), configuration, TimeProvider.System), choices, Modules, Parts, Count, new Zone(), TimeProvider.System, configuration, Log);
+            var settings = new SettingsReader(Modules, HouseholdSettings.InFiles(Modules, configuration));
+            var desk = new ModelDesk(new Gateway(new Clients(Gateway), configuration, settings, Clock), choices, Modules, Parts, Count, new Zone(), Clock, configuration, settings, Log);
             return (choices, desk, new ModelsHere(desk, Modules, Accessor));
         }
     }
@@ -421,7 +423,7 @@ public class ModelTests
     {
         var gateway = new MockGateway { Aliases = ["mock"] };
         var (house, clock) = (new House(), new Clock());
-        var asks = new Gateway(new Clients(gateway), new ConfigurationBuilder().AddInMemoryCollection(house.Said).Build(), clock);
+        var asks = new Gateway(new Clients(gateway), new ConfigurationBuilder().AddInMemoryCollection(house.Said).Build(), new Chosen(), clock);
         var first = await asks.GlanceAsync();
         Assert.Equal((true, true), (first.Answering, first.Aliases!.Contains("mock")));
         gateway.Listing = ct => Task.Delay(Timeout.Infinite, ct);
@@ -435,6 +437,83 @@ public class ModelTests
         }
 
         Assert.InRange(began.Elapsed.TotalSeconds, 0, 3);
+    }
+
+    /// <summary>Keeps how long each wait was asked for, and is otherwise the time.</summary>
+    private sealed class Waits : TimeProvider
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<TimeSpan> All { get; } = new();
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            All.Enqueue(dueTime);
+            return new Kept(this, base.CreateTimer(callback, state, dueTime, period));
+        }
+
+        private sealed class Kept(Waits of, ITimer timer) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                of.All.Enqueue(dueTime);
+                return timer.Change(dueTime, period);
+            }
+
+            public void Dispose() => timer.Dispose();
+            public ValueTask DisposeAsync() => timer.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    [Setting("home.model_answer"), Setting("home.lumen_quiet"), Setting("home.model_letters"), Setting("home.model_tokens")]
+    public async Task How_long_and_how_much_is_as_whoever_runs_Foyer_says()
+    {
+        var (house, waits) = (new House(), new Waits());
+        house.Clock = waits;
+        house.Agree("beta", Ours);
+        var most = Ask() with { Longest = 1_000_000 };
+        Assert.Equal(("Hello.", null), Of(await house.Open().Models.AskAsync("beta.tidy", most, Ct)));
+        Assert.Equal((true, true), (waits.All.Contains(TimeSpan.FromMinutes(3)), waits.All.Contains(TimeSpan.FromSeconds(90))));
+        Assert.Equal(16_000, house.Gateway.Asked.Last()["max_tokens"]!.GetValue<int>());
+        var longish = Ask(new string('a', 60_000));
+        Assert.Equal(("Hello.", null), Of(await house.Open().Models.AskAsync("beta.tidy", longish, Ct)));
+
+        waits.All.Clear();
+        (house.Said["Lumen:ModelAnswer"], house.Said["Lumen:Quiet"], house.Said["Lumen:ModelLetters"], house.Said["Lumen:ModelTokens"]) = ("00:02:01", "00:00:41", "50000", "9000");
+        Assert.Equal(("Hello.", null), Of(await house.Open().Models.AskAsync("beta.tidy", most, Ct)));
+        Assert.Equal((true, true), (waits.All.Contains(TimeSpan.FromSeconds(121)), waits.All.Contains(TimeSpan.FromSeconds(41))));
+        Assert.DoesNotContain(waits.All, w => w == TimeSpan.FromMinutes(3) || w == TimeSpan.FromSeconds(90));
+        Assert.Equal(9000, house.Gateway.Asked.Last()["max_tokens"]!.GetValue<int>());
+        Assert.Equal((null, NoAnswer.TooLong), Of(await house.Open().Models.AskAsync("beta.tidy", longish, Ct)));
+    }
+
+    /// <summary>As it was written before it was a setting.</summary>
+    [Theory]
+    [InlineData("25", null, "00:00:25", false)]
+    [InlineData("25", "00:00:40", "00:00:40", false)]
+    [InlineData("2", null, "00:00:05", true)]
+    [InlineData("600", null, "00:05:00", true)]
+    [InlineData("a while", null, "00:01:30", true)]
+    public void What_the_files_said_of_a_quiet_model_still_holds(string files, string? now, string inForce, bool doubt)
+    {
+        var configuration = new ConfigurationManager();
+        configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Lumen:LiteLlm:QuietSeconds"] = files, ["Lumen:Quiet"] = now }.Where(s => s.Value is not null));
+        LumenOptions.SetUsual(configuration);
+        Assert.Equal(doubt, LumenOptions.QuietInDoubt(configuration) is not null);
+        var modules = new House().Modules;
+        Assert.Equal(TimeSpan.Parse(inForce, System.Globalization.CultureInfo.InvariantCulture), new SettingsReader(modules, HouseholdSettings.InFiles(modules, configuration)).Get(ServerSettings.ModelQuiet));
+    }
+
+    [Fact]
+    [Setting("home.models_listed")]
+    public async Task The_list_of_models_is_asked_for_again_after_as_long_as_was_said()
+    {
+        var (gateway, clock, settings) = (new MockGateway { Aliases = ["mock"] }, new Clock(), new Chosen().With(ServerSettings.ModelsListed, TimeSpan.FromSeconds(100)));
+        var asks = new Gateway(new Clients(gateway), new ConfigurationBuilder().AddInMemoryCollection(new House().Said).Build(), settings, clock);
+        Assert.False(await asks.IsGoneAsync("mock", Ct));
+        gateway.Aliases = ["far"];
+        clock.Now += TimeSpan.FromSeconds(90);
+        Assert.False(await asks.IsGoneAsync("mock", Ct));
+        clock.Now += TimeSpan.FromSeconds(11);
+        Assert.True(await asks.IsGoneAsync("mock", Ct));
     }
 
     [Fact]
@@ -676,7 +755,7 @@ public class ModelTests
     public async Task What_was_said_to_one_recipient_isnt_sent_to_another()
     {
         var gamma = new Gamma();
-        Task<Outgoing> To(string who) => Outgoing.OpenAsync(new("any", "Any", who), [gamma.Info], _ => gamma, null!, Ct);
+        Task<Outgoing> To(string who) => Outgoing.OpenAsync(new("any", "Any", who), [gamma.Info], _ => gamma, null!, TimeSpan.FromSeconds(10), TimeProvider.System, Ct);
         var (ours, theirs) = (await To(Ours), await To(Theirs));
         Assert.True((await To(Ours)).Covers(ours.Kept, asking: false));
         Assert.False(theirs.Covers(ours.Kept, asking: false));

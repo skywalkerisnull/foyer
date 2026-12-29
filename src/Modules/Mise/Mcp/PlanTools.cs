@@ -11,7 +11,7 @@ namespace Mise.Server.Mcp;
 
 /// <summary>The week's meals and who's home for them.</summary>
 [McpServerToolType]
-internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfiguration configuration, ISettings settings, IHttpContextAccessor http)
+internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zones, ISettings settings, IHttpContextAccessor http)
 {
     private const string Unsaid = "Leave out for the one their new meals start as (usually dinner).";
     // This one setting and no more: where Mise runs in a container of its own, what tools run in has none of its services.
@@ -20,7 +20,7 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IConfigur
     private const string MealId = "The planned meal's id, from get_week.";
     private const string Day = "The day, YYYY-MM-DD.";
 
-    private DateOnly Today => Weeks.Today(clock, configuration);
+    private DateOnly Today => Weeks.Today(clock, zones);
 
     [Rpc("ListPeople", "GetPerson", "GetWeekStart")]
     [McpServerTool(Name = "get_household", Title = "Today and who eats here", ReadOnly = true, OpenWorld = false)]

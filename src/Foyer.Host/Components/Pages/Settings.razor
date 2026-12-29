@@ -28,15 +28,16 @@
         }
         else if (!view.IsAll) { <div class="btns"><a class="btn" href="/settings">All settings</a></div> }
         @if (Saved is { Length: > 0 } && !shown.Contains(Saved)) { <p class="note" role="status">Saved.</p> }
-        @if (mine.Count > 0 || pages.Count > 0)
+        @if (mine.Count > 0 || pages.Count > 0 || hiddenMine.Count > 0)
         {
             <section>
                 <h2>Yours</h2>
                 @foreach (var s in mine) { <YourSettingRow @key="s.Id" Of="s" View="view" Saved="@Saved" /> }
                 @foreach (var p in pages) { <a class="li" href="@p.Address"><span class="grow"><strong>@p.Title</strong><small>@p.About</small></span><Icon Name="right" /></a> }
+                @foreach (var part in hiddenMine) { <HiddenNote Of="part" Part="@NameOf(part.Key)" Link="adult" /> }
             </section>
         }
-        @if (!view.IsAll && shown.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing has been changed: everything is as usual.")</p> }
+        @if (!view.IsAll && shown.Count == 0 && hidden.Count == 0 && hiddenMine.Count == 0) { <p role="status">@(view.Search is { } q ? $"Nothing here has \u201c{q}\u201d in it." : "Nothing has been changed: everything is as usual.")</p> }
         @if (parts.Count > 0 || adult && view.IsAll)
         {
             <section>
@@ -110,6 +111,7 @@
                     @foreach (var s in group.Used) { <SettingRowForm @key="s.Id" Of="s" Part="@NameOf(s.Part)" Zone="zone" View="view" Saved="@Saved" /> }
                     <p class="n">What's off is hidden and takes nothing new. Nothing is deleted: turned on again, it's all there.</p>
                 }
+                @if (hidden.Contains(group.Part)) { <HiddenNote Of="hidden[group.Part]" /> }
             </section>
         }
     </div>
@@ -134,6 +136,8 @@
     private bool ready;
     private IReadOnlyList<YourSetting> mine = [];
     private IReadOnlyList<SettingsLook.Group> groups = [];
+    /// <summary>What goes with a feature that's off, by part.</summary>
+    private ILookup<string, HiddenSettings> hidden = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part), hiddenMine = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part);
     private ListModelsResponse? models;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
@@ -142,15 +146,20 @@
         var ct = Context.RequestAborted;
         (adult, view) = (Context.User.IsAdult(), SettingsView.Of(Q, Show));
         zone = await Zones.OfAsync(Context.User, ct);
-        var all = await Api.YourSettingsAsync(ct);
+        var yours = await Api.YourSettingsAsync(ct);
+        var all = yours.Settings;
+        hiddenMine = SettingsLook.Hidden(yours.Hidden, view, NameOf);
         mine = [.. all.Where(s => Shown(s.HasChosen, [s.Title, s.Description, "Yours", .. s.Choices.Select(c => c.Name)]))];
         changed = all.Count(s => s.HasChosen);
         Page("/time-zone", "Your time zone", "What time it is for you, wherever you are.", (await Api.TimeZoneAsync(ct)).Chosen.Length > 0);
         Page("/notifications", "Your notifications", "What you're told about, and on which phones.", (await Api.KindsAsync(ct)).Any(k => k.Enabled != k.DefaultEnabled));
         if (adult)
         {
-            var homes = await Api.SettingsAsync(ct);
+            var said = await Api.SettingsAsync(ct);
+            var homes = said.Settings;
             groups = SettingsLook.Groups(homes, view, NameOf);
+            hidden = SettingsLook.Hidden(said.Hidden, view, NameOf);
+            groups = [.. groups, .. hidden.Where(h => groups.All(g => g.Part != h.Key)).Select(h => new SettingsLook.Group(h.Key, [], [], []))];
             var every = await Api.PartsAsync(ct);
             parts = [.. every.Where(p => Shown(IsChanged(p), ["Parts", "Who can open it", p.Name, p.About]))];
             if (parts.Any(p => p.YoursToEnter)) me = (await Api.AccessAsync("me", ct)).PersonId;

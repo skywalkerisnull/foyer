@@ -19,16 +19,12 @@ public sealed record PartStatus(string Id, bool On, bool AdultsOnly, DateTimeOff
 /// <summary>The one rule for whether a part, or a link to it, shows.</summary>
 public static class PartRules
 {
-    public static readonly TimeSpan Beat = TimeSpan.FromSeconds(5);
-
-    /// <summary>Three missed beats.</summary>
-    public static readonly TimeSpan Silence = TimeSpan.FromSeconds(15);
-
     /// <param name="said">What an adult has said of this person, where they have: by a part's id or a permission's.</param>
-    public static PartState For(PartStatus? part, ClaimsPrincipal user, DateTimeOffset now, string? feature = null, IReadOnlyDictionary<string, bool>? said = null)
+    /// <param name="silence"><see cref="PartSettings.SilenceOf"/>; what's usual when it isn't said.</param>
+    public static PartState For(PartStatus? part, ClaimsPrincipal user, DateTimeOffset now, string? feature = null, IReadOnlyDictionary<string, bool>? said = null, TimeSpan? silence = null)
     {
         if (part is not { On: true } || !MayOpen(part, user.IsMember(), user.IsAdult(), said)) return PartState.Hidden;
-        if (part.SeenAt is not { } seen || now - seen > Silence) return PartState.NotAnswering;
+        if (part.SeenAt is not { } seen || now - seen > (silence ?? PartSettings.Silence.Of(PartSettings.Silence.Usual))) return PartState.NotAnswering;
         return feature is null || part.Features.Contains(feature) ? PartState.Ready : PartState.Hidden;
     }
 

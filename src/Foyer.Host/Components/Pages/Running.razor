@@ -43,6 +43,7 @@
                     if (name.Length > 0) { <h3>@name</h3> }
                     foreach (var s in under) { <RunningRow @key="s.Id" Of="s" Zone="zone" View="view" Saved="@Saved" Wrong="@(Refused == s.Id ? Wrong : null)" Open="!all.Ignoring" /> }
                 }
+                @if (hidden.Contains(group.Part)) { <HiddenNote Of="hidden[group.Part]" /> }
             </section>
         }
         @if (view.IsAll)
@@ -68,6 +69,7 @@
     private ListRunningSettingsResponse? all;
     private IReadOnlyList<RunningLook.Group> groups = [];
     private HashSet<string> shown = [];
+    private ILookup<string, HiddenSettings> hidden = Enumerable.Empty<HiddenSettings>().ToLookup(h => h.Part);
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
@@ -77,6 +79,8 @@
         view = SettingsView.Of(Q, Show) with { Page = RunningLook.Page };
         var found = await Api.RunningAsync(ct);
         groups = RunningLook.Groups(found.Settings, view, NameOf);
+        hidden = SettingsLook.Hidden(found.Hidden, view, NameOf);
+        groups = [.. groups, .. hidden.Where(h => groups.All(g => g.Part != h.Key)).Select(h => new RunningLook.Group(h.Key, []))];
         shown = [.. groups.SelectMany(g => g.Settings).Select(s => s.Id)];
         all = found;
     }

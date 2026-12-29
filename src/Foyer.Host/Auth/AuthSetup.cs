@@ -185,7 +185,7 @@ internal static class AuthSetup
                         // An assistant's: good at /mcp, and beyond it only for the call its tool was allowed (ADR-0006).
                         if (ApiScope.ClientOf(context.Principal!) is { } client && o.Assistants.Keys.FirstOrDefault(k => k.Equals(client, StringComparison.OrdinalIgnoreCase)) is { } assistant)
                         {
-                            if (!context.HttpContext.RequestServices.GetRequiredService<IConfiguration>().GetValue(Home.HomeSettings.AssistantsOn, true)) context.Fail("Assistants are turned off.");
+                            if (!context.HttpContext.RequestServices.GetRequiredService<ISettings>().Get(Home.HomeSettings.Assistants)) context.Fail("Assistants are turned off.");
                             else if (string.IsNullOrWhiteSpace(o.AssistantScope) || !ApiScope.IsMet(context.Principal!, [o.AssistantScope])) context.Fail("The token isn't one for assistants.");
                             else if (!IsMcpRequest(context.Request) && !context.HttpContext.RequestServices.GetRequiredService<Assistants.AssistantProof>().Covers(context.HttpContext)) context.Fail("An assistant can only use its tools.");
                             else ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(Roles.AssistantClaim, assistant));

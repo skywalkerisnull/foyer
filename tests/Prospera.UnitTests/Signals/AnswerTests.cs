@@ -164,9 +164,23 @@ public class AnswerTests
         var car = Paid(Today.AddDays(-20), -24_000_00, "Any Motors");
         var alone = Out([.. Weekly(14, 0, -100_00), car], 14);
 
-        Assert.Equal([24_000_00], One(alone, isOn).Goes.Unsure);
+        Assert.Equal([car], One(alone, isOn).Goes.Unsure);
         var said = One(alone, isOn, (car, PaymentSaid.Again));
         Assert.Empty(said.Goes.Unsure);
         Assert.Equal(One(alone, isOn).Goes.Cents, said.Goes.Cents);
+        // Without it there are the 13 weeks of $100.
+        said = One(alone, isOn, (car, PaymentSaid.OneOff));
+        Assert.Equal((-1_300_00, 0, 0), (said.Goes.Cents, said.Goes.Unsure.Count, said.LeftOut.Count));
+    }
+
+    /// <summary>Two of the same size, as a deposit and the rest of a price can be: what is said of one is said of that one.</summary>
+    [Fact]
+    public void Of_two_alike_only_the_one_that_was_answered_is_settled()
+    {
+        var (car, roof) = (Paid(Today.AddDays(-20), -24_000_00, "Any Motors"), Paid(Today.AddDays(-22), -24_000_00, "Any Roofer"));
+        var both = Out([.. Weekly(14, 0, -10_00), car, roof], 14);
+
+        Assert.Empty(One(both, true, (car, PaymentSaid.OneOff), (roof, PaymentSaid.Again)).Goes.Unsure);
+        Assert.Equal([roof], One(both, true, (car, PaymentSaid.OneOff)).Goes.Unsure);
     }
 }
