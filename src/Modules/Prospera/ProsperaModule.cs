@@ -6,6 +6,8 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Categories;
 using Prospera.Server.Changes;
 using Prospera.Server.Data;
+using Prospera.Server.Feeds;
+using Prospera.Server.Feeds.Providers.BankSync;
 using Prospera.Server.Flows;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
@@ -101,6 +103,12 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddHostedService<SentFormCleaner>();
         services.AddScoped<KeptCopies>();
         services.AddHostedService<KeptCopyCleaner>();
+
+        // Bank feeds. Off until somebody adds a connection. Another provider is another line here.
+        services.AddHttpClient(BankSyncClient.Name, BankSyncClient.Configure).ConfigurePrimaryHttpMessageHandler(BankSyncClient.CreateHandler).RemoveAllLoggers();
+        services.AddSingleton<IBankFeedProvider, BankSyncProvider>();
+        services.AddSingleton<FeedProviders>();
+        services.AddSingleton<FeedSecrets>();
 
         // Prospera's own services only: a failure's message can quote what it was about, so it goes neither to the caller nor to the log.
         var grpc = services.AddGrpc();
