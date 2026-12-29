@@ -46,14 +46,14 @@ public static partial class Text
 
     public static string Minutes(int minutes) => minutes switch { 0 => "", < 60 => $"about {minutes} minute{(minutes == 1 ? "" : "s")}", _ when minutes % 60 == 0 => $"about {minutes / 60} hour{(minutes == 60 ? "" : "s")}", _ => $"about {minutes / 60} h {minutes % 60} min" };
 
-    public static string Money(int cents) => (cents / 100m).ToString(cents % 100 == 0 ? "$#,0" : "$#,0.00", CultureInfo.InvariantCulture);
+    public static string Money(int cents) => Wording.Currency + (cents / 100m).ToString(cents % 100 == 0 ? "#,0" : "#,0.00", CultureInfo.InvariantCulture);
 
     /// <summary>What someone typed as an amount, in cents: "240", "$1,149.00". Null when it isn't one: some write "38,50", and that isn't $3,850.</summary>
     public static int? Cents(string? typed) => string.IsNullOrWhiteSpace(typed) ? 0
-        : Amount().IsMatch(typed.Trim()) && decimal.TryParse(typed.Trim().TrimStart('$'), NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var d) && d is >= 0 and <= 1_000_000 && decimal.Round(d, 2) == d ? (int)(d * 100) : null;
+        : Amount().IsMatch(typed.Trim()) && decimal.TryParse(typed.Trim().TrimStart('$', '£', '€', ' '), NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands, CultureInfo.InvariantCulture, out var d) && d is >= 0 and <= 1_000_000 && decimal.Round(d, 2) == d ? (int)(d * 100) : null;
 
     // Commas only where they set off thousands.
-    [GeneratedRegex(@"^\$?\s*((\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[$£€]?\s*((\d{1,3}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$", RegexOptions.CultureInvariant)]
     private static partial Regex Amount();
 
     public static string Size(int bytes) => bytes >= 1024 * 1024 ? (bytes / 1048576.0).ToString("0.#", CultureInfo.InvariantCulture) + " MB" : $"{Math.Max(1, bytes / 1024)} KB";

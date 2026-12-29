@@ -72,7 +72,9 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
     private async Task<IReadOnlyList<(string Part, Foyer.Setting Setting)>> TheirsAsync(ServerCallContext context)
     {
         var closed = await letting.ClosedToAsync(context.GetHttpContext().User, context.CancellationToken);
-        return [.. modules.Settings.Where(s => (s.Part == ModuleSet.Home || modules.IsInstalled(s.Part)) && !closed.Contains(s.Part))];
+        return [.. modules.Settings.Where(s => (s.Part == ModuleSet.Home || modules.IsInstalled(s.Part)) && !closed.Contains(s.Part)
+            // The order would name what's closed. They still have the home's and their own, without it.
+            && (closed.Count == 0 || s.Setting.Id != ModuleSet.OrderId))];
     }
 
     private async Task<(string Part, Foyer.Setting Setting)> FindAsync(string id, ServerCallContext context) =>

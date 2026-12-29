@@ -382,6 +382,9 @@
     if (!its) return;
     its.style.display = [x1, y1, x2, y2].includes(null) ? 'none' : '';
     if (its.style.display) return;
+    // Its room stays, or the map would move under the finger.
+    const said = $('[data-no-line]');
+    if (said) said.style.visibility = 'hidden';
     // As Web/Parts/GardenMap.Drawn has it.
     const first = its.firstElementChild, tent = x1 === x2 && y1 === y2, d = `M${x1} ${y1}L${x2} ${y2}`;
     first.setAttribute('class', tent ? 'tent' : '');

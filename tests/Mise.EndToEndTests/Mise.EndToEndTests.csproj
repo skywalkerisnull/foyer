@@ -32,6 +32,6 @@
     <None Include="../../deploy/mise/moved/**" LinkBase="moved" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="../Support/Ports.cs;../Foyer.EndToEndTests/Waiting.cs" LinkBase="Support" />
+    <Compile Include="../Support/Ports.cs;../Support/Chosen.cs;../Foyer.EndToEndTests/Waiting.cs" LinkBase="Support" />
   </ItemGroup>
 </Project>

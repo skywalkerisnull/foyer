@@ -30,7 +30,7 @@ internal static class Later
     {
         var garden = await api.GardenAsync(ct);
         var beds = garden.Beds;
-        var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, http.Request.Cookies["foyer.theme"], .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name + b.AreaName)]);
+        var everywhere = string.Join('\n', [build.Value, Api.Rpc.Day(clock.Today), clock.Zone.Id, HouseSettings.LookOf(http.RequestServices.GetRequiredService<ISettings>(), http), .. PotagerPolicies.All.Where(p => http.User.May(p.Id)).Select(p => p.Id), .. beds.Select(b => b.Id + b.Name + b.AreaName)]);
         var (all, seeds) = (await api.PlantingsAsync(ct: ct), await api.SeedsAsync(ct: ct));
         // A planting's page has every bed's clear spaces.
         var spaces = string.Concat(beds.Select(b => { var its = b.Clone(); its.Water = null; its.Marks.Clear(); return its; })) + string.Concat(garden.Supports);

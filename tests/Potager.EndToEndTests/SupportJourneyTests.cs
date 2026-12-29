@@ -15,6 +15,10 @@ public partial class MapJourneyTests
     {
         await using var phone = await StartAsync();
         var page = phone.Page;
+        // For when it fails: whether what was pressed was sent, and answered.
+        var output = TestContext.Current.TestOutputHelper;
+        page.Request += (_, sent) => { if (sent.Method == "POST") output?.WriteLine($"{DateTime.Now:ss.fff} sent {new Uri(sent.Url).AbsolutePath}"); };
+        page.Response += (_, answer) => { if (answer.Request.Method == "POST") output?.WriteLine($"{DateTime.Now:ss.fff} answered {answer.Status}"); };
         await phone.GoAsync("garden/edit");
         await page.GetByRole(AriaRole.Link, new() { Name = "Trellis or fence" }).TapAsync();
         await Expect(page.Locator("#where")).ToBeVisibleAsync();
@@ -43,25 +47,27 @@ public partial class MapJourneyTests
         // What was typed since is a step of its own.
         await page.Locator("#y2").FillAsync("6.10");
         var undo = page.GetByRole(AriaRole.Button, new() { Name = "Undo" });
-        await undo.TapAsync();
+        await phone.PressAsync(undo);
         await Expect(page.Locator("#y2")).Not.ToHaveValueAsync("6.10");
         await Expect(page.Locator("#x2")).ToHaveValueAsync(second);
-        await undo.TapAsync();
+        await phone.PressAsync(undo);
         Assert.InRange(Metres(await page.Locator("#x2").InputValueAsync()), 6.8, 7.2);
-        await undo.TapAsync();
+        await phone.PressAsync(undo);
         await Expect(page.Locator("#x1")).ToHaveValueAsync("");
         await Expect(undo).ToBeHiddenAsync();
         // With nothing drawn, saving says so where it's seen, and Undo works on the page that comes back.
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await phone.PressAsync(page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }));
         await Expect(page.GetByText("There's no line yet.")).ToBeInViewportAsync();
         await Expect(undo).ToBeHiddenAsync();
         await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(700, 550));
-        await undo.TapAsync();
+        // There is one now, and nothing moved under the finger.
+        await Expect(page.GetByText("There's no line yet.")).ToBeHiddenAsync();
+        await phone.PressAsync(undo);
         await Expect(page.Locator("#x1")).ToHaveValueAsync("");
         // Undoing doesn't take the map out of sight: there's no scrolling back to draw again.
         await phone.DragAsync(await phone.AtAsync(100, 550), await phone.AtAsync(500, 550));
         await Expect(page.Locator("#x1")).Not.ToHaveValueAsync("");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).TapAsync();
+        await phone.PressAsync(page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }));
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "To climb", Exact = true })).ToBeVisibleAsync();
         var fence = Assert.Single(await SupportsAsync(phone.Api));
         Assert.Equal(("SUPPORT_KIND_FENCE", 180), ((string)fence["kind"]!, (int)fence["heightCm"]!));

@@ -1,4 +1,5 @@
 @page "/assistants"
+@inject ISettings Settings
 @inject HomeClient Api
 @inject IZones Zones
 <PageTitle>Assistants</PageTitle>
@@ -27,7 +28,7 @@
                     @if (ask.Call.Length == 0)
                     {
                         <label class="lasts"><span>For</span>
-                            <select name="hours"><option value="1">an hour</option><option value="24">a day</option><option value="720" selected>30 days</option><option value="0">until I take it back</option></select>
+                            <select name="hours">@foreach (var (hours, name) in HomeSettings.AssistantGrant.Choices!) { <option value="@hours" selected="@(hours == Settings.Get(HomeSettings.AssistantGrant, Whom.Person(Context.User)))">@name</option> }</select>
                         </label>
                     }
                     <div class="btns">
@@ -94,7 +95,7 @@
     }
 
     private string When(Google.Protobuf.WellKnownTypes.Timestamp at) => TimeZoneInfo.ConvertTime(at.ToDateTimeOffset(), zone)
-        .ToString("h:mm tt, d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
+        .ToString(Wording.Time + ", d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
 
     private static string Said(AssistantOutcome outcome) => outcome switch
     {

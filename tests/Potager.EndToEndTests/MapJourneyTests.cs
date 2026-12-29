@@ -82,6 +82,27 @@ public partial class MapJourneyTests(Services services, Browser browser)
         /// <summary>One page has faded into the next: until then the browser hears no finger.</summary>
         public Task StillAsync() => Page.WaitForFunctionAsync("() => !document.getAnimations().some(a => a.effect?.pseudoElement?.startsWith('::view-transition'))");
 
+        /// <summary>
+        /// Presses it, and again when the browser made no click of that, as a person would. Chromium makes none of a press soon after a drag. Once there's been a click it isn't pressed again: what that does is ours.
+        /// </summary>
+        public async Task PressAsync(ILocator on)
+        {
+            for (var tries = 1; tries <= 4; tries++)
+            {
+                await on.EvaluateAsync("el => { window.clicked = false; el.addEventListener('click', () => { window.clicked = true; }, { once: true, capture: true }); }");
+                await on.TapAsync();
+                for (var i = 0; i < 10; i++)
+                {
+                    if (await Page.EvaluateAsync<bool>("window.clicked !== false")) return;
+                    await Task.Delay(100, Ct);
+                }
+
+                TestContext.Current.TestOutputHelper?.WriteLine($"Press {tries} got no click.");
+            }
+
+            Assert.Fail("Pressed four times, and no click came of it.");
+        }
+
         /// <summary>One finger, put down, moved in steps and lifted: real touches, so the browser would scroll if it were going to.</summary>
         public async Task DragAsync((double X, double Y) from, (double X, double Y) to, bool onMap = true)
         {
