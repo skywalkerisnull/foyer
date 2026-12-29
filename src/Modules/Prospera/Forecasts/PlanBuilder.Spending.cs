@@ -655,6 +655,10 @@ public sealed partial class PlanBuilder
                 var weeks = budget.History!;
                 var (forward, backward) = (Moved(goesOne), Moved(goesTwo));
                 var net = RecentPayments.NetMoved(forward.For(weeks), backward.For(weeks), TheirsFor(one), TheirsFor(two));
+                // An assistant gets no sentence that is about single transfers.
+                string ByYear() => reading.ForAssistant || !(forward.IsByYear || backward.IsByYear) ? ""
+                    : $", except that large {(IsSaved(forward.IsByYear ? one : two) ? "withdrawals" : "transfers")} are counted as often as they came {(weeks.To.DayNumber - goesOne.Since.DayNumber + 1 < RecentPayments.DaysOfYear ? "since your records began" : "in the last year")}";
+                bool IsSaved(Guid account) => open.GetValueOrDefault(account)?.Kind is AccountKind.Savings or AccountKind.Offset;
                 Average Moved(Signals.PaymentFlow of)
                 {
                     if (!IsWhole(pair)) return Of([of]);
@@ -682,7 +686,7 @@ public sealed partial class PlanBuilder
                     name ??= outside[to];
                     flows.Add(new(Between(one, two), $"Transfers {(comes ? "from" : "to")} {name}", comes ? FlowKind.Income : FlowKind.Bill, comes ? to : from, null, average, weekly));
                     gaps.Add(new(ForecastGapKind.TransfersFromHistory, name,
-                        $"{name} has no transactions here, so what {(comes ? "comes from" : "goes to")} it is taken as money {(comes ? "from" : "to")} outside: the average of these weeks{(planned[(one, two)].Any() ? ", besides the recurring transfers" : "")}. It stays the same while spending and pay grow. " + Early([.. forward.Unsure, .. backward.Unsure])
+                        $"{name} has no transactions here, so what {(comes ? "comes from" : "goes to")} it is taken as money {(comes ? "from" : "to")} outside: the average of these weeks{(planned[(one, two)].Any() ? ", besides the recurring transfers" : "")}{ByYear()}. It stays the same while spending and pay grow. " + Early([.. forward.Unsure, .. backward.Unsure])
                         + "Import that account's transactions to forecast it too.", comes ? to : from, WeeklyCents: average, Over: weeks));
                     continue;
                 }
@@ -691,7 +695,7 @@ public sealed partial class PlanBuilder
                 if (average == 0 || Standing(flow, still, paidDown, budgets) is not { } kept) continue;
                 flows.Add(kept);
                 gaps.Add(new(ForecastGapKind.TransfersFromHistory, open[to].Name,
-                    $"Transfers from {open[from].Name}{(planned[(one, two)].Any() ? " besides the recurring ones" : "")} are the average of these weeks. They stay the same while spending and pay grow. {Early([.. forward.Unsure, .. backward.Unsure])}Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks));
+                    $"Transfers from {open[from].Name}{(planned[(one, two)].Any() ? " besides the recurring ones" : "")} are the average of these weeks{ByYear()}. They stay the same while spending and pay grow. {Early([.. forward.Unsure, .. backward.Unsure])}Add a recurring transfer to use your own plan instead.", to, WeeklyCents: average, Over: weeks));
             }
 
             static string Early(IReadOnlyList<long> unsure) => unsure.Count == 0 ? "" : $"{Web.MoneyText.Format(unsure.Sum())} of it moved in the first two months of the records, too soon to tell a one-off from a regular transfer, so it is taken to go on. ";

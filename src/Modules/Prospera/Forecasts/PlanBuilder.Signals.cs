@@ -43,6 +43,9 @@ public sealed partial class PlanBuilder
         public IReadOnlyList<long> Unsure { get; } = [.. Flows.SelectMany(f => f.Goes.Unsure)];
         public IReadOnlyList<long> Seldom { get; } = [.. Flows.SelectMany(f => f.Goes.Seldom)];
 
+        /// <summary>Whether large transfers in it go by the year.</summary>
+        public bool IsByYear => Flows.Any(f => f.Goes.IsByYear);
+
         /// <summary>The one-offs, oldest first.</summary>
         public IReadOnlyList<LargeOnce> LeftOut { get; } = [.. Flows.SelectMany(f => f.LeftOut.Select(l => new LargeOnce(l.Payment.On, Math.Abs(l.Payment.Cents), l.Why, f.Flow.Name))).OrderBy(o => o.On)];
 

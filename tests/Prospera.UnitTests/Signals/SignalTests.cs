@@ -190,6 +190,20 @@ public class SignalTests
         Assert.Single(Now(flow, Step.UsualSizes).Unusual);
     }
 
+    /// <summary>Two of a few large withdrawals a year go by the year whether what is unusual is left out or not, and none of them is unusual.</summary>
+    [Fact]
+    public void A_few_large_withdrawals_a_year_go_by_the_year_either_way()
+    {
+        var flow = Out([.. new[] { (61, 1_300_00L), (47, 1_200_00L), (24, 1_300_00L), (12, 1_150_00L), (5, 1_250_00L) }.Select(t => Paid(Today.AddDays(-7 * t.Item1), t.Item2, ""))]) with { MoneyOut = false, IsTransfer = true };
+
+        var (without, with) = (Now(flow, Step.Recent), Now(flow, Step.UsualSizes));
+
+        Assert.True(without.Goes.IsByYear && with.Goes.IsByYear);
+        Assert.Empty(with.Unusual);
+        Assert.Equal(without.For(1), with.For(1));
+        Assert.InRange(with.For(1), 94_00, 105_00);
+    }
+
     /// <summary>Paid ahead this week, nobody can say yet: it counts until the next comes, or was due for all that it could be for.</summary>
     [Fact]
     public void One_just_paid_ahead_counts_until_it_is_plain()
@@ -249,7 +263,7 @@ public class SignalTests
         long[] sizes = [20_00, 134_00, 150_00, 200_00, 210_00, 300_00, 900_00, 1_000_00, 1_010_00, 1_400_00, 2_000_00, 3_000_00, 5_000_00];
         string[] words = ["MARKET", "ROOFER", "MARKET MAY 12", "FENCE CO"];
         Guid[] accounts = [Guid.NewGuid(), Guid.NewGuid()];
-        var (refunded, later, long_) = (0, 0, 0);
+        var (refunded, later, long_, byYear) = (0, 0, 0, 0);
         for (var seed = 0; seed < 8_000; seed++)
         {
             var random = new Random(seed);
@@ -281,11 +295,13 @@ public class SignalTests
                 refunded += !flow.IsTransfer && within.Where(p => p.Cents < 0 != flow.MoneyOut).Sum(p => Math.Abs(p.Cents)) > within.Where(p => p.Cents < 0 == flow.MoneyOut).Sum(p => Math.Abs(p.Cents)) ? 1 : 0;
                 later += flow.IsTransfer && flow.Payments.Any(p => p.On > flow.Weeks.To) ? 1 : 0;
                 long_ += then.Once.Count > 0 ? 1 : 0;
+                byYear += then.IsByYear ? 1 : 0;
             }
         }
 
         // There were many of each.
         Assert.True(Math.Min(refunded, Math.Min(later, long_)) > 1_000, $"{refunded}, {later} and {long_}");
+        Assert.True(byYear > 100, $"{byYear}");
 
         static void AssertSame(GoingOn then, IReadOnlyList<FlowSignal> now, string which)
         {
@@ -293,6 +309,7 @@ public class SignalTests
             Assert.True(then.Once.Order().SequenceEqual(now.SelectMany(f => f.Goes.Once).Order()), which);
             if (now is [{ Flow.Group: null } whole]) Assert.True(then.Unsure.Order().SequenceEqual(whole.Goes.Unsure.Order()) && then.Seldom.Order().SequenceEqual(whole.Goes.Seldom.Order()), which);
 
+            Assert.True(then.IsByYear == now.Any(f => f.Goes.IsByYear), which);
             Assert.All(now.SelectMany(f => f.Goes.Counted), c => Assert.Equal(then.Counted[c.Key], c.Value));
         }
     }
