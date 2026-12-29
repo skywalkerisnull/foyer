@@ -25,6 +25,10 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     public bool ConsentIsOver { get; set; }
     public FeedTrouble? Fails { get; set; }
     public DateTimeOffset? FreshAt { get; set; }
+    /// <summary>How many questions it was asked.</summary>
+    public int Asked { get; private set; }
+    /// <summary>What somebody does while it is being asked, once.</summary>
+    public Func<Task>? Meanwhile { get; set; }
     /// <summary>The company's id of the bank: another one once somebody approved it again.</summary>
     public string Consent { get; set; } = "consent-1";
     public Dictionary<string, (string Name, string Number, long BalanceCents)> Accounts { get; } = [];
@@ -86,6 +90,13 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     private async Task AskAsync(FeedAccess access, CancellationToken ct)
     {
         await access.Pace.TurnAsync(ct);
+        Asked++;
+        if (Meanwhile is { } then)
+        {
+            Meanwhile = null;
+            await then();
+        }
+
         if (access.Value("token") != Token) throw new FeedException(FeedTrouble.KeyRefused);
         if (Fails is { } trouble) throw new FeedException(trouble);
     }

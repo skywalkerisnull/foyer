@@ -11,6 +11,9 @@ namespace Prospera.Server.Feeds;
 /// <param name="limitedBy">What the limit is counted by, as a print (<see cref="FeedIds.Print"/>).</param>
 internal sealed class FeedPace(IServiceScopeFactory scopes, TimeProvider clock, string limitedBy, TimeSpan between) : IFeedPace
 {
+    /// <summary>The longest a turn, or a limit that is over soon, is waited for on the spot.</summary>
+    public static readonly TimeSpan Longest = TimeSpan.FromSeconds(90);
+
     public async Task TurnAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
@@ -21,8 +24,11 @@ internal sealed class FeedPace(IServiceScopeFactory scopes, TimeProvider clock, 
             ON CONFLICT (limited_by) DO UPDATE SET next_call_at = GREATEST(feed_paces.next_call_at, {now}) + {between}
             RETURNING next_call_at AS "Value"
             """).ToListAsync(ct))[0] - between;
-        if (turn > now) await Task.Delay(turn - now, clock, ct);
+        if (Wait(turn - now) is var wait && wait > TimeSpan.Zero) await Task.Delay(wait, clock, ct);
     }
+
+    /// <summary>How long to wait here for a turn. One that is further off is come back for, since every other connection waits meanwhile.</summary>
+    internal static TimeSpan Wait(TimeSpan until) => until > Longest ? throw new FeedException(FeedTrouble.TryLater, until) : until;
 
     public async Task HoldAsync(TimeSpan time, CancellationToken ct)
     {

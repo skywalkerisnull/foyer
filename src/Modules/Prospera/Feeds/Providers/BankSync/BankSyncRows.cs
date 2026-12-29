@@ -39,7 +39,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
         if (isPending == JsonValueKind.True) return;
         if (isPending != JsonValueKind.False || FileCurrency.Other(Text(row, "currency")) is not null)
         {
-            CountUnreadable();
+            CountUnreadable(row, id);
             return;
         }
 

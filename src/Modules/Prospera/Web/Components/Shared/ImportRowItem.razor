@@ -18,6 +18,7 @@
         <span class="imp-amount"><Money Cents="Row.AmountCents" Flow="true" /></span>
     }
     <span class="imp-state"><ImportStateLabel State="Row.State" /></span>
+    @if (Row.IsDisputed && Row.State != ImportRowState.AlreadyImported) { <span class="imp-why">The bank says both that this came in and that it went out. Check which it was.</span> }
     @if (Row.State == ImportRowState.Problem)
     {
         <span class="imp-why">@Row.Problem This row will not be imported.</span>

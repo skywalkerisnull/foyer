@@ -26,11 +26,22 @@ internal enum FeedDoubt
     Old,
     /// <summary>Most of them are in another account.</summary>
     Elsewhere,
+    /// <summary>The bank says two things about which way the money of a payment went.</summary>
+    Disputed,
+    /// <summary>A payment looks like one that somebody left out or deleted, under another id.</summary>
+    LeftOut,
+    /// <summary>Somebody brought a payment back, and was told that they see the fetch first.</summary>
+    Asked,
 }
+
+/// <summary>A payment that a person left out, or deleted.</summary>
+internal sealed record FeedLeft(string FeedId, DateOnly Date, long AmountCents, string MatchText);
 
 /// <summary>A transaction in the account, with the ids that feeds have for it.</summary>
 /// <param name="WasPassedOver">It came from a file, and a fetch since then had its day whole and nothing that was it. So a payment that turns up later and looks just the same is another one, unless somebody says otherwise.</param>
-internal sealed record FeedExisting(Guid Id, DateOnly Date, long AmountCents, string MatchText, int Occurrence, IReadOnlyList<string> FeedIds, bool WasPassedOver = false);
+/// <param name="IsShown">The provider had it when it last answered whole, or hasn't lacked it before today.</param>
+/// <param name="IsFromFeed">Its day is the feed's own, and not a file's or a person's.</param>
+internal sealed record FeedExisting(Guid Id, DateOnly Date, long AmountCents, string MatchText, int Occurrence, IReadOnlyList<string> FeedIds, bool WasPassedOver = false, bool IsShown = false, bool IsFromFeed = false);
 
 /// <summary>
 /// What a fetch would do. The rows are planned as a file's are (<see cref="ImportPlanner"/>). What is a feed's own is which id a transaction here has: a feed's, never a file's; and that nothing is
@@ -70,6 +81,17 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
             ?? (content.IsWhole && e.Date >= content.From && e.Date <= content.To ? null : e.FeedIds.FirstOrDefault(IsIts));
     }
 
+    /// <summary>Whether the bank gave something before in these days that isn't in this answer, under any id. Once it isn't there the next day either, it is taken to be gone.</summary>
+    /// <param name="rows">What the answer's rows are here: a payment with another id by now is one of them.</param>
+    public static bool Lacks(FeedContent content, IEnumerable<FeedExisting> here, IReadOnlyList<PlannedRow> rows)
+    {
+        if (!content.IsWhole) return false;
+        var there = content.Lines.Where(l => !l.IsGone).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        var known = rows.Select(p => p.Recognised ?? p.SimilarTo).OfType<Guid>().ToHashSet();
+        // A file can have its day a few days from the feed's, which may be one that wasn't asked for.
+        return here.Any(e => e.IsShown && e.Date >= (e.IsFromFeed ? content.From : content.From.AddDays(ApartDays)) && e.Date <= content.To && !known.Contains(e.Id) && !e.FeedIds.Any(there.Contains));
+    }
+
     /// <param name="content">What was fetched.</param>
     /// <param name="file">It as a file (<see cref="FeedContent.ToFile"/>).</param>
     /// <param name="existing">What the account has (<see cref="Existing"/>).</param>
@@ -78,16 +100,18 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
     /// <param name="state">What is known of the account at the bank.</param>
     /// <param name="insisted">Rows to save whatever was said before.</param>
     /// <param name="passedOver">The transactions that an earlier fetch passed over (<see cref="FeedExisting.WasPassedOver"/>): the same day, amount and words aren't enough to be one of those.</param>
+    /// <param name="leftOut">What somebody left out: a provider can give it another id, and another provider does.</param>
     public static FeedPlan Of(
-        FeedContent content, ParsedFile file, IReadOnlyList<ExistingRow> existing, int similarDays, long? balance, FeedState state, IReadOnlySet<int>? insisted = null, IReadOnlySet<Guid>? passedOver = null)
+        FeedContent content, ParsedFile file, IReadOnlyList<ExistingRow> existing, int similarDays, long? balance, FeedState state, IReadOnlySet<int>? insisted = null, IReadOnlySet<Guid>? passedOver = null,
+        IReadOnlyList<FeedLeft>? leftOut = null)
     {
         IReadOnlyList<PlannedRow> rows = [.. ImportPlanner.Plan(file.Rows, existing, Math.Max(similarDays, ApartDays), insisted, byCount: true)
             .Select(p => p is { State: RowState.AlreadyImported, GivesId: true, Recognised: { } id } && passedOver?.Contains(id) == true
                 ? p with { State = RowState.PossibleDuplicate, Occurrence = 1, SimilarTo = id, Recognised = null, GivesId = false } : p)];
-        rows = Notes(rows, existing);
+        rows = LeftBefore(content, Notes(rows, existing), leftOut ?? [], insisted);
         var doubts = new List<FeedDoubt>();
         if (state.IsFirst) doubts.Add(FeedDoubt.First);
-        if (state.AmountsTurned is null || (state.BalanceTurned is null && content.BalanceCents is not (null or 0))) doubts.Add(FeedDoubt.Signs);
+        if ((state.AmountsTurned is null && content.HasAmounts) || (state.BalanceTurned is null && content.BalanceCents is not (null or 0))) doubts.Add(FeedDoubt.Signs);
 
         var repeats = ImportRepeats.Unspecified;
         // Every row came with an id, so one without had an id that can't be gone by: other than where the bank only changed what that payment says.
@@ -101,11 +125,48 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
         }
 
         // What somebody has already gone on without isn't asked about again each day.
-        if (content.Unreadable > state.UnreadableAccepted || file.Problems.Any(p => p.Reason != FeedContent.Gone)) doubts.Add(FeedDoubt.Unreadable);
-        if (!content.IsWhole) doubts.Add(FeedDoubt.NotWhole);
+        if (Beyond(content.Unread, state.UnreadAccepted) || file.Problems.Any(p => p.Reason != FeedContent.Gone)) doubts.Add(FeedDoubt.Unreadable);
+        if (!content.IsWhole || content.HasLost) doubts.Add(FeedDoubt.NotWhole);
         if (rows.Any(p => p.State != RowState.AlreadyImported && !p.SameBankId && ((p.Row.AmountCents != 0 && p.Row.Date < state.CoveredTo?.AddDays(-LateDays)) || p.Row.Date < state.OpensOn))) doubts.Add(FeedDoubt.Old);
         if (state.IsElsewhere) doubts.Add(FeedDoubt.Elsewhere);
+        var disputed = content.Lines.Where(l => l is { IsDisputed: true, IsGone: false }).Select(l => l.Line).ToHashSet();
+        // Once it is in, somebody has looked at it.
+        if (rows.Any(p => p.State != RowState.AlreadyImported && disputed.Contains(p.Row.Line))) doubts.Add(FeedDoubt.Disputed);
+        if (rows.Any(p => p.WasLeftOut)) doubts.Add(FeedDoubt.LeftOut);
+        if (state.ShowNext && rows.Any(p => p.State != RowState.AlreadyImported || p.WasLeftOut)) doubts.Add(FeedDoubt.Asked);
         return new(rows, repeats, doubts);
+    }
+
+    /// <summary>Whether some couldn't be read that nobody has gone on without. The same number of others isn't the same ones.</summary>
+    private static bool Beyond(IReadOnlyList<string> unread, IReadOnlyList<string> accepted)
+    {
+        var left = accepted.ToList();
+        return unread.Any(print => !left.Remove(print));
+    }
+
+    /// <summary>
+    /// The rows that are like something somebody left out, whose own id isn't in the fetch any more. They wait without a tick, and stay left out unless somebody ticks them. Another provider writes a
+    /// payment in other words and may give it another day, so there the amount within a few days is enough.
+    /// </summary>
+    private static IReadOnlyList<PlannedRow> LeftBefore(FeedContent content, IReadOnlyList<PlannedRow> rows, IReadOnlyList<FeedLeft> leftOut, IReadOnlySet<int>? insisted)
+    {
+        if (leftOut.Count == 0) return rows;
+        var ids = content.Lines.Where(l => !l.IsGone).ToDictionary(l => l.Line, l => l.Id);
+        var there = ids.Values.ToHashSet(StringComparer.Ordinal);
+        var free = leftOut.Where(l => !there.Contains(l.FeedId)).ToList();
+        return [.. rows.Select(p =>
+        {
+            if (p.State == RowState.AlreadyImported || p.SameBankId) return p;
+            var (words, provider) = (MatchText.From(p.Row.Description), Provider(ids[p.Row.Line]));
+            var same = free.Where(l => l.AmountCents == p.Row.AmountCents && (l.AmountCents == 0 || Provider(l.FeedId) == provider ? (l.Date, l.MatchText) == (p.Row.Date, words) : Apart(l, p) <= ApartDays)).MinBy(l => Apart(l, p));
+            if (same is null) return p;
+            free.Remove(same);
+            if (insisted?.Contains(p.Row.Line) == true) return p with { LeftOutId = same.FeedId };
+            return p with { State = RowState.AlreadyImported, SimilarTo = null, Recognised = null, GivesId = false, IsFar = false, LeftOutId = same.FeedId };
+        })];
+
+        static string Provider(string id) => id[..(id.IndexOf(':', StringComparison.Ordinal) + 1)];
+        static int Apart(FeedLeft l, PlannedRow p) => Math.Abs(l.Date.DayNumber - p.Row.Date.DayNumber);
     }
 
     /// <summary>
@@ -134,7 +195,7 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
 }
 
 /// <summary>What is known of an account at a bank before a fetch is planned.</summary>
-internal sealed record FeedState(bool IsFirst, bool? AmountsTurned, bool? BalanceTurned, DateOnly? CoveredTo, DateOnly OpensOn, int UnreadableAccepted, bool IsElsewhere);
+internal sealed record FeedState(bool IsFirst, bool? AmountsTurned, bool? BalanceTurned, DateOnly? CoveredTo, DateOnly OpensOn, IReadOnlyList<string> UnreadAccepted, bool IsElsewhere, bool ShowNext = false);
 
 /// <summary>Which way round a bank signs things, found out from what is here already. Null when that doesn't say.</summary>
 internal static class FeedSigns
@@ -149,7 +210,7 @@ internal static class FeedSigns
     {
         var free = here.Where(e => e.AmountCents != 0).ToList();
         var (same, turned) = (0, 0);
-        foreach (var line in lines.Where(l => !l.IsGone && l.Cents != 0))
+        foreach (var line in lines.Where(l => l is { IsGone: false, IsDisputed: false } && l.Cents != 0))
         {
             var (straight, other) = (Near(line, line.Cents), Near(line, -line.Cents));
             if ((straight is null) == (other is null)) continue;
@@ -200,9 +261,20 @@ internal static class FeedDays
     /// <summary>A bank that shows nothing new anywhere for longer than this may be giving old answers.</summary>
     public const int Still = 7;
 
+    /// <summary>Where a feed begins again after what it brought was taken out: the earlier of where it began and the first day of what goes.</summary>
+    public static DateOnly? Again(DateOnly? began, DateOnly? earliest) => new[] { began, earliest }.Min();
+
+    /// <summary>
+    /// Whether an answer with nothing at all in it isn't believed: the account had something lately, and this is the first day that there is nothing. A provider that has lost its way answers so too.
+    /// </summary>
+    /// <param name="last">The last payment here that came from a bank.</param>
+    /// <param name="doubtedOn">When it first was so.</param>
+    public static bool IsDoubted(FeedRead read, DateOnly? last, DateOnly? doubtedOn, DateOnly today) =>
+        read.Rows.Count == 0 && read.Unreadable == 0 && last >= read.From.AddDays(-LookBack) && !(doubtedOn < today);
+
     /// <param name="isFirst">The fetch is shown before it is saved.</param>
     /// <param name="begins">Before the first fetch, where somebody chose that it begins, or what was taken out began. Afterwards where it did begin: what is before that came some other way, and isn't fetched.</param>
-    /// <param name="last">The account's last payment here.</param>
+    /// <param name="last">The account's last payment here that came from a bank. One typed in by hand says nothing of the days before it.</param>
     /// <param name="coveredTo">How far it's here whole.</param>
     /// <param name="today">The day at home.</param>
     public static DateOnly From(bool isFirst, DateOnly? begins, DateOnly? last, DateOnly? coveredTo, DateOnly today)
@@ -242,13 +314,16 @@ internal static class FeedDays
 /// <param name="Saved">The rows that become transactions, by their lines, each with its id.</param>
 /// <param name="Same">The ids of rows that are transactions here, whoever or whatever said so, with those. From then on they're certain.</param>
 /// <param name="SaidSame">The possible repeats that were left out as the transaction they resemble.</param>
-/// <param name="LeftOut">The new rows that somebody didn't want, which no fetch brings back.</param>
+/// <param name="LeftOut">The new rows that somebody didn't want, and those left out before that have another id now. No fetch brings them back.</param>
 internal sealed record FeedSaving(
     IReadOnlyList<(PlannedRow Row, string FeedId)> Saved, IReadOnlyList<(string FeedId, Guid Transaction)> Same, IReadOnlyList<(PlannedRow Row, string FeedId)> SaidSame,
     IReadOnlyList<(PlannedRow Row, string FeedId)> LeftOut)
 {
     /// <summary>Whether there is anything to write down. A day without news makes no import.</summary>
     public bool IsEmpty(IReadOnlyDictionary<string, Guid> known) => Saved.Count == 0 && LeftOut.Count == 0 && Same.All(s => known.GetValueOrDefault(s.FeedId) == s.Transaction);
+
+    /// <summary>What was left out before under ids that have others now: the new ones take their place, or it is in.</summary>
+    public IReadOnlyList<string> Replaced => [.. Saved.Concat(LeftOut).Select(s => s.Row.LeftOutId).OfType<string>()];
 
     /// <param name="content">What was fetched, for each row's id: the planner takes away those that can't be gone by.</param>
     /// <param name="rows">The plan.</param>
@@ -266,7 +341,7 @@ internal sealed record FeedSaving(
         var saidSame = rows.Where(p => p.State == RowState.PossibleDuplicate && !included.Contains(p.Row.Line)).ToList();
         return new([.. saved.Select(With)],
             [.. rows.Where(p => p is { State: RowState.AlreadyImported, Recognised: not null }).Select(p => (ids[p.Row.Line], p.Recognised!.Value)).Concat(saidSame.Select(p => (ids[p.Row.Line], p.SimilarTo!.Value)))],
-            [.. saidSame.Select(With)], [.. rows.Where(p => p.State == RowState.New && excluded.Contains(p.Row.Line)).Select(With)]);
+            [.. saidSame.Select(With)], [.. rows.Where(p => p.WasLeftOut || (p.State == RowState.New && excluded.Contains(p.Row.Line))).Select(With)]);
 
         (PlannedRow, string) With(PlannedRow p) => (p, ids[p.Row.Line]);
     }

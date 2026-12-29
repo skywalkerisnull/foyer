@@ -40,6 +40,9 @@ public sealed partial class ProsperaApiClient
     public Task<BankFeedAccount> RestartBankFeedAccountAsync(string id, CancellationToken ct = default) =>
         SendAsync<BankFeedAccount>(HttpMethod.Post, $"v1/bank-feed-accounts/{Uri.EscapeDataString(id)}:restart", new RestartBankFeedAccountRequest { Id = id }, ct);
 
+    public Task SeparateBankFeedPaymentAsync(SeparateBankFeedPaymentRequest request, CancellationToken ct = default) =>
+        SendAsync<SeparateBankFeedPaymentResponse>(HttpMethod.Post, $"v1/bank-feed-accounts/{Uri.EscapeDataString(request.AccountId)}:separate", request, ct);
+
     public Task BringBackLeftOutAsync(BringBackLeftOutRequest request, CancellationToken ct = default) =>
         SendAsync<BringBackLeftOutResponse>(HttpMethod.Post, $"v1/bank-feed-accounts/{Uri.EscapeDataString(request.AccountId)}:bringBack", request, ct);
 }

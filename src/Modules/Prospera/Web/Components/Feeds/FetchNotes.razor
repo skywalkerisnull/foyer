@@ -5,6 +5,7 @@
         else if (Fetch.Reasons.Count > 1) { <p><strong>It waits for you because:</strong></p><ul>@foreach (var reason in Fetch.Reasons) { <li>@FeedText.Of(reason)</li> }</ul> }
         else { <p>Nothing in it is in doubt any more. Save it, or leave it: the next fetch takes its place.</p> }
         <p class="small soft">From @DayText.Short(Fetch.From) to @DayText.Short(Fetch.To).@(Fetch.UnreadableCount > 0 ? $" {ImportWords.Count(Fetch.UnreadableCount, "payment")} couldn’t be read, so look at the bank for {(Fetch.UnreadableCount == 1 ? "it" : "them")}." : "")</p>
+        @if (Fetch.Reasons.Contains(FetchReason.First)) { <p>Payments you typed in with another amount, or more than 7 days away, aren’t matched, so look for those.</p> }
     </div>
 </Notice>
 @if (Asks)
@@ -24,6 +25,17 @@
             }
         </PostForm>
     </section>
+}
+
+@if (Fetch.MayTurn && !Asks && (Fetch.HasAmountsTurned || Fetch.HasBalanceTurned))
+{
+    <details class="fold">
+        <summary>Is money in shown as money out, or the balance the wrong way round?</summary>
+        <div class="actions">
+            @if (Fetch.HasAmountsTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Turn the payments round" /> }
+            @if (Fetch.HasBalanceTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-balance")" Label="Turn the balance round" /> }
+        </div>
+    </details>
 }
 
 @code {

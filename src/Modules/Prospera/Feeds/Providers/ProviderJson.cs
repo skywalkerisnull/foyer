@@ -15,6 +15,16 @@ internal static partial class ProviderJson
     public static IEnumerable<JsonElement> List(JsonElement element, string name) =>
         Object(element).TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Select(Object) : throw NotUnderstood();
 
+    /// <summary>More banks, or accounts at all of them, than any home has. A list that goes on past it isn't one to go by.</summary>
+    public const int MostBanks = 100, MostAccounts = 1_000;
+
+    /// <summary>All of a list, unless there are more than there could be.</summary>
+    public static List<T> Few<T>(this IEnumerable<T> list, int most)
+    {
+        var some = list.Take(most + 1).ToList();
+        return some.Count <= most ? some : throw NotUnderstood();
+    }
+
     /// <summary>Null when it isn't there, or isn't text.</summary>
     public static string? Text(JsonElement element, string name) => element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 

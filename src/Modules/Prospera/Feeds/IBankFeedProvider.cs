@@ -97,16 +97,19 @@ public sealed record FeedBankAccount(FeedAccountRef Ref, FileAccount About, bool
 /// <param name="From">The first day it is an answer for: later than was asked when the bank goes back no further.</param>
 /// <param name="To">The last.</param>
 /// <param name="IsWhole">Whether that is all there was in those days.</param>
-/// <param name="Unreadable">How many rows couldn't be read, such as one that doesn't say whether it is settled, or has no id.</param>
-/// <param name="SignsDisputed">Whether a row says two things about which way its money went.</param>
-public sealed record FeedRead(IReadOnlyList<FeedRow> Rows, DateOnly From, DateOnly To, bool IsWhole = true, int Unreadable = 0, bool SignsDisputed = false);
+/// <param name="Unread">A print (<see cref="FeedIds.Print"/>) of each row that couldn't be read, such as one that doesn't say whether it is settled, or has no id: enough to know it by the next day, and nothing of what it said.</param>
+public sealed record FeedRead(IReadOnlyList<FeedRow> Rows, DateOnly From, DateOnly To, bool IsWhole = true, IReadOnlyList<string>? Unread = null)
+{
+    public int Unreadable => Unread?.Count ?? 0;
+}
 
 /// <summary>A settled payment. Money in is positive, as far as the provider says which way it went.</summary>
 /// <param name="Id">The provider's id as <see cref="FeedIds"/> writes it. A row without one can't be read: nothing could tell it from the next.</param>
 /// <param name="Date">The bank's own day, as it was written. It never comes from an instant, which would be another day elsewhere.</param>
 /// <param name="AmountCents">Whole cents.</param>
 /// <param name="Description">The bank's words, without account numbers.</param>
-public sealed record FeedRow(string Id, DateOnly Date, long AmountCents, string Description);
+/// <param name="IsDisputed">It says two things about which way its money went.</param>
+public sealed record FeedRow(string Id, DateOnly Date, long AmountCents, string Description, bool IsDisputed = false);
 
 /// <param name="Cents">As the provider signs it: on a card or a loan that may be the other way round.</param>
 /// <param name="AsOf">When the bank gave it; null when that isn't known, which is not to say that it is new.</param>

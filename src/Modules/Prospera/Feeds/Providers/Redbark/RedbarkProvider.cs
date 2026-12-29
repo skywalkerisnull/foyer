@@ -58,13 +58,13 @@ internal sealed partial class RedbarkProvider(IHttpClientFactory clients, TimePr
     public async Task<IReadOnlyList<FeedBank>> ListBanksAsync(FeedAccess access, CancellationToken ct)
     {
         var client = Client(access);
-        var connections = await AllAsync(client, "connections", bank => (Id: Reference(bank, "id"), Status: Text(bank, "status"), Name: Inside(bank, "institution") is { } its ? Text(its, "name") : null,
+        var connections = await AllAsync(client, "connections", MostBanks, bank => (Id: Reference(bank, "id"), Status: Text(bank, "status"), Name: Inside(bank, "institution") is { } its ? Text(its, "name") : null,
             Until: Inside(bank, "consent") is { } consent ? Instant(Text(consent, "expires_at")) : null, IsBank: IsBank(bank)), ct);
         // One that is being taken away has nothing to put right, so it is as if it had gone already.
         var banks = connections.Where(c => c.IsBank && c.Status != "revoked").ToList();
         if (banks.Count == 0) return [];
 
-        var accounts = (await AllAsync(client, "accounts", account => (Bank: Text(account, "connection"), Account: account.Clone(), IsBank: IsBank(account), Status: Text(account, "status")), ct))
+        var accounts = (await AllAsync(client, "accounts", MostAccounts, account => (Bank: Text(account, "connection"), Account: account.Clone(), IsBank: IsBank(account), Status: Text(account, "status")), ct))
             // One whose first payments are still on their way would look whole and not be: it is listed once they are there.
             .Where(a => a.IsBank && a.Status == "available").ToLookup(a => a.Bank, a => a.Account, StringComparer.Ordinal);
         return [.. banks.Select(bank =>
@@ -127,10 +127,10 @@ internal sealed partial class RedbarkProvider(IHttpClientFactory clients, TimePr
 
     private RedbarkClient Client(FeedAccess access) => new(clients.CreateClient(RedbarkClient.Name), access.Value(Key), access.Pace, clock);
 
-    private static async Task<List<T>> AllAsync<T>(RedbarkClient client, string path, Func<JsonElement, T> read, CancellationToken ct)
+    private static async Task<List<T>> AllAsync<T>(RedbarkClient client, string path, int most, Func<JsonElement, T> read, CancellationToken ct)
     {
         var all = new List<T>();
-        await EachPageAsync(client, path, "", page => all.AddRange(List(page, "data").Select(read)), ct);
+        await EachPageAsync(client, path, "", page => all.AddRange(List(page, "data").Select(read).Few(most - all.Count)), ct);
         return all;
     }
 

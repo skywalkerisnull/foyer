@@ -43,7 +43,7 @@ public class FeedNotesTests
     {
         var read = provider == "redbark" ? await RedbarkAsync(rows) : await BankSyncAsync(rows);
 
-        Assert.Equal((2, 0, false), (read.Rows.Count, read.Unreadable, read.SignsDisputed));
+        Assert.Equal((2, 0, false), (read.Rows.Count, read.Unreadable, read.Rows.Any(r => r.IsDisputed)));
         Assert.Equal(2, read.Rows.Select(r => r.Id).Distinct().Count());
         var notes = read.Rows.Select(r => new NoteRow(r.Date, r.AmountCents, r.Description)).ToList();
         Assert.Equal(new RateNote(new(2026, 12, 1), 525, Day, false), Assert.Single(notes.Select(n => BankNotes.Rate(AccountKind.Mortgage, n)).OfType<RateNote>()));

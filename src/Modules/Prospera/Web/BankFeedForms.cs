@@ -73,6 +73,15 @@ internal static class BankFeedForms
         app.MapForm("/prospera/bank-feeds/accounts/{id:guid}/bring-back", AccountPage, (Guid id, [FromForm(Name = "feed_id")] string? feedId, ProsperaApiClient api, CancellationToken ct) =>
             api.BringBackLeftOutAsync(new() { AccountId = id.ToString(), FeedId = feedId ?? "" }, ct));
 
+        app.MapForm("/prospera/bank-feeds/accounts/{id:guid}/separate", AccountPage, (Guid id, [FromForm(Name = "feed_id")] string? feedId, ProsperaApiClient api, CancellationToken ct) =>
+            api.SeparateBankFeedPaymentAsync(new() { AccountId = id.ToString(), FeedId = feedId ?? "" }, ct));
+
+        // Only while nothing of the account is saved: what is in was read the way it was said to be.
+        app.MapForm("/prospera/import/{id:guid}/turn-amounts", "/prospera/import/{id:guid}", (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+            TurnAsync(id, (fetch, request) => { if (fetch.HasAmountsTurned) request.AmountsTurned = !fetch.AmountsTurned; }, api, ct));
+        app.MapForm("/prospera/import/{id:guid}/turn-balance", "/prospera/import/{id:guid}", (Guid id, ProsperaApiClient api, CancellationToken ct) =>
+            TurnAsync(id, (fetch, request) => { if (fetch.HasBalanceTurned) request.BalanceTurned = !fetch.BalanceTurned; }, api, ct));
+
         app.MapForm("/prospera/import/{id:guid}/signs", "/prospera/import/{id:guid}", async (Guid id, IFormCollection form, ProsperaApiClient api, CancellationToken ct) =>
         {
             var fetch = (await api.GetImportPreviewAsync(id.ToString(), ct)).Fetch ?? throw new ApiNotFoundException();
@@ -97,4 +106,12 @@ internal static class BankFeedForms
     private static async Task<Dictionary<string, string>> ValuesAsync(ProsperaApiClient api, string provider, IFormCollection form, CancellationToken ct) =>
         ((await api.ListFeedProvidersAsync(ct)).FirstOrDefault(p => p.Id == provider) ?? throw new ApiValidationException("Choose a company first.", new Dictionary<string, string>()))
             .Fields.ToDictionary(f => f.Id, f => form[f.Id].ToString());
+
+    private static async Task TurnAsync(Guid id, Action<ImportFetch, AnswerBankFeedSignsRequest> turn, ProsperaApiClient api, CancellationToken ct)
+    {
+        var fetch = (await api.GetImportPreviewAsync(id.ToString(), ct)).Fetch ?? throw new ApiNotFoundException();
+        var request = new AnswerBankFeedSignsRequest { Id = fetch.FeedAccountId };
+        if (fetch.MayTurn) turn(fetch, request);
+        await api.AnswerBankFeedSignsAsync(request, ct);
+    }
 }

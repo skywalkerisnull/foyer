@@ -29,5 +29,23 @@ public sealed class FeedSecrets(IDataProtectionProvider protection)
         throw new FeedException(FeedTrouble.KeyLost);
     }
 
+    /// <summary>A provider's id of a bank or an account, which is only opened to ask by.</summary>
+    public byte[] ProtectRef(Guid connection, string id) => Refs(connection).Protect(System.Text.Encoding.UTF8.GetBytes(id));
+
+    /// <summary>Throws <see cref="FeedTrouble.KeyLost"/> as <see cref="Open"/> does: the next list, with a key typed again, writes it anew.</summary>
+    public string OpenRef(Guid connection, byte[] stored)
+    {
+        try
+        {
+            return System.Text.Encoding.UTF8.GetString(Refs(connection).Unprotect(stored));
+        }
+        catch (CryptographicException)
+        {
+            throw new FeedException(FeedTrouble.KeyLost);
+        }
+    }
+
+    private IDataProtector Refs(Guid connection) => protection.CreateProtector("Prospera.FeedRef", connection.ToString("N"));
+
     private IDataProtector For(Guid connection) => protection.CreateProtector(Purpose, connection.ToString("N"));
 }

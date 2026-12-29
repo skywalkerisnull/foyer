@@ -56,7 +56,10 @@ public partial class _20261229224423_BankFeeds : Migration
                 feed_id = table.Column<string>(type: "character varying(85)", maxLength: 85, nullable: false),
                 transaction_id = table.Column<Guid>(type: "uuid", nullable: false),
                 import_id = table.Column<Guid>(type: "uuid", nullable: false),
-                gone_on = table.Column<DateOnly>(type: "date", nullable: true)
+                gone_on = table.Column<DateOnly>(type: "date", nullable: true),
+                    said_date = table.Column<DateOnly>(type: "date", nullable: true),
+                    said_cents = table.Column<long>(type: "bigint", nullable: true),
+                    said_words = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true)
             },
             constraints: table =>
             {
@@ -120,7 +123,8 @@ public partial class _20261229224423_BankFeeds : Migration
             {
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 connection_id = table.Column<Guid>(type: "uuid", nullable: false),
-                @ref = table.Column<string>(name: "ref", type: "character varying(200)", maxLength: 200, nullable: false),
+                ref_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    @ref = table.Column<byte[]>(name: "ref", type: "bytea", nullable: false),
                 name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                 trouble = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                 fix_at = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
@@ -164,7 +168,8 @@ public partial class _20261229224423_BankFeeds : Migration
             {
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 bank_id = table.Column<Guid>(type: "uuid", nullable: false),
-                @ref = table.Column<string>(name: "ref", type: "character varying(200)", maxLength: 200, nullable: false),
+                ref_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                    @ref = table.Column<byte[]>(name: "ref", type: "bytea", nullable: false),
                 name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                 last_four = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
                 kind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
@@ -180,7 +185,9 @@ public partial class _20261229224423_BankFeeds : Migration
                 trouble = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                 covered_to = table.Column<DateOnly>(type: "date", nullable: true),
                 settled_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
-                unreadable_accepted = table.Column<int>(type: "integer", nullable: false),
+                unread_accepted = table.Column<string[]>(type: "text[]", nullable: false),
+                    doubted_on = table.Column<DateOnly>(type: "date", nullable: true),
+                    show_next = table.Column<bool>(type: "boolean", nullable: false),
                 fetched_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 moved_on = table.Column<DateOnly>(type: "date", nullable: true),
                 balance_cents = table.Column<long>(type: "bigint", nullable: true),
@@ -219,15 +226,15 @@ public partial class _20261229224423_BankFeeds : Migration
             filter: "account_id IS NOT NULL");
 
         migrationBuilder.CreateIndex(
-            name: "IX_feed_accounts_bank_id_ref",
+            name: "IX_feed_accounts_bank_id_ref_print",
             table: "feed_accounts",
-            columns: new[] { "bank_id", "ref" },
+            columns: new[] { "bank_id", "ref_print" },
             unique: true);
 
         migrationBuilder.CreateIndex(
-            name: "IX_feed_banks_connection_id_ref",
+            name: "IX_feed_banks_connection_id_ref_print",
             table: "feed_banks",
-            columns: new[] { "connection_id", "ref" },
+            columns: new[] { "connection_id", "ref_print" },
             unique: true);
 
         migrationBuilder.CreateIndex(

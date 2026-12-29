@@ -388,6 +388,8 @@ message ImportRow {
   string skipped_reason = 9;
   // Whether a row that is already imported may be imported all the same: it was left out before as a repeat.
   bool can_include = 10;
+  // Whether the bank says two things about which way its money went. Only in a fetch.
+  bool is_disputed = 11;
 }
 
 // A transaction in the account that a row may repeat.
@@ -521,6 +523,12 @@ enum FetchReason {
   FETCH_REASON_OLD = 8;
   // Most of them are in another account.
   FETCH_REASON_ELSEWHERE = 9;
+  // The bank says two things about which way the money of a payment went.
+  FETCH_REASON_DISPUTED = 10;
+  // A payment looks like one that somebody left out or deleted.
+  FETCH_REASON_LEFT_OUT = 11;
+  // Somebody brought a payment back, which is shown before it is saved.
+  FETCH_REASON_ASKED = 12;
 }
 
 // A waiting fetch, beside its rows.
@@ -545,6 +553,12 @@ message ImportFetch {
   ImportRow example = 9;
   // What the bank says the account comes to, as the bank writes it; not set when it doesn't say.
   optional int64 bank_balance_cents = 10;
+  // Whether nothing from this account at the bank is saved, so that which way round its figures are can still be said again.
+  bool may_turn = 11;
+  // Whether its amounts are taken the other way round than the bank writes them; not set until that is known.
+  optional bool amounts_turned = 12;
+  // The same of its balance.
+  optional bool balance_turned = 13;
 }
 
 // Whether a file's own balance settles what its possible duplicates are.

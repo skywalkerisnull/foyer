@@ -953,6 +953,10 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("date")
                     .HasColumnName("covered_to");
 
+                b.Property<DateOnly?>("DoubtedOn")
+                    .HasColumnType("date")
+                    .HasColumnName("doubted_on");
+
                 b.Property<DateOnly?>("FetchFrom")
                     .HasColumnType("date")
                     .HasColumnName("fetch_from");
@@ -1001,15 +1005,24 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("date")
                     .HasColumnName("off_since");
 
-                b.Property<string>("Ref")
+                b.Property<byte[]>("Ref")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
+                    .HasColumnType("bytea")
                     .HasColumnName("ref");
+
+                b.Property<string>("RefPrint")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("ref_print");
 
                 b.Property<DateTimeOffset?>("SettledAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("settled_at");
+
+                b.Property<bool>("ShowNext")
+                    .HasColumnType("boolean")
+                    .HasColumnName("show_next");
 
                 b.Property<string>("State")
                     .IsRequired()
@@ -1022,9 +1035,10 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("character varying(20)")
                     .HasColumnName("trouble");
 
-                b.Property<int>("UnreadableAccepted")
-                    .HasColumnType("integer")
-                    .HasColumnName("unreadable_accepted");
+                b.Property<string[]>("UnreadAccepted")
+                    .IsRequired()
+                    .HasColumnType("text[]")
+                    .HasColumnName("unread_accepted");
 
                 b.Property<uint>("Version")
                     .IsConcurrencyToken()
@@ -1038,7 +1052,7 @@ partial class _20261229224423_BankFeeds
                     .IsUnique()
                     .HasFilter("account_id IS NOT NULL");
 
-                b.HasIndex("BankId", "Ref")
+                b.HasIndex("BankId", "RefPrint")
                     .IsUnique();
 
                 b.ToTable("feed_accounts");
@@ -1068,11 +1082,16 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("character varying(100)")
                     .HasColumnName("name");
 
-                b.Property<string>("Ref")
+                b.Property<byte[]>("Ref")
                     .IsRequired()
-                    .HasMaxLength(200)
-                    .HasColumnType("character varying(200)")
+                    .HasColumnType("bytea")
                     .HasColumnName("ref");
+
+                b.Property<string>("RefPrint")
+                    .IsRequired()
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("ref_print");
 
                 b.Property<string>("Trouble")
                     .HasMaxLength(20)
@@ -1081,7 +1100,7 @@ partial class _20261229224423_BankFeeds
 
                 b.HasKey("Id");
 
-                b.HasIndex("ConnectionId", "Ref")
+                b.HasIndex("ConnectionId", "RefPrint")
                     .IsUnique();
 
                 b.ToTable("feed_banks");
@@ -1175,6 +1194,19 @@ partial class _20261229224423_BankFeeds
                 b.Property<Guid>("ImportId")
                     .HasColumnType("uuid")
                     .HasColumnName("import_id");
+
+                b.Property<long?>("SaidCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("said_cents");
+
+                b.Property<DateOnly?>("SaidDate")
+                    .HasColumnType("date")
+                    .HasColumnName("said_date");
+
+                b.Property<string>("SaidWords")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("said_words");
 
                 b.Property<Guid>("TransactionId")
                     .HasColumnType("uuid")

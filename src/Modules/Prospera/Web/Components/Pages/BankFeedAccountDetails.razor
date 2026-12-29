@@ -33,7 +33,7 @@
     @if (found.LeftOut.Count > 0)
     {
         <section aria-labelledby="left-out">
-            <h2 id="left-out">Left out by you</h2>
+            <h2 id="left-out">Left out or deleted</h2>
             <p class="small soft">These aren’t fetched again unless you bring them back. You then see the fetch before it is saved.</p>
             <ul class="rows">
                 @foreach (var payment in found.LeftOut)
@@ -45,6 +45,22 @@
                 }
             </ul>
         </section>
+    }
+    @if (found.Same.Count > 0)
+    {
+        <details class="fold">
+            <summary>Taken by you for ones that were here (@found.Same.Count)</summary>
+            <p class="small soft">If one was another payment after all, say so, and it goes in too. The one that was here stays.</p>
+            <ul class="rows">
+                @foreach (var one in found.Same)
+                {
+                    <li>
+                        <div class="row-main"><span class="row-name">@Words(one.Payment)</span><span class="row-meta">@DayText.Short(one.Payment.Date), @MoneyText.Format(one.Payment.AmountCents, plus: true). Taken for <a href="@($"/prospera/transactions/{one.TakenFor.TransactionId}")">@Words(one.TakenFor)</a> on @DayText.Short(one.TakenFor.Date).</span></div>
+                        <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/separate")" Label="It’s another payment" Says="@($"{Words(one.Payment)} of {DayText.Short(one.Payment.Date)} is another payment")"><input type="hidden" name="feed_id" value="@one.Payment.FeedId" /></PostButton>
+                    </li>
+                }
+            </ul>
+        </details>
     }
     @if (fetches.Count > 0)
     {

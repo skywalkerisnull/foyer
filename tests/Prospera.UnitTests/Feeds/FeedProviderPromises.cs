@@ -35,7 +35,7 @@ public abstract class FeedProviderPromises
 
         Assert.Equal(month.Where(p => p.Item2 >= from && p.Item2 <= to).Select(p => (FeedIds.Of(provider.Info.Id, p.Item1)!, p.Item2, p.Item3, p.Item4)).Order(),
             read.Rows.Select(r => (r.Id, r.Date, r.AmountCents, r.Description)).Order());
-        Assert.Equal((from, to, true, 0, false), (read.From, read.To, read.IsWhole, read.Unreadable, read.SignsDisputed));
+        Assert.Equal((from, to, true, 0, false), (read.From, read.To, read.IsWhole, read.Unreadable, read.Rows.Any(r => r.IsDisputed)));
         Assert.True(Pace.Turns > 1);
     }
 

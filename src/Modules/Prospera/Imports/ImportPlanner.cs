@@ -25,10 +25,14 @@ public sealed record ExistingRow(Guid Id, DateOnly Date, long AmountCents, strin
 /// transaction a row already imported is, and <paramref name="GivesId"/> says that it has no bank id yet and can take the row's.
 /// <paramref name="Answered"/> says that it is only that transaction because someone left the row out as a repeat of it.
 /// <paramref name="SameBankId"/> says that a possible duplicate is one because the bank gave both the same id, and <paramref name="IsFar"/> that it is one only because the household asks about more days than <see cref="ImportPlanner.AroundDays"/>.
+/// <paramref name="LeftOutId"/> is the feed's id of the one like it that somebody left out. It then counts as imported although it is no transaction here (<see cref="WasLeftOut"/>), until somebody ticks it.
 /// </summary>
 public sealed record PlannedRow(
     ParsedRow Row, RowState State, int Occurrence, Guid? SimilarTo, bool RepeatsInFile = false, Guid? Recognised = null, bool GivesId = false, bool Answered = false, bool SameBankId = false,
-    bool IsFar = false);
+    bool IsFar = false, string? LeftOutId = null)
+{
+    public bool WasLeftOut => LeftOutId is not null && State == RowState.AlreadyImported;
+}
 
 /// <summary>Tells a file's new rows from those already in the account.</summary>
 public static class ImportPlanner

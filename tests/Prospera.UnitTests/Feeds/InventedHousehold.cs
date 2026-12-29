@@ -21,12 +21,20 @@ internal sealed class Measured
     public int WrongFor { get; set; }
     public Dictionary<string, int> Causes { get; } = [];
     public List<string> Wrong { get; } = [];
+    public int Answers { get; set; }
+    /// <summary>Wrong answers that put in one that was there, and that took one for another; of a fetch and of a file.</summary>
+    public (int Extra, int Lost) InFetches { get; set; }
+    public (int Extra, int Lost) InFiles { get; set; }
+    /// <summary>What is still wrong once somebody has done what the pages offer for one payment, and three more fetches have come.</summary>
+    public int StillTwice { get; set; }
+    public int StillMissing { get; set; }
 
     public override string ToString() => string.Join('\n',
     [
         .. Times.Select((t, i) => string.Create(CultureInfo.InvariantCulture, $"{t}: {Waits[i]} of {Fetches[i]} fetches waited ({(Fetches[i] == 0 ? 0 : 100.0 * Waits[i] / Fetches[i]):0.00}%)")),
         string.Create(CultureInfo.InvariantCulture, $"after the first month: {WeeksWithWait} of {AccountWeeks} account weeks had a wait, {WeeksWithTwo} had more than one"),
         string.Create(CultureInfo.InvariantCulture, $"payments: {Payments}; there twice: {Twice}; not there: {Missing}; accounts with either: {WrongFor}"),
+        .. Answers == 0 || InFetches == default ? (string[])[] : [string.Create(CultureInfo.InvariantCulture, $"of {Answers} answers, wrong in fetches: {InFetches}, in files: {InFiles}; after the pages' own remedies there twice: {StillTwice}; not there: {StillMissing}")],
         .. Causes.OrderByDescending(c => c.Value).Select(c => $"  {c.Value,5}  {c.Key}"),
         .. Wrong.Take(20),
     ]);
@@ -46,17 +54,21 @@ internal sealed class InventedHousehold(int seed)
     private readonly Random random = new(seed);
     private readonly List<Payment> payments = [];
 
-    public static Measured Measure(int households, int first)
+    /// <param name="wrongly">How often somebody answers the wrong way round whether a row is one that is here.</param>
+    public static Measured Measure(int households, int first, double wrongly = 0)
     {
         var measured = new Measured();
-        for (var i = 0; i < households; i++) new InventedHousehold(first + i).Live(measured);
+        for (var i = 0; i < households; i++) new InventedHousehold(first + i).Live(measured, wrongly);
         return measured;
     }
 
     private bool Chance(double p) => random.NextDouble() < p;
 
-    private void Live(Measured measured)
+    private void Live(Measured measured, double wrongly)
     {
+        // Its own chance, so that the household is the same one whatever is answered.
+        var mistakes = new Random(seed);
+        var (off, extra, lost) = (new Dictionary<long, int>(), new List<ParsedRow>(), new List<ParsedRow>());
         // What differs between banks and people.
         var (fileByPosting, feedByPosting, sameWords, fileIds) = (Chance(0.5), Chance(0.6), Chance(0.3), Chance(0.3));
         var balance = random.Next(3); // none, of what is posted, with what is on its way in it
@@ -71,7 +83,9 @@ internal sealed class InventedHousehold(int seed)
 
         var (waitsThisWeek, typedOn) = (0, -100);
         var (laterOn, approvedOn) = (random.Next(20, 80), random.Next(30, 90));
-        for (var day = 1; day <= Days; day++)
+        for (var day = 1; day <= Days; day++) LiveOne(day);
+
+        void LiveOne(int day)
         {
             var today = Start.AddDays(day);
             if (addsByHand && day % 14 == 5 && payments.Where(p => p.Made == today.AddDays(-1) && p.Posted > today.AddDays(-1) && !everyone.Contains(p.Number)).MaxBy(p => -p.Cents) is { } remembered)
@@ -90,7 +104,7 @@ internal sealed class InventedHousehold(int seed)
             var bank = balance == 0 ? null : new FeedBalance((balance == 1 ? posted : payments.Where(p => p.Made < today)).Sum(p => p.Cents), new DateTimeOffset(today.ToDateTime(new(5, 0)), TimeSpan.Zero));
             var isFirst = ledger.IsFirst;
             Take(posted.Where(p => FeedDay(p) >= from));
-            var taken = ledger.Fetch(read, today, bank, rows => (Needed(rows), []));
+            var taken = ledger.Fetch(read, today, bank, rows => (Answer(rows, isFile: false), []));
 
             var time = day <= 7 ? 0 : day <= 28 ? 1 : 2;
             measured.Fetches[time]++;
@@ -118,18 +132,34 @@ internal sealed class InventedHousehold(int seed)
             if (importsLater && day == laterOn)
             {
                 Take(posted.Where(p => FileDay(p) >= today.AddDays(-30)));
-                ledger.File(File(today.AddDays(-30), today.AddDays(-1)), Needed);
+                ledger.File(File(today.AddDays(-30), today.AddDays(-1)), rows => Answer(rows, isFile: true));
             }
         }
 
-        var (should, have) = (payments.Where(p => everyone.Contains(p.Number)).CountBy(p => p.Cents).ToDictionary(), ledger.All.CountBy(k => k.Cents).ToDictionary());
-        var (twice, missing) = (0, 0);
-        foreach (var cents in should.Keys.Union(have.Keys))
+        var (twice, missing) = Compare(isLast: wrongly == 0);
+        if (wrongly > 0)
         {
-            var more = have.GetValueOrDefault(cents) - should.GetValueOrDefault(cents);
-            if (more != 0) measured.Wrong.Add($"{seed}: {cents} {more:+0;-0} filePosting={fileByPosting} feedPosting={feedByPosting} same={sameWords} ids={fileIds} balance={balance} later={(importsLater ? laterOn : 0)} again={(approvesAgain ? approvedOn : 0)} hand={addsByHand}");
-            if (more > 0) twice += more;
-            else missing -= more;
+            // Somebody who sees it later puts it right by what the pages offer for one payment, and the next fetches leave it so.
+            foreach (var row in extra)
+            {
+                if (Net(row.AmountCents) <= 0) continue;
+                if (ledger.All.Where(k => k.IsFromFeed && k.Cents == row.AmountCents).MinBy(k => Math.Abs(k.Date.DayNumber - row.Date.DayNumber)) is { } kept) ledger.Delete(kept);
+            }
+
+            foreach (var row in lost)
+            {
+                if (Net(row.AmountCents) >= 0) continue;
+                if (ledger.Said.Where(s => s.Value.Row.AmountCents == row.AmountCents).OrderBy(s => Math.Abs(s.Value.Row.Date.DayNumber - row.Date.DayNumber)).Select(s => s.Key).FirstOrDefault() is { } id) ledger.Separate(id);
+            }
+
+            (wrongly, var before) = (0, measured.Fetches.ToArray());
+            off.Clear();
+            foreach (var cents in ledger.All.Select(k => k.Cents).Concat(payments.Select(p => p.Cents)).Distinct()) off[cents] = Net(cents);
+            for (var day = Days + 1; day <= Days + 3; day++) LiveOne(day);
+            before.CopyTo(measured.Fetches, 0);
+            var (stillTwice, stillMissing) = Compare(isLast: true);
+            measured.StillTwice += stillTwice;
+            measured.StillMissing += stillMissing;
         }
 
         measured.Payments += everyone.Count;
@@ -137,9 +167,47 @@ internal sealed class InventedHousehold(int seed)
         measured.Missing += missing;
         if (twice + missing > 0) measured.WrongFor++;
 
+        int Net(long cents) => ledger.All.Count(k => k.Cents == cents) - payments.Count(p => p.Cents == cents && everyone.Contains(p.Number));
+
+        (int Twice, int Missing) Compare(bool isLast)
+        {
+            var (should, have) = (payments.Where(p => everyone.Contains(p.Number)).CountBy(p => p.Cents).ToDictionary(), ledger.All.CountBy(k => k.Cents).ToDictionary());
+            var (twice, missing) = (0, 0);
+            foreach (var cents in should.Keys.Union(have.Keys))
+            {
+                var more = have.GetValueOrDefault(cents) - should.GetValueOrDefault(cents);
+                if (more != 0 && isLast) measured.Wrong.Add($"{seed}: {cents} {more:+0;-0} filePosting={fileByPosting} feedPosting={feedByPosting} same={sameWords} ids={fileIds} balance={balance} later={(importsLater ? laterOn : 0)} again={(approvesAgain ? approvedOn : 0)} hand={addsByHand}");
+                if (more > 0) twice += more;
+                else missing -= more;
+            }
+
+            return (twice, missing);
+        }
+
         DateOnly FileDay(Payment p) => fileByPosting ? p.Posted : p.Made;
         DateOnly FeedDay(Payment p) => feedByPosting ? p.Posted : p.Made;
         void Take(IEnumerable<Payment> seen) => everyone.UnionWith(seen.Select(p => p.Number));
+
+        // Now and then the wrong way round, a row at a time.
+        IEnumerable<int> Answer(IReadOnlyList<PlannedRow> rows, bool isFile)
+        {
+            var included = Needed(rows).ToHashSet();
+            foreach (var row in rows.Where(r => r.State == RowState.PossibleDuplicate))
+            {
+                measured.Answers++;
+                if (wrongly == 0 || mistakes.NextDouble() >= wrongly) continue;
+                var isExtra = included.Add(row.Row.Line);
+                if (!isExtra) included.Remove(row.Row.Line);
+                (isExtra ? extra : lost).Add(row.Row);
+                off[row.Row.AmountCents] = off.GetValueOrDefault(row.Row.AmountCents) + (isExtra ? 1 : -1);
+                var (one, other) = isFile ? measured.InFiles : measured.InFetches;
+                var now = isExtra ? (one + 1, other) : (one, other + 1);
+                if (isFile) measured.InFiles = now;
+                else measured.InFetches = now;
+            }
+
+            return included;
+        }
 
         // Somebody who looks properly: as many of one amount go in as there really were.
         IEnumerable<int> Needed(IReadOnlyList<PlannedRow> rows)
@@ -147,7 +215,8 @@ internal sealed class InventedHousehold(int seed)
             foreach (var alike in rows.Where(r => r.State == RowState.PossibleDuplicate).GroupBy(r => r.Row.AmountCents))
             {
                 var real = payments.Count(p => p.Cents == alike.Key && everyone.Contains(p.Number));
-                var there = ledger.All.Count(k => k.Cents == alike.Key) + rows.Count(r => r.State == RowState.New && r.Row.AmountCents == alike.Key);
+                // What they got wrong before they don't know of, so it doesn't put the next answer right.
+                var there = -off.GetValueOrDefault(alike.Key) + ledger.All.Count(k => k.Cents == alike.Key) + rows.Count(r => r.State == RowState.New && r.Row.AmountCents == alike.Key);
                 foreach (var row in alike.Take(Math.Max(0, real - there))) yield return row.Row.Line;
             }
         }
@@ -210,6 +279,16 @@ internal sealed class InventedHousehold(int seed)
 /// </summary>
 public sealed class FeedMeasureTests(ITestOutputHelper output)
 {
+    /// <summary>As many again, whose people answer one question in ten the wrong way round. What a fetch got wrong can be put right a payment at a time; what a file did, by removing the file.</summary>
+    [Fact]
+    public void What_somebody_answers_wrongly_about_a_fetch_can_be_put_right_afterwards()
+    {
+        var measured = InventedHousehold.Measure(Told("FEED_HOUSEHOLDS", 60), Told("FEED_FIRST", 1000), wrongly: 0.1);
+        output.WriteLine(measured.ToString());
+        Assert.True(measured.Twice + measured.Missing > 0);
+        Assert.True(measured.StillTwice + measured.StillMissing <= measured.InFiles.Extra + measured.InFiles.Lost, measured.ToString());
+    }
+
     [Fact]
     public void Ordinary_households_are_seldom_asked_and_nothing_goes_wrong_without_a_word()
     {
@@ -217,7 +296,7 @@ public sealed class FeedMeasureTests(ITestOutputHelper output)
         output.WriteLine(measured.ToString());
         Assert.Equal((0, 0), (measured.Twice, measured.Missing));
         Assert.True(measured.Waits[2] * 50 <= measured.Fetches[2], measured.ToString());
-
-        static int Told(string name, int otherwise) => int.TryParse(Environment.GetEnvironmentVariable(name), CultureInfo.InvariantCulture, out var many) ? many : otherwise;
     }
+
+    private static int Told(string name, int otherwise) => int.TryParse(Environment.GetEnvironmentVariable(name), CultureInfo.InvariantCulture, out var many) ? many : otherwise;
 }

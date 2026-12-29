@@ -51,19 +51,22 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
     {
         var client = Client(access);
         using var answer = await client.GetAsync("banks", ct);
-        var banks = new List<FeedBank>();
-        foreach (var bank in List(answer.RootElement, "data"))
+        var (banks, left) = (new List<FeedBank>(), MostAccounts);
+        foreach (var bank in List(answer.RootElement, "data").Few(MostBanks))
         {
             var (id, name) = (Reference(bank, "id"), FileAccount.Of(null, bank: Text(bank, "name")).Bank);
             try
             {
                 using var its = await client.GetAsync($"banks/{Uri.EscapeDataString(id)}/accounts", ct);
-                banks.Add(new(id, name, [.. List(its.RootElement, "data").Select(a => Account(id, name, a))]));
+                banks.Add(new(id, name, List(its.RootElement, "data").Select(a => Account(id, name, a)).Few(MostAccounts)));
             }
-            catch (FeedException ex) when (ex.Trouble is not (FeedTrouble.KeyRefused or FeedTrouble.KeyTooWeak))
+            // One that says how long to leave it alone means all of it: every other bank here would be asked in vain.
+            catch (FeedException ex) when (ex.Trouble is not (FeedTrouble.KeyRefused or FeedTrouble.KeyTooWeak) && ex.After is null)
             {
                 banks.Add(new(id, name, [], ex.Trouble, ex.FixAt));
             }
+
+            if ((left -= banks[^1].Accounts.Count) < 0) throw NotUnderstood();
         }
 
         return banks;

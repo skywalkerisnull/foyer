@@ -79,9 +79,9 @@ public class RedbarkTests
     {
         var read = await ReadAsync(Row("t1", "2026-11-05", -4250), Row("t2", "2026-11-06", 100_00));
         Assert.Equal([(new DateOnly(2026, 11, 5), -4250L), (new DateOnly(2026, 11, 6), 100_00L)], read.Rows.Select(r => (r.Date, r.AmountCents)));
-        Assert.False(read.SignsDisputed);
-        Assert.True((await ReadAsync(Row("t1", "2026-11-05", 4250, direction: "debit"))).SignsDisputed);
-        Assert.True((await ReadAsync(Row("t1", "2026-11-05", -4250, direction: "credit"))).SignsDisputed);
+        Assert.DoesNotContain(read.Rows, r => r.IsDisputed);
+        Assert.Contains((await ReadAsync(Row("t1", "2026-11-05", 4250, direction: "debit"))).Rows, r => r.IsDisputed);
+        Assert.Contains((await ReadAsync(Row("t1", "2026-11-05", -4250, direction: "credit"))).Rows, r => r.IsDisputed);
     }
 
     [Fact]
@@ -122,6 +122,20 @@ public class RedbarkTests
         var bank = new InventedRedbark(_ => Page(Row("t1", "2026-11-05", -500), "https://api.redbark.com/v2/transactions?page=same"));
         Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => ReadAsync(bank))).Trouble);
         Assert.Equal(2, bank.Asked.Count);
+    }
+
+    [Fact]
+    public async Task More_banks_accounts_or_payments_than_there_could_be_are_not_understood()
+    {
+        async Task Refused(Func<HttpRequestMessage, HttpResponseMessage> says)
+        {
+            var (provider, access) = With(new(says));
+            Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => provider.ListBanksAsync(access, Ct))).Trouble);
+        }
+
+        await Refused(_ => Page(string.Join(',', Enumerable.Range(0, 101).Select(i => Connection($"conn_{i}")))));
+        await Refused(r => Page(r.RequestUri!.AbsolutePath.EndsWith("/connections", StringComparison.Ordinal) ? Connection("conn_1") : string.Join(',', Enumerable.Range(0, 1_001).Select(i => AccountOf("conn_1", $"acct_{i}")))));
+        Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => ReadAsync([.. Enumerable.Range(0, 20_001).Select(i => Row($"t{i}", "2026-11-05", -500))]))).Trouble);
     }
 
     [Fact]

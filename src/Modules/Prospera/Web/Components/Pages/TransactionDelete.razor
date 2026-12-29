@@ -4,13 +4,13 @@
 @inherits TransactionPanelBase
 @if (Row is null) { return; } @* still loading *@
 <PanelPage Title="Delete this transaction?" Subtitle="@What" Back="@Page">
-    @if (Row.Imported)
+    @if (Row.Imported && !Row.IsFetched)
     {
         <p>It came from a bank file, so it goes only with that import.</p>
     }
     else
     {
-        <p>It was added by hand. Deleting it changes the account's balance@(IsLinked ? " and unlinks the other side of the transfer" : "").</p>
+        <p>@(Row.IsFetched ? "It was fetched from your bank. It isn’t fetched again unless you bring it back, on its account in Bank feeds." : "It was added by hand.") Deleting it changes the account's balance@(IsLinked ? " and unlinks the other side of the transfer" : "").</p>
         @if (Row.ReconciledOn is { } on) { <p><strong>The reconciled statement of @DayText.Short(on) will no longer agree.</strong></p> }
         <PostForm Action="@(Self + "/delete")" Submit="Delete transaction" Danger="true" Keep="Keep it" Said="Deleted" />
     }

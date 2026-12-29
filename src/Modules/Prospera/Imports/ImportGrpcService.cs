@@ -1112,7 +1112,7 @@ public sealed partial class ImportGrpcService(
         var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == accountId, ct);
         preview.Mismatch = await MismatchAsync(import, account, ct);
         var reading = fetch?.Reading ?? await PlanAsync(account, file, await SimilarDaysAsync(account.Id, ct), ct);
-        if (fetch is not null) preview.Fetch = ToMessage(fetch);
+        if (fetch is not null) preview.Fetch = await ToMessageAsync(fetch, ct);
         var similarIds = reading.Plan.Where(p => p.SimilarTo is not null || p.Answered).Select(p => (p.SimilarTo ?? p.Recognised)!.Value).ToList();
         var similar = await db.Transactions.Where(t => similarIds.Contains(t.Id)).Select(t => new { t.Id, t.Date, t.Description, t.AmountCents }).ToDictionaryAsync(t => t.Id, ct);
 
@@ -1146,8 +1146,10 @@ public sealed partial class ImportGrpcService(
                 Description = p.Row.Description,
                 BeforeOpening = p.Row.Date < account.OpeningDate,
                 SkippedReason = p.State != RowState.AlreadyImported ? "" : p.RepeatsInFile ? "The file has this transaction twice." : "Already in the account.",
-                CanInclude = p.Answered,
+                CanInclude = p.Answered || p.WasLeftOut,
+                IsDisputed = fetch?.Content.Lines.Any(l => l.Line == p.Row.Line && l.IsDisputed) == true,
             };
+            if (p.WasLeftOut) row.SkippedReason = "Looks like one that was left out or deleted before. Tick it if it is a different one.";
             if (p.Answered && similar.TryGetValue(p.Recognised!.Value, out var taken))
             {
                 row.SkippedReason = $"Left out before as a repeat of “{taken.Description}” on {taken.Date.ToString("d MMM yyyy", CultureInfo.InvariantCulture)}. Tick it if it is a different one.";

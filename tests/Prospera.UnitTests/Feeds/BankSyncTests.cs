@@ -111,7 +111,7 @@ public sealed class BankSyncTests
     [InlineData("-5", "5", "0", true)]
     [InlineData("-5", "0", "-5", false)]
     public async Task A_row_that_says_two_things_about_its_way_is_noticed(string amount, string credit, string debit, bool disputed) =>
-        Assert.Equal(disputed, (await ReadAsync(Row("t1", "2026-11-05", amount, more: $"\"pending\":false,\"creditAmount\":{credit},\"debitAmount\":{debit}"))).SignsDisputed);
+        Assert.Equal(disputed, (await ReadAsync(Row("t1", "2026-11-05", amount, more: $"\"pending\":false,\"creditAmount\":{credit},\"debitAmount\":{debit}"))).Rows.Any(r => r.IsDisputed));
 
     [Fact]
     public async Task An_id_is_kept_as_a_print_and_is_the_same_each_time()
@@ -343,6 +343,63 @@ public sealed class BankSyncTests
 
         Assert.Equal(new FeedCheck(more, "w1"), await Provider(bank).TestAsync(Access, Ct));
         Assert.Equal(["whoami"], bank.Paths);
+    }
+
+    private static string BankOf(int number) => $$"""{"id":"bank_{{number}}","name":"Example {{number}}"}""";
+
+    [Fact]
+    public async Task A_limit_with_a_time_ends_the_list_and_says_when()
+    {
+        var bank = new InventedBankSync(r => r.RequestUri!.AbsolutePath.EndsWith("/banks", StringComparison.Ordinal) ? Page(BankOf(1) + "," + BankOf(2)) : Refusal(429, retryAfter: 86_400));
+        var later = await Assert.ThrowsAsync<FeedException>(() => Provider(bank).ListBanksAsync(Access, Ct));
+
+        Assert.Equal((FeedTrouble.TryLater, TimeSpan.FromDays(1)), (later.Trouble, later.After));
+        Assert.Equal(2, bank.Asked.Count);
+    }
+
+    [Fact]
+    public async Task More_banks_or_accounts_than_there_could_be_are_not_understood()
+    {
+        var banks = new InventedBankSync(_ => Page(string.Join(',', Enumerable.Range(0, 101).Select(BankOf))));
+        Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => Provider(banks).ListBanksAsync(Access, Ct))).Trouble);
+        Assert.Single(banks.Asked);
+
+        var accounts = new InventedBankSync(r => Page(r.RequestUri!.AbsolutePath.EndsWith("/banks", StringComparison.Ordinal)
+            ? BankOf(1) + "," + BankOf(2) : string.Join(',', Enumerable.Range(0, 600).Select(i => $$"""{"id":"acc_{{i}}","name":"Example"}"""))));
+        Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => Provider(accounts).ListBanksAsync(Access, Ct))).Trouble);
+    }
+
+    [Fact]
+    public async Task More_payments_than_there_could_be_are_not_understood_read_or_not()
+    {
+        foreach (var amount in (string[])["-5", "null"])
+        {
+            var rows = Enumerable.Range(0, 20_001).Select(i => Row($"t{i}", "2026-11-05", amount)).ToArray();
+            Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => ReadAsync(rows))).Trouble);
+        }
+    }
+
+    [Fact]
+    public async Task Days_are_not_halved_for_ever()
+    {
+        var bank = new InventedBankSync(r =>
+        {
+            var query = HttpUtility.ParseQueryString(r.RequestUri!.Query);
+            return query["from"] == query["to"] ? Page("") : Refusal(400, "\"code\":\"transaction_range_too_large\"");
+        });
+        Assert.Equal(FeedTrouble.NotUnderstood, (await Assert.ThrowsAsync<FeedException>(() => Provider(bank).ReadAsync(Access, Account, From.AddDays(-700), To, Ct))).Trouble);
+        Assert.True(bank.Asked.Count < 200);
+    }
+
+    [Fact]
+    public async Task One_that_cant_be_read_is_known_again_the_next_day_and_another_isnt_taken_for_it()
+    {
+        async Task<string> Print(string id, string words) => Assert.Single((await ReadAsync(Row(id, "2026-11-05", "null", words))).Unread!);
+        var (one, again, other) = (await Print("t1", "GROCER"), await Print("t1", "GROCER PTY"), await Print("t2", "GROCER"));
+
+        Assert.Equal((true, false), (one == again, one == other));
+        Assert.NotEqual(await Print("", "GROCER"), await Print("", "BAKER"));
+        Assert.DoesNotContain("GROCER", one, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
 using Prospera.Server.Data;
+using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Reconciliations;
 using Prospera.Server.Search;
@@ -182,7 +183,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var (rows, accounts) = await LockAsync([id], ct, bothSides: true);
         var row = rows[0];
-        if (row.ImportId is not null) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Remove its import instead.");
+        // A file has it again when it is dropped again. A feed is told once, below, and doesn't bring it back.
+        if (row.ImportId is { } from && !await db.Imports.AnyAsync(i => i.Id == from && i.Format == ImportFormat.Feed, ct)) throw RpcErrors.Precondition("This came from a bank file, so it can't be deleted by itself. Remove its import instead.");
         await UnlinkPairsAsync(rows, accounts, ct);
         await PaymentSettler.DissolveAsync(db, changes, rows, ct);
         changes.Record(RecordTypes.Transaction, row.Id, "deleted", FieldChange.Between(Describe(row, accounts[row.AccountId]), []));
@@ -330,6 +332,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var payments = await PaymentSettler.PaymentsOfAsync(db, rows, ct);
         var free = rows.Where(r => !r.IsTransfer && r.AmountCents != 0).Select(r => r.Id).ToArray();
         var asked = free.Length > 0 ? await StraightThrough.MayBelongToAsync(db, free, TransferRules.Of(home).DaysApart, ct) : new Dictionary<Guid, Guid>();
+        var importIds = rows.Select(r => r.ImportId).OfType<Guid>().Distinct().ToList();
+        var fetched = importIds.Count == 0 ? [] : (await db.Imports.Where(i => importIds.Contains(i.Id) && i.Format == ImportFormat.Feed).Select(i => i.Id).ToListAsync(ct)).ToHashSet();
         var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(row =>
         {
@@ -346,6 +350,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 CategorisedByBank = row.CategorisedBy == CategorySource.Bank,
                 Note = row.Note,
                 Imported = row.ImportId is not null,
+                IsFetched = row.ImportId is { } its && fetched.Contains(its),
                 ImportId = row.ImportId?.ToString() ?? "",
                 Version = row.Version,
                 TransferAccountId = (other?.AccountId ?? row.TransferAccountId)?.ToString() ?? "",

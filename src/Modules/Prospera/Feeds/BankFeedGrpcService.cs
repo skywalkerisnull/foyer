@@ -101,6 +101,8 @@ public sealed class BankFeedGrpcService(
         if (connection.IsPaused != request.IsPaused)
         {
             connection.IsPaused = request.IsPaused;
+            // A round that is at it stops before its next call, and saves nothing more.
+            (turn.ClaimedBy, turn.ClaimedUntil) = (null, null);
             if (!request.IsPaused) turn.DueAt = time.GetUtcNow();
             changes.Record(RecordTypes.BankFeed, id, request.IsPaused ? "paused" : "resumed", [new("name", connection.Name, connection.Name)]);
             await db.SaveChangesAsync(ct);
@@ -172,9 +174,28 @@ public sealed class BankFeedGrpcService(
                           where i.AccountId == ours && i.GoneOn != null && i.FeedId.StartsWith(provider)
                           select new { t.Id, t.Date, t.AmountCents, t.Description }).Distinct().OrderByDescending(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
         response.Gone.AddRange(gone.Select(t => new BankFeedPayment { TransactionId = t.Id.ToString(), Date = t.Date.ToProto(), AmountCents = t.AmountCents, Description = t.Description }));
-        var leftOut = await db.FeedLeftOut.AsNoTracking().Where(l => l.AccountId == ours && l.FeedId.StartsWith(provider)).OrderByDescending(l => l.Date).ThenBy(l => l.FeedId).ToListAsync(ct);
+        var leftOut = await db.FeedLeftOut.AsNoTracking().Where(l => l.AccountId == ours).OrderByDescending(l => l.Date).ThenBy(l => l.FeedId).ToListAsync(ct);
         response.LeftOut.AddRange(leftOut.Select(l => new BankFeedPayment { FeedId = l.FeedId, Date = l.Date.ToProto(), AmountCents = l.AmountCents, Description = l.Description }));
+        var same = await (from i in db.FeedIds join t in db.Transactions on i.TransactionId equals t.Id
+                          where i.AccountId == ours && i.SaidDate != null orderby i.SaidDate descending, i.FeedId
+                          select new { Id = i, t.Date, t.AmountCents, t.Description }).Take(ShownSame).ToListAsync(ct);
+        response.Same.AddRange(same.Select(s => new BankFeedSame
+        {
+            Payment = new() { FeedId = s.Id.FeedId, Date = s.Id.SaidDate.ToProto(), AmountCents = s.Id.SaidCents!.Value, Description = s.Id.SaidWords },
+            TakenFor = new() { TransactionId = s.Id.TransactionId.ToString(), Date = s.Date.ToProto(), AmountCents = s.AmountCents, Description = s.Description },
+        }));
         return response;
+    }
+
+    [Authorize(Policy = ProsperaPolicies.Change)]
+    public override async Task<SeparateBankFeedPaymentResponse> SeparateBankFeedPayment(SeparateBankFeedPaymentRequest request, ServerCallContext context)
+    {
+        var ct = context.CancellationToken;
+        var id = RpcErrors.ParseId("account_id", request.AccountId);
+        await current.RequireAsync(ct);
+        var ours = await db.FeedAccounts.Where(f => f.Id == id).Select(f => f.AccountId).SingleOrDefaultAsync(ct) ?? throw RpcErrors.Precondition("This account isn’t matched to any here.");
+        await services.GetRequiredService<ImportGrpcService>().SeparateAsync(ours, request.FeedId, ct);
+        return new();
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]
@@ -209,8 +230,8 @@ public sealed class BankFeedGrpcService(
         await DiscardAsync(both, ct);
         var target = account is null ? null : (await TargetsAsync(ct)).Single(t => t.Id == account.Id);
         if (target is { IsLatest: true } && from > target.From) throw RpcErrors.Invalid("fetch_from", $"Choose {target.From.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} or earlier, so that no day is passed over.");
-        if (other is { } released) Release(feeds[released], FeedAccountState.LeftOut);
-        Release(feed, FeedAccountState.LeftOut);
+        if (other is { } released) await ReleaseAsync(feeds[released], FeedAccountState.LeftOut, ct);
+        await ReleaseAsync(feed, FeedAccountState.LeftOut, ct);
         // Before the other takes the account: no account has two.
         await db.SaveChangesAsync(ct);
         if (account is not null) (feed.AccountId, feed.State, feed.FetchFrom) = (account.Id, FeedAccountState.First, from ?? target!.From);
@@ -279,7 +300,8 @@ public sealed class BankFeedGrpcService(
         // The days it is in are asked for again. It is from before what is here whole, so it is shown first.
         if (feed.CoveredTo > payment.Date) feed.CoveredTo = payment.Date;
         if (feed.FetchFrom > payment.Date) feed.FetchFrom = payment.Date;
-        feed.FetchedAt = null;
+        // What it is among doesn't matter: the page said that somebody sees it before it is saved.
+        (feed.FetchedAt, feed.ShowNext) = (null, true);
         changes.Record(RecordTypes.BankFeed, connection.Id, "brought_back",
             [new("name", connection.Name, connection.Name), new("account", null, await db.Accounts.Where(a => a.Id == feed.AccountId).Select(a => a.Name).SingleAsync(ct))]);
         await db.SaveChangesAsync(ct);
@@ -335,6 +357,9 @@ public sealed class BankFeedGrpcService(
         static RpcException NoAnswer(FeedProviderInfo info) => RpcErrors.Precondition($"{info.Name} isn’t answering now. Nothing was saved. Try again in a few minutes.");
     }
 
+    /// <summary>The most that is listed of what somebody took for the same. The newest are what can still be remembered.</summary>
+    private const int ShownSame = 100;
+
     private void Wake() => services.GetRequiredService<FeedWorker>().Wake();
 
     /// <summary>A connection's turn, locked: before anything else of it.</summary>
@@ -370,11 +395,14 @@ public sealed class BankFeedGrpcService(
         return await db.FeedAccounts.SingleOrDefaultAsync(f => f.Id == id && f.AccountId == wanted, ct) ?? throw RpcErrors.Stale();
     }
 
-    /// <summary>Lets go of the account here. Which way round the bank writes its amounts stays known: that is the bank's.</summary>
-    private static void Release(FeedAccountEntity feed, FeedAccountState state)
+    /// <summary>
+    /// Lets go of the account here. Which way round the bank writes its amounts stays known, as that is the bank's, unless nothing is in that was read so: then it may only have been a wrong answer.
+    /// </summary>
+    private async Task ReleaseAsync(FeedAccountEntity feed, FeedAccountState state, CancellationToken ct)
     {
+        if (!await db.Imports.AnyAsync(i => i.FeedAccountId == feed.Id && i.State == ImportState.Confirmed, ct)) (feed.AmountsTurned, feed.BalanceTurned) = (null, null);
         (feed.AccountId, feed.State, feed.FetchFrom, feed.CoveredTo, feed.SettledAt, feed.FetchedAt, feed.MovedOn) = (null, state, null, null, null, null, null);
-        (feed.UnreadableAccepted, feed.OffSince, feed.OffCount, feed.BalanceCents, feed.BalanceAsOf) = (0, null, 0, null, null);
+        (feed.UnreadAccepted, feed.DoubtedOn, feed.ShowNext, feed.OffSince, feed.OffCount, feed.BalanceCents, feed.BalanceAsOf) = ([], null, false, null, 0, null, null);
         if (feed.Trouble != FeedTrouble.AccountGone) feed.Trouble = null;
     }
 
@@ -390,7 +418,7 @@ public sealed class BankFeedGrpcService(
         var found = await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions).OrderBy(a => a.Name).ThenBy(a => a.Id)
             .Select(a => new
             {
-                a.Id, Last = db.Transactions.Where(t => t.AccountId == a.Id && t.Date <= today).Max(t => (DateOnly?)t.Date),
+                a.Id, Last = db.Transactions.Where(t => t.AccountId == a.Id && t.ImportId != null && t.Date <= today).Max(t => (DateOnly?)t.Date),
                 Feed = db.FeedAccounts.Where(f => f.AccountId == a.Id).Select(f => new { f.Id, f.State, f.CoveredTo, f.FetchFrom }).FirstOrDefault(),
             }).ToListAsync(ct);
         return found.ConvertAll(a =>

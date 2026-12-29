@@ -33,7 +33,7 @@ public class PermissionTests(Services services)
         """;
 
     private const string Changes = """
-        CreateBankFeed SetBankFeedKey PauseBankFeed FetchBankFeed DeleteBankFeed MatchBankFeedAccount AnswerBankFeedSigns RestartBankFeedAccount BringBackLeftOut
+        CreateBankFeed SetBankFeedKey PauseBankFeed FetchBankFeed DeleteBankFeed MatchBankFeedAccount AnswerBankFeedSigns RestartBankFeedAccount BringBackLeftOut SeparateBankFeedPayment
         ConfirmShareReport DiscardShareReport ChangeWeekStart SetMovementWords SetShareReportAccount StartShareReport UndoShareReport
         PrepareImports PutBack SetBankCategories StartAgain UndoImports AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
         CreateAccount CreateCategory CreateEntry CreateEnvelope CreateGoal CreateLoan CreatePerson CreateRecurringItem CreateRule CreateScenario CreateTransaction DeleteAccount DeleteCategory

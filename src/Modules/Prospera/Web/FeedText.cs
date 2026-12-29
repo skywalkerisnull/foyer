@@ -100,6 +100,9 @@ internal static class FeedText
         FetchReason.Unreadable => "Some payments couldn’t be read. They aren’t in the list.",
         FetchReason.NotWhole => "The bank didn’t give everything from these days, so something may be missing.",
         FetchReason.Old => "A payment turned up in days that were already here whole, or from before the account opens.",
+        FetchReason.Disputed => "The bank says two things about which way the money of a payment went. It’s marked below. If it’s the wrong way round, untick it and add it by hand.",
+        FetchReason.LeftOut => "A payment looks like one that was left out or deleted before. It isn’t ticked.",
+        FetchReason.Asked => "You brought a payment back, so look through this before it is saved.",
         FetchReason.Elsewhere => "Most of these are in another account.",
         _ => "Look through it before it is saved.",
     };

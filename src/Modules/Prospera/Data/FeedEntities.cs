@@ -41,8 +41,10 @@ public sealed class FeedBankEntity
 {
     public Guid Id { get; set; }
     public Guid ConnectionId { get; set; }
-    /// <summary>The provider's id of it.</summary>
-    public required string Ref { get; set; }
+    /// <summary>A print of the provider's id of it, to know it by. It could be made from an account number, as a payment's could.</summary>
+    public required string RefPrint { get; set; }
+    /// <summary>That id itself, to ask by, protected (<see cref="FeedSecrets.ProtectRef"/>).</summary>
+    public required byte[] Ref { get; set; }
     public string? Name { get; set; }
     public FeedTrouble? Trouble { get; set; }
     /// <summary>Where to approve it again, when the provider gave an address of its own.</summary>
@@ -68,12 +70,12 @@ public enum FeedAccountState
 /// <summary>An account at a bank, and which of ours it is.</summary>
 public sealed class FeedAccountEntity
 {
-    public const int RefMax = 200;
-
     public Guid Id { get; set; }
     public Guid BankId { get; set; }
-    /// <summary>The provider's id of it.</summary>
-    public required string Ref { get; set; }
+    /// <summary>A print of the provider's id of it, to know it by. It could be made from an account number, as a payment's could.</summary>
+    public required string RefPrint { get; set; }
+    /// <summary>That id itself, to ask by, protected (<see cref="FeedSecrets.ProtectRef"/>).</summary>
+    public required byte[] Ref { get; set; }
     public string? Name { get; set; }
     public string? LastFour { get; set; }
     public AccountKind? Kind { get; set; }
@@ -98,8 +100,12 @@ public sealed class FeedAccountEntity
     public DateOnly? CoveredTo { get; set; }
     /// <summary>When what is here was last held against a whole answer: the time of the last fetch that was, and that is saved or had nothing new.</summary>
     public DateTimeOffset? SettledAt { get; set; }
-    /// <summary>How many payments that couldn't be read somebody has gone on without, so that the same ones aren't asked about each day.</summary>
-    public int UnreadableAccepted { get; set; }
+    /// <summary>Prints of the payments that couldn't be read and that somebody has gone on without, so that the same ones aren't asked about each day.</summary>
+    public string[] UnreadAccepted { get; set; } = [];
+    /// <summary>When it first answered with nothing at all, where there usually is something: not believed that day. Null once there is something again.</summary>
+    public DateOnly? DoubtedOn { get; set; }
+    /// <summary>Somebody was told that the next fetch with something new is shown before it is saved.</summary>
+    public bool ShowNext { get; set; }
     public DateTimeOffset? FetchedAt { get; set; }
     /// <summary>When a fetch last found something else than the one before: a provider can go on giving old answers.</summary>
     public DateOnly? MovedOn { get; set; }
@@ -126,6 +132,10 @@ public sealed class FeedIdEntity
     public Guid ImportId { get; set; }
     /// <summary>Since when the bank no longer shows it; null while it does.</summary>
     public DateOnly? GoneOn { get; set; }
+    /// <summary>How the bank wrote it, when a person took it for the transaction, so that it can still be said to be another; all three null otherwise.</summary>
+    public DateOnly? SaidDate { get; set; }
+    public long? SaidCents { get; set; }
+    public string? SaidWords { get; set; }
 }
 
 /// <summary>A payment that a person didn't want from a feed, which no fetch brings back. It is by our account, so that it outlives the connection.</summary>
@@ -188,13 +198,14 @@ internal sealed class FeedBankConfiguration : IEntityTypeConfiguration<FeedBankE
         e.HasKey(b => b.Id);
         e.Property(b => b.Id).HasColumnName("id").ValueGeneratedNever();
         e.Property(b => b.ConnectionId).HasColumnName("connection_id");
-        e.Property(b => b.Ref).HasColumnName("ref").HasMaxLength(FeedAccountEntity.RefMax);
+        e.Property(b => b.RefPrint).HasColumnName("ref_print").HasMaxLength(64);
+        e.Property(b => b.Ref).HasColumnName("ref");
         e.Property(b => b.Name).HasColumnName("name").HasMaxLength(AccountEntity.InstitutionMax);
         e.Property(b => b.Trouble).HasColumnName("trouble").HasConversion<string>().HasMaxLength(20);
         e.Property(b => b.FixAt).HasColumnName("fix_at").HasMaxLength(FeedConnectionEntity.AddressMax);
         e.Property(b => b.ApprovedUntil).HasColumnName("approved_until");
         e.HasOne<FeedConnectionEntity>().WithMany().HasForeignKey(b => b.ConnectionId).OnDelete(DeleteBehavior.Cascade);
-        e.HasIndex(b => new { b.ConnectionId, b.Ref }).IsUnique();
+        e.HasIndex(b => new { b.ConnectionId, b.RefPrint }).IsUnique();
     }
 }
 
@@ -206,7 +217,8 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.HasKey(a => a.Id);
         e.Property(a => a.Id).HasColumnName("id").ValueGeneratedNever();
         e.Property(a => a.BankId).HasColumnName("bank_id");
-        e.Property(a => a.Ref).HasColumnName("ref").HasMaxLength(FeedAccountEntity.RefMax);
+        e.Property(a => a.RefPrint).HasColumnName("ref_print").HasMaxLength(64);
+        e.Property(a => a.Ref).HasColumnName("ref");
         e.Property(a => a.Name).HasColumnName("name").HasMaxLength(AccountEntity.NameMax);
         e.Property(a => a.LastFour).HasColumnName("last_four").HasMaxLength(4);
         e.Property(a => a.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(20);
@@ -222,7 +234,9 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.Property(a => a.Trouble).HasColumnName("trouble").HasConversion<string>().HasMaxLength(20);
         e.Property(a => a.CoveredTo).HasColumnName("covered_to");
         e.Property(a => a.SettledAt).HasColumnName("settled_at");
-        e.Property(a => a.UnreadableAccepted).HasColumnName("unreadable_accepted");
+        e.Property(a => a.UnreadAccepted).HasColumnName("unread_accepted");
+        e.Property(a => a.DoubtedOn).HasColumnName("doubted_on");
+        e.Property(a => a.ShowNext).HasColumnName("show_next");
         e.Property(a => a.FetchedAt).HasColumnName("fetched_at");
         e.Property(a => a.MovedOn).HasColumnName("moved_on");
         e.Property(a => a.BalanceCents).HasColumnName("balance_cents");
@@ -233,7 +247,7 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.HasOne<FeedBankEntity>().WithMany().HasForeignKey(a => a.BankId).OnDelete(DeleteBehavior.Cascade);
         // An account that is deleted had nothing in it, so its feed only has to be matched again.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(a => a.AccountId).OnDelete(DeleteBehavior.SetNull);
-        e.HasIndex(a => new { a.BankId, a.Ref }).IsUnique();
+        e.HasIndex(a => new { a.BankId, a.RefPrint }).IsUnique();
         e.HasIndex(a => a.AccountId).IsUnique().HasFilter("account_id IS NOT NULL");
     }
 }
@@ -249,6 +263,9 @@ internal sealed class FeedIdConfiguration : IEntityTypeConfiguration<FeedIdEntit
         e.Property(i => i.TransactionId).HasColumnName("transaction_id");
         e.Property(i => i.ImportId).HasColumnName("import_id");
         e.Property(i => i.GoneOn).HasColumnName("gone_on");
+        e.Property(i => i.SaidDate).HasColumnName("said_date");
+        e.Property(i => i.SaidCents).HasColumnName("said_cents");
+        e.Property(i => i.SaidWords).HasColumnName("said_words").HasMaxLength(TransactionEntity.DescriptionMax);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<TransactionEntity>().WithMany().HasForeignKey(i => i.TransactionId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<ImportEntity>().WithMany().HasForeignKey(i => i.ImportId).OnDelete(DeleteBehavior.Cascade);

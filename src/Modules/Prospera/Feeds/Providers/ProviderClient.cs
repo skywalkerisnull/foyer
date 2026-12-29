@@ -17,8 +17,6 @@ internal abstract class ProviderClient(HttpClient http, IFeedPace pace, TimeProv
     /// <summary>The most of an answer, once it is unpacked.</summary>
     public const int MostBytes = 16 * 1024 * 1024;
 
-    /// <summary>A limit that is over sooner than this is waited for here, so that what was read already isn't read again.</summary>
-    private static readonly TimeSpan WaitHere = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan LongestHold = TimeSpan.FromDays(1);
     private const int MostTries = 3;
 
@@ -47,7 +45,8 @@ internal abstract class ProviderClient(HttpClient http, IFeedPace pace, TimeProv
             catch (FeedException ex) when (ex is { Trouble: FeedTrouble.TryLater, After: { } after })
             {
                 await pace.HoldAsync(after, ct);
-                if (tries == MostTries || after > WaitHere) throw;
+                // One that is over soon is waited for with the next turn, so that what was read already isn't read again.
+                if (tries == MostTries || after > FeedPace.Longest) throw;
             }
         }
     }

@@ -15,6 +15,8 @@ internal sealed class Kept
     public required string Words { get; init; }
     public string? BankId { get; set; }
     public bool IsFromFile { get; init; }
+    public bool IsFromFeed { get; init; }
+    public DateOnly? GoneOn { get; set; }
     public bool WasPassedOver { get; set; }
     public int Occurrence { get; init; } = 1;
     public List<string> FeedIds { get; } = [];
@@ -34,7 +36,7 @@ internal sealed record TakenIn(FeedPlan? Plan, IReadOnlyList<PlannedRow> Rows, I
 internal sealed class InventedLedger(long opening = 0)
 {
     public const string Provider = "example";
-    private readonly HashSet<string> leftOut = new(StringComparer.Ordinal);
+    private readonly List<FeedLeft> leftOut = [];
     private readonly List<ExistingRow> answers = [];
     private FeedContent? waiting;
 
@@ -44,50 +46,113 @@ internal sealed class InventedLedger(long opening = 0)
     public bool? AmountsTurned { get; set; } = false;
     public bool? BalanceTurned { get; set; } = false;
     public DateOnly? Begins { get; set; }
-    public int Unreadable { get; private set; }
+    public IReadOnlyList<string> Unread { get; private set; } = [];
+    public DateOnly? DoubtedOn { get; private set; }
+    public bool ShowNext { get; private set; }
+    /// <summary>What a person took for one that was here, by its id.</summary>
+    public Dictionary<string, (Guid For, ParsedRow Row)> Said { get; } = new(StringComparer.Ordinal);
+    private DateOnly? Last => All.Where(k => k.IsFromFile || k.IsFromFeed).Select(k => (DateOnly?)k.Date).Max();
     public DateOnly? MovedOn { get; private set; }
 
     public long ComesTo(DateOnly on) => opening + All.Where(k => k.Date <= on).Sum(k => k.Cents);
 
     public static FeedRow Row(string id, DateOnly date, long cents, string words) => new(FeedIds.Of(Provider, id)!, date, cents, words);
 
-    public DateOnly From(DateOnly today) => FeedDays.From(IsFirst, Begins, All.Count == 0 ? null : All.Max(k => k.Date), CoveredTo, today);
+    public DateOnly From(DateOnly today) => FeedDays.From(IsFirst, Begins, Last, CoveredTo, today);
 
     /// <summary>What a fetch would do. When it waits, it is saved only if somebody says which of its rows to include and which to leave out.</summary>
-    public TakenIn Fetch(FeedRead read, DateOnly today, FeedBalance? balance = null, Func<IReadOnlyList<PlannedRow>, (IEnumerable<int> Include, IEnumerable<int> LeaveOut)>? person = null)
+    public TakenIn Fetch(FeedRead read, DateOnly today, FeedBalance? balance = null, Func<IReadOnlyList<PlannedRow>, (IEnumerable<int> Include, IEnumerable<int> LeaveOut)>? person = null, string provider = Provider)
     {
+        if (FeedDays.IsDoubted(read, Last, DoubtedOn, today))
+        {
+            DoubtedOn ??= today;
+            return new(null, [], []);
+        }
+
+        if (read.Rows.Count > 0) DoubtedOn = null;
         var known = All.SelectMany(k => k.FeedIds).ToHashSet(StringComparer.Ordinal);
         if (MovedOn is null || read.Rows.Any(r => !known.Contains(r.Id))) MovedOn = today;
         DateOnly? on = balance?.AsOf is { } at ? DateOnly.FromDateTime(at.DateTime) : null;
-        var covers = FeedDays.CoversTo(read, CoveredTo ?? (All.Count == 0 ? null : All.Max(k => k.Date)), today, on, MovedOn);
+        var covers = FeedDays.CoversTo(read, CoveredTo ?? Last, today, on, MovedOn);
         var content = FeedContent.Of(read, covers, balance?.Cents, on, waiting);
-        var here = All.ConvertAll(k => new FeedExisting(k.Id, k.Date, k.Cents, MatchText.From(k.Words), k.Occurrence, k.FeedIds, k.WasPassedOver));
-        var existing = FeedPlan.Existing(Provider, content, here, answers);
-        var file = content.ToFile(AmountsTurned, BalanceTurned, leftOut, today);
-        var plan = FeedPlan.Of(content, file, existing, ImportPlanner.AroundDays, ComesTo(content.BalanceOn ?? content.To), new(IsFirst, AmountsTurned, BalanceTurned, CoveredTo, DateOnly.MinValue, Unreadable, false), passedOver: here.Where(e => e.WasPassedOver).Select(e => e.Id).ToHashSet());
+        var here = All.ConvertAll(k => new FeedExisting(k.Id, k.Date, k.Cents, MatchText.From(k.Words), k.Occurrence, k.FeedIds, k.WasPassedOver, k.FeedIds.Exists(i => i.StartsWith(provider + ":", StringComparison.Ordinal)) && !(k.GoneOn < today), k.IsFromFeed));
+        var existing = FeedPlan.Existing(provider, content, here, answers);
+        var plan = PlanIt(null);
+        if (FeedPlan.Lacks(content, here, plan.Rows))
+        {
+            content = content.Lacking(isInPlaceOfOne: waiting is not null);
+            plan = PlanIt(null);
+        }
+
+        FeedPlan PlanIt(IReadOnlySet<int>? insisted) => FeedPlan.Of(content, content.ToFile(AmountsTurned, BalanceTurned, leftOut.Select(l => l.FeedId).ToHashSet(StringComparer.Ordinal), today), existing, ImportPlanner.AroundDays,
+            ComesTo(content.BalanceOn ?? content.To), new(IsFirst, AmountsTurned, BalanceTurned, CoveredTo, DateOnly.MinValue, Unread, false, ShowNext), insisted,
+            here.Where(e => e.WasPassedOver).Select(e => e.Id).ToHashSet(), leftOut);
+
         FeedSaving saving;
         if (plan.Doubts.Count == 0) saving = FeedSaving.Alone(content, plan);
         else if (person is null)
         {
             waiting = content;
+            Mark(content, today);
             return new(plan, plan.Rows, []);
         }
         else
         {
             var (include, leave) = person(plan.Rows);
-            saving = FeedSaving.Of(content, plan.Rows, include.ToHashSet(), leave.ToHashSet());
-            Unreadable = content.Unreadable;
+            var included = include.ToHashSet();
+            if (plan.Rows.Any(p => p.WasLeftOut && included.Contains(p.Row.Line))) plan = PlanIt(included);
+            saving = FeedSaving.Of(content, plan.Rows, included, leave.ToHashSet());
+            foreach (var (row, id) in saving.SaidSame) Said[id] = (row.SimilarTo!.Value, row.Row);
+            Unread = content.Unread;
+            ShowNext = false;
         }
 
         var saved = saving.Saved.Select(s => Add(s.Row.Row, s.FeedId, null)).ToList();
         foreach (var (id, transaction) in saving.Same.Where(s => !known.Contains(s.FeedId))) All.Single(k => k.Id == transaction).FeedIds.Add(id);
         answers.AddRange(saving.SaidSame.Where(s => s.Row.SameBankId).Select(s => new ExistingRow(s.Row.SimilarTo!.Value, s.Row.Row.Date, s.Row.Row.AmountCents, MatchText.From(s.Row.Row.Description), s.FeedId, 0, true)));
-        leftOut.UnionWith(saving.LeftOut.Select(l => l.FeedId));
+        leftOut.RemoveAll(l => saving.Replaced.Contains(l.FeedId));
+        leftOut.AddRange(saving.LeftOut.Select(l => new FeedLeft(l.FeedId, l.Row.Row.Date, l.Row.Row.AmountCents, MatchText.From(l.Row.Row.Description))));
+        Mark(content, today);
         if (IsFirst) Begins = content.From;
         (IsFirst, waiting) = (false, null);
         if (content.CoversTo > (CoveredTo ?? DateOnly.MinValue)) CoveredTo = content.CoversTo;
-        if (content.IsWhole) foreach (var k in All.Where(k => k.IsFromFile)) k.WasPassedOver = k.FeedIds.Count == 0 && k.Date <= CoveredTo && k.Date >= Begins;
+        if (content is { IsWhole: true, IsBelieved: true }) foreach (var k in All.Where(k => k.IsFromFile)) k.WasPassedOver = k.FeedIds.Count == 0 && k.Date <= CoveredTo && k.Date >= Begins;
         return new(plan, plan.Rows, saved);
+    }
+
+    /// <summary>What the bank no longer shows, as the app marks it.</summary>
+    private void Mark(FeedContent content, DateOnly today)
+    {
+        if (!content.IsWhole) return;
+        var there = content.Lines.Where(l => !l.IsGone).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var k in All.Where(k => k.FeedIds.Count > 0 && k.Date >= content.From && k.Date <= content.To)) k.GoneOn = k.FeedIds.Exists(there.Contains) ? null : k.GoneOn ?? today;
+    }
+
+    /// <summary>Somebody deletes one that a feed brought.</summary>
+    public void Delete(Kept kept)
+    {
+        All.Remove(kept);
+        foreach (var (id, _) in Said.Where(s => s.Value.For == kept.Id).ToList()) Said.Remove(id);
+        leftOut.AddRange(kept.FeedIds.Select(i => new FeedLeft(i, kept.Date, kept.Cents, MatchText.From(kept.Words))));
+    }
+
+    /// <summary>Somebody wants back what was left out: they see the next fetch first.</summary>
+    public void BringBack(string id)
+    {
+        var payment = leftOut.Single(l => l.FeedId == id);
+        leftOut.Remove(payment);
+        if (CoveredTo > payment.Date) CoveredTo = payment.Date;
+        if (Begins > payment.Date) Begins = payment.Date;
+        ShowNext = true;
+    }
+
+    /// <summary>Somebody says that one they took for another is a payment of its own.</summary>
+    public Kept Separate(string id)
+    {
+        Said.Remove(id, out var said);
+        All.Single(k => k.Id == said.For).FeedIds.Remove(id);
+        answers.RemoveAll(a => a.Id == said.For && a.Date == said.Row.Date && a.AmountCents == said.Row.AmountCents);
+        return Add(said.Row with { BankId = null }, id, null);
     }
 
     /// <summary>Brings in a file, as one is once a feed goes to the account. Its balance settles the possible repeats when it can, and otherwise a person does.</summary>
@@ -108,7 +173,7 @@ internal sealed class InventedLedger(long opening = 0)
     {
         var text = MatchText.From(row.Description);
         var last = All.Where(k => k.BankId is null && k.Date == row.Date && k.Cents == row.AmountCents && MatchText.From(k.Words) == text).Select(k => k.Occurrence).DefaultIfEmpty().Max();
-        var kept = new Kept { Date = row.Date, Cents = row.AmountCents, Words = row.Description, BankId = bankId, IsFromFile = isFile, Occurrence = last + 1 };
+        var kept = new Kept { Date = row.Date, Cents = row.AmountCents, Words = row.Description, BankId = bankId, IsFromFile = isFile, IsFromFeed = feedId is not null, Occurrence = last + 1 };
         if (feedId is not null) kept.FeedIds.Add(feedId);
         All.Add(kept);
         return kept;

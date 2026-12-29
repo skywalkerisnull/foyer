@@ -115,6 +115,15 @@ service BankFeedService {
       body: "*"
     };
   }
+
+  // Says that a payment which a person took for one that is here is another after all. It goes in at once, and the one here stays.
+  // FAILED_PRECONDITION when it was put in already, or is from before the account opens.
+  rpc SeparateBankFeedPayment(SeparateBankFeedPaymentRequest) returns (SeparateBankFeedPaymentResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feed-accounts/{account_id}:separate"
+      body: "*"
+    };
+  }
 }
 
 // What is wrong with a connection, a bank or an account.
@@ -309,9 +318,9 @@ message BankFeedTarget {
 
 // A payment that a feed had.
 message BankFeedPayment {
-  // Its id for BringBackLeftOut. Set only for one that was left out.
+  // Its id for BringBackLeftOut or SeparateBankFeedPayment. Set only for one that was left out, or was taken for another.
   string feed_id = 1;
-  // The transaction here. Set only for one that the bank no longer shows.
+  // The transaction here. Set only for one that the bank no longer shows, or that another was taken for.
   string transaction_id = 2;
   // Its day.
   google.type.Date date = 3;
@@ -426,7 +435,28 @@ message GetBankFeedAccountResponse {
   repeated BankFeedTarget targets = 6;
   // Where its first fetch would begin for an account that is new here.
   google.type.Date new_fetch_from = 7;
+  // Payments that a person took for ones that were here, newest first: at most the last hundred.
+  repeated BankFeedSame same = 8;
 }
+
+// A payment that a person took for one that was here.
+message BankFeedSame {
+  // The payment as the bank wrote it, with its id for SeparateBankFeedPayment.
+  BankFeedPayment payment = 1;
+  // What it was taken for.
+  BankFeedPayment taken_for = 2;
+}
+
+// Request for BankFeedService.SeparateBankFeedPayment.
+message SeparateBankFeedPaymentRequest {
+  // The id of the account at the bank.
+  string account_id = 1;
+  // The payment's id.
+  string feed_id = 2;
+}
+
+// Response to BankFeedService.SeparateBankFeedPayment.
+message SeparateBankFeedPaymentResponse {}
 
 // Request for BankFeedService.MatchBankFeedAccount.
 message MatchBankFeedAccountRequest {

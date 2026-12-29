@@ -140,13 +140,13 @@ public class FeedPlanTests
     public void Nothing_that_couldnt_be_read_or_is_missing_goes_by_without_a_word()
     {
         var read = Read(0, 11, ("a", 1, -5_00, "BAKER"), ("b", 10, -7_00, "GROCER"));
-        Assert.Equal([FeedDoubt.Unreadable], Going().Fetch(read with { Unreadable = 1 }, Start.AddDays(11)).Plan!.Doubts);
+        Assert.Equal([FeedDoubt.Unreadable], Going().Fetch(read with { Unread = ["one"] }, Start.AddDays(11)).Plan!.Doubts);
         Assert.Equal([FeedDoubt.NotWhole], Going().Fetch(read with { IsWhole = false }, Start.AddDays(11)).Plan!.Doubts);
 
         var ledger = Going();
-        ledger.Fetch(read with { Unreadable = 1 }, Start.AddDays(11), person: AsPlanned);
-        Assert.False(ledger.Fetch(read with { Unreadable = 1 }, Start.AddDays(12)).Waits);
-        Assert.True(ledger.Fetch(read with { Unreadable = 2 }, Start.AddDays(13)).Waits);
+        ledger.Fetch(read with { Unread = ["one"] }, Start.AddDays(11), person: AsPlanned);
+        Assert.False(ledger.Fetch(read with { Unread = ["one"] }, Start.AddDays(12)).Waits);
+        Assert.True(ledger.Fetch(read with { Unread = ["one", "two"] }, Start.AddDays(13)).Waits);
     }
 
     [Fact]
@@ -165,7 +165,12 @@ public class FeedPlanTests
     {
         var ledger = Going();
         (string, int, long, string)[] all = [("a", 1, -5_00, "BAKER"), .. Enumerable.Range(10, 40).Select(d => ($"d{d}", d, -1_00L * d, "GROCER"))];
-        if (why == "waited") Assert.True(ledger.Fetch(Read(0, 11, all[0], ("odd", 1, -7_00, "GROCER")), Start.AddDays(11)).Waits);
+        if (why == "waited")
+        {
+            all = [.. all, ("odd", 1, -7_00, "GROCER")];
+            Assert.True(ledger.Fetch(Read(0, 11, all[0], all[^1]), Start.AddDays(11)).Waits);
+        }
+
         if (why == "failed") ledger.Fetch(Read(30, 40) with { IsWhole = false }, Start.AddDays(40));
 
         // Counted from how far it was whole and not from today.
@@ -174,7 +179,7 @@ public class FeedPlanTests
         Assert.Equal(Start.AddDays(9), ledger.CoveredTo);
 
         ledger.Fetch(Read(0, 50, all), Start.AddDays(50), person: AsPlanned);
-        Assert.Equal(41, ledger.All.Count);
+        Assert.Equal(all.Length, ledger.All.Count);
         Assert.Equal(Start.AddDays(49), ledger.CoveredTo);
     }
 
@@ -231,6 +236,127 @@ public class FeedPlanTests
     }
 
     [Fact]
+    public void One_that_says_two_things_about_its_way_waits_until_somebody_looked()
+    {
+        var ledger = Going();
+        var read = Read(0, 11, ("a", 1, -5_00, "BAKER"), ("b", 10, -7_00, "GROCER"));
+        read = read with { Rows = [read.Rows[0], read.Rows[1] with { IsDisputed = true }] };
+        Assert.Equal([FeedDoubt.Disputed], ledger.Fetch(read, Start.AddDays(11)).Plan!.Doubts);
+        ledger.Fetch(read, Start.AddDays(11), person: AsPlanned);
+        Assert.False(ledger.Fetch(read, Start.AddDays(12)).Waits);
+        Assert.Equal(2, ledger.All.Count);
+    }
+
+    /// <summary>The same provider with the bank's own words under a new id, and another provider with its own words and day.</summary>
+    [Theory]
+    [InlineData(InventedLedger.Provider, 1, "GROCER")]
+    [InlineData("another", 3, "Card purchase GROCER")]
+    public void What_somebody_left_out_comes_unticked_under_another_id_and_is_asked_about_once(string provider, int day, string words)
+    {
+        InventedLedger LeftOut()
+        {
+            var ledger = Going();
+            ledger.Fetch(Read(0, 11, ("a", 1, -5_00, "BAKER"), ("b", 1, -7_00, "GROCER")), Start.AddDays(11), person: rows => ([], rows.Where(r => r.State == RowState.New).Select(r => r.Row.Line)));
+            return ledger;
+        }
+
+        FeedRow Row(string id, int on, long cents, string said) => new(FeedIds.Of(provider, id)!, Start.AddDays(on), cents, said);
+        var again = new FeedRead([Row("a2", 1, -5_00, "BAKER"), Row("b2", day, -7_00, words)], Start, Start.AddDays(12));
+        var left = LeftOut();
+        var asked = left.Fetch(again, Start.AddDays(12), provider: provider);
+        Assert.Contains(FeedDoubt.LeftOut, asked.Plan!.Doubts);
+        Assert.True(Assert.Single(asked.Rows, r => r.Row.AmountCents == -7_00).WasLeftOut);
+
+        left.Fetch(again, Start.AddDays(12), person: AsPlanned, provider: provider);
+        Assert.Equal((false, 1), (left.Fetch(again, Start.AddDays(13), provider: provider).Waits, left.All.Count));
+
+        var ticked = LeftOut();
+        ticked.Fetch(again, Start.AddDays(12), person: rows => (rows.Where(r => r.WasLeftOut).Select(r => r.Row.Line), []), provider: provider);
+        Assert.Equal((false, 2), (ticked.Fetch(again, Start.AddDays(13), provider: provider).Waits, ticked.All.Count));
+    }
+
+    [Fact]
+    public void One_that_was_deleted_stays_away_and_what_is_brought_back_is_shown_first()
+    {
+        var ledger = Going();
+        var read = Read(0, 11, ("a", 1, -5_00, "BAKER"), ("b", 10, -7_00, "GROCER"));
+        ledger.Fetch(read, Start.AddDays(11));
+        ledger.Delete(ledger.All.Single(k => k.Cents == -7_00));
+        Assert.Equal((false, 1), (ledger.Fetch(read, Start.AddDays(12)).Waits, ledger.All.Count));
+
+        // On a day past what is here whole, where a new one would otherwise go in by itself.
+        ledger.CoveredTo = Start.AddDays(9);
+        ledger.BringBack(Its("b"));
+        Assert.Equal([FeedDoubt.Asked], ledger.Fetch(read, Start.AddDays(12)).Plan!.Doubts);
+        ledger.Fetch(read, Start.AddDays(12), person: AsPlanned);
+        Assert.Equal((false, 2), (ledger.Fetch(read, Start.AddDays(13)).Waits, ledger.All.Count));
+    }
+
+    [Fact]
+    public void One_empty_answer_changes_nothing_and_the_next_day_it_is_believed()
+    {
+        var read = Read(0, 11);
+        Assert.True(FeedDays.IsDoubted(read, Start.AddDays(5), null, Start.AddDays(11)));
+        Assert.True(FeedDays.IsDoubted(read, Start.AddDays(5), Start.AddDays(11), Start.AddDays(11)));
+        Assert.False(FeedDays.IsDoubted(read, Start.AddDays(5), Start.AddDays(11), Start.AddDays(12)));
+        // Nothing lately, so nothing is what there would be.
+        Assert.False(FeedDays.IsDoubted(read, Start.AddDays(-FeedDays.LookBack - 1), null, Start.AddDays(11)));
+        Assert.False(FeedDays.IsDoubted(read, null, null, Start.AddDays(11)));
+    }
+
+    [Fact]
+    public void An_answer_without_what_a_waiting_fetch_had_doesnt_drop_it_the_first_time()
+    {
+        var ledger = Going();
+        var all = Read(0, 11, ("a", 1, -5_00, "BAKER"), ("late", 1, -7_00, "GROCER"));
+        Assert.Equal([FeedDoubt.Old], ledger.Fetch(all, Start.AddDays(11)).Plan!.Doubts);
+
+        var less = Read(0, 12, ("a", 1, -5_00, "BAKER"));
+        Assert.Equal([FeedDoubt.NotWhole], ledger.Fetch(less, Start.AddDays(12)).Plan!.Doubts);
+        Assert.Equal(Start.AddDays(9), ledger.CoveredTo);
+        Assert.False(ledger.Fetch(less with { To = Start.AddDays(13) }, Start.AddDays(13)).Waits);
+        Assert.Equal(Start.AddDays(12), ledger.CoveredTo);
+    }
+
+    [Fact]
+    public void Days_arent_here_whole_by_an_answer_that_lacks_what_was_here_until_it_does_so_again()
+    {
+        var ledger = Going();
+        ledger.Fetch(Read(0, 11, ("a", 1, -5_00, "BAKER"), ("b", 10, -7_00, "GROCER")), Start.AddDays(11));
+        Assert.Equal(Start.AddDays(10), ledger.CoveredTo);
+
+        ledger.Fetch(Read(0, 14, ("a", 1, -5_00, "BAKER")), Start.AddDays(14));
+        Assert.Equal(Start.AddDays(10), ledger.CoveredTo);
+        ledger.Fetch(Read(0, 15, ("a", 1, -5_00, "BAKER")), Start.AddDays(15));
+        Assert.Equal(Start.AddDays(14), ledger.CoveredTo);
+        Assert.Equal(2, ledger.All.Count);
+
+        // Another id for the same isn't something that lacks.
+        ledger.Fetch(Read(0, 16, ("a", 1, -5_00, "BAKER"), ("b9", 10, -7_00, "GROCER")), Start.AddDays(16));
+        Assert.Equal(Start.AddDays(15), ledger.CoveredTo);
+    }
+
+    [Fact]
+    public void Another_one_that_cant_be_read_is_asked_about_though_there_are_as_many()
+    {
+        var ledger = Going();
+        var read = Read(0, 11, ("a", 1, -5_00, "BAKER"));
+        ledger.Fetch(read with { Unread = ["one"] }, Start.AddDays(11), person: AsPlanned);
+        Assert.False(ledger.Fetch(read with { Unread = ["one"] }, Start.AddDays(12)).Waits);
+        Assert.Equal([FeedDoubt.Unreadable], ledger.Fetch(read with { Unread = ["two"] }, Start.AddDays(13)).Plan!.Doubts);
+    }
+
+    [Fact]
+    public void After_what_a_feed_brought_was_taken_out_it_begins_where_it_did_or_earlier()
+    {
+        Assert.Equal(Start, FeedDays.Again(Start, null));
+        Assert.Equal(Start, FeedDays.Again(Start, Start.AddDays(3)));
+        Assert.Equal(Start.AddDays(-3), FeedDays.Again(Start, Start.AddDays(-3)));
+        Assert.Equal(Start, FeedDays.Again(null, Start));
+        Assert.Null(FeedDays.Again(null, null));
+    }
+
+    [Fact]
     public void Which_way_round_a_card_is_written_is_learnt_from_what_is_here_or_asked()
     {
         FeedLine[] lines = [.. Enumerable.Range(1, 3).Select(i => new FeedLine(i, $"example:{i}", Start.AddDays(i), i * 100, "SHOP"))];
@@ -256,6 +382,14 @@ public class FeedPlanTests
 /// <summary>When banks are asked.</summary>
 public class FeedTimesTests
 {
+    [Fact]
+    public void A_turn_that_is_far_off_is_come_back_for_and_not_waited_for()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(3), FeedPace.Wait(TimeSpan.FromSeconds(3)));
+        var later = Assert.Throws<FeedException>(() => FeedPace.Wait(TimeSpan.FromHours(20)));
+        Assert.Equal((FeedTrouble.TryLater, TimeSpan.FromHours(20)), (later.Trouble, later.After));
+    }
+
     private static readonly TimeZoneInfo Home = TimeZoneInfo.FindSystemTimeZoneById("Australia/Sydney");
     private static readonly Guid Connection = Guid.Parse("00000000-0000-0000-0000-000000000000");
 

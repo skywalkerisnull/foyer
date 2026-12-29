@@ -105,7 +105,7 @@ internal sealed class FeedRounds(
         if (await IsListDueAsync(connection, ct))
         {
             var banks = await provider.ListBanksAsync(access, ct);
-            await WriteListAsync(id, banks, ct);
+            await WriteListAsync(id, claim, banks, ct);
             isLate = banks.Any(b => b.Trouble == FeedTrouble.TryLater);
         }
 
@@ -123,6 +123,7 @@ internal sealed class FeedRounds(
             }
             catch (FeedException ex) when (ex.Trouble == FeedTrouble.ApprovalNeeded)
             {
+                await RenewAsync(id, claim, ct);
                 await SayOfBankAsync(account.BankId, ex, ct);
                 skipped.Add(account.BankId);
                 continue;
@@ -130,6 +131,7 @@ internal sealed class FeedRounds(
             catch (FeedException ex) when (ex.Trouble is FeedTrouble.AccountGone or FeedTrouble.NotSupported or FeedTrouble.NotUnderstood)
             {
                 // The others may still be good.
+                await RenewAsync(id, claim, ct);
                 await SayOfAccountAsync(account.Id, ex.Trouble, ct);
                 continue;
             }
@@ -168,8 +170,8 @@ internal sealed class FeedRounds(
             where b.ConnectionId == connection && b.Trouble == null && f.IsThere && f.IsOurCurrency && (f.State == FeedAccountState.First || f.State == FeedAccountState.On)
                 && a.ClosedOn == null && a.Source == BalanceSource.Transactions && (f.FetchedAt == null || f.FetchedAt <= before)
             orderby b.Name, b.Id, f.Name, f.Id
-            select new { Feed = f, BankRef = b.Ref, Last = db.Transactions.Where(t => t.AccountId == a.Id && t.Date <= today).Max(t => (DateOnly?)t.Date) }).ToListAsync(ct);
-        return found.ConvertAll(f => new Due(f.Feed.Id, f.Feed.BankId, new(f.BankRef, f.Feed.Ref), FeedDays.From(f.Feed.State == FeedAccountState.First, f.Feed.FetchFrom, f.Last, f.Feed.CoveredTo, today), today));
+            select new { Feed = f, BankRef = b.Ref, Last = db.Transactions.Where(t => t.AccountId == a.Id && t.ImportId != null && t.Date <= today).Max(t => (DateOnly?)t.Date) }).ToListAsync(ct);
+        return found.ConvertAll(f => new Due(f.Feed.Id, f.Feed.BankId, new(secrets.OpenRef(connection, f.BankRef), secrets.OpenRef(connection, f.Feed.Ref)), FeedDays.From(f.Feed.State == FeedAccountState.First, f.Feed.FetchFrom, f.Last, f.Feed.CoveredTo, today), today));
     }
 
     /// <summary>None when the provider hasn't them: the payments are as good without.</summary>
@@ -194,36 +196,41 @@ internal sealed class FeedRounds(
     }
 
     /// <summary>Writes down the banks and accounts there are. One that is gone stays while it's matched, so that the page can say so.</summary>
-    private async Task WriteListAsync(Guid connection, IReadOnlyList<FeedBank> banks, CancellationToken ct)
+    private async Task WriteListAsync(Guid connection, Guid claim, IReadOnlyList<FeedBank> banks, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var (db, prints) = (Db(scope), scope.ServiceProvider.GetRequiredService<ImportSecrets>());
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // What another key saw, or somebody paused meanwhile, isn't written over what is there.
+        if ((await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE connection_id = {connection} AND claimed_by = {claim} FOR UPDATE").ToListAsync(ct)).Count == 0) throw new ClaimLostException();
         await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE bank_id IN (SELECT id FROM feed_banks WHERE connection_id = {connection}) ORDER BY id FOR NO KEY UPDATE", ct);
         var known = await db.FeedBanks.Where(b => b.ConnectionId == connection).ToListAsync(ct);
         var bankIds = known.Select(b => b.Id).ToList();
         var accounts = await db.FeedAccounts.Where(a => bankIds.Contains(a.BankId)).ToListAsync(ct);
         foreach (var bank in banks.DistinctBy(b => b.Id))
         {
-            var row = known.Find(b => b.Ref == bank.Id);
-            if (row is null) db.FeedBanks.Add(row = new() { Id = Guid.CreateVersion7(), ConnectionId = connection, Ref = bank.Id });
+            var row = known.Find(b => b.RefPrint == Print(bank.Id));
+            if (row is null) db.FeedBanks.Add(row = new() { Id = Guid.CreateVersion7(), ConnectionId = connection, RefPrint = Print(bank.Id), Ref = [] });
+            // Anew each time, so that it can be opened again after the keys that protected it were lost.
+            row.Ref = secrets.ProtectRef(connection, bank.Id);
             (row.Name, row.Trouble, row.FixAt, row.ApprovedUntil) = (bank.Name ?? row.Name, bank.Trouble, Fits(bank.FixAt), bank.ApprovedUntil);
             // While there is trouble nothing is known of its accounts.
             if (bank.Trouble is not null) continue;
             var its = accounts.Where(a => a.BankId == row.Id).ToList();
             foreach (var account in bank.Accounts.DistinctBy(a => a.Ref))
             {
-                var at = its.Find(a => a.Ref == account.Ref.Account);
-                if (at is null) db.FeedAccounts.Add(at = new() { Id = Guid.CreateVersion7(), BankId = row.Id, Ref = account.Ref.Account });
+                var at = its.Find(a => a.RefPrint == Print(account.Ref.Account));
+                if (at is null) db.FeedAccounts.Add(at = new() { Id = Guid.CreateVersion7(), BankId = row.Id, RefPrint = Print(account.Ref.Account), Ref = [] });
+                at.Ref = secrets.ProtectRef(connection, account.Ref.Account);
                 var (number, bsb) = await prints.PrintsAsync(account.About, ct);
                 (at.Name, at.LastFour, at.Kind, at.NumberPrint, at.BsbPrint, at.IsOurCurrency, at.IsThere) = (account.About.Name, account.About.LastFour, account.About.Kind, number, bsb, account.IsOurCurrency, true);
                 if (at.Trouble == FeedTrouble.AccountGone) at.Trouble = null;
             }
 
-            foreach (var gone in its.Where(a => !bank.Accounts.Any(b => b.Ref.Account == a.Ref))) Lose(gone);
+            foreach (var gone in its.Where(a => !bank.Accounts.Any(b => Print(b.Ref.Account) == a.RefPrint))) Lose(gone);
         }
 
-        foreach (var gone in known.Where(b => !banks.Any(other => other.Id == b.Ref)))
+        foreach (var gone in known.Where(b => !banks.Any(other => Print(other.Id) == b.RefPrint)))
         {
             var its = accounts.Where(a => a.BankId == gone.Id).ToList();
             its.ForEach(Lose);
@@ -241,6 +248,7 @@ internal sealed class FeedRounds(
             else (account.IsThere, account.Trouble) = (false, FeedTrouble.AccountGone);
         }
 
+        static string Print(string id) => FeedIds.Print("ref " + id);
         static string? Fits(Uri? address) => address?.AbsoluteUri is { Length: <= FeedConnectionEntity.AddressMax } text ? text : null;
     }
 

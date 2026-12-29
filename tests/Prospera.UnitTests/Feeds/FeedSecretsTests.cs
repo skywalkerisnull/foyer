@@ -35,4 +35,16 @@ public sealed class FeedSecretsTests
             Assert.Null(lost.InnerException);
         }
     }
+
+    [Fact]
+    public void A_providers_id_of_an_account_is_not_there_to_read_either()
+    {
+        var connection = Guid.NewGuid();
+        var stored = secrets.ProtectRef(connection, "062000-12345678");
+
+        Assert.Equal("062000-12345678", secrets.OpenRef(connection, stored));
+        Assert.DoesNotContain("12345678", Encoding.UTF8.GetString(stored), StringComparison.Ordinal);
+        Assert.Equal(FeedTrouble.KeyLost, Assert.Throws<FeedException>(() => secrets.OpenRef(Guid.NewGuid(), stored)).Trouble);
+        Assert.Equal(FeedTrouble.KeyLost, Assert.Throws<FeedException>(() => secrets.Open(connection, stored)).Trouble);
+    }
 }

@@ -9,18 +9,22 @@ namespace Prospera.Server.Feeds;
 /// <summary>A payment in a fetch, as the bank signs it.</summary>
 /// <param name="Line">What it is called on the page and in what is ticked there. It stays the same when a later fetch takes the place of a waiting one.</param>
 /// <param name="IsGone">An earlier fetch had it while somebody was looking, and this one doesn't.</param>
-internal sealed record FeedLine(int Line, string Id, DateOnly Date, long Cents, string Words, bool IsGone = false);
+/// <param name="IsDisputed">It says two things about which way its money went.</param>
+internal sealed record FeedLine(int Line, string Id, DateOnly Date, long Cents, string Words, bool IsGone = false, bool IsDisputed = false);
 
 /// <summary>What was fetched for one account, as an import made by a feed holds it while it waits: encrypted, as a file's contents are.</summary>
 /// <param name="From">The first day it is an answer for.</param>
 /// <param name="To">The last.</param>
 /// <param name="IsWhole">Whether it is all there was.</param>
-/// <param name="Unreadable">How many payments couldn't be read.</param>
+/// <param name="Unread">A print of each payment that couldn't be read.</param>
 /// <param name="CoversTo">How far the account is here whole once this is saved; null when it doesn't say.</param>
 /// <param name="BalanceCents">What the bank says it comes to, as the bank signs it.</param>
 /// <param name="BalanceOn">The bank's day that is from, at home; null when nobody says.</param>
 /// <param name="Lines">The payments.</param>
-internal sealed record FeedContent(DateOnly From, DateOnly To, bool IsWhole, int Unreadable, DateOnly? CoversTo, long? BalanceCents, DateOnly? BalanceOn, IReadOnlyList<FeedLine> Lines)
+/// <param name="HasLost">It lacks something that the fetch it takes the place of had, for the first time. That one isn't dropped for it: an answer can be short once.</param>
+/// <param name="IsBelieved">Whether what it lacks counts for anything. The first time that something is missing it doesn't, and then the account isn't taken to be here whole.</param>
+internal sealed record FeedContent(DateOnly From, DateOnly To, bool IsWhole, IReadOnlyList<string> Unread, DateOnly? CoversTo, long? BalanceCents, DateOnly? BalanceOn, IReadOnlyList<FeedLine> Lines,
+    bool HasLost = false, bool IsBelieved = true)
 {
     public const string Gone = "The bank no longer shows this one.";
 
@@ -36,12 +40,25 @@ internal sealed record FeedContent(DateOnly From, DateOnly To, bool IsWhole, int
         {
             // One id for two payments: only a person can say which is which, so both are kept and neither is gone by (see FeedPlan).
             var line = there.Add(row.Id) && before.TryGetValue(row.Id, out var same) ? same.Line : next++;
-            lines.Add(new(line, row.Id, row.Date, row.AmountCents, row.Description));
+            lines.Add(new(line, row.Id, row.Date, row.AmountCents, row.Description, IsDisputed: row.IsDisputed));
         }
 
+        // One that comes under another id is still there.
+        var said = lines.Select(Key).ToHashSet();
+        var hasLost = read.IsWhole && before.Values.Any(l => !l.IsGone && !there.Contains(l.Id) && l.Date >= read.From && l.Date <= read.To && !said.Contains(Key(l)));
+
         lines.AddRange(before.Values.Where(l => !there.Contains(l.Id)).Select(l => l with { IsGone = true }));
-        return new(read.From, read.To, read.IsWhole, read.Unreadable, coversTo, balance, balanceOn, [.. lines.OrderBy(l => l.Line)]);
+        var content = new FeedContent(read.From, read.To, read.IsWhole, read.Unread ?? [], coversTo, balance, balanceOn, [.. lines.OrderBy(l => l.Line)]);
+        return hasLost ? content.Lacking(isInPlaceOfOne: true) : content;
+
+        static (DateOnly, long, string) Key(FeedLine l) => (l.Date, l.Cents, Transactions.MatchText.From(l.Words));
     }
+
+    /// <summary>It, when something that was there isn't in it for the first time.</summary>
+    public FeedContent Lacking(bool isInPlaceOfOne) => this with { CoversTo = null, IsBelieved = false, HasLost = isInPlaceOfOne };
+
+    /// <summary>Whether there is any money in it, whose way round has to be known.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasAmounts => Lines.Any(l => !l.IsGone && l.Cents != 0);
 
     public byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(this);
 
@@ -58,7 +75,7 @@ internal sealed record FeedContent(DateOnly From, DateOnly To, bool IsWhole, int
         var inIt = rows.Where(r => BalanceOn is null || r.Date <= BalanceOn).Sum(r => r.AmountCents);
         var file = new ParsedFile(rows, [.. Lines.Where(l => l.IsGone).Select(l => new ProblemRow(l.Line, Gone))],
             // It only says something of payments made on a day that it has whole.
-            BalanceOn is { } on && rows.TrueForAll(r => r.Date < on) ? closing : null, IsWhole && Unreadable == 0 ? closing - inIt : null);
+            BalanceOn is { } on && rows.TrueForAll(r => r.Date < on) ? closing : null, IsWhole && Unread.Count == 0 ? closing - inIt : null);
         return ImportReader.Checked(file, today);
     }
 

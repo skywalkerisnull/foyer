@@ -24,7 +24,7 @@ internal sealed class RedbarkRows(DateOnly from, DateOnly to) : ProviderRows(Red
         // The sign says it, and so does this. A note of no money goes no way.
         if (status != "posted" || (cents != 0 && direction is not ("debit" or "credit")))
         {
-            CountUnreadable();
+            CountUnreadable(row, Text(row, "id"));
             return;
         }
 
