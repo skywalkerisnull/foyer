@@ -141,7 +141,7 @@ public sealed partial class SprayDiaryTests
         Assert.Equal("", await SaysAsync(api, after));
         // And then it turns out it had always been: only ever more is held.
         Assert.StartsWith("No picking until", (string)(await SaveAsync(after, bed, always: true))["noPicking"]!, StringComparison.Ordinal);
-        Assert.StartsWith("No picking until", (string)(await SaveAsync(after, bed, Garden.Day(0)))["noPicking"]!, StringComparison.Ordinal);
+        Assert.Equal(["moved_on"], await (await SendAsync(after, bed, Garden.Day(0), false)).RefusedAsync());
 
         // Nobody said: in both since it went in, and the answer says so.
         var unsaid = await SaveAsync(await api.PlantingAsync("Lettuce", other, 60, 0), bed);
@@ -176,6 +176,13 @@ public sealed partial class SprayDiaryTests
 
         Assert.Equal("", await PressAsync(await api.PlantingAsync("Zucchini", other, 60, 0), ("Form.Moved", Garden.Day(0))));
         Assert.StartsWith("No picking until", await PressAsync(await api.PlantingAsync("Beans", other, 60, 0), ("Form.Moved", Garden.Day(0)), ("Form.Always", "true")), StringComparison.Ordinal);
+        // Saved with today left in, for a move in the days before: its page still has the day, to be put right.
+        var late = await api.PlantingAsync("Silverbeet", other, 60, 0);
+        Assert.Equal("", await PressAsync(late, ("Form.Moved", Garden.Day(0))));
+        Assert.Matches($"name=\"Form.Last\" value=\"{Garden.Day(0)}\"", await alex.GetStringAsync("/potager/plantings/" + late, Ct));
+        Assert.StartsWith("No picking until", await PressAsync(late, ("Form.WasLast", Garden.Day(0)), ("Form.Last", Garden.Day(-5))), StringComparison.Ordinal);
+        Assert.Equal(Garden.Day(-5), (string)(await api.ReadAsync("/potager/v1/plantings")).All("plantings").Single(p => (string)p!["id"]! == late)!["lastMovedOn"]!);
+        Assert.Equal(["moved_on"], await (await SendAsync(late, bed, Garden.Day(-61), false)).RefusedAsync());
         // One left open since before it was asked says neither.
         Assert.StartsWith("No picking until", await PressAsync(await api.PlantingAsync("Pumpkins", other, 60, 0)), StringComparison.Ordinal);
     }
@@ -199,6 +206,7 @@ public sealed partial class SprayDiaryTests
         {
             var page = await alex.GetStringAsync("/potager/spray/products/" + product, Ct);
             Assert.Contains("Was this wrong before too?", page, StringComparison.Ordinal);
+            Assert.Contains("Yes, its label doesn", page, StringComparison.Ordinal);
             using var sent = await alex.PostAsync("/potager/spray/products/days", new FormUrlEncodedContent([new("__RequestVerificationToken", Token().Match(page).Groups[1].Value), new("id", product), new("days", ""), new("sprays", spray), new("wrong", wrong)]), Ct);
             Assert.Equal(HttpStatusCode.Redirect, sent.StatusCode);
             Assert.False(await AskedAsync());

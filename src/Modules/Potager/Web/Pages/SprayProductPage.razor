@@ -19,7 +19,7 @@
                 <form method="post" action="/potager/spray/products/days">
                     <AntiforgeryToken /><input type="hidden" name="id" value="@Id" /><input type="hidden" name="days" value="@now" />
                     @foreach (var s in asked) { <input type="hidden" name="sprays" value="@s.Id" /> }
-                    <div class="btns"><button class="btn p" name="wrong" value="true">Yes, @(now is null ? "none" : $"use {now}") for @(asked.Count == 1 ? "it" : "them") too</button><button class="btn" name="wrong" value="false">No, @(asked.Count == 1 ? "it was" : "they were") right</button></div>
+                    <div class="btns"><button class="btn p" name="wrong" value="true">@(now is null ? "Yes, its label doesn't say" : $"Yes, use {now} for {(asked.Count == 1 ? "it" : "them")} too")</button><button class="btn" name="wrong" value="false">No, @(asked.Count == 1 ? "it was" : "they were") right</button></div>
                 </form>
             </section>
         }

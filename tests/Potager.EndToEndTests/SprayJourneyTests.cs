@@ -145,6 +145,14 @@ public class SprayJourneyTests(Services services, Browser browser)
         await Expect(page.GetByLabel("When did it move?")).Not.ToHaveValueAsync("");
         await page.GetByLabel("It was always there").CheckAsync();
         if (Environment.GetEnvironmentVariable("SHOTS") is { } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "spray-moved-390.png"), FullPage = true });
+        // Moved, its day is there to be put right, until it's another bed again.
+        await page.GetByLabel("It was always there").UncheckAsync();
+        await page.Locator("#moved").EvaluateAsync("box => box.form.requestSubmit()");
+        await Expect(page.Locator("#moved")).ToHaveCountAsync(0);
+        await GoAsync("plantings/" + tomatoes);
+        await Expect(page.GetByLabel("Moved here on")).ToBeVisibleAsync();
+        await page.Locator("#bed").SelectOptionAsync(bed);
+        await Expect(page.GetByLabel("Moved here on")).ToBeHiddenAsync();
         await AddAsync("spray-products", new { name = "Copper" });
         await AddAsync("beds", new { name = "Corner tree", kind = "BED_KIND_TREE" });
         await EachFitsAsync(foyer, context, "diary", "potager/spray", "potager/spray/new", "potager/garden", "potager/beds/" + bed, "potager/plantings/" + tomatoes, "potager/harvests/new", "potager/harvests", "potager/jobs", "potager/spray/products/new");
