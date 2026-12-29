@@ -47,6 +47,19 @@ public sealed partial class AllSettingsTests
 
     private static readonly From[] Levels = [From.Platform, From.Household, From.Subject, From.Person, From.Device];
 
+    /// <summary>In search, among what was changed and in a refusal there's no group beside a title to say what it's about.</summary>
+    [Theory]
+    [InlineData("home.currency_sign", "Currency"), InlineData("home.model_answer", "AI models"), InlineData("home.yes_lasts", "assistant"), InlineData("home.asks_waiting", "assistant"), InlineData("home.between_asks", "assistant")]
+    [InlineData("home.offline_send", "offline"), InlineData("home.notices_sent_kept", "notifications"), InlineData("mise.week_starts", "Meal plan"), InlineData("mise.chime_loud", "cooking"), InlineData("mise.new_meal_slot", "planning")]
+    [InlineData("potager.rotation_rest", "plant"), InlineData("potager.planting_day", "planted"), InlineData("potager.spray_waits", "spray"), InlineData("potager.look_again", "harvest"), InlineData("potager.sow_soon", "sow")]
+    [InlineData("prospera.bills_whose", "bills"), InlineData("prospera.match_amount", "bill"), InlineData("prospera.settle_older", "card"), InlineData("prospera.settle_after", "card"), InlineData("prospera.index_day", "prices")]
+    [InlineData("prospera.what_if_rate", "What if"), InlineData("prospera.what_if_deposit", "What if"), InlineData("prospera.changes_shown", "Past changes"), InlineData("prospera.old_valuation", "Values")]
+    [InlineData("tablinum.search_shows", "House"), InlineData("tablinum.card_shows", "House"), InlineData("tablinum.still_worth", "house"), InlineData("tablinum.reminders_look", "house")]
+    public void A_title_says_by_itself_what_its_about(string id, string about) => Assert.Contains(about, Real.Settings.Single(s => s.Setting.Id == id).Setting.Title, StringComparison.Ordinal);
+
+    [Fact]
+    public void No_two_settings_have_the_same_title() => Assert.Empty(Real.Settings.GroupBy(s => s.Setting.Title, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key));
+
     /// <summary>Each real one has a page of its own to be found on, and only whoever runs Foyer is told of what's only theirs.</summary>
     [Fact]
     public void Each_has_its_place()

@@ -19,7 +19,7 @@ internal static partial class ProsperaSettings
 
     // Accounts and shares
 
-    public static readonly Setting<int> OldValuation = Homes(Setting.Number("prospera.old_valuation", "Prospera:OldValuation", "Ask for a new value after",
+    public static readonly Setting<int> OldValuation = Homes(Setting.Number("prospera.old_valuation", "Prospera:OldValuation", "Values you set yourself are old after",
         "For what you value yourself, such as a house or super. Older than this, the value is marked as old.", 90, 30, 365)) with { Measure = "days", Group = Accounts, Everyday = true };
 
     public static readonly Setting<int> PriceFresh = Homes(Setting.Number("prospera.price_fresh", "Prospera:PriceFresh", "Share prices are old after",
@@ -61,7 +61,7 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> TransactionsShown = Own(Setting.Number("prospera.transactions_shown", "Prospera:TransactionsShown", "Transactions shown at first",
         "And how many more each time you ask for more.", 50, 10, 200)) with { Measure = "transactions", Group = Lists };
 
-    public static readonly Setting<int> ChangesShown = Own(Setting.Number("prospera.changes_shown", "Prospera:ChangesShown", "Changes shown at first",
+    public static readonly Setting<int> ChangesShown = Own(Setting.Number("prospera.changes_shown", "Prospera:ChangesShown", "Past changes shown at first",
         "On the list of what was changed, and how many more each time.", 25, 10, ChangeFilter.Most)) with { Measure = "changes", Group = Lists };
 
     public static readonly Setting<int> RulesShown = Own(Setting.Number("prospera.rules_shown", "Prospera:RulesShown", "Rules shown at first",
@@ -70,7 +70,7 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> ImportRowsShown = Own(Setting.Number("prospera.import_rows_shown", "Prospera:ImportRowsShown", "Rows of a bank file on a page",
         "When you check a file before it's imported. Your ticks on every page count.", 100, 10, 200)) with { Measure = "rows", Group = Lists };
 
-    public static readonly Setting<string> TransactionsOrder = Screens(Setting.Choice("prospera.transactions_order", "Prospera:TransactionsOrder", "Transactions in order", "On the Transactions page. Files you export stay newest first.",
+    public static readonly Setting<string> TransactionsOrder = Screens(Setting.Choice("prospera.transactions_order", "Prospera:TransactionsOrder", "Order of transactions", "On the Transactions page. Files you export stay newest first.",
         "newest", [("newest", "Newest first"), ("oldest", "Oldest first")])) with { Cookie = "prospera.transactions-order", Group = Lists };
 
     // Assistants
@@ -126,7 +126,7 @@ internal static partial class ProsperaSettings
     public static readonly Setting<TimeSpan> ExportsWait = Runs(Setting.Duration("prospera.exports_wait", "Prospera:ExportsWait", "Wait to make an Excel file",
         "After this, whoever asked is told that Prospera is busy.", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(120)));
 
-    public static readonly Setting<int> OwnApiTries = Runs(Setting.Number("prospera.own_api_tries", "Prospera:OwnApiTries", "Times to read every transaction again",
+    public static readonly Setting<int> OwnApiTries = Runs(Setting.Number("prospera.own_api_tries", "Prospera:OwnApiTries", "Most tries at reading every transaction",
         "When some are changed while they're read. After that the file says that one may be missing.", 3, 1, 5)) with { Measure = "times" };
 
     /// <summary>The Transactions page asks for as many as <see cref="TransactionFilter.Most"/> at once.</summary>

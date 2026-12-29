@@ -64,11 +64,12 @@ internal static partial class SettingRefusal
 
     private static string? Choices(Setting setting, IReadOnlyList<string>? only = null) => Listed(setting.Choices!.Where(c => only is null || only.Contains(c.Value, StringComparer.Ordinal)).Select(c => c.Name), "or");
 
-    /// <summary>"A, B or C", or null when that's too much to say.</summary>
+    /// <summary>"A, B or C", or null when that's too much to say. Where one has a comma of its own: "Dollars, $; or Pounds, £".</summary>
     private static string? Listed(IEnumerable<string> names, string last)
     {
         var all = names.ToList();
-        var said = all.Count > 1 ? $"{string.Join(", ", all[..^1])} {last} {all[^1]}" : string.Concat(all);
+        var between = all.Any(n => n.Contains(',')) ? ";" : "";
+        var said = all.Count > 1 ? $"{string.Join(between + (between.Length > 0 ? " " : ", "), all[..^1])}{between} {last} {all[^1]}" : string.Concat(all);
         return said.Length > Longest ? null : said;
     }
 

@@ -50,6 +50,7 @@ public class RefusedSettingTests
         Assert.Equal("“Zone” has to be a time zone, such as Australia/Brisbane.", No(Homes(Setting.Zone("a.zone", null, "Zone", "", "UTC")), "Mars/Base"));
         Assert.Equal("“Order” has to be Plain and Fancy, in any order.", No(Homes(Setting.Order("a.order", null, "Order", "", [("a", "Plain"), ("b", "Fancy")])), "z"));
         Assert.Equal("“Name” has to be 20 letters or fewer, on one line.", No(Homes(Setting.Words("a.name", null, "Name", "", "x", 20)), new string('x', 21)));
+        Assert.Equal("“Sign” has to be Dollars, $; Pounds, £; or Euros, €.", No(Homes(Setting.Choice("a.sign", null, "Sign", "", "$", [("$", "Dollars, $"), ("£", "Pounds, £"), ("€", "Euros, €")])), "z"));
         // Too many to say at once.
         var many = Homes(Setting.Choice("a.many", null, "Many", "", "0", [.. Enumerable.Range(0, 40).Select(n => ($"{n}", $"The choice that's number {n}"))]));
         Assert.Equal("“Many” has to be one of its choices.", No(many, "z"));

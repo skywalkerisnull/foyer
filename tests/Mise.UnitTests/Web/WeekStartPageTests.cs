@@ -41,7 +41,7 @@ public class WeekStartPageTests
     public async Task Opened_it_only_offers_a_day()
     {
         var page = await PageAsync("", "Saturday");
-        Assert.Equal("Week starts on", page.QuerySelector("h1")!.TextContent);
+        Assert.Equal("Meal plan weeks start on", page.QuerySelector("h1")!.TextContent);
         Assert.Equal("Saturday", page.QuerySelector("#starts option[selected]")!.GetAttribute("value"));
         Assert.NotNull(page.QuerySelector("#week-choose button"));
         Assert.Empty(page.QuerySelectorAll("#week-change, #week-refused, #week-changed"));

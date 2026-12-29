@@ -51,7 +51,7 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> LateFor = Homes(Setting.Number("prospera.late_for", Section + nameof(LateFor), "Call a payment late for",
         "How long after its date an unpaid bill is late and still expected. After that it's missed, and Safe to spend stops keeping money for it.", 14, 7, 21)) with { Measure = "days", Group = Recurring };
 
-    public static readonly Setting<int> MatchAmount = Homes(Setting.Number("prospera.match_amount", Section + nameof(MatchAmount), "An amount can differ by",
+    public static readonly Setting<int> MatchAmount = Homes(Setting.Number("prospera.match_amount", Section + nameof(MatchAmount), "A payment can differ from its bill by",
         "How far a payment can be from a bill's amount and still pay it. Bills whose amount changes each time take any amount. A change also applies to past bills. "
         + Alone, 5, 0, 20)) with { Measure = "%", Group = Recurring };
 
@@ -77,7 +77,7 @@ internal static partial class ProsperaSettings
 
     public static readonly Setting<TimeOnly> BillsAt = Own(Setting.TimeOfDay("prospera.bills_at", Section + nameof(BillsAt), "Bill reminders come at", "By the time where you are.", new(8, 0), most: new(22, 0))) with { Group = Reminders };
 
-    public static readonly Setting<string> BillsWhose = Own(Setting.Choice("prospera.bills_whose", Section + nameof(BillsWhose), "Remind me of",
+    public static readonly Setting<string> BillsWhose = Own(Setting.Choice("prospera.bills_whose", Section + nameof(BillsWhose), "Whose bills to remind me of",
         "Whose bills, by the account that pays them.", Mine, [(Mine, "Mine and joint ones"), (Everyones, "Everyone's")])) with { Group = Reminders };
 
     public static readonly Setting<int> TransferApart = Homes(Setting.Number("prospera.transfer_apart", Section + nameof(TransferApart), "The two sides of a transfer can be apart by",
@@ -97,10 +97,10 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> SettleBefore = Homes(Setting.Number("prospera.settle_before", Section + nameof(SettleBefore), "A card payment covers purchases from the last",
         "How far back Prospera looks for the purchases that a payment to your card was for. Payments already settled stay as they are. " + Alone, 14, 7, 28)) with { Measure = "days", Group = Transfers };
 
-    public static readonly Setting<int> SettleOlder = Homes(Setting.Number("prospera.settle_older", Section + nameof(SettleOlder), "Look further back for up to",
+    public static readonly Setting<int> SettleOlder = Homes(Setting.Number("prospera.settle_older", Section + nameof(SettleOlder), "Look back for a card's older purchases for up to",
         "How far back it looks when you ask for older purchases.", 60, 30, 120)) with { Measure = "days", Group = Transfers };
 
-    public static readonly Setting<int> SettleAfter = Homes(Setting.Number("prospera.settle_after", Section + nameof(SettleAfter), "A purchase can show up after its payment by",
+    public static readonly Setting<int> SettleAfter = Homes(Setting.Number("prospera.settle_after", Section + nameof(SettleAfter), "A purchase can show up after its card payment by",
         "Cards can date a purchase a few days after you paid for it. With shared spending, a change can also alter what budgets owed each other in past weeks.", 3, 0, 6)) with { Measure = "days", Group = Transfers };
 
     // Thirty years is as far as the engine is asked for anything, and what its memory is measured by.
@@ -124,7 +124,7 @@ internal static partial class ProsperaSettings
         (int)(Server.Forecasts.RecentPayments.UsualOnceCents / 100), (int)(Server.Forecasts.RecentPayments.LeastToSpreadCents / 100), 20_000)) with { Measure = "dollars", Group = Forecasts };
 
     // The values are the names in Caution: four, three and two and a half spreads.
-    public static readonly Setting<string> UnusualCaution = Homes(Setting.Choice("prospera.unusual_caution", Section + nameof(UnusualCaution), "How much forecasts leave out",
+    public static readonly Setting<string> UnusualCaution = Homes(Setting.Choice("prospera.unusual_caution", Section + nameof(UnusualCaution), "Which payments forecasts leave out",
         "How far from the usual a payment must be to be left out.", nameof(Caution.Usual),
         [(nameof(Caution.OnlyWhatIsPlain), "Only what is plainly a one-off"), (nameof(Caution.Usual), "What is probably a one-off"), (nameof(Caution.More), "Anything that may be a one-off")])) with { Group = Forecasts };
 
@@ -133,7 +133,7 @@ internal static partial class ProsperaSettings
         [.. Enumerable.Range(1, 12).Select(m => (m.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(m)))])) with { Group = Forecasts };
 
     // Every month has a 28th.
-    public static readonly Setting<int> IndexDay = Homes(Setting.Number("prospera.index_day", Section + nameof(IndexDay), "Day of that month they rise on", "From the 1st to the 28th.", 1, 1, 28)) with { Group = Forecasts };
+    public static readonly Setting<int> IndexDay = Homes(Setting.Number("prospera.index_day", Section + nameof(IndexDay), "Day of the month prices and pay rise on", "From the 1st to the 28th.", 1, 1, 28)) with { Group = Forecasts };
 
     public static readonly Setting<int> CarLoanGuess = Homes(Setting.Number("prospera.loan_guess_car", Section + nameof(CarLoanGuess), "Guess for a car loan's rate",
         "The interest a What if starts with for a new car loan. You can change it in each one.", 8, 0, 30)) with { Measure = "% a year", Group = Forecasts };
@@ -142,17 +142,17 @@ internal static partial class ProsperaSettings
         "The interest a What if starts with when you have no home loan to go by.", 6, 0, 30)) with { Measure = "% a year", Group = Forecasts };
 
     // Kept in hundredths of a percent, as the engine has rates.
-    public static readonly Setting<string> WhatIfRate = Homes(Setting.Choice("prospera.what_if_rate", Section + nameof(WhatIfRate), "Rate rise to start with",
+    public static readonly Setting<string> WhatIfRate = Homes(Setting.Choice("prospera.what_if_rate", Section + nameof(WhatIfRate), "What if: interest rate rise to start with",
         "How much a What if about interest rates raises them to begin with.", "50", [("25", "0.25%"), ("50", "0.5%"), ("75", "0.75%"), ("100", "1%"), ("150", "1.5%"), ("200", "2%"), ("300", "3%")])) with { Group = Forecasts };
 
-    public static readonly Setting<int> WhatIfCarMonths = Homes(Setting.Number("prospera.what_if_car_months", Section + nameof(WhatIfCarMonths), "Car loan to start with",
+    public static readonly Setting<int> WhatIfCarMonths = Homes(Setting.Number("prospera.what_if_car_months", Section + nameof(WhatIfCarMonths), "What if: length of a car loan to start with",
         "How long a What if gives a new car loan to begin with.", 60, 12, 84)) with { Measure = "months", Group = Forecasts };
 
     // Never nothing: with no deposit and no costs, savings would say nothing about a price.
-    public static readonly Setting<int> WhatIfDeposit = Homes(Setting.Number("prospera.what_if_deposit", Section + nameof(WhatIfDeposit), "Deposit to start with",
+    public static readonly Setting<int> WhatIfDeposit = Homes(Setting.Number("prospera.what_if_deposit", Section + nameof(WhatIfDeposit), "What if: deposit to start with",
         "How much of a property's price a What if pays as the deposit to begin with.", 20, 5, 100)) with { Measure = "% of the price", Group = Forecasts };
 
-    public static readonly Setting<int> WhatIfCosts = Homes(Setting.Number("prospera.what_if_costs", Section + nameof(WhatIfCosts), "Buying costs to start with",
+    public static readonly Setting<int> WhatIfCosts = Homes(Setting.Number("prospera.what_if_costs", Section + nameof(WhatIfCosts), "What if: buying costs to start with",
         "Stamp duty, legal work and the rest, as a What if about buying a property begins with them.", 5, 0, 15)) with { Measure = "% of the price", Group = Forecasts };
 
     public static readonly Setting<int> ForecastsRemembered = Runs(Setting.Number("prospera.forecasts_remembered", Section + "Forecast:Remembered", "Forecasts kept ready",

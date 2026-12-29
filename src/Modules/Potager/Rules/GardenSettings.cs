@@ -10,7 +10,7 @@ public static class GardenSettings
         "What can be sown within this is shown as coming up, and its seeds are on the list to buy.", 42, 7, 90) with { Measure = "days", Group = Group, Needs = PotagerPolicies.Plan };
 
     /// <summary>The sources in its own notes say three or four.</summary>
-    public static readonly Setting<int> RotationRest = Setting.Number("potager.rotation_rest", Section + nameof(RotationRest), "How long a bed rests from a family",
+    public static readonly Setting<int> RotationRest = Setting.Number("potager.rotation_rest", Section + nameof(RotationRest), "How long a bed rests from a plant family",
         "Before the same family of plants is suggested there again.", 3, 3, 4) with { Measure = "years", Group = Group, Needs = PotagerPolicies.Plan };
 
     public static readonly Setting<int> FrostBelow = Setting.Number("potager.frost_below", Section + nameof(FrostBelow), "Frost is likely below",
@@ -22,7 +22,7 @@ public static class GardenSettings
     public static readonly Setting<int> TrayWeeks = Setting.Number("potager.tray_weeks", Section + nameof(TrayWeeks), "How long seedlings stay in trays",
         "Until then a frost warning says to bring them in, and after that to cover what's tender.", 6, 2, 16) with { Measure = "weeks", Group = Group, Needs = PotagerPolicies.Plan };
 
-    public static readonly Setting<DayOfWeek> PlantingDay = Setting.Weekday("potager.planting_day", Section + nameof(PlantingDay), "The day to hear what can go in",
+    public static readonly Setting<DayOfWeek> PlantingDay = Setting.Weekday("potager.planting_day", Section + nameof(PlantingDay), "Day to hear what can be planted",
         "Once a week, when there's something new. Each person chooses the time.", DayOfWeek.Saturday) with { Group = Group, Everyday = true, Needs = PotagerPolicies.Plan };
 
     public static readonly Setting<int> LastWeeks = Homes(Setting.Number("potager.last_weeks", Section + nameof(LastWeeks), "It's the last weeks to plant something from",
@@ -42,7 +42,7 @@ public static class GardenSettings
     public static readonly Setting<int> HotDay = Homes(Setting.Number("potager.hot_day", Section + nameof(HotDay), "A day is hot from",
         "By the forecast. A box that such a day would leave low is filled before it. Higher asks later. This is Foyer's own number.", (int)WaterWhen.Usual.HotFrom, 28, 42)) with { Measure = "degrees", Group = Water, Feature = Switches.Wicking };
 
-    public static readonly Setting<int> LookAgain = Homes(Setting.Number("potager.look_again", Section + nameof(LookAgain), "Look at what's been picked again after",
+    public static readonly Setting<int> LookAgain = Homes(Setting.Number("potager.look_again", Section + nameof(LookAgain), "After a harvest, look again in",
         "What's ready comes back to Jobs then, until it's finished. One whose label has to be checked first comes back within 7 days, whatever this is.", JobTimes.Usual.LookAgain, 1, 30)) with { Measure = "days", Group = Jobs, Everyday = true };
 
     public static readonly Setting<int> NearlyReady = Homes(Setting.Number("potager.nearly_ready", Section + nameof(NearlyReady), "Something is nearly ready from",
@@ -95,13 +95,13 @@ public static class GardenSettings
         "By the forecast. This is Foyer's own number: go lower if the garden is open or neighbours are close.", 20, 15, 30) with { Measure = "km/h", Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
     /// <summary>Ours: the longest that was read on a home garden's label.</summary>
-    public static readonly Setting<int> SprayRainFree = Setting.Number("potager.spray_rain_free", Section + nameof(SprayRainFree), "Time without rain after spraying",
+    public static readonly Setting<int> SprayRainFree = Setting.Number("potager.spray_rain_free", Section + nameof(SprayRainFree), "How long it must stay dry after spraying",
         "For when the label doesn't say. This is Foyer's own number.", 24, 6, 48) with { Measure = "hours", Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
     public static readonly Setting<int> SprayAgain = Setting.Number("potager.spray_again", Section + nameof(SprayAgain), "How soon to be reminded to spray again",
         "Before the label allows it, for what has days before spraying again. It's in Jobs, and never a notification.", 2, 0, 7) with { Measure = "days", Group = Spraying, Needs = PotagerPolicies.Spray, Feature = Switches.Spraying };
 
-    public static readonly Setting<int> SprayWaits = Tells(Setting.Number("potager.spray_waits", Section + nameof(SprayWaits), "\"Tell me when\" waits for", "For a good time to spray. Then it's forgotten, and can be asked again. What's been asked already keeps its day.", 14, 3, 30)) with { Measure = "days" };
+    public static readonly Setting<int> SprayWaits = Tells(Setting.Number("potager.spray_waits", Section + nameof(SprayWaits), "Wait for a good time to spray for", "Once someone has pressed \"Tell me when\". Then it's forgotten, and can be asked again. What's been asked already keeps its day.", 14, 3, 30)) with { Measure = "days" };
 
     public static readonly Setting<int> SprayTellBefore = Tells(Setting.Number("potager.spray_tell_before", Section + nameof(SprayTellBefore), "A good time to spray is told of ahead by", "To whoever pressed \"Tell me when\".", SprayTelling.Usual.Before.Hours, 1, 6)) with { Measure = "hours" };
 
