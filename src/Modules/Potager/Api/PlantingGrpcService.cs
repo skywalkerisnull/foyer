@@ -318,7 +318,7 @@ public sealed class PlantingGrpcService(PotagerDbContext db, GardenClock clock, 
     internal static Planting ToContract(PlantingEntity p, DateOnly today, AreaNames areas, IEnumerable<string>? warnings = null, bool needsSupport = false, string noPicking = "") => new()
     {
         Id = p.Id.ToString(), PlantId = p.PlantId.ToString(), PlantName = p.Plant.Name, BedId = p.BedId?.ToString() ?? "", BedName = p.Bed?.Name ?? "", AreaName = areas.Of(p.Bed), StartedOn = p.StartedOn.Day(), Start = (Start)p.Start,
-        ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
+        ReadyOn = p.ReadyOn.Day(), Ready = noPicking.Length == 0 && PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), FinishedOn = p.FinishedOn.Day(), Outcome = (Outcome)p.Outcome, Note = p.Note, Revision = Revisions.Of(p.UpdatedAt),
         PacketId = p.PacketId?.ToString() ?? "", Variety = p.Variety, CameUp = (CameUp)p.CameUp, SeedsUsed = p.SeedsUsed ?? 0,
         Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Layout = (Layout)p.Layout, SpacingCm = p.SpacingCm ?? 0, RowSpacingCm = p.RowSpacingCm ?? 0, Count = p.Count ?? 0, Where = BedPlots.Where(p, areas), Warnings = { warnings ?? [] },
         SupportId = p.SupportId?.ToString() ?? "", SupportName = p.Support is { } support ? SupportText.Called(support, areas) : "", NeedsSupport = needsSupport, NoPicking = noPicking, LastMovedOn = p.Moves.MaxBy(m => (m.MovedAt, m.Id))?.ArrivedOn.Day() ?? "",

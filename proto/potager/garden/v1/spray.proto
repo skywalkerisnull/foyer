@@ -228,7 +228,7 @@ message Spray {
   bool may_delete = 11;
   // "No picking until Tuesday 5 January.", or to check the label. Empty when there's nothing in the way now. Output only.
   string no_picking = 12;
-  // Mise was told something here was ready, and still says so. Output only.
+  // Mise was told something here was ready, and may still say so: it didn't answer, or the note there is someone's own. Output only.
   string pantry_note = 13;
   // The product's days before picking, changed since, while nobody has said whether withholding_days was wrong too: the longer is gone by. Unset when there's nothing to ask. Output only.
   optional int32 asked_days = 14;

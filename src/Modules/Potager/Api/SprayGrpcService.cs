@@ -131,7 +131,7 @@ public sealed partial class SprayGrpcService(PotagerDbContext db, GardenClock cl
         // Only then: what was answered isn't asked again when something else about it is changed.
         if (product.WithholdingDays != days) await DaysSaidAsync(product, context.CancellationToken);
         await held.CommitAsync(context.CancellationToken);
-        await NotReadyAsync(id);
+        await NotReadyAsync(id, context.User());
         return new() { Product = ToContract(product) };
     }
 

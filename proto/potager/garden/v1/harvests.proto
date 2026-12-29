@@ -86,11 +86,11 @@ message Harvest {
   string picked_by = 10;
   // Whether the caller may delete it. Output only.
   bool may_delete = 11;
-  // Whether it's been put in Mise's pantry. Output only.
+  // Whether it's been put in Mise's pantry, and nothing sprayed since has taken it off. Output only.
   bool in_pantry = 12;
   // Whether it was meant to be, hasn't been, and still could be. Output only.
   bool pantry_waiting = 13;
-  // Whether it was picked lately enough to go there. Output only.
+  // Whether it was picked lately enough to go there, and what it came from hasn't been sprayed so that it can't be picked now. Output only.
   bool for_pantry = 14;
   // "Picked too early: sprayed yesterday with Copper, 3 days on the label.", or that no days were recorded and the label has to be checked. Empty otherwise. Output only.
   string spray_warning = 15;

@@ -100,7 +100,7 @@ public sealed partial class SprayGrpcService
 
         await notifier.WithdrawAsync(PotagerModule.Id, SprayNotices.AboutOf(product.Id), ct: CancellationToken.None);
         // "Ready to pick" isn't so any more.
-        await NotReadyAsync(product.Id);
+        await NotReadyAsync(product.Id, user);
         return new() { Spray = await OneAsync(id, context) };
 
         Guid[] Ids(IEnumerable<string> given, string field)
@@ -195,15 +195,26 @@ public sealed partial class SprayGrpcService
 
         await db.SaveChangesAsync(ct);
         await held.CommitAsync(ct);
-        await NotReadyAsync(id);
+        await NotReadyAsync(id, context.User());
         return new();
     }
 
     /// <summary>"Ready to pick" isn't so any more of what this one's on, when the label says to wait or to look first.</summary>
-    private async Task NotReadyAsync(Guid product)
+    private async Task NotReadyAsync(Guid product, ClaimsPrincipal user)
     {
         var now = await sprayings.NowAsync(CancellationToken.None);
         foreach (var p in now.ByPlanting.Where(p => p.Any(s => s.ProductId == product) && Withholding.On(now.Today, p) is not null)) await notifier.WithdrawAsync(PotagerModule.Id, ReadyNotices.About(p.Key.ToString()), ct: CancellationToken.None);
+
+        // Mise goes by the last one it was told of. It's saved here already, so when Mise doesn't answer the spray says it may still be listed there.
+        var told = await db.Harvests.AsNoTracking().Include(h => h.Plant).Where(h => h.InPantryAt != null).ToListAsync(CancellationToken.None);
+        foreach (var last in told.GroupBy(h => h.PlantId).Select(g => g.OrderBy(h => h.PickedOn).ThenBy(h => h.InPantryAt).Last()).Where(now.Withheld))
+        {
+            await using var held = await db.Database.BeginTransactionAsync(CancellationToken.None);
+            await HarvestGrpcService.AloneAsync(db, last.PlantId, CancellationToken.None);
+            var ours = await HarvestGrpcService.OursAsync(db, last.PlantId, CancellationToken.None);
+            if (await pantry.NotReadyAsync(user, last.Plant.Name, ours.Contains, CancellationToken.None)) await db.Harvests.Where(h => h.PlantId == last.PlantId).ExecuteUpdateAsync(s => s.SetProperty(h => h.PantryWanted, false).SetProperty(h => h.InPantryAt, (DateTimeOffset?)null), CancellationToken.None);
+            await held.CommitAsync(CancellationToken.None);
+        }
     }
 
     /// <summary>None is an answer, so zero is kept.</summary>

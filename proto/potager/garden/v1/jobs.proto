@@ -74,6 +74,8 @@ message Job {
   string seen_from = 12;
   // For something to pick: the bed it's in. Empty when it's in none.
   string bed_id = 13;
+  // For something to pick: it was sprayed with something whose days before picking nobody has said, so the label is looked at first.
+  bool check_label = 14;
 }
 
 message ListJobsRequest {}

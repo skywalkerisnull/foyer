@@ -77,7 +77,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     {
         if (due.Contains(new(JobSort.Water, bed))) yield return Mark.NeedsWater;
         if (due.Contains(new(JobSort.Fill, bed))) yield return Mark.NeedsFilling;
-        if (growing.Any(p => due.Contains(new(JobSort.Harvest, p.Id)))) yield return Mark.Ready;
+        if (growing.Any(p => due.Contains(new(JobSort.Harvest, p.Id)) && sprayed.Of(p) is null)) yield return Mark.Ready;
         if (cold.Contains(bed)) yield return Mark.Frost;
         if (growing.Any(p => sprayed.Of(p) is not null) || sprayed.SaysTree(bed).Length > 0) yield return Mark.NoPicking;
     }
@@ -222,7 +222,7 @@ public sealed class GardenGrpcService(PotagerDbContext db, GardenClock clock, Ga
     private static bool Fits(BedPlace place, IReadOnlyList<AreaEntity> areas) => place is not { AreaId: { } its, XCm: { } x, YCm: { } y } || (areas.FirstOrDefault(a => a.Id == its) is { } area && MapGeometry.Inside(x, y, area.WidthCm, area.LengthCm));
 
     private async Task<Bed> ReadAsync(BedEntity bed, CancellationToken ct) =>
-        BedGrpcService.ToContract(bed, await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct), clock.Today, await AreaNames.ReadAsync(db, ct));
+        BedGrpcService.ToContract(bed, await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct), clock.Today, await AreaNames.ReadAsync(db, ct), sprayed: await sprayings.NowAsync(ct));
 
     private static Area ToContract(AreaEntity a) => new() { Id = a.Id.ToString(), Name = a.Name, WidthCm = a.WidthCm, LengthCm = a.LengthCm, NorthDeg = a.NorthDeg, Revision = Revisions.Of(a.UpdatedAt) };
 }

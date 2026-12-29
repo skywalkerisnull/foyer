@@ -42,7 +42,7 @@ public sealed record SprayToRepeat(Guid SprayId, string Product, string Where, D
 /// <param name="From">The first day of this time round. It stays while the job waits, and is another when it comes round again.</param>
 /// <param name="WorseFrom">For a box to fill, when it was first seen to be probably empty.</param>
 /// <param name="SeenFrom">For a box to fill, the moment it was first seen to need it.</param>
-public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateTimeOffset? WorseFrom = null, DateTimeOffset? SeenFrom = null);
+public sealed record DueJob(JobKey Key, string Title, string Detail, bool Pressing, DateOnly From, DateTimeOffset? WorseFrom = null, DateTimeOffset? SeenFrom = null, bool CheckLabel = false);
 
 /// <summary>
 /// What there is to do today, worked out from the garden each time it's asked for. Nothing is stored but the ticks, so a job can't be left over
@@ -101,8 +101,14 @@ public static class JobRules
 
         // A look before it was ready doesn't count now that it is.
         if (last >= ready && today < last.Value.AddDays(PlantingRules.PickAgainAfter)) return null;
-        return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, last >= ready ? last.Value.AddDays(PlantingRules.PickAgainAfter) : ready);
+        var from = last >= ready ? last.Value.AddDays(PlantingRules.PickAgainAfter) : ready;
+        // Nobody knows how long it has to wait, so it isn't said to be ready.
+        if (p.Held is not null) return new(key, CheckLabel(p.Name), where.TrimEnd(' ', '.'), true, from, CheckLabel: true);
+        return new(key, $"Pick {Name(p.Name)}", where + (last >= ready ? $"Last picked {Day(last.Value, today)}" : ready == today ? "Ready from today" : $"Ready since {Day(ready, today)}"), true, from);
     }
+
+    /// <summary>Of something that's ready by its dates, sprayed with something whose days nobody has said.</summary>
+    public static string CheckLabel(string plant) => $"{Name(plant, true)}: check the label before picking";
 
     /// <summary>Never pressing: whether it needs it is theirs to say. Left alone this time, it's gone until it's sprayed again.</summary>
     private static DueJob? Again(SprayToRepeat s, DateOnly? ticked, int ahead, DateOnly today) => ticked is not null || today < s.From.AddDays(-ahead) ? null

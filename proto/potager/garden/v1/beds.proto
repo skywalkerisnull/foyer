@@ -220,7 +220,7 @@ message Growing {
   string plant_name = 2;
   // When it's expected to be ready; empty when that can't be said.
   string ready_on = 3;
-  // Whether that day has come.
+  // Whether that day has come, and nothing it was sprayed with is in the way of picking it. Never set for a day gone by.
   bool ready = 4;
   string variety = 5;
   // Absent when nobody has said whereabouts in the bed it is.

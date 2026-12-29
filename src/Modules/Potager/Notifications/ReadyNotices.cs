@@ -37,7 +37,8 @@ public sealed class ReadyNotices(PotagerDbContext db, INotifier notifier, Garden
                 var lead = to.Lead ?? Kind.Lead!;
                 var due = GardenClock.At(p.ReadyOn.AddDays(-lead.DaysBefore), lead.Time, zone);
                 if (due > now || now - due > Kind.GoodFor) continue;
-                var notice = new Notice(p.ReadyOn <= today ? $"{p.Name}: ready to pick" : $"{p.Name}: ready {JobRules.Day(p.ReadyOn, today)}", (p.Bed is null ? "In the garden." : $"In {p.Bed}.") + (Withholding.On(today, sprayed.ByPlanting[p.Id])?.Unsaid is { } spray ? $" Sprayed {JobRules.Day(spray.On, today)} with {spray.Product}: check the label before picking." : ""), "/potager/jobs", $"ready-{p.Id}", About(p.Id.ToString()), AttentionItem.When(p.ReadyOn, today));
+                var unsaid = Withholding.On(today, sprayed.ByPlanting[p.Id])?.Unsaid;
+                var notice = new Notice(unsaid is not null ? JobRules.CheckLabel(p.Name) : p.ReadyOn <= today ? $"{p.Name}: ready to pick" : $"{p.Name}: ready {JobRules.Day(p.ReadyOn, today)}", (p.Bed is null ? "In the garden." : $"In {p.Bed}.") + (unsaid is null ? "" : $" Sprayed {JobRules.Day(unsaid.On, today)} with {unsaid.Product}.{(p.ReadyOn > today ? $" It's expected {JobRules.Day(p.ReadyOn, today)}." : "")}"), "/potager/jobs", $"ready-{p.Id}", About(p.Id.ToString()), AttentionItem.When(p.ReadyOn, today));
                 // Remembered by its day, so another time or time zone for the reminder doesn't say it twice.
                 if (await notifier.SendOnceAsync(PotagerModule.Id, Kind, to.Subject, p.Id.ToString(), new DateTimeOffset(p.ReadyOn, TimeOnly.MinValue, TimeSpan.Zero), notice, ct)) sent++;
             }

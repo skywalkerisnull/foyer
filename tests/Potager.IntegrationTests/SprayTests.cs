@@ -122,7 +122,7 @@ public sealed partial class SprayTests(Services services)
         await api.AddAsync("/potager/v1/sprays", new { spray = new { productId = (string)oil["id"]!, bedIds = new[] { await api.BedAsync() } }, labelDoesntSay = true });
         page = WebUtility.HtmlDecode(await alex.GetStringAsync("/potager/spray", Ct));
         Assert.Contains("Shed oil", page, StringComparison.Ordinal);
-        Assert.Matches(@"(Today|Yesterday|today|yesterday), \d\d:\d\d\b", page);
+        Assert.Matches(@"(Today|Yesterday|today|yesterday), [A-Z][a-z]+day, \d\d:\d\d\b", page);
         Assert.DoesNotMatch(@"\d [ap]m\b", page);
     }
 

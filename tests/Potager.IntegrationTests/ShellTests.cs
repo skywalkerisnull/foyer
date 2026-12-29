@@ -357,10 +357,12 @@ public partial class ShellTests(Services services)
 
         // It's asked in the garden's words, about what's really there.
         await HeldAsync("delete_harvest", new() { ["harvestId"] = (string)harvest["id"]!, ["pickedOn"] = Garden.Day(0) }, $"Remove the harvest of “Basil” on {Garden.Day(0)}: 2 bunches, recorded by “Test”.");
+        Assert.Contains("\"ready\": true", await CallAsync("list_plantings"));
         var copper = (string)JsonNode.Parse(await CallAsync("add_spray_product", new() { ["name"] = "Copper", ["daysBeforePicking"] = 1 }))!["id"]!;
         var spray = JsonNode.Parse(await CallAsync("record_spray", new() { ["productId"] = copper, ["bedIds"] = new[] { id } }))!;
         Assert.StartsWith("No picking until ", (string)spray["noPicking"]!, StringComparison.Ordinal);
         Assert.Contains("Basil, Herb pot", await CallAsync("list_sprays"));
+        foreach (var tool in (string[])["list_plantings", "list_beds", "get_garden_map"]) Assert.DoesNotContain("\"ready\": true", await CallAsync(tool));
         await HeldAsync("remove_spray", new() { ["sprayId"] = (string)spray["id"]! }, $"Remove the spraying of “Copper” on “Herb pot” at {DateTimeOffset.Parse((string)spray["sprayedAt"]!, System.Globalization.CultureInfo.InvariantCulture).UtcDateTime:yyyy-MM-dd HH:mm} UTC. Its warning about picking goes too.");
         var wait = (string)JsonNode.Parse(await CallAsync("tell_me_when_to_spray"))!["id"]!;
         await CallAsync("stop_waiting_to_spray", new() { ["waitId"] = wait });

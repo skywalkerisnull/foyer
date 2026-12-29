@@ -192,7 +192,7 @@
                 <g class="marks">
                     @foreach (var (mark, i) in GardenText.Marks.Where(m => bed.Marks.Contains(m.Value)).Select((m, i) => (m, i)))
                     {
-                        <g transform="translate(@N(26 * i - 13 * (bed.Marks.Count - 1)) -20)"><circle r="12" /><use href="#i-@mark.Icon" x="-8" y="-8" width="16" height="16" /></g>
+                        <g data-mark="@(mark.Value == Mark.Ready ? bed.Id : null)" transform="translate(@N(26 * i - 13 * (bed.Marks.Count - 1)) -20)"><circle r="12" /><use href="#i-@mark.Icon" x="-8" y="-8" width="16" height="16" /></g>
                     }
                 </g>
             }

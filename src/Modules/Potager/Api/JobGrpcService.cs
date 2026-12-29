@@ -16,7 +16,7 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
     {
         var (today, ct) = (clock.Today, context.CancellationToken);
         var due = await TodaysJobs.DueAsync(db, await boxes.NowAsync(ct), conditions, clock, sprayings, ct);
-        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom)) } };
+        var response = new ListJobsResponse { Jobs = { due.Select(j => ToContract(j.Key, j.Title, j.Detail, j.Pressing, j.From, j.WorseFrom, j.SeenFrom, j.CheckLabel)) } };
         Guid[] picks = [.. due.Where(j => j.Key.Sort == JobSort.Harvest).Select(j => j.Key.About)];
         if (picks.Length > 0)
         {
@@ -115,8 +115,8 @@ public sealed class JobGrpcService(PotagerDbContext db, GardenClock clock, Garde
         _ => await db.Plantings.Where(p => p.Id == key.About).Select(p => p.Plant.Name).FirstOrDefaultAsync(ct) is { } picked ? "Pick " + JobRules.Name(picked) : null,
     };
 
-    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateTimeOffset? worse = null, DateTimeOffset? seen = null) =>
-        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = Moment(worse), SeenFrom = Moment(seen) };
+    private static Job ToContract(JobKey key, string title, string detail, bool pressing, DateOnly? from = null, DateTimeOffset? worse = null, DateTimeOffset? seen = null, bool check = false) =>
+        new() { Id = key.ToString(), Kind = (JobKind)key.Sort, Title = title, Detail = detail, AboutId = key.About.ToString(), Pressing = pressing, DueFrom = from.Day(), WorseFrom = Moment(worse), SeenFrom = Moment(seen), CheckLabel = check };
 
     private static string Moment(DateTimeOffset? at) => at?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) ?? "";
 }

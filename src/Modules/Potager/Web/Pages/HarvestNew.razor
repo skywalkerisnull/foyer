@@ -25,7 +25,7 @@
                 </Field>
                 @if (trees.Count > 0)
                 {
-                    <Field Id="tree" Label="From a tree" Hint="For what's picked from the tree itself. Not said, and not recorded as growing anywhere, it's held to what every tree was sprayed with." Error="@Error("tree_id")">
+                    <Field Id="tree" Label="From a tree" Hint="Choose the tree if it came from one. If you don't, and Foyer doesn't know where it grows, every sprayed tree's days apply." Error="@Error("tree_id")">
                         <select class="box" id="tree" name="Form.Tree" aria-describedby="tree-hint tree-error">
                             <option value="">Not said</option>
                             @foreach (var t in trees) { <option value="@t.Id" data-picks=" @t.Id" selected="@(t.Id == Form.Tree)">@JobRules.In(t.Name, t.AreaName)@(sprays.NoPicking.FirstOrDefault(n => n.PlantingId.Length == 0 && n.BedId == t.Id) is { } held ? " · " + held.Says : "")</option> }

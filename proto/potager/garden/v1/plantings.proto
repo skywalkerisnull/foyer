@@ -94,7 +94,7 @@ message Planting {
   Start start = 7;
   // When to expect the first of it.
   string ready_on = 8;
-  // Whether that day has come and it isn't finished. Output only.
+  // Whether that day has come, it isn't finished, and nothing it was sprayed with is in the way of picking it. Output only.
   bool ready = 9;
   // Empty while it's growing.
   string finished_on = 10;

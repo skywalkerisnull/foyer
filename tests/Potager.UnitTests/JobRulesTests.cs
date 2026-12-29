@@ -39,8 +39,9 @@ public class JobRulesTests
         PlantToPick tomatoes = new(Id, "Tomatoes", "Back fence", Today.AddDays(-3), null);
         Assert.Single(Due(pick: tomatoes));
         Assert.Empty(Due(pick: tomatoes with { Held = Held(3) }));
-        // Nobody knows how long: it's ready, and there's something to look at first.
-        Assert.StartsWith("Sprayed today with Copper: check the label before picking. Back fence.", Assert.Single(Due(pick: tomatoes with { Held = Held(null) })).Detail, StringComparison.Ordinal);
+        // Nobody knows how long: there's something to look at first, and it isn't said to be ready.
+        var job = Assert.Single(Due(pick: tomatoes with { Held = Held(null) }));
+        Assert.Equal(("Tomatoes: check the label before picking", "Sprayed today with Copper: check the label before picking. Back fence", true), (job.Title, job.Detail, job.CheckLabel));
     }
 
     [Fact]

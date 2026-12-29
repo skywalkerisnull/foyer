@@ -95,9 +95,15 @@ public sealed partial class SprayDiaryTests(Services services)
         var bed = await api.BedAsync();
         var planting = await api.PlantingAsync("Tomatoes", bed, 60, -2);
         Assert.Equal("PANTRY_READY", (string)(await PickAsync(api, planting, pantry: true))["pantry"]!);
-        // Mise was told, and Foyer doesn't take it back: it says so.
+        async Task<bool> ListedAsync() => (await api.ReadAsync("/mise/v1/pantry-items")).All("items").Any(i => ((string)i!["name"]!).StartsWith("Tomato", StringComparison.OrdinalIgnoreCase) && (bool?)i["inSeason"] == true);
+        Assert.True(await ListedAsync());
         var spray = await SprayAsync(api, await ProductAsync(api, days: days), [bed], unsaid: days is null);
-        Assert.Equal("Mise may still list tomatoes as ready in the garden.", (string)spray["pantryNote"]!);
+        Assert.Equal((false, ""), (await ListedAsync(), (string?)spray["pantryNote"] ?? ""));
+        // The one picked before the spray can't put it back there while the days run.
+        var first = (await api.ReadAsync(Harvests)).All("harvests").Single()!;
+        Assert.Equal((false, false), ((bool?)first["inPantry"] ?? false, (bool?)first["forPantry"] ?? false));
+        await api.AddAsync($"{Harvests}/{(string)first["id"]!}:putInPantry", new { });
+        Assert.False(await ListedAsync());
 
         var early = await PickAsync(api, planting, pantry: true);
         Assert.Equal("PANTRY_UNSPECIFIED", (string?)early["pantry"] ?? "PANTRY_UNSPECIFIED");
@@ -278,6 +284,59 @@ public sealed partial class SprayDiaryTests(Services services)
         Assert.Equal(1, await RunAsync<ReadyNotices>(foyer, n => n.RunOnceAsync(Ct)));
         Assert.Equal((0, 1), (await JobsAsync(api, "Pick tomatoes"), await JobsAsync(api, "Pick beans")));
         Assert.Contains((await api.ReadAsync($"/v1/calendar?first_day={Garden.Day(0)}&last_day={Garden.Day(10)}")).All("entries"), e => ((string)e!["title"]!, (string)e["firstDay"]!) == ("The label's days are over", Garden.Day(4)));
+    }
+
+    [Fact]
+    public async Task Whats_ready_in_mise_by_someones_own_note_is_left_and_said()
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        var bed = await api.BedAsync();
+        await PickAsync(api, await api.PlantingAsync("Tomatoes", bed, 60, -2), pantry: true);
+        var item = (await api.ReadAsync("/mise/v1/pantry-items")).All("items").Single(i => (string)i!["location"]! == "PANTRY_LOCATION_GARDEN")!;
+        (await api.PutAsJsonAsync("/mise/v1/pantry-items/" + (string)item["id"]!, new { name = "Tomatoes", location = "PANTRY_LOCATION_GARDEN", note = "By the gate", inSeason = true }, Ct)).EnsureSuccessStatusCode();
+        var spray = await SprayAsync(api, await ProductAsync(api), [bed]);
+        Assert.Equal("Mise may still list tomatoes as ready in the garden.", (string)spray["pantryNote"]!);
+        Assert.True((bool)(await api.ReadAsync("/mise/v1/pantry-items")).All("items").Single(i => (string)i!["id"]! == (string)item["id"]!)!["inSeason"]!);
+    }
+
+    /// <summary>Everywhere that says what's ready, on the day it is: the API, the pages, home, the calendar, search, what people are told and Mise.</summary>
+    [Theory, InlineData(3), InlineData(null)]
+    public async Task What_a_spray_is_in_the_way_of_is_nowhere_said_to_be_ready(int? days)
+    {
+        await using var foyer = await Garden.StartAsync(services, false);
+        using var api = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        var time = DateTime.UtcNow.AddHours(10).AddMinutes(-1).ToString("HH:mm", CultureInfo.InvariantCulture);
+        (await api.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "potager.ready", enabled = true, lead = new { daysBefore = 0, time } } } }, Ct)).EnsureSuccessStatusCode();
+        await Task.Delay(TimeSpan.FromSeconds(1), Ct);
+        await api.AreaAsync();
+        var bed = await api.BedAsync();
+        await api.AddAsync($"/potager/v1/beds/{bed}:place", new { widthCm = 200, lengthCm = 100, placement = new { xCm = 300, yCm = 300 }, revision = (string)(await api.ReadAsync("/potager/v1/garden")).All("beds").Single()!["revision"]! });
+        var planting = await api.PlantingAsync("Tomatoes", bed, 60, 0);
+        async Task<string> SaidAsync()
+        {
+            List<string> said = [];
+            foreach (var path in (string[])["/potager/v1/garden", "/potager/v1/beds", "/potager/v1/beds/" + bed, "/potager/v1/plantings", "/potager/v1/jobs", "/v1/attention", $"/v1/calendar?first_day={Garden.Day(0)}&last_day={Garden.Day(1)}"]) said.Add($"{path} {(await api.ReadAsync(path)).ToJsonString()}");
+            said.Add("search " + (await api.AddAsync("/v1/search", new { q = "tomatoes" })).ToJsonString());
+            foreach (var path in (string[])["/", "/calendar", "/potager/garden", "/potager/beds/" + bed, "/potager/plantings/" + planting, "/potager/jobs", "/potager/harvests/new"]) said.Add($"{path} {await alex.GetStringAsync(path, Ct)}");
+            // The page with nothing to do says what jobs there are.
+            return string.Join("\n", said).Replace("what's ready to pick, and", "", StringComparison.Ordinal).Replace("what&#x27;s ready to pick, and", "", StringComparison.Ordinal);
+        }
+
+        Regex ready = new("ready to pick|\"ready\":true|MARK_READY|Pick tomatoes|Tomatoes ready|Ready (from|since)", RegexOptions.IgnoreCase);
+        // First that each of them would be caught.
+        Assert.Equal(6, ready.Matches(await SaidAsync()).Select(m => m.Value.ToUpperInvariant()).Select(m => m.StartsWith("READY ", StringComparison.Ordinal) && !m.EndsWith("PICK", StringComparison.Ordinal) ? "READY FROM" : m).Distinct().Count());
+
+        await SprayAsync(api, await ProductAsync(api, days: days), [bed], unsaid: days is null);
+        var now = await SaidAsync();
+        foreach (var line in now.Split('\n')) Assert.DoesNotMatch(ready, line);
+        Assert.Contains(days is null ? "Tomatoes: check the label before picking" : "No picking until", now, StringComparison.Ordinal);
+        Assert.Contains("Tomatoes: not to be picked yet", now, StringComparison.Ordinal);
+        await RunAsync<ReadyNotices>(foyer, n => n.RunOnceAsync(Ct));
+        Assert.All(foyer.Pushes.Sent, p => Assert.DoesNotMatch(ready, p.Notice.Title));
+        await PickAsync(api, planting, pantry: true);
+        Assert.DoesNotContain((await api.ReadAsync("/mise/v1/pantry-items")).All("items"), i => ((string)i!["name"]!).StartsWith("Tomato", StringComparison.OrdinalIgnoreCase) && (bool?)i["inSeason"] == true);
     }
 
     [Fact]

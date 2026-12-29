@@ -35,16 +35,22 @@ internal sealed class GardenDates(PotagerClient api) : IDates
     public string Module => PotagerModule.Id;
 
     [Rpc("ListPlantings", "GetPlantingGuide", "ListSprays")]
-    public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct) =>
-    [
-        // Two rows of the same thing in one bed are one thing to look at.
-        .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct: ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId)).Select(g => g.First())
-            .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, $"{p.PlantName} ready", p.NoPicking.Length > 0 ? $"{GardenText.In(p)}. {p.NoPicking}" : GardenText.In(p), "/potager/plantings/" + p.Id)),
-        // Only once every day that was asked for is known.
-        .. (await api.SpraysAsync(ct: ct)).NoPicking.Where(h => h.AskProductId.Length == 0 && string.CompareOrdinal(h.Until, Iso(first)) >= 0 && string.CompareOrdinal(h.Until, Iso(last)) <= 0)
-            .Select(h => new DatedItem(DateOnly.ParseExact(h.Until, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, "The label's days are over", h.Name, h.PlantingId.Length > 0 ? "/potager/plantings/" + h.PlantingId : "/potager/beds/" + h.BedId)),
-        .. (await api.GuideAsync(ct: ct)).Advice.Where(p => p.Plant.Chosen).SelectMany(p => LastDays(p, first, last)),
-    ];
+    public async Task<IReadOnlyList<DatedItem>> GetAsync(DateOnly first, DateOnly last, ClaimsPrincipal user, CancellationToken ct)
+    {
+        var sprayed = (await api.SpraysAsync(ct: ct)).NoPicking;
+        // Whether a spray is still in the way on the day it's expected.
+        bool Held(Planting p) => sprayed.Any(h => h.PlantingId == p.Id && (h.AskProductId.Length > 0 || string.CompareOrdinal(h.Until, p.ReadyOn) > 0));
+        return
+        [
+            // Two rows of the same thing in one bed are one thing to look at.
+            .. (await api.PlantingsAsync(growing: true, Iso(first), Iso(last), ct: ct)).GroupBy(p => (p.ReadyOn, p.PlantId, p.BedId, Held(p))).Select(g => g.First())
+                .Select(p => new DatedItem(DateOnly.ParseExact(p.ReadyOn, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, Held(p) ? $"{p.PlantName}: not to be picked yet" : $"{p.PlantName} ready", p.NoPicking.Length > 0 ? $"{GardenText.In(p)}. {p.NoPicking}" : GardenText.In(p), "/potager/plantings/" + p.Id)),
+            // Only once every day that was asked for is known.
+            .. sprayed.Where(h => h.AskProductId.Length == 0 && string.CompareOrdinal(h.Until, Iso(first)) >= 0 && string.CompareOrdinal(h.Until, Iso(last)) <= 0)
+                .Select(h => new DatedItem(DateOnly.ParseExact(h.Until, "yyyy-MM-dd", CultureInfo.InvariantCulture), null, "The label's days are over", h.Name, h.PlantingId.Length > 0 ? "/potager/plantings/" + h.PlantingId : "/potager/beds/" + h.BedId)),
+            .. (await api.GuideAsync(ct: ct)).Advice.Where(p => p.Plant.Chosen).SelectMany(p => LastDays(p, first, last)),
+        ];
+    }
 
     /// <summary>The end of its months, each time they come round. Not of the run it's already in for.</summary>
     internal static IEnumerable<DatedItem> LastDays(PlantNow p, DateOnly first, DateOnly last)
@@ -82,7 +88,7 @@ internal sealed class GardenAttention(PotagerClient api, GardenClock clock) : IA
                select new AttentionItem(j.Title, j.Detail, "/potager/jobs", "Say", j.AboutId, "boxes-new"),
             .. from j in jobs
                where j.Pressing && j.Kind != JobKind.Fill && user.May(j.Kind == JobKind.Harvest ? PotagerPolicies.Harvests : PotagerPolicies.Plan)
-               select new AttentionItem(j.Title, j.Detail, Do(j), j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? ReadyNotices.About(j.AboutId) : null),
+               select new AttentionItem(j.Title, j.Detail, Do(j), j.CheckLabel ? "Look" : j.Kind == JobKind.Harvest ? "Pick" : "Plant", Occasion(j, clock.Today), j.Kind == JobKind.Harvest ? ReadyNotices.About(j.AboutId) : null),
         ];
     }
 

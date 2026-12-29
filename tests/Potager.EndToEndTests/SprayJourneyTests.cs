@@ -95,6 +95,10 @@ public class SprayJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("#outlook")).ToContainTextAsync("You'll be told once");
         await page.GetByRole(AriaRole.Link, new() { Name = "I've sprayed" }).TapAsync();
         await page.GetByLabel("What", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Shed oil · no days before picking recorded" });
+        // A tick box stands beside its words, in the middle of them.
+        var (box, words) = (await page.Locator("[name=beds]").First.BoundingBoxAsync(), await page.Locator("[name=beds]+span").First.BoundingBoxAsync());
+        Assert.InRange(words!.X - box!.X - box.Width, 8, 16);
+        Assert.InRange(words.Y + words.Height / 2 - box.Y - box.Height / 2, -2, 2);
         await page.GetByText("Only some of what's in a bed").TapAsync();
         await page.GetByRole(AriaRole.Checkbox, new() { Name = "Tomatoes", Exact = true }).CheckAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Save" }).TapAsync();

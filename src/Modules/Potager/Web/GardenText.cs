@@ -84,8 +84,9 @@ internal static class GardenText
     public static string Named(DateOnly day, DateOnly today) => SprayRules.Day(day, today) is var said ? char.ToUpper(said[0], Here) + said[1..] : "";
 
     /// <summary>"Yesterday, Monday, 7:30 am", at home.</summary>
-    public static string Moment(string at, GardenClock clock) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture) is var when
-        ? $"{Named(clock.DayOf(when), clock.Today)}, {TimeZoneInfo.ConvertTime(when, clock.Zone).ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant()}" : "";
+    /// <param name="within">In the middle of a sentence: "yesterday, Monday, 7:30 am".</param>
+    public static string Moment(string at, GardenClock clock, bool within = false) => DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture) is var when
+        ? $"{(within ? SprayRules.Day(clock.DayOf(when), clock.Today) : Named(clock.DayOf(when), clock.Today))}, {TimeZoneInfo.ConvertTime(when, clock.Zone).ToString(Wording.Time, System.Globalization.CultureInfo.InvariantCulture).ToLowerInvariant()}" : "";
 
     public static string Withheld(SprayProduct p) => !p.HasWithholdingDays ? "no days before picking recorded" : p.WithholdingDays switch { 0 => "no wait before picking", 1 => "1 day before picking", var days => $"{days} days before picking" };
 
@@ -116,8 +117,9 @@ internal static class GardenText
 
     public static (Layout Value, string Name)[] Layouts { get; } = [(Layout.Unspecified, "Not said"), (Layout.Block, "A block"), (Layout.Rows, "Rows")];
 
-    /// <summary>"12 plants · Ready from Sat 3 January".</summary>
-    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), g.NoPicking, Ready(g.ReadyOn, g.Ready, today), g.NeedsSupport ? "Nothing to climb yet" : ""]).Where(t => t.Length > 0));
+    /// <summary>"12 plants · Ready from Sat 3 January". While a spray's in the way it's only expected, and once it would be ready only the spray is said.</summary>
+    public static string Growing(Growing g, DateOnly today) => string.Join(" · ", ((string[])[Count(g.Count), g.NoPicking.TrimEnd('.'),
+        g.NoPicking.Length == 0 ? Ready(g.ReadyOn, g.Ready, today) : Day(g.ReadyOn) is { } by && by > today ? $"Expected {JobRules.Day(by, today)}" : "", g.NeedsSupport ? "Nothing to climb yet" : ""]).Where(t => t.Length > 0));
     public static string Count(int n) => n switch { 0 => "", 1 => "1 plant", _ => $"{n:#,0} plants" };
 
     /// <summary>Not the whole of its bed.</summary>

@@ -391,7 +391,9 @@ public sealed partial class SprayDiaryTests
         var diary = await alex.GetStringAsync("/potager/spray", Ct);
         Assert.DoesNotContain("action=\"/potager/spray/delete\"", diary, StringComparison.Ordinal);
         Assert.Contains($"/potager/spray/{spray}/remove", diary, StringComparison.Ordinal);
-        Assert.Contains("That goes with it.", await alex.GetStringAsync($"/potager/spray/{spray}/remove", Ct), StringComparison.Ordinal);
+        var remove = await alex.GetStringAsync($"/potager/spray/{spray}/remove", Ct);
+        Assert.Contains("That goes with it.", remove, StringComparison.Ordinal);
+        Assert.Matches("Back fence, (today|yesterday), [A-Z]", remove);
         using var robin = await foyer.SignInAsync("child-robin");
         Assert.NotEqual(HttpStatusCode.OK, (await robin.GetAsync($"/potager/spray/{spray}/remove", Ct)).StatusCode);
     }

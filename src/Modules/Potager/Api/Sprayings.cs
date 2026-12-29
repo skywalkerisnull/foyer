@@ -14,6 +14,13 @@ public sealed record SpraysNow(DateOnly Today, ILookup<Guid, Sprayed> ByPlanting
     public string Says(PlantingEntity p) => Of(p)?.Says(Today) ?? "";
     public string SaysTree(Guid bed) => Trees.TryGetValue(bed, out var tree) ? Withholding.On(Today, tree.Its)?.Says(Today) ?? "" : "";
 
+    /// <summary>Whether what a harvest came from couldn't be picked again now.</summary>
+    public bool Withheld(HarvestEntity h)
+    {
+        ArgumentNullException.ThrowIfNull(h);
+        return Picked(new() { PlantId = h.PlantId, PlantingId = h.PlantingId, TreeId = h.TreeId, PickedOn = Today, RecordedAt = DateTimeOffset.MaxValue }) is not null;
+    }
+
     /// <summary>
     /// What was in the way of a harvest the day it was picked, in words; null for nothing. One that doesn't say what it came from may be of any of its plant that was still in, or, when none is recorded as growing anywhere, from any tree.
     /// </summary>

@@ -33,6 +33,20 @@
     return 'No picking until at least ' + new Intl.DateTimeFormat('en-AU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(Date.UTC(year, month - 1, day + +days + 1)) + ', by the days this phone has';
   }
 
+  // It was ready when the page was kept, and now it's sprayed: neither its line, its job, its bed nor the map goes on saying so.
+  const READY = 'Ready to pick';
+  function notReady(its, bed) {
+    const [name, about] = [its.querySelector('strong'), its.querySelector('small')];
+    if (about) about.textContent = about.textContent.split(' · ').filter(said => said !== READY).join(' · ');
+    const held = said => said.replace(/Pick (.)(.*)$/, (_, first, rest) => `${first.toUpperCase()}${rest}: not to be picked yet`);
+    if (name) name.textContent = held(name.textContent);
+    its.parentElement.querySelectorAll(':scope>.btns [aria-label]').forEach(button => button.setAttribute('aria-label', held(button.getAttribute('aria-label'))));
+    const all = its.closest('section');
+    if (!all || [...all.querySelectorAll('[data-picks] small')].some(small => small.textContent.split(' · ').includes(READY))) return;
+    for (const mark of all.querySelectorAll('.marked')) if (mark.textContent.trim() === READY) mark.remove();
+    document.querySelectorAll(`[data-mark="${bed}"]`).forEach(mark => mark.remove());
+  }
+
   foyer.canWait([
     { url: JOB,
       label: form => form.querySelector('button').getAttribute('aria-label'),
@@ -96,8 +110,9 @@
         for (const its of document.querySelectorAll('[data-picks]')) {
           const [planting, bed] = its.dataset.picks.split(' ');
           if (!beds.includes(bed) && !plantings.includes(planting)) continue;
-          if (its instanceof HTMLOptionElement) its.textContent += ` · ${says}`;
-          else its.append(Object.assign(document.createElement('p'), { className: 'marked', textContent: `${says}. The spray is ${WAITS}.` }));
+          if (its instanceof HTMLOptionElement) { its.textContent += ` · ${says}`; continue; }
+          notReady(its, bed);
+          its.append(Object.assign(document.createElement('p'), { className: 'marked', textContent: `${says}. The spray is ${WAITS}.` }));
         }
       } },
   ]);

@@ -7,7 +7,7 @@
     <div class="wrap narrow">
         <div class="head"><h1>Remove this spray?</h1></div>
         <section>
-            <p><strong>@spray.ProductName</strong>, @spray.Where, @GardenText.Moment(spray.SprayedAt, Clock).</p>
+            <p><strong>@spray.ProductName</strong>, @spray.Where, @GardenText.Moment(spray.SprayedAt, Clock, within: true).</p>
             @if (spray.NoPicking.Length > 0) { <p>@spray.NoPicking <strong>That goes with it.</strong></p> }
             <p>Only for one recorded by mistake.</p>
             <form method="post" action="/potager/spray/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@spray.Id" /><div class="btns"><button class="btn danger">Remove</button><a class="btn" href="/potager/spray#diary">Keep it</a></div></form>

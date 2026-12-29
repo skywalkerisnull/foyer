@@ -64,6 +64,27 @@ public sealed class MisePantry(HttpClient http, IParts parts, ILogger<MisePantry
         }
     }
 
+    /// <summary>Says it isn't ready after all, on an item with a note of ours: anyone else's is theirs. Whether Mise now has none of ours that says it is.</summary>
+    public async Task<bool> NotReadyAsync(ClaimsPrincipal user, string plant, Func<string, bool> ours, CancellationToken ct)
+    {
+        if (await StateAsync(user, ct) != Pantry.Ready) return false;
+        try
+        {
+            using var asked = await http.GetAsync(Items, ct);
+            if (No(asked) is not null || (await asked.Content.ReadFromJsonAsync<List>(ct))?.Items is not { } items) return false;
+            var there = items.FirstOrDefault(i => i is { Id.Length: > 0, Location: Garden } && i.Key == Key(plant));
+            if (there is not { InSeason: true }) return true;
+            if (!ours(there.Note ?? "")) return false;
+            using var put = await http.PutAsJsonAsync($"{Items}/{Uri.EscapeDataString(there.Id!)}", there with { Key = null, InSeason = false }, ct);
+            return put.StatusCode == HttpStatusCode.NotFound || No(put) is null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            log.LogWarning(ex, "Mise wasn't told that something can't be picked.");
+            return false;
+        }
+    }
+
     /// <summary>What an answer that isn't a yes comes to. Not found is how a part that's off, or closed to them, answers.</summary>
     private Pantry? No(HttpResponseMessage answer)
     {

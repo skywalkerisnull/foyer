@@ -8,14 +8,15 @@ using Potager.Rules;
 namespace Potager.Api;
 
 [Authorize(Policy = Policies.Member)]
-public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier) : BedService.BedServiceBase
+public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Gardeners gardeners, Boxes boxes, INotifier notifier, Sprayings sprayings) : BedService.BedServiceBase
 {
     public override async Task<ListBedsResponse> ListBeds(ListBedsRequest request, ServerCallContext context)
     {
         var beds = await db.Beds.AsNoTracking().OrderBy(b => b.NameKey).ToListAsync(context.CancellationToken);
         var growing = (await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId != null).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(context.CancellationToken)).ToLookup(p => p.BedId!.Value);
         var now = await boxes.NowAsync(context.CancellationToken);
-        return new() { Beds = { beds.Select(b => ToContract(b, growing[b.Id], clock.Today, now.Areas, water: now.All.TryGetValue(b.Id, out var box) ? boxes.ToContract(box, now) : null)) } };
+        var sprayed = await sprayings.NowAsync(context.CancellationToken);
+        return new() { Beds = { beds.Select(b => ToContract(b, growing[b.Id], clock.Today, now.Areas, water: now.All.TryGetValue(b.Id, out var box) ? boxes.ToContract(box, now) : null, sprayed: sprayed)) } };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -95,7 +96,7 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         await held.CommitAsync(ct);
         if (box && bed.ReservoirLitres is null) await WithdrawAsync();
         var growing = await db.Plantings.AsNoTracking().Include(p => p.Plant).Where(p => p.FinishedOn == null && p.BedId == bed.Id).OrderBy(p => p.StartedOn).ThenBy(p => p.Id).ToListAsync(ct);
-        return new() { Bed = ToContract(bed, growing, clock.Today, await AreaNames.ReadAsync(db, ct)) };
+        return new() { Bed = ToContract(bed, growing, clock.Today, await AreaNames.ReadAsync(db, ct), sprayed: await sprayings.NowAsync(ct)) };
     }
 
     [Authorize(Policy = PotagerPolicies.Plan)]
@@ -134,11 +135,12 @@ public sealed class BedGrpcService(PotagerDbContext db, GardenClock clock, Garde
         bed.HasFloat = said.HasFloat && bed.ReservoirLitres is not null;
     }
 
+    // Without what was sprayed nothing is said to be ready: that isn't known, or it's of a day gone by.
     internal static Bed ToContract(BedEntity b, IEnumerable<PlantingEntity> growing, DateOnly today, AreaNames areas, IEnumerable<Mark>? marks = null, Water? water = null, Func<PlantingEntity, bool>? needs = null, SpraysNow? sprayed = null) => new()
     {
         Id = b.Id.ToString(), Name = b.Name, Kind = (BedKind)b.Kind, Size = b.Size, Sun = (Sun)b.Sun, Note = b.Note, WaterEveryDays = b.WaterEveryDays ?? 0, FeedEveryWeeks = b.FeedEveryWeeks ?? 0, ReservoirLitres = b.ReservoirLitres ?? 0, HasFloat = b.HasFloat, Water = water,
         Shape = (BedShape)b.Shape, WidthCm = b.WidthCm ?? 0, LengthCm = b.LengthCm ?? 0, Placement = b is { AreaId: { } area, XCm: { } x, YCm: { } y, TurnDeg: { } turn } ? new() { AreaId = area.ToString(), XCm = x, YCm = y, TurnDeg = turn } : null, AreaName = areas.Of(b),
         Revision = Revisions.Of(b.UpdatedAt), Marks = { marks ?? [] }, NoPicking = sprayed?.SaysTree(b.Id) ?? "",
-        Growing = { growing.Select(p => new Growing { NoPicking = sprayed?.Says(p) ?? "", NeedsSupport = needs?.Invoke(p) == true, PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Count = p.Count ?? 0, FamilyName = Rotation.Name((Family)p.Plant.Family) }) },
+        Growing = { growing.Select(p => new Growing { NoPicking = sprayed?.Says(p) ?? "", NeedsSupport = needs?.Invoke(p) == true, PlantingId = p.Id.ToString(), PlantName = p.Plant.Name, ReadyOn = p.ReadyOn.Day(), Ready = sprayed is not null && sprayed.Of(p) is null && PlantingRules.IsReady(p.ReadyOn, p.FinishedOn, today), Variety = p.Variety, Patch = p.Plot is { } plot ? BedPlots.ToContract(plot) : null, Count = p.Count ?? 0, FamilyName = Rotation.Name((Family)p.Plant.Family) }) },
     };
 }

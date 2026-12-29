@@ -159,9 +159,13 @@ public class OfflineGardenTests(Services services, Browser browser)
         await Expect(page.Locator("#days")).ToBeHiddenAsync();
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("Sprayed: Copper, Back fence");
+        // It was ready when the page was kept.
+        await Expect(page.Locator("main")).Not.ToContainTextAsync("Ready to pick");
         // Where there's something to pick, too. The home may have other days by now, so it says whose these are.
         await GoAsync(foyer, page, "jobs");
         await Expect(page.Locator("main")).ToContainTextAsync("by the days this phone has. The spray is waiting to send.");
+        await Expect(page.Locator("main")).ToContainTextAsync("Tomatoes: not to be picked yet");
+        await Expect(page.Locator("main")).Not.ToContainTextAsync("Pick tomatoes");
 
         // The same day as the server will say, before it has heard.
         var until = DateTime.UtcNow.AddHours(10).AddDays(3).ToString("dddd d MMMM", System.Globalization.CultureInfo.GetCultureInfo("en-AU"));
