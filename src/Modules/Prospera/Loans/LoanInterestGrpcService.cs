@@ -35,7 +35,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
         // Its offsets at any time. One that is closed since still held what it held, and one that became something else was one for its time.
         var named = terms.Offsets.Where(o => !(o.From > today)).Select(o => o.OffsetId).ToHashSet();
         var ended = terms.Offsets.Where(o => o.To is not null).Select(o => o.OffsetId).ToHashSet();
-        var offsets = await db.Accounts.AsNoTracking().Where(a => named.Contains(a.Id) && (a.Kind == AccountKind.Offset || ended.Contains(a.Id)) && a.Source == BalanceSource.Transactions).OrderBy(a => a.Id).ToListAsync(ct);
+        var offsets = await db.Accounts.AsNoTracking().Where(a => named.Contains(a.Id) && (a.Kind == AccountKind.Transaction || a.Kind == AccountKind.Savings || a.Kind == AccountKind.Offset || ended.Contains(a.Id)) && a.Source == BalanceSource.Transactions).OrderBy(a => a.Id).ToListAsync(ct);
         var elsewhere = (await db.AccountOffsets.AsNoTracking().Where(o => named.Contains(o.OffsetId) && o.LoanId != id).ToListAsync(ct)).ToLookup(o => o.OffsetId, o => o.Days);
         var ids = offsets.Select(o => o.Id).Append(id).ToList();
         var entries = (await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date <= today).OrderBy(t => t.Date).ThenBy(t => t.Id)
@@ -68,7 +68,7 @@ public sealed class LoanInterestGrpcService(ProsperaDbContext db, HouseholdClock
             terms.ChargeDay ?? 1, charges, corrections, entries[id].Max(e => e.On), terms.FixedUntil));
         return ToMessage(check, terms.RateSteps.Min(s => s.From), offsets, terms.Offsets.Where(o => named.Contains(o.OffsetId)));
 
-        IEnumerable<DaySpan> DaysOf(AccountEntity account) => terms.Offsets.Where(o => o.OffsetId == account.Id && (account.Kind == AccountKind.Offset || o.To is not null)).Select(o => o.Days);
+        IEnumerable<DaySpan> DaysOf(AccountEntity account) => terms.Offsets.Where(o => o.OffsetId == account.Id && (account.Kind.HoldsCash() || o.To is not null)).Select(o => o.Days);
 
         Ledger Ledger(AccountEntity account)
         {

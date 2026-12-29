@@ -188,9 +188,16 @@ else if (closed.Count > 0)
             (refused, onEnvelopes) = (goals.ForecastRefused, goals.Goals.Any(GoalText.IsEnvelope));
         }
 
+        var loans = every.Where(a => a.ClosedOn is null && a.IsLoan()).ToList();
+        var terms = await Task.WhenAll(loans.Select(l => Api.GetAccountTermsAsync(l.Id)));
+        foreach (var (loan, own) in loans.Zip(terms)) foreach (var offset in own.Loan?.OffsetAccountIds ?? []) loanOf[offset] = loan.Name;
+
         groups = AccountGroups.Of(open, at.By);
 all = every;
     }
+
+    /// <summary>The name of the loan that each account is an offset of today, by the account's id.</summary>
+    private readonly Dictionary<string, string> loanOf = [];
 
     private bool IsShown(Account account) => Sign is null || (Sign == "debts" ? account.BalanceCents < 0 : account.BalanceCents > 0);
 
@@ -198,5 +205,5 @@ all = every;
         !account.HasBalanceCents ? null : person is null ? account.BalanceCents : AccountText.Parts(account, account.BalanceCents).GetValueOrDefault(person.Id);
 
     private RenderFragment Meta(Account account) =>
-        @<span class="row-meta acc-meta"><AccountOwners Account="account" People="people" Short="true" /><span>@AccountText.Name(account.Kind)</span>@if (AccountText.Where(account) is { Length: > 0 } where) { <span>@where</span> }</span>;
+        @<span class="row-meta acc-meta"><AccountOwners Account="account" People="people" Short="true" /><span>@AccountText.Name(account.Kind)</span>@if (loanOf.GetValueOrDefault(account.Id) is { } loan) { <span>Offset for @loan</span> }@if (AccountText.Where(account) is { Length: > 0 } where) { <span>@where</span> }</span>;
 }

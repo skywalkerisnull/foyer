@@ -231,6 +231,25 @@ service TransactionService {
       response_body: "transaction"
     };
   }
+
+  // Reads what a person said of whether a payment will happen again. For two linked transactions it is the same from either.
+  rpc GetPaymentAnswer(GetPaymentAnswerRequest) returns (GetPaymentAnswerResponse) {
+    option (google.api.http) = {
+      get: "/v1/transactions/{transaction_id}/answer"
+      response_body: "answer"
+    };
+  }
+
+  // Says that a payment was a one-off or will happen again, or takes that back. Forecasts go by it before any rule of theirs, whatever the
+  // household chose about what is unusual. It holds for both of two linked transactions, given either. ABORTED when the answer changed since
+  // the version given, unless it is already the one asked for. FAILED_PRECONDITION when every account it is on is closed.
+  rpc SetPaymentAnswer(SetPaymentAnswerRequest) returns (SetPaymentAnswerResponse) {
+    option (google.api.http) = {
+      put: "/v1/transactions/{transaction_id}/answer"
+      body: "*"
+      response_body: "answer"
+    };
+  }
 }
 
 // Money that moved in or out of an account.
@@ -933,3 +952,54 @@ message UndoSettlingRequest {
 
 // The answer.
 message UndoSettlingResponse {}
+
+// What a person said of whether a payment will happen again.
+enum PaymentAnswerKind {
+  // Not given.
+  PAYMENT_ANSWER_KIND_UNSPECIFIED = 0;
+  // Nothing: the forecast's rules decide.
+  PAYMENT_ANSWER_KIND_NONE = 1;
+  // It was a one-off: no forecast repeats it, and it is no sign that others like it will come.
+  PAYMENT_ANSWER_KIND_ONE_OFF = 2;
+  // It will happen again: a forecast that would leave it out counts it for as often as ones like it came.
+  PAYMENT_ANSWER_KIND_AGAIN = 3;
+}
+
+// The answer about one payment.
+message PaymentAnswer {
+  // The transaction it was asked about.
+  string transaction_id = 1;
+  // What was said.
+  PaymentAnswerKind kind = 2;
+  // Changes each time the answer does; 0 when there is none. Of two linked transactions it is that of the one the money left, or of the
+  // other when only that has an answer, whichever was asked about. Send it back when changing the answer.
+  uint32 version = 3;
+}
+
+// Asks for one payment's answer.
+message GetPaymentAnswerRequest {
+  // The transaction's id.
+  string transaction_id = 1;
+}
+
+// The answer.
+message GetPaymentAnswerResponse {
+  // What was said, or that nothing was.
+  PaymentAnswer answer = 1;
+}
+
+// Answers about one payment.
+message SetPaymentAnswerRequest {
+  // The transaction's id. Of two linked ones, either.
+  string transaction_id = 1;
+  // What to say of it, or none to take back what was said.
+  PaymentAnswerKind kind = 2;
+  // The version the answer was read at, from either of two linked transactions: 0 when there was none.
+  uint32 version = 3;
+}
+
+// The answer as it is now.
+message SetPaymentAnswerResponse {
+  // What was said, or that nothing is any more.
+  PaymentAnswer answer = 1;
+}
