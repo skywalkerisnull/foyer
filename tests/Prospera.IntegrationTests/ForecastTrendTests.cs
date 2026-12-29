@@ -22,7 +22,7 @@ public class ForecastTrendTests(ProsperaFixture fixture) : IClassFixture<Prosper
         var day = Day(on.Year, on.Month, on.Day);
         var (left, arrived) = (await home.SpendAsync(from, day, -cents, "Moved"), await home.SpendAsync(to, day, cents, "Moved"));
         // Prospera may have linked them by itself.
-        if ((await home.GetAsync<Transaction>($"/prospera/v1/transactions/{left.Id}")).TransferId.Length > 0) return;
+        if ((await home.GetAsync<Transaction>($"/prospera/v1/transactions/{left.Id}")).TransferTransactionId.Length > 0) return;
         await home.PostAsync<LinkTransferResponse>("/prospera/v1/transfers", new LinkTransferRequest { OutId = left.Id, InId = arrived.Id });
     }
 
