@@ -207,9 +207,17 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     private async Task<IEnumerable<FieldChange>> MovedOffsetsAsync(Guid id, CancellationToken ct)
     {
         var closed = await db.Changes.Where(c => c.RecordId == id && c.Action == "closed").MaxAsync(c => (long?)c.Id, ct);
-        var moves = await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordId == id && c.Action == "offset_moved" && c.Id > closed).OrderBy(c => c.Id).ToListAsync(ct);
-        return moves.Select(m => new FieldChange("without_offset", null,
-            $"{m.Fields.Single(f => f.Field == "offset_accounts").Old}, now with {m.Fields.Single(f => f.Field == "moved_to").New}"));
+        var moves = await db.Changes.AsNoTracking().Include(c => c.Fields).Where(c => c.RecordId == id && (c.Action == "offset_moved" || c.Action == "offset_returned") && c.Id > closed).OrderBy(c => c.Id).ToListAsync(ct);
+        var gone = new List<(string? Offsets, string? Loan)>();
+        foreach (var move in moves)
+        {
+            var offsets = move.Fields.Single(f => f.Field == "offset_accounts");
+            if (move.Action == "offset_moved") gone.Add((offsets.Old, move.Fields.Single(f => f.Field == "moved_to").New));
+            // It was undone, so the loan has them again.
+            else if (gone.FindLastIndex(g => g.Offsets == offsets.New) is >= 0 and var at) gone.RemoveAt(at);
+        }
+
+        return gone.Select(g => new FieldChange("without_offset", null, $"{g.Offsets}, now with {g.Loan}"));
     }
 
     [Authorize(Policy = ProsperaPolicies.Change)]

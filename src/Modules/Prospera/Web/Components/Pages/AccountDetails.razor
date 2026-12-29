@@ -1,4 +1,5 @@
 @page "/prospera/accounts/{id:guid}"
+@using System.Globalization
 @using Prospera.Server.Data
 @using Prospera.Server.Forecasts
 @using Prospera.Server.Infrastructure
@@ -11,6 +12,7 @@
 @inject HouseholdClock Clock
 @inject ISettings Settings
 @inject NavigationManager Navigation
+@inject PageState State
 @if (account is null || names is null) { return; } @* still loading, or sent on *@
 <a class="back" href="/prospera/accounts"><Icon Name="left" />Accounts</a>
 <PageHead Title="@account.Name">
@@ -81,6 +83,20 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         </div>
     </Notice>
 }
+@if (noted is not null && State.MayChange)
+{
+    <div id="bank-notes">
+        @if (JustUsed)
+        {
+            <Notice Icon="check">
+                <div class="acc-said"><p>@NotedText.Done(noted, names.AccountName, today)</p><PostButton Action="@($"{Address}/bank-notes/undo")" Label="Undo"><input type="hidden" name="version" value="@noted.Version" /></PostButton></div>
+            </Notice>
+        }
+        else if (Notes == "undone") { <Notice Icon="check"><p>The loan's rates and offset accounts are as they were.@if (noted.State == NotedTermsState.Dismissed) { <text> What your bank's notes give is still on this page, under <a href="#forecast">What it goes by</a>.</text> }</p></Notice> }
+        else if (Notes == "dismissed" && noted.State == NotedTermsState.Dismissed) { <Notice Icon="check"><p>You won't be offered these again, only what the bank tells of later. They are still on this page, under <a href="#forecast">What it goes by</a>.</p></Notice> }
+        else if (noted.State == NotedTermsState.Offered) { <Notice Icon="loan"><NotedOffer Noted="noted" Names="names" Today="today" IsChosen="IsChosen" /></Notice> }
+    </div>
+}
 <div class="cols">
     <div class="sheet">
         @if (loan is not null) { <section class="part" aria-labelledby="loan-head"><div class="part-head"><h2 id="loan-head">The loan</h2><a href="/prospera/loans">All loans</a></div><LoanFacts Loan="loan" Names="names" Today="today" /></section> }
@@ -150,7 +166,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     </div>
     <div class="sheet">
         @if (account.Kind.HoldsCash()) { <OffsetPanel Account="account" Names="names" Today="today" /> }
-        @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" /> }
+        @if (account.ClosedOn is null && account.Kind.Terms() is not null) { <TermsPanel Account="account" Names="names" Today="today" Noted="noted" SaysUndo="!JustUsed" IsChosen="IsChosen" /> }
         @if (account.ClosedOn is null && account.Kind == AccountKind.Property) { <RentalPanel Account="account" Names="names" /> }
         <section class="part" aria-labelledby="about">
             <div class="part-head"><h2 id="about">About this account</h2></div>
@@ -196,7 +212,15 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     /// <summary>"forecast" when a link there leads to what it still needs.</summary>
     [SupplyParameterFromQuery] private string? From { get; set; }
 
+    /// <summary>"used", "undone" or "dismissed" just after that was done with the rates in the bank's notes.</summary>
+    [SupplyParameterFromQuery] private string? Notes { get; set; }
+    /// <summary>The offer whose <see cref="Lines"/>, with dots between them, somebody asked to have worked out.</summary>
+    [SupplyParameterFromQuery] private string? Offer { get; set; }
+    [SupplyParameterFromQuery] private string? Lines { get; set; }
+
     private LoanView? loan;
+    /// <summary>What an open loan's bank says of its rate and offsets.</summary>
+    private NotedTerms? noted;
     /// <summary>The account that really pays the loan, when its terms name another.</summary>
     private Account? paidFrom;
     /// <summary>To say which one counts it. Null for a closed account and one without transactions.</summary>
@@ -221,6 +245,8 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
     private DateOnly today;
 
     private string Address => $"/prospera/accounts/{Id}";
+    private bool IsChosen => noted is { Offer.Length: > 0 } && noted.Offer == Offer;
+    private bool JustUsed => Notes == "used" && noted?.Undo is not null;
     private bool HasEntries => values.Count > 0 || total > 0 || entered;
     private bool HasTransactions => !fromValues && !holds;
     private IReadOnlyList<RecordedValue> Statements => HasTransactions ? values : [];
@@ -258,6 +284,7 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
         names = await HouseholdNames.LoadAsync(Api);
         values = await Api.ListValuesAsync(found.Id);
         if (isOpen && found.IsLoan()) loan = (await LoanFigures.LoadAsync(Api, [found], names.Accounts))[0];
+        if (loan is not null) noted = await ReadNotesAsync(found.Id);
         if (isOpen && found.Kind == AccountKind.Property) isRented = await ForecastForms.OrNoneAsync(Api.GetRentalDetailAsync(found.Id)) is not null;
         if (holds)
         {
@@ -267,6 +294,24 @@ else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.Am
 
         if (HasTransactions) await ReadTransactionsAsync(found);
         account = found;
+    }
+
+    /// <summary>With the lines asked for, if the offer is still the same; just after accepting, with none, which is the loan as it is.</summary>
+    private async Task<NotedTerms> ReadNotesAsync(string id)
+    {
+        var first = await Api.GetNotedTermsAsync(id);
+        if (first.Offer.Length == 0) return first;
+        IEnumerable<int>? lines = Notes == "used" ? [] : first.Offer == Offer ? (Lines ?? "").Split('.').Select(l => int.TryParse(l, NumberStyles.None, CultureInfo.InvariantCulture, out var line) ? line : 0).Where(l => l > 0) : null;
+        if (lines is null) return first;
+        try
+        {
+            return await Api.GetNotedTermsAsync(id, first.Offer, lines);
+        }
+        catch (Exception ex) when (ex is ApiStaleException or ApiValidationException)
+        {
+            // It changed just now, or the address was typed.
+            return first;
+        }
     }
 
     private async Task ReadTransactionsAsync(Account found)

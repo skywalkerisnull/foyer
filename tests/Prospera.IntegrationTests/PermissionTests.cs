@@ -22,9 +22,9 @@ public class PermissionTests(Services services)
     /// <summary>These change nothing, or only what is the person's own: who they are, and what they say about assistants.</summary>
     private const string Free = """
         CheckLoanInterest GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPlan GetImportPreview
-        GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetPayDetail GetPaymentAnswer GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetShareReport GetSharing GetStartAgain GetTransaction GetUnlinkedPayments GetWeekStart PreviewWeekStart
+        GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetNotedTerms GetPayDetail GetPaymentAnswer GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetShareReport GetSharing GetStartAgain GetTransaction GetUnlinkedPayments GetWeekStart PreviewWeekStart
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
-        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListStraightThrough ListMissingSides ListMoves ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
+        ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListStraightThrough ListMissingSides ListMoves ListNotedTerms ListOccurrences ListOtherHalves ListPeople ListPrices ListReconcileAccounts ListRecurringItems
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListShareReports ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
@@ -36,7 +36,7 @@ public class PermissionTests(Services services)
         PrepareImports PutBack SetBankCategories StartAgain UndoImports AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
         CreateAccount CreateCategory CreateEntry CreateEnvelope CreateGoal CreateLoan CreatePerson CreateRecurringItem CreateRule CreateScenario CreateTransaction DeleteAccount DeleteCategory
         DeleteEntry DeleteGoal DeleteMove DeletePerson DeletePrice DeleteRecurringItem DeleteRule DeleteScenario DeleteSecurity DeleteSplit DeleteTransaction DeleteValue DiscardImport
-        DiscardReconciliation DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers LinkLearntTransfers UndoLinkedLot MarkTransferToAccount MatchOccurrence MoveChange MoveGoal
+        DiscardReconciliation DismissNotedTerms DismissRecurringSuggestion EndRecurringItem FinishReconciliation LinkTransfer LinkUnambiguousTransfers LinkLearntTransfers UndoLinkedLot UndoNotedTerms UseNotedTerms MarkTransferToAccount MatchOccurrence MoveChange MoveGoal
         MoveMoney MoveRule RecordPrice RecordPrices RecordSplit RecordValue RemoveChange RenamePerson ReopenAccount ResetAssumptions RestoreCategory RestoreEnvelope SetAccountTerms SetAssumptions
         SetBudgetAccount SetCsvMapping SetEnvelopeAmount SetFor SetImportAccount SetPayDetail SetPaymentAnswer SetPersonTax SetRentalDetail SetSharing SetUsualFor SettlePurchases SkipOccurrence SplitTransaction
         StartImport StartReconciliation TickTransactions UndoImport UndoReconciliation UndoSettling UnlinkPerson UnlinkTransfer UnsplitTransaction UpdateAccount UpdateBudget UpdateCategory
@@ -89,6 +89,8 @@ public class PermissionTests(Services services)
         var sam = await parent.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
         using var home = new Household { Client = parent, Alex = alex, Sam = sam };
         await home.SpendAsync(await home.AddAsync(), Household.Day(2026, 12, 1), -12_00);
+        var loan = await NotedTermsTests.AddLoanAsync(home);
+        await NotedTermsTests.ImportAsync(home, loan);
 
         using var page = await foyer.SignInAsync("sam");
         using var chosen = await page.SendAsync(Pages.FormRequest(await page.ReadPageAsync("/prospera/choose"), "/prospera/choose/link", ("person_id", sam.Id)), Ct);
@@ -127,6 +129,16 @@ public class PermissionTests(Services services)
         using var called = await parent.PostAsJsonAsync("/prospera/v1/people", new { displayName = "Robin" }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, called.StatusCode);
         Assert.DoesNotContain("Robin", await parent.GetStringAsync("/prospera/v1/people", Ct), StringComparison.Ordinal);
+        // What the bank says of a loan's rate can be read, but is offered only to who may use it.
+        var noted = await home.GetAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms");
+        Assert.Equal(NotedTermsState.Offered, noted.State);
+        Assert.DoesNotContain("bank-notes", await page.ReadPageAsync($"/prospera/accounts/{loan.Id}"), StringComparison.Ordinal);
+        foreach (var act in (string[])["use", "undo", "dismiss"])
+        {
+            using var refused = await parent.PostAsJsonAsync($"/prospera/v1/accounts/{loan.Id}/notedTerms:{act}", new { offer = noted.Offer }, Ct);
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        }
+
         // Asking isn't changing.
         using var searched = await parent.PostAsJsonAsync("/prospera/v1/search", new { text = "Sam" }, Ct);
         Assert.Equal(HttpStatusCode.OK, searched.StatusCode);

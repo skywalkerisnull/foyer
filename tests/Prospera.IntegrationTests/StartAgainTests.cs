@@ -125,6 +125,56 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         Assert.Equal((before, Google.Type.DayOfWeek.Sunday, 1u), (after.StartWeek, after.WeekStarts, after.WeekNumber));
     }
 
+    /// <summary>Both are read from the change record, which is cleared and put back with the rest.</summary>
+    [Fact]
+    public async Task Undoing_and_dismissing_a_banks_rates_behave_after_clearing_and_putting_back()
+    {
+        var me = await LinkAsync("Alex");
+        using var home = new Household { Client = api, Alex = me, Sam = me };
+        async Task<(Account Used, Account Dismissed)> LoansAsync()
+        {
+            var from = await AccountAsync("Everyday", 1_000_00);
+            var (used, dismissed) = (await NotedTermsTests.AddLoanAsync(home), await NotedTermsTests.AddLoanAsync(home));
+            foreach (var loan in new[] { used, dismissed })
+            {
+                await NotedTermsTests.ImportAsync(home, loan);
+                await NotedTermsTests.EnterAsync(home, loan, from, 0, (Household.Day(2026, 10, 15), 510));
+            }
+
+            return (used, dismissed);
+        }
+
+        Task<NotedTerms> ReadAsync(Account loan) => home.GetAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms");
+        async Task<NotedTerms> UseAsync(Account loan)
+        {
+            var seen = await ReadAsync(loan);
+            return await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms:use", new UseNotedTermsRequest { Version = seen.Version, Offer = seen.Offer, Lines = { seen.Rates.Where(r => r.Line > 0).Select(r => r.Line) } });
+        }
+
+        var (first, second) = await LoansAsync();
+        await UseAsync(first);
+        await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{second.Id}/notedTerms:dismiss", new DismissNotedTermsRequest { Offer = (await ReadAsync(second)).Offer });
+
+        var cleared = (await ClearAsync()).LatestId;
+
+        // Nothing of before counts for the new ones.
+        var again = await LinkAsync("Alex again");
+        using var anew = new Household { Client = api, Alex = again, Sam = again };
+        var fresh = await NotedTermsTests.AddLoanAsync(anew);
+        await NotedTermsTests.ImportAsync(anew, fresh);
+        Assert.Equal((NotedTermsState.Offered, null), ((await ReadAsync(fresh)).State, (await ReadAsync(fresh)).Undo));
+
+        await PutBackAsync(cleared);
+
+        var used = await ReadAsync(first);
+        Assert.Equal((NotedTermsState.Unspecified, 510), (used.State, Assert.Single(used.Undo.Rates).RateBp));
+        Assert.Equal(NotedTermsState.Dismissed, (await ReadAsync(second)).State);
+        var undone = await home.PostAsync<NotedTerms>($"/prospera/v1/accounts/{first.Id}/notedTerms:undo", new UndoNotedTermsRequest { Version = used.Version });
+        Assert.Equal((NotedTermsState.Dismissed, null), (undone.State, undone.Undo));
+        // What is recorded now comes after what was put back.
+        Assert.Single((await UseAsync(second)).Undo.Rates);
+    }
+
     [Fact]
     public async Task What_was_entered_since_is_kept_in_its_turn()
     {

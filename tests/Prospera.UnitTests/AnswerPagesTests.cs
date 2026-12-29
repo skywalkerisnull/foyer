@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Foyer;
 using Google.Protobuf;
 using Microsoft.AspNetCore.Components;
@@ -119,6 +120,35 @@ public sealed class AnswerPagesTests
         html = await DrawAsync<ForecastDetails>("/prospera/forecast/details", "details-looking", run, mayChange: false);
         Assert.Contains("What was said", html);
         Assert.DoesNotContain("<form", html);
+    }
+
+    /// <summary>The records are too short to tell of a pay, which is the first thing to put right and so stands above the list, of a car and of a transfer. Each has both answers, and is told from the others by its date.</summary>
+    [Fact]
+    public async Task What_nobody_can_tell_yet_has_both_answers()
+    {
+        var (pay, moved) = (Guid.NewGuid().ToString(), Guid.NewGuid().ToString());
+        var run = new RunForecastResponse
+        {
+            Gaps =
+            {
+                new ForecastGap { Kind = ForecastGapKind.IncomeFromHistory, Name = "Alex", AccountId = Everyday, Message = "Income is the average.", Unsure = { new ForecastOneOff { Date = Day(2026, 11, 3), Cents = 9_000_00, TransactionId = pay } } },
+                new ForecastGap { Kind = ForecastGapKind.SpendingFromHistory, Name = "Alex", AccountId = Everyday, Message = "Spending is the average.", Unsure = { new ForecastOneOff { Date = Day(2026, 12, 1), Cents = 900_00, Category = "Car", TransactionId = Service.Id } } },
+                new ForecastGap { Kind = ForecastGapKind.TransfersFromHistory, Name = "Rainy day", AccountId = Savings, Message = "Transfers are the average.", Unsure = { new ForecastOneOff { Date = Day(2026, 11, 28), Cents = 8_000_00, TransactionId = moved } } },
+            },
+        };
+
+        var html = await DrawAsync<ForecastDetails>("/prospera/forecast/details", "details-unsure", run);
+
+        foreach (var (id, which) in new[] { (pay, "$9,000.00 on 3 November 2026"), (Service.Id, "$900.00 on 1 December 2026"), (moved, "$8,000.00 on 28 November 2026") })
+        {
+            Assert.Single(Regex.Matches(html, $"action=\"/prospera/forecast/details/{id}/one-off\""));
+            Assert.Single(Regex.Matches(html, $"action=\"/prospera/forecast/details/{id}/again\""));
+            Assert.Contains($"aria-label=\"One-off: {which}\"", html);
+            Assert.Contains($"aria-label=\"Will happen again: {which}\"", html);
+        }
+
+        Assert.Contains("$900.00 on 1 December 2026, Car: taken to go on", html);
+        Assert.DoesNotContain("<form", await DrawAsync<ForecastDetails>("/prospera/forecast/details", "details-unsure-looking", run, mayChange: false));
     }
 
     /// <summary>A payment that is split over two categories is left out in both, and the answer is about all of it.</summary>

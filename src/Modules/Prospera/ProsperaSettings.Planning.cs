@@ -114,9 +114,14 @@ internal static partial class ProsperaSettings
     public static readonly Setting<string> EachPerson = Screens(Setting.Choice("prospera.each_person", Section + nameof(EachPerson), "Show each person in graphs",
         "Whether the forecast's graphs show each person as well as the household. Changing it on Forecast changes it for that screen.", Off, [(Off, "The household only"), (On, "Each person too")])) with { Cookie = "prospera.each-person", Group = Forecasts };
 
-    // No is the rule there was before: a payment of $1,000 or more that is far bigger than all the rest is still left out.
+    // No is the rule there was before: a payment of OneOffSize or more that is far bigger than all the rest is still left out.
     public static readonly Setting<bool> LeaveOutUnusual = Homes(Setting.Flag("prospera.leave_out_unusual", Section + nameof(LeaveOutUnusual), "Forecasts leave out what's unusual",
-        "Payments far bigger than usual for their category aren't repeated. If no, only the very largest one-offs are left out.", true)) with { Group = Forecasts };
+        "Payments far bigger than usual for their category aren't repeated. If no, only large one-offs are left out.", true)) with { Group = Forecasts };
+
+    // No less than RecentPayments.LeastToSpreadCents: a smaller one always counts as it is, and has no buttons to say that it will happen again.
+    public static readonly Setting<int> OneOffSize = Homes(Setting.Number("prospera.one_off_size", Section + nameof(OneOffSize), "A large one-off is from",
+        "A payment or transfer this big isn't repeated in forecasts if it's more than four weeks of all the rest and nothing like it came before. This matters most while unusual payments aren't left out, as otherwise smaller ones can be left out too.",
+        (int)(Server.Forecasts.RecentPayments.UsualOnceCents / 100), (int)(Server.Forecasts.RecentPayments.LeastToSpreadCents / 100), 20_000)) with { Measure = "dollars", Group = Forecasts };
 
     // The values are the names in Caution: four, three and two and a half spreads.
     public static readonly Setting<string> UnusualCaution = Homes(Setting.Choice("prospera.unusual_caution", Section + nameof(UnusualCaution), "How much forecasts leave out",
@@ -164,7 +169,7 @@ internal static partial class ProsperaSettings
         BudgetOpens, WeekStarts, BudgetPeriod, SafeWindow, RecurringAhead, LateFor, MissedFor, MatchBefore, MatchLoanBefore, MatchAfter, MatchAmount, FoundAmount,
         BillsFrom, BillsDays, BillsBigFrom, BillsBigDays, BillsAt, BillsWhose,
         TransferApart, ThroughApart, TransferWaits, TransferFee, SettleBefore, SettleOlder, SettleAfter,
-        Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
+        Horizons, FirstGraph, EachPerson, LeaveOutUnusual, UnusualCaution, OneOffSize, IndexMonth, IndexDay, CarLoanGuess, HomeLoanGuess, WhatIfRate, WhatIfCarMonths, WhatIfDeposit, WhatIfCosts,
         ForecastsRemembered, ForecastMemory, ForecastsAtOnce,
     ];
 }

@@ -318,6 +318,61 @@ public class PaymentAnswerTests(ProsperaFixture fixture) : IClassFixture<Prosper
     private static Task<Transaction> MarkedAsync(Household home, Transaction row, Account other) =>
         home.PostAsync<Transaction>($"/prospera/v1/transactions/{row.Id}:markTransfer", new MarkTransferToAccountRequest { AccountId = other.Id });
 
+    /// <summary>
+    /// Twenty weeks of records, $100 in each, and a car three weeks ago. They begin less than 13 weeks before the 13 that count, too late to tell, so it is in: $1,300 and $24,000 are $25,300, and a thirteenth
+    /// is $1,946.16, rounded up. Once it was a one-off, $100. Taken to go on it is as it was, and isn't asked about again.
+    /// </summary>
+    [Fact]
+    public async Task With_short_records_a_person_says_what_nobody_can_tell()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var everyday = await OpenAsync(home);
+        for (var week = 19; week >= 0; week--) await home.SpendAsync(everyday, Ago((7 * week) + 1), -100_00, "Any Market");
+        var car = await home.SpendAsync(everyday, Ago(20), -24_000_00, "Any Dealer");
+
+        var run = await RunAsync(home);
+        var said = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal(1_946_16, said.WeeklyCents);
+        Assert.Contains("One payment of $24,000.00 in it is far bigger than the rest and taken to go on, as the records are too short to tell. Say whether it was a one-off, or import older files.", said.Message);
+        Assert.Equal((car.Id, 24_000_00L, Ago(20)), Assert.Single(said.Unsure) is var one ? (one.TransactionId, one.Cents, one.Date) : default);
+
+        var answer = await SayAsync(home, car, PaymentAnswerKind.OneOff);
+        run = await RunAsync(home);
+        said = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal((100_00, 0), (said.WeeklyCents, said.Unsure.Count));
+        Assert.DoesNotContain("far bigger", said.Message);
+        Assert.Equal((car.Id, PaymentAnswerKind.OneOff), Assert.Single(run.Answered) is var told ? (told.TransactionId, told.Kind) : default);
+
+        await SayAsync(home, car, PaymentAnswerKind.Again, answer.Version);
+        said = Assert.Single((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.SpendingFromHistory);
+        Assert.Equal((1_946_16, 0), (said.WeeklyCents, said.Unsure.Count));
+    }
+
+    /// <summary>
+    /// The same for a transfer in the first two months of both accounts. The accounts were opened a year ago, so the average is of all 13 weeks: seven of $100 and $13,000 are $13,700,
+    /// and a thirteenth is $1,053.85, rounded up. Without the large one, $53.85.
+    /// </summary>
+    [Fact]
+    public async Task A_transfer_in_the_first_two_months_is_settled_by_a_person_too()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        var (everyday, savings) = (await OpenAsync(home), await OpenAsync(home, AccountKind.Savings));
+        for (var week = 6; week >= 0; week--) await MoveAsync(home, everyday, savings, Ago((7 * week) + 1), 100_00);
+        var (left, _) = await MoveAsync(home, everyday, savings, Ago(24), 13_000_00);
+
+        var said = Assert.Single((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory);
+        Assert.Equal(1_053_85, said.WeeklyCents);
+        Assert.Contains("It is taken to go on: say whether it was a one-off.", said.Message);
+        Assert.Equal((left.Id, 13_000_00L), Assert.Single(said.Unsure) is var one ? (one.TransactionId, one.Cents) : default);
+
+        await SayAsync(home, left, PaymentAnswerKind.OneOff);
+
+        said = Assert.Single((await RunAsync(home)).Gaps, g => g.Kind == ForecastGapKind.TransfersFromHistory);
+        Assert.Equal((53_85, 0), (said.WeeklyCents, said.Unsure.Count));
+    }
+
     /// <summary>What counts already, week by week, doesn't once it was a one-off.</summary>
     [Fact]
     public async Task What_counted_does_not_once_it_was_a_one_off()

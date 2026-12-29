@@ -93,6 +93,29 @@ public class ForecastSignalTests(ProsperaFixture fixture) : IClassFixture<Prospe
         Assert.Null(run.Hindsight);
     }
 
+    /// <summary>
+    /// The same tyres with everything unusual counted: $1,550 over 13 weeks is $119.24, rounded up. Once a large one-off is from $900 they are one, as four weeks of the rest are only $200, and the
+    /// forecast that was remembered is worked out again: $650 over 13 weeks. Less than $200 or more than $20,000 is no choice.
+    /// </summary>
+    [Fact, Setting("prospera.one_off_size")]
+    public async Task From_what_size_a_large_one_off_is_left_out_is_the_homes_to_choose()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await CreateAsync(fixture, host);
+        await TyresAsync(home);
+        await ChooseAsync(home, "leave_out_unusual", "false");
+        Assert.Equal(119_24, Weekly(await RunAsync(home), ForecastGapKind.SpendingFromHistory));
+
+        await ChooseAsync(home, "one_off_size", "900");
+
+        var run = await RunAsync(home);
+        Assert.Equal(50_00, Weekly(run, ForecastGapKind.SpendingFromHistory));
+        var said = Assert.Single(run.Gaps, g => g.Kind == ForecastGapKind.OneOffSpendingLeftOut);
+        Assert.StartsWith("One payment of $900.00 is far bigger than the rest since", said.Message);
+        Assert.Equal((900_00, false), Assert.Single(said.OneOffs) is var one ? (one.Cents, one.Unusual) : default);
+        foreach (var value in new[] { "199", "20001" }) Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await home.Client.PutAsJsonAsync("/v1/settings/prospera.one_off_size", new { value }, Ct)).StatusCode);
+    }
+
     /// <summary>$2,000 a month to the agent, entered as a bill from January, and $2,900 to them once in November. The months before say nothing of that one.</summary>
     [Fact]
     public Task A_bill_that_only_begins_later_does_not_make_a_one_off_a_habit() =>

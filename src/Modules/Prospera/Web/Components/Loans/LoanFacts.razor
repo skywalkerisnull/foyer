@@ -49,6 +49,7 @@
                 <dd>None linked. @if (Names.Accounts.Any(a => a.ClosedOn is null && a.Kind.HoldsCash())) { <PanelLink Href="@Terms" Query="false" Class="tap tap--after">Link one</PanelLink> } else { <PanelLink Href="/prospera/accounts/add" Query="false" Class="tap tap--after">Add an offset account</PanelLink> }</dd>
             }
             else if (Loan.ChargedOnCents is { } on) { <dd class="row-meta">Interest is charged on <Money Cents="on" /></dd> }
+            @if (LoanFigures.ShareABudget(Loan.Offsets, Names.Budgets)) { <dd class="row-meta">The forecast puts all of a budget's money through the account it uses most. Its other accounts stay at today's balance.</dd> }
         </div>
     }
     <div>

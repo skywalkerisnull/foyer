@@ -36,7 +36,8 @@
             }
         </Notice>
         @if (batch.Count > 1) { <ImportedTogether Batch="batch" Current="@import.Id" Accounts="accounts" Waiting="waiting" /> }
-        else if (waiting > 0) { <p>@ImportWords.Count(waiting, "file still waits", "files still wait") to be checked. <a class="tap" href="@ImportsTogether.Address">Check @(waiting == 1 ? "it" : "them")</a></p> }
+        else if (noted is not null) { <p><a class="tap" href="@($"/prospera/accounts/{import.AccountId}#bank-notes")">@NotedText.InImport(noted, accountName)</a></p> }
+        @if (batch.Count <= 1 && waiting > 0) { <p>@ImportWords.Count(waiting, "file still waits", "files still wait") to be checked. <a class="tap" href="@ImportsTogether.Address">Check @(waiting == 1 ? "it" : "them")</a></p> }
         @if (import.LinkedCount + import.WaitingCount > 0)
         {
             <Notice Icon="transfer">
@@ -258,6 +259,8 @@ else
     private List<Import> siblings = [];
     private IReadOnlyList<Import> batch = [];
     private int waiting;
+    /// <summary>The rates on offer for the loan it went into; null when there are none.</summary>
+    private NotedTerms? noted;
     private IReadOnlyList<Category> categories = [];
     private string accountName = "the account";
     private bool choicesWereDropped;
@@ -347,6 +350,7 @@ else
             fileNames = all.ToDictionary(i => i.Id, i => i.FileName);
             batch = ImportsTogether.Batch(import, all);
             waiting = all.Count(i => i.State == ImportState.Draft);
+            if (import.State == ImportState.Confirmed) noted = (await Api.ListNotedTermsAsync()).FirstOrDefault(n => n.AccountId == import.AccountId);
             return;
         }
 
