@@ -46,6 +46,30 @@ public sealed class BankSyncTests
         Assert.Equal(0, read.Unreadable);
     }
 
+    [Fact]
+    public async Task How_many_payments_came_with_a_category_is_logged_and_nothing_of_what_they_were()
+    {
+        const string Known = "\"pending\":false,\"currency\":\"AUD\"";
+        var heard = new Heard();
+        var bank = new InventedBankSync(_ => Page(string.Join(',', Row("t1", "2026-11-05", "-1", more: Known + ",\"category\":\"ZQFOOD\""), Row("t2", "2026-11-05", "-2", more: Known + ",\"category\":\"ZQFOOD\""),
+            Row("t3", "2026-11-06", "-3", more: Known + ",\"category\":\"ZQFUEL\""), Row("t4", "2026-11-06", "-4", more: Known + ",\"category\":null"),
+            Row("t5", "2026-11-06", "-5", more: Known + ",\"category\":[\"ZQOTHER\"]"), Row("t6", "2026-11-06", "-6"),
+            Row("t7", "2026-11-06", "-7", more: Known + ",\"category\":{\"name\":\"ZQOBJECT\"}"), Row("t8", "2026-11-06", "-8", more: Known + ",\"category\":\" \""))));
+
+        var read = await new BankSyncProvider(bank, TimeProvider.System, heard).ReadAsync(Access, Account, From, To, Ct);
+
+        Assert.Equal(8, read.Rows.Count);
+        Assert.Equal(["BankSync gave 8 payments, 3 of them in one of 2 categories of its own, and 2 with a category that isn't a word."], heard.Said);
+    }
+
+    private sealed class Heard : Microsoft.Extensions.Logging.ILogger<BankSyncProvider>
+    {
+        public List<string> Said { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Said.Add(formatter(state, exception));
+    }
+
     [Theory]
     [InlineData("84.205")]
     [InlineData("\"84.20\"")]
