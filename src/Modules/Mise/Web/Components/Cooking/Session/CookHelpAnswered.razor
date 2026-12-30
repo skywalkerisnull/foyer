@@ -1,0 +1,78 @@
+@* One question and its answer. *@
+<div class="cook-help__asked">
+    @if (Question.PhotoId.Length > 0)
+    {
+        <img src="@Model.PhotoUrl(Question.PhotoId)" width="64" height="64" alt="Your photo" />
+    }
+    <span>@Question.Text@(Question.HadPhoto && Question.PhotoId.Length == 0 && Question.State != CookQuestionState.Failed ? " (photo removed)" : "")</span>
+</div>
+@if (Question.State == CookQuestionState.Asking)
+{
+    <p class="muted" role="status">Lumen is looking…</p>
+}
+else if (Question.State == CookQuestionState.Failed)
+{
+    <Alert Tone="AlertTone.Warn">@Question.Problem</Alert>
+    @if (Last && Model.Help.CanAsk)
+    {
+        @if (Model.Help.Photo is not null)
+        {
+            <Button Href="@Model.Url(CookHelpView.Photo)" Variant="ButtonVariant.Secondary" id="cook-help-again" hx-get="@($"{Model.Base}/_body?step={Model.Step}")" hx-target="#cook-help" hx-swap="outerHTML">Try again</Button>
+        }
+        else
+        {
+            <CookHelpForm Action="@($"{Model.Base}/ask")" Step="Model.Step"><input type="hidden" name="text" value="@Question.Text" /><Button Variant="ButtonVariant.Secondary" id="cook-help-again">Try again</Button></CookHelpForm>
+        }
+    }
+}
+else if (Question.Answer is { } answer)
+{
+    <article class="cook-help__answer">
+        <h3 class="@Css.Join("cook-help__verdict", answer.Safety.Length > 0 || answer.FromFoyer ? "cook-help__verdict--care" : null)">@answer.Verdict</h3>
+        @if (answer.Why.Length > 0){<p>@answer.Why</p>}
+        @if (answer.Steps.Count > 0)
+        {
+            <ol>
+                @foreach (var step in answer.Steps){<li>@step</li>}
+            </ol>
+        }
+        @if (CookHelpModel.Sureness(answer) is { Length: > 0 } sure){<p class="t-small muted">@sure</p>}
+        @if (answer.Safety.Length > 0){<Alert Tone="AlertTone.Warn">@answer.Safety</Alert>}
+        @if (answer.FromFoyer){<p class="t-small muted">This is Foyer's own answer.</p>}
+    </article>
+    var drafts = answer.Drafts.Where(d => d.State != CookDraftState.PutAside).ToList();
+    @if (drafts.Count > 0)
+    {
+        <section class="cook-help__drafts" aria-label="Lumen suggests">
+            <span class="t-label">@(answer.FromFoyer ? "You could" : "Lumen suggests")</span>
+            @foreach (var d in drafts)
+            {
+                var timer = d.Kind == CookDraftKind.Timer;
+                <div class="cook-help__draft">
+                    <span>@(timer ? $"Timer: {d.Minutes} min, “{d.Text}”" : $"Recipe note: “{d.Text}”")@if (d.Problem.Length > 0){<small class="field__error"> @d.Problem</small>}</span>
+                    @if (d.State == CookDraftState.Done)
+                    {
+                        <span class="chip chip--success" role="status"><Icon Name="IconName.Check" Size="14" />@(timer ? "Started" : "Saved")</span>
+                    }
+                    else if (d.State == CookDraftState.Running)
+                    {
+                        <span class="chip" role="status">One moment…</span>
+                    }
+                    else if (d.MayAccept)
+                    {
+                        <CookHelpForm Action="@($"{Model.Base}/drafts/{Uri.EscapeDataString(d.Id)}")" Step="Model.Step" Class="cook-help__press">
+                            <button type="submit" name="accept" value="true" class="@(timer ? "btn btn--primary btn--sm" : "btn btn--secondary btn--sm")" id="@($"draft-{d.Id}")" aria-label="@(timer ? $"Start the timer {d.Text}" : $"Save the note {d.Text}")">@(timer ? "Start" : "Save")</button>
+                            <button type="submit" name="accept" value="false" class="btn-icon btn-icon--sm" aria-label="@($"Put aside {d.Text}")"><Icon Name="IconName.Close" Size="16" /></button>
+                        </CookHelpForm>
+                    }
+                </div>
+            }
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public CookHelpModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public CookQuestion Question { get; set; } = null!;
+    [Parameter] public bool Last { get; set; }
+}

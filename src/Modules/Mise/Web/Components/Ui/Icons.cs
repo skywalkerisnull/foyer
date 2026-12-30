@@ -1,7 +1,7 @@
 namespace Mise.Server.Web.Components.Ui;
 
 /// <summary>
-/// SVG body markup for each icon, copied from docs/design/SCREENS-SPEC.md ("Icon set"), plus Minus, Info, Bell and Fridge.
+/// SVG body markup for each icon, copied from docs/design/SCREENS-SPEC.md ("Icon set"), plus Minus, Info, Bell, Fridge, Camera, Photo, Send and Lumen.
 /// Constants only: rendered as raw markup, so never build these from user input.
 /// </summary>
 internal static class Icons
@@ -45,6 +45,10 @@ internal static class Icons
         IconName.ChevronDown => """<path d="M6 9l6 6 6-6"/>""",
         IconName.Bell => """<path d="M6 16V10a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>""",
         IconName.Fridge => """<rect x="5" y="2" width="14" height="20" rx="2"/><path d="M5 10h14M9 5v2M9 13v3"/>""",
+        IconName.Camera => """<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>""",
+        IconName.Photo => """<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 17l5-5 4 4 3-3 4 4M15 9h0"/>""",
+        IconName.Send => """<path d="M12 20V5M6 11l6-6 6 6"/>""",
+        IconName.Lumen => """<path d="M12 3l2 6.5L20.5 12 14 14.5 12 21l-2-6.5L3.5 12 10 9.5z"/>""",
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, null),
     };
 }

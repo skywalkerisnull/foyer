@@ -5,7 +5,7 @@ public enum IconName
 {
     Recipe, Freezer, Leftovers, Takeaway, Vote, Plus, Minus, Close, Check, ChevronLeft, ChevronRight, Menu,
     Calendar, Book, Search, Cart, Pantry, Flame, Timer, People, Leaf, Settings, Play, Pause, List, Edit, Trash,
-    Warning, Info, Link, Grip, Sun, Moon, ChevronUp, ChevronDown, Bell, Fridge,
+    Warning, Info, Link, Grip, Sun, Moon, ChevronUp, ChevronDown, Bell, Fridge, Camera, Photo, Send, Lumen,
 }
 
 /// <summary>Meal kind colour: maps to <c>k-recipe</c>, <c>k-freezer</c>, <c>k-leftovers</c>, <c>k-takeaway</c>.</summary>

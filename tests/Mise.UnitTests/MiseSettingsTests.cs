@@ -99,6 +99,11 @@ public class MiseSettingsTests
     [InlineData("mise.coles_search_wait", "10")]
     [InlineData("mise.products_kept", "30")]
     [InlineData("mise.nothing_kept", "1")]
+    [InlineData("mise.cook_help", "true")]
+    [InlineData("mise.cook_photos_kept", "cook")]
+    [InlineData("mise.cook_photo_side", "1280")]
+    [InlineData("mise.cook_questions", "30")]
+    [InlineData("mise.cook_photo_file", "15728640")]
     public void Until_its_set_Mise_does_as_it_always_has(string id, string usual) => Assert.Equal(usual, MiseSettings.All.Single(s => s.Id == id).Usual);
 
     [Fact]

@@ -8,6 +8,7 @@
 @inject NavigationManager Navigation
 @inject TimeProvider Clock
 @inject IZones Zones
+@inject ISettings Settings
 
 @* Cook mode: one step at a time on a phone and three columns on a desktop (the step view), all steps, the
    ingredients, finishing and a roast's timeline. Every action is a form post into #cook-live (CookEndpoints); the step lives in the address. Without
@@ -29,6 +30,12 @@
             <HeadContent><noscript><meta http-equiv="refresh" content="30" /></noscript></HeadContent>
         }
         <CookLive Model="model" />
+        @if (!model.Finished && mayAskLumen)
+        {
+            @* Whatever this step shows, as the next may offer it. Beside the live region, never in it: a re-fetch leaves the sheet, and what's being typed in it, alone. *@
+            <div id="panel-host"></div>
+            <CookHelpCamera Model="model" />
+        }
     }
 }
 
@@ -38,15 +45,16 @@
     [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
     [CascadingParameter] public HttpContext? HttpContext { get; set; }
 
-    private bool loaded;
+    private bool loaded, mayAskLumen;
     private CookSessionModel? model;
 
     protected override async Task OnInitializedAsync()
     {
         var path = "/" + Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0];
         var view = CookSessionModel.ParseBack(Id, path).View;
+        mayAskLumen = Settings.Get(MiseSettings.CookHelp) && HttpContext is { } asking && asking.User.May(MisePolicies.CookHelp);
         model = await CookSessionModel.LoadAsync(Api, Id, view, Step, Clock.GetUtcNow(), Zones.Home,
-            HttpContext is { } http && http.User.May(MisePolicies.Freezer), HttpContext?.RequestAborted ?? default);
+            HttpContext is { } http && http.User.May(MisePolicies.Freezer), mayAskLumen, HttpContext?.RequestAborted ?? default);
         if (model is not null && Error is { Length: > 0 } error) model = model with { Error = error.Length > 300 ? error[..300] : error };
         loaded = true;
     }

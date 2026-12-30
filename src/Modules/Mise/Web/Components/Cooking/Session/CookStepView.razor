@@ -81,6 +81,7 @@
             {
                 <CookTimerCard Model="Model" Step="step" />
             }
+            <CookHelpCard Model="Model" />
         }
         else if (Model.NextStep is { } n && Model.Plan.Steps.FirstOrDefault(s => s.Number == n) is { } next)
         {

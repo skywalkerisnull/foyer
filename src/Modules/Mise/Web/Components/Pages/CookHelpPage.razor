@@ -1,0 +1,48 @@
+@page "/mise/cook/sessions/{Id}/help"
+@layout CookLayout
+@attribute [Authorize(Policy = MisePolicies.CookHelp)]
+@inject MiseApiClient Api
+@inject CookHelpTyped Typed
+
+@* Asking Lumen about a step without JavaScript: the sheet as a page. *@
+@if (loaded)
+{
+    @if (model is null)
+    {
+        <PageTitle>Not found · Mise</PageTitle>
+        <EmptyState Title="Cook session not found" Icon="IconName.Flame" IsPageTitle="true">
+            <Actions><Button Href="/mise/cook" Variant="ButtonVariant.Secondary">Back to Cook</Button></Actions>
+        </EmptyState>
+    }
+    else
+    {
+        <PageTitle>Ask Lumen · Mise</PageTitle>
+        @if (model.Asking)
+        {
+            <HeadContent><noscript><meta http-equiv="refresh" content="5" /></noscript></HeadContent>
+        }
+        <div class="cook-help-page">
+            <header class="m-header"><IconButton Href="@model.BackToCook" Icon="IconName.ChevronLeft" Label="Back to the step" id="help-back" /><div class="overlay__title cook-header__title"><h1 class="t-h2">Lumen</h1><span class="t-small muted">@model.Where</span></div></header>
+            <CookHelpBody Model="model" />
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "step")] public int? Step { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? View { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    [CascadingParameter] public HttpContext? HttpContext { get; set; }
+
+    private bool loaded;
+    private CookHelpModel? model;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ct = HttpContext?.RequestAborted ?? default;
+        var typed = HttpContext is { } http ? Typed.Read(http.Request, Id) : "";
+        model = await CookHelpEndpoints.LoadAsync(Api, Id, Step ?? 0, View, typed, Error is { Length: > 300 } long_ ? long_[..300] : Error, ct);
+        loaded = true;
+    }
+}

@@ -165,7 +165,7 @@ internal static class CookEndpoints
         {
             var v = Enum.TryParse<CookView>(view, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed) ? parsed : CookView.Step;
             int? n = int.TryParse(step, out var s) && s > 0 ? s : null;
-            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), ct);
+            var model = await CookSessionModel.LoadAsync(api, id, v, n, clock.GetUtcNow(), zones.Home, http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), ct);
             return model is null ? Results.NotFound() : new RazorComponentResult<CookLive>(new { Model = model });
         }).RequireAuthorization(MisePolicies.Member);
     }
@@ -235,7 +235,7 @@ internal static class CookEndpoints
         var services = http.RequestServices;
         var model = await CookSessionModel.LoadAsync(services.GetRequiredService<MiseApiClient>(), id, target.View, target.Step,
             services.GetRequiredService<TimeProvider>().GetUtcNow(), services.GetRequiredService<IZones>().Home,
-            http.User.May(MisePolicies.Freezer), http.RequestAborted);
+            http.User.May(MisePolicies.Freezer), http.User.May(MisePolicies.CookHelp), http.RequestAborted);
         if (model is null) return Results.NotFound();
         if (target.Url != back.Url) http.Response.Headers["HX-Replace-Url"] = target.Url;
         return new RazorComponentResult<CookLive>(new { Model = model with { Error = error } });

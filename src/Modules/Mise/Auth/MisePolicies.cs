@@ -18,6 +18,8 @@ public static class MisePolicies
     public const string Shopping = "mise.shopping";
     public const string Freezer = "mise.freezer";
     public const string Kitchen = "mise.kitchen";
+    /// <summary>An assistant never has it: what a person asks while cooking is asked by a person.</summary>
+    public const string CookHelp = "mise.cook_help";
 
     /// <summary>What an adult can give someone or take away (ADR-0007). Adults have them all to begin with, and children none.</summary>
     public static IReadOnlyList<Foyer.Permission> All { get; } =
@@ -27,5 +29,6 @@ public static class MisePolicies
         new(Shopping, "Do the shopping", "Choose the products we buy, and send the list to Coles."),
         new(Freezer, "Look after the freezer", "Add and change frozen meals, and mark dinner as cooked."),
         new(Kitchen, "Kitchen settings", "Who eats what, takeaway places and roast guides."),
+        new(CookHelp, "Ask Lumen while cooking", "Ask about the food in cook mode, with a photo if they like. The question, the recipe and the photo go to whoever answers.", Assistants: false),
     ];
 }

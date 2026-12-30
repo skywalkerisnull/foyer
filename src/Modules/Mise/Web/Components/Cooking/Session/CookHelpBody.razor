@@ -1,0 +1,101 @@
+@* Asking Lumen about a step (ADR-0012): the chat, a photo to look at before it goes, or exactly what's sent. All of an answer is text a model wrote, shown as text. Every form works
+   without JavaScript; cook-help.js makes a photo smaller before it leaves the phone, and sends it as soon as it's chosen. *@
+@{
+    var help = Model.Help;
+}
+<div id="cook-help" class="cook-help" tabindex="-1" data-photo-side="@help.PhotoSide">
+    @if (Model.Error is { } error)
+    {
+        <Alert Tone="AlertTone.Error">@error</Alert>
+    }
+    @switch (Model.View)
+    {
+        case CookHelpView.Photo when help.Photo is { } photo:
+            <h3 class="t-h2">Send this photo?</h3>
+            <img class="cook-help__photo" src="@Model.PhotoUrl(photo.Id)" width="@photo.Width" height="@photo.Height" alt="The photo you took" />
+            <CookHelpForm Action="@($"{Model.Base}/ask")" Step="Model.Step" Class="cook-help__send" Id="cook-help-send">
+                <input type="hidden" name="photoId" value="@photo.Id" />
+                <div class="field"><label class="field__label" for="cook-help-q">Your question</label><input class="input" type="text" id="cook-help-q" name="text" value="@Model.BesidePhoto" maxlength="@MostText" autocomplete="off" /></div>
+                <div class="cook-help__where">
+                    <p>Goes to <strong>@help.SentTo</strong>, with the recipe and your step. Household names are taken out, and so is where and when the photo was taken.</p>
+                    <button type="submit" class="cook-help__link" formaction="@($"{Model.Base}/sent")" hx-post="@($"{Model.Base}/sent")" hx-include="closest form" hx-target="#cook-help" hx-swap="outerHTML" id="cook-help-exactly">See exactly what's sent</button>
+                </div>
+                <p class="cook-help__busy" role="status">Lumen is looking…</p>
+                <div class="cook-help__do">
+                    <button type="submit" class="btn btn--ghost" formaction="@($"{Model.Base}/photo/remove")" hx-post="@($"{Model.Base}/photo/remove")" hx-include="closest form" hx-target="#cook-help" hx-swap="outerHTML" id="cook-help-retake">Retake</button>
+                    <Button TrailingIcon="IconName.ChevronRight" id="cook-help-go">Send</Button>
+                </div>
+            </CookHelpForm>
+            break;
+        case CookHelpView.Sent:
+            <CookHelpSent Model="Model" />
+            break;
+        default:
+            <div id="cook-help-talk" class="cook-help__talk" aria-live="polite" @attributes="Watch">
+                @if (help.Questions.Count == 0)
+                {
+                    <h3 class="t-h2">What would you like to check?</h3>
+                }
+                @foreach (var q in help.Questions)
+                {
+                    <CookHelpAnswered Model="Model" Question="q" Last="@(q == help.Questions[^1])" />
+                }
+                @if (help.CanAsk && !Model.Asking && Next is { Count: > 0 } next)
+                {
+                    <CookHelpForm Action="@($"{Model.Base}/ask")" Step="Model.Step" Class="cook-help__chips">
+                        @foreach (var n in next){<button type="submit" name="text" value="@n" class="chip chip--tap">@n</button>}
+                        <p class="cook-help__busy" role="status">Lumen is looking…</p>
+                    </CookHelpForm>
+                }
+            </div>
+            @if (!help.CanAsk)
+            {
+                <Alert>@help.WhyNot</Alert>
+            }
+            else
+            {
+                @if (help.Photo is not null)
+                {
+                    <a href="@Model.Url(CookHelpView.Photo)" class="text-link" id="cook-help-waiting" hx-get="@($"{Model.Base}/_body?step={Model.Step}")" hx-target="#cook-help" hx-swap="outerHTML">Your photo is ready to send</a>
+                }
+                @if (!help.Photos)
+                {
+                    <p class="t-small muted">The model Lumen uses here can't look at photos. Ask in words.</p>
+                }
+                else if (help.Questions.Count == 0)
+                {
+                    <p class="t-small muted">A photo helps most in good light, from above, with the whole bowl in it.</p>
+                }
+                <CookHelpForm Action="@($"{Model.Base}/ask")" Step="Model.Step" Files="true" Class="cook-help__ask" Id="cook-help-ask">
+                    @if (help.Photos)
+                    {
+                        <label class="btn-icon cook-help__file"><Icon Name="IconName.Camera" Size="20" /><span class="cook-help__name">Take a photo</span><input type="file" name="photo" accept="@Accepts" capture="environment" id="cook-help-take" /></label>
+                        <label class="btn-icon cook-help__file"><Icon Name="IconName.Photo" Size="20" /><span class="cook-help__name">Choose a photo</span><input type="file" name="photo" accept="@Accepts" id="cook-help-choose" /></label>
+                    }
+                    <input class="input" type="text" name="text" id="cook-help-text" value="@Model.Text" maxlength="@MostText" autocomplete="off" aria-label="Your question" placeholder="@(help.Questions.Count == 0 ? "Ask anything" : "Ask more")" />
+                    <IconButton Icon="IconName.Send" Primary="true" Label="Send" id="cook-help-ask-go" />
+                    <p class="cook-help__busy" role="status">Lumen is looking…</p>
+                </CookHelpForm>
+                <p class="t-small muted">Goes to @help.SentTo. @help.Kept</p>
+                <button type="submit" form="cook-help-ask" class="cook-help__link t-small" formaction="@($"{Model.Base}/sent")" hx-post="@($"{Model.Base}/sent")" hx-include="#cook-help-ask input:not([type=file])" hx-target="#cook-help" hx-swap="outerHTML" id="cook-help-whats-sent">What's sent</button>
+            }
+            break;
+    }
+</div>
+
+@code {
+    /// <summary>With JPEG first, an iPhone gives one instead of its own kind.</summary>
+    public const string Accepts = "image/jpeg,image/png,image/webp";
+    private const int MostText = Mise.Server.Cooking.Help.CookHelpGrpcService.MostText;
+
+    [Parameter, EditorRequired] public CookHelpModel Model { get; set; } = null!;
+
+    /// <summary>What to press next: what most people ask, then what Lumen thinks they may.</summary>
+    private IReadOnlyList<string> Next => Model.Help.Questions.Count == 0 ? CookHelpModel.Common : Model.Help.Questions[^1].Answer is { } answer ? [.. answer.FollowUps] : [];
+
+    /// <summary>Asked from another screen, or before the sheet was closed: only the chat is fetched again, so what's being typed stays.</summary>
+    private Dictionary<string, object> Watch => !Model.Asking ? [] : new()
+    {
+        ["hx-get"] = $"{Model.Base}/_body?step={Model.Step}&view=talk", ["hx-trigger"] = "every 2s", ["hx-select"] = "#cook-help-talk", ["hx-target"] = "#cook-help-talk", ["hx-swap"] = "outerHTML",
+    };
+}
