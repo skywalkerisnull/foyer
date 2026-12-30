@@ -8,6 +8,12 @@ public static class ShoppingCheckText
     /// <summary>Whether the item is still asked about: worth checking at home and nobody has answered.</summary>
     public static bool Asks(ShoppingItem item) => item.Check != ShoppingItemCheck.Unspecified && !item.Answered;
 
+    /// <summary>
+    /// Whether it's one the page calls "To buy": not ticked, and not one of those still asked about, which are only under "Check you have these". Every number
+    /// of things to buy counts by this: the page's, the tab's badge and the plan's button.
+    /// </summary>
+    public static bool IsToBuy(ShoppingItem item) => !item.Checked && !Asks(item);
+
     /// <summary>Where it would be: "Pantry", "Fridge", "Garden · in season", "Usually in the pantry", "In the garden? (out of season)".</summary>
     public static string Where(ShoppingItem item) => item.Check switch
     {

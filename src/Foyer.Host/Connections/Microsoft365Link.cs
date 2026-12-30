@@ -213,7 +213,7 @@ internal sealed class Microsoft365Link(IHttpClientFactory clients, ConnectionSto
 /// <summary>Access tokens, an hour long at most, in memory only; and what Foyer asks for them with.</summary>
 internal sealed class AccessTokens(IOptions<FoyerAuthOptions> auth)
 {
-    private readonly Lazy<X509Certificate2?> certificate = new(() => auth.Value.ClientCertificatePath is { Length: > 0 } path ? ClientAssertion.Load(path, auth.Value.ClientCertificatePassword) : null);
+    private readonly Lazy<X509Certificate2?> certificate = new(() => ClientAssertion.Of(auth.Value));
 
     /// <summary>Read once and never let go: what signs with it is remembered by its thumbprint, and shared with signing in.</summary>
     public X509Certificate2? Certificate => certificate.Value;

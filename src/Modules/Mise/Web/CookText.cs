@@ -13,6 +13,12 @@ namespace Mise.Server.Web;
 /// m-cook-timer-done, d-cook). People are looked up by id; <c>meId</c> is the signed-in person ("you").</summary>
 public static class CookText
 {
+    /// <summary>On a meal's own button while it's being cooked, wherever it's shown; "Carry on" between its parts.</summary>
+    public static string UnderWay(CookSession session) => session.Resting ? "Carry on" : "Cooking now";
+
+    /// <summary>The cook's own page.</summary>
+    public static string At(CookSession session) => $"/mise/cook/sessions/{Uri.EscapeDataString(session.Id)}";
+
     /// <summary>"Join Dad", "Join Dad and Ella", "Join Dad, Ella and Sam"; "Join in" with nobody to name.</summary>
     public static string JoinLabel(IReadOnlyList<string> names) => names.Count == 0 ? "Join in" : $"Join {Names(names)}";
 

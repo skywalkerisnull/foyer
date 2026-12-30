@@ -23,7 +23,7 @@
     {
         // Unanswered items worth checking at home are only in "Check you have these" until someone answers.
         var listed = Items.Where(i => !ShoppingCheckText.Asks(i)).ToList();
-        var toBuy = listed.Where(i => !i.Checked).ToList();
+        var toBuy = listed.Where(ShoppingCheckText.IsToBuy).ToList();
         var have = listed.Where(i => i.Checked).ToList();
         @* "All items" / "By meal": htmx swaps just this, and the server remembers the choice. *@
         <div id="shopping-items" class="shopping-items-view">
@@ -37,7 +37,7 @@
                         var headingId = $"buy-{group.Dish.Entry.Id}";
                         <section class="shopping-group" aria-labelledby="@headingId" data-entry-id="@group.Dish.Entry.Id">
                             <h3 class="shopping-group__title" id="@headingId">@group.Heading</h3>
-                            <p class="t-small t-num shopping-group__count">@(group.ToBuy == 0 ? "Nothing left to buy" : $"{group.ToBuy} to buy")</p>
+                            <p class="t-small t-num shopping-group__count">@ShoppingMealText.ToBuy(group.Dish.EntryIds, Items)</p>
                             <ul class="shopping-items list list--divided">
                                 @foreach (var row in group.Rows) { @Row(row.Item, row.AlsoIn, row.Amount) }
                             </ul>

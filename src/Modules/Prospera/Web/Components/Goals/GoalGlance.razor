@@ -5,7 +5,7 @@
     <div class="env-bar" aria-hidden="true"><span class="env-spent" style="width:@GoalFigures.Percent(Goal)"></span></div>
     <div class="env-meta"><GoalFigures Goal="Goal" />
         @if (Goal.Status != GoalStatus.Reached && GoalText.Expected(Goal, Today) is { } on) { <span>@(GoalText.IsEnvelope(Goal) ? "Plan" : "Forecast"): @on.ToDay().ToString("MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)</span> }
-        @if (Goal.ExtraWeeklyCents > 0) { <span>@MoneyText.Dollars(GoalText.Up(Goal.ExtraWeeklyCents)) more a week to make it</span> }
+        @if (Goal.ExtraWeeklyCents > 0) { <span>@MoneyText.Dollars(GoalText.Up(Goal.ExtraWeeklyCents)) more a week than @(GoalText.IsEnvelope(Goal) ? "planned" : "forecast") to make it</span> }
     </div>
 </li>
 

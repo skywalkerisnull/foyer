@@ -34,7 +34,14 @@ internal sealed class CameraWatchers(IHttpClientFactory clients, Ways ways, Time
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30), clock);
-        while (await timer.WaitForNextTickAsync(stoppingToken)) await EndAsync(ways.Get(FeedingSettings.CameraUnwatched), stoppingToken);
+        try
+        {
+            while (await timer.WaitForNextTickAsync(stoppingToken)) await EndAsync(ways.Get(FeedingSettings.CameraUnwatched), stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Foyer is stopping.
+        }
     }
 
     /// <summary>Ends those shut out, and those not heard from for that long. One the gateway doesn't answer about is tried again next time.</summary>
