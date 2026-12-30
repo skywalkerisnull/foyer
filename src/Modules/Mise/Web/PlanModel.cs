@@ -65,8 +65,14 @@ public sealed record PlanModel(
     /// <summary>The desktop shelf ("Add to the week"): parents only, else null.</summary>
     public ShelfModel? Shelf { get; init; }
 
-    /// <summary>Unticked items on this week's shopping list, for the board's "Shopping list" button (null when unknown).</summary>
+    /// <summary>What this week's shopping list calls "To buy", for the board's "Shopping list" button (null when unknown).</summary>
     public int? ToBuy { get; init; }
+
+    /// <summary>What that list still asks about under "Check you have these", which the button says when there's nothing to buy.</summary>
+    public int ToCheck { get; init; }
+
+    /// <summary>The cook under way (or resting) of each meal that has one, by the meal's id.</summary>
+    public IReadOnlyDictionary<string, CookSession> Cooking { get; init; } = new Dictionary<string, CookSession>();
 
     /// <summary>Everyone in the household, in its order (parents first). Empty until people are added.</summary>
     public IReadOnlyList<Person> People { get; init; } = [];
@@ -265,12 +271,9 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, 
         }
     }
 
-    /// <summary>The cook under way (or resting) of each meal with parts on this day, by the meal's id.</summary>
-    public IReadOnlyDictionary<string, CookSession> Cooking { get; init; } = new Dictionary<string, CookSession>();
-
     /// <summary>The cook under way of the meal a part is of (a dish's is its meal's).</summary>
-    public CookSession? CookingOf(MealPart part) => Cooking.GetValueOrDefault(part.EntryId)
-        ?? (Plan.Find(part.EntryId) is { WithEntryId.Length: > 0 } dish ? Cooking.GetValueOrDefault(dish.WithEntryId) : null);
+    public CookSession? CookingOf(MealPart part) => Plan.Cooking.GetValueOrDefault(part.EntryId)
+        ?? (Plan.Find(part.EntryId) is { WithEntryId.Length: > 0 } dish ? Plan.Cooking.GetValueOrDefault(dish.WithEntryId) : null);
 
     public static DayPanelModel From(PlanModel plan, DateOnly date, IReadOnlyDictionary<string, string> roastGuides) =>
         new(plan.WeekStart, plan.Days.Single(d => d.Date == date), plan.CanPlan, plan.MyName, plan, roastGuides);
@@ -297,10 +300,7 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, 
             if (weighed) roasts[entry.Id] = new MealRoastChoice(profile);
         }
 
-        var day = plan.Days.Single(d => d.Date == date);
-        var cooking = day.Parts.Count == 0 && day.Entries.All(e => e.Parts.Count == 0) ? []
-            : (await api.ListCookSessionsAsync(ct)).Where(s => s.MealEntryId.Length > 0).DistinctBy(s => s.MealEntryId).ToDictionary(s => s.MealEntryId);
-        return From(plan, date, guides) with { PickLines = picks, Roasts = roasts, Cooking = cooking };
+        return From(plan, date, guides) with { PickLines = picks, Roasts = roasts };
     }
 }
 
@@ -323,6 +323,7 @@ public static class PlanLoader
         var freezer = may.Plan ? api.ListFreezerBatchesAsync(false, ct) : null;
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(starts[0]), Weeks.ToText(starts[^1].AddDays(6)), ct);
+        var cooking = CookingAsync(api, ct);
         var toBuy = ToBuyAsync(api, Weeks.ToText(start), ct);
         var shelf = freezer is null ? null : ShelfAsync(api, today, ways, shelfQuery, freezer, WeekAsync, ct);
 
@@ -334,7 +335,8 @@ public static class PlanLoader
         // Votes carry the voter's person's name, so "(your vote)" matches on the caller's person when they have one.
         model = model with { MyName = model.People.FirstOrDefault(p => p.IsMe)?.Name ?? myName };
 
-        model = model with { ToBuy = await toBuy };
+        var (buy, check) = await toBuy;
+        model = model with { ToBuy = buy, ToCheck = check, Cooking = await cooking };
         return shelf is null ? model : model with { Shelf = await shelf };
     }
 
@@ -364,15 +366,29 @@ public static class PlanLoader
     }
 
     /// <summary>A nicety for the board's button: any failure hides the count rather than failing the plan.</summary>
-    private static async Task<int?> ToBuyAsync(MiseApiClient api, string weekStart, CancellationToken ct)
+    private static async Task<(int? ToBuy, int ToCheck)> ToBuyAsync(MiseApiClient api, string weekStart, CancellationToken ct)
     {
         try
         {
-            return (await api.GetShoppingListAsync(weekStart, ct)).Items.Count(i => !i.Checked);
+            var items = (await api.GetShoppingListAsync(weekStart, ct)).Items;
+            return (items.Count(ShoppingCheckText.IsToBuy), items.Count(ShoppingCheckText.Asks));
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return null;
+            return (null, 0);
+        }
+    }
+
+    /// <summary>A nicety too: when it can't be told what's being cooked, or not in time, the plan opens and every meal offers "Start cooking".</summary>
+    private static async Task<IReadOnlyDictionary<string, CookSession>> CookingAsync(MiseApiClient api, CancellationToken ct)
+    {
+        try
+        {
+            return (await api.ListCookSessionsAsync(ct)).Where(s => s.MealEntryId.Length > 0).DistinctBy(s => s.MealEntryId).ToDictionary(s => s.MealEntryId);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return new Dictionary<string, CookSession>();
         }
     }
 }

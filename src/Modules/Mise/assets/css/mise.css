@@ -84,7 +84,7 @@ html:has(.mise dialog:modal) main { overflow: hidden; }
 .chip--success { background: var(--success-bg); color: var(--success); }
 .chip--warn { background: var(--warn-bg); color: var(--ink); }
 .chip--tap, button.chip { border: none; font: inherit; font-size: 14px; font-weight: 680; cursor: pointer; min-height: 44px; padding: 0 14px; }
-.count { display: inline-flex; min-width: 22px; justify-content: center; border-radius: var(--r-pill); padding: 0 7px;
+.count { display: inline-flex; min-width: 22px; white-space: nowrap; justify-content: center; border-radius: var(--r-pill); padding: 0 7px;
   background: var(--btn); color: var(--btn-ink); font-size: 13px; font-weight: 680; }
 
 /* Magnets: the colour block that marks a meal kind */

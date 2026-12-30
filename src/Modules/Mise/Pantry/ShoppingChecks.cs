@@ -26,9 +26,9 @@ public sealed class ShoppingChecks
     public (ShoppingItemCheck Check, string Where) Classify(string name)
     {
         var words = IngredientMatch.Words(name);
-        var where = onHand.FirstOrDefault(h => IngredientMatch.Matches(h.Words, words)).Where;
+        var where = onHand.FirstOrDefault(h => IngredientMatch.IsOnHand(h.Words, words)).Where;
         if (where is not null) return (ShoppingItemCheck.OnHand, where);
-        if (outOfSeason.Any(g => IngredientMatch.Matches(g, words))) return (ShoppingItemCheck.GardenOutOfSeason, "");
+        if (outOfSeason.Any(g => IngredientMatch.IsOnHand(g, words))) return (ShoppingItemCheck.GardenOutOfSeason, "");
         return staples.Covers(words) ? (ShoppingItemCheck.Staple, "") : (ShoppingItemCheck.Unspecified, "");
     }
 }

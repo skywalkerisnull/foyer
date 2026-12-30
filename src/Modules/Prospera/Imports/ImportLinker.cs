@@ -15,7 +15,9 @@ internal sealed class ImportLinker(IServiceProvider services, TimeProvider clock
     /// <summary>10 minutes after the first, then 20, and so on: 21 hours in all.</summary>
     internal const int TriesMost = 8;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5), clock);
         do

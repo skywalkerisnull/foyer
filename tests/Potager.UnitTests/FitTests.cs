@@ -18,7 +18,17 @@ public sealed class FitTests
         // Two rows 30 apart, 24 along each at 5.
         Assert.Equal(48, Fit.Count(120, 60, round: false, rows: true, 5, 30));
         Assert.Equal(48, Fit.Count(60, 120, round: false, rows: true, 5, 30));
-        Assert.Equal(Fit.Count(120, 60, false, false, 15, null), Fit.Count(120, 60, false, true, 15, null));
+    }
+
+    /// <summary>Plants stand closer in a row than the rows do: how close isn't a guess at how far. Peas 5 apart in 130 by 80 aren't 416.</summary>
+    [Fact]
+    public void Rows_nobody_has_said_the_distance_of_give_no_number()
+    {
+        Assert.Null(Fit.Count(130, 80, round: false, rows: true, 5, null));
+        Assert.Null(Fit.Count(130, 80, round: false, rows: true, 5, 0));
+        Assert.Null(Fit.Count(40, 40, round: true, rows: true, 5, null));
+        // Too narrow for a second row at any distance, it's one row.
+        Assert.Equal(8, Fit.Count(120, 25, round: false, rows: true, 15, null));
     }
 
     [Fact]

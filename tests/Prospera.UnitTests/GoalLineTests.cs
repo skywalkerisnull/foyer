@@ -91,4 +91,20 @@ public sealed class GoalLineTests
         (goal.Status, goal.IsDebt, goal.Goal.TargetCents) = (GoalStatus.Reached, true, 0);
         Assert.Equal("Paid off", GoalText.Status(goal, Today));
     }
+
+    /// <summary>"$0 of $9,000. $6 more a week makes it" read as if $6 a week made $9,000: the sum counts what is already on its way there.</summary>
+    [Fact]
+    public async Task What_more_a_week_makes_it_says_what_it_comes_on_top_of()
+    {
+        var goal = new GoalProgress
+        {
+            Goal = new() { Id = "g", Name = "A trip", TargetCents = 9_000_00, TargetDate = new() { Year = 2029, Month = 1, Day = 31 } }, Status = GoalStatus.Behind, ShortCents = 600_00, ExtraWeeklyCents = 5_51,
+        };
+        Task<string> RowAsync() => Rendering.RenderAsync<Prospera.Server.Web.Components.Home.GoalRow>(new() { ["Goal"] = goal, ["Today"] = Today });
+
+        Assert.Contains("$0 of $9,000. On top of what's forecast, $6 more a week makes it by 31 Jan 2029", await RowAsync(), StringComparison.Ordinal);
+        Assert.Equal("On top of what's forecast, $6 more a week makes it by 31 Jan 2029", GoalText.Next(goal, Today));
+        goal.Goal.EnvelopeId = "e";
+        Assert.Contains("$0 of $9,000. On top of your plan, $6 more a week makes it by 31 Jan 2029", await RowAsync(), StringComparison.Ordinal);
+    }
 }

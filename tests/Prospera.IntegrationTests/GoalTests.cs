@@ -247,8 +247,8 @@ public sealed class GoalTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("Your plan is $525 short on 31 Mar 2027. About $38 more a week would make that up.", words);
         Assert.Contains("The joint budget has $200.00 a week that isn't given a job.", words);
         Assert.Contains("Goal: $3,000.00 by 31 Mar 2027", await browser.ReadPageAsync("/prospera/week"));
-        Assert.Contains("$38 more a week to make it", await browser.ReadPageAsync(own));
-        Assert.Contains("$1,325 of $3,000. $38 more a week makes it", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
+        Assert.Contains("$38 more a week than planned to make it", await browser.ReadPageAsync(own));
+        Assert.Contains("$1,325 of $3,000. On top of your plan, $38 more a week makes it by 31 Mar 2027", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
         Assert.Contains("the goal Cupboards", await browser.ReadPageAsync("/prospera/changes"));
 
         Assert.Contains("value=\"138.00\"", await browser.ReadPageAsync($"/prospera/goals/{goal.Id}/amount"));
@@ -485,7 +485,7 @@ public sealed class GoalTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
         Assert.Contains("Lately the account grows by about $301 a month. At that pace it gets there in February 2027.", page);
         Assert.Contains("Show these figures as a table", page);
         foreach (var shown in new[] { "/prospera/goals", address }) Assert.DoesNotContain("Trip <b>", await browser.GetStringAsync(shown, TestContext.Current.CancellationToken));
-        Assert.Contains("$1,900 of $2,500. $12 more a week makes it", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
+        Assert.Contains("$1,900 of $2,500. On top of what's forecast, $12 more a week makes it", Pages.Words(await browser.ReadPageAsync("/prospera/overview")));
         Assert.Contains("the goal Trip <b>", await browser.ReadPageAsync("/prospera/changes"));
     }
 }

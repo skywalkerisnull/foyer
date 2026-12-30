@@ -97,7 +97,7 @@ internal sealed class NoticesTidy(IServiceScopeFactory scopes, ISettings setting
                         await TidyAsync(db, clock.GetUtcNow(), settings.Get(ServerSettings.HeardBack), stoppingToken);
                     });
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
                 {
                     log.LogWarning(e, "Couldn't delete old notices; trying again in a minute");
                 }

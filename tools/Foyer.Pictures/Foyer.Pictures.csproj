@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Playwright" />
+    <ProjectReference Include="../../src/Foyer.Host/Foyer.Host.csproj" />
+    <ProjectReference Include="../Foyer.MadeUp/Foyer.MadeUp.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../tests/Support/MockGateway.cs" Link="MockGateway.cs" />
+  </ItemGroup>
+</Project>

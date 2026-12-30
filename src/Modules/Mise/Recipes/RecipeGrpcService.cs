@@ -137,9 +137,9 @@ public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer,
             .Select(r =>
             {
                 var lines = r.Names.Select(n => (Name: n, Words: Pantry.IngredientMatch.Words(n))).Where(l => l.Words.Length > 0).ToList();
-                var used = wanted.Where(w => lines.Any(l => Pantry.IngredientMatch.Matches(w.Words, l.Words))).Select(w => w.Text).ToList();
+                var used = wanted.Where(w => lines.Any(l => Pantry.IngredientMatch.IsOnHand(w.Words, l.Words))).Select(w => w.Text).ToList();
                 var missing = lines
-                    .Where(l => !wanted.Any(w => Pantry.IngredientMatch.Matches(w.Words, l.Words)) && !onHand.Any(h => Pantry.IngredientMatch.Matches(h, l.Words)))
+                    .Where(l => !wanted.Any(w => Pantry.IngredientMatch.IsOnHand(w.Words, l.Words)) && !onHand.Any(h => Pantry.IngredientMatch.IsOnHand(h, l.Words)))
                     .Select(l => l.Name)
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();

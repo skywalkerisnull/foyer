@@ -276,7 +276,9 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{recipe}/prep?entry={entry}&week={EatOn}&early=1");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
         await page.Locator("label", new() { HasText = "Start now" }).ClickAsync();
-        await Expect(page.Locator("#oc-preview .cook-timeline__day")).ToHaveCountAsync(2);
+        // The first part is 90 minutes' work, so late in the evening the balls go in the fridge on the next day.
+        var now = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane"));
+        await Expect(page.Locator("#oc-preview .cook-timeline__day")).ToHaveCountAsync(now.AddMinutes(90).Date == now.Date ? 2 : 3);
         await ShotsAsync(page, "offline-start");
         await page.ClickAsync("#oc-start");
         await Expect(page.Locator("#step-h")).ToHaveTextAsync("Step 1 of 6");

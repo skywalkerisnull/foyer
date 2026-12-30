@@ -53,7 +53,7 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
                         await RunAsync(scope.ServiceProvider, clock.GetUtcNow(), stoppingToken);
                     });
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
                 {
                     log.LogWarning(e, "Couldn't say what there was in quiet hours; trying again in a minute");
                 }

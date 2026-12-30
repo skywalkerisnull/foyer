@@ -1,0 +1,9 @@
+@* In place of "Start cooking" on a meal that's being cooked already: what Home says, and straight to the cook. *@
+<Button Href="@CookText.At(Session)" Icon="@(Size == UiSize.Sm ? null : IconName.Flame)" Size="Size" Variant="Variant" Block="Block">@CookText.UnderWay(Session)</Button>
+
+@code {
+    [Parameter, EditorRequired] public CookSession Session { get; set; } = null!;
+    [Parameter] public UiSize Size { get; set; } = UiSize.Md;
+    [Parameter] public ButtonVariant Variant { get; set; } = ButtonVariant.Primary;
+    [Parameter] public bool Block { get; set; }
+}

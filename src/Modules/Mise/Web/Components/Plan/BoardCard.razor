@@ -59,7 +59,11 @@
     }
     else if (StartCookingModel.CookRecipeId(Entry).Length > 0)
     {
-        @if (StartCooking)
+        @if (Model.Cooking.GetValueOrDefault(Entry.Id) is { } cooking)
+        {
+            <CookingNow Session="cooking" Size="UiSize.Sm" Variant="ButtonVariant.Secondary" />
+        }
+        else if (StartCooking)
         {
             <Button Href="@StartCookingModel.PrepUrl(Entry)" Size="UiSize.Sm" Variant="ButtonVariant.Secondary"
                     data-panel hx-get="@StartCookingModel.PrepUrl(Entry, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>

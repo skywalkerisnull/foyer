@@ -1,0 +1,49 @@
+# Foyer to look round in, on one computer, with an invented household: docs/getting-started.md says how.
+# NEVER for the internet or for real records. Its sign-in is a stand-in that takes anyone's word for who they are, with no password. That's why everything here listens on 127.0.0.1 alone.
+name: foyer-try
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: foyer, POSTGRES_PASSWORD: only-for-trying, POSTGRES_DB: foyer }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: "pg_isready -h 127.0.0.1 -U foyer -d foyer", interval: 1s, retries: 60 }
+
+  # The stand-in for a sign-in provider. Foyer shares its network, so that http://localhost:5621 is the same place to Foyer as it is to your browser.
+  sign-in:
+    image: ghcr.io/navikt/mock-oauth2-server:8.1.0
+    environment: { SERVER_PORT: "5621", JSON_CONFIG_PATH: /config/sign-in.json }
+    volumes: ["./sign-in.json:/config/sign-in.json:ro"]
+    ports: ["127.0.0.1:5620:5620", "127.0.0.1:5621:5621"]
+
+  foyer:
+    build: ../..
+    image: foyer:try
+    network_mode: service:sign-in
+    depends_on: { db: { condition: service_healthy }, sign-in: { condition: service_started } }
+    environment:
+      ASPNETCORE_HTTP_PORTS: "5620"
+      # Its pages ask its own API, here.
+      Self__BaseUrl: http://localhost:5620/
+      Modules: foyer,mise,prospera,potager,tablinum,feeding
+      ConnectionStrings__foyer: Host=db;Database=foyer;Username=foyer;Password=only-for-trying
+      Auth__Authority: http://localhost:5621/foyer
+      Auth__RequireHttpsMetadata: "false"
+      # Who may be first into Prospera, and who may change the server's own limits.
+      Home__FirstIn: Alex
+      Foyer__RunBy: Alex
+    volumes: [keys:/var/lib/foyer/keys]
+
+  # Run once, by name, to make up the household: docker compose run --rm fill
+  fill:
+    profiles: [fill]
+    image: mcr.microsoft.com/dotnet/sdk:11.0
+    network_mode: service:sign-in
+    depends_on: [foyer]
+    working_dir: /foyer
+    volumes: ["../..:/foyer:ro"]
+    command: dotnet run --project tools/Foyer.MadeUp --artifacts-path /tmp/made-up
+
+volumes:
+  db:
+  keys:
