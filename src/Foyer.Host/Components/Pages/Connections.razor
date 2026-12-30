@@ -1,6 +1,7 @@
 @page "/connections"
 @inject HomeClient Api
 @inject IZones Zones
+@inject IParts Parts
 <PageTitle>Connections</PageTitle>
 @if (all is not null)
 {
@@ -48,7 +49,15 @@
                 }
             </section>
         }
-        @if (all.Count == 0)
+        @if (feeds)
+        {
+            <section aria-labelledby="bank-feeds">
+                <h2 id="bank-feeds">Bank feeds</h2>
+                <p class="n">Payments fetched from your banks. They're connected in Prospera, and only people who can open it see this.</p>
+                <div class="btns"><a class="btn" href="/prospera/bank-feeds">Open bank feeds</a></div>
+            </section>
+        }
+        else if (all.Count == 0)
         {
             <section><p class="n">There's nothing for you to connect.</p></section>
         }
@@ -62,11 +71,14 @@
     [SupplyParameterFromQuery] public string? Address { get; set; }
     [SupplyParameterFromQuery] public string? Error { get; set; }
     private IReadOnlyList<Connection>? all;
+    private bool feeds;
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
     {
         zone = await Zones.OfAsync(Context.User, Context.RequestAborted);
+        // Prospera's own, by its ADR-0005: this page only says where they are.
+        feeds = await Parts.StateAsync("prospera", Context.User, "bank-feeds.v1", Context.RequestAborted) == PartState.Ready;
         all = await Api.ConnectionsAsync(Context.RequestAborted);
     }
 
