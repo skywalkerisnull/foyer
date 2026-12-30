@@ -20,6 +20,14 @@ internal static class InventedFeeds
         services.AddSingleton(s => ActivatorUtilities.CreateInstance<FeedRounds>(s, (TimeProvider)new Night()));
     }
 
+    /// <summary>Times everything about feeds by a test's clock.</summary>
+    public static void UseFeedClock(this IServiceCollection services, TimeProvider clock)
+    {
+        services.AddScoped(s => ActivatorUtilities.CreateInstance<BankFeedGrpcService>(s, clock));
+        services.AddScoped(s => ActivatorUtilities.CreateInstance<Server.Imports.ImportGrpcService>(s, clock));
+        services.AddScoped(s => ActivatorUtilities.CreateInstance<PendingPayments>(s, clock));
+    }
+
     /// <summary>One round now: whatever is due.</summary>
     /// <returns>How many connections were asked.</returns>
     public static Task<int> FetchDueAsync(this IServiceProvider services, CancellationToken ct) =>

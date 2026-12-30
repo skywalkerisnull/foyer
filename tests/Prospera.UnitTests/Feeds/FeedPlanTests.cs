@@ -472,8 +472,10 @@ public class FeedTimesTests
         DateTimeOffset Due(Prospera.Server.Data.FeedTurnEntity turn, int hour, bool isPaused = false, DateTimeOffset? now = null, DateTimeOffset? since = null) => FeedTimes.Due(turn, isPaused, now ?? At(2, 12), Home, new(hour, 0), since);
         var booked = Turn(At(3, 6));
         Assert.Equal((At(3, 9), At(2, 18), At(3, 6)), (Due(booked, 9), Due(booked, 18), Due(booked, 6)));
-        // Back to the usual time.
-        Assert.Equal(At(3, 6), Due(Turn(At(2, 18)), 6));
+        // Never to a later day, which would pass over today: this one is asked at ten tonight, and the one after at the new time.
+        Assert.Equal(At(2, 22), Due(Turn(At(2, 22)), 10));
+        Assert.Equal(At(3, 10), FeedTimes.Next(At(2, 22), Home, new(10, 0), Connection));
+        Assert.Equal(At(2, 14), Due(Turn(At(2, 22)), 14));
 
         // Waiting after a round without an answer, paused, being asked, and due.
         Assert.Equal(At(3, 6), Due(Turn(At(3, 6), failures: 1), 9));

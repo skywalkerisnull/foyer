@@ -1053,7 +1053,7 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
     [Fact, Setting("prospera.feeds_at")]
     public async Task The_next_fetch_is_at_the_time_the_home_chose()
     {
-        await using var early = fixture.OnNewDatabase(now: clock, feeds: [first], chosen: ("Prospera:FeedsAt", "05:30"));
+        await using var early = fixture.OnNewDatabase(now: clock, feeds: [first], chosen: ("Prospera:FeedsAt", "05:30"), feedsGoByIt: true);
         using var other = await CreateAsync(fixture, early);
         await other.PostAsync<BankFeed>(Feeds, Connect(first));
         await RoundAsync();

@@ -130,9 +130,10 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
     /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
     /// <param name="now">The moment it is there, for what depends on where people are, in place of <paramref name="today"/>.</param>
     /// <param name="chosen">A setting that it has other than usual.</param>
+    /// <param name="feedsGoByIt">Whether what is fetched is timed by <paramref name="now"/> as well.</param>
     /// <param name="feeds">The companies that read banks there, in place of the real ones.</param>
-    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null, (string Key, string Value)? chosen = null, IReadOnlyList<Server.Feeds.IBankFeedProvider>? feeds = null) =>
-        new(containers.StartedDatabase(today, now), Issuer, today, assistants, now) { Chosen = chosen, Feeds = feeds };
+    public ProsperaFactory OnNewDatabase(DateOnly? today = null, bool assistants = false, SetClock? now = null, (string Key, string Value)? chosen = null, IReadOnlyList<Server.Feeds.IBankFeedProvider>? feeds = null, bool feedsGoByIt = false) =>
+        new(containers.StartedDatabase(today, now), Issuer, today, assistants, now) { Chosen = chosen, Feeds = feeds, FeedsGoByIt = feedsGoByIt };
 
     /// <summary>How to connect to a new, empty database.</summary>
     public string NewDatabase() => containers.NewDatabase();
@@ -262,6 +263,11 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
     /// <summary>The companies that read banks, in place of the real ones (<see cref="InventedFeeds"/>).</summary>
     public IReadOnlyList<Server.Feeds.IBankFeedProvider>? Feeds { get; init; }
 
+    /// <summary>
+    /// Whether what is fetched is timed by the test's clock too, as it has one clock with the home's day outside of tests. Without it a fetch is written down at the real time, whatever day the home is told it is.
+    /// </summary>
+    public bool FeedsGoByIt { get; init; }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -290,6 +296,7 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
             if (assistants) services.AddAssistantDoor();
             if (Feeds is not null) services.UseInventedFeeds(Feeds);
+            if (FeedsGoByIt && now is not null) services.UseFeedClock(now);
             if (now is not null) services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(now, sp.GetRequiredService<Foyer.IZones>()));
             else if (today is { } day)
             {

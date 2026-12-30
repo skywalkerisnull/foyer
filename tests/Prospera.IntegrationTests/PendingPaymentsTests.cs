@@ -27,7 +27,7 @@ public sealed class PendingPaymentsTests : IClassFixture<ProsperaFixture>, IAsyn
     public PendingPaymentsTests(ProsperaFixture fixture)
     {
         this.fixture = fixture;
-        host = fixture.OnNewDatabase(now: clock, feeds: [bank]);
+        host = fixture.OnNewDatabase(now: clock, feeds: [bank], feedsGoByIt: true);
     }
 
     public async ValueTask InitializeAsync()
@@ -74,9 +74,13 @@ public sealed class PendingPaymentsTests : IClassFixture<ProsperaFixture>, IAsyn
         foreach (var page in (string[])["/prospera/transactions?text=Invented", "/prospera/transactions?from=2026-12-01", "/prospera/import"]) Assert.DoesNotContain("Invented Fuel", await browser.ReadPageAsync(page), StringComparison.Ordinal);
         Assert.DoesNotContain(host.Logs.Lines, l => l.Contains("Invented", StringComparison.Ordinal));
 
+        // A quiet day: nothing new, and it stays.
+        await NextDayAsync();
+        Assert.Equal((PendingDoubt.Unspecified, 935_00), Assert.Single(await ListAsync()) is var quiet ? (quiet.Doubt, quiet.AfterPendingCents) : default);
+
         // It settles under another id: the next answer hasn't got it, and it is counted once.
         bank.Pending["acc-1"] = [];
-        Settled(2, 21, -20_00, "Invented Fuel 0423");
+        Settled(2, 22, -20_00, "Invented Fuel 0423");
         await NextDayAsync();
         Assert.Empty(await ListAsync());
         Assert.Equal(935_00, (await home.AccountAsync(everyday.Id)).BalanceCents);
@@ -129,6 +133,11 @@ public sealed class PendingPaymentsTests : IClassFixture<ProsperaFixture>, IAsyn
         await home.PostAsync<Transaction>("/prospera/v1/transactions", new CreateTransactionRequest { AccountId = everyday.Id, Date = Day(2026, 12, 19), AmountCents = -20_00, Description = "Fuel for the trip" });
         var its = Assert.Single(await ListAsync());
         Assert.Equal((915_00, 20_00), (its.AfterPendingCents, its.TwiceCents));
+
+        // Somebody went on without a payment that couldn't be read, which our balance lacks.
+        await DatabaseAsync(db => db.FeedAccounts.ExecuteUpdateAsync(set => set.SetProperty(f => f.UnreadAccepted, new[] { "invented" }), Ct));
+        its = Assert.Single(await ListAsync());
+        Assert.Equal((PendingDoubt.NotWhole, false), (its.Doubt, its.HasAfterPendingCents));
     }
 
     [Theory]
@@ -180,7 +189,7 @@ public sealed class PendingPaymentsTests : IClassFixture<ProsperaFixture>, IAsyn
     public async Task A_home_that_does_not_want_them_has_neither_and_they_are_not_asked_for()
     {
         var other = new StandInProvider { Pending = { ["acc-1"] = [Pending(9, 19, -20_00, "Invented Fuel")] }, Accounts = { ["acc-1"] = ("Everyday Example", "00114321", 955_00) }, Settled = { ["acc-1"] = [new("p-1", new(2026, 12, 12), 45_00, false, "Grocer 12")] } };
-        await using var without = fixture.OnNewDatabase(now: clock, feeds: [other], chosen: ("Prospera:ShowPending", "false"));
+        await using var without = fixture.OnNewDatabase(now: clock, feeds: [other], chosen: ("Prospera:ShowPending", "false"), feedsGoByIt: true);
         using var theirs = await CreateAsync(fixture, without);
         var account = await AddEverydayAsync(theirs);
         await theirs.PostAsync<BankFeed>(Feeds, new CreateBankFeedRequest { Provider = StandInProvider.Id, Values = { ["customer"] = "7", ["token"] = StandInProvider.Token } });

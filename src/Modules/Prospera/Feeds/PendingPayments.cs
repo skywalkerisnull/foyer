@@ -65,7 +65,7 @@ public sealed class PendingPayments(ProsperaDbContext db, ImportSecrets secrets,
         var (feedIds, accounts, today) = (feeds.ConvertAll(f => f.Id), feeds.ConvertAll(f => f.AccountId!.Value), household.Today());
         var rows = (await db.FeedPending.AsNoTracking().Where(p => feedIds.Contains(p.FeedAccountId)).OrderBy(p => p.Place).ToListAsync(ct)).ToLookup(p => p.FeedAccountId);
         var waiting = (await db.Imports.Where(i => i.FeedAccountId != null && feedIds.Contains(i.FeedAccountId.Value) && i.State == ImportState.Draft).Select(i => i.FeedAccountId!.Value).ToListAsync(ct)).ToHashSet();
-        var (from, to) = (rows.SelectMany(r => r).Min(r => r.Date).AddDays(-PendingPlan.NearDays), rows.SelectMany(r => r).Max(r => r.Date).AddDays(PendingPlan.NearDays));
+        if (PendingPlan.Around([.. rows.SelectMany(r => r).Select(r => r.Date)]) is not var (from, to)) return [];
         // One that is dated later than today isn't in the balance, so nothing counts twice for it.
         var settled = (await db.Transactions.Where(t => accounts.Contains(t.AccountId) && t.Date >= from && t.Date <= to && t.Date <= today)
             .Select(t => new { t.AccountId, Row = new SettledRow(t.Id, t.Date, t.AmountCents, t.MatchText) }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => t.Row);
@@ -79,7 +79,7 @@ public sealed class PendingPayments(ProsperaDbContext db, ImportSecrets secrets,
             var all = rows[feed.Id].Select(r => new PendingRow(r.FeedId, r.Date, feed.AmountsTurned == true ? -r.AmountCents : r.AmountCents, r.Description)).ToList();
             var (shown, twice) = PendingPlan.Of(all, settled[account], known[account].ToDictionary(i => i.FeedId, i => i.TransactionId, StringComparer.Ordinal), isWayKnown);
             if (shown.Count == 0) continue;
-            var state = PendingPlan.StateOf((readAt, DateOnly.FromDateTime(household.Local(readAt))), feed.FetchedAt, feed.SettledAt, feed.CoveredTo, shown.Max(r => r.Date), waiting.Contains(feed.Id), isWayKnown, today);
+            var state = PendingPlan.StateOf((readAt, DateOnly.FromDateTime(household.Local(readAt))), feed.FetchedAt, feed.SettledAt, feed.CoveredTo, shown.Max(r => r.Date), waiting.Contains(feed.Id), isWayKnown, feed.UnreadAccepted.Length > 0, today);
             views.Add(new(account, readAt, state, isWayKnown, state == PendingState.Old ? [] : shown, null, state == PendingState.Current ? twice : 0));
         }
 

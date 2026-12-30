@@ -76,10 +76,10 @@ public partial class PendingTests
     public void There_is_a_balance_after_them_only_when_both_lists_are_of_one_moment_and_whole()
     {
         var at = new DateTimeOffset(2026, 12, 20, 6, 5, 0, TimeSpan.Zero);
-        PendingState State(int readDay = 20, TimeSpan readLater = default, bool isSettled = true, int? covered = 19, int newest = 19, bool waits = false, bool isWayKnown = true)
+        PendingState State(int readDay = 20, TimeSpan readLater = default, bool isSettled = true, int? covered = 19, int newest = 19, bool waits = false, bool isWayKnown = true, bool lacksSome = false)
         {
             var fetched = at.AddDays(readDay - 20);
-            return PendingPlan.StateOf((fetched + readLater, Day(readDay)), fetched, isSettled ? fetched : fetched.AddDays(-1), covered is { } to ? Day(to) : null, Day(newest), waits, isWayKnown, Today);
+            return PendingPlan.StateOf((fetched + readLater, Day(readDay)), fetched, isSettled ? fetched : fetched.AddDays(-1), covered is { } to ? Day(to) : null, Day(newest), waits, isWayKnown, lacksSome, Today);
         }
 
         Assert.Equal(PendingState.Current, State());
@@ -90,9 +90,18 @@ public partial class PendingTests
         Assert.Equal(PendingState.WayUnknown, State(isWayKnown: false));
         Assert.Equal(PendingState.NotWhole, State(isSettled: false));
         Assert.Equal(PendingState.NotWhole, State(covered: null));
+        // Somebody went on without payments that couldn't be read, so our balance lacks them.
+        Assert.Equal(PendingState.NotWhole, State(lacksSome: true));
         Assert.Equal(PendingState.NotWhole, State(covered: 10, newest: 10));
         // A card that is seldom used: what is on its way shows that the bank's answer is new.
         Assert.Equal(PendingState.Current, State(covered: 10));
+    }
+
+    [Fact]
+    public void A_list_that_goes_while_it_is_read_has_no_days_and_harms_nothing()
+    {
+        Assert.Null(PendingPlan.Around([]));
+        Assert.Equal((Day(18 - PendingPlan.NearDays), Day(20 + PendingPlan.NearDays)), PendingPlan.Around([Day(20), Day(18)]));
     }
 
     [Theory]

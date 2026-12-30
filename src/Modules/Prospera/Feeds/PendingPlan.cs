@@ -43,14 +43,19 @@ internal static class PendingPlan
 
     /// <param name="readAt">When the list was read, and its day at home.</param>
     /// <param name="newest">The day of the latest pending payment.</param>
-    public static PendingState StateOf((DateTimeOffset Time, DateOnly Day) readAt, DateTimeOffset? fetchedAt, DateTimeOffset? settledAt, DateOnly? coveredTo, DateOnly newest, bool waits, bool isWayKnown, DateOnly today) =>
+    /// <param name="lacksSome">Somebody went on without settled payments that couldn't be read, so our balance lacks them.</param>
+    public static PendingState StateOf((DateTimeOffset Time, DateOnly Day) readAt, DateTimeOffset? fetchedAt, DateTimeOffset? settledAt, DateOnly? coveredTo, DateOnly newest, bool waits, bool isWayKnown, bool lacksSome, DateOnly today) =>
         readAt.Day < today.AddDays(-FreshDays) ? PendingState.Old
         : waits ? PendingState.Waits
         : readAt.Time < fetchedAt ? PendingState.Behind
         : !isWayKnown ? PendingState.WayUnknown
         // A pending payment of these days shows as well that the provider isn't answering with what it had weeks ago.
-        : fetchedAt is null || settledAt != fetchedAt || coveredTo is null || (coveredTo > newest ? coveredTo : newest) < readAt.Day.AddDays(-LatelyDays) ? PendingState.NotWhole
+        : lacksSome || fetchedAt is null || settledAt != fetchedAt || coveredTo is null || (coveredTo > newest ? coveredTo : newest) < readAt.Day.AddDays(-LatelyDays) ? PendingState.NotWhole
         : PendingState.Current;
+
+    /// <summary>The days in which a settled payment can be one of the pending ones. Null when there are none: a list can go between two questions of the database.</summary>
+    public static (DateOnly From, DateOnly To)? Around(IReadOnlyCollection<DateOnly> days) =>
+        days.Count == 0 ? null : (days.Min().AddDays(-NearDays), days.Max().AddDays(NearDays));
 
     /// <summary>
     /// Leaves out a pending payment only where a settled one here plainly is it: the same id, or the same amount and words on its day or soon after. One that may be the same is shown and counts, with what may
