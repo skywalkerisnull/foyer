@@ -386,7 +386,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://foyer.home.example/v1/people
 | Compose says `set FOYER_…` | That line is missing from `.env`, or you're not in `/srv/foyer` |
 | `network shared declared as external, but could not be found` | Step 2 |
 | Foyer keeps restarting, and the log has `password authentication failed` | `FOYER_DB_PASSWORD` isn't the one the user was made with. `docker exec -it postgres psql -U postgres -c '\password foyer'` sets it again |
-| Every page says "Something went wrong", and the log names `X509CertificateLoader` | Foyer can't read the certificate. It must be a `.pfx` with its key, and belong to uid 1654 |
+| The container keeps restarting, and the log says "Foyer can't sign in with the certificate" | The line says why. It must be a `.pfx` with its key, and belong to uid 1654 |
 | The provider says the redirect address doesn't match | It must be the same to the letter, with `https`. If Foyer sent `http`, `FOYER_PROXY` is wrong: see the next line |
 | Signing in goes round in circles, or addresses begin with `http` | Foyer doesn't believe the proxy. `docker inspect caddy` shows its address: put it in `FOYER_PROXY` |
 | "That isn't open to you" after signing in | The provider sent no role Foyer knows. The log says which it did send. Check the app roles and who has them |

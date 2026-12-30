@@ -114,8 +114,8 @@ Everything in these pictures is made up.
 - It was made in 2026 and is used by very few homes. Keep backups, and expect rough edges.
 - One household for each installation.
 - English only.
-- Signing in has been used with Entra ID. Other OpenID Connect providers should work but haven't been tried.
-- Bank feeds, from two companies in Australia, are new and haven't been tried on real accounts. Files from the bank are the surer way.
+- Signing in has been used with Entra ID. Other OpenID Connect providers should work, but only a stand-in for one has been tried.
+- Bank feeds, from two companies in Australia, are new. Files from the bank are the surer way.
 - There's no ready-made image to download: you build it, with one command.
 - Nobody promises support.
 
