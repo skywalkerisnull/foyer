@@ -27,7 +27,7 @@
     </div>
     @if (File.ProblemCount > 0) { <p class="small soft">@ImportWords.Count(File.ProblemCount, "row") in the file can’t be read. If you add @(File.ProblemCount == 1 ? "it" : "them") later, the balance needs correcting again.</p> }
 }
-else if (SourceIsOpen)
+else if (SourceIsOpen && !OpensWithFetch)
 {
     <fieldset class="@($"field for-loan {(SourceError is null ? "" : "field--error")}".TrimEnd())">
         <legend>Where the balance comes from</legend>
@@ -41,7 +41,7 @@ else if (SourceIsOpen)
         @if (SourceError is not null) { <p class="field-error"><Icon Name="alert" />@SourceError</p> }
     </fieldset>
 }
-@if (File is null && (Account is null || SourceIsOpen || Account.Source == BalanceSource.Transactions))
+@if (File is null && !OpensWithFetch && (Account is null || SourceIsOpen || Account.Source == BalanceSource.Transactions))
 {
     <div class="@($"form-grid {(Account is not null && SourceIsOpen ? "for-transactions" : "")}".TrimEnd())">
         <Field Name="opening_date" Label="On this date" Type="date" Value="@DayText.ForInput(Values?.OpeningDate?.ToDay() ?? Today)" Hint="If you import or add transactions, they start from this day." />
@@ -65,6 +65,9 @@ else if (SourceIsOpen)
     [Parameter] public Account? Start { get; set; }
     /// <summary>What that file holds, once its rows can be read: its latest balance is asked for, with the file's own filled in, instead of an opening one.</summary>
     [Parameter] public ImportFileSummary? File { get; set; }
+
+    /// <summary>It is for an account at a bank, whose first fetch says what it opened with. So no balance is asked for.</summary>
+    [Parameter] public bool OpensWithFetch { get; set; }
 
     private Account? Values => Account ?? Start;
 

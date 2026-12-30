@@ -59,7 +59,7 @@ public sealed class E2eFixture : IAsyncLifetime
     }
 
     /// <summary>A server on a household of its own, where the date is always <paramref name="today"/>. Dispose it.</summary>
-    public async Task<E2eHost> OwnHostAsync(DateOnly today)
+    public async Task<E2eHost> OwnHostAsync(DateOnly today, IReadOnlyList<Prospera.Server.Feeds.IBankFeedProvider>? feeds = null)
     {
         var name = $"own_{Guid.NewGuid():N}";
         await using (var server = NpgsqlDataSource.Create(postgres.GetConnectionString()))
@@ -68,7 +68,7 @@ public sealed class E2eFixture : IAsyncLifetime
             await create.ExecuteNonQueryAsync();
         }
 
-        return await E2eHost.StartAsync(this, new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name, MaxPoolSize = 20 }.ConnectionString, today);
+        return await E2eHost.StartAsync(this, new NpgsqlConnectionStringBuilder(postgres.GetConnectionString()) { Database = name, MaxPoolSize = 20 }.ConnectionString, today, feeds);
     }
 
     /// <inheritdoc cref="E2eHost.SignInAsync"/>

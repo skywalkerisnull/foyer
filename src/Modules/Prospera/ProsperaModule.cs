@@ -6,6 +6,9 @@ using Prospera.Server.Budgets;
 using Prospera.Server.Categories;
 using Prospera.Server.Changes;
 using Prospera.Server.Data;
+using Prospera.Server.Feeds;
+using Prospera.Server.Feeds.Providers.BankSync;
+using Prospera.Server.Feeds.Providers.Redbark;
 using Prospera.Server.Flows;
 using Prospera.Server.Forecasts;
 using Prospera.Server.Goals;
@@ -42,7 +45,7 @@ public sealed class ProsperaModule : IModule, IHasCard
             new("/prospera/week", "Budget", "week", ["/prospera/recurring", "/prospera/settle"]),
             new("/prospera/accounts", "Accounts", "bank", ["/prospera/loans", "/prospera/shares", "/prospera/reconcile"]),
             new("/prospera/goals", "Plan", "up", ["/prospera/forecast", "/prospera/whatif"]),
-            new("/prospera/transactions", "Activity", "list", ["/prospera/transfers", "/prospera/flow", "/prospera/import"]),
+            new("/prospera/transactions", "Activity", "list", ["/prospera/transfers", "/prospera/flow", "/prospera/import", "/prospera/bank-feeds"]),
         ],
         [],
         AdultsOnly: true,
@@ -103,6 +106,18 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddScoped<KeptCopies>();
         services.AddHostedService<KeptCopyCleaner>();
 
+        // Bank feeds. Off until somebody adds a connection. Another provider is another two lines here.
+        services.AddHttpClient(BankSyncClient.Name, BankSyncClient.Configure).ConfigurePrimaryHttpMessageHandler(BankSyncClient.CreateHandler).RemoveAllLoggers();
+        services.AddSingleton<IBankFeedProvider, BankSyncProvider>();
+        services.AddHttpClient(RedbarkClient.Name, RedbarkClient.Configure).ConfigurePrimaryHttpMessageHandler(RedbarkClient.CreateHandler).RemoveAllLoggers();
+        services.AddSingleton<IBankFeedProvider, RedbarkProvider>();
+        services.AddSingleton<FeedProviders>();
+        services.AddSingleton<FeedSecrets>();
+        services.AddSingleton<FeedRounds>();
+        services.AddScoped<ImportGrpcService>(); // what a round fetched is saved through it
+        services.AddSingleton<FeedWorker>(); // the page wakes it
+        services.AddHostedService(s => s.GetRequiredService<FeedWorker>());
+
         // Prospera's own services only: a failure's message can quote what it was about, so it goes neither to the caller nor to the log.
         var grpc = services.AddGrpc();
         Guard<PeopleGrpcService>(grpc);
@@ -120,6 +135,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<ShareGrpcService>(grpc);
         Guard<ShareReportGrpcService>(grpc, ShareReportGrpcService.MaxRequestBytes);
         Guard<GoalGrpcService>(grpc);
+        Guard<BankFeedGrpcService>(grpc);
         Guard<ReconciliationGrpcService>(grpc);
         Guard<FlowGrpcService>(grpc);
         Guard<LoanInterestGrpcService>(grpc);
@@ -174,6 +190,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGrpcService<ShareGrpcService>();
         routes.MapGrpcService<ShareReportGrpcService>();
         routes.MapGrpcService<GoalGrpcService>();
+        routes.MapGrpcService<BankFeedGrpcService>();
         routes.MapGrpcService<ReconciliationGrpcService>();
         routes.MapGrpcService<FlowGrpcService>();
         routes.MapGrpcService<LoanInterestGrpcService>();

@@ -47,7 +47,8 @@ service TransactionService {
     };
   }
 
-  // Removes a transaction added by hand. FAILED_PRECONDITION for an imported one: remove its import instead.
+  // Removes a transaction added by hand, or one that a bank feed brought, which no fetch then brings back unless somebody says so (BringBackLeftOut).
+  // FAILED_PRECONDITION for one from a file: remove its import instead.
   rpc DeleteTransaction(DeleteTransactionRequest) returns (DeleteTransactionResponse) {
     option (google.api.http) = {delete: "/v1/transactions/{id}"};
   }
@@ -331,6 +332,8 @@ message Transaction {
   // The id of another account where what may be its other side was zeroed out as gone straight through. It is waiting to be asked about
   // (ListTransferSuggestions), and until then counts as spending or income. Empty for any other, and once a person gave it a category.
   string may_be_transfer_with_account_id = 30;
+  // Whether a bank feed brought it, and not a file. It can then be deleted by itself.
+  bool is_fetched = 31;
 }
 
 // What decided which budget a purchase is for.

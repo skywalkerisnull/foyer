@@ -23,6 +23,7 @@ public class RecordsSettingsTests
     /// <summary>These are what Prospera had fixed before any of them could be set: one that changes here changes it for a home that never chose.</summary>
     [Theory]
     [InlineData("prospera.duplicate_days", "3")]
+    [InlineData("prospera.feeds_at", "06:00")]
     [InlineData("prospera.old_valuation", "90")]
     [InlineData("prospera.price_fresh", "5")]
     [InlineData("prospera.records_quiet", "7")]

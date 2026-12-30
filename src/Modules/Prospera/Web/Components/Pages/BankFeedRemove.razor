@@ -1,0 +1,23 @@
+@page "/prospera/bank-feeds/{id:guid}/remove"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel(Modal = true)]
+@inject ProsperaApiClient Api
+@if (feed is null) { return; } @* still loading *@
+<PanelPage Title="@($"Remove {feed.Name}?")" Back="@BankFeedForms.Page">
+    <p>Its key is deleted and nothing more is fetched. Every payment it brought stays.@(waiting > 0 ? " What waits for you to look through is dropped." : "")</p>
+    <p>This doesn’t end your yes at the bank. End that at @if (feed.Site.Length > 0) { <a href="@feed.Site" target="_blank" rel="noopener noreferrer">@FeedText.Company(feed)</a> } else { @("the company") }, or in your bank’s app under data sharing.</p>
+    <PostForm Action="@($"{BankFeedForms.Page}/{Id}/remove")" Submit="Remove it" Danger="true" Keep="Keep it" Said="Removed" />
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private BankFeed? feed;
+    private int waiting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        feed = (await Api.ListBankFeedsAsync()).FirstOrDefault(f => f.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        waiting = feed.Banks.Sum(b => b.Accounts.Count(a => a.WaitingImportId.Length > 0));
+    }
+}

@@ -1,17 +1,22 @@
 @page "/prospera/import/{id:guid}"
 @attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@using Prospera.Server.Web.Components.Feeds
 @using Prospera.Server.Web.Components.Shares
 @inject ProsperaApiClient Api
 @inject PageState State
 @inject ISettings Settings
 @inject Prospera.Server.Infrastructure.HouseholdClock Clock
 @if (sentOn) { return; }
-<a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
-<ReportsWaiting />
+@if (IsFetch) { <a class="back" href="@BankFeedForms.Page"><Icon Name="left" />Bank feeds</a> }
+else
+{
+    <a class="back" href="/prospera/import"><Icon Name="left" />Import</a>
+    <ReportsWaiting />
+}
 @if (preview is null && detail is not null && import?.Result is { } result)
 {
     var removed = import.State == ImportState.Undone;
-    <PageHead Title="@(removed ? "Import removed" : "Imported")" Subtitle="@($"{import.FileName} into {accountName}. Uploaded {DayText.Short(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset())))} by {PersonName(import.CreatedBy)}.")" />
+    <PageHead Title="@(removed ? "Import removed" : "Imported")" Subtitle="@(IsFetch ? $"{import.FileName} into {accountName}. Fetched {FeedText.When(import.CreatedAt, Clock)}." : $"{import.FileName} into {accountName}. Uploaded {DayText.Short(DateOnly.FromDateTime(Clock.Local(import.CreatedAt.ToDateTimeOffset())))} by {PersonName(import.CreatedBy)}.")" />
     @if (removed)
     {
         <Notice Icon="check">
@@ -19,9 +24,9 @@
                 <strong>@ImportWords.Count(import.RemovedCount, "transaction") removed.</strong>
                 @if (import.KeptCount > 0) { @($"{ImportWords.Count(import.KeptCount, "transaction")} stayed, as another file has {(import.KeptCount == 1 ? "it" : "them")} too.") }
                 @if (import.RemovedAt is { } at) { @($"Removed {DayText.Short(DateOnly.FromDateTime(Clock.Local(at.ToDateTimeOffset())))} by {PersonName(import.RemovedBy)}.") }
-                To import the file again, drop it on the Import page.
+                @(IsFetch ? "Nothing more is fetched into this account until you start it again on Bank feeds." : "To import the file again, drop it on the Import page.")
             </p>
-            <a class="btn" href="/prospera/import">Go to Import</a>
+            @if (IsFetch) { <a class="btn" href="@BankFeedForms.Page">Go to Bank feeds</a> } else { <a class="btn" href="/prospera/import">Go to Import</a> }
         </Notice>
         @if (batch.Count > 1) { <ImportedTogether Batch="batch" Current="@import.Id" Accounts="accounts" Waiting="waiting" /> }
     }
@@ -70,7 +75,7 @@
         {
             <section class="panel" aria-labelledby="aside">
                 <h2 id="aside">@ImportWords.Count(detail.LeftOut.Count, "row") left out as @(detail.LeftOut.Count == 1 ? "a repeat" : "repeats")</h2>
-                <p class="small soft">Check these. If one is a separate purchase, drop the file again and tick it.</p>
+                <p class="small soft">Check these. @(IsFetch ? "If one is a separate purchase, add it by hand." : "If one is a separate purchase, drop the file again and tick it.")</p>
                 <ul class="list">
                     @foreach (var row in detail.LeftOut.Take(pageSize))
                     {
@@ -129,6 +134,11 @@
 
     @SameFile
 }
+else if (IsFetch && (preview is null || selection is null))
+{
+    <PageHead Title="This fetch doesn’t wait any more" />
+    <Notice><p>A later one took its place, or its account isn’t fetched now. Nothing from it was saved.</p><a class="btn" href="@BankFeedForms.Page">Go to Bank feeds</a></Notice>
+}
 else if (preview is null || selection is null)
 {
     <PageHead Title="This file is no longer held" />
@@ -162,15 +172,17 @@ else if (preview.Import.AccountId.Length == 0)
 else
 {
     var action = $"/prospera/import/{Id}";
-    <PageHead Title="Check before importing" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")">
+    <PageHead Title="@(IsFetch ? "Look through what was fetched" : "Check before importing")" Subtitle="@($"{preview.Import.FileName}. Nothing is saved until you confirm.")">
         @if (preview.Mapping is not null)
         {
             <PanelLink Href="@(action + "/mapping")" Query="false" Class="btn">Change columns</PanelLink>
         }
     </PageHead>
     <section class="sheet imp-into">
-        <div class="part-head"><p><strong>Into @accountName.</strong> <span class="soft">@Why</span></p><PanelLink Href="@(action + "/account")" Query="false">Change account</PanelLink></div>
+        <div class="part-head"><p><strong>Into @accountName.</strong> <span class="soft">@Why</span></p>@if (!IsFetch) { <PanelLink Href="@(action + "/account")" Query="false">Change account</PanelLink> }</div>
     </section>
+    @if (preview.Fetch is { } fetch) { <FetchNotes ImportId="@preview.Import.Id" Fetch="fetch" Rows="preview.Rows" /> }
+    @if (fetchedTo is not null) { <Notice Icon="import"><p>@accountName is fetched from the bank, and is here already up to @DayText.Short(fetchedTo). You may not need this file.</p></Notice> }
     @SameFile
     @AskMismatch
     @if (preview.Mismatch.Length > 0 && Ask is null)
@@ -196,6 +208,11 @@ else
     {
         <Notice Tone="Notice.NoticeTone.Warn"><p>The draft changed, so the rows are ticked afresh. Check them again.</p></Notice>
     }
+    @if (IsAsked)
+    {
+        // Until the bank's figures can be read right, neither can the rows.
+        return;
+    }
     @if (preview.Columns.Count > 0 && preview.Mapping is null)
     {
         @ColumnsFirst
@@ -203,29 +220,30 @@ else
     else
     {
         var nothingNew = !CanImport && preview.Counts.Problems == 0 && preview.Counts.AlreadyImported > 0;
-        <p class="plan"><strong>@(nothingNew ? "Everything in this file is already here." : ImportWords.Plan(preview.Counts))</strong></p>
+        <p class="plan"><strong>@(nothingNew ? (IsFetch ? "Everything the bank gave is already here." : "Everything in this file is already here.") : ImportWords.Plan(preview.Counts))</strong></p>
         @if (preview.Counts.Problems == preview.Rows.Count && preview.Mapping is not null)
         {
             <Notice Tone="Notice.NoticeTone.Warn"><p>None of the rows could be read. Use “Change columns” to check what each column holds and how dates look.</p></Notice>
         }
         else if (!CanImport && !nothingNew)
         {
-            <Notice><p>There is nothing new in this file@(preview.Counts.AlreadyImported > 0 ? $": what could be read is already in {accountName}" : "").</p></Notice>
+            <Notice><p>There is nothing new in this @(IsFetch ? "fetch" : "file")@(preview.Counts.AlreadyImported > 0 ? $": what could be read is already in {accountName}" : "").</p></Notice>
         }
         @if (OpensAsFileSays) { <p>@accountName opens with <Money Cents="account!.OpeningBalanceCents" /> on @ImportWords.Day(account.OpeningDate), as the file says.</p> }
         @if (CanImport && BalanceAfter is { } check)
         {
-            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" Form="@FormId" CurrentPage="page" />
+            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" FromBank="IsFetch" HasBankBalance="@(preview.Fetch is { HasBankBalanceCents: true })" Form="@FormId" CurrentPage="page" />
         }
-        @if (CanImport && preview.Mismatch.Length == 0)
+        @if ((CanImport || IsFetch) && preview.Mismatch.Length == 0)
         {
             <section class="panel">
-                <PostForm Action="@(action + "/confirm")" Submit="Import ticked rows" id="@FormId">
+                <PostForm Action="@(action + "/confirm")" Submit="@(!IsFetch ? "Import ticked rows" : CanImport ? "Save ticked rows" : "I’ve seen this")" id="@FormId">
                     <input type="hidden" name="version" value="@preview.Import.Version" />
                     <input type="hidden" name="plan" value="@preview.PlanToken" />
                     <input type="hidden" name="shown_new" value="@Shown(ImportRowState.New)" />
                     <input type="hidden" name="shown_similar" value="@Shown(ImportRowState.PossibleDuplicate)" />
                     @if (OffersOpening) { @Opening }
+                    else if (IsFetch && preview.FirstImport && account is { OpeningBalanceCents: 0 }) { <p>The bank didn’t say enough to work out what @accountName had before these. Its balance starts from nothing until you <a href="@($"/prospera/accounts/{account.Id}")">set it on its page</a>.</p> }
                     @RowList
                     <BankCategoryChoices Words="preview.BankCategories" Categories="categories" />
                     @if (preview.Counts.Problems > 0) { <p class="small soft">@ImportWords.Count(preview.Counts.Problems, "problem row") will not be saved.</p> }
@@ -238,7 +256,7 @@ else
             <section class="panel">@RowList</section>
         }
     }
-    <PostForm Action="@(action + "/discard")" Submit="Discard file" Danger="true" />
+    @if (!IsFetch) { <PostForm Action="@(action + "/discard")" Submit="Discard file" Danger="true" /> }
 }
 
 @code {
@@ -252,6 +270,14 @@ else
 
     private ImportPreview? preview;
     private Import? import;
+
+    /// <summary>It came from a bank feed and not from a file.</summary>
+    private bool IsFetch => import?.Format == ImportFileFormat.Feed;
+
+    private bool IsAsked => preview?.Fetch is { AsksAmounts: true } or { AsksBalance: true };
+
+    /// <summary>How far the account of a file is here from a bank feed, when that has some of the file's days.</summary>
+    private Google.Type.Date? fetchedTo;
     private ImportSelection? selection;
     private Account? account;
     private Dictionary<string, Account> accounts = [];
@@ -349,7 +375,7 @@ else
             var all = await Api.ListImportsAsync();
             fileNames = all.ToDictionary(i => i.Id, i => i.FileName);
             batch = ImportsTogether.Batch(import, all);
-            waiting = all.Count(i => i.State == ImportState.Draft);
+            waiting = all.Count(i => i.State == ImportState.Draft && i.Format != ImportFileFormat.Feed);
             if (import.State == ImportState.Confirmed) noted = (await Api.ListNotedTermsAsync()).FirstOrDefault(n => n.AccountId == import.AccountId);
             return;
         }
@@ -358,8 +384,15 @@ else
         var choices = ImportChoices.Of(Context.Request.Query);
         if (choices.Version != import.Version)
         {
-            choicesWereDropped = !choices.IsEmpty;
-            choices = new ImportChoices(import.Version);
+            // A later fetch keeps the rows of the one it took the place of where they were.
+            choicesWereDropped = !IsFetch && !choices.IsEmpty;
+            choices = IsFetch ? choices.For(import.Version) : new ImportChoices(import.Version);
+        }
+
+        if (!IsFetch && import.AccountId.Length > 0 && preview.Summary.From is { } first)
+        {
+            var covered = (await Api.ListBankFeedsAsync()).SelectMany(f => f.Banks).SelectMany(b => b.Accounts).FirstOrDefault(a => a.AccountId == import.AccountId)?.CoveredTo;
+            if (covered is not null && covered.ToDay() >= first.ToDay()) fetchedTo = covered;
         }
 
         selection = new ImportSelection(preview, choices);
@@ -388,7 +421,7 @@ else
             else if (preview!.SuggestedOpening is { } suggested)
             {
                 <Notice>
-                    <p><strong>This is the account's first import.</strong> The file suggests it had <Money Cents="suggested.BalanceCents" /> at the start of @ImportWords.Day(suggested.Date).
+                    <p><strong>This is the account's first import.</strong> The @(IsFetch ? "bank’s balance" : "file") suggests it had <Money Cents="suggested.BalanceCents" /> at the start of @ImportWords.Day(suggested.Date).
                         In Prospera it opened with <Money Cents="@(account?.OpeningBalanceCents ?? 0)" />@(account?.OpeningDate is { } opened ? $" on {ImportWords.Day(opened)}" : ""), and that stays unless the box is ticked.</p>
                 </Notice>
                 <label class="check"><input type="checkbox" name="set_opening" value="true" checked="@TicksOpening" />Change the opening date and balance to these</label>
@@ -397,13 +430,13 @@ else
                 <Field Name="new_opening" Label="Opening date" Type="date" Value="@(Sent?["new_opening"].ToString() ?? (preview!.SuggestedOpening is { } from ? DayText.ForInput(from.Date.ToDay()) : ""))" />
                 <Field Name="new_opening.balance_cents" Label="Balance at the start of that day" Money="true" autocomplete="off"
                        Value="@(Sent?["new_opening.balance_cents"].ToString() ?? (preview!.SuggestedOpening is { } balance ? MoneyText.ForInput(balance.BalanceCents) : ""))"
-                       Hint="@(preview!.SuggestedOpening is null ? "Use a minus for money owed." : "Worked out from the file. Banks can get it wrong, so check it against a statement. Use a minus for money owed.")" />
+                       Hint="@(preview!.SuggestedOpening is null ? "Use a minus for money owed." : $"Worked out from the {(IsFetch ? "bank’s balance" : "file")}. Banks can get it wrong, so check it against a statement. Use a minus for money owed.")" />
             </div>
             @if (Shift is { } shift and not 0)
             {
                 <Notice Tone="Notice.NoticeTone.Warn">
-                    <p><strong>This would change today’s balance by @MoneyText.Format(shift).</strong> The file doesn’t lead up to what @(account?.Name ?? "the account") opened with, so something between them is probably missing.
-                        Import the missing dates first, or leave this file until you have them.</p>
+                    <p><strong>This would change today’s balance by @MoneyText.Format(shift).</strong> The @(IsFetch ? "bank’s balance" : "file") doesn’t lead up to what @(account?.Name ?? "the account") opened with, so something between them is probably missing.
+                        Import the missing dates first, or leave this until you have them.</p>
                 </Notice>
             }
         </div>;
@@ -448,6 +481,7 @@ else
     {
         get
         {
+            if (IsFetch) return "You matched them on Bank feeds.";
             var file = preview!.Import.FileAccount;
             var says = file.FromFileName ? $"The file’s name has {file.LastFour}" : $"The file says its account ends {file.LastFour}";
             return preview.Import.AccountMatch switch

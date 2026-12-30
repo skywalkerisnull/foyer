@@ -37,6 +37,8 @@ internal static class RecordTypes
     public const string HoldingEntry = "holding_entry";
     /// <summary>A broker's report brought in or taken out, for all that came with it.</summary>
     public const string ShareReport = "share_report";
+    /// <summary>A connection that brings payments from banks, including which account is which there.</summary>
+    public const string BankFeed = "bank_feed";
 }
 
 /// <summary>A field's value as the change record keeps it.</summary>

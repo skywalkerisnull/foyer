@@ -20,6 +20,15 @@ public sealed class ImportChoices(uint version)
 
     public bool IsEmpty => leftOut.Count == 0 && added.Count == 0;
 
+    /// <summary>The same rows of another version, where that has each row in the same place: a later fetch keeps them where they were.</summary>
+    public ImportChoices For(uint other)
+    {
+        var same = new ImportChoices(other);
+        same.leftOut.UnionWith(leftOut);
+        same.added.UnionWith(added);
+        return same;
+    }
+
     public bool IsTicked(int index, ImportRowState state) => state switch
     {
         ImportRowState.New => !leftOut.Contains(index),

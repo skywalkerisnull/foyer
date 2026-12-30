@@ -28,10 +28,12 @@ public class PermissionTests(Services services)
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListShareReports ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
+        ListFeedProviders ListBankFeeds GetBankFeedAccount
         LinkMe AllowAssistant StopAssistant
         """;
 
     private const string Changes = """
+        CreateBankFeed SetBankFeedKey PauseBankFeed FetchBankFeed DeleteBankFeed MatchBankFeedAccount AnswerBankFeedSigns RestartBankFeedAccount BringBackLeftOut SeparateBankFeedPayment
         ConfirmShareReport DiscardShareReport ChangeWeekStart SetMovementWords SetShareReportAccount StartShareReport UndoShareReport
         PrepareImports PutBack SetBankCategories StartAgain UndoImports AddChange AddToReconciliation ApplyRules ArchiveCategory ArchiveEnvelope CategoriseTransactions ClearOccurrence ClearPayDetail ClearRentalDetail CloseAccount ConfirmImport CopyScenario
         CreateAccount CreateCategory CreateEntry CreateEnvelope CreateGoal CreateLoan CreatePerson CreateRecurringItem CreateRule CreateScenario CreateTransaction DeleteAccount DeleteCategory
@@ -76,6 +78,7 @@ public class PermissionTests(Services services)
             .Where(e => e.Metadata.GetMetadata<FormPageMetadata>() is not null && e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods.Contains("POST") == true).ToList();
 
         Assert.True(forms.Count > 100);
+        Assert.Contains("/prospera/bank-feeds/accounts/{id:guid}/take-balance", forms.Select(e => e.RoutePattern.RawText));
         Assert.Equal(FreeForms, forms.Where(e => e.Metadata.GetOrderedMetadata<IAuthorizeData>().All(a => a.Policy != ProsperaPolicies.Change)).Select(e => e.RoutePattern.RawText).Distinct().Order());
     }
 
@@ -127,6 +130,10 @@ public class PermissionTests(Services services)
         Assert.False(opened.IsSuccessStatusCode);
         using var posted = await page.PostAsync("/prospera/people/add", new FormUrlEncodedContent([new("display_name", "Robin"), new("__RequestVerificationToken", token)]), Ct);
         Assert.False(posted.IsSuccessStatusCode);
+        // Correcting an account by its bank's balance is refused in the same way, before anybody looks for the account.
+        using var taken = await page.PostAsync($"/prospera/bank-feeds/accounts/{Guid.NewGuid()}/take-balance",
+            new FormUrlEncodedContent([new("version", "1"), new("bank_cents", "1"), new("here_cents", "2"), new("__RequestVerificationToken", token)]), Ct);
+        Assert.Equal(posted.StatusCode, taken.StatusCode);
         using var called = await parent.PostAsJsonAsync("/prospera/v1/people", new { displayName = "Robin" }, Ct);
         Assert.Equal(HttpStatusCode.Forbidden, called.StatusCode);
         Assert.DoesNotContain("Robin", await parent.GetStringAsync("/prospera/v1/people", Ct), StringComparison.Ordinal);

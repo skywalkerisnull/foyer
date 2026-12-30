@@ -89,6 +89,8 @@ public sealed class ImportEntity
     public DateTimeOffset? LinkDue { get; set; }
     /// <summary>How often linking them failed.</summary>
     public short LinkTries { get; set; }
+    /// <summary>The account at a bank that it was fetched from, for one that a feed made. Null for a file, and once the connection is gone.</summary>
+    public Guid? FeedAccountId { get; set; }
     /// <summary>What the bank's file said the account held after its last row, and that row's day. Null when it said none that could be read, and for imports from before it was kept. Whether the account agrees is worked out.</summary>
     public long? BankBalanceCents { get; set; }
     public DateOnly? BankBalanceOn { get; set; }
@@ -156,6 +158,8 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.MadeAccount).HasColumnName("made_account").HasDefaultValue(false);
         e.Property(i => i.LinkDue).HasColumnName("link_due");
         e.Property(i => i.LinkTries).HasColumnName("link_tries").HasDefaultValue((short)0);
+        e.Property(i => i.FeedAccountId).HasColumnName("feed_account_id");
+        e.HasOne<FeedAccountEntity>().WithMany().HasForeignKey(i => i.FeedAccountId).OnDelete(DeleteBehavior.SetNull);
         e.Property(i => i.BankBalanceCents).HasColumnName("bank_balance_cents");
         e.Property(i => i.BankBalanceOn).HasColumnName("bank_balance_on");
         e.Property(i => i.Version).IsRowVersion();

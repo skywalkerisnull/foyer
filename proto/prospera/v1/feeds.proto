@@ -1,0 +1,531 @@
+syntax = "proto3";
+
+package prospera.v1;
+
+import "google/api/annotations.proto";
+import "google/protobuf/timestamp.proto";
+import "google/type/date.proto";
+import "prospera/v1/accounts.proto";
+
+option csharp_namespace = "Prospera.Contracts.V1";
+
+// Bank feeds: connections to companies that read banks for the people who have accounts there. Once a day Prospera asks each
+// what is new, and what it finds becomes an import (ImportService) that is saved by itself only when every row is certain.
+// Otherwise it waits as a draft, and nothing of it is saved.
+//
+// What somebody typed to connect is never given back by any method, and no message here carries a provider's own words, ids or an
+// account number. No assistant may call any of these methods.
+//
+// Every method needs the "member" role. Every change also needs the right to change records and a sign-in linked to a person.
+service BankFeedService {
+  // Lists the companies Prospera can ask, with what each needs typed and what somebody has to know first. Asks nobody.
+  rpc ListFeedProviders(ListFeedProvidersRequest) returns (ListFeedProvidersResponse) {
+    option (google.api.http) = {get: "/v1/bank-feed-providers"};
+  }
+
+  // Lists the connections with their banks and accounts, oldest first, as they were when last asked. Asks nobody.
+  rpc ListBankFeeds(ListBankFeedsRequest) returns (ListBankFeedsResponse) {
+    option (google.api.http) = {get: "/v1/bank-feeds"};
+  }
+
+  // Connects to a company. What was typed is tried there first, and kept, protected, only if it can read banks. Its banks are
+  // listed within minutes. INVALID_ARGUMENT names the field that was refused. FAILED_PRECONDITION when the company doesn't answer, or
+  // it is connected already.
+  rpc CreateBankFeed(CreateBankFeedRequest) returns (CreateBankFeedResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feeds"
+      body: "*"
+      response_body: "feed"
+    };
+  }
+
+  // Replaces what was typed to connect, tried first as by CreateBankFeed. Matches and everything that was fetched stay.
+  rpc SetBankFeedKey(SetBankFeedKeyRequest) returns (SetBankFeedKeyResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feeds/{id}:setKey"
+      body: "*"
+      response_body: "feed"
+    };
+  }
+
+  // Stops asking, or goes on. After a pause of any length nothing in between is passed over.
+  rpc PauseBankFeed(PauseBankFeedRequest) returns (PauseBankFeedResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feeds/{id}:pause"
+      body: "*"
+      response_body: "feed"
+    };
+  }
+
+  // Has the connection asked now instead of at its time. It answers at once; the asking takes minutes. An account that was read within
+  // the last six hours isn't read again. FAILED_PRECONDITION when it is paused or needs a person first.
+  rpc FetchBankFeed(FetchBankFeedRequest) returns (FetchBankFeedResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feeds/{id}:fetch"
+      body: "*"
+      response_body: "feed"
+    };
+  }
+
+  // Removes a connection: what was typed, its matches and any fetch that waits. The payments it brought stay, and so does what somebody left
+  // out. It doesn't end the approval at the bank, which only a person can.
+  rpc DeleteBankFeed(DeleteBankFeedRequest) returns (DeleteBankFeedResponse) {
+    option (google.api.http) = {delete: "/v1/bank-feeds/{id}"};
+  }
+
+  // Gets one account at a bank, with what the bank no longer shows and what somebody left out.
+  rpc GetBankFeedAccount(GetBankFeedAccountRequest) returns (GetBankFeedAccountResponse) {
+    option (google.api.http) = {get: "/v1/bank-feed-accounts/{id}"};
+  }
+
+  // Says which account here one at a bank is, or that it is to be left out. An account here has one feed: another that had it lets go,
+  // and this one goes on from how far that had come. The first fetch is always shown before it is saved. FAILED_PRECONDITION for an account that is
+  // closed, or that doesn't take its balance from its transactions. ABORTED when the match changed since it was read.
+  rpc MatchBankFeedAccount(MatchBankFeedAccountRequest) returns (MatchBankFeedAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feed-accounts/{id}:match"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Answers which way round the bank writes the account's amounts, or its balance. The waiting fetch is worked out again by it.
+  // FAILED_PRECONDITION when no fetch waits, or it would turn round what fetches that are saved were read by.
+  rpc AnswerBankFeedSigns(AnswerBankFeedSignsRequest) returns (AnswerBankFeedSignsResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feed-accounts/{id}:answerSigns"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Starts an account again after somebody took out what was fetched. The next fetch goes back as far as that did, and is shown first.
+  rpc RestartBankFeedAccount(RestartBankFeedAccountRequest) returns (RestartBankFeedAccountResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feed-accounts/{id}:restart"
+      body: "*"
+      response_body: "account"
+    };
+  }
+
+  // Lets a payment that somebody left out be fetched again. If it is from before the days that are still looked at, those days are
+  // looked at once more.
+  rpc BringBackLeftOut(BringBackLeftOutRequest) returns (BringBackLeftOutResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feed-accounts/{account_id}:bringBack"
+      body: "*"
+    };
+  }
+
+  // Says that a payment which a person took for one that is here is another after all. It goes in at once, and the one here stays.
+  // FAILED_PRECONDITION when it was put in already, or is from before the account opens.
+  rpc SeparateBankFeedPayment(SeparateBankFeedPaymentRequest) returns (SeparateBankFeedPaymentResponse) {
+    option (google.api.http) = {
+      post: "/v1/bank-feed-accounts/{account_id}:separate"
+      body: "*"
+    };
+  }
+}
+
+// What is wrong with a connection, a bank or an account.
+enum BankFeedTrouble {
+  // Nothing.
+  BANK_FEED_TROUBLE_UNSPECIFIED = 0;
+  // The company refuses what was typed: it was revoked, or has ended.
+  BANK_FEED_TROUBLE_KEY_REFUSED = 1;
+  // What was typed is good, and not for reading banks.
+  BANK_FEED_TROUBLE_KEY_TOO_WEAK = 2;
+  // What was typed can't be opened any more, so it has to be typed again.
+  BANK_FEED_TROUBLE_KEY_LOST = 3;
+  // Somebody has to approve it at the bank again.
+  BANK_FEED_TROUBLE_APPROVAL_NEEDED = 4;
+  // The company no longer has it.
+  BANK_FEED_TROUBLE_GONE = 5;
+  // It didn't answer. It is tried again by itself.
+  BANK_FEED_TROUBLE_TRY_LATER = 6;
+  // The company doesn't give it.
+  BANK_FEED_TROUBLE_NOT_SUPPORTED = 7;
+  // The answer wasn't as documented, so nothing of it was used.
+  BANK_FEED_TROUBLE_NOT_UNDERSTOOD = 8;
+}
+
+// How far an account at a bank has come.
+enum BankFeedAccountState {
+  // Not known.
+  BANK_FEED_ACCOUNT_STATE_UNSPECIFIED = 0;
+  // Nobody has said yet which account it is here.
+  BANK_FEED_ACCOUNT_STATE_NEW = 1;
+  // Somebody said to leave it out.
+  BANK_FEED_ACCOUNT_STATE_LEFT_OUT = 2;
+  // It is matched. Its first fetch is still to come or to be looked at.
+  BANK_FEED_ACCOUNT_STATE_FIRST = 3;
+  // It is fetched each day.
+  BANK_FEED_ACCOUNT_STATE_ON = 4;
+  // Somebody took out what was fetched, so nothing more is until it is started again.
+  BANK_FEED_ACCOUNT_STATE_TAKEN_OUT = 5;
+}
+
+// A company that reads banks.
+message FeedProvider {
+  // Its short name, for CreateBankFeed.
+  string id = 1;
+  // What it calls itself.
+  string name = 2;
+  // What somebody types to connect.
+  repeated FeedProviderField fields = 3;
+  // What somebody has to know before connecting: what it sees, keeps and costs, and when that was read.
+  repeated string before = 4;
+  // Its own pages to read more on.
+  repeated FeedProviderLink links = 5;
+}
+
+// Something to type.
+message FeedProviderField {
+  // Its key in the values of CreateBankFeed.
+  string id = 1;
+  // What to call it.
+  string label = 2;
+  // Where to find it.
+  string help = 3;
+  // Whether it is never to be shown again.
+  bool is_secret = 4;
+}
+
+// A page of a company's.
+message FeedProviderLink {
+  // What it is about.
+  string label = 1;
+  // Its address.
+  string address = 2;
+}
+
+// A connection.
+message BankFeed {
+  // Unique id, a UUID.
+  string id = 1;
+  // The company's short name.
+  string provider = 2;
+  // What the company calls itself; empty when this version no longer has it.
+  string provider_name = 3;
+  // What somebody called the connection.
+  string name = 4;
+  // The person who added it; empty once they are gone.
+  string added_by = 5;
+  // When.
+  google.protobuf.Timestamp added_at = 6;
+  // Whether somebody paused it.
+  bool is_paused = 7;
+  // What is wrong with all of it.
+  BankFeedTrouble trouble = 8;
+  // Whether what was typed is good for more than Prospera needs.
+  bool can_do_more = 9;
+  // Whether it is being asked, or is about to be.
+  bool is_busy = 10;
+  // When it last answered as it should; not set when it never has.
+  google.protobuf.Timestamp answered_at = 11;
+  // When it is asked next.
+  google.protobuf.Timestamp next_at = 12;
+  // Its banks.
+  repeated BankFeedBank banks = 13;
+  // The company's own page, where approvals are given and ended; empty when this version no longer has the company.
+  string site = 14;
+}
+
+// A bank that somebody approved, once for each login there.
+message BankFeedBank {
+  // Unique id, a UUID.
+  string id = 1;
+  // Its name; empty when it isn't known.
+  string name = 2;
+  // What is wrong with all of it.
+  BankFeedTrouble trouble = 3;
+  // Where to approve it again; empty for the company's own page.
+  string fix_address = 4;
+  // The day the approval ends; not set when the company doesn't say.
+  google.type.Date approved_until = 5;
+  // Its accounts.
+  repeated BankFeedAccount accounts = 6;
+}
+
+// An account at a bank.
+message BankFeedAccount {
+  // Unique id, a UUID.
+  string id = 1;
+  // What the bank calls it; empty when it isn't known.
+  string name = 2;
+  // The last four digits of its number; empty when they aren't known.
+  string last_four = 3;
+  // What sort it seems to be; not set when that isn't known.
+  AccountKind kind = 4;
+  // Whether it is in Australian dollars. Any other can't be matched.
+  bool is_our_currency = 5;
+  // Whether the bank still has it.
+  bool is_there = 6;
+  // The account here; empty until it is matched.
+  string account_id = 7;
+  // How far it has come.
+  BankFeedAccountState state = 8;
+  // What is wrong with it.
+  BankFeedTrouble trouble = 9;
+  // The last day that is known to be here whole; not set when none is.
+  google.type.Date covered_to = 10;
+  // When it was last read; not set when it never was.
+  google.protobuf.Timestamp fetched_at = 11;
+  // The import that waits for somebody; empty when none does.
+  string waiting_import_id = 12;
+  // Since when the bank's balance isn't what the account comes to; not set while they agree, or nothing is known.
+  google.type.Date off_since = 13;
+  // How many fetches running.
+  int32 off_count = 14;
+  // What the bank says it comes to, signed as here. Set only with off_since.
+  optional int64 bank_balance_cents = 15;
+  // The account here that it seems to be, by number, last four digits or name; empty when none does. Set only until it is matched.
+  string suggested_account_id = 16;
+  // Why that one.
+  FeedSuggestionReason suggested_by = 17;
+  // Where its first fetch would begin if it was matched to the suggested account, or was a new one here.
+  google.type.Date fetch_from = 18;
+  // Changes with the match, and with each fetch. Send it back to change the match.
+  uint32 version = 19;
+  // What it comes to here on the same day. Set only with off_since.
+  optional int64 here_cents = 20;
+  // Whether the suggested account is fetched another way now, and would go on from here instead.
+  bool is_carried_on = 21;
+  // Where its next fetch begins, when that is further back than usual: after a long stop, or while its balance differs. Not set otherwise.
+  google.type.Date looks_from = 22;
+  // Whether it is fetched and the bank gave no balance the last time, so that nothing can check whether a payment is missing.
+  bool has_no_balance = 23;
+  // The last day that was over when the bank gave the balance that differs, when nothing here is from after that day and the last fetch was all there was. Set only with off_since. Payments can be on their way all the same.
+  google.type.Date closing_on = 24;
+  // Whether the account here can be made to agree with the bank's balance by correcting what it opened with. Set only with off_since: not while a fetch waits to be looked at, or after one that wasn't all there was.
+  bool can_take_balance = 25;
+  // Whether somebody went on without payments of its that couldn't be read. They aren't here, and may be what the balances differ by.
+  bool has_unread = 26;
+  // Since when they have differed by just the amount they do now. Not set when that has changed since the last fetch, or they agree.
+  google.type.Date same_since = 27;
+  // For how many fetches running. Set only with same_since.
+  int32 same_count = 28;
+}
+
+// Why an account here is suggested.
+enum FeedSuggestionReason {
+  // None is.
+  FEED_SUGGESTION_REASON_UNSPECIFIED = 0;
+  // A file or a feed of this number went there before.
+  FEED_SUGGESTION_REASON_NUMBER = 1;
+  // It has the same last four digits.
+  FEED_SUGGESTION_REASON_LAST_FOUR = 2;
+  // It has the same name.
+  FEED_SUGGESTION_REASON_NAME = 3;
+}
+
+// An account here that one at a bank can be matched to.
+message BankFeedTarget {
+  // The account here.
+  string account_id = 1;
+  // Where the first fetch would begin.
+  google.type.Date fetch_from = 2;
+  // Whether another account at a bank is matched to it, and would let go.
+  bool is_carried_on = 3;
+  // Whether that date can only be moved back, so that no day is passed over.
+  bool is_latest = 4;
+}
+
+// A payment that a feed had.
+message BankFeedPayment {
+  // Its id for BringBackLeftOut or SeparateBankFeedPayment. Set only for one that was left out, or was taken for another.
+  string feed_id = 1;
+  // The transaction here. Set only for one that the bank no longer shows, or that another was taken for.
+  string transaction_id = 2;
+  // Its day.
+  google.type.Date date = 3;
+  // Its amount, with money in positive.
+  int64 amount_cents = 4;
+  // Its words.
+  string description = 5;
+}
+
+// Request for BankFeedService.ListFeedProviders.
+message ListFeedProvidersRequest {}
+
+// Response to BankFeedService.ListFeedProviders.
+message ListFeedProvidersResponse {
+  // The companies, by name.
+  repeated FeedProvider providers = 1;
+}
+
+// Request for BankFeedService.ListBankFeeds.
+message ListBankFeedsRequest {}
+
+// Response to BankFeedService.ListBankFeeds.
+message ListBankFeedsResponse {
+  // The connections, oldest first.
+  repeated BankFeed feeds = 1;
+}
+
+// Request for BankFeedService.CreateBankFeed.
+message CreateBankFeedRequest {
+  // The company's short name.
+  string provider = 1;
+  // What to call the connection, up to 60 characters; empty for the company's name.
+  string name = 2;
+  // What was typed, by field.
+  map<string, string> values = 3;
+}
+
+// Response to BankFeedService.CreateBankFeed.
+message CreateBankFeedResponse {
+  // The new connection.
+  BankFeed feed = 1;
+}
+
+// Request for BankFeedService.SetBankFeedKey.
+message SetBankFeedKeyRequest {
+  // The connection's id.
+  string id = 1;
+  // What was typed, by field: all of it again.
+  map<string, string> values = 2;
+}
+
+// Response to BankFeedService.SetBankFeedKey.
+message SetBankFeedKeyResponse {
+  // The connection.
+  BankFeed feed = 1;
+}
+
+// Request for BankFeedService.PauseBankFeed.
+message PauseBankFeedRequest {
+  // The connection's id.
+  string id = 1;
+  // True to stop, false to go on.
+  bool is_paused = 2;
+}
+
+// Response to BankFeedService.PauseBankFeed.
+message PauseBankFeedResponse {
+  // The connection.
+  BankFeed feed = 1;
+}
+
+// Request for BankFeedService.FetchBankFeed.
+message FetchBankFeedRequest {
+  // The connection's id.
+  string id = 1;
+}
+
+// Response to BankFeedService.FetchBankFeed.
+message FetchBankFeedResponse {
+  // The connection.
+  BankFeed feed = 1;
+}
+
+// Request for BankFeedService.DeleteBankFeed.
+message DeleteBankFeedRequest {
+  // The connection's id.
+  string id = 1;
+}
+
+// Response to BankFeedService.DeleteBankFeed.
+message DeleteBankFeedResponse {}
+
+// Request for BankFeedService.GetBankFeedAccount.
+message GetBankFeedAccountRequest {
+  // The id of the account at the bank.
+  string id = 1;
+}
+
+// Response to BankFeedService.GetBankFeedAccount.
+message GetBankFeedAccountResponse {
+  // The account.
+  BankFeedAccount account = 1;
+  // The connection it is from, without its banks.
+  BankFeed feed = 2;
+  // The bank it is at, without its accounts.
+  BankFeedBank bank = 3;
+  // Payments that a feed brought or found here and that the bank no longer shows, newest first.
+  repeated BankFeedPayment gone = 4;
+  // Payments that somebody left out, newest first.
+  repeated BankFeedPayment left_out = 5;
+  // The accounts here that it can be matched to, by name.
+  repeated BankFeedTarget targets = 6;
+  // Where its first fetch would begin for an account that is new here.
+  google.type.Date new_fetch_from = 7;
+  // Payments that a person took for ones that were here, newest first: at most the last hundred.
+  repeated BankFeedSame same = 8;
+}
+
+// A payment that a person took for one that was here.
+message BankFeedSame {
+  // The payment as the bank wrote it, with its id for SeparateBankFeedPayment.
+  BankFeedPayment payment = 1;
+  // What it was taken for.
+  BankFeedPayment taken_for = 2;
+}
+
+// Request for BankFeedService.SeparateBankFeedPayment.
+message SeparateBankFeedPaymentRequest {
+  // The id of the account at the bank.
+  string account_id = 1;
+  // The payment's id.
+  string feed_id = 2;
+}
+
+// Response to BankFeedService.SeparateBankFeedPayment.
+message SeparateBankFeedPaymentResponse {}
+
+// Request for BankFeedService.MatchBankFeedAccount.
+message MatchBankFeedAccountRequest {
+  // The id of the account at the bank.
+  string id = 1;
+  // The version read.
+  uint32 version = 2;
+  // The account here; empty to leave it out.
+  string account_id = 3;
+  // Where the first fetch begins, at most two years ago; not set for what fits the account. Only for an account that no feed has gone to.
+  google.type.Date fetch_from = 4;
+}
+
+// Response to BankFeedService.MatchBankFeedAccount.
+message MatchBankFeedAccountResponse {
+  // The account at the bank.
+  BankFeedAccount account = 1;
+}
+
+// Request for BankFeedService.AnswerBankFeedSigns.
+message AnswerBankFeedSignsRequest {
+  // The id of the account at the bank.
+  string id = 1;
+  // Whether money in is written below nothing; not set to leave it as it is.
+  optional bool amounts_turned = 2;
+  // Whether the balance is the other way round from here; not set to leave it as it is.
+  optional bool balance_turned = 3;
+}
+
+// Response to BankFeedService.AnswerBankFeedSigns.
+message AnswerBankFeedSignsResponse {
+  // The account at the bank.
+  BankFeedAccount account = 1;
+}
+
+// Request for BankFeedService.RestartBankFeedAccount.
+message RestartBankFeedAccountRequest {
+  // The id of the account at the bank.
+  string id = 1;
+}
+
+// Response to BankFeedService.RestartBankFeedAccount.
+message RestartBankFeedAccountResponse {
+  // The account at the bank.
+  BankFeedAccount account = 1;
+}
+
+// Request for BankFeedService.BringBackLeftOut.
+message BringBackLeftOutRequest {
+  // The id of the account at the bank.
+  string account_id = 1;
+  // The payment's, from GetBankFeedAccount.
+  string feed_id = 2;
+}
+
+// Response to BankFeedService.BringBackLeftOut.
+message BringBackLeftOutResponse {}

@@ -46,7 +46,7 @@
             @if (!IsSplit && (!IsTransfer || IsWaiting)) { <PanelLink Href="@(Self + "/transfer")" Class="btn"><Icon Name="transfer" />@(IsTransfer ? "Find its other side" : "Transfer")</PanelLink> }
             @if (IsTransfer) { <PanelLink Href="@(Self + "/unlink")" Class="btn"><Icon Name="close" />@(Row.LinkedBy == TransferLinker.Prospera || Row.StraightThrough ? "Undo" : "Unlink")</PanelLink> }
             @if (Row.CategoryId.Length > 0) { <PanelLink Href="@(Self + "/rule")" Class="btn"><Icon Name="rule" />Rule</PanelLink> }
-            @if (!Row.Imported) { <PanelLink Href="@(Self + "/delete")" Class="btn btn--danger"><Icon Name="bin" />Delete</PanelLink> }
+            @if (!Row.Imported || Row.IsFetched) { <PanelLink Href="@(Self + "/delete")" Class="btn btn--danger"><Icon Name="bin" />Delete</PanelLink> }
         </div>
     }
     @if (!Row.StraightThrough && (IsAnswered || (CanAnswer && State.MayChange && Math.Abs(Row.AmountCents) >= Prospera.Server.Forecasts.RecentPayments.LeastToSpreadCents)))

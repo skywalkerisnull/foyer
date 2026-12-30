@@ -37,6 +37,7 @@ else if (!IsAll)
     <Notice Icon="import"><p><strong>@waiting files are waiting to be checked.</strong> They are kept for @Kept.</p><a class="btn btn--primary" href="@ImportsTogether.Address">Check them together</a></Notice>
 }
 @if (!IsAll) { <ReportsWaiting Reports="reports" /> }
+@if (!IsAll) { <p class="small soft">@if (fetches > 0) { <text>What banks send by themselves is on <a href="/prospera/bank-feeds">Bank feeds</a>, and under <a href="/prospera/import?show=all">all of them</a> here.</text> } else { <text>Payments can come by themselves too: see <a href="/prospera/bank-feeds">Bank feeds</a>.</text> }</p> }
 @if (all.Count > 0)
 {
     <section class="sheet" aria-labelledby="history">
@@ -64,10 +65,10 @@ else if (!IsAll)
                         <div class="row-main">
                             <a class="row-name" href="@($"/prospera/import/{import.Id}")">@import.FileName</a>
                             <span class="row-meta">@AccountName(import)@Covered(import, import.State != ImportState.Confirmed)</span>
-                            @if (import.State == ImportState.Draft) { <span class="row-meta">It is kept for @Kept.</span> }
+                            @if (import.State == ImportState.Draft) { <span class="row-meta">@(import.Format == ImportFileFormat.Feed ? "It waits for you to look through." : $"It is kept for {Kept}.")</span> }
                             else if (import.State == ImportState.Undone) { <span class="row-meta">Removed@(import.RemovedAt is { } at ? $" {Day(at)} by {people.GetValueOrDefault(import.RemovedBy, "someone")}" : "").</span> }
                             else { <span class="row-meta">@ImportWords.Result(import.Result)</span> }
-                            @if (IsAll) { <span class="row-meta">Uploaded @Day(import.CreatedAt) by @people.GetValueOrDefault(import.CreatedBy, "someone")</span> }
+                            @if (IsAll) { <span class="row-meta">@(import.Format == ImportFileFormat.Feed ? $"Fetched {Day(import.CreatedAt)}" : $"Uploaded {Day(import.CreatedAt)} by {people.GetValueOrDefault(import.CreatedBy, "someone")}")</span> }
                             @if (import.State == ImportState.Confirmed && names.TryGetValue(import.MayRepeatImportId, out var repeated)) { <span class="badge badge--warn imp-badge"><Icon Name="alert" />May repeat @repeated</span> }
                         </div>
                         <div class="row-end--acts">
@@ -146,6 +147,7 @@ else if (!IsAll)
 
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     private string? next;
+    private int fetches;
     private int waiting;
 
     private readonly Dictionary<string, int> menus = [];
@@ -167,8 +169,11 @@ else if (!IsAll)
         people = (await Api.ListPeopleAsync()).ToDictionary(p => p.Id, p => p.DisplayName);
         reports = await Api.ListShareReportsAsync();
         all = await Api.ListImportsAsync();
+        // A fetch a day would push every file off the list. They are with the others under "All", to be taken out like them.
+        fetches = all.Count(i => i.Format == ImportFileFormat.Feed);
+        if (!IsAll) all = [.. all.Where(i => i.Format != ImportFileFormat.Feed)];
         next = Context.Items[ImportForms.ReadItem] as string;
-        waiting = all.Count(i => i.State == ImportState.Draft);
+        waiting = all.Count(i => i.State == ImportState.Draft && i.Format != ImportFileFormat.Feed);
         names = all.ToDictionary(i => i.Id, i => i.FileName);
         filters = [.. listed.Where(a => all.Any(i => i.AccountId == a.Id))];
         imports = [.. all.Where(i => string.IsNullOrEmpty(ShowAccount) || i.AccountId == ShowAccount)];

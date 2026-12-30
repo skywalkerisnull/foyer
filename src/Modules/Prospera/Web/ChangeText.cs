@@ -40,6 +40,7 @@ internal static class ChangeText
             "recurring_item" => Recurring(change, fields, names),
             "scenario" => Scenario(change, fields),
             "goal" => Goal(change, fields),
+            "bank_feed" => BankFeed(change, fields),
             "security" => Security(change, fields),
             "holding_entry" => HoldingEntry(change, fields),
             "budget" => Budget(change, fields),
@@ -250,6 +251,25 @@ internal static class ChangeText
             "deleted" => new($"deleted {name}", Lines(change, "name")),
             "moved" => new($"moved {name}", figures),
             _ => new($"changed {name}", figures),
+        };
+    }
+
+    private static ChangeSentence BankFeed(Change change, Dictionary<string, ChangedField> fields)
+    {
+        var name = $"the bank feed {Value(fields, "name") ?? "since removed"}";
+        var account = fields.GetValueOrDefault("account");
+        return change.Action switch
+        {
+            "created" => new($"added {name}", Lines(change, "name")),
+            "deleted" => new($"removed {name}", Lines(change, "name")),
+            "key_changed" => new($"typed another key for {name}", []),
+            "paused" => new($"paused {name}", []),
+            "resumed" => new($"went on with {name}", []),
+            "matched" => new($"had {account?.NewValue ?? "an account"} fetched through {name}", []),
+            "left_out" => new(account?.OldValue is { } was ? $"stopped {was} being fetched through {name}" : $"left out an account of {name}", []),
+            "restarted" => new($"had {account?.NewValue ?? "an account"} fetched through {name} again", []),
+            "brought_back" => new($"brought back a payment that was left out of {account?.NewValue ?? "an account"}", []),
+            _ => new($"changed {name}", Lines(change, "name")),
         };
     }
 

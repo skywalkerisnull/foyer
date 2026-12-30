@@ -149,13 +149,21 @@ internal static class ImportForms
             return Results.Redirect($"/prospera/import/{id}");
         }
 
-        if (preview.Import.Version != version) throw new ApiStaleException("The draft changed.");
+        var isFetch = preview.Import.Format == ImportFileFormat.Feed;
         var choices = Chosen(context);
+        if (preview.Import.Version != version)
+        {
+            if (!isFetch) throw new ApiStaleException("The draft changed.");
+            // Its rows are where they were, so what was ticked still is, on the page that says so.
+            context.Request.QueryString = choices.For(preview.Import.Version).ToQuery(PageOf(context.Request.Query));
+            throw new ApiPreconditionException(Imports.ImportGrpcService.Newer);
+        }
+
         // If this is refused, the page comes back with the ticks as they were sent.
         context.Request.QueryString = choices.ToQuery(PageOf(context.Request.Query));
         var selection = new ImportSelection(preview, choices);
         // Leaving every possible repeat out, with nothing else to decide, is an answer worth keeping.
-        if (selection.TickedCount == 0 && (selection.ExcludeLines.Any() || preview.Counts.PossibleDuplicates == 0)) throw new ApiValidationException("Nothing to import. Tick at least one row.", new Dictionary<string, string>());
+        if (!isFetch && selection.TickedCount == 0 && (selection.ExcludeLines.Any() || preview.Counts.PossibleDuplicates == 0)) throw new ApiValidationException("Nothing to import. Tick at least one row.", new Dictionary<string, string>());
 
         var form = context.Request.Form;
         var request = new ConfirmImportRequest { Id = id.ToString(), Version = version, PlanToken = form["plan"].ToString(), IncludeLines = { selection.IncludeLines }, ExcludeLines = { selection.ExcludeLines } };

@@ -30,7 +30,8 @@ public sealed class E2eHost : IAsyncDisposable
     public void GoOnTo(DateOnly today) => noon.Day = today;
 
     /// <param name="today">The household's date; the real one when left out. Sign-ins always go by the real time.</param>
-    internal static async Task<E2eHost> StartAsync(E2eFixture fixture, string database, DateOnly? today = null)
+    /// <param name="feeds">The companies that read banks there, in place of the real ones (<see cref="InventedFeeds"/>).</param>
+    internal static async Task<E2eHost> StartAsync(E2eFixture fixture, string database, DateOnly? today = null, IReadOnlyList<Prospera.Server.Feeds.IBankFeedProvider>? feeds = null)
     {
         var baseUrl = $"http://localhost:{Foyer.Tests.Ports.Free()}";
         var noon = new Noon { Day = today ?? default };
@@ -50,6 +51,7 @@ public sealed class E2eHost : IAsyncDisposable
             {
                 s.AddSingleton(sp => new HouseholdClock(noon, sp.GetRequiredService<Foyer.IZones>()));
                 s.AddAssistantDoor();
+                if (feeds is not null) s.UseInventedFeeds(feeds);
             });
         });
         factory.UseKestrel();

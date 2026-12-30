@@ -23,9 +23,9 @@ public sealed class Scene : IAsyncDisposable
     public Account Loan { get; private set; } = null!;
     private Dictionary<string, string> categories = [];
 
-    public static async Task<Scene> StartAsync(E2eFixture fixture)
+    public static async Task<Scene> StartAsync(E2eFixture fixture, IReadOnlyList<Prospera.Server.Feeds.IBankFeedProvider>? feeds = null)
     {
-        var host = await fixture.OwnHostAsync(Today);
+        var host = await fixture.OwnHostAsync(Today, feeds);
         var api = await host.ApiAsync(Username);
         var scene = new Scene { Host = host, Api = api, Alex = await api.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { NewDisplayName = "Alex" }) };
         scene.categories = (await api.CallAsync<ListCategoriesResponse>(HttpMethod.Get, "/prospera/v1/categories")).Categories.ToDictionary(c => c.Name, c => c.Id);

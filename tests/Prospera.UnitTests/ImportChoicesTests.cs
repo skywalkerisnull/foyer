@@ -57,4 +57,15 @@ public class ImportChoicesTests
 
     [Fact]
     public void Too_much_is_not_read() => Assert.Empty(ImportChoices.Unpack(new string('_', 100_000)));
+
+    [Fact]
+    public void A_later_fetch_keeps_the_rows_chosen_from_the_one_before()
+    {
+        var before = ImportChoices.Of(new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues> { ["v"] = "7", ["out"] = ImportChoices.Pack([1]), ["add"] = ImportChoices.Pack([2]) }));
+
+        var after = before.For(8);
+
+        Assert.Equal((8u, 7u), (after.Version, before.Version));
+        Assert.Equal([true, false, true], new[] { after.IsTicked(0, ImportRowState.New), after.IsTicked(1, ImportRowState.New), after.IsTicked(2, ImportRowState.PossibleDuplicate) });
+    }
 }

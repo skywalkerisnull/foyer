@@ -168,7 +168,7 @@ public sealed partial class ImportGrpcService
     private async Task<List<(ImportEntity Draft, WaitingDraft Size)>> WaitingAsync(CancellationToken ct)
     {
         var expiry = ImportDraftCleaner.Expiry(time, settings);
-        var found = await db.Imports.AsNoTracking().Where(i => i.State == ImportState.Draft && i.CreatedAt > expiry).OrderBy(i => i.CreatedAt).ThenBy(i => i.Id)
+        var found = await db.Imports.AsNoTracking().Where(i => i.State == ImportState.Draft && i.Format != ImportFormat.Feed && i.CreatedAt > expiry).OrderBy(i => i.CreatedAt).ThenBy(i => i.Id)
             .Select(i => new
             {
                 Draft = new ImportEntity
@@ -211,7 +211,7 @@ public sealed partial class ImportGrpcService
 
         // Everything on it, whatever its date.
         long? latest = account is null ? null : account.OpeningBalanceCents + await db.Transactions.Where(t => t.AccountId == account.Id).SumAsync(t => t.AmountCents, ct);
-        var similarDays = settings.Get(ProsperaSettings.DuplicateDays);
+        var similarDays = account is null ? settings.Get(ProsperaSettings.DuplicateDays) : await SimilarDaysAsync(account.Id, ct);
         var files = new AccountFiles(now, similarDays);
         var elsewhere = new Dictionary<Guid, int>();
         foreach (var draft in order.Select(id => byId[id]))

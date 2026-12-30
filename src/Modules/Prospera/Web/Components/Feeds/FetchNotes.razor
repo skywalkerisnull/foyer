@@ -1,0 +1,64 @@
+@* What a waiting fetch needs somebody for: why it waits, and which way round the bank writes its figures when nothing here says so. *@
+<Notice Icon="import">
+    <div>
+        @if (Fetch.Reasons.Count == 1) { <p>@FeedText.Of(Fetch.Reasons[0])</p> }
+        else if (Fetch.Reasons.Count > 1) { <p><strong>It waits for you because:</strong></p><ul>@foreach (var reason in Fetch.Reasons) { <li>@FeedText.Of(reason)</li> }</ul> }
+        else { <p>Nothing in it is in doubt any more. Save it, or leave it: the next fetch takes its place.</p> }
+        <p class="small soft">From @DayText.Short(Fetch.From) to @DayText.Short(Fetch.To).@(Fetch.UnreadableCount > 0 ? $" {ImportWords.Count(Fetch.UnreadableCount, "payment")} couldn’t be read, so look at the bank for {(Fetch.UnreadableCount == 1 ? "it" : "them")}." : "")</p>
+        @if (Fetch.Reasons.Contains(FetchReason.First)) { <p>Payments you typed in with another amount, or more than 7 days away, aren’t matched, so look for those.</p> }
+    </div>
+</Notice>
+@if (Asks)
+{
+    <section class="panel">
+        <PostForm Action="@($"/prospera/import/{ImportId}/signs")" Submit="Save the answer" Title="Which way round does the bank write it?">
+            <p>Banks differ, and nothing here says it for this account yet. You’re asked once.</p>
+            @if (Fetch is { AsksAmounts: true, Example: { } example })
+            {
+                @Question("amounts", $"The bank writes {MoneyText.Format(example.AmountCents, plus: true)} for “{(example.Description.Length > 0 ? example.Description : "a payment")}” on {DayText.Short(example.Date)}. What was it?",
+                    ("Money into the account, or a repayment", example.AmountCents > 0 ? "same" : "turned"), ("Money out of it, a purchase or interest", example.AmountCents > 0 ? "turned" : "same"))
+            }
+            @if (Fetch is { AsksBalance: true, HasBankBalanceCents: true })
+            {
+                @Question("balance", $"The bank writes {MoneyText.Format(Fetch.BankBalanceCents)} for the balance. What is that?",
+                    ("Money you have", Fetch.BankBalanceCents > 0 ? "same" : "turned"), ("Money you owe", Fetch.BankBalanceCents > 0 ? "turned" : "same"))
+            }
+        </PostForm>
+    </section>
+}
+
+@if (Fetch.MayTurn && !Asks && (Examples.Count > 0 || Balance.Length > 0))
+{
+    <section class="panel" aria-labelledby="way-round">
+        <h2 id="way-round">Is this the right way round?</h2>
+        <ul>
+            @foreach (var row in Examples) { <li>@FeedText.WayRound(row)</li> }
+            @if (Balance.Length > 0) { <li>@Balance</li> }
+        </ul>
+        <p class="small soft">If not, turn it round now. Once anything is saved, every fetch has to be taken out first.</p>
+        <div class="actions">
+            @if (Examples.Count > 0) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Turn the payments round"><input type="hidden" name="turned" value="@(Fetch.AmountsTurned ? "false" : "true")" /></PostButton> }
+            @if (Balance.Length > 0) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-balance")" Label="Turn the balance round"><input type="hidden" name="turned" value="@(Fetch.BalanceTurned ? "false" : "true")" /></PostButton> }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public string ImportId { get; set; } = "";
+    [Parameter, EditorRequired] public ImportFetch Fetch { get; set; } = null!;
+
+    /// <summary>The fetch's rows, with money in positive.</summary>
+    [Parameter] public IReadOnlyList<ImportRow> Rows { get; set; } = [];
+
+    private IReadOnlyList<ImportRow> Examples => Fetch.HasAmountsTurned ? FeedText.Examples(Rows) : [];
+
+    private string Balance => Fetch is { HasBalanceTurned: true, HasBankBalanceCents: true } ? FeedText.Balance(Fetch.BalanceTurned ? -Fetch.BankBalanceCents : Fetch.BankBalanceCents) : "";
+
+    private bool Asks => Fetch.AsksAmounts || Fetch.AsksBalance;
+
+    private static RenderFragment Question(string name, string asked, params (string Label, string Value)[] answers) =>
+        @<fieldset class="field">
+            <legend>@asked</legend>
+            @foreach (var (label, value) in answers) { <label class="check"><input type="radio" name="@name" value="@value" required />@label</label> }
+        </fieldset>;
+}

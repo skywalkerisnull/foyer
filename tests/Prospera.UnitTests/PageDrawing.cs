@@ -82,7 +82,7 @@ internal static class PageDrawing
         public override AntiforgeryRequestToken? GetAntiforgeryToken() => new("token", "__RequestVerificationToken");
     }
 
-    private sealed class Zones : IZones
+    internal sealed class Zones : IZones
     {
         public TimeZoneInfo Home => TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
 
@@ -92,14 +92,18 @@ internal static class PageDrawing
     }
 
     /// <summary>One message for each address.</summary>
-    private sealed class Answers(Dictionary<string, IMessage> known) : HttpMessageHandler
+    internal sealed class Answers(Dictionary<string, IMessage> known) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        /// <summary>What was sent that isn't only asking.</summary>
+        public List<string> Sent { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
+            if (request.Method != HttpMethod.Get) Sent.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(ct));
             var path = request.RequestUri!.AbsolutePath;
             var name = path[(path.IndexOf("v1/", StringComparison.Ordinal) + 3)..];
-            return Task.FromResult(known.TryGetValue(name, out var message) ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonFormatter.Default.Format(message), Encoding.UTF8, "application/json") }
-                : throw new InvalidOperationException($"Nothing is known of {name}."));
+            return known.TryGetValue(name, out var message) ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(JsonFormatter.Default.Format(message), Encoding.UTF8, "application/json") }
+                : throw new InvalidOperationException($"Nothing is known of {name}.");
         }
     }
 }

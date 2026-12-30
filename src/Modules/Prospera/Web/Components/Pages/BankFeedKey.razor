@@ -1,0 +1,28 @@
+@page "/prospera/bank-feeds/{id:guid}/key"
+@attribute [Authorize(Policy = ProsperaPolicies.Change)]
+@attribute [Panel]
+@using Prospera.Server.Web.Components.Feeds
+@inject ProsperaApiClient Api
+@if (feed is null) { return; } @* still loading *@
+<PanelPage Title="Type the key again" Subtitle="@feed.Name" Back="@BankFeedForms.Page">
+    @if (provider is null) { <p>This version of Prospera can’t ask this company.</p> }
+    else
+    {
+        <p>The key is tried before it is saved. Your accounts stay matched, and nothing that was fetched changes.</p>
+        <PostForm Action="@($"{BankFeedForms.Page}/{Id}/key")" Submit="Save key" Cancel="true"><FeedKeyFields Provider="provider" /></PostForm>
+    }
+</PanelPage>
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private BankFeed? feed;
+    private FeedProvider? provider;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var found = (await Api.ListBankFeedsAsync()).FirstOrDefault(f => f.Id == Id.ToString()) ?? throw new ApiNotFoundException();
+        provider = (await Api.ListFeedProvidersAsync()).FirstOrDefault(p => p.Id == found.Provider);
+        feed = found;
+    }
+}
