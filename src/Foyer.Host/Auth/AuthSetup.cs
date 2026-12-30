@@ -241,7 +241,7 @@ internal static class AuthSetup
     }
 
     /// <summary>The server for assistants: tokens only, like the API it calls.</summary>
-    private static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Assistants.McpSetup.Path);
+    public static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Assistants.McpSetup.Path);
 
     private static bool IsUnderPart(HttpRequest request, string name) =>
         (request.Path.Value ?? "").Split('/', 4) is [_, _, var second, ..] && second.Equals(name, StringComparison.OrdinalIgnoreCase);

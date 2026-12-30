@@ -147,13 +147,24 @@ internal static class Pipeline
     /// <summary>
     /// A form with a file too big to take is answered with a page. Left to itself the server hangs up part way, and a browser still
     /// sending shows nothing at all: so what's sent is read, up to a point, and thrown away. Only from someone signed in.
+    /// The same for an assistant's call, which is answered with the bare status.
     /// </summary>
     public static void UseTooBig(this WebApplication app) => app.Use(async (context, next) =>
     {
+        var isCall = AuthSetup.IsMcpRequest(context.Request);
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is not { IsReadOnly: false, MaxRequestBodySize: { } most } limit || !(context.Request.ContentLength > most)
-            || context.User.Identity?.IsAuthenticated != true || AuthSetup.IsApiRequest(context.Request) || AuthSetup.IsHubRequest(context.Request))
+            || context.User.Identity?.IsAuthenticated != true || (!isCall && AuthSetup.IsApiRequest(context.Request)) || AuthSetup.IsHubRequest(context.Request))
         {
-            await next(context);
+            try
+            {
+                await next(context);
+            }
+            // One that didn't say how long it is. It's nothing of ours that failed, so nothing is logged.
+            catch (BadHttpRequestException e) when (isCall && e.StatusCode == StatusCodes.Status413PayloadTooLarge && !context.Response.HasStarted)
+            {
+                context.Response.StatusCode = e.StatusCode;
+            }
+
             return;
         }
 
