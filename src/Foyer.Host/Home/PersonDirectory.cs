@@ -55,11 +55,13 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
     }
 
     /// <summary>A failure is logged and never stops anyone signing in: they'd only be missing their name and colour.</summary>
-    internal static async Task ClaimOnSignInAsync(TokenValidatedContext context)
+    internal static Task ClaimOnSignInAsync(TokenValidatedContext context) => ClaimAsync(context.HttpContext.RequestServices, context.Principal!, context.HttpContext.RequestAborted);
+
+    /// <summary>The same when the provider has said again who they are, without their signing in.</summary>
+    internal static async Task ClaimAsync(IServiceProvider services, System.Security.Claims.ClaimsPrincipal principal, CancellationToken ct)
     {
-        var services = context.HttpContext.RequestServices;
         // Roles are added to the session's principal later, so ask for them now.
-        var user = await services.GetRequiredService<Microsoft.AspNetCore.Authentication.IClaimsTransformation>().TransformAsync(context.Principal!);
+        var user = await services.GetRequiredService<Microsoft.AspNetCore.Authentication.IClaimsTransformation>().TransformAsync(principal);
         try
         {
             if (!user.IsMember())
@@ -85,10 +87,10 @@ public sealed class PersonDirectory(HomeDbContext db, HouseholdRecords records, 
             }
 
             if (PeopleRules.Read(user) is not { } signIn) return;
-            var person = await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, context.HttpContext.RequestAborted);
+            var person = await services.GetRequiredService<PersonDirectory>().EnsureAsync(signIn, ct);
             // What their phones may be told goes by the latest sign-in.
             await services.GetRequiredService<HomeDbContext>().PushDevices.Where(d => d.PersonId == person.Id && d.IsAdult != signIn.IsAdult)
-                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, signIn.IsAdult), context.HttpContext.RequestAborted);
+                .ExecuteUpdateAsync(d => d.SetProperty(x => x.IsAdult, signIn.IsAdult), ct);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
