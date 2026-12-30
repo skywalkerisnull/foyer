@@ -51,7 +51,7 @@ public class MultiDayComponentTests
 
     private static Task<IElement> DayAsync(PlanModel plan, DateOnly date, CookSession? cooking = null) => UiRenderer.RenderAsync<DayPanel>(new Dictionary<string, object?>
     {
-        ["Model"] = DayPanelModel.From(plan, date, new Dictionary<string, string>()) with { Cooking = cooking is null ? new Dictionary<string, CookSession>() : new Dictionary<string, CookSession> { [cooking.MealEntryId] = cooking } },
+        ["Model"] = DayPanelModel.From(cooking is null ? plan : plan with { Cooking = new Dictionary<string, CookSession> { [cooking.MealEntryId] = cooking } }, date, new Dictionary<string, string>()),
         ["Open"] = true,
     });
 

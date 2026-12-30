@@ -879,4 +879,33 @@ public class PlanComponentTests
         Assert.All(buttons, b => Assert.False(b.HasAttribute("disabled")));
         Assert.Contains(buttons, b => b.TextContent.Trim() == "Cooked");
     }
+
+    /// <summary>Everywhere on the plan that starts cooking a meal goes to its cook instead, once there is one, in Home's words.</summary>
+    [Theory]
+    [InlineData(false, "Cooking now")]
+    [InlineData(true, "Carry on")]
+    public async Task A_meal_being_cooked_isnt_offered_to_be_started(bool resting, string says)
+    {
+        var week = Week();
+        var tuesday = new DateOnly(2026, 12, 22);
+        var dinner = week.Entries.First(e => e.Date == "2026-12-22" && e.Slot == MealSlot.Dinner && e.Status == MealEntryStatus.Planned);
+        var plan = Model(week, tuesday);
+        static string[] Buttons(IElement root, string within) => [.. root.QuerySelectorAll($"{within} a.btn").Select(a => a.TextContent.Trim())];
+        Task<IElement> DayAsync(PlanModel model) => RenderDayAsync(DayPanelModel.From(model, tuesday, new Dictionary<string, string>()));
+
+        var before = await RenderAsync(plan);
+        Assert.Contains("Start cooking", Buttons(before, ".tonight"));
+        Assert.Contains("Start cooking", Buttons(before, ".board__cell"));
+        Assert.Contains("Start cooking", Buttons(await DayAsync(plan), ""));
+
+        plan = plan with { Cooking = new Dictionary<string, Mise.Contracts.Cooking.V1.CookSession> { [dinner.Id] = new() { Id = "c1", MealEntryId = dinner.Id, Resting = resting } } };
+        var now = await RenderAsync(plan);
+        foreach (var (root, within) in new[] { (now, ".tonight"), (now, ".board__cell"), (await DayAsync(plan), "") })
+        {
+            Assert.DoesNotContain("Start cooking", Buttons(root, within));
+            var cook = root.QuerySelectorAll($"{within} a.btn").Single(a => a.TextContent.Trim() == says);
+            Assert.Equal("/mise/cook/sessions/c1", cook.GetAttribute("href"));
+            Assert.False(cook.HasAttribute("hx-get"));
+        }
+    }
 }

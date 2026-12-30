@@ -436,6 +436,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await ShotAsync(page, "prep");
         await page.ClickAsync("#oc-start");
 
+        // The Cook tab goes back to it, rather than starting it again.
+        await Expect(page.Locator(".step__text")).ToHaveTextAsync($"Brown the {mince}.");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+        await Expect(page.Locator(".tonight__actions a[href*='" + id + "']")).ToHaveCountAsync(0);
+        await page.Locator(".tonight__actions").GetByRole(AriaRole.Link, new() { Name = "Cooking now" }).ClickAsync();
         await Expect(page.Locator(".step__text")).ToHaveTextAsync($"Brown the {mince}.");
         var tick = page.GetByRole(AriaRole.Checkbox, new() { Name = mince });
         await Expect(tick).ToContainTextAsync("×2 of 400 g");

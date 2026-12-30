@@ -102,6 +102,12 @@
     var later = meals.filter(function (e) { return e.date > now; });
     var mine = Object.values(cooks());
     var shared = data.sessions.filter(function (s) { return !mine.some(function (c) { return c.sessionId === s.id; }); });
+    // In place of "Start cooking", as on the plan (CookText.UnderWay).
+    var underWay = function (id) {
+      var c = mine.find(function (c) { return c.entryId === id; });
+      var s = shared.find(function (s) { return s.mealEntryId === id; });
+      return c || s ? link(c ? where(c) : '/mise/cook/sessions/' + s.id, (c ? restOf(c) : s.resting) ? 'Carry on' : 'Cooking now', 'btn--primary btn--lg btn--block', 'Flame') : '';
+    };
     var html = heading('Cook');
     // What's between two of its parts isn't being cooked now (ADR-0011).
     var where = function (c) { return c.sessionId ? '/mise/cook/sessions/' + c.sessionId : '/mise/cook/offline?id=' + c.id; };
@@ -122,7 +128,7 @@
     tonight.forEach(function (e, i) {
       html += (i === 0 ? '<h2 class="t-h2" id="tonight-h">' : '<p class="t-h3">') + esc(e.recipeTitle) + (i === 0 ? '</h2>' : '</p>')
         + (e.finishRecipeTitle ? '<span class="still-needs t-small">Still needs: ' + esc(e.finishRecipeTitle) + '</span>' : '')
-        + '<div class="tonight__actions">' + link(prepUrl(e), 'Start cooking', 'btn--primary btn--lg btn--block', 'Flame') + '</div>';
+        + '<div class="tonight__actions">' + (underWay(e.id) || link(prepUrl(e), 'Start cooking', 'btn--primary btn--lg btn--block', 'Flame')) + '</div>';
     });
     html += '</section>';
     if (later.length > 0) {

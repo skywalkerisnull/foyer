@@ -141,7 +141,11 @@
                 <EatersLine Plan="Model.Plan" Entry="e" Date="Model.Day.Date" />
             }
             @Dishes(e)
-            @if (StartCookingModel.CanCook(e))
+            @if (Model.Plan.Cooking.GetValueOrDefault(e.Id) is { } cooking)
+            {
+                <CookingNow Session="cooking" Size="UiSize.Lg" Block="true" />
+            }
+            else if (StartCookingModel.CanCook(e))
             {
                 <Button Href="@StartCookingModel.PrepUrl(e)" Icon="IconName.Flame" Size="UiSize.Lg" Block="true"
                         data-panel hx-get="@StartCookingModel.PrepUrl(e, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
@@ -195,7 +199,11 @@
                         }
                         <PicksForm Entry="d" Lines="@Model.PickLines.GetValueOrDefault(d.Id, [])" Date="Model.Day.Date" />
                     </span>
-                    @if (d.Kind == MealKind.Recipe && d.RecipeId.Length > 0 && !d.Cooked)
+                    @if (Model.Plan.Cooking.GetValueOrDefault(d.Id) is { } dishCooking)
+                    {
+                        <IconButton Icon="IconName.Flame" Small="true" Label="@($"{CookText.UnderWay(dishCooking)}: {d.RecipeTitle}")" Href="@CookText.At(dishCooking)" />
+                    }
+                    else if (d.Kind == MealKind.Recipe && d.RecipeId.Length > 0 && !d.Cooked)
                     {
                         <IconButton Icon="IconName.Flame" Small="true" Label="@($"Start cooking {d.RecipeTitle}")" Href="@StartCookingModel.PrepUrl(d)"
                                     data-panel hx-get="@StartCookingModel.PrepUrl(d, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML" />
