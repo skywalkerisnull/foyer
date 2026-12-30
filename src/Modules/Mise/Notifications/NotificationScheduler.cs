@@ -30,6 +30,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         var sent = 0;
         sent += await StartByAsync(now, today, zone, ct);
         sent += await EarlyStepsAsync(now, today, zone, ct);
+        sent += await RestingAsync(now, today, zone, ct);
         sent += await ThawAsync(now, today, zone, ct);
         sent += await CookingAsync(now, zone, ct);
         return sent;
@@ -122,6 +123,59 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
 
         return sent;
     }
+
+    /// <summary>
+    /// Cooks over days that aren't on the plan, resting before their next part: an early part is told of as a planned meal's is, the last as when to start cooking.
+    /// Once for each time the wait before it began, however the part's own time moves, to whoever cooked it.
+    /// </summary>
+    private async Task<int> RestingAsync(DateTimeOffset now, DateOnly today, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var sent = 0;
+        var resting = await sessions.RestingAloneAsync(now, ct);
+        if (resting.Count == 0) return 0;
+        var kinds = new Dictionary<bool, (NotificationKind Kind, IReadOnlyDictionary<Guid, Listener> Listening)>
+        {
+            [true] = (NotificationKinds.EarlySteps with { GoodFor = settings.Get(MiseSettings.EarlyStepsWorth) }, await listeners.OfAsync(NotificationKinds.EarlySteps, ct)),
+            [false] = (NotificationKinds.StartBy with { GoodFor = settings.Get(MiseSettings.StartByWorth) }, await listeners.OfAsync(NotificationKinds.StartBy, ct)),
+        };
+        foreach (var session in resting)
+        {
+            if (CookOverDays.Next(session.Plan) is not var (part, since)) continue;
+            var id = Guid.Parse(session.Id);
+            var early = part.WaitEndTime is not null;
+            var (kind, listening) = kinds[early];
+            var (start, end) = (part.StartTime.ToDateTimeOffset(), part.EndTime.ToDateTimeOffset());
+            var serve = session.Plan.ServeTime.ToDateTimeOffset();
+            var steps = session.Plan.Steps.Where(s => s.Part == part.Number).ToList();
+            var first = NotificationRules.Sentence(steps[0].Text);
+            var before = sent;
+            foreach (var person in NotificationRules.Recipients(CooksOf(session), listening.Keys))
+            {
+                var whom = Whom.Person(listening[person].Subject);
+                var due = start.AddMinutes(-settings.Get(early ? MiseSettings.EarlyStepsAhead : MiseSettings.StartByAhead, whom));
+                if (!NotificationRules.IsDue(due, now, NotificationRules.Grace(kind) + (start - due))) continue;
+                using var words = Wording.For(settings, whom);
+                var minutes = (int)Math.Round((end - start).TotalMinutes);
+                var (title, body) = early
+                    ? (WaitText.PartTitle(part.Name, part.Number, part.Dish.Length > 0 ? part.Dish : session.Title, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(serve, zone).DateTime), today),
+                        $"{first} At {NotificationRules.Clock(start, zone)}{(minutes > 0 ? $", about {Time.Format(minutes)}" : "")}. Then {WaitText.Length(steps[^1].Timing)}.")
+                    : now < start ? ($"Start {session.Title} in {NotificationRules.MinutesTo(start, now)}", $"{first} Start by {NotificationRules.Clock(start, zone)}. Eat at {NotificationRules.Clock(serve, zone)}.")
+                    : ($"Time to start {session.Title}", $"{first} Eat at {NotificationRules.Clock(serve, zone)}.");
+                var said = early || now >= start ? kind : kind with { ListedFor = start - now + NotificationRules.Grace(kind) };
+                if (await listeners.SendOnceAsync(listening[person], said, $"{id}:{part.Number}", since, new Notice(title, body, $"/mise/cook/sessions/{id}", $"next-{id}", CookNotices.Next(id), $"{part.Number}@{since.UtcDateTime:O}"), ct)) sent++;
+            }
+
+            // Carried on with, undone or finished while it was being said: whoever did that had nothing to withdraw yet.
+            if (sent > before && ((await sessions.RestingAloneAsync(now, ct, id)).SingleOrDefault() is not { } still || CookOverDays.Next(still.Plan) is not var (same, then) || same.Number != part.Number || then != since))
+                await listeners.WithdrawAsync(CookNotices.Next(id));
+        }
+
+        return sent;
+    }
+
+    /// <summary>Everyone who cooks it: whoever started it, and whoever joined by doing or taking a step.</summary>
+    public static IReadOnlyCollection<Guid> CooksOf(CookSession session) =>
+        [.. session.Cooks.Select(c => c.PersonId).Append(session.StartedByPersonId).Where(p => p.Length > 0).Select(Guid.Parse).Distinct()];
 
     /// <summary>Planned, and neither cooked nor being cooked: cook mode says what's next. A dish is cooked with its meal. One resting between its parts isn't being cooked.</summary>
     private async Task<IQueryable<MealEntryEntity>> ToCookAsync(CancellationToken ct)

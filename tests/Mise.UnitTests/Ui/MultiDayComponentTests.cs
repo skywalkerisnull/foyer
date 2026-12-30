@@ -226,6 +226,11 @@ public class MultiDayComponentTests
         Assert.Contains("Take the balls out.", Text(resting), StringComparison.Ordinal);
         Assert.Equal("/mise/cook/sessions/s1/steps/3/claim", resting.QuerySelector("#carry-on")!.Closest("form")!.GetAttribute("action"));
         Assert.Empty(root.QuerySelectorAll(".cook-phone, .cook-nav"));
+        // It says so only to someone who will be.
+        Assert.DoesNotContain("reminds", Text(resting), StringComparison.Ordinal);
+        var told = Session(At(23, 9), rested: true);
+        told.RemindsMe = true;
+        Assert.Contains("Mise reminds you when it's time", Text((await CookAsync(told, At(23, 9))).QuerySelector(".cook-resting")!), StringComparison.Ordinal);
         Assert.NotNull(resting.QuerySelector("form[action='/mise/cook/sessions/s1/steps/2/complete'] input[name=reopen]"));
     }
 

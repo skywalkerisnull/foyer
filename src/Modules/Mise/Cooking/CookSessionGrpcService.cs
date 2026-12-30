@@ -195,7 +195,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
     }
 
     public override async Task<GetCookSessionResponse> GetCookSession(GetCookSessionRequest request, ServerCallContext context) =>
-        new() { Session = await store.ContractAsync(CookSessionStore.ParseId(request.Id), context.CancellationToken) };
+        new() { Session = await ReminderAsync(await store.ContractAsync(CookSessionStore.ParseId(request.Id), context.CancellationToken), context.GetHttpContext().User, context.CancellationToken) };
 
     public override async Task<ListCookSessionsResponse> ListCookSessions(ListCookSessionsRequest request, ServerCallContext context)
     {
@@ -230,7 +230,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             throw RpcErrors.FailedPrecondition(CookSessionStore.FinishedMessage);
         }
 
-        return new JoinCookSessionResponse { Session = await store.ContractAsync(id, ct) };
+        return new JoinCookSessionResponse { Session = await ReminderAsync(await store.ContractAsync(id, ct), context.GetHttpContext().User, ct) };
     }
 
     public override async Task<ClaimCookStepResponse> ClaimCookStep(ClaimCookStepRequest request, ServerCallContext context) =>
@@ -455,7 +455,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         long version;
         // What people were told of and is dealt with now: a timer that was done and has been stopped or started again; everything, once the cooking's finished.
         List<string> over;
-        bool finished;
+        bool finished, stepsChanged;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             version = await store.BumpAsync(id, ct);
@@ -465,17 +465,41 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 .Select(t => (t.Entity.Id, End: t.OriginalValues.GetValue<DateTimeOffset?>(nameof(CookSessionTimerEntity.EndsAt))))
                 .Where(t => t.End <= clock.GetUtcNow()).Select(t => CookNotices.Timer(t.Id, t.End!.Value))];
             finished = db.ChangeTracker.Entries<CookSessionEntity>().Any(s => s.Entity.Id == id && s.Entity.State == CookSessionEntity.Finished);
+            stepsChanged = db.ChangeTracker.Entries<CookSessionStepEntity>().Any(s => s.State is EntityState.Added or EntityState.Modified or EntityState.Deleted);
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
         }
 
         await notifier.ChangedAsync(id, version);
+        // Carried on, done or not done after all: what was said of its next part is over.
+        if (finished || stepsChanged) await listeners.WithdrawAsync(CookNotices.Next(id));
         if (finished) await listeners.WithdrawAsync(CookNotices.About(id));
         else foreach (var timer in over) await listeners.WithdrawAsync(CookNotices.About(id), timer);
 
         foreach (var meal in partsOver) await listeners.WithdrawAsync(MealNotices.Part(meal));
 
-        return await store.ContractAsync(id, ct);
+        return await ReminderAsync(await store.ContractAsync(id, ct), user, ct);
+    }
+
+    /// <summary>Says on a resting cook whether the caller will hear of its next part: <see cref="NotificationScheduler"/> tells them, and on their phone.</summary>
+    private async Task<CookSession> ReminderAsync(CookSession session, System.Security.Claims.ClaimsPrincipal user, CancellationToken ct)
+    {
+        if (!session.Resting || CookOverDays.Next(session.Plan)?.Part is not { } next || next.StartTime.ToDateTimeOffset() <= clock.GetUtcNow()) return session;
+        var early = next.WaitEndTime is not null;
+        IReadOnlyCollection<Guid> named = NotificationScheduler.CooksOf(session);
+        if (Guid.TryParse(session.MealEntryId, out var meal))
+        {
+            // A planned meal's reminders are the plan's: to its own cooks, and the last part's only with a time to eat at. A dish's last part is its meal's.
+            if (await db.MealEntries.AsNoTracking().Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks).FirstOrDefaultAsync(m => m.Id == meal, ct) is not { Status: (short)MealEntryStatus.Planned, Cooked: false } entry
+                || (early ? session.Plan.ReadyTime is not null : entry.ServeTime is null || entry.WithEntryId is not null)) return session;
+            named = [.. MealParts.CooksOf(entry).Select(c => c.PersonId)];
+        }
+
+        // Unlisted, it's only those with the kind on and a phone to hear it by.
+        var listening = await listeners.OfAsync((early ? NotificationKinds.EarlySteps : NotificationKinds.StartBy) with { ListedFor = TimeSpan.Zero }, ct);
+        var me = PersonDirectory.SubjectOf(user);
+        session.RemindsMe = NotificationRules.Recipients(named, listening.Keys).Any(p => listening[p].Subject == me);
+        return session;
     }
 
     /// <summary>The step number if the plan has it, otherwise INVALID_ARGUMENT on <c>number</c>.</summary>

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Foyer;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Mise.Server.Notifications;
 
@@ -343,5 +344,181 @@ public class MultiDayApiTests(MiseFixture fixture)
         Assert.False(await ListedAsync());
         await RunAsync(Local(saturday.AddDays(-2), 17, 30));
         Assert.Single(To(phone, title));
+    }
+
+    private static object[] Loaf(bool waits) =>
+    [
+        Fixed("Mix the flour and water.", 10), Fixed("Rest.", 20), Fixed("Knead.", 10), Fixed("Leave it to rise.", 60), new { text = "Divide into balls.", timing = new { kind = "STEP_TIMING_KIND_NONE" } },
+        waits ? Wait("Into the fridge.", 3 * 1440, 2 * 1440, 0, "Make the dough") : new { text = "Into the fridge.", timing = new { kind = "STEP_TIMING_KIND_NONE" } },
+        Fixed("Take the balls out.", 120), Fixed("Shape them.", 20), Fixed("Bake.", 10),
+    ];
+
+    private static object LoafRecipe(string title, bool waits) =>
+        new { title, servings = 4, ingredients = new object[] { new { name = "flour", quantity = 500.0, unit = "g" } }, method = Loaf(waits) };
+
+    /// <summary>Started from the recipe for this evening, with four steps done and the fourth's timer going; then the recipe's sixth step becomes a wait of 2 to 3 days.</summary>
+    private async Task<(string Url, string Timer, string Title, string Recipe)> MidCookChangeAsync(HttpClient cook, bool startNow = false)
+    {
+        var title = Unique("Loaf");
+        var recipe = Str((await ReadAsync(await cook.PostAsJsonAsync("/mise/v1/recipes", LoafRecipe(title, waits: false), Ct)))["id"]);
+        var serve = DateTimeOffset.UtcNow.AddHours(1);
+        var session = await ReadAsync(await cook.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe, serveTime = startNow ? null : serve.ToString("O") }, Ct));
+        var url = $"/mise/v1/cook-sessions/{session["id"]}";
+        await ReadAsync(await cook.PostAsJsonAsync($"{url}/ingredients/0:tick", new { ticked = true }, Ct));
+        var timing = await ReadAsync(await cook.PostAsJsonAsync($"{url}/timers:start", new { stepNumber = 4 }, Ct));
+        for (var n = 1; n <= 4; n++) await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/{n}:complete", new { }, Ct));
+        await ReadAsync(await cook.PutAsJsonAsync($"/mise/v1/recipes/{recipe}", LoafRecipe(title, waits: true), Ct));
+        return (url, Str(timing["timers"]![0]!["endTime"]), title, recipe);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_recipe_given_a_wait_while_its_being_cooked_carries_on_and_rests_for_days(bool startNow)
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (url, timer, _, _) = await MidCookChangeAsync(parent, startNow);
+
+        var changed = await ReadAsync(await parent.GetAsync(url, Ct));
+        var steps = changed["plan"]!["steps"]!.AsArray();
+        Assert.Equal(Enumerable.Range(1, 9), steps.Select(s => s!["number"]!.GetValue<int>()));
+        Assert.Equal([1, 2, 3, 4], steps.Where(s => s!["doneTime"] is not null).Select(s => s!["number"]!.GetValue<int>()));
+        Assert.Equal([0], changed["tickedIngredients"]!.AsArray().Select(i => i!.GetValue<int>()));
+        var going = Assert.Single(changed["timers"]!.AsArray());
+        Assert.Equal(("COOK_TIMER_STATE_RUNNING", timer), (Str(going!["state"]), Str(going["endTime"])));
+        Assert.False(changed["resting"]?.GetValue<bool>() ?? false);
+        Assert.Null(changed["plan"]!["readyTime"]);
+
+        await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/5:complete", new { }, Ct));
+        var rested = await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/6:complete", new { }, Ct));
+        var now = DateTimeOffset.UtcNow;
+        Assert.True(rested["resting"]!.GetValue<bool>());
+        Assert.Null(rested["plan"]!["readyTime"]);
+        var next = At(rested["plan"]!["parts"]!.AsArray()[1]!["startTime"]);
+        Assert.InRange(next - now, TimeSpan.FromDays(2) - TimeSpan.FromMinutes(1), TimeSpan.FromDays(3) + TimeSpan.FromMinutes(1));
+        Assert.Equal(next, At(rested["plan"]!["steps"]![5]!["waitEndTime"]));
+        Assert.Equal(next, At(rested["plan"]!["steps"]![6]!["startTime"]));
+        // It stays put, whenever it's looked at: a day on, it's a day nearer.
+        await AgeAsync(url, TimeSpan.FromDays(1));
+        Assert.Equal(next.AddDays(-1), At((await ReadAsync(await parent.GetAsync(url, Ct)))["plan"]!["parts"]!.AsArray()[1]!["startTime"]));
+        await ReadAsync(await parent.PostAsJsonAsync($"{url}:finish", new { }, Ct));
+    }
+
+    /// <summary>As if everything had happened that much earlier.</summary>
+    private async Task AgeAsync(string url, TimeSpan by)
+    {
+        var id = Guid.Parse(url[(url.LastIndexOf('/') + 1)..]);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Mise.Server.Data.MiseDbContext>();
+        await db.CookSessions.Where(s => s.Id == id).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.CreatedAt, x => x.CreatedAt - by).SetProperty(x => x.ServeTime, x => x.ServeTime - by).SetProperty(x => x.StartTime, x => x.StartTime - by), Ct);
+        await db.CookSessionSteps.Where(s => s.SessionId == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.DoneAt, x => x.DoneAt - by), Ct);
+    }
+
+    [Fact]
+    public async Task One_resting_stays_listed_until_its_next_part_is_over_however_long_ago_it_was_started()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var (url, _, _, _) = await MidCookChangeAsync(parent);
+        await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/6:complete", new { }, Ct));
+        async Task<bool> ListedAsync() => ((await ReadAsync(await parent.GetAsync("/mise/v1/cook-sessions", Ct)))["sessions"]?.AsArray() ?? []).Any(s => url.EndsWith(Str(s!["id"]), StringComparison.Ordinal));
+        await AgeAsync(url, TimeSpan.FromDays(2));
+        Assert.True(await ListedAsync());
+        // Nobody came back to it: it isn't there for good.
+        await AgeAsync(url, TimeSpan.FromDays(10));
+        Assert.False(await ListedAsync());
+        await ReadAsync(await parent.PostAsJsonAsync($"{url}:finish", new { }, Ct));
+    }
+
+    private static async Task<bool> ListedAsync(HttpClient who, string title) =>
+        ((await ReadAsync(await who.GetAsync("/v1/attention", Ct)))["items"]?.AsArray() ?? []).Any(i => Str(i!["title"]).Contains(title, StringComparison.OrdinalIgnoreCase));
+
+    [Fact]
+    public async Task A_cook_with_no_meal_is_reminded_of_once_when_its_next_part_starts()
+    {
+        var (cook, _, phone) = await ListenerAsync("Ines");
+        var (helper, _, helpersPhone) = await ListenerAsync("Joel");
+        var (_, _, otherPhone) = await ListenerAsync("Kit");
+        var (url, _, title, _) = await MidCookChangeAsync(cook);
+        await ReadAsync(await helper.PostAsJsonAsync($"{url}/steps/5:claim", new { }, Ct));
+        var rested = await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/6:complete", new { }, Ct));
+        Assert.True(rested["remindsMe"]!.GetValue<bool>());
+        var next = At(rested["plan"]!["parts"]!.AsArray()[1]!["startTime"]);
+
+        await RunAsync(next.AddMinutes(-16));
+        Assert.Empty(To(phone, title));
+        await RunAsync(next.AddMinutes(-15));
+        await RunAsync(next.AddMinutes(-5));
+        await RunAsync(next);
+        await RunAsync(next.AddMinutes(5));
+        var told = Assert.Single(To(phone, title));
+        Assert.Contains("Take the balls out.", told.Body);
+        Assert.Equal(url.Replace("/v1/cook-sessions", "/cook/sessions", StringComparison.Ordinal), told.Path);
+        Assert.Single(To(helpersPhone, title));
+        Assert.Empty(To(otherPhone, title));
+        Assert.True(await ListedAsync(cook, title));
+
+        // Not done after all: it goes, and once it is there's a new one to come.
+        await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/6:complete", new { reopen = true }, Ct));
+        Assert.False(await ListedAsync(cook, title));
+        await RunAsync(next);
+        Assert.Single(To(phone, title));
+        await Task.Delay(1100, Ct);
+        next = At((await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/6:complete", new { }, Ct)))["plan"]!["parts"]!.AsArray()[1]!["startTime"]);
+        await RunAsync(next.AddMinutes(-10));
+        Assert.Equal(2, To(phone, title).Count);
+        Assert.True(await ListedAsync(cook, title));
+
+        // Carried on with: nothing left to say.
+        var on = await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/7:claim", new { }, Ct));
+        Assert.False(on["remindsMe"]?.GetValue<bool>() ?? false);
+        Assert.False(await ListedAsync(cook, title));
+        await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/7:release", new { }, Ct));
+        await ReadAsync(await cook.PostAsJsonAsync($"{url}:finish", new { }, Ct));
+        await RunAsync(next);
+        Assert.Equal(2, To(phone, title).Count);
+    }
+
+    [Fact]
+    public async Task An_early_part_of_a_cook_with_no_meal_goes_by_early_steps_and_finishing_takes_it_back()
+    {
+        var (cook, _, phone) = await ListenerAsync("Lena");
+        var title = Unique("Sourdough");
+        var recipe = Str((await ReadAsync(await cook.PostAsJsonAsync("/mise/v1/recipes", new
+        {
+            title, servings = 4, method = new[] { Fixed("Feed it.", 10), Wait("Leave it.", 1440, 1080, 1800, "Feed the starter"), Fixed("Mix the dough.", 30), Wait("Prove it.", 1440, 720, 2880, "Mix"), Fixed("Bake.", 45) },
+        }, Ct)))["id"]);
+        var url = $"/mise/v1/cook-sessions/{(await ReadAsync(await cook.PostAsJsonAsync("/mise/v1/cook-sessions", new { recipeId = recipe }, Ct)))["id"]}";
+        var rested = await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/2:complete", new { }, Ct));
+        var next = At(rested["plan"]!["parts"]!.AsArray()[1]!["startTime"]);
+        await RunAsync(next.AddMinutes(-31));
+        Assert.Empty(To(phone, title));
+        await RunAsync(next.AddMinutes(-30));
+        await RunAsync(next.AddMinutes(30));
+        // Left for days it's put off, not told of again.
+        await RunAsync(next.AddDays(2));
+        await RunAsync(next.AddDays(3));
+        Assert.Contains("Mix the dough.", Assert.Single(To(phone, title)).Body);
+        Assert.True(await ListedAsync(cook, title));
+        await ReadAsync(await cook.PostAsJsonAsync($"{url}:finish", new { }, Ct));
+        Assert.False(await ListedAsync(cook, title));
+    }
+
+    [Fact]
+    public async Task One_with_a_meal_is_reminded_of_by_its_meal_alone_and_nothing_is_promised_with_the_kind_off()
+    {
+        var (cook, person, phone) = await ListenerAsync("Mina");
+        var (recipe, title) = await PizzaAsync(cook);
+        var date = Today.AddDays(3);
+        var id = Str((await PlanAsync(cook, date, recipe, "23:00"))["id"]);
+        await ReadAsync(await cook.PostAsJsonAsync($"/mise/v1/meal-entries/{id}:cooks", new { personIds = new[] { person } }, Ct));
+        var url = $"/mise/v1/cook-sessions/{(await ReadAsync(await cook.PostAsJsonAsync("/mise/v1/cook-sessions", new { mealEntryId = id }, Ct)))["id"]}";
+        Assert.True((await ReadAsync(await cook.PostAsJsonAsync($"{url}/steps/3:complete", new { }, Ct)))["remindsMe"]!.GetValue<bool>());
+        await RunAsync(Local(date, 20, 10));
+        Assert.Single(To(phone, title));
+
+        await ReadAsync(await cook.PostAsJsonAsync("/v1/notification-preferences", new { kinds = new[] { new { kind = "mise.start_by", enabled = false } } }, Ct));
+        Assert.False((await ReadAsync(await cook.GetAsync(url, Ct)))["remindsMe"]?.GetValue<bool>() ?? false);
+        await ReadAsync(await cook.DeleteAsync($"/mise/v1/meal-entries/{id}", Ct));
     }
 }

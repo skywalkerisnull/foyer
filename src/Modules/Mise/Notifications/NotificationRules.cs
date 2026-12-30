@@ -124,6 +124,9 @@ public static class NotificationRules
     public static string InSentence(string name) =>
         name.Length >= 2 && char.IsUpper(name[0]) && !char.IsUpper(name[1]) ? char.ToLower(name[0], Au) + name[1..] : name;
 
+    /// <summary>A step's words with a full stop, so more can follow: most recipes leave it off.</summary>
+    public static string Sentence(string text) => text.TrimEnd() is { Length: > 0 } said && !".!?".Contains(said[^1], StringComparison.Ordinal) ? said + "." : text.TrimEnd();
+
     /// <summary>"5:10 pm", in the household's zone.</summary>
     public static string Clock(DateTimeOffset at, TimeZoneInfo zone) => Web.CookPlanText.Clock(at, zone);
 }

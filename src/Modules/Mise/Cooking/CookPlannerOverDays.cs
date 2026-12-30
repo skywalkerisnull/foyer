@@ -188,13 +188,56 @@ public static partial class CookPlanner
     /// </summary>
     public static CookPlan Together(CookPlanInput main, IReadOnlyList<CookPlanInput> dishes, CookedSoFar sofar)
     {
+        if (SoFar(main, dishes, sofar) is not { } worked) return Together(main, dishes);
+        return Together(worked[0], [.. worked.Skip(1)]);
+    }
+
+    /// <summary>
+    /// As <see cref="Together(CookPlanInput, IReadOnlyList{CookPlanInput}, CookedSoFar)"/>, for a cook no planned meal has a time for: when it can't be ready by its serve time (the
+    /// recipe was given a wait since, or a part was done late), or has none, it's served when its waits say, at the same time of day. Counted from what's done, so it stays
+    /// put however often it's worked out.
+    /// </summary>
+    public static CookPlan TogetherWhenReady(CookPlanInput main, IReadOnlyList<CookPlanInput> dishes, CookedSoFar sofar)
+    {
+        if (SoFar(main, dishes, sofar) is not { } worked) return Together(main, dishes);
+        CookPlan At(DateTimeOffset? serve) => Together(worked[0] with { ServeTime = serve }, [.. worked.Skip(1)]);
+        CookPlan? plan = null;
+        if (main.ServeTime is { } wanted && (plan = At(wanted)).ReadyTime is null) return plan;
+        foreach (var late in new[] { false, true })
+        {
+            var serve = worked.Where(i => LongWait.Splits(i.Recipe)).Select(i => ServeWhenReady(i, main, late)).Max();
+            if ((plan = At(serve)).ReadyTime is null) break;
+        }
+
+        return plan!;
+    }
+
+    /// <summary>When a recipe over days could be served, on from the last wait begun; or, <paramref name="late"/>, with the part after that one only starting now.</summary>
+    private static DateTimeOffset ServeWhenReady(CookPlanInput input, CookPlanInput main, bool late)
+    {
+        var (parts, _, lengths, waits) = Measure(input, NeedsWeight(input.Recipe) ? input.WeightGrams : 0);
+        var days = input.Days;
+        if (main.ServeTime is { } wanted) days = days with { EatAt = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(wanted, days.Zone).DateTime) };
+        var from = Math.Clamp(days.From, 1, parts.Count);
+        var over = days.Known.Where(k => k.DoneAt is not null && k.Number < parts.Count).MaxBy(k => k.Number);
+        if (over is null || over.Number < from)
+            return PartSchedule.ServeFrom(lengths, waits, late ? input.Now : input.StartTime ?? main.StartTime ?? input.Now, days with { From = from });
+        var done = over.DoneAt!.Value;
+        if (!late || over.Number + 1 >= parts.Count) return PartSchedule.ServeFrom(lengths, waits, done.AddMinutes(-lengths[over.Number - 1]), days with { From = over.Number });
+        var soonest = done.AddMinutes(waits[over.Number - 1].Shortest);
+        return PartSchedule.ServeFrom(lengths, waits, soonest > input.Now ? soonest : input.Now, days with { From = over.Number + 1 });
+    }
+
+    /// <summary>Each recipe as an input that knows what's done of it; null when none goes over days.</summary>
+    private static List<CookPlanInput>? SoFar(CookPlanInput main, IReadOnlyList<CookPlanInput> dishes, CookedSoFar sofar)
+    {
         List<CookPlanInput> inputs = [main, .. dishes];
-        if (!inputs.Any(i => LongWait.Splits(i.Recipe))) return Together(main, dishes);
+        if (!inputs.Any(i => LongWait.Splits(i.Recipe))) return null;
 
         // The numbers never depend on what's done, so any plan of it has them.
         var numbered = Together(main with { ServeTime = main.ServeTime ?? main.Now, StartTime = null }, [.. dishes.Select(d => d with { ServeTime = main.ServeTime ?? main.Now, StartTime = null })]);
         var lastPart = numbered.Steps.Where(s => s.Timing.Kind == StepTimingKind.LongWait).Select(s => s.Part).DefaultIfEmpty(0).Max() + 1;
-        var worked = inputs.Select(input =>
+        return [.. inputs.Select(input =>
         {
             if (!LongWait.Splits(input.Recipe)) return input with { StartTime = sofar.StartPart < lastPart ? null : input.StartTime };
             var waits = numbered.Steps.Where(s => s.Timing.Kind == StepTimingKind.LongWait && (dishes.Count == 0 || s.Dish == input.Recipe.Title)).ToList();
@@ -207,7 +250,6 @@ public static partial class CookPlanner
                 StartTime = sofar.StartPart >= lastPart ? input.StartTime : mine >= 0 ? sofar.StartedAt : null,
                 Days = input.Days with { From = 1 + waits.Count(w => w.Part < sofar.StartPart), Known = [.. known.Values] },
             };
-        }).ToList();
-        return Together(worked[0], [.. worked.Skip(1)]);
+        })];
     }
 }

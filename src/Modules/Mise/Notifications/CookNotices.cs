@@ -16,6 +16,9 @@ public static class CookNotices
 {
     public static string About(Guid session) => $"cook:{session}";
 
+    /// <summary>That it's time for the next part of one resting with no planned meal: withdrawn once anything of it is done, taken or undone.</summary>
+    public static string Next(Guid session) => $"next:{session}";
+
     public static string Timer(Guid timer, DateTimeOffset end) => At($"timer:{timer}", end);
 
     public static string At(string which, DateTimeOffset at) => $"{which}@{at.UtcDateTime:O}";

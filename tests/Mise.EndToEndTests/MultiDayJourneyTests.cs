@@ -307,4 +307,50 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         Assert.NotNull(stored["parts"]![0]!["doneTime"]);
         Assert.NotNull(doughOn);
     }
+
+    /// <summary>For tonight, and no meal on the plan; four steps in, with a timer going, the recipe's sixth step becomes a wait of 2 to 3 days.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_recipe_changed_while_its_cooked_goes_on_and_rests_for_days(bool javaScript)
+    {
+        using var api = await fixture.ApiClientAsync("parent");
+        var title = "Flatbread " + Guid.NewGuid().ToString("N")[..6];
+        static object Untimed(string text) => new { text, timing = new { kind = "STEP_TIMING_KIND_NONE" } };
+        object Recipe(bool waits) => new
+        {
+            title, servings = 4, ingredients = new[] { new { name = "flour", quantity = 500.0, unit = "g" } },
+            method = new[]
+            {
+                Fixed("Mix the flour and water.", 10), Fixed("Rest.", 20), Fixed("Knead.", 10), Fixed("Leave it to rise.", 60), Untimed("Divide into balls."),
+                waits ? new { text = "Into the fridge.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 4320, shortestMinutes = 2880, longestMinutes = 4320, waitPlace = "WAIT_PLACE_FRIDGE", partName = "Make the dough" } } : Untimed("Into the fridge."),
+                Fixed("Take the balls out.", 120), Fixed("Shape them.", 20), Fixed("Bake.", 10),
+            },
+        };
+        var recipe = (await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", Recipe(false), Ct)))["id"]!.GetValue<string>();
+        var id = (await ReadAsync(await api.PostAsJsonAsync("mise/v1/cook-sessions", new { recipeId = recipe, serveTime = DateTimeOffset.UtcNow.AddHours(1).ToString("O") }, Ct)))["id"]!.GetValue<string>();
+        await ReadAsync(await api.PostAsJsonAsync($"mise/v1/cook-sessions/{id}/timers:start", new { stepNumber = 4 }, Ct));
+        for (var n = 1; n <= 4; n++) await ReadAsync(await api.PostAsJsonAsync($"mise/v1/cook-sessions/{id}/steps/{n}:complete", new { }, Ct));
+        await ReadAsync(await api.PutAsJsonAsync($"mise/v1/recipes/{recipe}", Recipe(true), Ct));
+
+        var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 390, height: 844);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/cook/sessions/{id}?step=5");
+        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 5 of 9");
+        if (javaScript) await ShotsAsync(page, "changed-mid-cook");
+        await page.Locator("#next").ClickAsync();
+        await Expect(page.Locator(".step__count:visible")).ToHaveTextAsync("Step 6 of 9");
+        if (javaScript) await ShotsAsync(page, "changed-wait");
+        await page.Locator("#next").ClickAsync();
+        var resting = page.Locator(".cook-resting");
+        await Expect(resting.Locator("h2")).ToHaveTextAsync("That's it for now");
+        await Expect(resting).ToContainTextAsync(new System.Text.RegularExpressions.Regex($"Next: ({Now.AddDays(2):dddd d}|{Now.AddDays(3):dddd d}),"));
+        // No phone here to remind anyone by.
+        await Expect(resting).Not.ToContainTextAsync("reminds you");
+        await FitsAsync(page);
+        if (javaScript) await ShotsAsync(page, "changed-resting");
+        await page.ClickAsync("#back-to-cook");
+        await Expect(page.Locator(".cook-resting-card", new() { HasText = title })).ToBeVisibleAsync();
+        if (javaScript) await ShotsAsync(page, "changed-cook-tab");
+        await ReadAsync(await api.PostAsJsonAsync($"mise/v1/cook-sessions/{id}:finish", new { }, Ct));
+    }
 }

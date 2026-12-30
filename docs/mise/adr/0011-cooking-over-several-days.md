@@ -26,9 +26,12 @@ had no time at all, the start time was days out, and nobody was reminded to begi
   meal needs for a part done in this one; the later list leaves that out. The week is the one planned, so a late start doesn't move a line between lists.
 - **D6: reminders are their own kind,** "Early steps", because wanting to know on Wednesday about Saturday isn't wanting a nudge at the stove. One goes per
   part, once, to the meal's cooks or else everyone with it on, and is withdrawn when the part is done or the meal changes. The last part keeps the
-  ordinary start-by reminder.
+  ordinary start-by reminder. A cook with no planned meal is reminded of too, by the same two kinds and lead times: once for each part, to whoever cooked it,
+  with a link to the cook. A cook that has a meal is only ever reminded of by its meal. The page promises a reminder only to someone who'll get one on their phone (`CookSession.reminds_me`).
 - **D7: one cook session lasts the whole recipe.** Finishing the wait's step ends the part: the session rests, stops its timers and leaves "Cooking now"
   until someone takes the next part's first step. When a part is done, the next is timed from then. Starting at a later part takes the ones before it as done.
+  With no planned meal there's no day to keep: when its serve time can't be met (a recipe given a wait while it's being cooked), it's served when its waits
+  say, at the same time of day. It stays on the Cook tab until its next part has been over as long as an unfinished cook is listed.
 - **D8: wording only suggests.** "Refrigerate for 48 hours" gets a "Make it a long wait" button in the editor; nothing is changed until it's pressed.
 
 ## Consequences
