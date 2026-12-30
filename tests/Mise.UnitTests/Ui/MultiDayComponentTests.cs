@@ -141,6 +141,11 @@ public class MultiDayComponentTests
         Assert.Equal("Needed by Tue 22", Text(root.QuerySelector(".shopping-item__by")!));
         Assert.Contains("Only what's needed to start it", Text(root.QuerySelector(".shopping-meal")!), StringComparison.Ordinal);
         Assert.Empty(root.QuerySelectorAll("[data-freezer-stepper], .shopping-meal__adjust-form"));
+
+        // Usually at home: it says so where that's asked.
+        flour.Check = ShoppingItemCheck.Staple;
+        root = await UiRenderer.RenderAsync<ShoppingListView>(new Dictionary<string, object?> { ["WeekStart"] = WeekStart, ["Items"] = new[] { flour }, ["CanPlan"] = true });
+        Assert.EndsWith("· needed by Tue 22", Text(root.QuerySelector(".shopping-check__where")!), StringComparison.Ordinal);
     }
 
     private static Recipe Pizza()

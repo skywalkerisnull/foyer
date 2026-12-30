@@ -43,10 +43,10 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var recipe = (await ReadAsync(await api.PostAsJsonAsync("mise/v1/recipes", new
         {
             title, servings = 4,
-            ingredients = new object[] { new { name = "bakers flour", quantity = 500.0, unit = "g" }, new { name = "mozzarella", quantity = 250.0, unit = "g" } },
+            ingredients = new object[] { new { name = "bakers flour", quantity = 500.0, unit = "g" }, new { name = "buttermilk", quantity = 300.0, unit = "ml" }, new { name = "mozzarella", quantity = 250.0, unit = "g" } },
             method = new[]
             {
-                Fixed("Mix the bakers flour with water and knead it.", 30), Fixed("Rest, then divide into balls.", 60),
+                Fixed("Mix the bakers flour with the buttermilk and knead it.", 30), Fixed("Rest, then divide into balls.", 60),
                 new { text = "Put the balls in the fridge.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 4320, shortestMinutes = 2880, longestMinutes = 4320, waitPlace = "WAIT_PLACE_FRIDGE", partName = "Make the dough" } },
                 Fixed("Take the balls out of the fridge.", 120), Fixed("Shape them and top with the mozzarella.", 30), Fixed("Bake.", 10),
             },
@@ -149,7 +149,7 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await ShotsAsync(page, "meal");
 
         await page.GotoAsync($"{fixture.BaseUrl}/mise/shopping/{PlanUi.WeekOf(doughOn)}?view=all");
-        await Expect(page.Locator(".shopping-item", new() { HasText = "bakers flour" }).Locator(".shopping-item__by")).ToContainTextAsync("Needed by");
+        await Expect(page.Locator(".shopping-item", new() { HasText = "buttermilk" }).Locator(".shopping-item__by").First).ToContainTextAsync("Needed by");
         await ShotsAsync(page, "shopping");
 
         // Started today, a day early: what's next is worked out from now.

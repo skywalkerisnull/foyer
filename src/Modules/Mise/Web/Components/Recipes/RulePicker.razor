@@ -49,7 +49,7 @@
                 <TextField Id="@($"{Prefix}-wait-least")" Name="@($"Form.Steps[{Index}].WaitAtLeast")" Label="At least" Type="number" Value="@Typed(Row.WaitAtLeast)" min="0" max="672" step="any" inputmode="decimal" />
                 <TextField Id="@($"{Prefix}-wait-most")" Name="@($"Form.Steps[{Index}].WaitAtMost")" Label="At most" Type="number" Value="@Typed(Row.WaitAtMost)" min="0" max="672" step="any" inputmode="decimal" />
             </div>
-            <p class="field__hint">Blank if it can't change. With some give, the plan can keep it to a sensible time of day.</p>
+            <p class="field__hint">Leave both blank if it can't change. With some give, the plan can keep it to a sensible time of day.</p>
             <div class="field">
                 <span class="field__label" id="@($"{Prefix}-wait-place")">Where</span>
                 <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="@($"{Prefix}-wait-place")">

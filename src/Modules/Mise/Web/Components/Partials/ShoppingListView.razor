@@ -314,7 +314,7 @@
                 <li class="@(item.Answered ? "shopping-check__item shopping-check__item--answered" : "shopping-check__item")" data-check-key="@item.Key">
                     <div class="shopping-check__what">
                         <span class="row__title">@item.Name</span>
-                        <span class="row__sub shopping-check__where">@ShoppingCheckText.Where(item)@(ShoppingMealText.NeededBy(item) is { Length: > 0 } by ? $" · {by.ToLowerInvariant()}" : "")</span>
+                        <span class="row__sub shopping-check__where">@ShoppingCheckText.Where(item)@(ShoppingMealText.NeededBy(item) is { Length: > 0 } by ? $" · n{by[1..]}" : "")</span>
                     </div>
                     <span class="item-amount t-num">@PlanView.FormatAmounts(item)</span>
                     <div class="shopping-check__answers" role="group" aria-label="@($"Do we have {item.Name}?")">
