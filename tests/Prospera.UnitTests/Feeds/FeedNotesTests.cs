@@ -103,7 +103,7 @@ public class FeedNotesTests
     public void Notes_say_nothing_of_which_way_round_a_bank_writes()
     {
         FeedLine[] lines = [.. Enumerable.Range(1, 4).Select(i => new FeedLine(i, $"example:{i}", Start.AddDays(i), 0, Rate))];
-        Assert.Null(FeedSigns.Amounts(lines, lines.Select(l => new FeedExisting(Guid.NewGuid(), l.Date, 0, "RATE", 1, []))));
+        Assert.Null(FeedSigns.Amounts(lines, lines.Select(l => new FeedExisting(Guid.NewGuid(), l.Date, 0, "RATE", 1, [])), isDebt: true));
     }
 }
 

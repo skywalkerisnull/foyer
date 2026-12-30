@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229232530_ZTemp";
+    public override string LastMigrationId => "20261229235042_ZTemp";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -985,6 +985,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(4)")
                     .HasColumnName("last_four");
 
+                b.Property<DateOnly?>("LeapOn")
+                    .HasColumnType("date")
+                    .HasColumnName("leap_on");
+
                 b.Property<DateOnly?>("MovedOn")
                     .HasColumnType("date")
                     .HasColumnName("moved_on");
@@ -1185,9 +1189,22 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("account_id");
 
                 b.Property<string>("FeedId")
-                    .HasMaxLength(85)
-                    .HasColumnType("character varying(85)")
+                    .HasMaxLength(96)
+                    .HasColumnType("character varying(96)")
                     .HasColumnName("feed_id");
+
+                b.Property<long?>("BankCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("bank_cents");
+
+                b.Property<DateOnly?>("BankDate")
+                    .HasColumnType("date")
+                    .HasColumnName("bank_date");
+
+                b.Property<string>("BankWords")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("bank_words");
 
                 b.Property<DateOnly?>("GoneOn")
                     .HasColumnType("date")
@@ -1230,13 +1247,18 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("account_id");
 
                 b.Property<string>("FeedId")
-                    .HasMaxLength(85)
-                    .HasColumnType("character varying(85)")
+                    .HasMaxLength(96)
+                    .HasColumnType("character varying(96)")
                     .HasColumnName("feed_id");
 
                 b.Property<long>("AmountCents")
                     .HasColumnType("bigint")
                     .HasColumnName("amount_cents");
+
+                b.Property<string>("BankWords")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("bank_words");
 
                 b.Property<DateOnly>("Date")
                     .HasColumnType("date")
@@ -1247,6 +1269,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
                     .HasColumnName("description");
+
+                b.Property<Guid>("Payment")
+                    .HasColumnType("uuid")
+                    .HasColumnName("payment");
 
                 b.HasKey("AccountId", "FeedId");
 

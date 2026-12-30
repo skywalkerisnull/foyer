@@ -90,6 +90,7 @@ service BankFeedService {
   }
 
   // Answers which way round the bank writes the account's amounts, or its balance. The waiting fetch is worked out again by it.
+  // FAILED_PRECONDITION when no fetch waits, or it would turn round what fetches that are saved were read by.
   rpc AnswerBankFeedSigns(AnswerBankFeedSignsRequest) returns (AnswerBankFeedSignsResponse) {
     option (google.api.http) = {
       post: "/v1/bank-feed-accounts/{id}:answerSigns"

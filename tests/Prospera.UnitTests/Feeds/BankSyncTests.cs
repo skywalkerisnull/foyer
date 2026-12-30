@@ -202,6 +202,23 @@ public sealed class BankSyncTests
         Assert.Equal([(5, -1_00L), (6, -2_50)], read.Rows.Select(r => (r.Date.Day, r.AmountCents)));
     }
 
+    /// <summary>However it gives them: also as changed, one id after the other or the same one each time, and as taken away.</summary>
+    [Theory]
+    [InlineData("modified")]
+    [InlineData("the same modified")]
+    [InlineData("removed")]
+    public async Task An_answer_with_no_end_is_not_taken_in(string kind)
+    {
+        var many = kind switch
+        {
+            "removed" => $",\"removed\":[{string.Join(',', Enumerable.Range(0, 20_001).Select(i => $"\"t{i}\""))}]",
+            "modified" => $",\"modified\":[{string.Join(',', Enumerable.Range(0, 20_001).Select(i => Row($"t{i}", "2026-11-05", "-1")))}]",
+            _ => $",\"modified\":[{string.Join(',', Enumerable.Range(0, 20_001).Select(i => Row("t1", "2026-11-05", $"-{i}")))}]",
+        };
+        var refused = await Assert.ThrowsAsync<FeedException>(() => Provider(new(_ => Page("", more: many))).ReadAsync(Access, Account, From, To, Ct));
+        Assert.Equal(FeedTrouble.NotUnderstood, refused.Trouble);
+    }
+
     [Theory]
     [InlineData(400, "", FeedTrouble.NotUnderstood)]
     [InlineData(401, "", FeedTrouble.KeyRefused)]

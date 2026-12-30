@@ -232,6 +232,7 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Bank(1, 12, -45_00, "Grocer 12");
         var at = await MatchedAsync();
         await ConfirmAsync(await WaitingAsync(at.Id));
+        var covered = (await AccountAsync(at.Id)).CoveredTo;
         var feed = (await ListAsync()).Feeds[0];
         await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:pause", new PauseBankFeedRequest { IsPaused = true });
         await home.PostRawAsync($"{Feeds}/{feed.Id}:fetch", new FetchBankFeedRequest()).AssertRefusedAsync(StatusCode.FailedPrecondition);
@@ -245,6 +246,11 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         if ((await AccountAsync(at.Id)).WaitingImportId.Length > 0) await ConfirmAsync(await WaitingAsync(at.Id));
 
         Assert.Equal([-12_00, -11_00, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+        // So many days on at once isn't believed until it says so another day: the company may be some days behind.
+        Assert.Equal(covered, (await AccountAsync(at.Id)).CoveredTo);
+        clock.Now = clock.Now.AddDays(1);
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal(new() { Year = 2027, Month = 1, Day = 29 }, (await AccountAsync(at.Id)).CoveredTo);
     }
 
     [Fact]
@@ -388,7 +394,7 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         var at = await MatchedAsync();
         await ConfirmAsync(await WaitingAsync(at.Id));
         var covered = (await AccountAsync(at.Id)).CoveredTo;
-        Bank(3, 13, -7_00, "Butcher");
+        Bank(3, 11, -7_00, "Butcher");
         clock.Now = clock.Now.AddDays(1);
         await host.Services.FetchAgainAsync(Ct);
         var waits = (await AccountAsync(at.Id)).WaitingImportId;
@@ -430,6 +436,84 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         var saved = await ConfirmAsync(await WaitingAsync(at.Id));
         await home.RemoveImportAsync(saved);
         Assert.Equal((null, null), await DatabaseAsync(async db => await db.FeedAccounts.Select(f => new { f.AmountsTurned, f.BalanceTurned }).SingleAsync(Ct) is var f ? (f.AmountsTurned, f.BalanceTurned) : default));
+    }
+
+    [Fact]
+    public async Task Which_way_round_cannot_be_turned_while_payments_read_by_it_are_here()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        // One from long before waits, and with it the page that has the answers.
+        Bank(2, 1, -5_00, "Bus");
+        clock.Now = clock.Now.AddDays(1);
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.False((await WaitingAsync(at.Id)).Fetch.MayTurn);
+        await home.PostRawAsync($"{Accounts}/{at.Id}:answerSigns", new AnswerBankFeedSignsRequest { AmountsTurned = true }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+        await home.PostRawAsync($"{Accounts}/{at.Id}:answerSigns", new AnswerBankFeedSignsRequest { BalanceTurned = true }).AssertRefusedAsync(StatusCode.FailedPrecondition);
+
+        // What it is already is no change.
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:answerSigns", new AnswerBankFeedSignsRequest { AmountsTurned = false, BalanceTurned = false });
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Equal([-45_00, -5_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+    }
+
+    [Fact]
+    public async Task With_the_homes_key_for_prints_lost_the_account_is_carried_on_and_nothing_is_here_twice()
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe"); Bank(3, 15, -7_25, "Bakery");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        await DeleteAsync("Bakery");
+        await DatabaseAsync(db => db.AccountNumberKeys.ExecuteUpdateAsync(set => set.SetProperty(k => k.ProtectedKey, new byte[] { 1, 2, 3 }), Ct));
+        clock.Now = clock.Now.AddDays(1);
+        await host.Services.FetchAgainAsync(Ct);
+
+        // The company's accounts can't be told for the ones there were, so nothing is fetched until somebody says which it is.
+        Assert.Equal(2, (await home.TransactionsAsync(everyday)).Count);
+        var there = (await ListAsync()).Feeds[0].Banks.SelectMany(b => b.Accounts).Single(a => a.State == BankFeedAccountState.New);
+        Assert.Equal((everyday.Id, true), (there.SuggestedAccountId, there.IsCarriedOn));
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{there.Id}:match", new MatchBankFeedAccountRequest { Version = there.Version, AccountId = everyday.Id });
+        await host.Services.FetchDueAsync(Ct);
+        var shown = await WaitingAsync(there.Id);
+        Assert.Equal(0, shown.Counts.NewRows);
+        Assert.Contains(FetchReason.LeftOut, shown.Fetch.Reasons);
+        await ConfirmAsync(shown);
+
+        clock.Now = clock.Now.AddDays(1);
+        Bank(4, 21, -3_00, "Kiosk");
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal([-3_00, -9_50, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
+    }
+
+    [Fact]
+    public async Task A_deleted_payment_stays_away_by_the_banks_words_and_comes_back_whole_with_one_tap()
+    {
+        // Typed in with another day and other words than the bank's.
+        await home.SpendAsync(everyday, new() { Year = 2026, Month = 12, Day = 13 }, -9_50, "By hand");
+        Bank(2, 14, -9_50, "Cafe");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Rename("second-");
+        await host.Services.FetchAgainAsync(Ct);
+        // Its words are other ones, so somebody is asked again.
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Equal(2, await DatabaseAsync(db => db.FeedIds.CountAsync(Ct)));
+
+        await DeleteAsync("By hand");
+        Assert.Single((await DetailsAsync(at.Id)).LeftOut);
+        Rename("third-");
+        await host.Services.FetchAgainAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Empty(await home.TransactionsAsync(everyday));
+
+        await home.PostAsync<BringBackLeftOutResponse>($"{Accounts}/{at.Id}:bringBack", new BringBackLeftOutRequest { FeedId = Assert.Single((await DetailsAsync(at.Id)).LeftOut).FeedId });
+        Assert.Empty((await DetailsAsync(at.Id)).LeftOut);
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        Assert.Equal("Cafe", Assert.Single(await home.TransactionsAsync(everyday)).Description);
+
+        void Rename(string before) => first.Settled["acc-1"] = [.. first.Settled["acc-1"].Select(p => p with { Id = before + p.Id })];
     }
 
     [Fact]
@@ -524,7 +608,14 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
             before = first.Asked;
             if (what == "paused") await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:pause", new PauseBankFeedRequest { IsPaused = true });
             else if (what == "removed") (await home.DeleteRawAsync($"{Feeds}/{feed.Id}")).EnsureSuccessStatusCode();
-            else await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:setKey", new SetBankFeedKeyRequest { Values = { ["customer"] = "8", ["token"] = StandInProvider.Token } });
+            else
+            {
+                await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:setKey", new SetBankFeedKeyRequest { Values = { ["customer"] = "8", ["token"] = StandInProvider.Token } });
+                // With the new key it is due at once, and would be asked again in this same round: not what this is about.
+                var tomorrow = clock.Now.AddDays(1);
+                await DatabaseAsync(db => db.FeedTurns.ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, tomorrow), Ct));
+            }
+
             // Trying the new key asks once itself.
             after = first.Asked;
         };
@@ -751,20 +842,23 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         await host.Services.FetchDueAsync(Ct);
         var feed = (await ListAsync()).Feeds[0];
         var at = feed.Banks[0].Accounts[0].Id;
-        foreach (var address in (string[])[Feeds, "/prospera/v1/bank-feed-providers", $"{Accounts}/{at}"])
+        // To a child the whole part isn't there (Foyer's PartGate), and what exists reads as what doesn't.
+        var none = Guid.CreateVersion7();
+        foreach (var address in (string[])[Feeds, "/prospera/v1/bank-feed-providers", $"{Accounts}/{at}", $"{Accounts}/{none}", "/prospera/v1/no-such-address"])
         {
-            Assert.Equal(HttpStatusCode.Forbidden, (await child.GetAsync(address, Ct)).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync(address, Ct)).StatusCode);
+            using var toChild = await child.GetAsync(address, Ct);
+            Assert.Equal((HttpStatusCode.NotFound, ""), (toChild.StatusCode, await toChild.Content.ReadAsStringAsync(Ct)));
+            if (!address.EndsWith("no-such-address", StringComparison.Ordinal)) Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.GetAsync(address, Ct)).StatusCode);
         }
 
         foreach (var (address, body) in ((string, IMessage)[])[(Feeds, Connect(first)), ($"{Feeds}/{feed.Id}:setKey", new SetBankFeedKeyRequest()), ($"{Feeds}/{feed.Id}:pause", new PauseBankFeedRequest { IsPaused = true }), ($"{Feeds}/{feed.Id}:fetch", new FetchBankFeedRequest()),
             ($"{Accounts}/{at}:match", new MatchBankFeedAccountRequest()), ($"{Accounts}/{at}:answerSigns", new AnswerBankFeedSignsRequest()), ($"{Accounts}/{at}:separate", new SeparateBankFeedPaymentRequest()), ($"{Accounts}/{at}:restart", new RestartBankFeedAccountRequest()), ($"{Accounts}/{at}:bringBack", new BringBackLeftOutRequest())])
         {
-            Assert.Equal(HttpStatusCode.Forbidden, (await child.CallRawAsync(HttpMethod.Post, address, body)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await child.CallRawAsync(HttpMethod.Post, address, body)).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await nobody.CallRawAsync(HttpMethod.Post, address, body)).StatusCode);
         }
 
-        Assert.Equal(HttpStatusCode.Forbidden, (await child.CallRawAsync(HttpMethod.Delete, $"{Feeds}/{feed.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await child.CallRawAsync(HttpMethod.Delete, $"{Feeds}/{feed.Id}")).StatusCode);
         Assert.False((await ListAsync()).Feeds[0].IsPaused);
         using var browser = host.CreateClient(new() { AllowAutoRedirect = false, BaseAddress = new("https://localhost") });
         foreach (var page in (string[])["/prospera/bank-feeds", "/prospera/bank-feeds/add", $"/prospera/bank-feeds/{feed.Id}/key", $"/prospera/bank-feeds/{feed.Id}/remove", $"/prospera/bank-feeds/accounts/{at}", $"/prospera/bank-feeds/accounts/{at}/match", $"/prospera/bank-feeds/accounts/{at}/new"])

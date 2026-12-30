@@ -47,6 +47,9 @@ public sealed class ImportSecrets(ProsperaDbContext db, IDataProtectionProvider 
     /// <summary>The fingerprint of a broker's account number. It is never that of a bank account with the same digits.</summary>
     public async Task<string> BrokerPrintAsync(string number, CancellationToken ct) => Print((await KeyAsync(ct)).Secret, "broker:" + number);
 
+    /// <summary>What bank feeds make their prints with: the same key.</summary>
+    internal async Task<Feeds.FeedPrints> FeedPrintsAsync(CancellationToken ct) => await KeyAsync(ct) is var (id, secret) ? new(id, secret) : throw new InvalidOperationException();
+
     private static string Print(byte[] secret, string text) => Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(text)));
 
     /// <summary>The id of the key this server's fingerprints are made with.</summary>

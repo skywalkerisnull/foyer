@@ -189,8 +189,12 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         await PaymentSettler.DissolveAsync(db, changes, rows, ct);
         changes.Record(RecordTypes.Transaction, row.Id, "deleted", FieldChange.Between(Describe(row, accounts[row.AccountId]), []));
         // A bank feed that found it here too doesn't bring it back.
-        db.FeedLeftOut.AddRange((await db.FeedIds.Where(i => i.TransactionId == row.Id).Select(i => i.FeedId).ToListAsync(ct))
-            .Select(i => new FeedLeftOutEntity { AccountId = row.AccountId, FeedId = i, Date = row.Date, AmountCents = row.AmountCents, Description = row.Description }));
+        var payment = Guid.CreateVersion7();
+        db.FeedLeftOut.AddRange((await db.FeedIds.Where(i => i.TransactionId == row.Id).ToListAsync(ct)).Select(i => new FeedLeftOutEntity
+        {
+            // By the bank's day, amount and words, which are those it comes with under another id. The transaction may be typed by hand and have others.
+            AccountId = row.AccountId, FeedId = i.FeedId, Payment = payment, Date = i.BankDate ?? row.Date, AmountCents = i.BankCents ?? row.AmountCents, Description = row.Description, BankWords = i.BankWords,
+        }));
         db.Transactions.Remove(row);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);

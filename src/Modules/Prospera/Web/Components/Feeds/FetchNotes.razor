@@ -32,8 +32,8 @@
     <details class="fold">
         <summary>Is money in shown as money out, or the balance the wrong way round?</summary>
         <div class="actions">
-            @if (Fetch.HasAmountsTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Turn the payments round" /> }
-            @if (Fetch.HasBalanceTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-balance")" Label="Turn the balance round" /> }
+            @if (Fetch.HasAmountsTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Turn the payments round"><input type="hidden" name="turned" value="@(Fetch.AmountsTurned ? "false" : "true")" /></PostButton> }
+            @if (Fetch.HasBalanceTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-balance")" Label="Turn the balance round"><input type="hidden" name="turned" value="@(Fetch.BalanceTurned ? "false" : "true")" /></PostButton> }
         </div>
     </details>
 }

@@ -17,6 +17,7 @@ internal sealed class RedbarkRows(DateOnly from, DateOnly to) : ProviderRows(Red
 
     private void Take(JsonElement row)
     {
+        Given();
         // Pending ones aren't asked for. One that comes anyway comes again once it is settled, under an id of its own.
         var status = Text(row, "status");
         if (status == "pending") return;

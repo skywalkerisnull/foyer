@@ -169,13 +169,13 @@ public sealed class BankFeedGrpcService(
         if (!Guid.TryParse(account.AccountId, out var ours)) return response;
 
         // Another provider's ids say nothing of what this one shows.
-        var provider = connection.Provider + ":";
+        var provider = (await services.GetRequiredService<ImportSecrets>().FeedPrintsAsync(ct)).Provider(connection.Provider) + ":";
         var gone = await (from i in db.FeedIds join t in db.Transactions on i.TransactionId equals t.Id
                           where i.AccountId == ours && i.GoneOn != null && i.FeedId.StartsWith(provider)
                           select new { t.Id, t.Date, t.AmountCents, t.Description }).Distinct().OrderByDescending(t => t.Date).ThenBy(t => t.Id).ToListAsync(ct);
         response.Gone.AddRange(gone.Select(t => new BankFeedPayment { TransactionId = t.Id.ToString(), Date = t.Date.ToProto(), AmountCents = t.AmountCents, Description = t.Description }));
         var leftOut = await db.FeedLeftOut.AsNoTracking().Where(l => l.AccountId == ours).OrderByDescending(l => l.Date).ThenBy(l => l.FeedId).ToListAsync(ct);
-        response.LeftOut.AddRange(leftOut.Select(l => new BankFeedPayment { FeedId = l.FeedId, Date = l.Date.ToProto(), AmountCents = l.AmountCents, Description = l.Description }));
+        response.LeftOut.AddRange(leftOut.DistinctBy(l => l.Payment).Select(l => new BankFeedPayment { FeedId = l.FeedId, Date = l.Date.ToProto(), AmountCents = l.AmountCents, Description = l.Description }));
         var same = await (from i in db.FeedIds join t in db.Transactions on i.TransactionId equals t.Id
                           where i.AccountId == ours && i.SaidDate != null orderby i.SaidDate descending, i.FeedId
                           select new { Id = i, t.Date, t.AmountCents, t.Description }).Take(ShownSame).ToListAsync(ct);
@@ -255,6 +255,8 @@ public sealed class BankFeedGrpcService(
         var feed = await LockMatchedAsync(id, ct);
         // Once payments are in by it, only payments that come the other way round open the question again.
         if (!await db.Imports.AnyAsync(i => i.FeedAccountId == id && i.State == ImportState.Draft, ct)) throw RpcErrors.Precondition("No fetch waits for this any more.");
+        var turns = (request.HasAmountsTurned && feed.AmountsTurned is { } amounts && amounts != request.AmountsTurned) || (request.HasBalanceTurned && feed.BalanceTurned is { } balance && balance != request.BalanceTurned);
+        if (turns && await HasSavedAsync(id, ct)) throw RpcErrors.Precondition("What is here from this account was read this way round. Take out every fetch of it and start again: before anything is saved it can be turned round.");
         if (request.HasAmountsTurned) feed.AmountsTurned = request.AmountsTurned;
         if (request.HasBalanceTurned) feed.BalanceTurned = request.BalanceTurned;
         await db.SaveChangesAsync(ct);
@@ -296,10 +298,13 @@ public sealed class BankFeedGrpcService(
         await DiscardAsync([id], ct);
         var feed = await LockMatchedAsync(id, ct);
         var payment = await db.FeedLeftOut.SingleOrDefaultAsync(l => l.AccountId == feed.AccountId && l.FeedId == request.FeedId, ct) ?? throw RpcErrors.NotFound("Payment");
-        db.FeedLeftOut.Remove(payment);
+        // Every id of it: with one of them left it would stay away.
+        var its = await db.FeedLeftOut.Where(l => l.AccountId == feed.AccountId && l.Payment == payment.Payment).ToListAsync(ct);
+        db.FeedLeftOut.RemoveRange(its);
+        var from = its.Min(l => l.Date);
         // The days it is in are asked for again. It is from before what is here whole, so it is shown first.
-        if (feed.CoveredTo > payment.Date) feed.CoveredTo = payment.Date;
-        if (feed.FetchFrom > payment.Date) feed.FetchFrom = payment.Date;
+        if (feed.CoveredTo > from) feed.CoveredTo = from;
+        if (feed.FetchFrom > from) feed.FetchFrom = from;
         // What it is among doesn't matter: the page said that somebody sees it before it is saved.
         (feed.FetchedAt, feed.ShowNext) = (null, true);
         changes.Record(RecordTypes.BankFeed, connection.Id, "brought_back",
@@ -360,6 +365,9 @@ public sealed class BankFeedGrpcService(
     /// <summary>The most that is listed of what somebody took for the same. The newest are what can still be remembered.</summary>
     private const int ShownSame = 100;
 
+    /// <summary>Whether anything that came of an account at a bank is still in.</summary>
+    private Task<bool> HasSavedAsync(Guid id, CancellationToken ct) => db.Imports.AnyAsync(i => i.FeedAccountId == id && i.State == ImportState.Confirmed, ct);
+
     private void Wake() => services.GetRequiredService<FeedWorker>().Wake();
 
     /// <summary>A connection's turn, locked: before anything else of it.</summary>
@@ -400,9 +408,9 @@ public sealed class BankFeedGrpcService(
     /// </summary>
     private async Task ReleaseAsync(FeedAccountEntity feed, FeedAccountState state, CancellationToken ct)
     {
-        if (!await db.Imports.AnyAsync(i => i.FeedAccountId == feed.Id && i.State == ImportState.Confirmed, ct)) (feed.AmountsTurned, feed.BalanceTurned) = (null, null);
+        if (!await HasSavedAsync(feed.Id, ct)) (feed.AmountsTurned, feed.BalanceTurned) = (null, null);
         (feed.AccountId, feed.State, feed.FetchFrom, feed.CoveredTo, feed.SettledAt, feed.FetchedAt, feed.MovedOn) = (null, state, null, null, null, null, null);
-        (feed.UnreadAccepted, feed.DoubtedOn, feed.ShowNext, feed.OffSince, feed.OffCount, feed.BalanceCents, feed.BalanceAsOf) = ([], null, false, null, 0, null, null);
+        (feed.UnreadAccepted, feed.DoubtedOn, feed.LeapOn, feed.ShowNext, feed.OffSince, feed.OffCount, feed.BalanceCents, feed.BalanceAsOf) = ([], null, null, false, null, 0, null, null);
         if (feed.Trouble != FeedTrouble.AccountGone) feed.Trouble = null;
     }
 
@@ -508,7 +516,8 @@ public sealed class BankFeedGrpcService(
 
     private async Task<Suggesting> SuggestionsAsync(CancellationToken ct) => new(await TargetsAsync(ct),
         await db.Accounts.AsNoTracking().Select(a => new MatchAccount(a.Id, a.Name, a.LastFour, a.Kind, a.ClosedOn == null && a.Source == BalanceSource.Transactions)).ToListAsync(ct),
-        await db.AccountNumbers.AsNoTracking().ToListAsync(ct));
+        // Only those made with the key there is now: against another key's every number reads as another account's.
+        await services.GetRequiredService<ImportSecrets>().NumbersAsync(ct));
 
     /// <summary>Which account here one at a bank seems to be, by the rules a bank file is matched by, and else by its name.</summary>
     private sealed record Suggesting(IReadOnlyList<Target> Targets, IReadOnlyList<MatchAccount> Accounts, IReadOnlyList<AccountNumberEntity> Numbers)

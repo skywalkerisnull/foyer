@@ -20,7 +20,11 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
 
         if (page.TryGetProperty("removed", out var gone) && gone.ValueKind == JsonValueKind.Array)
         {
-            foreach (var id in gone.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.String)) Remove(id.GetString());
+            foreach (var id in gone.EnumerateArray().Where(g => g.ValueKind == JsonValueKind.String))
+            {
+                Given();
+                Remove(id.GetString());
+            }
         }
 
         if (Inside(page, "meta") is not { } meta) return;
@@ -32,6 +36,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
 
     private void Add(JsonElement row, bool instead)
     {
+        Given();
         var id = Text(row, "id");
         if (instead) Replace(id);
         // A payment that is on its way comes again once it is settled, under an id of its own. One that doesn't say may be either.

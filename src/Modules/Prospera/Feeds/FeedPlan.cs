@@ -34,8 +34,9 @@ internal enum FeedDoubt
     Asked,
 }
 
-/// <summary>A payment that a person left out, or deleted.</summary>
-internal sealed record FeedLeft(string FeedId, DateOnly Date, long AmountCents, string MatchText);
+/// <summary>An id of a payment that a person left out or deleted, or took for another, with how the bank wrote it.</summary>
+/// <param name="Payment">One for all the ids of the payment.</param>
+internal sealed record FeedLeft(string FeedId, DateOnly Date, long AmountCents, string MatchText, Guid Payment);
 
 /// <summary>A transaction in the account, with the ids that feeds have for it.</summary>
 /// <param name="WasPassedOver">It came from a file, and a fetch since then had its day whole and nothing that was it. So a payment that turns up later and looks just the same is another one, unless somebody says otherwise.</param>
@@ -152,21 +153,44 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
     {
         if (leftOut.Count == 0) return rows;
         var ids = content.Lines.Where(l => !l.IsGone).ToDictionary(l => l.Line, l => l.Id);
-        var there = ids.Values.ToHashSet(StringComparer.Ordinal);
-        var free = leftOut.Where(l => !there.Contains(l.FeedId)).ToList();
+        var free = NotIn(content, leftOut);
         return [.. rows.Select(p =>
         {
-            if (p.State == RowState.AlreadyImported || p.SameBankId) return p;
-            var (words, provider) = (MatchText.From(p.Row.Description), Provider(ids[p.Row.Line]));
-            var same = free.Where(l => l.AmountCents == p.Row.AmountCents && (l.AmountCents == 0 || Provider(l.FeedId) == provider ? (l.Date, l.MatchText) == (p.Row.Date, words) : Apart(l, p) <= ApartDays)).MinBy(l => Apart(l, p));
-            if (same is null) return p;
-            free.Remove(same);
+            if (p.State == RowState.AlreadyImported || p.SameBankId || TakeLike(free, p.Row, ids[p.Row.Line]) is not { } same) return p;
             if (insisted?.Contains(p.Row.Line) == true) return p with { LeftOutId = same.FeedId };
             return p with { State = RowState.AlreadyImported, SimilarTo = null, Recognised = null, GivesId = false, IsFar = false, LeftOutId = same.FeedId };
         })];
+    }
+
+    /// <summary>
+    /// The ids of what somebody took for one that is here, and that came again under another id and was saved or taken for one anew. What was said of the old id is over: with both, one payment could be
+    /// put in twice.
+    /// </summary>
+    public static IReadOnlyList<string> LookedAtAgain(FeedContent content, IReadOnlyList<FeedLeft> said, FeedSaving saving)
+    {
+        var free = NotIn(content, said);
+        return [.. saving.Saved.Concat(saving.SaidSame).Select(s => TakeLike(free, s.Row.Row, s.FeedId)?.FeedId).OfType<string>()];
+    }
+
+    /// <summary>Those payments of which no id is in the fetch.</summary>
+    private static List<FeedLeft> NotIn(FeedContent content, IReadOnlyList<FeedLeft> payments)
+    {
+        var there = content.Lines.Where(l => !l.IsGone).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
+        var known = payments.Where(l => there.Contains(l.FeedId)).Select(l => l.Payment).ToHashSet();
+        return [.. payments.Where(l => !known.Contains(l.Payment))];
+    }
+
+    /// <summary>The one that a row under another id is like. It answers for no other row then.</summary>
+    private static FeedLeft? TakeLike(List<FeedLeft> free, ParsedRow row, string id)
+    {
+        var (words, provider) = (MatchText.From(row.Description), Provider(id));
+        var same = free.Where(l => l.AmountCents == row.AmountCents
+            && (l.AmountCents == 0 || Provider(l.FeedId) == provider ? (l.Date, l.MatchText) == (row.Date, words) : Apart(l) <= ApartDays)).MinBy(Apart);
+        if (same is not null) free.RemoveAll(l => l.Payment == same.Payment);
+        return same;
 
         static string Provider(string id) => id[..(id.IndexOf(':', StringComparison.Ordinal) + 1)];
-        static int Apart(FeedLeft l, PlannedRow p) => Math.Abs(l.Date.DayNumber - p.Row.Date.DayNumber);
+        int Apart(FeedLeft l) => Math.Abs(l.Date.DayNumber - row.Date.DayNumber);
     }
 
     /// <summary>
@@ -206,7 +230,8 @@ internal static class FeedSigns
     /// <summary>Whether the amounts are the other way round. A payment that has something here both ways says nothing.</summary>
     /// <param name="lines">As the bank signs them.</param>
     /// <param name="here">The account's, with money in positive.</param>
-    public static bool? Amounts(IEnumerable<FeedLine> lines, IEnumerable<FeedExisting> here)
+    /// <param name="isDebt">On a card or a loan it isn't documented which way a purchase is signed, so somebody is asked. Elsewhere money in is above nothing, as documented, unless something here says otherwise.</param>
+    public static bool? Amounts(IEnumerable<FeedLine> lines, IEnumerable<FeedExisting> here, bool isDebt)
     {
         var free = here.Where(e => e.AmountCents != 0).ToList();
         var (same, turned) = (0, 0);
@@ -219,7 +244,7 @@ internal static class FeedSigns
             else turned++;
         }
 
-        return same >= Enough && turned == 0 ? false : turned >= Enough && same == 0 ? true : null;
+        return same >= Enough && turned == 0 ? false : turned >= Enough && same == 0 ? true : isDebt || turned > 0 ? null : false;
 
         FeedExisting? Near(FeedLine line, long cents) => free.Where(e => e.AmountCents == cents && Math.Abs(e.Date.DayNumber - line.Date.DayNumber) <= ImportPlanner.AroundDays)
             .MinBy(e => Math.Abs(e.Date.DayNumber - line.Date.DayNumber));
@@ -272,6 +297,16 @@ internal static class FeedDays
     public static bool IsDoubted(FeedRead read, DateOnly? last, DateOnly? doubtedOn, DateOnly today) =>
         read.Rows.Count == 0 && read.Unreadable == 0 && last >= read.From.AddDays(-LookBack) && !(doubtedOn < today);
 
+    /// <summary>
+    /// How far the account is taken to be here whole. An answer that would move it on by more days than the next fetch looks back isn't believed the first day: a provider can be some days behind, and what
+    /// it hasn't yet would then be from before the next fetch begins. So the next one begins once more where this one did.
+    /// </summary>
+    /// <param name="covers">How far the answer says.</param>
+    /// <param name="here">How far it was, or the last payment here from a bank; null when there is neither.</param>
+    /// <param name="leapOn">When an answer first said so.</param>
+    public static (DateOnly? CoversTo, DateOnly? LeapOn) Settle(DateOnly? covers, DateOnly? here, DateOnly? leapOn, DateOnly today) =>
+        covers is null ? (null, leapOn) : !(covers > here?.AddDays(LookBack)) ? (covers, null) : (leapOn < today ? covers : null, leapOn ?? today);
+
     /// <param name="isFirst">The fetch is shown before it is saved.</param>
     /// <param name="begins">Before the first fetch, where somebody chose that it begins, or what was taken out began. Afterwards where it did begin: what is before that came some other way, and isn't fetched.</param>
     /// <param name="last">The account's last payment here that came from a bank. One typed in by hand says nothing of the days before it.</param>
@@ -322,8 +357,8 @@ internal sealed record FeedSaving(
     /// <summary>Whether there is anything to write down. A day without news makes no import.</summary>
     public bool IsEmpty(IReadOnlyDictionary<string, Guid> known) => Saved.Count == 0 && LeftOut.Count == 0 && Same.All(s => known.GetValueOrDefault(s.FeedId) == s.Transaction);
 
-    /// <summary>What was left out before under ids that have others now: the new ones take their place, or it is in.</summary>
-    public IReadOnlyList<string> Replaced => [.. Saved.Concat(LeftOut).Select(s => s.Row.LeftOutId).OfType<string>()];
+    /// <summary>An id each of the payments that were left out before, and that somebody let in now.</summary>
+    public IReadOnlyList<string> LetIn => [.. Saved.Select(s => s.Row.LeftOutId).OfType<string>()];
 
     /// <param name="content">What was fetched, for each row's id: the planner takes away those that can't be gone by.</param>
     /// <param name="rows">The plan.</param>

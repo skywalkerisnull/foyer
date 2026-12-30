@@ -104,6 +104,8 @@ public sealed class FeedAccountEntity
     public string[] UnreadAccepted { get; set; } = [];
     /// <summary>When it first answered with nothing at all, where there usually is something: not believed that day. Null once there is something again.</summary>
     public DateOnly? DoubtedOn { get; set; }
+    /// <summary>When it first said that the account is here whole for many more days than before: not believed that day, since a provider can be behind. Null once it isn't so many.</summary>
+    public DateOnly? LeapOn { get; set; }
     /// <summary>Somebody was told that the next fetch with something new is shown before it is saved.</summary>
     public bool ShowNext { get; set; }
     public DateTimeOffset? FetchedAt { get; set; }
@@ -136,6 +138,10 @@ public sealed class FeedIdEntity
     public DateOnly? SaidDate { get; set; }
     public long? SaidCents { get; set; }
     public string? SaidWords { get; set; }
+    /// <summary>The bank's own day and amount, and a print of its words (<see cref="FeedPrints.Words"/>), as it last gave them. The transaction may be a file's or a person's, and say it in another way.</summary>
+    public DateOnly? BankDate { get; set; }
+    public long? BankCents { get; set; }
+    public string? BankWords { get; set; }
 }
 
 /// <summary>A payment that a person didn't want from a feed, which no fetch brings back. It is by our account, so that it outlives the connection.</summary>
@@ -143,9 +149,15 @@ public sealed class FeedLeftOutEntity
 {
     public Guid AccountId { get; set; }
     public required string FeedId { get; set; }
+    /// <summary>One for all the ids of a payment, which are left out and brought back together.</summary>
+    public Guid Payment { get; set; }
+    /// <summary>The bank's day and amount.</summary>
     public DateOnly Date { get; set; }
     public long AmountCents { get; set; }
+    /// <summary>What it was called here.</summary>
     public required string Description { get; set; }
+    /// <summary>A print of the bank's words.</summary>
+    public string? BankWords { get; set; }
 }
 
 /// <summary>When a connection is next asked, and which server is at it.</summary>
@@ -236,6 +248,7 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.Property(a => a.SettledAt).HasColumnName("settled_at");
         e.Property(a => a.UnreadAccepted).HasColumnName("unread_accepted");
         e.Property(a => a.DoubtedOn).HasColumnName("doubted_on");
+        e.Property(a => a.LeapOn).HasColumnName("leap_on");
         e.Property(a => a.ShowNext).HasColumnName("show_next");
         e.Property(a => a.FetchedAt).HasColumnName("fetched_at");
         e.Property(a => a.MovedOn).HasColumnName("moved_on");
@@ -266,6 +279,9 @@ internal sealed class FeedIdConfiguration : IEntityTypeConfiguration<FeedIdEntit
         e.Property(i => i.SaidDate).HasColumnName("said_date");
         e.Property(i => i.SaidCents).HasColumnName("said_cents");
         e.Property(i => i.SaidWords).HasColumnName("said_words").HasMaxLength(TransactionEntity.DescriptionMax);
+        e.Property(i => i.BankDate).HasColumnName("bank_date");
+        e.Property(i => i.BankCents).HasColumnName("bank_cents");
+        e.Property(i => i.BankWords).HasColumnName("bank_words").HasMaxLength(64);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<TransactionEntity>().WithMany().HasForeignKey(i => i.TransactionId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne<ImportEntity>().WithMany().HasForeignKey(i => i.ImportId).OnDelete(DeleteBehavior.Cascade);
@@ -280,6 +296,8 @@ internal sealed class FeedLeftOutConfiguration : IEntityTypeConfiguration<FeedLe
         e.HasKey(l => new { l.AccountId, l.FeedId });
         e.Property(l => l.AccountId).HasColumnName("account_id");
         e.Property(l => l.FeedId).HasColumnName("feed_id").HasMaxLength(FeedIds.Max);
+        e.Property(l => l.Payment).HasColumnName("payment");
+        e.Property(l => l.BankWords).HasColumnName("bank_words").HasMaxLength(64);
         e.Property(l => l.Date).HasColumnName("date");
         e.Property(l => l.AmountCents).HasColumnName("amount_cents");
         e.Property(l => l.Description).HasColumnName("description").HasMaxLength(TransactionEntity.DescriptionMax);

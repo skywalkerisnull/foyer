@@ -68,7 +68,9 @@ internal sealed class InventedHousehold(int seed)
     {
         // Its own chance, so that the household is the same one whatever is answered.
         var mistakes = new Random(seed);
-        var (off, extra, lost) = (new Dictionary<long, int>(), new List<ParsedRow>(), new List<ParsedRow>());
+        var off = new Dictionary<long, int>();
+        // Which payment each row really is, by its line in the last file or its id in a feed.
+        var (byLine, byId) = (new List<int>(), new Dictionary<string, int>(StringComparer.Ordinal));
         // What differs between banks and people.
         var (fileByPosting, feedByPosting, sameWords, fileIds) = (Chance(0.5), Chance(0.6), Chance(0.3), Chance(0.3));
         var balance = random.Next(3); // none, of what is posted, with what is on its way in it
@@ -78,7 +80,7 @@ internal sealed class InventedHousehold(int seed)
         // What was there before the first file is in what the account opens with.
         var ledger = new InventedLedger(payments.Where(p => FileDay(p) < Start.AddDays(-Before)).Sum(p => p.Cents));
         var everyone = new HashSet<int>();
-        ledger.File(File(Start.AddDays(-Before), Start), _ => []);
+        foreach (var kept in ledger.File(File(Start.AddDays(-Before), Start), _ => []).Saved) kept.Of = byLine[kept.Line - 1];
         Take(payments.Where(p => p.Posted <= Start && FileDay(p) >= Start.AddDays(-Before) && FileDay(p) <= Start));
 
         var (waitsThisWeek, typedOn) = (0, -100);
@@ -91,7 +93,7 @@ internal sealed class InventedHousehold(int seed)
             if (addsByHand && day % 14 == 5 && payments.Where(p => p.Made == today.AddDays(-1) && p.Posted > today.AddDays(-1) && !everyone.Contains(p.Number)).MaxBy(p => -p.Cents) is { } remembered)
             {
                 // Written down before the bank has it, in one's own words.
-                ledger.Add(remembered.Made, remembered.Cents, "By hand");
+                ledger.Add(remembered.Made, remembered.Cents, "By hand").Of = remembered.Number;
                 Take([remembered]);
                 typedOn = day;
             }
@@ -99,12 +101,14 @@ internal sealed class InventedHousehold(int seed)
             var ids = approvesAgain && day >= approvedOn ? "again" : "";
             var from = ledger.From(today);
             var posted = payments.Where(p => p.Posted < today).ToList();
+            foreach (var p in posted) byId[FeedIds.Of(InventedLedger.Provider, ids + p.Number)!] = p.Number;
             var read = new FeedRead([.. posted.Where(p => FeedDay(p) >= from).OrderByDescending(FeedDay)
                 .Select(p => InventedLedger.Row(ids + p.Number, FeedDay(p), p.Cents, sameWords ? p.Words : "Card purchase " + p.Words))], from, today);
             var bank = balance == 0 ? null : new FeedBalance((balance == 1 ? posted : payments.Where(p => p.Made < today)).Sum(p => p.Cents), new DateTimeOffset(today.ToDateTime(new(5, 0)), TimeSpan.Zero));
             var isFirst = ledger.IsFirst;
             Take(posted.Where(p => FeedDay(p) >= from));
             var taken = ledger.Fetch(read, today, bank, rows => (Answer(rows, isFile: false), []));
+            foreach (var kept in taken.Saved) kept.Of = byId[kept.FeedIds[0]];
 
             var time = day <= 7 ? 0 : day <= 28 ? 1 : 2;
             measured.Fetches[time]++;
@@ -132,7 +136,7 @@ internal sealed class InventedHousehold(int seed)
             if (importsLater && day == laterOn)
             {
                 Take(posted.Where(p => FileDay(p) >= today.AddDays(-30)));
-                ledger.File(File(today.AddDays(-30), today.AddDays(-1)), rows => Answer(rows, isFile: true));
+                foreach (var kept in ledger.File(File(today.AddDays(-30), today.AddDays(-1)), rows => Answer(rows, isFile: true)).Saved) kept.Of = byLine[kept.Line - 1];
             }
         }
 
@@ -140,16 +144,17 @@ internal sealed class InventedHousehold(int seed)
         if (wrongly > 0)
         {
             // Somebody who sees it later puts it right by what the pages offer for one payment, and the next fetches leave it so.
-            foreach (var row in extra)
+            var (extra, lost) = Differs();
+            foreach (var kept in extra)
             {
-                if (Net(row.AmountCents) <= 0) continue;
-                if (ledger.All.Where(k => k.IsFromFeed && k.Cents == row.AmountCents).MinBy(k => Math.Abs(k.Date.DayNumber - row.Date.DayNumber)) is { } kept) ledger.Delete(kept);
+                // As many of them as there are payments, whichever came of which: any that isn't a file's can be deleted by itself.
+                var gone = Differs().Lost.Count;
+                if (Alike(kept).Where(k => !k.IsFromFile).OrderBy(k => Differs(without: k).Lost.Count > gone ? 1 : 0).FirstOrDefault() is { } one) ledger.Delete(one);
             }
 
-            foreach (var row in lost)
+            foreach (var number in lost)
             {
-                if (Net(row.AmountCents) >= 0) continue;
-                if (ledger.Said.Where(s => s.Value.Row.AmountCents == row.AmountCents).OrderBy(s => Math.Abs(s.Value.Row.Date.DayNumber - row.Date.DayNumber)).Select(s => s.Key).FirstOrDefault() is { } id) ledger.Separate(id);
+                if (ledger.Said.Keys.FirstOrDefault(id => byId[id] == number) is { } id) ledger.Separate(id).Of = number;
             }
 
             (wrongly, var before) = (0, measured.Fetches.ToArray());
@@ -167,20 +172,57 @@ internal sealed class InventedHousehold(int seed)
         measured.Missing += missing;
         if (twice + missing > 0) measured.WrongFor++;
 
+        // By the payment itself: a transaction is the one it was made of, or one whose id it was given, and each payment has one of its own. So a repeat and a loss never make up for each other.
+        (List<Kept> Extra, List<int> Lost) Differs(Kept? without = null)
+        {
+            var all = ledger.All.Where(k => k != without).ToList();
+            var owner = new Dictionary<int, Kept>();
+            var may = all.ToDictionary(k => k.Id, k => k.FeedIds.Select(i => byId[i]).Prepend(k.Of).Where(everyone.Contains).Distinct().ToList());
+            var extra = all.Where(k => !Place(k, [])).ToList();
+            return (extra, [.. everyone.Where(n => !owner.ContainsKey(n)).Order()]);
+
+            bool Place(Kept kept, HashSet<int> tried)
+            {
+                foreach (var number in may[kept.Id])
+                {
+                    if (!tried.Add(number) || (owner.TryGetValue(number, out var other) && !Place(other, tried))) continue;
+                    owner[number] = kept;
+                    return true;
+                }
+
+                return false;
+            }
+        }
+
+        // It, and what shares a payment with it, and what shares one with those.
+        List<Kept> Alike(Kept kept)
+        {
+            var (all, numbers) = (new List<Kept> { kept }, new HashSet<int>());
+            for (var i = 0; i < all.Count; i++)
+            {
+                numbers.UnionWith(all[i].FeedIds.Select(id => byId[id]).Append(all[i].Of));
+                all.AddRange(ledger.All.Where(k => !all.Contains(k) && (numbers.Contains(k.Of) || k.FeedIds.Exists(id => numbers.Contains(byId[id])))).ToList());
+            }
+
+            return all;
+        }
+
         int Net(long cents) => ledger.All.Count(k => k.Cents == cents) - payments.Count(p => p.Cents == cents && everyone.Contains(p.Number));
 
         (int Twice, int Missing) Compare(bool isLast)
         {
-            var (should, have) = (payments.Where(p => everyone.Contains(p.Number)).CountBy(p => p.Cents).ToDictionary(), ledger.All.CountBy(k => k.Cents).ToDictionary());
-            var (twice, missing) = (0, 0);
-            foreach (var cents in should.Keys.Union(have.Keys))
+            var (extra, lost) = Differs();
+            if (isLast)
             {
-                var more = have.GetValueOrDefault(cents) - should.GetValueOrDefault(cents);
-                if (more != 0 && isLast) measured.Wrong.Add($"{seed}: {cents} {more:+0;-0} filePosting={fileByPosting} feedPosting={feedByPosting} same={sameWords} ids={fileIds} balance={balance} later={(importsLater ? laterOn : 0)} again={(approvesAgain ? approvedOn : 0)} hand={addsByHand}");
-                if (more > 0) twice += more;
-                else missing -= more;
+                foreach (var (number, isTwice) in extra.Select(k => (k.Of, true)).Concat(lost.Select(n => (n, false))))
+                {
+                    var p = payments[number];
+                    measured.Wrong.Add($"{seed}: {(isTwice ? "twice" : "missing")} {p.Cents} {p.Words} made {p.Made:yyyy-MM-dd} posted {p.Posted:yyyy-MM-dd}; balance={balance} fileDay={(fileByPosting ? "posted" : "made")} feedDay={(feedByPosting ? "posted" : "made")} later={(importsLater ? laterOn : 0)} hand={addsByHand}; "
+                        + $"here: {string.Join(" | ", ledger.All.Where(k => k.Of == number).Select(k => $"{k.Date:yyyy-MM-dd} {k.Words} {(k.IsFromFile ? "file" : k.IsFromFeed ? "feed" : "hand")} ids {string.Join(',', k.FeedIds.Select(i => byId[i]))}"))}");
+                }
             }
 
+            var (twice, missing) = (extra.Count, lost.Count);
             return (twice, missing);
         }
 
@@ -198,7 +240,6 @@ internal sealed class InventedHousehold(int seed)
                 if (wrongly == 0 || mistakes.NextDouble() >= wrongly) continue;
                 var isExtra = included.Add(row.Row.Line);
                 if (!isExtra) included.Remove(row.Row.Line);
-                (isExtra ? extra : lost).Add(row.Row);
                 off[row.Row.AmountCents] = off.GetValueOrDefault(row.Row.AmountCents) + (isExtra ? 1 : -1);
                 var (one, other) = isFile ? measured.InFiles : measured.InFetches;
                 var now = isExtra ? (one + 1, other) : (one, other + 1);
@@ -223,7 +264,10 @@ internal sealed class InventedHousehold(int seed)
 
         ParsedFile File(DateOnly from, DateOnly to)
         {
-            var rows = payments.Where(p => p.Posted <= to && FileDay(p) >= from).OrderBy(FileDay).Select((p, i) => new ParsedRow(i + 1, FileDay(p), p.Cents, p.Words, fileIds ? $"F{p.Number}" : null)).ToList();
+            var given = payments.Where(p => p.Posted <= to && FileDay(p) >= from).OrderBy(FileDay).ToList();
+            byLine.Clear();
+            byLine.AddRange(given.Select(p => p.Number));
+            var rows = given.Select((p, i) => new ParsedRow(i + 1, FileDay(p), p.Cents, p.Words, fileIds ? $"F{p.Number}" : null)).ToList();
             return new(rows, [], Chance(0.6) ? payments.Where(p => p.Posted <= to).Sum(p => p.Cents) : null, null);
         }
     }

@@ -86,6 +86,8 @@ public sealed partial class ImportGrpcService
         var connection = await (from b in db.FeedBanks join c in db.FeedConnections on b.ConnectionId equals c.Id where b.Id == feed.BankId select c).AsNoTracking().SingleAsync(ct);
         if (connection.IsPaused) return (FetchedState.Dropped, null);
 
+        // From here on every id is one that is made with the home's own key.
+        fetched = fetched with { Read = (await secrets.FeedPrintsAsync(ct)).Of(fetched.Read) };
         var draft = await db.Imports.SingleOrDefaultAsync(i => i.FeedAccountId == feedId && i.State == ImportState.Draft, ct);
         var before = draft is null ? null : FeedContent.Read(await ContentAsync(draft, ct));
         var today = theirs.Today;
@@ -104,7 +106,7 @@ public sealed partial class ImportGrpcService
         if (feed.MovedOn is null || fetched.Balance?.Cents != feed.BalanceCents || fetched.Read.Rows.Any(r => !known.ContainsKey(r.Id) && before?.Lines.Any(l => l.Id == r.Id) != true)) feed.MovedOn = today;
         var moved = await db.FeedAccounts.Where(f => f.BankId == feed.BankId && f.Id != feed.Id).MaxAsync(f => f.MovedOn, ct) is { } other && other > feed.MovedOn ? other : feed.MovedOn;
         DateOnly? balanceOn = fetched.Balance?.AsOf is { } at ? DateOnly.FromDateTime(household.Local(at)) : null;
-        var covers = FeedDays.CoversTo(fetched.Read, feed.CoveredTo ?? last, today, balanceOn, moved);
+        (var covers, feed.LeapOn) = FeedDays.Settle(FeedDays.CoversTo(fetched.Read, feed.CoveredTo ?? last, today, balanceOn, moved), feed.CoveredTo ?? last, feed.LeapOn, today);
         var content = FeedContent.Of(fetched.Read, covers, fetched.Balance?.Cents, balanceOn, before);
         (feed.FetchedAt, feed.Trouble, feed.BalanceCents, feed.BalanceAsOf) = (now, null, fetched.Balance?.Cents, fetched.Balance?.AsOf);
 
@@ -127,7 +129,7 @@ public sealed partial class ImportGrpcService
 
             draft.CreatedAt = now;
             draft.Content = secrets.Protect(content.ToBytes());
-            await MarkGoneAsync(feed, account.Id, content, ct);
+            await MarkAsync(feed, account.Id, content, ct);
             await db.SaveChangesAsync(ct);
             return (FetchedState.Waits, null);
         }
@@ -205,7 +207,11 @@ public sealed partial class ImportGrpcService
         var answers = await db.ImportAnswers.Where(a => hereIds.Contains(a.TransactionId)).OrderBy(a => a.Id)
             .Select(a => new ExistingRow(a.TransactionId, a.Date, a.AmountCents, a.MatchText, a.BankId, 0, true)).ToListAsync(ct);
         var existing = FeedPlan.Existing(provider, content, here, answers);
-        var leftOut = (await db.FeedLeftOut.AsNoTracking().Where(l => l.AccountId == account.Id).OrderBy(l => l.FeedId).ToListAsync(ct)).ConvertAll(l => new FeedLeft(l.FeedId, l.Date, l.AmountCents, MatchText.From(l.Description)));
+        // Of what was left out only a print of the bank's words is kept: it is held against those of the words there are now.
+        var prints = await secrets.FeedPrintsAsync(ct);
+        var said = content.Lines.Select(l => MatchText.From(l.Words)).Distinct().ToDictionary(prints.Words);
+        var leftOut = (await db.FeedLeftOut.AsNoTracking().Where(l => l.AccountId == account.Id).OrderBy(l => l.FeedId).ToListAsync(ct))
+            .ConvertAll(l => new FeedLeft(l.FeedId, l.Date, l.AmountCents, said.GetValueOrDefault(l.BankWords ?? "", "?"), l.Payment));
         var file = content.ToFile(feed.AmountsTurned, feed.BalanceTurned, leftOut.Select(l => l.FeedId).ToHashSet(StringComparer.Ordinal), await theirs.LatestAsync(ct));
         var balance = await ComesToAsync(account, content.BalanceOn ?? content.To, ct);
         // A bank writes the same notes of no money on every loan.
@@ -217,8 +223,9 @@ public sealed partial class ImportGrpcService
         return new(feed, content, new(file, plan.Rows, isFirst), plan, await KnownAsync(account.Id, ct), FeedPlan.Lacks(content, here, plan.Rows));
     }
 
-    private async Task<string> ProviderOfAsync(FeedAccountEntity feed, CancellationToken ct) =>
-        await (from b in db.FeedBanks join c in db.FeedConnections on b.ConnectionId equals c.Id where b.Id == feed.BankId select c.Provider).SingleAsync(ct);
+    /// <summary>What the ids of an account at a bank begin with.</summary>
+    private async Task<string> ProviderOfAsync(FeedAccountEntity feed, CancellationToken ct) => (await secrets.FeedPrintsAsync(ct)).Provider(
+        await (from b in db.FeedBanks join c in db.FeedConnections on b.ConnectionId equals c.Id where b.Id == feed.BankId select c.Provider).SingleAsync(ct));
 
     /// <summary>What an account comes to at the end of a day; null when it wasn't open then.</summary>
     private async Task<long?> ComesToAsync(AccountEntity account, DateOnly on, CancellationToken ct) =>
@@ -230,13 +237,15 @@ public sealed partial class ImportGrpcService
     private async Task LearnSignsAsync(FeedAccountEntity feed, AccountEntity account, FeedContent content, int similarDays, CancellationToken ct)
     {
         var here = await HereAsync(feed, account.Id, content, similarDays, ct);
-        if (feed.AmountsTurned is not null)
+        var wasKnown = feed.AmountsTurned is not null;
+        if (wasKnown)
         {
             var existing = FeedPlan.Existing(await ProviderOfAsync(feed, ct), content, here, []);
             if (FeedSigns.HaveTurned(content.ToFile(feed.AmountsTurned, null, new HashSet<string>(), await theirs.LatestAsync(ct)), existing)) feed.AmountsTurned = null;
         }
 
-        feed.AmountsTurned ??= FeedSigns.Amounts(content.Lines, here);
+        // Known until now, and it no longer fits: then nothing is taken for granted on any account.
+        feed.AmountsTurned ??= FeedSigns.Amounts(content.Lines, here, wasKnown || account.Kind.IsDebt());
         if (feed.BalanceTurned is not null || content.BalanceCents is null) return;
         long? ours = null;
         if (feed.AmountsTurned is not null && (here.Count > 0 || await db.Transactions.AnyAsync(t => t.AccountId == account.Id, ct)))
@@ -288,9 +297,9 @@ public sealed partial class ImportGrpcService
         }
 
         await RememberFetchedAsync(import, saving, recognised, isAnswered, ct);
-        var replaced = saving.Replaced;
-        db.FeedLeftOut.RemoveRange(await db.FeedLeftOut.Where(l => l.AccountId == account.Id && replaced.Contains(l.FeedId)).ToListAsync(ct));
-        db.FeedLeftOut.AddRange(saving.LeftOut.Select(l => new FeedLeftOutEntity { AccountId = account.Id, FeedId = l.FeedId, Date = l.Row.Row.Date, AmountCents = l.Row.Row.AmountCents, Description = l.Row.Row.Description }));
+        await RememberLeftOutAsync(account.Id, saving, ct);
+        var over = FeedPlan.LookedAtAgain(reading.Content, [.. ids.Values.Where(i => i.SaidDate is not null).Select(i => new FeedLeft(i.FeedId, i.SaidDate!.Value, i.SaidCents!.Value, MatchText.From(i.SaidWords!), Guid.NewGuid()))], saving);
+        foreach (var id in over) (ids[id].SaidDate, ids[id].SaidCents, ids[id].SaidWords) = (null, null, null);
         await RememberNumberAsync(import, account, ct);
 
         import.State = ImportState.Confirmed;
@@ -307,6 +316,21 @@ public sealed partial class ImportGrpcService
         await db.SaveChangesAsync(ct);
         await AfterFetchAsync(reading, account, isAnswered, ct);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>What somebody left out, together with the ids it had before; and what they let in after all is left out no more.</summary>
+    private async Task RememberLeftOutAsync(Guid accountId, FeedSaving saving, CancellationToken ct)
+    {
+        var before = await db.FeedLeftOut.Where(l => l.AccountId == accountId).ToListAsync(ct);
+        var payments = before.ToDictionary(l => l.FeedId, l => l.Payment, StringComparer.Ordinal);
+        var letIn = saving.LetIn.Select(id => payments[id]).ToHashSet();
+        db.FeedLeftOut.RemoveRange(before.Where(l => letIn.Contains(l.Payment)));
+        var prints = await secrets.FeedPrintsAsync(ct);
+        db.FeedLeftOut.AddRange(saving.LeftOut.Select(l => new FeedLeftOutEntity
+        {
+            AccountId = accountId, FeedId = l.FeedId, Payment = l.Row.LeftOutId is { } id ? payments[id] : Guid.CreateVersion7(), Date = l.Row.Row.Date, AmountCents = l.Row.Row.AmountCents,
+            Description = l.Row.Row.Description, BankWords = prints.Words(MatchText.From(l.Row.Row.Description)),
+        }));
     }
 
     /// <summary>Gives each its number after the identical ones without a bank's id, which these all are: a feed's id is kept apart.</summary>
@@ -352,21 +376,31 @@ public sealed partial class ImportGrpcService
         if (content.CoversTo > (feed.CoveredTo ?? DateOnly.MinValue)) feed.CoveredTo = content.CoversTo;
         if (content is { IsWhole: true, IsBelieved: true }) feed.SettledAt = feed.FetchedAt;
 
-        await MarkGoneAsync(feed, account.Id, content, ct);
+        await MarkAsync(feed, account.Id, content, ct);
         await CompareAsync(feed, account, content.BalanceCents, content.BalanceOn, today, ct);
     }
 
-    /// <summary>What the bank no longer shows of what it had. That is so whether or not the fetch waits, so that by the next day it is believed.</summary>
-    private async Task MarkGoneAsync(FeedAccountEntity feed, Guid accountId, FeedContent content, CancellationToken ct)
+    /// <summary>How the bank writes what is here by its ids, and what it no longer shows of what it had. That is so whether or not the fetch waits, so that by the next day it is believed.</summary>
+    private async Task MarkAsync(FeedAccountEntity feed, Guid accountId, FeedContent content, CancellationToken ct)
     {
+        var there = content.Lines.Where(l => !l.IsGone).DistinctBy(l => l.Id).ToDictionary(l => l.Id, StringComparer.Ordinal);
+        if (feed.AmountsTurned is { } turned)
+        {
+            var (prints, ids) = (await secrets.FeedPrintsAsync(ct), there.Keys.ToList());
+            foreach (var one in await db.FeedIds.Where(i => i.AccountId == accountId && ids.Contains(i.FeedId)).ToListAsync(ct))
+            {
+                var line = there[one.FeedId];
+                (one.BankDate, one.BankCents, one.BankWords) = (line.Date, turned ? -line.Cents : line.Cents, prints.Words(MatchText.From(line.Words)));
+            }
+        }
+
         if (!content.IsWhole) return;
         var (provider, today) = (await ProviderOfAsync(feed, ct) + ":", household.Today());
-        var there = content.Lines.Where(l => !l.IsGone).Select(l => l.Id).ToHashSet(StringComparer.Ordinal);
         var its = await (from i in db.FeedIds join t in db.Transactions on i.TransactionId equals t.Id
                          where i.AccountId == accountId && t.Date >= content.From && t.Date <= content.To && i.FeedId.StartsWith(provider) select i).ToListAsync(ct);
         foreach (var one in its.GroupBy(i => i.TransactionId))
         {
-            var isGone = !one.Any(i => there.Contains(i.FeedId));
+            var isGone = !one.Any(i => there.ContainsKey(i.FeedId));
             foreach (var id in one) id.GoneOn = isGone ? id.GoneOn ?? today : null;
         }
     }

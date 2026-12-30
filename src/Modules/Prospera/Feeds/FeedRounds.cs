@@ -200,6 +200,7 @@ internal sealed class FeedRounds(
     {
         await using var scope = scopes.CreateAsyncScope();
         var (db, prints) = (Db(scope), scope.ServiceProvider.GetRequiredService<ImportSecrets>());
+        var keyed = await prints.FeedPrintsAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // What another key saw, or somebody paused meanwhile, isn't written over what is there.
         if ((await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE connection_id = {connection} AND claimed_by = {claim} FOR UPDATE").ToListAsync(ct)).Count == 0) throw new ClaimLostException();
@@ -248,7 +249,7 @@ internal sealed class FeedRounds(
             else (account.IsThere, account.Trouble) = (false, FeedTrouble.AccountGone);
         }
 
-        static string Print(string id) => FeedIds.Print("ref " + id);
+        string Print(string id) => keyed.Of("ref " + id);
         static string? Fits(Uri? address) => address?.AbsoluteUri is { Length: <= FeedConnectionEntity.AddressMax } text ? text : null;
     }
 

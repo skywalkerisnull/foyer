@@ -983,6 +983,10 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("character varying(4)")
                     .HasColumnName("last_four");
 
+                b.Property<DateOnly?>("LeapOn")
+                    .HasColumnType("date")
+                    .HasColumnName("leap_on");
+
                 b.Property<DateOnly?>("MovedOn")
                     .HasColumnType("date")
                     .HasColumnName("moved_on");
@@ -1183,9 +1187,22 @@ partial class _20261229224423_BankFeeds
                     .HasColumnName("account_id");
 
                 b.Property<string>("FeedId")
-                    .HasMaxLength(85)
-                    .HasColumnType("character varying(85)")
+                    .HasMaxLength(96)
+                    .HasColumnType("character varying(96)")
                     .HasColumnName("feed_id");
+
+                b.Property<long?>("BankCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("bank_cents");
+
+                b.Property<DateOnly?>("BankDate")
+                    .HasColumnType("date")
+                    .HasColumnName("bank_date");
+
+                b.Property<string>("BankWords")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("bank_words");
 
                 b.Property<DateOnly?>("GoneOn")
                     .HasColumnType("date")
@@ -1228,13 +1245,18 @@ partial class _20261229224423_BankFeeds
                     .HasColumnName("account_id");
 
                 b.Property<string>("FeedId")
-                    .HasMaxLength(85)
-                    .HasColumnType("character varying(85)")
+                    .HasMaxLength(96)
+                    .HasColumnType("character varying(96)")
                     .HasColumnName("feed_id");
 
                 b.Property<long>("AmountCents")
                     .HasColumnType("bigint")
                     .HasColumnName("amount_cents");
+
+                b.Property<string>("BankWords")
+                    .HasMaxLength(64)
+                    .HasColumnType("character varying(64)")
+                    .HasColumnName("bank_words");
 
                 b.Property<DateOnly>("Date")
                     .HasColumnType("date")
@@ -1245,6 +1267,10 @@ partial class _20261229224423_BankFeeds
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)")
                     .HasColumnName("description");
+
+                b.Property<Guid>("Payment")
+                    .HasColumnType("uuid")
+                    .HasColumnName("payment");
 
                 b.HasKey("AccountId", "FeedId");
 

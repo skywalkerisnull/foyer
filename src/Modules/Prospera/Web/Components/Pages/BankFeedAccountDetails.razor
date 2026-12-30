@@ -21,7 +21,7 @@
     {
         <section aria-labelledby="gone">
             <h2 id="gone">The bank no longer shows @(found.Gone.Count == 1 ? "this one" : "these")</h2>
-            <p class="small soft">@(found.Gone.Count == 1 ? "It stays here until you delete it" : "They stay here until you delete them"). The bank may have taken it back, or given it another id.</p>
+            <p class="small soft">@(found.Gone.Count == 1 ? "It stays here" : "They stay here"). The bank may have taken @(found.Gone.Count == 1 ? "it" : "them") back. One that was fetched or typed in can be deleted by itself; one from a file goes only with its file.</p>
             <ul class="rows">
                 @foreach (var payment in found.Gone)
                 {
@@ -66,6 +66,7 @@
     {
         <section aria-labelledby="fetches">
             <h2 id="fetches">Last fetches with something new</h2>
+            @if (fetches.Exists(f => f.State == ImportState.Confirmed)) { <p class="small soft">If money in shows as money out here, take out every fetch and start again. Before anything is saved you can turn it round.</p> }
             <ul class="rows">
                 @foreach (var fetch in fetches.Take(Shown))
                 {

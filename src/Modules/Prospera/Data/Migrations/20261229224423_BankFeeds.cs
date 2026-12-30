@@ -53,13 +53,16 @@ public partial class _20261229224423_BankFeeds : Migration
             columns: table => new
             {
                 account_id = table.Column<Guid>(type: "uuid", nullable: false),
-                feed_id = table.Column<string>(type: "character varying(85)", maxLength: 85, nullable: false),
+                feed_id = table.Column<string>(type: "character varying(96)", maxLength: 96, nullable: false),
                 transaction_id = table.Column<Guid>(type: "uuid", nullable: false),
                 import_id = table.Column<Guid>(type: "uuid", nullable: false),
                 gone_on = table.Column<DateOnly>(type: "date", nullable: true),
                     said_date = table.Column<DateOnly>(type: "date", nullable: true),
                     said_cents = table.Column<long>(type: "bigint", nullable: true),
-                    said_words = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true)
+                    said_words = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                    bank_date = table.Column<DateOnly>(type: "date", nullable: true),
+                    bank_cents = table.Column<long>(type: "bigint", nullable: true),
+                    bank_words = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true)
             },
             constraints: table =>
             {
@@ -89,7 +92,9 @@ public partial class _20261229224423_BankFeeds : Migration
             columns: table => new
             {
                 account_id = table.Column<Guid>(type: "uuid", nullable: false),
-                feed_id = table.Column<string>(type: "character varying(85)", maxLength: 85, nullable: false),
+                feed_id = table.Column<string>(type: "character varying(96)", maxLength: 96, nullable: false),
+                payment = table.Column<Guid>(type: "uuid", nullable: false),
+                bank_words = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                 date = table.Column<DateOnly>(type: "date", nullable: false),
                 amount_cents = table.Column<long>(type: "bigint", nullable: false),
                 description = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false)
@@ -187,6 +192,7 @@ public partial class _20261229224423_BankFeeds : Migration
                 settled_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 unread_accepted = table.Column<string[]>(type: "text[]", nullable: false),
                     doubted_on = table.Column<DateOnly>(type: "date", nullable: true),
+                    leap_on = table.Column<DateOnly>(type: "date", nullable: true),
                     show_next = table.Column<bool>(type: "boolean", nullable: false),
                 fetched_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 moved_on = table.Column<DateOnly>(type: "date", nullable: true),

@@ -22,9 +22,9 @@ public class FeedPlanTests
         new([.. rows.Select((r, i) => new ParsedRow(i + 1, Start.AddDays(r.Day), r.Cents, r.Words, r.Id))], [], closing, null);
 
     /// <summary>An account that a feed goes to already, with one payment, whole up to day 9.</summary>
-    private static InventedLedger Going()
+    private static InventedLedger Going(bool isDebt = false)
     {
-        var ledger = new InventedLedger();
+        var ledger = new InventedLedger(isDebt: isDebt);
         ledger.Fetch(Read(0, 10, ("a", 1, -5_00, "BAKER")), Start.AddDays(10), person: AsPlanned);
         Assert.Equal(Start.AddDays(9), ledger.CoveredTo);
         return ledger;
@@ -180,7 +180,10 @@ public class FeedPlanTests
 
         ledger.Fetch(Read(0, 50, all), Start.AddDays(50), person: AsPlanned);
         Assert.Equal(all.Length, ledger.All.Count);
-        Assert.Equal(Start.AddDays(49), ledger.CoveredTo);
+        // So many days on, it is believed when it says so again.
+        Assert.Equal(Start.AddDays(9), ledger.CoveredTo);
+        ledger.Fetch(Read(0, 51, all), Start.AddDays(51), person: AsPlanned);
+        Assert.Equal(Start.AddDays(50), ledger.CoveredTo);
     }
 
     [Fact]
@@ -361,12 +364,25 @@ public class FeedPlanTests
     {
         FeedLine[] lines = [.. Enumerable.Range(1, 3).Select(i => new FeedLine(i, $"example:{i}", Start.AddDays(i), i * 100, "SHOP"))];
         List<FeedExisting> Here(int sign) => [.. Enumerable.Range(1, 3).Select(i => new FeedExisting(Guid.NewGuid(), Start.AddDays(i), sign * i * 100, "SHOP", 1, []))];
-        Assert.Equal((false, true, null), (FeedSigns.Amounts(lines, Here(1)), FeedSigns.Amounts(lines, Here(-1)), FeedSigns.Amounts(lines[..2], Here(1))));
+        Assert.Equal((false, true, null), (FeedSigns.Amounts(lines, Here(1), true), FeedSigns.Amounts(lines, Here(-1), true), FeedSigns.Amounts(lines[..2], Here(1), true)));
         Assert.Equal((false, true, null, false), (FeedSigns.Balance(5, 5, true), FeedSigns.Balance(5, -5, true), FeedSigns.Balance(5, 7, true), FeedSigns.Balance(5, 7, false)));
 
-        var ledger = Going();
+        var ledger = Going(isDebt: true);
         ledger.AmountsTurned = null;
         Assert.Equal([FeedDoubt.Signs], ledger.Fetch(Read(0, 11, ("a", 1, -5_00, "BAKER")), Start.AddDays(11)).Plan!.Doubts);
+    }
+
+    /// <summary>Elsewhere than on a card or a loan the sign is documented, so nobody is asked unless something here says otherwise.</summary>
+    [Fact]
+    public void On_an_everyday_account_the_sign_is_as_documented_unless_a_payment_here_contradicts_it()
+    {
+        FeedLine[] lines = [new(1, "example:1", Start.AddDays(1), -5_00, "BAKER")];
+        List<FeedExisting> Here(long cents) => [new FeedExisting(Guid.NewGuid(), Start.AddDays(1), cents, "BAKER", 1, [])];
+        Assert.Equal((false, false, null), (FeedSigns.Amounts(lines, [], false), FeedSigns.Amounts(lines, Here(-5_00), false), FeedSigns.Amounts(lines, Here(5_00), false)));
+
+        var ledger = new InventedLedger { AmountsTurned = null, BalanceTurned = null };
+        var first = ledger.Fetch(Read(0, 10, ("a", 1, -5_00, "BAKER")), Start.AddDays(10), new(95_00, null));
+        Assert.Equal([FeedDoubt.First], first.Plan!.Doubts);
     }
 
     [Fact]

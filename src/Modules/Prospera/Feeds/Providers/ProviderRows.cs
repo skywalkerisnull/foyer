@@ -12,7 +12,9 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     /// <summary>How often the days may be halved for one read. A year of a payment every few minutes takes fewer.</summary>
     public const int MostHalvings = 64;
 
-    private readonly List<FeedRow> rows = [];
+    private readonly List<FeedRow?> rows = [];
+    private readonly Dictionary<string, List<int>> places = new(StringComparer.Ordinal);
+    private int given;
     private readonly HashSet<FeedRow> taken = [];
     private readonly HashSet<string> removed = new(StringComparer.Ordinal);
     private readonly List<string> unread = [];
@@ -48,7 +50,7 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
 
     public FeedRead Of(DateOnly first, DateOnly last)
     {
-        var all = rows.Where(r => r.Date >= first && r.Date <= last && !removed.Contains(r.Id)).ToList();
+        var all = rows.OfType<FeedRow>().Where(r => r.Date >= first && r.Date <= last && !removed.Contains(r.Id)).ToList();
         // One id for several notes would make each of them doubtful, and they are told apart by what they say.
         var shared = all.GroupBy(r => r.Id, StringComparer.Ordinal).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         return new([.. all.Select(r => r.AmountCents == 0 && shared.Contains(r.Id) ? r with { Id = FeedIds.OfNote(provider, r.Date, r.Description) } : r).Distinct()],
@@ -59,9 +61,11 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     private ProviderRows And(ProviderRows later, DateOnly middle)
     {
         if (To < middle || later.From > middle.AddDays(1)) IsWhole = false;
-        foreach (var row in later.rows) Take(row);
+        given += later.given;
+        Cap();
+        foreach (var row in later.rows.OfType<FeedRow>()) Take(row);
         removed.UnionWith(later.removed);
-        foreach (var one in later.unread) CountUnreadable(one);
+        unread.AddRange(later.unread);
         (To, IsWhole) = (later.To, IsWhole && later.IsWhole);
         return this;
     }
@@ -85,21 +89,32 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     /// <summary>Counts one that can't be read, by what it can be known by the next day: its id, or else all it says.</summary>
     protected void CountUnreadable(JsonElement row, string? id) => CountUnreadable(PrintOf(id, row.GetRawText));
 
-    private void CountUnreadable(string print)
-    {
-        unread.Add(print);
-        Cap();
-    }
+    private void CountUnreadable(string print) => unread.Add(print);
 
     private static string PrintOf(string? id, Func<string> all) => FeedIds.Print(string.IsNullOrWhiteSpace(id) ? "unread " + all() : "unread id " + id);
 
+    /// <summary>Counts each thing that the provider gave, whatever becomes of it.</summary>
+    protected void Given()
+    {
+        given++;
+        Cap();
+    }
+
     private void Cap()
     {
-        if (rows.Count + unread.Count > Most) throw ProviderJson.NotUnderstood();
+        if (given > Most) throw ProviderJson.NotUnderstood();
     }
 
     /// <summary>Forgets what came of an id, because it comes again.</summary>
-    protected void Replace(string? id) => rows.RemoveAll(r => r.Id == FeedIds.Of(provider, id));
+    protected void Replace(string? id)
+    {
+        if (FeedIds.Of(provider, id) is not { } its || !places.Remove(its, out var at)) return;
+        foreach (var place in at)
+        {
+            taken.Remove(rows[place]!);
+            rows[place] = null;
+        }
+    }
 
     protected void Remove(string? id)
     {
@@ -110,7 +125,8 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     private void Take(FeedRow row)
     {
         if (!taken.Add(row)) return;
+        if (!places.TryGetValue(row.Id, out var at)) places[row.Id] = at = [];
+        at.Add(rows.Count);
         rows.Add(row);
-        Cap();
     }
 }
