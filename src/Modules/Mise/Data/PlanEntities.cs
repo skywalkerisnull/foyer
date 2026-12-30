@@ -58,6 +58,8 @@ public sealed class MealEntryEntity
     public List<MealEntryEaterEntity> Eaters { get; set; } = [];
     /// <summary>Who's cooking it; dishes take their meal's.</summary>
     public List<MealEntryCookEntity> Cooks { get; set; } = [];
+    /// <summary>What's been said of its early parts, when its recipe goes over days; the rest is worked out.</summary>
+    public List<MealEntryPartEntity> Parts { get; set; } = [];
 }
 
 /// <summary>A pick-and-mix meal kept to plan again.</summary>
@@ -210,4 +212,16 @@ public sealed class WeekChangeMealEntity
     public DateOnly Date { get; set; }
     public DateOnly Before { get; set; }
     public DateOnly Given { get; set; }
+}
+
+/// <summary>An early part of a planned meal whose recipe has a long wait: when someone moved it to, and when it was done. A part nobody has touched has no row.</summary>
+public sealed class MealEntryPartEntity
+{
+    public Guid EntryId { get; set; }
+    /// <summary>1-based, by the recipe's long waits.</summary>
+    public short Number { get; set; }
+    /// <summary>When someone said it starts; null leaves it to the plan.</summary>
+    public DateTimeOffset? StartAt { get; set; }
+    public DateTimeOffset? DoneAt { get; set; }
+    public Guid? DoneBy { get; set; }
 }

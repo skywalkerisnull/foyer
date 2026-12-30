@@ -218,6 +218,19 @@
             </div>
         }
 
+        @if (Model.Parts.Count > 0)
+        {
+            @* Over days (ADR-0011): what's to do now. Those before it are taken as done, so the last part can be cooked without having said a word about the first. *@
+            <fieldset class="field start-sheet__parts" aria-labelledby="start-parts">
+                <span class="field__label" id="start-parts">Where are you up to?</span>
+                @foreach (var part in Model.Parts)
+                {
+                    <label class="check-line" for="@($"part-{part.Number}")"><input type="radio" id="@($"part-{part.Number}")" name="part" value="@part.Number" checked="@(part.Number == Model.StartsAt)" /><span>@StartCookingModel.PartLabel(part)<span class="field__hint">@PartWhen(part)</span></span></label>
+                }
+            </fieldset>
+        }
+        else if (Model.Choices.Part > 0) { <input type="hidden" name="part" value="@Model.Choices.Part" /> }
+
         <div class="field">
             <span class="field__label" id="start-when">When</span>
             <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="start-when">
@@ -225,7 +238,12 @@
                 <label><input type="radio" id="when-now" name="when" value="now" checked="@(Model.Choices.When == "now")" />Start now</label>
             </div>
             <div class="start-sheet__serve">
-                <label for="serve" class="t-small muted">Serve at</label>
+                @if (Model.Choices.OverDays)
+                {
+                    <label for="serve-on" class="t-small muted">Eat on</label>
+                    <input id="serve-on" class="input t-num" type="date" name="on" value="@Weeks.ToText(Model.Choices.On)" min="@Weeks.ToText(Model.Today)" />
+                }
+                <label for="serve" class="t-small muted">@(Model.Choices.OverDays ? "at" : "Serve at")</label>
                 <input id="serve" class="input t-num" type="time" name="serve" value="@Model.Choices.Serve"
                        aria-invalid="@(Model.Errors.ContainsKey("serve") ? "true" : null)" />
             </div>
@@ -281,6 +299,11 @@
     private string SheetUrl => $"/mise/recipes/{Model.Recipe.Id}/_prep-sheet";
 
     private static string Capitalised(string name) => name.Length == 0 ? name : char.ToUpperInvariant(name[0]) + name[1..];
+
+    private string PartWhen(CookPlanPart part) =>
+        part.DoneTime is { } done ? $"Done {CookPlanText.Dated(done.ToDateTimeOffset(), Model.Zone)}"
+        : part.Number < Model.StartsAt ? "Done already"
+        : $"{CookPlanText.Dated(part.StartTime.ToDateTimeOffset(), Model.Zone)}, {CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), Model.Zone)}";
 
     private string ExtraHint => Model.Choices.Extra > 0 ? $"Plus {Model.Choices.Extra} extra to freeze" : "Cook extra portions for the freezer.";
 

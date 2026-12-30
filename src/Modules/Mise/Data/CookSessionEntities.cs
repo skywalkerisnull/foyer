@@ -26,6 +26,10 @@ public sealed class CookSessionEntity
     public DateTimeOffset? StartTime { get; set; }
     /// <summary>1 active, 2 finished.</summary>
     public short State { get; set; }
+    /// <summary>Over days (a recipe with a long wait): the part of the plan it was started at; those before it were over. 1 otherwise.</summary>
+    public short StartPart { get; set; } = 1;
+    /// <summary>When <see cref="StartPart"/> was started, when that's an early part: <see cref="ServeTime"/> is still when it's eaten.</summary>
+    public DateTimeOffset? PartStartedAt { get; set; }
     /// <summary>Minutes the oven took to heat in this home when it started, so changing that moves no cook under way; null for the usual, as before it was kept.</summary>
     public int? OvenHeats { get; set; }
     /// <summary>The air fryer's, the same.</summary>

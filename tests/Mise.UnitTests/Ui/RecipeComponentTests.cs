@@ -44,7 +44,7 @@ public class RecipeComponentTests
         var body = rows[0].QuerySelector("details.rule-picker")!;
         Assert.Equal("Step 1 timer", body.QuerySelector("h3")!.TextContent.Trim());
         Assert.Equal("Timer rule", body.QuerySelector(".segmented.segmented--radios")!.GetAttribute("aria-label"));
-        Assert.Equal(["None", "Fixed", "PerKg", "RoastGuide"],
+        Assert.Equal(["None", "Fixed", "PerKg", "RoastGuide", "LongWait"],
             body.QuerySelectorAll("input[type=radio][name='Form.Steps[0].Rule']").Select(r => r.GetAttribute("value")));
         Assert.NotNull(body.QuerySelector("input[type=radio][value=None][checked]"));
         Assert.Equal("Set timer", body.QuerySelector("button[type=button][data-close-details]")!.TextContent.Trim());

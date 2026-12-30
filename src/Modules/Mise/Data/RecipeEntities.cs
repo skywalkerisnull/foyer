@@ -46,7 +46,7 @@ public sealed class RecipeStepEntity
     public int Position { get; set; }
     public required string Text { get; set; }
 
-    /// <summary>The timer rule, as <c>mise.recipes.v1.StepTimingKind</c>: 1 none, 2 fixed, 3 per kg, 4 roast guide.</summary>
+    /// <summary>The timer rule, as <c>mise.recipes.v1.StepTimingKind</c>: 1 none, 2 fixed, 3 per kg, 4 roast guide, 5 a long wait.</summary>
     public short TimingKind { get; set; } = 1;
 
     /// <summary>Fixed: the step's minutes. Zero for other kinds.</summary>
@@ -60,6 +60,19 @@ public sealed class RecipeStepEntity
 
     /// <summary>Roast guide: the stage, as <c>mise.recipes.v1.RoastStage</c> (1 bench, 2 oven, 3 rest). Zero for other kinds.</summary>
     public short RoastStage { get; set; }
+
+    /// <summary>A long wait: the minutes it's best left. Zero for other kinds, as are the next two.</summary>
+    public int WaitMinutes { get; set; }
+
+    public int WaitShortest { get; set; }
+
+    public int WaitLongest { get; set; }
+
+    /// <summary>Where it waits, as <c>mise.recipes.v1.WaitPlace</c>: 0 not said, 1 fridge, 2 bench.</summary>
+    public short WaitPlace { get; set; }
+
+    /// <summary>What the steps before a long wait come to ("Make the dough"); empty when nobody has said.</summary>
+    public string PartName { get; set; } = "";
 
     /// <summary>What the step cooks in, as <c>mise.recipes.v1.Appliance</c>: 0 none, 1 oven, 2 air fryer.</summary>
     public short Appliance { get; set; }

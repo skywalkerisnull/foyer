@@ -2,13 +2,20 @@
    With Now, rows already over are done and the first still to start is "Next". Live adds each row's start and
    length for roast-timer.js. *@
 <ol class="list list--divided cook-timeline">
+    @{ var day = ""; }
     @{ var next = Now is { } now ? Rows.FirstOrDefault(r => r.Start > now) : null; }
     @foreach (var row in Rows)
     {
         var done = Now is { } n && row.End <= n && row != next;
         var selected = row == next;
+        if (row.Day.Length > 0 && row.Day != day)
+        {
+            day = row.Day;
+            <li class="cook-timeline__day"><h3 class="section-title">@day</h3></li>
+        }
         <li class="@Css.Join("row", done ? "row--done" : null, selected ? "row--selected" : null)"
             data-start="@(Live ? row.Start.UtcDateTime.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : null)"
+            data-day="@(Live && row.Day.Length > 0 ? row.Day : null)"
             data-minutes="@(Live ? row.Minutes.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)">
             <span class="t-num cook-timeline__time">@row.Time</span>
             <span class="row__body">

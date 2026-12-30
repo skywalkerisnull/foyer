@@ -30,7 +30,7 @@ internal static class ShellParts
 }
 
 /// <summary>The planned meals, on Foyer's calendar. A meal's dishes are part of it, and what's only suggested isn't on yet.</summary>
-internal sealed class MealDates(MiseApiClient api, WeekRule rule) : IDates
+internal sealed class MealDates(MiseApiClient api, WeekRule rule, IZones zones) : IDates
 {
     public string Module => MiseModule.Id;
 
@@ -40,7 +40,10 @@ internal sealed class MealDates(MiseApiClient api, WeekRule rule) : IDates
         var starts = new List<DateOnly>();
         for (var week = Weeks.StartOf(first, rule.Starts); week <= last; week = week.AddDays(7)) starts.Add(week);
         var weeks = await Task.WhenAll(starts.Select(w => api.GetWeekAsync(Weeks.ToText(w), ct)));
-        return [.. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
+        // What's done ahead for one, on its own day (ADR-0011).
+        var ahead = weeks.SelectMany(w => w.EarlyParts.Select(p => (w.WeekStart, Part: p, Day: Weeks.TryParse(p.Date, out var day) ? day : default))).Where(p => p.Day >= first && p.Day <= last)
+            .Select(p => new DatedItem(p.Day, TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(p.Part.StartTime.ToDateTimeOffset(), zones.Home).DateTime), p.Part.Title, "Ahead of time", $"/mise/plan/{p.WeekStart}/day/{p.Part.Date}"));
+        return [.. ahead, .. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))
             .Select(m => (m.Week, m.Meal, Day: Weeks.TryParse(m.Meal.Date, out var day) ? day : default)).Where(m => m.Day >= first && m.Day <= last)
             .Select(m => new DatedItem(m.Day, ServeTimes.TryParse(m.Meal.ServeTime, out var at) ? at : null, m.Meal.RecipeTitle, Slot(m.Meal.Slot), $"/mise/plan/{m.Week}/day/{m.Meal.Date}"))];
     }

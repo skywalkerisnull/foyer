@@ -73,7 +73,7 @@ public static class PlanView
     public static IReadOnlyList<DayPlan> DaysOf(Week week) => Weeks.TryParse(week.WeekStart, out var start) ? Days(week, start) : [];
 
     private static List<DayPlan> Days(Week week, DateOnly start) =>
-        Weeks.Days(start).Select(d => new DayPlan(d, Order(week.Entries.Where(e => e.Date == Weeks.ToText(d))))).ToList();
+        Weeks.Days(start).Select(d => new DayPlan(d, Order(week.Entries.Where(e => e.Date == Weeks.ToText(d)))) { Parts = [.. week.EarlyParts.Where(p => p.Date == Weeks.ToText(d))] }).ToList();
 
     /// <summary>By slot, status and the slot's order (when each was put there, then added), which says whose meal comes first.</summary>
     private static List<MealEntry> Order(IEnumerable<MealEntry> entries) =>

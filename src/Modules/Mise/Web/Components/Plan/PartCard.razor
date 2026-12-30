@@ -1,0 +1,94 @@
+@inject IZones Zones
+@inject TimeProvider Clock
+@* One thing done ahead for a meal on a later day (ADR-0011): what and when, "Start cooking" (or back to the cook that's under way), "Done" and when
+   to do it. Every form is a plan action (PlanForm); anyone in the household may. *@
+<div class="@Css.Join("card card--plain entry part", Part.DoneTime is null ? null : "part--done")" data-part="@($"{Part.EntryId}:{Part.Number}")">
+    <div class="entry__head">
+        <Magnet Icon="@(Part.DoneTime is null ? IconName.Timer : IconName.Check)" Kind="KindTone.Recipe" Size="UiSize.Lg" />
+        <div class="entry__title">
+            <h3 class="t-h3">@Part.Title</h3>
+            <span class="t-small muted">@WaitText.PartLine(Part, Zones.Home)</span>
+        </div>
+    </div>
+    @if (Part.DoneTime is { } done)
+    {
+        <div class="form-actions">
+            <Chip Variant="ChipVariant.Success" Icon="IconName.Check">Done @Time(done.ToDateTimeOffset())</Chip>
+            @if (Cooking is null)
+            {
+                <PlanForm Action="@($"{Base}/done")" Date="Date"><input type="hidden" name="undo" value="1" /><Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" aria-label="@($"Not done after all: {Part.Title}")">Not done after all</Button></PlanForm>
+            }
+        </div>
+    }
+    else
+    {
+        @if (Part.Late)
+        {
+            <p class="part__late"><Icon Name="IconName.Warning" Size="16" /><span>Start now and the @Notifications.NotificationRules.InSentence(Part.MealTitle) will still be late. See @MealDay for the soonest.</span></p>
+        }
+        <div class="form-actions">
+            @if (Cooking is not null)
+            {
+                <Button Href="@($"/mise/cook/sessions/{Uri.EscapeDataString(Cooking.Id)}")" Icon="IconName.Flame">@(Cooking.Resting ? "Carry on" : "Back to it")</Button>
+            }
+            else
+            {
+                <Button Href="@StartCookingModel.PrepUrl(Part)" Icon="IconName.Flame"
+                        data-panel hx-get="@StartCookingModel.PrepUrl(Part, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+                <PlanForm Action="@($"{Base}/done")" Date="Date"><Button Variant="ButtonVariant.Secondary" Icon="IconName.Check" aria-label="@($"Done: {Part.Title}")">Done</Button></PlanForm>
+            }
+        </div>
+        @if (Cooking is null)
+        {
+            var now = Clock.GetUtcNow();
+            <details class="part__when">
+                <summary>Done earlier?</summary>
+                <PlanForm Action="@($"{Base}/done")" Date="Date" class="serve-time">
+                    <label class="sr-only" for="@($"part-was-{Id}")">Day it was done</label>
+                    <input id="@($"part-was-{Id}")" class="input t-num part__on" type="date" name="on" value="@Day(now)" max="@Day(now)" required />
+                    <label class="sr-only" for="@($"part-was-at-{Id}")">About what time</label>
+                    <input id="@($"part-was-at-{Id}")" class="input t-num serve-time__input" type="time" name="at" required />
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"It was done then: {Part.Title}")">Save</Button>
+                </PlanForm>
+                <p class="field__hint">What's next is worked out from then.</p>
+            </details>
+        }
+        @if (!Part.Late)
+        {
+            var start = TimeZoneInfo.ConvertTime(Part.StartTime.ToDateTimeOffset(), Zones.Home);
+            <details class="part__when">
+                <summary>Change when</summary>
+                <PlanForm Action="@($"{Base}/move")" Date="Date" class="serve-time">
+                    <label class="sr-only" for="@($"part-on-{Id}")">Day</label>
+                    <input id="@($"part-on-{Id}")" class="input t-num part__on" type="date" name="on" value="@Day(Part.StartTime.ToDateTimeOffset())" min="@Day(Part.EarliestTime.ToDateTimeOffset())" max="@Day(Part.LatestTime.ToDateTimeOffset())" required />
+                    <label class="sr-only" for="@($"part-at-{Id}")">Time</label>
+                    <input id="@($"part-at-{Id}")" class="input t-num serve-time__input" type="time" name="at" value="@start.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)" required />
+                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" aria-label="@($"Save when: {Part.Title}")">Save</Button>
+                </PlanForm>
+                <p class="field__hint">@WaitText.Between(Part, Zones.Home)</p>
+                @if (Part.Moved)
+                {
+                    <PlanForm Action="@($"{Base}/move")" Date="Date"><input type="hidden" name="usual" value="1" /><Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm">Back to the usual time</Button></PlanForm>
+                }
+            </details>
+        }
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public MealPart Part { get; set; } = null!;
+    /// <summary>The day whose sheet this is on: its week is what a change comes back to.</summary>
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+    /// <summary>The meal's cook, when there's one under way or resting.</summary>
+    [Parameter] public CookSession? Cooking { get; set; }
+
+    private string Base => $"/mise/plan/entries/{Uri.EscapeDataString(Part.EntryId)}/parts/{Part.Number}";
+
+    private string Id => $"{Part.EntryId}-{Part.Number}";
+
+    private string MealDay => Weeks.TryParse(Part.MealDate, out var day) ? MealText.DayName(day) : "the meal";
+
+    private string Day(DateTimeOffset at) => Weeks.ToText(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, Zones.Home).DateTime));
+
+    private string Time(DateTimeOffset at) => $"{CookPlanText.Dated(at, Zones.Home)}, {CookPlanText.Clock(at, Zones.Home)}";
+}

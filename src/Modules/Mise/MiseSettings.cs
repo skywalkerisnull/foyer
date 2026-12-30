@@ -122,9 +122,17 @@ public static class MiseSettings
     public static readonly Setting<int> StartByAhead = Own(Setting.Number("mise.start_by_ahead", "Mise:StartByAhead", "Say it's nearly time to start cooking", "This long before a planned meal with a time needs starting. You're told again when it does.", 15, 5, 60))
         with { Measure = "minutes", Takes = Takes.NextRound, Group = Timers, Everyday = true };
 
+    public static readonly Setting<TimeOnly> EarlyStepsAt = Own(Setting.TimeOfDay("mise.early_steps_at", "Mise:EarlyStepsAt", "Early steps start at",
+        "For what's done days ahead of a meal, such as pizza dough, where its wait allows it. A meal with one cook goes by theirs. You can change it for each meal on the plan.", new(18, 0))) with { Takes = Takes.NextRound, Group = Timers };
+
+    public static readonly Setting<int> EarlyStepsAhead = Own(Setting.Number("mise.early_steps_ahead", "Mise:EarlyStepsAhead", "Say an early step is coming", "This long before it starts. 0 says it when it does.", 30, 0, 720))
+        with { Measure = "minutes", Takes = Takes.NextRound, Group = Timers };
+
     // Whoever runs Foyer's
 
     public static readonly Setting<TimeSpan> StartByWorth = Runs(Setting.Duration("mise.start_by_worth", "Mise:StartByWorth", "“Time to start cooking” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20))) with { Takes = Takes.NextRound };
+
+    public static readonly Setting<TimeSpan> EarlyStepsWorth = Runs(Setting.Duration("mise.early_steps_worth", "Mise:EarlyStepsWorth", "An early step is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromHours(2), TimeSpan.FromMinutes(30), TimeSpan.FromHours(6))) with { Takes = Takes.NextRound };
 
     public static readonly Setting<TimeSpan> TimersWorth = Runs(Setting.Duration("mise.timers_worth", "Mise:TimersWorth", "A done timer is still worth sending for", "And the oven's changes. One that's later than this isn't sent.", TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(150), TimeSpan.FromMinutes(10))) with { Takes = Takes.NextRound };
 
@@ -160,9 +168,9 @@ public static class MiseSettings
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
         LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
-        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor,
+        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
-        StartByWorth, TimersWorth, ThawWorth, NoticesLook,
+        StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook,
     ];
 
     /// <summary>What it is until somebody says otherwise.</summary>

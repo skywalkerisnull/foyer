@@ -6,6 +6,9 @@ public static class MealNotices
     public static string Start(Guid meal) => $"start:{meal}";
 
     public static string Thaw(Guid meal) => $"thaw:{meal}";
+
+    /// <summary>Its hands-on parts on earlier days, all of them: when one's done or moved, those after it are at another time too.</summary>
+    public static string Part(Guid meal) => $"part:{meal}";
 }
 
 /// <summary>What a cook session's own timers and heat changes are told as (<see cref="Notice.About"/>): withdrawn when they're dealt with, and all of them when the cooking's finished.</summary>

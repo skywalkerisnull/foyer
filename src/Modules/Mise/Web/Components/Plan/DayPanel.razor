@@ -8,6 +8,16 @@
         {
             <WhosHome Plan="Model.Plan" Date="Model.Day.Date" />
         }
+        @if (Model.Day.Parts.Count > 0)
+        {
+            <section class="list" aria-labelledby="day-ahead">
+                <h2 id="day-ahead" class="section-title">Ahead of time</h2>
+                @foreach (var part in Model.Day.Parts)
+                {
+                    <PartCard Part="part" Date="Model.Day.Date" Cooking="@Model.CookingOf(part)" />
+                }
+            </section>
+        }
         @foreach (var (slot, name) in PlanView.Shown(Model.Plan.Ways, Model.Day))
         {
             var planned = Model.Day.Planned(slot);
@@ -115,6 +125,7 @@
             </div>
             <StillNeeds RecipeId="@e.FinishRecipeId" Title="@e.FinishRecipeTitle" />
             <FoodAlerts Warnings="e.Warnings" />
+            <MealAhead Entry="e" Ways="Model.Plan.Ways" />
             @if (StartCookingModel.CookRecipeId(e).Length > 0)
             {
                 <ServeTimeForm Entry="e" Date="Model.Day.Date" />
@@ -177,6 +188,7 @@
                         <span class="row__title">@if (d.RecipeId.Length > 0) { <a href="/mise/recipes/@d.RecipeId">@d.RecipeTitle</a> } else { @d.RecipeTitle }</span>
                         <span class="row__sub">@DishText.Name(d.Course)@(d.Kind == MealKind.Note ? "" : " · " + MealText.Detail(d, Model.Plan.People.Count))@(MealText.Roast(d) is { } dishWeight ? " · " + dishWeight : "")</span>
                         <FoodAlerts Warnings="d.Warnings" />
+                        <MealAhead Entry="d" Ways="Model.Plan.Ways" />
                         @if (Model.Roasts.GetValueOrDefault(d.Id) is { } dishRoast)
                         {
                             <RoastWeightForm Entry="d" Date="Model.Day.Date" Profile="dishRoast.Profile" />

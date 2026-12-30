@@ -11,6 +11,9 @@ namespace Mise.Server.Web;
 public sealed record TimelineRow(string Time, string Title, string Sub, DateTimeOffset Start, int Minutes)
 {
     public DateTimeOffset End => Start.AddMinutes(Minutes);
+
+    /// <summary>"Wednesday 16", when the cooking goes over days; empty otherwise.</summary>
+    public string Day { get; init; } = "";
 }
 
 /// <summary>The words of a cook plan on the start sheet and the timeline (m-start-cooking, m-start-roast,
@@ -34,12 +37,16 @@ public static partial class CookPlanText
     public static string Summary(CookPlan plan, TimeZoneInfo zone, DateOnly today)
     {
         var serve = plan.ServeTime.ToDateTimeOffset();
-        return $"Start {Clock(plan.StartTime.ToDateTimeOffset(), zone)} · eat {Clock(serve, zone)}{Day(serve, zone, today)}";
+        var start = plan.StartTime.ToDateTimeOffset();
+        return $"Start {Clock(start, zone)}{(plan.Parts.Count > 0 ? Day(start, zone, today) : "")} · eat {Clock(serve, zone)}{Day(serve, zone, today)}";
     }
 
     /// <summary>"Too late to eat at 6:30 pm: it needs 2 h 37 min." when the plan should have started over a minute ago.</summary>
+    /// <remarks>Over days it's the waits that make it late, until its last part.</remarks>
     public static string? LateWarning(CookPlan plan, DateTimeOffset now, TimeZoneInfo zone) =>
-        plan.StartTime.ToDateTimeOffset() < now.AddMinutes(-1)
+        plan.ReadyTime is { } ready ? $"Too late for {Dated(plan.ServeTime.ToDateTimeOffset(), zone)}. With its waits, the earliest is {Dated(ready.ToDateTimeOffset(), zone)}."
+        : plan.Parts.Count > 1 && plan.StartTime.ToDateTimeOffset() < plan.Parts[^1].StartTime.ToDateTimeOffset() ? null
+        : plan.StartTime.ToDateTimeOffset() < now.AddMinutes(-1)
             ? $"Too late to eat at {Clock(plan.ServeTime.ToDateTimeOffset(), zone)}: it needs {Time.Format(plan.TotalMinutes)}."
             : null;
 
@@ -67,7 +74,16 @@ public static partial class CookPlanText
     public static IReadOnlyList<TimelineRow> Rows(CookPlan plan, RoastProfile? profile, TimeZoneInfo zone)
     {
         var rows = new List<TimelineRow>();
-        TimelineRow Row(DateTimeOffset start, string title, string sub, int minutes) => new(Clock(start, zone), title, sub, start, minutes);
+        var overDays = plan.Parts.Count > 0;
+        TimelineRow Row(DateTimeOffset start, string title, string sub, int minutes) => new(Clock(start, zone), title, sub, start, minutes) { Day = overDays ? Dated(start, zone) : "" };
+
+        // Over days, each part says what it is, and where it's left after.
+        foreach (var part in plan.Parts)
+        {
+            var steps = plan.Steps.Where(s => s.Part == part.Number).ToList();
+            rows.Add(Row(part.StartTime.ToDateTimeOffset(), WaitText.PartName(part), (part.Dish.Length > 0 ? $"{part.Dish} · " : "") + (steps.FirstOrDefault()?.Text ?? ""), 0));
+            if (steps.LastOrDefault(s => s.WaitEndTime is not null) is { } wait) rows.Add(Row(wait.StartTime.ToDateTimeOffset(), wait.Text, WaitText.Length(wait.Timing), 0));
+        }
 
         var hasGuide = plan.Roast is not null && profile is not null;
         if (hasGuide)
@@ -90,7 +106,7 @@ public static partial class CookPlanText
                 if (row is not null) rows.Add(row);
             }
         }
-        else
+        else if (!overDays)
         {
             rows.Add(Row(plan.StartTime.ToDateTimeOffset(), "Start", plan.Steps.FirstOrDefault()?.Text ?? "", 0));
         }
@@ -112,6 +128,16 @@ public static partial class CookPlanText
         return rows.Select((r, i) => (r, i)).OrderBy(x => x.r.Start).ThenBy(x => x.i).Select(x => x.r).ToList();
     }
 
+    /// <summary>The first thing to do: over days, of the part the plan starts at, so once the wait before it is over.</summary>
+    public static TimelineRow? NextStart(CookPlan plan, RoastProfile? profile, TimeZoneInfo zone)
+    {
+        var rows = Rows(plan, profile, zone);
+        if (plan.Parts.Count == 0) return rows.FirstOrDefault();
+        var waits = plan.Steps.Where(s => s.WaitEndTime is not null && s.StartTime.ToDateTimeOffset() < plan.StartTime.ToDateTimeOffset()).Select(s => s.StartTime.ToDateTimeOffset()).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+        return rows.FirstOrDefault(r => r.Start > waits) is not { } row ? null
+            : plan.Parts.Any(p => p.Name.Length == 0 && p.StartTime.ToDateTimeOffset() == row.Start && row.Title == WaitText.PartName(p)) ? row with { Title = "Start" } : row;
+    }
+
     /// <summary>"Turn the oven on to 200 °C", "Turn the oven up to 200 °C", "Turn the air fryer off".</summary>
     public static string HeatTitle(HeatChange h)
     {
@@ -128,6 +154,9 @@ public static partial class CookPlanText
     /// <summary>"Roast vegetables wants the oven at 200 °C at 5:30 pm, while Beef roast has it at 160 °C."</summary>
     public static string ClashText(HeatClash c, TimeZoneInfo zone) =>
         $"{c.Dish} wants the {(c.Appliance == Mise.Contracts.Recipes.V1.Appliance.AirFryer ? "air fryer" : "oven")} at {c.Celsius} °C at {Clock(c.Time.ToDateTimeOffset(), zone)}, while {c.WithDish} has it at {c.WithCelsius} °C.";
+
+    /// <summary>"Wednesday 16".</summary>
+    public static string Dated(DateTimeOffset t, TimeZoneInfo zone) => TimeZoneInfo.ConvertTime(t, zone).ToString("dddd d", AuEnglish);
 
     private static string Day(DateTimeOffset t, TimeZoneInfo zone, DateOnly today)
     {

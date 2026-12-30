@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230064949_IngredientSecondMeasure";
+    public override string LastMigrationId => "20261230073928_MultiDayCooking";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -219,6 +219,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("oven_heats");
 
+                b.Property<DateTimeOffset?>("PartStartedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("part_started_at");
+
                 b.PrimitiveCollection<string[]>("Picks")
                     .HasColumnType("text[]")
                     .HasColumnName("picks");
@@ -234,6 +238,12 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Property<int>("Servings")
                     .HasColumnType("integer")
                     .HasColumnName("servings");
+
+                b.Property<short>("StartPart")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)1)
+                    .HasColumnName("start_part");
 
                 b.Property<DateTimeOffset?>("StartTime")
                     .HasColumnType("timestamp with time zone")
@@ -742,6 +752,38 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.MealEntryPartEntity", b =>
+            {
+                b.Property<Guid>("EntryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("entry_id");
+
+                b.Property<short>("Number")
+                    .HasColumnType("smallint")
+                    .HasColumnName("number");
+
+                b.Property<DateTimeOffset?>("DoneAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("done_at");
+
+                b.Property<Guid?>("DoneBy")
+                    .HasColumnType("uuid")
+                    .HasColumnName("done_by");
+
+                b.Property<DateTimeOffset?>("StartAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("start_at");
+
+                b.HasKey("EntryId", "Number");
+
+                b.HasIndex("DoneBy");
+
+                b.ToTable("meal_entry_parts", t =>
+                    {
+                        t.HasCheckConstraint("ck_meal_entry_parts_number", "number >= 1");
+                    });
+            });
+
         modelBuilder.Entity("Mise.Server.Data.MealVoteEntity", b =>
             {
                 b.Property<Guid>("EntryId")
@@ -1239,6 +1281,14 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue(0m)
                     .HasColumnName("minutes_per_kg");
 
+                b.Property<string>("PartName")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(60)
+                    .HasColumnType("character varying(60)")
+                    .HasDefaultValue("")
+                    .HasColumnName("part_name");
+
                 b.Property<int>("PlusMinutes")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
@@ -1269,13 +1319,37 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasDefaultValue(0)
                     .HasColumnName("timing_minutes");
 
+                b.Property<int>("WaitLongest")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("wait_longest");
+
+                b.Property<int>("WaitMinutes")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("wait_minutes");
+
+                b.Property<short>("WaitPlace")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)0)
+                    .HasColumnName("wait_place");
+
+                b.Property<int>("WaitShortest")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(0)
+                    .HasColumnName("wait_shortest");
+
                 b.HasKey("RecipeId", "Position");
 
                 b.ToTable("recipe_steps", t =>
                     {
                         t.HasCheckConstraint("ck_recipe_steps_heat", "appliance BETWEEN 0 AND 2 AND (celsius = 0 OR (appliance > 0 AND celsius BETWEEN 30 AND 300))");
 
-                        t.HasCheckConstraint("ck_recipe_steps_timing", "timing_kind BETWEEN 1 AND 4 AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440) AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440)) AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3)");
+                        t.HasCheckConstraint("ck_recipe_steps_timing", "timing_kind BETWEEN 1 AND 5 AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440) AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440)) AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3) AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 2))");
                     });
             });
 
@@ -1888,6 +1962,20 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("With");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.MealEntryPartEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("DoneBy")
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                b.HasOne("Mise.Server.Data.MealEntryEntity", null)
+                    .WithMany("Parts")
+                    .HasForeignKey("EntryId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Mise.Server.Data.MealVoteEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.MealEntryEntity", null)
@@ -2009,6 +2097,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Cooks");
 
                 b.Navigation("Eaters");
+
+                b.Navigation("Parts");
 
                 b.Navigation("Votes");
             });

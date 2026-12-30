@@ -110,6 +110,11 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   A step may name an `appliance` (oven, air fryer) and `celsius` (0 = as it is). `CookPlanner.Heat` follows each appliance through a
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
+- **Over several days** — ADR-0011. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
+  zone) places them back from the serve time and `CookPlannerOverDays` plans the steps, mirrored in `cook-calc.js`. Parts are worked out on read (`MealParts`): only "moved to" and
+  "done at" are stored (`meal_entry_parts`). `Week.early_parts` are the ones done that week for any later meal; the plan shows them on their own day (`DayPlan.Parts`, `PartCard`, `AheadToday`), the list says
+  `needed_by`, and the kind `early_steps` reminds. Too late says `ready_from` and never blocks. A cook session **rests** between parts (`CookSession.resting`, `CookResting`): it isn't "Cooking now",
+  and claiming the next part's first step wakes it. `LongWaitPhrases` only offers "Make it a long wait" in the editor.
 - **Two measures** — ADR-0010. "500 g flour (4 cups)": a line's `second_quantity`/`second_unit` are the first amount measured another way. The line decides which is first: no setting.
   `SecondMeasure` reads one from brackets only when sure (not each, pack, per, range, drained or "made from"). Both scale (`AmountText.Scaled`); shopping, packs and the pantry use the first only.
   `AmountText` is the only thing that says an amount ("4 cups", "1 cup", "1.13 kg", never "0"): use it, or `Partials/Amounts.razor`, on a screen.

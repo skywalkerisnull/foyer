@@ -277,6 +277,101 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    private static RecipeStep Wait(string text, int minutes, int shortest, int longest, string name = "") => new()
+    {
+        Text = text, Timing = new StepTiming { Kind = StepTimingKind.LongWait, WaitMinutes = minutes, ShortestMinutes = shortest, LongestMinutes = longest, PartName = name, WaitPlace = WaitPlace.Fridge },
+    };
+
+    /// <summary>Cooking that goes over days (ADR-0011): each part's day and time, what's been done, what was moved, in zones whose clocks change.</summary>
+    [Theory, InlineData("Australia/Brisbane"), InlineData("Australia/Melbourne")]
+    public async Task The_phone_places_the_parts_of_a_long_cook_as_the_server_does(string zoneName)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(zoneName);
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        const int day = 1440;
+        Recipe Named(string title, Recipe recipe) { recipe.Id = recipe.Title = title; return recipe; }
+        var recipes = new (Recipe Recipe, RoastProfile? Profile)[]
+        {
+            (Named("Pizza", Recipe("", 30, 10, Step("Mix."), Step("Rest.", StepTimingKind.Fixed, 80), Wait("Into the fridge.", 3 * day, 2 * day, 3 * day, "Make the dough"), Step("Out.", StepTimingKind.Fixed, 120),
+                Heat(Step("Bake.", StepTimingKind.Fixed, 10), Appliance.Oven, 250))), null),
+            (Named("Bread", Recipe("", 0, 0, Step("Feed.", StepTimingKind.Fixed, 10), Wait("Leave it.", day, 18 * 60, 30 * 60), Heat(Step("Try the oven.", StepTimingKind.Fixed, 60), Appliance.Oven, 180),
+                Wait("Prove.", 2 * day, 12 * 60, 4 * day, "Mix"), Heat(Step("Bake.", StepTimingKind.Fixed, 45), Appliance.Oven, 230))), null),
+            (Named("Turkey", Recipe("turkey", 20, 0, Step("Brine it."), Wait("Leave it.", 36 * 60, 36 * 60, 36 * 60), Step("Roast.", StepTimingKind.RoastGuide, stage: RoastStage.Oven), Step("Rest.", StepTimingKind.RoastGuide, stage: RoastStage.Rest))),
+                Profile("turkey", 30, 20, "220°C to brown", 20)),
+            (Named("Gravlax", Recipe("", 15, 5000, Step("Cure."), Wait("Leave it.", 100 * 60, 8 * 60, 5 * day))), null),
+        };
+        // Amounts in a step's words are said for the servings, in whichever part it is.
+        recipes[1].Recipe.Ingredients.Add(new Ingredient { Name = "strong flour", Quantity = 500, Unit = "g", SecondQuantity = 4, SecondUnit = "cups" });
+        recipes[1].Recipe.Method[0].Text = "Feed with some {strong flour}.";
+        recipes[1].Recipe.Method[4].Text = "Dust with the {strong flour} and bake.";
+        var pickles = Named("Pickles", Recipe("", 0, 0, Step("Slice.", StepTimingKind.Fixed, 10), Wait("Pickle.", day, 12 * 60, 4 * day, "Pickles"), Step("Drain.")));
+        var salad = Named("Salad", Recipe("", 5, 0, Step("Chop.", StepTimingKind.Fixed, 15)));
+
+        // The same cases every time.
+        var random = new Random(133);
+        var cases = new List<(CookPlanInput Main, CookPlanInput[] Dishes, CookedSoFar SoFar)>();
+        for (var i = 0; i < 400; i++)
+        {
+            var (recipe, profile) = recipes[i % recipes.Length];
+            // Around the days the clocks change in Melbourne.
+            var now = new DateTimeOffset(i % 2 == 0 ? new DateTime(2026, 9, 30, 0, 0, 0) : new DateTime(2027, 3, 31, 0, 0, 0), TimeSpan.Zero).AddMinutes(random.Next(3 * day)).AddMilliseconds(random.Next(60_000));
+            DateTimeOffset? serve = random.Next(4) == 0 ? null : now.AddMinutes(random.Next(9 * day)).AddSeconds(-now.Second).AddMilliseconds(-now.Millisecond);
+            var known = Enumerable.Range(1, 2).Where(_ => random.Next(3) == 0).Select(n => random.Next(2) == 0
+                ? new PartKnown(n, DoneAt: now.AddMinutes(-random.Next(3 * day))) : new PartKnown(n, MovedTo: now.AddMinutes(random.Next(-day, 6 * day)))).ToList();
+            var from = random.Next(1, 4);
+            var main = new CookPlanInput(recipe, profile, i % 3 * 3, profile is null ? 0 : 2600, Doneness.Unspecified, serve, random.Next(2) == 0 || serve is null ? now.AddMinutes(random.Next(60)) : null, now)
+            {
+                Days = new OverDays { Zone = zone, EarlyAt = new(random.Next(24), random.Next(4) * 15), Known = known, From = from },
+            };
+            CookPlanInput[] dishes = random.Next(2) == 0 ? [] : [.. new[] { pickles, salad }.Select(r => main with { Recipe = r, Profile = null, WeightGrams = 0, Days = main.Days with { Known = [] } })];
+            var done = Enumerable.Range(1, 9).Where(_ => random.Next(4) == 0).ToDictionary(n => n, n => now.AddMinutes(-random.Next(2 * day)));
+            cases.Add((main, dishes, new CookedSoFar(from, done, main.StartTime)));
+        }
+
+        JsonObject Input(CookPlanInput c) => new()
+        {
+            ["recipe"] = JsonNode.Parse(Json.Format(c.Recipe)), ["profile"] = c.Profile is null ? null : JsonNode.Parse(Json.Format(c.Profile)), ["servings"] = c.Servings, ["grams"] = c.WeightGrams,
+            ["doneness"] = "DONENESS_UNSPECIFIED", ["serve"] = c.ServeTime?.ToUnixTimeMilliseconds(), ["start"] = c.StartTime?.ToUnixTimeMilliseconds(), ["now"] = c.Now.ToUnixTimeMilliseconds(),
+            ["from"] = c.Days.From, ["earlyAt"] = c.Days.EarlyAt.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+            ["known"] = new JsonArray([.. c.Days.Known.Select(k => new JsonObject { ["number"] = k.Number, ["doneAt"] = k.DoneAt?.ToUnixTimeMilliseconds(), ["movedTo"] = k.MovedTo?.ToUnixTimeMilliseconds() })]),
+        };
+        var asked = new JsonArray([.. cases.Select(c => new JsonObject
+        {
+            ["main"] = Input(c.Main), ["dishes"] = new JsonArray([.. c.Dishes.Select(Input)]),
+            ["sofar"] = new JsonObject
+            {
+                ["startPart"] = c.SoFar.StartPart, ["startedAt"] = c.SoFar.StartedAt?.ToUnixTimeMilliseconds(),
+                ["waitsDone"] = new JsonObject(c.SoFar.WaitsDone.Select(w => KeyValuePair.Create(w.Key.ToString(System.Globalization.CultureInfo.InvariantCulture), (JsonNode?)w.Value.ToUnixTimeMilliseconds()))),
+            },
+        })]);
+        var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
+            """
+            ([asked, ways, zone]) => {
+              const c = window.miseCalc;
+              c.use(JSON.parse(ways));
+              c.setZone(zone);
+              const said = (p, input) => ({ plan: p, rows: c.rows(p, input.profile).map((r) => `${r.day}|${r.time}|${r.title}|${r.sub}`), summary: c.summary(p, input.now), late: c.lateWarning(p, input.now) });
+              return JSON.stringify(JSON.parse(asked).map((x) => ({ alone: said(c.together(x.main, x.dishes), x.main), carried: said(c.carryOn(x.main, x.dishes, x.sofar), x.main) })));
+            }
+            """, new object[] { asked.ToJsonString(), Ways(HeatingUp.Usual), zoneName })).RootElement;
+
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var (main, dishes, sofar) = cases[i];
+            foreach (var (mine, theirs) in new[] { (CookPlanner.Together(main, dishes), answered[i].GetProperty("alone")), (CookPlanner.Together(main, dishes, sofar), answered[i].GetProperty("carried")) })
+            {
+                var phone = JsonParser.Default.Parse<CookPlan>(theirs.GetProperty("plan").GetRawText());
+                Assert.True(mine.Equals(phone), $"case {i}: {main.Recipe.Title} from {main.Days.From} now {main.Now} serve {main.ServeTime} start {main.StartTime} known {string.Join(" ", main.Days.Known)}\nserver {mine}\nphone  {phone}");
+                Assert.Equal(CookPlanText.Rows(mine, main.Profile, zone).Select(r => $"{r.Day}|{r.Time}|{r.Title}|{r.Sub}"), Texts(theirs, "rows"));
+                Assert.Equal(CookPlanText.Summary(mine, zone, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(main.Now, zone).DateTime)), theirs.GetProperty("summary").GetString());
+                Assert.Equal(CookPlanText.LateWarning(mine, main.Now, zone), theirs.GetProperty("late").GetString());
+            }
+        }
+
+        await page.Context.CloseAsync();
+    }
+
     /// <summary>Every size an amount can be, in units that change with it and units that don't.</summary>
     [Fact]
     public async Task Amounts_are_said_the_same()

@@ -6,6 +6,8 @@ using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Auth;
 using Mise.Server.Data;
+using Mise.Server.Household;
+using Mise.Server.Plans;
 using Mise.Server.Infrastructure;
 using Mise.Server.Recipes;
 
@@ -13,7 +15,7 @@ namespace Mise.Server.Cooking;
 
 /// <summary>Hand-written handlers behind the generated <c>CookingService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings) : CookingService.CookingServiceBase
+public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISettings settings, IZones zones) : CookingService.CookingServiceBase
 {
     public override async Task<ListRoastProfilesResponse> ListRoastProfiles(ListRoastProfilesRequest request, ServerCallContext context)
     {
@@ -87,17 +89,20 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
         var input = new CookPlanInput(recipe, profile, request.Servings, grams, doneness,
             request.ServeTime?.ToDateTimeOffset(), request.StartTime?.ToDateTimeOffset(), clock.GetUtcNow(), picks) { Heats = HeatingUp.Of(settings) };
+        input = input with { Days = MealParts.Days(settings, zones.Home, await CookOverDays.CookAsync(db, entryId == Guid.Empty ? null : entryId, PersonDirectory.SubjectOf(context.GetHttpContext().User), ct)) };
         var errors = CookPlanner.Validate(input);
         if (CookPlanSource.DishPicksProblem(request.DishPicks) is { } dishPicksProblem) errors["dish_picks"] = dishPicksProblem;
         var (extra, extraProblem) = await CookPlanSource.ExtraDishesAsync(db, recipeId, request.ExtraDishes, liked, ct);
         if (extraProblem is not null) errors["extra_dishes"] = extraProblem;
         if (request.DishServings is < 0 or > 100) errors["dish_servings"] = "Servings must be between 1 and 100.";
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
-        if (request.MealEntryId.Length == 0 && extra.Count == 0) return new GetCookPlanResponse { Plan = CookPlanner.Plan(input) };
-
         var (dishes, leftOut) = request.MealEntryId.Length == 0 ? ([], []) : await CookPlanSource.DishesAsync(db, entryId, liked, ct, request.DishPicks);
         var each = request.DishServings > 0 ? request.DishServings : request.Servings > 0 ? request.Servings : recipe.Servings;
-        var plan = CookPlanner.Together(input, [.. dishes.Concat(extra).Select(d => CookPlanSource.Input(input, d, each))]);
+        // What the meal has had done, and when somebody said the rest would be.
+        var known = await CookOverDays.KnownAsync(db, [entryId, .. dishes.Select(d => d.EntryId)], ct);
+        List<CookPlanInput> others = [.. dishes.Concat(extra).Select(d => CookPlanSource.Input(input, d, each) with { Days = input.Days with { Known = [.. known[d.EntryId]] } })];
+        input = input with { Days = input.Days with { Known = [.. known[entryId]] } };
+        if (CookOverDays.Plan(input, others, request.StartPart, input.StartTime ?? (input.ServeTime is null ? input.Now : null)) is not var (plan, _)) throw RpcErrors.Invalid("start_part", "It hasn't that many parts.");
         plan.LeftOut.AddRange(leftOut);
         return new GetCookPlanResponse { Plan = plan };
     }

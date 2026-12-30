@@ -10,7 +10,7 @@
 
   var MINUTE = 60000;
   // The home's own (settings), from /mise/offline/data. These are for a copy saved before it had them.
-  var ways = { clock: 12, eatAt: '18:30', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED' };
+  var ways = { clock: 12, eatAt: '18:30', earlyStepsAt: '18:00', ovenHeats: 20, airFryerHeats: 3, liked: 'DONENESS_UNSPECIFIED' };
   var DONENESS = {
     DONENESS_RARE: 'Rare', DONENESS_MEDIUM_RARE: 'Medium rare', DONENESS_MEDIUM: 'Medium', DONENESS_MEDIUM_WELL: 'Medium well',
     DONENESS_WELL_DONE: 'Well done',
@@ -180,15 +180,17 @@
     return recipe.roastProfileId !== '' || recipe.method.some(function (s) { return s.timing && s.timing.kind === 'STEP_TIMING_KIND_PER_KG'; });
   }
 
-  // input: { recipe, profile, servings (0: the recipe's), grams, doneness, serve or start (ms; neither: now) }
+  // input: { recipe, profile, servings (0: the recipe's), grams, doneness, serve or start (ms; neither: now) }; over days also
+  // { from (the part being started), known: [{ number, doneAt, movedTo }], earlyAt }, and now.
   function plan(input) {
     var servings = input.servings > 0 ? input.servings : input.recipe.servings;
     var scale = input.recipe.servings > 0 && servings > 0 ? servings / input.recipe.servings : 1;
     var grams = needsWeight(input.recipe) ? input.grams || 0 : 0;
     var p;
+    if (splits(input.recipe)) return overDaysPlan(input, servings, scale, grams);
     if (input.serve) p = build(input, servings, scale, grams, input.serve);
     else {
-      var start = input.start || Date.now();
+      var start = input.start || input.now || Date.now();
       var trial = build(input, servings, scale, grams, start);
       p = build(input, servings, scale, grams, start + Date.parse(trial.serveTime) - Date.parse(trial.startTime));
     }
@@ -230,9 +232,10 @@
       uses.push({ appliance: s.appliance, celsius: s.celsius, from: from, to: from + s.minutes * MINUTE, dish: dish, announced: false });
     });
     APPLIANCES.forEach(function (appliance) {
-      var mine = uses.map(function (u, i) { return [u, i]; }).filter(function (x) { return x[0].appliance === appliance; })
+      var all = uses.map(function (u, i) { return [u, i]; }).filter(function (x) { return x[0].appliance === appliance; })
         .sort(function (a, b) { return a[0].from - b[0].from || a[1] - b[1]; }).map(function (x) { return x[0]; });
-      if (!mine.length) return;
+      // Between one day's cooking and the next the oven is off (CookPlanner.Stretches).
+      stretches(all, !!(p.parts && p.parts.length)).forEach(function (mine) {
       var setting = 0, setBy = '', started = [];
       mine.forEach(function (u) {
         if (u.celsius > 0 && u.celsius !== setting) {
@@ -248,10 +251,20 @@
         started.push(u);
       });
       if (setting > 0 && mine.some(function (u) { return !u.announced; })) changes.push({ appliance: appliance, celsius: 0, fromCelsius: setting, time: iso(Math.max.apply(null, mine.map(function (u) { return u.to; }))), dish: setBy });
+      });
     });
     p.heat = changes.map(function (h, i) { return [h, i]; }).sort(function (a, b) { return Date.parse(a[0].time) - Date.parse(b[0].time) || a[1] - b[1]; }).map(function (x) { return x[0]; });
     p.clashes = clashes;
     return p;
+  }
+  function stretches(uses, overDays) {
+    var out = [], end = 0;
+    uses.forEach(function (u) {
+      if (!out.length || (overDays && u.from - end > 240 * MINUTE)) { out.push([]); end = 0; }
+      out[out.length - 1].push(u);
+      end = Math.max(end, u.to);
+    });
+    return out;
   }
   function heatTitle(h) {
     var name = h.appliance === 'APPLIANCE_AIR_FRYER' ? 'air fryer' : 'oven';
@@ -269,33 +282,273 @@
   // A meal of several recipes ready together (CookPlanner.Together): the main's input and each dish's.
   function together(main, dishes) {
     if (dishes.length === 0) return plan(main);
-    var inputs = [main].concat(dishes), start = main.start || Date.now();
+    var inputs = [main].concat(dishes), start = main.start || main.now || Date.now();
     function with_(input, serve, from) { return Object.assign({}, input, { serve: serve, start: from }); }
     var serve = main.serve || Math.max.apply(null, inputs.map(function (i) { return Date.parse(plan(with_(i, null, start)).serveTime); }));
-    var plans = inputs.map(function (i) { return plan(with_(i, serve, null)); });
+    var overDays = inputs.some(function (i) { return splits(i.recipe); });
+    var plans = inputs.map(function (i) { return plan(with_(i, serve, !splits(i.recipe) ? null : main.serve ? i.start : start)); });
     var firsts = [], ingredients = [], steps = [], next = plans.map(function () { return 0; });
     plans.forEach(function (p) { firsts.push(ingredients.length); ingredients = ingredients.concat(p.ingredients); });
-    for (;;) {
-      var d = -1;
-      plans.forEach(function (p, i) {
-        if (next[i] < p.steps.length && (d < 0 || Date.parse(p.steps[next[i]].startTime) < Date.parse(plans[d].steps[next[d]].startTime))) d = i;
-      });
-      if (d < 0) break;
+    // Over days, what's done moves the times but never the numbers: the order is that of the waits as the recipes like them.
+    order(overDays ? inputs.map(function (i) { return nominal(i, serve); }) : plans).forEach(function (d) {
       var step = plans[d].steps[next[d]++], first = firsts[d];
       steps.push(Object.assign({}, step, { number: steps.length + 1, dish: inputs[d].recipe.title, ingredientIndexes: step.ingredientIndexes.map(function (x) { return x + first; }) }));
-    }
+    });
+    var joined = overDays ? joinParts(steps, plans, inputs, serve) : { parts: [], readyTime: null };
     var begins = Math.min.apply(null, plans.map(function (p) { return Date.parse(p.startTime); }));
     // The main's roast has its own timeline; a dish's roast says so through heat changes.
     var roasts = [];
     plans.forEach(function (p, i) { if (p.roast && inputs[i].recipe.roastProfileId !== '' && inputs[i].profile) roasts.push({ roast: p.roast, profile: inputs[i].profile, dish: inputs[i].recipe.title, announced: i === 0 }); });
     return heat(Object.assign({}, plans[0], {
-      steps: steps, ingredients: ingredients, startTime: iso(begins), totalMinutes: round((serve - begins) / MINUTE),
+      steps: steps, parts: joined.parts, readyTime: joined.readyTime, ingredients: ingredients, startTime: iso(begins), totalMinutes: round((serve - begins) / MINUTE),
       dishes: plans.map(function (p, i) { return { recipeId: p.recipeId, title: inputs[i].recipe.title, servings: p.servings, scale: p.scale, ingredientCount: p.ingredients.length }; }),
     }), roasts, main.recipe.title);
+  }
+  // Whose step comes next: the earliest to start, the earlier recipe on a tie.
+  function order(plans) {
+    var out = [], next = plans.map(function () { return 0; });
+    for (;;) {
+      var d = -1;
+      plans.forEach(function (p, i) {
+        if (next[i] < p.steps.length && (d < 0 || Date.parse(p.steps[next[i]].startTime) < Date.parse(plans[d].steps[next[d]].startTime))) d = i;
+      });
+      if (d < 0) return out;
+      out.push(d);
+      next[d]++;
+    }
   }
   function scaleOf(p, index) {
     var dish = (p.dishes || []).find(function (d) { index -= d.ingredientCount; return index < 0; });
     return dish ? dish.scale : p.scale;
+  }
+
+  // ---- Over days (CookPlannerOverDays, PartSchedule) ----
+
+  var DAY = 1440, NEVER = 1e14, LONG_WAIT = 'STEP_TIMING_KIND_LONG_WAIT';
+  function waitOf(timing) {
+    return timing && timing.kind === LONG_WAIT ? { minutes: timing.waitMinutes, shortest: timing.shortestMinutes || timing.waitMinutes, longest: timing.longestMinutes || timing.waitMinutes } : null;
+  }
+  function splits(recipe) { return recipe.method.some(function (s) { return !!waitOf(s.timing); }); }
+  function split(recipe) {
+    var parts = [], from = 0;
+    recipe.method.forEach(function (s, i) {
+      if (!waitOf(s.timing)) return;
+      parts.push({ from: from, to: i + 1, wait: waitOf(s.timing), name: s.timing.partName || '' });
+      from = i + 1;
+    });
+    parts.push({ from: from, to: recipe.method.length, wait: null, name: '' });
+    return parts;
+  }
+  function minutesSaid(minutes) { return minutes > 0 && minutes <= 720 ? minutes : 0; }
+  function layOut(input, grams, parts, p, roastPart, end) {
+    var recipe = input.recipe, part = parts[p], profile = recipe.roastProfileId ? input.profile : null;
+    var meat = profile && p === roastPart ? roast(profile, grams, input.doneness, end) : null;
+    var steps = recipe.method.slice(part.from, part.to).map(function (s, i) { return time(part.from + i + 1, s, s.written || s.text, profile, meat, grams); });
+    var starts = [], cursor = end, begins = end, firstTimed = -1, i;
+    for (i = steps.length - 1; i >= 0; i--) {
+      if (steps[i].pinned !== null) { starts[i] = steps[i].pinned; cursor = Math.min(cursor, starts[i]); }
+      else { cursor -= steps[i].step.minutes * MINUTE; starts[i] = cursor; }
+      if (steps[i].pinned !== null || steps[i].step.minutes > 0) { firstTimed = i; begins = Math.min(begins, starts[i]); }
+    }
+    if (meat) meat.steps.forEach(function (s) { begins = Math.min(begins, Date.parse(s.startTime)); });
+    var work = (p === 0 ? minutesSaid(recipe.prepMinutes) : 0) + (p === parts.length - 1 ? minutesSaid(recipe.cookMinutes) : 0);
+    if (work * MINUTE > end - begins) begins = end - work * MINUTE;
+    var handsOn = steps.length - (part.wait ? 1 : 0);
+    for (i = 0; i < (firstTimed < 0 ? handsOn : firstTimed); i++) starts[i] = begins;
+    return { begins: begins, roast: meat, steps: steps, starts: starts };
+  }
+  function measure(input, grams) {
+    var parts = split(input.recipe), roastPart = parts.length - 1, i;
+    for (i = parts.length - 1; i >= 0; i--) {
+      if (input.recipe.method.slice(parts[i].from, parts[i].to).some(function (s) { return s.timing && s.timing.kind === 'STEP_TIMING_KIND_ROAST_GUIDE'; })) { roastPart = i; break; }
+    }
+    var end = Date.UTC(2020, 0, 1);
+    return {
+      parts: parts, roastPart: roastPart, lengths: parts.map(function (_, p) { return round((end - layOut(input, grams, parts, p, roastPart, end).begins) / MINUTE); }),
+      waits: parts.filter(function (p) { return p.wait; }).map(function (p) { return p.wait; }),
+    };
+  }
+
+  // Whole minutes on the household's clock, and back.
+  function wall(ms) { return Math.floor((ms + ahead(ms)) / MINUTE); }
+  function unwall(w) { var text = new Date(w * MINUTE).toISOString(); return at(text.slice(0, 10), text.slice(11, 16)); }
+  function minutesOf(hhmm) { return Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)); }
+  function awayFromDay(w) { var t = w % DAY; return t < 420 ? 420 - t : Math.max(0, t - 1260); }
+  function nearest(a, b, preferred, usual, otherwise) {
+    if (a >= b) return a;
+    var best = null, w, day;
+    for (w = Math.floor(a / DAY) * DAY + usual; w <= b; w += DAY) if (w >= a && (best === null || Math.abs(w - preferred) < Math.abs(best - preferred))) best = w;
+    if (best !== null) return best;
+    for (day = Math.floor(a / DAY) * DAY; day <= b; day += DAY) {
+      var from = Math.max(a, day + 420), to = Math.min(b, day + 1260);
+      if (from > to) continue;
+      w = Math.min(Math.max(otherwise, from), to);
+      if (best === null || Math.abs(w - otherwise) < Math.abs(best - otherwise)) best = w;
+    }
+    return best !== null ? best : awayFromDay(a) < awayFromDay(b) ? a : b;
+  }
+  function earlyAt(input) { return minutesOf(input.earlyAt || ways.earlyStepsAt); }
+  function clamp(n, a, b) { return Math.min(Math.max(n, a), b); }
+
+  function partTimes(lengths, waits, serve, now, input, started) {
+    var last = lengths.length - 1, finalStart = serve - lengths[last] * MINUTE, known = {}, ends = [], pins = [], i;
+    (input.known || []).forEach(function (k) { if (k.number >= 1 && k.number <= last && !known[k.number - 1]) known[k.number - 1] = k; });
+    var from = clamp((input.from || 1) - 1, 0, last), over = -1;
+    for (i = 0; i <= last; i++) { ends[i] = known[i] && known[i].doneAt ? known[i].doneAt : null; pins[i] = null; }
+    if (started && from < last && ends[from] === null) ends[from] = started + lengths[from] * MINUTE;
+    for (i = 0; i < last; i++) if (ends[i] !== null) over = i;
+    var first = Math.max(over + 1, from), after = first === over + 1 && over >= 0 ? wall(ends[over]) : null;
+    var today = Math.floor(wall(now) / DAY) * DAY, final = wall(finalStart);
+    var low = [], high = [], soonest = [], latest = [];
+    function bound() {
+      var i;
+      low[last] = high[last] = final;
+      for (i = last - 1; i >= 0; i--) {
+        low[i] = pins[i] !== null ? pins[i] : low[i + 1] - waits[i].longest - lengths[i];
+        high[i] = pins[i] !== null ? pins[i] : high[i + 1] - waits[i].shortest - lengths[i];
+      }
+      for (i = first; i <= last; i++) {
+        soonest[i] = i > first ? soonest[i - 1] + lengths[i - 1] + waits[i - 1].shortest : after !== null ? after + waits[over].shortest : -NEVER;
+        latest[i] = i > first ? latest[i - 1] + lengths[i - 1] + waits[i - 1].longest : after !== null ? after + waits[over].longest : NEVER;
+        if (i === first) soonest[i] = Math.max(soonest[i], today);
+        if (pins[i] !== null) soonest[i] = latest[i] = pins[i];
+      }
+    }
+    bound();
+    for (i = first; i < last; i++) {
+      if (!known[i] || !known[i].movedTo || wall(known[i].movedTo) < today) continue;
+      var a = Math.max(low[i], soonest[i]), b = Math.min(high[i], latest[i]);
+      if (a > b) continue;
+      pins[i] = clamp(wall(known[i].movedTo), a, b);
+      bound();
+    }
+    var ready = null;
+    if (first < last || after !== null) {
+      var could = after !== null ? after + waits[over].shortest : -NEVER;
+      if (first < last) could = Math.max(could, wall(now));
+      for (i = first; i < last; i++) could += lengths[i] + waits[i].shortest;
+      if (could > final + 1) {
+        var served = wall(serve);
+        ready = unwall(served + Math.floor((could + lengths[last] - served + DAY - 1) / DAY) * DAY);
+      }
+    }
+    var starts = [], usual = earlyAt(input);
+    starts[last] = final;
+    if (ready === null) {
+      for (i = last - 1; i >= first; i--) {
+        var lo = Math.max(starts[i + 1] - waits[i].longest - lengths[i], soonest[i]), hi = Math.min(starts[i + 1] - waits[i].shortest - lengths[i], latest[i]);
+        var preferred = i === first && after !== null ? after + waits[over].minutes : starts[i + 1] - waits[i].minutes - lengths[i];
+        starts[i] = lo >= hi ? Math.max(hi, soonest[i]) : pins[i] !== null ? pins[i] : nearest(lo, hi, preferred, usual, preferred < today ? hi : preferred);
+      }
+    } else {
+      for (i = first; i < last; i++) starts[i] = i > first ? starts[i - 1] + lengths[i - 1] + waits[i - 1].shortest : Math.max(soonest[i], today + usual);
+    }
+    for (i = first - 1; i >= 0; i--) starts[i] = ends[i] !== null ? wall(ends[i]) - lengths[i] : Math.min(high[i], starts[i + 1] - waits[i].shortest - lengths[i]);
+    return {
+      serve: serve, ready: ready,
+      parts: starts.map(function (w, i) {
+        var start = i === last ? finalStart : ends[i] !== null ? ends[i] - lengths[i] * MINUTE : unwall(w);
+        return { start: start, end: start + lengths[i] * MINUTE, doneAt: i < last && known[i] && known[i].doneAt ? known[i].doneAt : null };
+      }),
+    };
+  }
+
+  function serveFrom(lengths, waits, start, input) {
+    var last = lengths.length - 1, from = clamp((input.from || 1) - 1, 0, last), i;
+    if (from === last) return start + lengths[last] * MINUTE;
+    var end = wall(start + lengths[from] * MINUTE);
+    for (i = from + 1; i < last; i++) {
+      var w = waits[i - 1];
+      end = nearest(end + w.shortest, end + w.longest, end + w.minutes, earlyAt(input), end + w.minutes) + lengths[i];
+    }
+    var rest = waits[last - 1], served = end + rest.minutes + lengths[last];
+    return unwall(nearest(end + rest.shortest + lengths[last], end + rest.longest + lengths[last], served, minutesOf(ways.eatAt), served));
+  }
+
+  function overDaysPlan(input, servings, scale, grams) {
+    var m = measure(input, grams), from = clamp(input.from || 1, 1, m.parts.length), now = input.now || Date.now();
+    var serve = input.serve || serveFrom(m.lengths, m.waits, input.start || now, input);
+    var started = from < m.parts.length ? input.start || (input.serve ? null : now) : null;
+    var p = placed(input, servings, scale, grams, m, partTimes(m.lengths, m.waits, serve, now, input, started), from);
+    return heat(p, p.roast && input.profile ? [{ roast: p.roast, profile: input.profile, dish: input.recipe.title, announced: true }] : [], input.recipe.title);
+  }
+
+  // Every wait as the recipe likes it and nothing done: only its steps' order is used.
+  function nominal(input, serve) {
+    input = Object.assign({}, input, { serve: serve, start: null });
+    if (!splits(input.recipe)) return plan(input);
+    var grams = needsWeight(input.recipe) ? input.grams || 0 : 0, m = measure(input, grams), times = [], end = serve, p;
+    for (p = m.parts.length - 1; p >= 0; p--) {
+      var start = end - m.lengths[p] * MINUTE;
+      times[p] = { start: start, end: end, doneAt: null };
+      if (p > 0) end = start - m.waits[p - 1].minutes * MINUTE;
+    }
+    return placed(input, 1, 1, grams, m, { serve: serve, ready: null, parts: times }, 1);
+  }
+
+  function placed(input, servings, scale, grams, m, times, from) {
+    var steps = [], starts = [], meat = null;
+    m.parts.forEach(function (part, p) {
+      var laid = layOut(input, grams, m.parts, p, m.roastPart, times.parts[p].end);
+      meat = meat || laid.roast;
+      laid.steps.forEach(function (s, i) { s.step.part = p + 1; s.step.text = stepText(s.step.text, input.recipe.ingredients, scale, input.picks); steps.push(s); starts.push(laid.starts[i]); });
+      if (part.wait) {
+        starts[starts.length - 1] = times.parts[p].doneAt || times.parts[p].end;
+        steps[steps.length - 1].step.waitEndTime = iso(times.parts[p + 1].start);
+      }
+    });
+    var next = times.parts.slice(from - 1).find(function (p) { return !p.doneAt; }) || times.parts[times.parts.length - 1];
+    var made_ = made(input, servings, scale, grams, meat, next.start, times.serve, steps, starts);
+    made_.parts = m.parts.map(function (part, p) {
+      var t = times.parts[p];
+      return { number: p + 1, name: part.name, dish: '', startTime: iso(t.start), endTime: iso(t.end), doneTime: t.doneAt ? iso(t.doneAt) : null, waitEndTime: part.wait ? iso(times.parts[p + 1].start) : null };
+    }).filter(function (_, p) { return m.parts[p].from !== m.parts[p].to; });
+    made_.readyTime = times.ready === null ? null : iso(times.ready);
+    return made_;
+  }
+
+  function joinParts(steps, plans, inputs, serve) {
+    var parts = [], numbers = {}, readies = plans.map(function (p) { return p.readyTime ? Date.parse(p.readyTime) : 0; });
+    steps.forEach(function (s) {
+      var d = inputs.findIndex(function (i) { return i.recipe.title === s.dish; });
+      var part = (plans[d].parts || []).find(function (p) { return p.number === s.part && p.waitEndTime; }), key = s.dish + '\n' + s.part;
+      if (!part || numbers[key]) return;
+      numbers[key] = parts.length + 1;
+      parts.push(Object.assign({}, part, { number: numbers[key], dish: s.dish }));
+    });
+    var last = parts.length + 1;
+    steps.forEach(function (s) { s.part = numbers[s.dish + '\n' + s.part] || last; });
+    if (steps.some(function (s) { return s.part === last; })) {
+      var begins = [];
+      plans.forEach(function (p) {
+        var final = p.parts && p.parts.length ? p.parts.find(function (x) { return !x.waitEndTime; }) : p;
+        if (final) begins.push(Date.parse(final.startTime));
+      });
+      parts.push({ number: last, name: '', dish: '', startTime: iso(Math.min.apply(null, begins)), endTime: iso(serve), doneTime: null, waitEndTime: null });
+    }
+    var ready = Math.max.apply(null, readies);
+    return { parts: parts, readyTime: ready > 0 ? iso(ready) : null };
+  }
+
+  // CookPlanner.Together with some of it done. sofar: { startPart, waitsDone: { step: ms }, startedAt }.
+  function carryOn(main, dishes, sofar) {
+    var inputs = [main].concat(dishes);
+    if (!inputs.some(function (i) { return splits(i.recipe); })) return together(main, dishes);
+    var any = main.serve || main.now || Date.now();
+    var numbered = together(Object.assign({}, main, { serve: any, start: null }), dishes.map(function (d) { return Object.assign({}, d, { serve: any, start: null }); }));
+    var waits = numbered.steps.filter(function (s) { return s.timing.kind === LONG_WAIT; });
+    var last = waits.reduce(function (most, s) { return Math.max(most, s.part); }, 0) + 1;
+    var worked = inputs.map(function (input) {
+      if (!splits(input.recipe)) return Object.assign({}, input, { start: sofar.startPart < last ? null : input.start });
+      var mine = waits.filter(function (s) { return dishes.length === 0 || s.dish === input.recipe.title; });
+      var known = (input.known || []).filter(function (k) { return !mine[k.number - 1] || !sofar.waitsDone[mine[k.number - 1].number]; });
+      mine.forEach(function (s, i) { if (sofar.waitsDone[s.number]) known.push({ number: i + 1, doneAt: sofar.waitsDone[s.number] }); });
+      return Object.assign({}, input, {
+        start: sofar.startPart >= last ? input.start : mine.some(function (w) { return w.part === sofar.startPart; }) ? sofar.startedAt : null,
+        from: 1 + mine.filter(function (w) { return w.part < sofar.startPart; }).length, known: known,
+      });
+    });
+    return together(worked[0], worked.slice(1));
   }
 
   function build(input, servings, scale, grams, serve) {
@@ -327,21 +580,25 @@
     var work = Math.max(0, recipe.prepMinutes) + Math.max(0, recipe.cookMinutes);
     if (work * MINUTE > serve - begins) begins = serve - work * MINUTE;
     for (i = 0; i < firstTimed; i++) starts[i] = begins;
+    return made(input, servings, scale, grams, meat, begins, serve, steps, starts);
+  }
 
+  function made(input, servings, scale, grams, meat, begins, serve, steps, starts) {
+    var recipe = input.recipe;
     var lines = used(recipe.ingredients, input.picks);
-    var uses = stepIngredients(lines, written.map(function (s) { return named(s, said); }));
+    var uses = stepIngredients(lines, recipe.method.map(function (s) { return named(s.written || s.text, said); }));
     return {
       recipeId: recipe.id, servings: servings, scale: scale,
       ingredients: lines.map(function (line) { return scaled(line, scale); }),
       steps: steps.map(function (s, n) { return Object.assign(s.step, { startTime: iso(starts[n]), ingredientIndexes: uses[n] }); }),
       roast: meat, startTime: iso(begins), serveTime: iso(serve), totalMinutes: round((serve - begins) / MINUTE),
-      weightGrams: grams, doneness: meat ? meat.doneness : 'DONENESS_UNSPECIFIED',
+      weightGrams: grams, doneness: meat ? meat.doneness : 'DONENESS_UNSPECIFIED', parts: [], readyTime: null,
     };
   }
 
   function time(number, source, words, profile, meat, grams) {
     var timing = source.timing || { kind: 'STEP_TIMING_KIND_NONE', minutes: 0, minutesPerKg: 0, plusMinutes: 0, roastStage: 'ROAST_STAGE_UNSPECIFIED' };
-    var step = { number: number, text: words, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0 };
+    var step = { number: number, text: words, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0, part: 0, waitEndTime: null };
     var pinned = null;
     function at() {
       for (var k = 0; k < arguments.length; k++) {
@@ -418,10 +675,27 @@
   function summary(p, now) {
     var serve = Date.parse(p.serveTime), date = local(serve).date, today = local(now).date;
     var day = date === today ? '' : date === addDays(today, 1) ? ' tomorrow' : ' ' + dayName(date);
-    return 'Start ' + clock(Date.parse(p.startTime)) + ' · eat ' + clock(serve) + day;
+    var from = p.parts && p.parts.length ? local(Date.parse(p.startTime)).date : today;
+    return 'Start ' + clock(Date.parse(p.startTime)) + (from === today ? '' : from === addDays(today, 1) ? ' tomorrow' : ' ' + dayName(from)) + ' · eat ' + clock(serve) + day;
   }
 
+  // ---- Waits (WaitText) ----
+  function dated(ms) { return dayName(local(ms).date); }
+  function oneWait(m) { return m % DAY === 0 ? (m === DAY ? '1 day' : m / DAY + ' days') : m % 60 === 0 ? (m === 60 ? '1 hour' : m / 60 + ' hours') : duration(m); }
+  function waitRange(a, b) {
+    if (a === b) return oneWait(a);
+    if (a % DAY === 0 && b % DAY === 0) return a / DAY + ' to ' + oneWait(b);
+    return a % 60 === 0 && b % 60 === 0 && b <= 4320 ? a / 60 + ' to ' + b / 60 + ' hours' : oneWait(a) + ' to ' + oneWait(b);
+  }
+  function waitText(timing) {
+    var w = waitOf(timing);
+    return waitRange(w.shortest, w.longest) + (timing.waitPlace === 'WAIT_PLACE_FRIDGE' ? ' in the fridge' : timing.waitPlace === 'WAIT_PLACE_BENCH' ? ' on the bench' : '');
+  }
+  function partName(part) { return part.name || (!part.waitEndTime ? 'The last part' : part.number === 1 ? 'Start' : 'Next part'); }
+
   function lateWarning(p, now) {
+    if (p.readyTime) return 'Too late for ' + dated(Date.parse(p.serveTime)) + '. With its waits, the earliest is ' + dated(Date.parse(p.readyTime)) + '.';
+    if (p.parts && p.parts.length > 1 && Date.parse(p.startTime) < Date.parse(p.parts[p.parts.length - 1].startTime)) return null;
     return Date.parse(p.startTime) < now - MINUTE ? 'Too late to eat at ' + clock(Date.parse(p.serveTime)) + ': it needs ' + duration(p.totalMinutes) + '.' : null;
   }
 
@@ -439,8 +713,13 @@
 
   // The timeline: [{ start (ms), minutes, time, title, sub }]
   function rows(p, profile) {
-    var out = [], guide = p.roast && profile;
-    function row(start, title, sub, minutes) { out.push({ start: start, minutes: minutes, time: clock(start), title: title, sub: sub }); }
+    var out = [], guide = p.roast && profile, overDays = !!(p.parts && p.parts.length);
+    function row(start, title, sub, minutes) { out.push({ start: start, minutes: minutes, time: clock(start), title: title, sub: sub, day: overDays ? dated(start) : '' }); }
+    (p.parts || []).forEach(function (part) {
+      var steps = p.steps.filter(function (s) { return s.part === part.number; }), wait = steps.filter(function (s) { return s.waitEndTime; }).pop();
+      row(Date.parse(part.startTime), partName(part), (part.dish ? part.dish + ' · ' : '') + (steps.length ? steps[0].text : ''), 0);
+      if (wait) row(Date.parse(wait.startTime), wait.text, waitText(wait.timing), 0);
+    });
     if (guide) {
       var perKg = text(timingFor(profile, p.roast.doneness).minutesPerKg, 2);
       p.roast.steps.forEach(function (s) {
@@ -454,7 +733,7 @@
           case 'ROAST_STEP_KIND_SERVE': row(start, 'Carve and serve', profile.restMinutes > 0 ? 'Rest ' + profile.restMinutes + ' min under foil' : '', 0); break;
         }
       });
-    } else {
+    } else if (!overDays) {
       row(Date.parse(p.startTime), 'Start', p.steps.length ? p.steps[0].text : '', 0);
     }
     (p.heat || []).forEach(function (h) { row(Date.parse(h.time), heatTitle(h), heatSub(h), 0); });
@@ -515,7 +794,7 @@
   }
 
   window.miseCalc = {
-    plan: plan, together: together, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
+    plan: plan, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
     grams: grams, kg: kg, servingsFor: servingsFor, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },

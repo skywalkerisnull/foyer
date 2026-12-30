@@ -68,7 +68,7 @@
                     }
                     else if (IsCook(running))
                     {
-                        <Button Href="@SessionUrl(running)" Icon="IconName.Flame" Size="UiSize.Lg" Block="true">Back to it</Button>
+                        <Button Href="@SessionUrl(running)" Icon="IconName.Flame" Size="UiSize.Lg" Block="true">@(running.Resting ? "Carry on" : "Back to it")</Button>
                     }
                     else
                     {
@@ -101,7 +101,37 @@
         }
     </section>
 
-    @foreach (var session in sessions)
+    <AheadToday Parts="ahead" Skip="@sessions.Select(s => s.MealEntryId).ToList()" />
+
+    @foreach (var session in sessions.Where(s => s.Resting))
+    {
+        var next = WaitText.NextPart(session.Plan);
+        var wait = session.Plan.Steps.LastOrDefault(s => s.WaitEndTime is not null && s.DoneTime is not null);
+        @* Between parts (ADR-0011): quiet, with when it's wanted next. *@
+        <section class="ahead cook-resting-card" aria-labelledby="@($"rest-{session.Id}")">
+            <span class="ahead__what">
+                <h2 class="t-h3" id="@($"rest-{session.Id}")">@session.Title</h2>
+                @if (wait is not null)
+                {
+                    <span class="t-small muted">@(next is null ? "Ready" : "Next part") @WaitText.When(wait.WaitEndTime.ToDateTimeOffset(), Zones.Home, session.Plan)</span>
+                }
+            </span>
+            @if (IsCook(session))
+            {
+                <Button Href="@SessionUrl(session)" Variant="ButtonVariant.Secondary" aria-label="@($"Carry on with {session.Title}")">Carry on</Button>
+            }
+            else
+            {
+                <form method="post" action="@JoinUrl(session)" class="cook-join"><AntiforgeryToken /><Button Variant="ButtonVariant.Secondary">@JoinLabel(session)</Button></form>
+            }
+            <details class="cook-now__end">
+                <summary>Done with this?</summary>
+                <form method="post" action="@EndUrl(session)" class="cook-now__end-actions"><AntiforgeryToken /><Button Variant="ButtonVariant.Secondary" Block="true">Stop cooking it</Button></form>
+            </details>
+        </section>
+    }
+
+    @foreach (var session in sessions.Where(s => !s.Resting))
     {
         var cooks = CookText.Cooks(session, people);
         <Card Variant="CardVariant.Plain" class="cook-now" aria-labelledby="@($"now-{session.Id}")">
@@ -186,6 +216,7 @@
     private IReadOnlyList<Person> people = [];
     private IReadOnlyList<CookSession> sessions = [];
     private IReadOnlyList<MealEntry> cookable = [];
+    private IReadOnlyList<MealPart> ahead = [];
     private MealEntry? tonight;
     private MealEntry? next;
     private bool nextRoast;
@@ -223,6 +254,7 @@
         var planned = week.Entries.Where(e => e.Status == MealEntryStatus.Planned && Weeks.TryParse(e.Date, out _)).ToList();
         var dinners = planned.Where(e => e.Date == Weeks.ToText(today) && e.Slot == MealSlot.Dinner).ToList();
         cookable = Starts(dinners);
+        ahead = [.. week.EarlyParts.Where(p => p.Date == Weeks.ToText(today))];
         tonightDinners = dinners;
         tonight = dinners.FirstOrDefault();
         // Only tonight's own meals (not their dishes, which the meal's plan already cooks) with a time, so it's one plan each.
@@ -257,7 +289,7 @@
         {
             var plan = await Api.GetCookPlanAsync(recipe.Id, servings + meal.ExtraToFreeze, grams, doneness, ServeTimes.At(date, at, zone), null,
                 default, meal.Id, servings, meal.Picks);
-            var first = CookPlanText.Rows(plan, profile, zone).FirstOrDefault();
+            var first = CookPlanText.NextStart(plan, profile, zone);
             if (first is null) return null;
             var now = Clock.GetUtcNow();
             return (CookText.StartBy(first, now), first.Start < now.AddMinutes(-1), false);

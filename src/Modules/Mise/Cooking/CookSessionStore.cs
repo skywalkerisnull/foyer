@@ -14,7 +14,7 @@ namespace Mise.Server.Cooking;
 /// Reads and guards cook sessions. Every change to a session runs in one transaction that starts with
 /// <see cref="BumpAsync"/>, whose row lock serialises concurrent cooks; reads re-plan through <see cref="CookPlanner"/>.
 /// </summary>
-public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, TimeProvider clock, ISettings settings)
+public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, TimeProvider clock, ISettings settings, IZones zones)
 {
     public const string FinishedMessage = "This cook session has finished.";
 
@@ -65,8 +65,9 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     /// </summary>
     public async Task<CookPlan> PlanAsync(Guid id, CancellationToken ct)
     {
-        var session = await db.CookSessions.AsNoTracking().Include(s => s.Dishes).FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Cook session");
-        return Plan(session, await SourcesAsync([session], ct), clock.GetUtcNow());
+        var session = await db.CookSessions.AsNoTracking().Include(s => s.Dishes).Include(s => s.Steps).AsSplitQuery().FirstOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Cook session");
+        var sources = await SourcesAsync([session], ct);
+        return Plan(session, sources, (await DaysAsync([session], sources, ct)).GetValueOrDefault(session.Id), clock.GetUtcNow());
     }
 
     /// <summary>Active sessions started lately, newest first: how lately is the home's setting. Older ones still open by id.</summary>
@@ -74,7 +75,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     {
         var since = clock.GetUtcNow() - TimeSpan.FromHours(settings.Get(MiseSettings.CooksListed));
         var sessions = await db.CookSessions.AsNoTracking()
-            .Where(s => s.State == CookSessionEntity.Active && s.CreatedAt >= since)
+            .Where(s => s.State == CookSessionEntity.Active && (s.CreatedAt >= since || s.ServeTime >= since))
             .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
             .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes)
             .AsSplitQuery()
@@ -87,9 +88,10 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         var sources = await SourcesAsync(sessions, ct);
         var now = clock.GetUtcNow();
         var frozen = await WithFreezerAsync(sessions, ct);
+        var days = await DaysAsync(sessions, sources, ct);
         return sessions.Select(s =>
         {
-            var contract = ToContract(s, sources, now);
+            var contract = ToContract(s, sources, days.GetValueOrDefault(s.Id), now);
             if (s.MealEntryId is { } entryId && frozen.TryGetValue(entryId, out var with) && with.FinishRecipeId == s.RecipeId) contract.WithFreezer = with.Text;
             return contract;
         }).ToList();
@@ -120,25 +122,126 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         return sources;
     }
 
-    private CookPlan Plan(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, DateTimeOffset now)
+    /// <summary>For the sessions that go over days: whose usual times they go by, and what their planned meals know of each recipe's parts.</summary>
+    private async Task<Dictionary<Guid, SessionDays>> DaysAsync(IReadOnlyList<CookSessionEntity> sessions,
+        IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, CancellationToken ct)
+    {
+        var result = new Dictionary<Guid, SessionDays>();
+        foreach (var s in sessions.Where(s => s.Dishes.Select(d => d.RecipeId).Prepend(s.RecipeId).Any(r => LongWait.Splits(sources[r].Recipe))))
+        {
+            var starter = s.MealEntryId is null && s.StartedBy is { } by ? await db.People.AsNoTracking().Where(p => p.Id == by).Select(p => p.Subject).FirstOrDefaultAsync(ct) : null;
+            var entries = await PartEntriesAsync(s, ct);
+            var known = await CookOverDays.KnownAsync(db, [.. entries.Values], ct);
+            result[s.Id] = new SessionDays(Plans.MealParts.Days(settings, zones.Home, await CookOverDays.CookAsync(db, s.MealEntryId, starter, ct)),
+                entries.ToDictionary(e => e.Key, e => (IReadOnlyList<PartKnown>)[.. known[e.Value]]));
+        }
+
+        return result;
+    }
+
+    private sealed record SessionDays(OverDays Days, IReadOnlyDictionary<Guid, IReadOnlyList<PartKnown>> Known)
+    {
+        public OverDays For(Guid recipe) => Days with { Known = Known.GetValueOrDefault(recipe) ?? [] };
+    }
+
+    /// <summary>The planned meal or dish each of the session's recipes is, by recipe.</summary>
+    private async Task<Dictionary<Guid, Guid>> PartEntriesAsync(CookSessionEntity s, CancellationToken ct)
+    {
+        if (s.MealEntryId is not { } meal) return [];
+        var entries = new Dictionary<Guid, Guid> { [s.RecipeId] = meal };
+        foreach (var dish in await db.MealEntries.AsNoTracking().Where(m => m.WithEntryId == meal && m.RecipeId != null).OrderBy(m => m.PlacedAt).Select(m => new { m.Id, m.RecipeId }).ToListAsync(ct))
+            if (s.Dishes.Any(d => d.RecipeId == dish.RecipeId)) entries.TryAdd(dish.RecipeId!.Value, dish.Id);
+        return entries;
+    }
+
+    /// <summary>
+    /// Says on the session's planned meal that one of the plan's early parts was done, and when (null: it wasn't after all). Tracked, not saved. Returns the
+    /// meal or dish it's of; null when it isn't on the plan.
+    /// </summary>
+    public async Task<Guid?> SetPartDoneAsync(CookSessionEntity session, CookPlan plan, int part, DateTimeOffset? at, Guid? by, CancellationToken ct)
+    {
+        if (CookOverDays.Own(plan, part) is not var (dish, number)) return null;
+        var entries = await PartEntriesAsync(session, ct);
+        foreach (var (recipe, entry) in entries)
+        {
+            if (dish.Length > 0 ? !await db.Recipes.AnyAsync(r => r.Id == recipe && r.Title == dish, ct) : recipe != session.RecipeId) continue;
+            var row = await db.MealEntryParts.FindAsync([entry, (short)number], ct);
+            if (row is null && at is null) return entry;
+            row ??= db.MealEntryParts.Add(new MealEntryPartEntity { EntryId = entry, Number = (short)number }).Entity;
+            (row.DoneAt, row.DoneBy) = (at, at is null ? null : by);
+            return entry;
+        }
+
+        return null;
+    }
+
+    /// <summary>The meals being cooked at this moment: with an active session that isn't resting between parts.</summary>
+    public async Task<IReadOnlySet<Guid>> BeingCookedAsync(CancellationToken ct) =>
+        (await ActiveOfMealsAsync(null, ct)).Where(s => !s.Session.Resting).Select(s => s.Entity.MealEntryId!.Value).ToHashSet();
+
+    private async Task<IReadOnlyList<(CookSessionEntity Entity, CookSession Session)>> ActiveOfMealsAsync(IReadOnlyCollection<Guid>? meals, CancellationToken ct)
+    {
+        var active = await db.CookSessions.AsNoTracking().Where(s => s.State == CookSessionEntity.Active && s.MealEntryId != null && (meals == null || meals.Contains(s.MealEntryId.Value)))
+            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes).AsSplitQuery().ToListAsync(ct);
+        return [.. active.Zip(await ContractsAsync(active, ct))];
+    }
+
+    /// <summary>
+    /// A cook over days goes with its meal: <paramref name="serve"/> says when each of these is now served. Call inside the transaction that changes them, after saving;
+    /// tell the notifier of each returned once it's committed.
+    /// </summary>
+    public async Task<IReadOnlyList<(Guid Id, long Version)>> FollowAsync(IReadOnlyDictionary<Guid, DateTimeOffset> serve, CancellationToken ct)
+    {
+        var changed = new List<(Guid, long)>();
+        foreach (var (entity, session) in await ActiveOfMealsAsync([.. serve.Keys], ct))
+        {
+            var at = serve[entity.MealEntryId!.Value].ToUniversalTime();
+            if (session.Plan.Parts.Count == 0 || entity.ServeTime is null || entity.ServeTime == at) continue;
+            changed.Add((entity.Id, await BumpAsync(entity.Id, ct)));
+            await db.CookSessions.Where(s => s.Id == entity.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.ServeTime, at), ct);
+        }
+
+        return changed;
+    }
+
+    /// <summary>Finishes the cooks resting between parts whose meals are off the plan or had: there's nothing to carry on with. One being cooked is left, as any is. Call as <see cref="FollowAsync"/>.</summary>
+    public async Task<IReadOnlyList<(Guid Id, long Version)>> EndRestingAsync(IReadOnlyCollection<Guid> meals, CancellationToken ct)
+    {
+        var ended = new List<(Guid, long)>();
+        foreach (var (entity, session) in await ActiveOfMealsAsync(meals, ct))
+        {
+            if (!session.Resting) continue;
+            ended.Add((entity.Id, await BumpAsync(entity.Id, ct)));
+            var now = clock.GetUtcNow();
+            await db.CookSessions.Where(s => s.Id == entity.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.State, CookSessionEntity.Finished).SetProperty(x => x.FinishedAt, now), ct);
+        }
+
+        return ended;
+    }
+
+    private static CookPlan Plan(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, SessionDays? days, DateTimeOffset now)
     {
         var (recipe, profile) = sources[s.RecipeId];
         var main = new CookPlanInput(recipe, profile, s.Servings + s.ExtraToFreeze, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
             IngredientPicking.Load(s.Picks)) { Heats = new(s.OvenHeats ?? HeatingUp.Usual.Oven, s.AirFryerHeats ?? HeatingUp.Usual.AirFryer) };
-        return CookPlanner.Together(main, [.. s.Dishes.OrderBy(d => d.Position).Select(d => main with
+        if (days is not null) main = main with { Days = days.For(s.RecipeId) };
+        IReadOnlyList<CookPlanInput> dishes = [.. s.Dishes.OrderBy(d => d.Position).Select(d => main with
         {
+            Days = days?.For(d.RecipeId) ?? main.Days,
             // A roast dish cooks with the weight it started with; one with none (or whose recipe no longer asks) as before.
             Recipe = sources[d.RecipeId].Recipe, Profile = d.WeightGrams > 0 ? sources[d.RecipeId].Profile : null, Servings = d.Servings,
             WeightGrams = d.WeightGrams,
             Doneness = d.WeightGrams > 0 && sources[d.RecipeId].Profile is { } guide ? RoastCalculator.DonenessOr(guide, (Doneness)d.Doneness) : Doneness.Unspecified,
             Picks = IngredientPicking.Load(d.Picks),
-        })]);
+        })];
+        return days is null ? CookPlanner.Together(main, dishes)
+            : CookPlanner.Together(main, dishes, new CookedSoFar(s.StartPart, s.Steps.Where(x => x.DoneAt is not null).ToDictionary(x => (int)x.Number, x => x.DoneAt!.Value), s.PartStartedAt));
     }
 
-    private CookSession ToContract(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, DateTimeOffset now)
+    private CookSession ToContract(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, SessionDays? days, DateTimeOffset now)
     {
         var recipe = sources[s.RecipeId].Recipe;
-        var plan = Plan(s, sources, now);
+        var plan = Plan(s, sources, days, now);
 
         foreach (var step in s.Steps.Where(x => x.Number >= 1 && x.Number <= plan.Steps.Count))
         {
@@ -169,6 +272,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             MarkedCooked = s.MarkedCooked,
             FrozenBatchId = s.FrozenBatchId?.ToString() ?? "",
             Note = s.Note,
+            Resting = s.State == CookSessionEntity.Active && CookOverDays.Resting(plan),
         };
         contract.Cooks.AddRange(s.Cooks.OrderBy(c => c.JoinedAt).ThenBy(c => c.PersonId)
             .Select(c => new SessionCook { PersonId = c.PersonId.ToString(), JoinTime = Timestamp.FromDateTimeOffset(c.JoinedAt) }));

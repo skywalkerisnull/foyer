@@ -12,6 +12,7 @@
         @if (Model.Tonight is { } tonight)
         {
             <TonightCard Model="Model" Day="tonight" />
+            <AheadToday Parts="tonight.Parts" />
         }
 
         <div class="week-head">

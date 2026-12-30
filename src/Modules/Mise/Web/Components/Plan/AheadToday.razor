@@ -1,0 +1,16 @@
+@inject IZones Zones
+@* What's to do today for a meal on a later day, under Tonight on the plan and the Cook tab. *@
+@foreach (var part in Parts.Where(p => p.DoneTime is null && !Skip.Contains(p.EntryId)))
+{
+    <section class="ahead" aria-label="@part.Title">
+        <span class="ahead__what"><span class="t-h3">@part.Title</span><span class="t-small muted">@WaitText.PartLine(part, Zones.Home)</span></span>
+        <Button Href="@StartCookingModel.PrepUrl(part)" Icon="IconName.Flame" Variant="ButtonVariant.Secondary" aria-label="@($"Start cooking: {part.Title}")"
+                data-panel hx-get="@StartCookingModel.PrepUrl(part, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<MealPart> Parts { get; set; } = [];
+    /// <summary>Meals being cooked already, whose card says so.</summary>
+    [Parameter] public IReadOnlyCollection<string> Skip { get; set; } = [];
+}

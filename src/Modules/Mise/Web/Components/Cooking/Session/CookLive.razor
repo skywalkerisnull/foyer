@@ -48,6 +48,9 @@
                     <CookBackBar Model="Model" />
                 }
                 break;
+            case var _ when Model.Resting:
+                <CookResting Model="Model" />
+                break;
             default:
                 <CookStepView Model="Model" />
                 <CookBoard Model="Model" />

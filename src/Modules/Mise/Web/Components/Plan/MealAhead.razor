@@ -1,0 +1,32 @@
+@inject IZones Zones
+@* On a meal that takes several days (ADR-0011): what's done ahead for it and when, each a way to its day; and when it can't be ready in time, the soonest it could. *@
+@if (Entry.Parts.Count > 0)
+{
+    @if (WaitText.TooLate(Entry) is { } late)
+    {
+        <p class="part__late" role="note"><Icon Name="IconName.Warning" Size="16" /><span>@late. Cook it anyway, or move it.</span></p>
+    }
+    <ul class="meal-parts">
+        @foreach (var part in Entry.Parts)
+        {
+            <li class="@(part.DoneTime is null ? null : "muted")">
+                <Icon Name="@(part.DoneTime is null ? IconName.Timer : IconName.Check)" Size="16" />
+                <a class="text-link" href="@Link(part, false)" data-panel hx-get="@Link(part, true)" hx-target="#panel-host" hx-swap="innerHTML">@(part.Name.Length > 0 ? part.Name : part.Number == 1 ? "Start it" : "Next step")@(part.DoneTime is null ? $": {When(part)}" : ": done")</a>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public MealEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public PlanWays Ways { get; set; } = null!;
+
+    private string When(MealPart part) => $"{CookPlanText.Dated(part.StartTime.ToDateTimeOffset(), Zones.Home)}, {CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), Zones.Home)}";
+
+    private string Link(MealPart part, bool fragment)
+    {
+        if (!Weeks.TryParse(part.Date, out var day)) return "/mise/plan";
+        var week = Weeks.ToText(Weeks.StartOf(day, Ways.WeekStarts));
+        return fragment ? PlanLinks.DayFragment(week, day) : PlanLinks.Day(week, day);
+    }
+}

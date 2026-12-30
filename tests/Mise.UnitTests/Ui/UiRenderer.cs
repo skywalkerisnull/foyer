@@ -22,6 +22,8 @@ internal static class UiRenderer
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<ISettings>(new Chosen());
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<IZones>(new Brisbane());
         configure?.Invoke(services);
         services.AddSingleton<AntiforgeryStateProvider, TestAntiforgeryStateProvider>();
         await using var provider = services.BuildServiceProvider();
@@ -46,6 +48,13 @@ internal static class UiRenderer
 
     /// <summary>A text-only <see cref="RenderFragment"/> for ChildContent-style parameters.</summary>
     public static RenderFragment Text(string text) => b => b.AddContent(0, text);
+
+    private sealed class Brisbane : IZones
+    {
+        public TimeZoneInfo Home { get; } = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
+        public Task<TimeZoneInfo> OfAsync(System.Security.Claims.ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(Home);
+        public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => Task.FromResult(Home);
+    }
 
     private sealed class TestAntiforgeryStateProvider : AntiforgeryStateProvider
     {

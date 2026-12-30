@@ -27,6 +27,7 @@ public static class StepTimingText
             RoastStage.Rest => "Roast guide · rest",
             _ => "Roast guide",
         },
+        StepTimingKind.LongWait => WaitText.Pill(timing),
         _ => null,
     };
 

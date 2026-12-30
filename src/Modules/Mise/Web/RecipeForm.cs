@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using Mise.Contracts.Recipes.V1;
+using Mise.Server.Cooking;
 using Mise.Server.Recipes;
 
 namespace Mise.Server.Web;
@@ -33,7 +34,7 @@ public sealed class RecipeForm
     /// <summary>The part of a meal it usually is (<c>Course</c>'s number); 0 when nobody has said.</summary>
     public int Course { get; set; }
 
-    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}" or "delete:{i}" (0-based), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
+    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
     public string? Command { get; set; }
 
     /// <summary>"Make this a choice": followed by the ingredient line to write as a "Pick one from" group.</summary>
@@ -129,7 +130,7 @@ public sealed class RecipeForm
         var colon = command.IndexOf(':');
         if (colon < 0) return false;
         var verb = command[..colon];
-        if (verb is not ("up" or "down" or "delete")) return false;
+        if (verb is not ("up" or "down" or "delete" or "wait")) return false;
         if (!int.TryParse(command[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var i) || i >= Steps.Count) return true;
 
         switch (verb)
@@ -139,6 +140,9 @@ public sealed class RecipeForm
                 break;
             case "down" when i < Steps.Count - 1:
                 (Steps[i], Steps[i + 1]) = (Steps[i + 1], Steps[i]);
+                break;
+            case "wait" when LongWaitPhrases.In(Steps[i].Text) is { } wait:
+                Steps[i].Take(wait);
                 break;
             case "delete":
                 Steps.RemoveAt(i);
@@ -184,6 +188,16 @@ public sealed class StepRow
     public int? PlusMinutes { get; set; }
     /// <summary>Roast guide: which stage of the guide times this step.</summary>
     public RoastStage Stage { get; set; } = RoastStage.Oven;
+    /// <summary>Long wait: how long it's best left, in <see cref="WaitUnit"/>s.</summary>
+    public double? Wait { get; set; }
+    /// <summary>Long wait: the least and the most it can be; blank is the same as <see cref="Wait"/>.</summary>
+    public double? WaitAtLeast { get; set; }
+    public double? WaitAtMost { get; set; }
+    /// <summary>1440 for days, 60 for hours.</summary>
+    public int WaitUnit { get; set; } = 1440;
+    public WaitPlace WaitPlace { get; set; } = WaitPlace.Unspecified;
+    /// <summary>Long wait: what the steps before it come to, "Make the dough".</summary>
+    public string? PartName { get; set; }
     /// <summary>What the step cooks in, for the cook plan's temperature changes. Unspecified is none.</summary>
     public Appliance Appliance { get; set; } = Appliance.Unspecified;
     /// <summary>The appliance's °C for the step. Blank is 0: whatever it is already at. Dropped on save with no appliance.</summary>
@@ -213,8 +227,24 @@ public sealed class StepRow
                 row.Rule = StepTimingKind.RoastGuide;
                 row.Stage = t.RoastStage == RoastStage.Unspecified ? RoastStage.Oven : t.RoastStage;
                 break;
+            case StepTimingKind.LongWait:
+                row.Take(t);
+                break;
         }
         return row;
+    }
+
+    /// <summary>Makes the step this long wait, in days when it's whole days and hours otherwise.</summary>
+    public void Take(StepTiming wait)
+    {
+        var w = LongWait.Of(wait)!;
+        Rule = StepTimingKind.LongWait;
+        WaitUnit = w.Minutes % 1440 == 0 && w.Shortest % 1440 == 0 && w.Longest % 1440 == 0 ? 1440 : 60;
+        Wait = w.Minutes / (double)WaitUnit;
+        WaitAtLeast = w.Shortest == w.Minutes ? null : w.Shortest / (double)WaitUnit;
+        WaitAtMost = w.Longest == w.Minutes ? null : w.Longest / (double)WaitUnit;
+        WaitPlace = wait.WaitPlace;
+        if (wait.PartName.Length > 0) PartName = wait.PartName;
     }
 
     /// <summary>The step as the API takes it: trimmed text, only the chosen rule's fields, and a temperature only with an appliance.</summary>
@@ -231,6 +261,13 @@ public sealed class StepRow
         StepTimingKind.Fixed => new StepTiming { Kind = StepTimingKind.Fixed, Minutes = Minutes ?? 0 },
         StepTimingKind.PerKg => new StepTiming { Kind = StepTimingKind.PerKg, MinutesPerKg = MinutesPerKg ?? 0, PlusMinutes = PlusMinutes ?? 0 },
         StepTimingKind.RoastGuide => new StepTiming { Kind = StepTimingKind.RoastGuide, RoastStage = Stage == RoastStage.Unspecified ? RoastStage.Oven : Stage },
+        StepTimingKind.LongWait => new StepTiming
+        {
+            Kind = StepTimingKind.LongWait, WaitMinutes = InMinutes(Wait), ShortestMinutes = InMinutes(WaitAtLeast), LongestMinutes = InMinutes(WaitAtMost), WaitPlace = WaitPlace, PartName = PartName?.Trim() ?? "",
+        },
         _ => new StepTiming { Kind = StepTimingKind.None },
     };
+
+    /// <summary>A wait in minutes; anything silly comes out as too long, which the API refuses with the step's number.</summary>
+    private int InMinutes(double? typed) => typed is > 0 and var n ? (int)Math.Min(Math.Round(n * (WaitUnit == 60 ? 60 : 1440)), LongWait.Most + 1) : 0;
 }

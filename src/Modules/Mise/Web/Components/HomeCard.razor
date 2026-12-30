@@ -21,7 +21,11 @@
             <p>and @other.RecipeTitle</p>
         }
         <div class="btns">
-            @if (cooking is not null)
+            @if (cooking is { Resting: true })
+            {
+                <a class="btn p" href="/mise/cook/sessions/@cooking.Id">Carry on</a>
+            }
+            else if (cooking is not null)
             {
                 <a class="btn p" href="/mise/cook">Cooking now</a>
             }
@@ -32,11 +36,18 @@
             <a class="btn" href="/mise/plan">See the week</a>
         </div>
     }
+    @foreach (var part in ahead)
+    {
+        <p class="n">Today, for later</p>
+        <p>@part.Title · @CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), Zones.Home)</p>
+        <div class="btns"><a class="btn" href="@StartCookingModel.PrepUrl(part)">Start cooking</a></div>
+    }
 </section>
 
 @code {
     private IReadOnlyList<MealEntry> all = [];
     private IReadOnlyList<MealEntry> dinners = [];
+    private IReadOnlyList<MealPart> ahead = [];
     private CookSession? cooking;
     private string? serve;
 
@@ -50,6 +61,7 @@
         all = [.. (await week).Entries.Where(e => e.Status == MealEntryStatus.Planned && e.Date == Weeks.ToText(today) && e.Slot == MealSlot.Dinner)];
         dinners = [.. all.Where(e => e.WithEntryId.Length == 0)];
         cooking = sessions.FirstOrDefault(s => all.Any(e => e.Id == s.MealEntryId));
+        ahead = [.. (await week).EarlyParts.Where(p => p.Date == Weeks.ToText(today) && p.DoneTime is null && sessions.All(s => s.MealEntryId != p.EntryId))];
         serve = dinners.Count > 0 ? MealText.ServeClock(dinners[0]) : null;
     }
 }

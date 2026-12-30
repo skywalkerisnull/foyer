@@ -14,7 +14,16 @@ public sealed record StepInput([property: Description("What to do. Write {flour}
     [property: Description("For meat timed by weight: minutes per kilo. Minutes is then added on top.")] double MinutesPerKg = 0,
     [property: Description("For a recipe with a roasting guide: the stage of the roast this step is, timed by the guide.")] Stage? Roast = null,
     [property: Description("What the step cooks in, so the cook plan can say when to turn it on or change its temperature. Leave out to keep what an unchanged step had; None for the stove, the bench or anything else.")] CooksIn? CooksIn = null,
-    [property: Description("The temperature for the step in °C, 30 to 300, as the household's own appliance reads. 0 for whatever it's already at. Only with CooksIn.")] int Celsius = 0);
+    [property: Description("The temperature for the step in °C, 30 to 300, as the household's own appliance reads. 0 for whatever it's already at. Only with CooksIn.")] int Celsius = 0,
+    [property: Description("For a step that then waits for hours or days with nothing to do (dough in the fridge, a brine): how long it's best left, in minutes, 60 to 40320. It splits the recipe into parts, each on its own day on the plan. Instead of Minutes.")] int WaitMinutes = 0,
+    [property: Description("The least and the most the wait can be, in minutes, when it's flexible. 0 is the same as WaitMinutes.")] int WaitAtLeast = 0,
+    int WaitAtMost = 0,
+    WaitsIn? WaitsIn = null,
+    [property: Description("What the steps before the wait come to, as a reminder would say it: Make the dough.")] string PartName = "");
+
+/// <summary>Where a long wait is.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<WaitsIn>))]
+public enum WaitsIn { Fridge = 1, Bench }
 
 /// <summary>What a step cooks in, when the cook plan should keep track of its temperature.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<CooksIn>))]
@@ -204,7 +213,7 @@ internal sealed class RecipeTools(MiseApiClient api)
 
     [Rpc("GetCookPlan", "GetRecipe")]
     [McpServerTool(Name = "get_cook_plan", Title = "When to do what", ReadOnly = true, OpenWorld = false)]
-    [Description("A recipe's ingredients scaled to the servings and each step's clock time, worked back from when to eat (or forward from now). Roasts need the weight.")]
+    [Description("A recipe's ingredients scaled to the servings and each step's clock time, worked back from when to eat (or forward from now). Roasts need the weight. A recipe with a long wait comes in parts, each with its day; readyTime is there when it can't be ready by serveAt.")]
     public async Task<string> CookPlan(
         string recipeId,
         [Description("0 for the recipe's own.")] int servings = 0,
@@ -215,9 +224,10 @@ internal sealed class RecipeTools(MiseApiClient api)
         [Description(McpPicks.Description)] string[]? picks = null,
         [Description(McpPicks.WithDescription)] string[]? withRecipeIds = null,
         [Description(McpPicks.WithWeightsDescription)] int[]? withWeightGrams = null,
+        [Description(McpPicks.PartDescription)] int startPart = 0,
         CancellationToken ct = default) =>
         McpJson.Of(await api.GetCookPlanAsync(recipeId, servings, weightGrams, doneness.ToDoneness(), serveAt, null, ct, mealId, picks: McpPicks.Of(picks),
-            extraDishes: McpPicks.With(withRecipeIds, withWeightGrams)));
+            extraDishes: McpPicks.With(withRecipeIds, withWeightGrams), startPart: startPart));
 
     private async Task<Recipe> FindAsync(string id, CancellationToken ct) =>
         await api.GetRecipeAsync(id, ct) ?? throw new McpException("Not found: check the id with search_recipes.");
@@ -227,12 +237,16 @@ internal sealed class RecipeTools(MiseApiClient api)
         // A step given back as it reads is the step as it was written, amounts by name and all.
         bool Same(RecipeStep b) => b.Text == step.Text.Trim() || b.ShownText == step.Text.Trim();
         var same = before.FirstOrDefault(Same);
-        var result = step is { Minutes: <= 0, MinutesPerKg: <= 0, Roast: null } && before.FirstOrDefault(b => Same(b) && b.Timing?.Kind is StepTimingKind.PerKg or StepTimingKind.RoastGuide) is { } kept
+        var result = step is { Minutes: <= 0, MinutesPerKg: <= 0, Roast: null, WaitMinutes: <= 0 } && before.FirstOrDefault(b => Same(b) && b.Timing?.Kind is StepTimingKind.PerKg or StepTimingKind.RoastGuide or StepTimingKind.LongWait) is { } kept
             ? new RecipeStep { Text = kept.Text, Timing = kept.Timing.Clone() }
             : new RecipeStep
             {
                 Text = same?.Text ?? step.Text,
                 Timing = step.Roast is { } stage ? new StepTiming { Kind = StepTimingKind.RoastGuide, RoastStage = (RoastStage)stage }
+                    : step.WaitMinutes > 0 ? new StepTiming
+                    {
+                        Kind = StepTimingKind.LongWait, WaitMinutes = step.WaitMinutes, ShortestMinutes = step.WaitAtLeast, LongestMinutes = step.WaitAtMost, WaitPlace = (WaitPlace)(step.WaitsIn ?? 0), PartName = step.PartName,
+                    }
                     : step.MinutesPerKg > 0 ? new StepTiming { Kind = StepTimingKind.PerKg, MinutesPerKg = step.MinutesPerKg, PlusMinutes = step.Minutes }
                     : step.Minutes > 0 ? new StepTiming { Kind = StepTimingKind.Fixed, Minutes = step.Minutes } : new StepTiming { Kind = StepTimingKind.None },
             };

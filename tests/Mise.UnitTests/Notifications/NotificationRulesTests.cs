@@ -100,7 +100,7 @@ public class NotificationRulesTests
     {
         Assert.Equal(NotificationKinds.All.Count, NotificationKinds.All.Select(k => k.Id).Distinct().Count());
         Assert.All(NotificationKinds.All, k => Assert.Matches("^[a-z_]{1,40}$", k.Id));
-        Assert.Equal(["start_by", "cook_timers", "plan_activity", "thaw"], NotificationKinds.All.Select(k => k.Id));
+        Assert.Equal(["start_by", "early_steps", "cook_timers", "plan_activity", "thaw"], NotificationKinds.All.Select(k => k.Id));
         Assert.All(NotificationKinds.All, k => Assert.True(k.DefaultOn));
     }
 
