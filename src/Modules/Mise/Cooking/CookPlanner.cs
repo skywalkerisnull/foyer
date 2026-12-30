@@ -15,7 +15,15 @@ public sealed record CookPlanInput(Recipe Recipe, RoastProfile? Profile, int Ser
     DateTimeOffset? ServeTime, DateTimeOffset? StartTime, DateTimeOffset Now, IngredientPicks? Picks = null)
 {
     public HeatingUp Heats { get; init; } = HeatingUp.Usual;
+    /// <summary>How a recipe with a long wait goes on its days; one without takes no notice of it.</summary>
+    public OverDays Days { get; init; } = new();
 }
+
+/// <summary>What a meal cooked over days has had done, by the whole plan's own numbers.</summary>
+/// <param name="StartPart">The part it was started at: those before it were over already.</param>
+/// <param name="WaitsDone">When each long wait's step was ticked, by step number.</param>
+/// <param name="StartedAt">When <paramref name="StartPart"/> was started; null when it's worked back from the serve time.</param>
+public sealed record CookedSoFar(int StartPart, IReadOnlyDictionary<int, DateTimeOffset> WaitsDone, DateTimeOffset? StartedAt = null);
 
 /// <summary>How many minutes this home's oven and air fryer take to heat up.</summary>
 public sealed record HeatingUp(int Oven, int AirFryer)
@@ -33,7 +41,7 @@ public sealed record HeatingUp(int Oven, int AirFryer)
 /// Roast guide steps are pinned to the roast's clock times; the others are walked back from the serve time, each
 /// ending where the next one starts and never later than a pinned step's start. Pure: phase 5's cook sessions reuse it.
 /// </summary>
-public static class CookPlanner
+public static partial class CookPlanner
 {
     /// <summary>A weight is asked for when the recipe links a roast guide or has a per-kg step.</summary>
     /// <remarks>Roast guide steps need one only through the guide: without a guide they are untimed.</remarks>
@@ -46,7 +54,8 @@ public static class CookPlanner
         if (input.Servings is < 0 or > 100) errors["servings"] = "Servings must be between 1 and 100.";
         if (NeedsWeight(input.Recipe) && input.WeightGrams is < 100 or > 15000) errors["weight_grams"] = "Weigh it between 0.1 and 15 kg.";
         if (input.Profile is { } profile && DonenessError(profile, input.Doneness) is { } doneness) errors["doneness"] = doneness;
-        if (input.ServeTime is not null && input.StartTime is not null) errors["serve_time"] = "Give a serve time or a start time, not both.";
+        // Over days, an early part starts at one time and the meal is eaten at another.
+        if (input.ServeTime is not null && input.StartTime is not null && !LongWait.Splits(input.Recipe)) errors["serve_time"] = "Give a serve time or a start time, not both.";
         if (input.Picks is { } picks && picks.Names.Count > Recipes.IngredientPicking.MaxPicks) errors["picks"] = "Pick at most 100 things.";
         return errors;
     }
@@ -64,6 +73,13 @@ public static class CookPlanner
         var servings = input.Servings > 0 ? input.Servings : recipe.Servings;
         var scale = recipe.Servings > 0 && servings > 0 ? (double)servings / recipe.Servings : 1;
         var grams = NeedsWeight(recipe) ? input.WeightGrams : 0;
+
+        if (LongWait.Splits(recipe))
+        {
+            var over = OverDaysPlan(input, servings, scale, grams);
+            Heat(over, over.Roast is { } meat && input.Profile is { } guide ? [new Roasting(meat, guide, recipe.Title, true)] : [], recipe.Title, input.Heats);
+            return over;
+        }
 
         // The plan is the same shape whatever the clock says, so lay it out against the serve time; when working
         // forward, lay it out once against the start, measure the lead time, and lay it out again.
@@ -91,9 +107,11 @@ public static class CookPlanner
     {
         if (dishes.Count == 0) return Plan(main);
         List<CookPlanInput> inputs = [main, .. dishes];
+        var overDays = inputs.Any(i => LongWait.Splits(i.Recipe));
         var start = main.StartTime ?? main.Now;
         var serve = main.ServeTime ?? inputs.Select(i => Plan(i with { ServeTime = null, StartTime = start }).ServeTime.ToDateTimeOffset()).Max();
-        var plans = inputs.Select(i => Plan(i with { ServeTime = serve, StartTime = null })).ToList();
+        // Over days, the part that was started keeps when it was.
+        var plans = inputs.Select(i => Plan(i with { ServeTime = serve, StartTime = !LongWait.Splits(i.Recipe) ? null : main.ServeTime is null ? start : i.StartTime })).ToList();
 
         var meal = plans[0].Clone();
         meal.Steps.Clear();
@@ -109,16 +127,10 @@ public static class CookPlanner
             });
         }
 
+        // Over days, what's done moves the times but must never renumber the steps, so their order is that of the waits as the recipes like them.
         var next = new int[plans.Count];
-        while (true)
+        foreach (var d in Order(overDays ? [.. inputs.Select(i => Nominal(i, serve))] : plans))
         {
-            var d = -1;
-            for (var i = 0; i < plans.Count; i++)
-            {
-                if (next[i] < plans[i].Steps.Count && (d < 0 || plans[i].Steps[next[i]].StartTime.ToDateTimeOffset() < plans[d].Steps[next[d]].StartTime.ToDateTimeOffset())) d = i;
-            }
-
-            if (d < 0) break;
             var step = plans[d].Steps[next[d]++].Clone();
             step.Number = meal.Steps.Count + 1;
             step.Dish = inputs[d].Recipe.Title;
@@ -126,6 +138,7 @@ public static class CookPlanner
             meal.Steps.Add(step);
         }
 
+        if (overDays) JoinParts(meal, plans, inputs);
         var begins = plans.Min(p => p.StartTime.ToDateTimeOffset());
         meal.StartTime = Timestamp.FromDateTimeOffset(begins);
         meal.TotalMinutes = (int)Math.Round((serve - begins).TotalMinutes, MidpointRounding.AwayFromZero);
@@ -139,6 +152,25 @@ public static class CookPlanner
 
         Heat(meal, roasts, main.Recipe.Title, main.Heats);
         return meal;
+    }
+
+    /// <summary>Whose step comes next, over and over: the earliest to start, the earlier recipe on a tie.</summary>
+    private static List<int> Order(IReadOnlyList<CookPlan> plans)
+    {
+        var order = new List<int>();
+        var next = new int[plans.Count];
+        while (true)
+        {
+            var d = -1;
+            for (var i = 0; i < plans.Count; i++)
+            {
+                if (next[i] < plans[i].Steps.Count && (d < 0 || plans[i].Steps[next[i]].StartTime.ToDateTimeOffset() < plans[d].Steps[next[d]].StartTime.ToDateTimeOffset())) d = i;
+            }
+
+            if (d < 0) return order;
+            order.Add(d);
+            next[d]++;
+        }
     }
 
     private sealed record Use(Appliance Appliance, int Celsius, DateTimeOffset From, DateTimeOffset To, string Dish, bool Announced);
@@ -177,9 +209,10 @@ public static class CookPlanner
             uses.Add(new Use(s.Appliance, s.Celsius, from, from.AddMinutes(s.Minutes), stepDish, false));
         }
 
-        foreach (var appliance in uses.Select(u => u.Appliance).Distinct().Order())
+        // Between one day's cooking and the next the oven is off; other plans are one stretch. Stable: the plan's order on a tie.
+        foreach (var (appliance, mine) in uses.Select(u => u.Appliance).Distinct().Order()
+            .SelectMany(a => Stretches([.. uses.Where(u => u.Appliance == a).OrderBy(u => u.From)], plan.Parts.Count > 0).Select(m => (a, m))))
         {
-            var mine = uses.Where(u => u.Appliance == appliance).OrderBy(u => u.From).ToList(); // stable: the plan's order on a tie
             var setting = 0;
             var setBy = "";
             var started = new List<Use>();
@@ -230,6 +263,25 @@ public static class CookPlanner
         plan.Heat.AddRange(ordered);
     }
 
+    private static readonly TimeSpan LeftOnAtMost = TimeSpan.FromHours(4);
+
+    private static IEnumerable<List<Use>> Stretches(List<Use> uses, bool overDays)
+    {
+        var stretch = new List<Use>();
+        foreach (var use in uses)
+        {
+            if (overDays && stretch.Count > 0 && use.From - stretch.Max(u => u.To) > LeftOnAtMost)
+            {
+                yield return stretch;
+                stretch = [];
+            }
+
+            stretch.Add(use);
+        }
+
+        if (stretch.Count > 0) yield return stretch;
+    }
+
     private static CookPlan Build(CookPlanInput input, int servings, double scale, int grams, DateTimeOffset serve)
     {
         var recipe = input.Recipe;
@@ -274,6 +326,13 @@ public static class CookPlanner
         var firstTimed = timed.Count > 0 ? timed[0] : steps.Count;
         for (var i = 0; i < firstTimed; i++) starts[i] = planStart;
 
+        return Made(input, servings, scale, grams, roast, planStart, serve, steps, starts);
+    }
+
+    private static CookPlan Made(CookPlanInput input, int servings, double scale, int grams, RoastPlan? roast, DateTimeOffset planStart, DateTimeOffset serve,
+        IReadOnlyList<Timed> steps, IReadOnlyList<DateTimeOffset> starts)
+    {
+        var recipe = input.Recipe;
         var plan = new CookPlan
         {
             RecipeId = recipe.Id,

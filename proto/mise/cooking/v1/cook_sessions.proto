@@ -45,7 +45,8 @@ service CookSessionService {
     };
   }
 
-  // Lists the active sessions started in the last 24 hours, newest first. Older active
+  // Lists the active sessions started in the last 24 hours, or over days and not yet past their
+  // serve time by that much, newest first. Older active
   // sessions drop off the list but still open by id and can still be finished.
   rpc ListCookSessions(ListCookSessionsRequest) returns (ListCookSessionsResponse) {
     option (google.api.http) = {get: "/v1/cook-sessions"};
@@ -80,7 +81,9 @@ service CookSessionService {
     };
   }
 
-  // Ticks a step done by the caller, clearing its claim; or, with reopen, undoes that.
+  // Ticks a step done by the caller, clearing its claim; or, with reopen, undoes that. A long wait
+  // done finishes its part: the part's other steps are done with it and its timers stop, the wait
+  // counts from now, and the planned meal's part is done too (undone again with reopen).
   rpc CompleteCookStep(CompleteCookStepRequest) returns (CompleteCookStepResponse) {
     option (google.api.http) = {
       post: "/v1/cook-sessions/{session_id}/steps/{number}:complete"
@@ -209,7 +212,7 @@ message CookTimer {
   string started_by_person_id = 8;
 }
 
-// A shared cook of one recipe. Fields 19 and up are free (phase 6 needs none).
+// A shared cook of one recipe. Fields 22 and up are free.
 message CookSession {
   // The session's id.
   string id = 1;
@@ -255,6 +258,9 @@ message CookSession {
   // When the planned meal is a freezer meal this recipe finishes, what comes out of the freezer: the batch's name,
   // and its part when only part was frozen ("Bolognese ragu (Just the ragu, no pasta)"). Empty otherwise. Output only.
   string with_freezer = 20;
+  // Whether it's waiting between parts (CookPlan.parts): one is finished and nothing of the next has been done. It isn't
+  // being cooked now; the plan says when its next part is. Doing any step of that part carries on. Output only.
+  bool resting = 21;
 }
 
 message StartCookSessionRequest {
@@ -303,6 +309,10 @@ message StartCookSessionRequest {
   // with only_this_recipe. Nothing is planned or bought for them, and finishing the session marks
   // none of them cooked.
   repeated AdHocDish extra_dishes = 13;
+  // For a recipe with a long wait: the part to start at, as in GetCookPlan. The steps of the parts before it are done
+  // already. With an earlier part than the last, start_time is when that part starts and serve_time may be given too;
+  // without a serve time the session works one out and keeps it.
+  int32 start_part = 14;
 }
 
 message StartCookSessionResponse {
@@ -323,7 +333,7 @@ message GetCookSessionResponse {
 message ListCookSessionsRequest {}
 
 message ListCookSessionsResponse {
-  // Active sessions started in the last 24 hours, newest first.
+  // The active sessions, newest first.
   repeated CookSession sessions = 1;
 }
 

@@ -171,6 +171,20 @@ enum StepTimingKind {
   // roast (StepTiming.roast_stage). Needs the recipe to link a roast guide. If the guide
   // is later deleted the step keeps this kind and is treated as untimed.
   STEP_TIMING_KIND_ROAST_GUIDE = 4;
+  // A long wait: hours or days with nothing to do (dough in the fridge, a brine, a slow
+  // rise), StepTiming.wait_minutes and on. It ends one hands-on part of the recipe and the
+  // steps after it are the next, planned for their own day. It has no timer.
+  STEP_TIMING_KIND_LONG_WAIT = 5;
+}
+
+// Where a LONG_WAIT step waits.
+enum WaitPlace {
+  // Not said.
+  WAIT_PLACE_UNSPECIFIED = 0;
+  // In the fridge.
+  WAIT_PLACE_FRIDGE = 1;
+  // Out on the bench.
+  WAIT_PLACE_BENCH = 2;
 }
 
 // Which stage of a roast guide times a ROAST_GUIDE step.
@@ -199,6 +213,20 @@ message StepTiming {
   // ROAST_GUIDE: which stage of the roast guide times the step. Unspecified on input
   // means oven.
   RoastStage roast_stage = 5;
+  // LONG_WAIT: how long it's best left, in minutes, 60 to 40320 (28 days). A day is 1440:
+  // days are counted on the clock, so it still ends at the same time of day when the clocks change.
+  int32 wait_minutes = 6;
+  // LONG_WAIT: the least it can be left, 60 to wait_minutes. 0 on input means wait_minutes;
+  // never 0 on output.
+  int32 shortest_minutes = 7;
+  // LONG_WAIT: the most it can be left, wait_minutes to 40320. 0 on input means wait_minutes;
+  // never 0 on output. A recipe's waits together are at most 40320 at their longest.
+  int32 longest_minutes = 8;
+  // LONG_WAIT: where it waits.
+  WaitPlace wait_place = 9;
+  // LONG_WAIT: what the steps before it come to, for the plan and its reminders, e.g. "Make
+  // the dough" (at most 60 characters). Empty: the plan says "Start" instead.
+  string part_name = 10;
 }
 
 // One ingredient line of a recipe.

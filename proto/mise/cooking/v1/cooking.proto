@@ -268,6 +268,10 @@ message GetCookPlanRequest {
   // at most 10 other dishes with it."), each an existing recipe other than recipe_id, given once.
   // Nothing is planned or bought for them. Send these with the POST form of this call.
   repeated AdHocDish extra_dishes = 11;
+  // For a recipe with a long wait (STEP_TIMING_KIND_LONG_WAIT): the part being started, 1 to the plan's part count
+  // (CookPlanPart.number); the ones before it are taken as done. 0 means the first the meal hasn't had done. start_time
+  // is then when that part starts, and serve_time may be given with it, unless it's the last part.
+  int32 start_part = 12;
 }
 
 // A recipe cooked alongside the main one that isn't a planned dish of its meal (GetCookPlan and
@@ -303,7 +307,7 @@ message GetCookPlanResponse {
 
 // A recipe worked out for one cook: scaled ingredients and its steps on the clock. A cook
 // session (cook_sessions.proto) carries one, re-planned on every read. For a meal of several dishes it covers them all:
-// steps from every recipe in clock order, and each recipe's ingredients in turn. Fields 14 and up are free.
+// steps from every recipe in clock order, and each recipe's ingredients in turn. Fields 18 and up are free.
 message CookPlan {
   // The recipe's id.
   string recipe_id = 1;
@@ -340,6 +344,31 @@ message CookPlan {
   // Two steps wanting one appliance at different temperatures at the same time. The
   // appliance stays where the earlier one set it.
   repeated HeatClash clashes = 15;
+  // The hands-on parts, when a long wait (STEP_TIMING_KIND_LONG_WAIT) splits the cooking over days; empty otherwise.
+  // Each has a day and time, worked back from serve_time within what the waits allow, at the home's time of day for
+  // early steps where it can be. start_time is then when the part being started starts.
+  repeated CookPlanPart parts = 16;
+  // Set when the waits can't be done by serve_time: the soonest it could be served, at the same time of day. It's a
+  // warning, never a refusal.
+  google.protobuf.Timestamp ready_time = 17;
+}
+
+// One hands-on part of a plan that goes over days: the steps up to and including a long wait, or those after the last.
+message CookPlanPart {
+  // 1-based, in the order they're done. The last is every dish's last part together.
+  int32 number = 1;
+  // What it comes to, e.g. "Make the dough"; empty when the recipe doesn't say, and for the last.
+  string name = 2;
+  // The dish it's for, when several are cooked together; empty for the last part and for a recipe by itself.
+  string dish = 3;
+  // When it starts.
+  google.protobuf.Timestamp start_time = 4;
+  // When its hands-on steps are over and its wait starts; the serve time for the last.
+  google.protobuf.Timestamp end_time = 5;
+  // When it was really finished. Unset until then.
+  google.protobuf.Timestamp done_time = 6;
+  // When its wait is over and the dish's next part starts. Unset for the last.
+  google.protobuf.Timestamp wait_end_time = 7;
 }
 
 // One recipe of a meal cooked together. Its ingredients follow those of the dishes before it in CookPlan.ingredients.
@@ -385,7 +414,7 @@ message CookPlanDish {
 }
 
 // One method step of a cook plan. Fields 8 to 10 are filled only inside a cook session.
-// Fields 12 and up are free.
+// Fields 16 and up are free.
 message CookStep {
   // 1-based position in the method, or in the whole meal's steps.
   int32 number = 1;
@@ -419,4 +448,8 @@ message CookStep {
   // The step's appliance and temperature, as the recipe gives them.
   mise.recipes.v1.Appliance appliance = 12;
   int32 celsius = 13;
+  // The part it belongs to (CookPlanPart.number). 0 in a plan without parts.
+  int32 part = 14;
+  // For a long wait, when it's over: the start of its dish's next part, or the serve time. minutes is 0, as it has no timer.
+  google.protobuf.Timestamp wait_end_time = 15;
 }

@@ -223,6 +223,29 @@ service MealPlanService {
     };
   }
 
+  // Sets when one early part of a planned meal is done (MealPart), or, with date empty, goes back to where the plan puts
+  // it. Anyone in the household may. The parts after it follow. INVALID_ARGUMENT on time outside what the recipe's waits
+  // allow, saying what they do; NOT_FOUND for no such part; FAILED_PRECONDITION once the meal is cooked or skipped, or
+  // the part is done.
+  rpc MoveMealPart(MoveMealPartRequest) returns (MoveMealPartResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}/parts/{number}:move"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
+  // Says one early part of a planned meal has been done (or not after all). The wait after it, and so the parts that
+  // follow, count from when it was. The parts before it are done with it. Anyone in the household may. NOT_FOUND for no such part; FAILED_PRECONDITION once
+  // the meal is cooked or skipped.
+  rpc SetMealPartDone(SetMealPartDoneRequest) returns (SetMealPartDoneResponse) {
+    option (google.api.http) = {
+      post: "/v1/meal-entries/{id}/parts/{number}:done"
+      body: "*"
+      response_body: "entry"
+    };
+  }
+
   // Sets how many extra portions a planned RECIPE meal cooks for the freezer (0 to 100), on top
   // of what it serves; the shopping list buys for them and cooking it freezes them as a batch.
   // Needs its permission. Refused (FAILED_PRECONDITION) once the meal is cooked or skipped; INVALID_ARGUMENT
@@ -333,6 +356,43 @@ message Week {
   repeated MealEntry entries = 2;
   // When the week's shopping list was marked shopped; unset if it hasn't been.
   google.protobuf.Timestamp shopped_time = 3;
+  // The early parts done on this week's days, for meals of this week or a later one, in time order. Output only.
+  repeated MealPart early_parts = 4;
+}
+
+// A hands-on part of a planned meal that's done on an earlier day than the rest: its recipe has a long wait
+// (mise.recipes.v1 STEP_TIMING_KIND_LONG_WAIT) after it. Worked out on read, back from when the meal is served.
+message MealPart {
+  // The planned meal, or the dish of it whose recipe this is.
+  string entry_id = 1;
+  // 1 for the first part. The last part is the meal itself, so it's never one of these.
+  int32 number = 2;
+  // What to do and what for: "Make the dough for Saturday's pizza".
+  string title = 3;
+  // What it comes to by itself, as the recipe says: "Make the dough". Empty when it doesn't.
+  string name = 4;
+  // The day it's done, as YYYY-MM-DD.
+  string date = 5;
+  // When it starts.
+  google.protobuf.Timestamp start_time = 6;
+  // How long its steps take, in minutes; 0 when they don't say.
+  int32 minutes = 7;
+  // The soonest and latest it can start with the meal still on time.
+  google.protobuf.Timestamp earliest_time = 8;
+  google.protobuf.Timestamp latest_time = 9;
+  // Whether someone chose when (MoveMealPart).
+  bool moved = 10;
+  // When it was finished. Unset until then.
+  google.protobuf.Timestamp done_time = 11;
+  // How long it then waits, in minutes, and where.
+  int32 wait_minutes = 12;
+  mise.recipes.v1.WaitPlace wait_place = 13;
+  // Whether it's too late to have the meal ready in time by starting it now (MealEntry.ready_from says when).
+  bool late = 14;
+  // The meal's own day (YYYY-MM-DD), slot and name.
+  string meal_date = 15;
+  MealSlot meal_slot = 16;
+  string meal_title = 17;
 }
 
 // A meal placed on a day's slot: a recipe, a freezer meal, leftovers or takeaway.
@@ -475,6 +535,11 @@ message MealEntry {
   // themselves, or as the home did when nobody, or more than one, is. It's a wish: a roast guide that doesn't offer
   // it is cooked to the next it has that's more done. Unspecified when nobody has chosen: the guide's default. Output only.
   mise.cooking.v1.Doneness liked_doneness = 45;
+  // The parts of it done on earlier days, in order, when its recipe has a long wait and it's planned. Output only.
+  repeated MealPart parts = 46;
+  // When the waits can't be done by its day: the soonest day it could be ready, as YYYY-MM-DD. Empty when there's time.
+  // A warning, never a refusal. Output only.
+  string ready_from = 47;
 }
 
 // A planned leftovers meal made from a cooked meal.
@@ -520,6 +585,9 @@ message ShoppingItem {
   // ingredient is a line of its own for each product: the lasagne's passata isn't the curry's
   // diced tomatoes. Output only.
   ShoppingProduct product = 12;
+  // The day it's first needed, as YYYY-MM-DD, when that's an early part of a meal (MealPart) and so before the meal's own
+  // day. Empty otherwise. Output only.
+  string needed_by = 13;
 }
 
 // The shop product a shopping item is bought as.
@@ -625,6 +693,9 @@ message ShoppingMeal {
   // it should feed. 0 for a meal that buys nothing (another freezer meal, takeaway, leftovers, or a
   // meal nobody is eating).
   int32 servings_to_buy = 2;
+  // For a meal of a later week with an early part (MealPart) in this one: this list has only what that part needs, and
+  // the meal's own week has the rest. Output only.
+  bool early_part_only = 3;
 }
 
 message GetWeekRequest {
@@ -837,6 +908,38 @@ message SetMealEntryCooksRequest {
 
 message SetMealEntryCooksResponse {
   // The meal, with its cooks: the main meal when the id was a dish's.
+  MealEntry entry = 1;
+}
+
+message MoveMealPartRequest {
+  // The meal's or dish's id (MealPart.entry_id).
+  string id = 1;
+  // The part (MealPart.number).
+  int32 number = 2;
+  // The day, as YYYY-MM-DD; empty puts it back where the plan would have it.
+  string date = 3;
+  // The time, as HH:mm.
+  string time = 4;
+}
+
+message MoveMealPartResponse {
+  // The meal, with its parts.
+  MealEntry entry = 1;
+}
+
+message SetMealPartDoneRequest {
+  // The meal's or dish's id (MealPart.entry_id).
+  string id = 1;
+  // The part (MealPart.number).
+  int32 number = 2;
+  // True when it's done, false when it isn't after all.
+  bool done = 3;
+  // When it was finished, if not now; never later than now.
+  google.protobuf.Timestamp done_time = 4;
+}
+
+message SetMealPartDoneResponse {
+  // The meal, with its parts.
   MealEntry entry = 1;
 }
 

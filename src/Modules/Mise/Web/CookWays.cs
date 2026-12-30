@@ -10,6 +10,8 @@ public sealed record CookWays
 {
     /// <summary>When a meal with no time of its own is eaten, and until when "Eat at a set time" is what a sheet starts on.</summary>
     public TimeOnly EatAt { get; init; } = MiseSettings.EatAt.Usually();
+    /// <summary>When the early parts of a meal cooked over days start, where their waits allow it.</summary>
+    public TimeOnly EarlyStepsAt { get; init; } = MiseSettings.EarlyStepsAt.Usually();
     public HeatingUp Heats { get; init; } = HeatingUp.Usual;
     /// <summary>How roasts are liked, where their guide offers it; unspecified when nobody has chosen.</summary>
     public Doneness Liked { get; init; } = RoastCalculator.Liked(MiseSettings.Doneness.Usually());
@@ -24,7 +26,7 @@ public sealed record CookWays
 
     public static CookWays For(ISettings settings, HttpContext? http) => new()
     {
-        EatAt = settings.Get(MiseSettings.EatAt, http), Heats = HeatingUp.Of(settings), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
+        EatAt = settings.Get(MiseSettings.EatAt, http), EarlyStepsAt = settings.Get(MiseSettings.EarlyStepsAt, http), Heats = HeatingUp.Of(settings), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
         AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http),
     };
 
@@ -33,6 +35,7 @@ public sealed record CookWays
     {
         ["clock"] = Wording.Is24Hours ? 24 : 12,
         ["eatAt"] = Plans.ServeTimes.ToText(EatAt),
+        ["earlyStepsAt"] = Plans.ServeTimes.ToText(EarlyStepsAt),
         ["ovenHeats"] = Heats.Oven,
         ["airFryerHeats"] = Heats.AirFryer,
         ["liked"] = CookingReflection.Descriptor.FindTypeByName<EnumDescriptor>("Doneness").FindValueByNumber((int)Liked).Name,
