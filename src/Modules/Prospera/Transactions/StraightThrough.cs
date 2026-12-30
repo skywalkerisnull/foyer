@@ -58,7 +58,8 @@ internal sealed record ThroughAmount(Guid AccountId, long Cents);
 public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurrences occurrences, HomeChoices home)
 {
     /// <summary>Every pair that isn't made yet, with the transactions of each: the certain ones first.</summary>
-    internal async Task<IReadOnlyList<ThroughPair>> FindAsync(CancellationToken ct)
+    /// <param name="onlyCertain">Only those, for what is done without asking.</param>
+    internal async Task<IReadOnlyList<ThroughPair>> FindAsync(CancellationToken ct, bool onlyCertain = false)
     {
         var daysApart = home.Get(ProsperaSettings.ThroughApart);
         var accounts = (await db.Accounts.AsNoTracking().Where(a => a.ClosedOn == null && a.Source == BalanceSource.Transactions).Select(a => new { a.Id, a.Kind }).ToListAsync(ct))
@@ -88,7 +89,7 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
             [.. rows.Select(t => new ThroughRow(t.Id, t.AccountId, t.Date, t.AmountCents, t.Description,
                 taken.Contains(t.Id) ? ThroughHold.Taken : t.LinkedBy == LinkSource.Undone ? ThroughHold.Undone : ThroughHold.None,
                 t.AmountCents > 0 && IsRegular(regular, t)))],
-            words, daysApart, newest);
+            words, daysApart, newest, onlyCertain, new(ct));
     }
 
     /// <summary>Those that are something else already, or that someone has said something about.</summary>
@@ -104,8 +105,7 @@ public sealed class StraightThroughFinder(ProsperaDbContext db, RecurringOccurre
         // The real transfer wins: what fits another account is never zeroed out, on either side. One that a person gave a category is no transfer.
         var rules = TransferRules.Of(home);
         var free = await TransferCandidates.FreeAsync(db, rules.RivalDays, ct);
-        var sorted = free.Where(c => c.Sorted).Select(c => c.Id).ToHashSet();
-        taken.UnionWith(TransferMatcher.Suggest(free, rules.RivalDays).Where(s => !s.Undone && !sorted.Contains(s.OutId) && !sorted.Contains(s.InId)).SelectMany(s => new[] { s.OutId, s.InId }));
+        taken.UnionWith(TransferMatcher.Sides([.. free.Where(c => c is { Undone: false, Sorted: false })], rules.RivalDays, new(ct)).All);
         // A side that someone marked on another account waits for this one.
         taken.UnionWith((await TransferCandidates.WaitingAsync(db, rules, ct)).Where(s => !s.Undone).SelectMany(s => new[] { s.OutId, s.InId }));
         // Who sent it is a person when the bank shows the name. Without one it may be a shop's money back.

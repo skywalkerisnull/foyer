@@ -212,7 +212,7 @@ public sealed partial class ImportGrpcService
         // Everything on it, whatever its date.
         long? latest = account is null ? null : account.OpeningBalanceCents + await db.Transactions.Where(t => t.AccountId == account.Id).SumAsync(t => t.AmountCents, ct);
         var similarDays = account is null ? settings.Get(ProsperaSettings.DuplicateDays) : await SimilarDaysAsync(account.Id, ct);
-        var files = new AccountFiles(now, similarDays);
+        var files = new AccountFiles(now, similarDays, ct);
         var elsewhere = new Dictionary<Guid, int>();
         foreach (var draft in order.Select(id => byId[id]))
         {

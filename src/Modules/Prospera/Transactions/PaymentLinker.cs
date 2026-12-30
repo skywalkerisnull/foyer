@@ -82,8 +82,7 @@ public sealed class PaymentLinker(
 
         // The usual rules, whatever the home chose: that changes what is suggested, never what is done without asking.
         var rules = TransferRules.Usually;
-        var suggestions = TransferMatcher.Suggest(await TransferCandidates.FreeAsync(db, rules.DaysApart, ct), rules.DaysApart);
-        var suggested = suggestions.SelectMany(s => new[] { s.OutId, s.InId }).ToHashSet();
+        var (suggested, clear) = TransferMatcher.Sides(await TransferCandidates.FreeAsync(db, rules.DaysApart, ct), rules.DaysApart, new(ct));
         var (first, last) = (newRows.Min(r => r.Date), newRows.Max(r => r.Date));
         // What fits a side that is waiting is that one's, or a person's to choose.
         var learnt = await LearntTransfers.ReadAsync(db, ct);
@@ -95,7 +94,7 @@ public sealed class PaymentLinker(
         var paid = await PaidTransfersAsync(first, last, ct);
         // Off is off: only the other side of what is already marked is still found.
         var byItself = home.Get(TransferSettings.LinkBothSides);
-        if (byItself) await LinkCertainAsync(suggestions, fresh, fits, paid, learnt, accounts, ct);
+        if (byItself) await LinkCertainAsync(clear, fresh, fits, paid, learnt, accounts, ct);
         // The bank's word gives way to the transfer. Undoing the link puts it back.
         await ClearedCategories.ClearAsync(db, changes, linked, ct);
         await db.SaveChangesAsync(ct);
@@ -144,7 +143,7 @@ public sealed class PaymentLinker(
     /// <summary>Zeroes out what came in and went straight out of one account, where it is certain and one of the two just came.</summary>
     private async Task PairStraightThroughAsync(HashSet<Guid> fresh, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
-        var pairs = (await through.FindAsync(ct)).Where(p => p.IsCertain && (fresh.Contains(p.OutId) || fresh.Contains(p.InId))).ToList();
+        var pairs = (await through.FindAsync(ct, onlyCertain: true)).Where(p => fresh.Contains(p.OutId) || fresh.Contains(p.InId)).ToList();
         if (pairs.Count == 0) return;
         var ids = pairs.SelectMany(p => new[] { p.OutId, p.InId }).ToArray();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
@@ -264,7 +263,7 @@ public sealed class PaymentLinker(
     /// category, looks like a refund, or says what always came from another account is left for a person. Returns everything that fits a side that was waiting, linked or not.
     /// </summary>
     private async Task<HashSet<Guid>> CompleteAsync(
-        HashSet<Guid> fresh, DateOnly first, DateOnly last, HashSet<Guid> suggested, Learnt learnt, TransferRules rules, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
+        HashSet<Guid> fresh, DateOnly first, DateOnly last, IReadOnlySet<Guid> suggested, Learnt learnt, TransferRules rules, IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
         var withTransactions = accounts.Values.Where(a => a.Source == BalanceSource.Transactions && a.ClosedOn == null).Select(a => a.Id).ToArray();
         // Far enough to see every other side that what fits a new one could belong to.
@@ -276,22 +275,25 @@ public sealed class PaymentLinker(
 
         var amounts = waiting.Select(w => -w.AmountCents).Distinct().ToArray();
         (from, to) = (waiting.Min(w => w.Date).AddDays(-rules.WaitingDays), waiting.Max(w => w.Date).AddDays(rules.WaitingDays));
-        var free = await db.Transactions
+        var free = (await db.Transactions
             .Where(t => withTransactions.Contains(t.AccountId) && amounts.Contains(t.AmountCents) && t.Date >= from && t.Date <= to
                 && t.TransferAccountId == null && !t.IsSplit && t.CategorisedBy != CategorySource.Person && t.LinkedBy != LinkSource.Undone
                 // What was zeroed out as gone straight through may be its other side after all.
                 && (t.TransferId == null || db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id && o.AccountId == t.AccountId)))
-            .ToListAsync(ct);
-        var pairs = waiting.SelectMany(w => free
-            .Where(t => t.AmountCents == -w.AmountCents && t.AccountId != w.AccountId && Math.Abs(t.Date.DayNumber - w.Date.DayNumber) is var days
+            .ToListAsync(ct)).ToLookup(t => t.AmountCents);
+        var work = new LongWork(ct);
+        var pairs = waiting.SelectMany(w => free[-w.AmountCents]
+            .Where(t => Looked() && t.AccountId != w.AccountId && Math.Abs(t.Date.DayNumber - w.Date.DayNumber) is var days
                 // Where Prospera marked it, the money may have gone to another account after all.
                 && (t.AccountId == w.TransferAccountId ? days <= rules.WaitingDays : w.LinkedBy == LinkSource.Prospera && days <= rules.DaysApart))
             .Select(t => (Waiting: w, Arrived: t))).ToList();
+        var (bySide, byArrived) = (pairs.ToLookup(p => p.Waiting.Id), pairs.ToLookup(p => p.Arrived.Id));
         var refunds = await RefundDoubt.MayBeRefundsAsync(db, pairs.Select(p => p.Arrived), learnt.Words, ct);
         // A pair as near as any transfer's sides are comes first: a payment the same as last week's isn't in doubt because of it.
         foreach (var reach in new[] { rules.DaysApart, rules.WaitingDays })
         {
-            var near = pairs.Where(p => p.Waiting.TransferId is null && !linked.Contains(p.Arrived) && Math.Abs(p.Arrived.Date.DayNumber - p.Waiting.Date.DayNumber) <= reach).ToList();
+            var done = linked.ToHashSet();
+            var near = pairs.Where(p => p.Waiting.TransferId is null && !done.Contains(p.Arrived) && Math.Abs(p.Arrived.Date.DayNumber - p.Waiting.Date.DayNumber) <= reach).ToList();
             var uses = near.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id }).CountBy(id => id).ToDictionary();
             foreach (var (side, arrived) in near)
             {
@@ -304,10 +306,16 @@ public sealed class PaymentLinker(
 
         return [.. pairs.SelectMany(p => new[] { p.Waiting.Id, p.Arrived.Id })];
 
+        bool Looked()
+        {
+            work.Step();
+            return true;
+        }
+
         // The payment may be the further one, and the nearer a refund. What is close to another waiting side is that one's.
         bool HasAnother(TransactionEntity side, TransactionEntity arrived) =>
-            pairs.Where(p => p.Waiting.Id == side.Id && p.Arrived.Id != arrived.Id && p.Arrived.AccountId == arrived.AccountId)
-                .Any(p => !pairs.Exists(o => o.Arrived.Id == p.Arrived.Id && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= rules.DaysApart));
+            bySide[side.Id].Where(p => p.Arrived.Id != arrived.Id && p.Arrived.AccountId == arrived.AccountId)
+                .Any(p => !byArrived[p.Arrived.Id].Any(o => Looked() && o.Waiting.Id != side.Id && Math.Abs(o.Arrived.Date.DayNumber - o.Waiting.Date.DayNumber) <= rules.DaysApart));
 
         // What a person marked is so whatever it says. What Prospera marked by itself may have been learnt otherwise since.
         bool IsFromElsewhere(TransactionEntity side, TransactionEntity arrived) =>
@@ -329,10 +337,10 @@ public sealed class PaymentLinker(
         }
     }
 
-    private async Task LinkCertainAsync(IReadOnlyList<Suggestion> suggestions, HashSet<Guid> fresh, HashSet<Guid> fits, IReadOnlyDictionary<Guid, Paid> paid, Learnt learnt,
+    private async Task LinkCertainAsync(IReadOnlyList<Suggestion> unambiguous, HashSet<Guid> fresh, HashSet<Guid> fits, IReadOnlyDictionary<Guid, Paid> paid, Learnt learnt,
         IReadOnlyDictionary<Guid, AccountEntity> accounts, CancellationToken ct)
     {
-        var clear = suggestions.Where(s => s.Unambiguous && (fresh.Contains(s.OutId) || fresh.Contains(s.InId)) && !fits.Contains(s.OutId) && !fits.Contains(s.InId)).ToList();
+        var clear = unambiguous.Where(s => (fresh.Contains(s.OutId) || fresh.Contains(s.InId)) && !fits.Contains(s.OutId) && !fits.Contains(s.InId)).ToList();
         if (clear.Count == 0) return;
         var ids = clear.SelectMany(s => new[] { s.OutId, s.InId }).ToArray();
         var rows = await db.Transactions.Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);

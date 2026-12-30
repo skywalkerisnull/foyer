@@ -103,11 +103,12 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
     /// <param name="insisted">Rows to save whatever was said before.</param>
     /// <param name="passedOver">The transactions that an earlier fetch passed over (<see cref="FeedExisting.WasPassedOver"/>): the same day, amount and words aren't enough to be one of those.</param>
     /// <param name="leftOut">What somebody left out: a provider can give it another id, and another provider does.</param>
+    /// <param name="ct">Stops the planning.</param>
     public static FeedPlan Of(
         FeedContent content, ParsedFile file, IReadOnlyList<ExistingRow> existing, int similarDays, long? balance, FeedState state, IReadOnlySet<int>? insisted = null, IReadOnlySet<Guid>? passedOver = null,
-        IReadOnlyList<FeedLeft>? leftOut = null)
+        IReadOnlyList<FeedLeft>? leftOut = null, CancellationToken ct = default)
     {
-        IReadOnlyList<PlannedRow> rows = [.. ImportPlanner.Plan(file.Rows, existing, Math.Max(similarDays, ApartDays), insisted, byCount: true)
+        IReadOnlyList<PlannedRow> rows = [.. ImportPlanner.Plan(file.Rows, existing, Math.Max(similarDays, ApartDays), insisted, byCount: true, work: new(ct))
             .Select(p => p is { State: RowState.AlreadyImported, GivesId: true, Recognised: { } id } && passedOver?.Contains(id) == true
                 ? p with { State = RowState.PossibleDuplicate, Occurrence = 1, SimilarTo = id, Recognised = null, GivesId = false } : p)];
         rows = LeftBefore(content, Notes(rows, existing), leftOut ?? [], insisted);

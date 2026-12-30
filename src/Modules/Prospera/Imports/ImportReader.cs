@@ -78,8 +78,9 @@ internal static class ImportReader
         ProsperaDbContext db, Guid accountId, ParsedFile file, int similarDays, CancellationToken ct, IReadOnlySet<int>? insisted = null, ((DateOnly, long) Opening, long? Balance)? stands = null)
     {
         var (existing, isFirst) = await ExistingAsync(db, accountId, file, similarDays, ct);
-        var plan = ImportPlanner.Plan(file.Rows, existing, similarDays, insisted, similarDays >= Feeds.FeedPlan.ApartDays);
-        return new(file, stands is var (opening, balance) ? ImportPlanner.Separate(file, plan, existing, opening, balance) : plan, isFirst);
+        var work = new LongWork(ct);
+        var plan = ImportPlanner.Plan(file.Rows, existing, similarDays, insisted, similarDays >= Feeds.FeedPlan.ApartDays, work);
+        return new(file, stands is var (opening, balance) ? ImportPlanner.Separate(file, plan, existing, opening, balance, work) : plan, isFirst);
     }
 
     /// <summary>What the account has that the file's rows could be, with its last transaction, and whether it has no transactions at all.</summary>

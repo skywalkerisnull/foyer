@@ -14,26 +14,38 @@ internal sealed partial class TransferWords
 
     private sealed class Slot
     {
-        public Dictionary<string, int> Times { get; } = [];
-        public int All { get; set; }
+        private Dictionary<string, int> Times { get; } = [];
+        public int All { get; private set; }
+        /// <summary>How many of the numbers came once. Counted as they are added, since every description asks.</summary>
+        private int once;
+
+        public void Add(string number, int times)
+        {
+            var before = Times.GetValueOrDefault(number);
+            Times[number] = before + times;
+            All += times;
+            once += (before + times == 1 ? 1 : 0) - (before == 1 ? 1 : 0);
+        }
+
         /// <summary>Whether a number here is there only to be different.</summary>
-        public bool IsReference(string number) => Times.GetValueOrDefault(number) <= 1 && All >= Enough && Times.Values.Count(t => t == 1) * 10 >= All * OfTen;
+        public bool IsReference(string number) => Times.GetValueOrDefault(number) <= 1 && All >= Enough && once * 10 >= All * OfTen;
     }
 
     private readonly Dictionary<(Guid AccountId, bool MoneyIn, string Shape, int Place), Slot> slots = [];
 
     /// <param name="descriptions">Every description with a number in it, and how many transactions have it.</param>
-    public TransferWords(IEnumerable<(Guid AccountId, bool MoneyIn, string Text, int Times)> descriptions)
+    /// <param name="ct">Stops it: there can be a great many.</param>
+    public TransferWords(IEnumerable<(Guid AccountId, bool MoneyIn, string Text, int Times)> descriptions, CancellationToken ct = default)
     {
         foreach (var (account, moneyIn, text, times) in descriptions)
         {
+            ct.ThrowIfCancellationRequested();
             var (shape, numbers) = Read(text);
             for (var i = 0; i < numbers.Count; i++)
             {
                 var key = (account, moneyIn, shape, i);
                 if (!slots.TryGetValue(key, out var slot)) slots[key] = slot = new();
-                slot.Times[numbers[i]] = slot.Times.GetValueOrDefault(numbers[i]) + times;
-                slot.All += times;
+                slot.Add(numbers[i], times);
             }
         }
     }
@@ -76,8 +88,11 @@ internal sealed partial class TransferWords
     [GeneratedRegex("\u0001")]
     private static partial Regex Hole();
 
-    /// <summary>A number, and what hides its start: "XX3333", "*3333", "...3333".</summary>
-    [GeneratedRegex(@"(?<mask>(?:[Xx]{1,}|\*+|\.{2,}|#+)[\s-]*)?[0-9]+")]
+    /// <summary>
+    /// A number, and what hides its start: "XX3333", "*3333", "...3333". A row of such marks is only read from its first, and never again shorter: a long one that no number follows would
+    /// otherwise be read again from each of its marks.
+    /// </summary>
+    [GeneratedRegex(@"(?<mask>(?>(?:(?<![Xx])[Xx]+|(?<!\*)\*+|(?<!\.)\.{2,}|(?<!#)#+)[\s-]*))?[0-9]+")]
     private static partial Regex Number();
 
     // 25/12/2026, 25-12-26, 25/12, 2026-12-25, 25 DEC 2026, 25DEC, 08:15, 8:15:02. Not "12 JANE", nor unit 3 of "3/14 SMITH ST".
