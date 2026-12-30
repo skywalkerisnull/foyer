@@ -284,7 +284,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var page = await SignInAsync();
         const string shells = "async () => (await caches.keys()).filter(k => k.startsWith('foyer-shell-')).join()";
         await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
-        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await TakenAsync(page);
         Assert.StartsWith("foyer-shell-" + await page.Locator("meta[name=foyer-build]").GetAttributeAsync("content") + "-", await page.EvaluateAsync<string>(shells));
         await page.EvaluateAsync("window.before = true");
 
@@ -309,7 +309,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     public async Task Pages_open_when_the_phone_cant_read_what_it_saved(string storage)
     {
         var page = await SignInAsync();
-        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await TakenAsync(page);
         await StorageGoesAsync(page, storage);
 
         foreach (var (path, title) in new[] { ("/mise/recipes", "Recipes"), ("/mise/pantry", "What we have"), ("/mise/recipes", "Recipes") })
@@ -331,7 +331,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     public async Task A_kept_file_is_used_however_slowly_its_read_when_asking_gets_nowhere(string storage)
     {
         var page = await SignInAsync();
-        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await TakenAsync(page);
         await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         // Mise's own: Feeding has one on every page. Kept as this page asked for it: it isn't one of those the worker fetches by its plain name.
         var script = (await page.Locator("script[src*='/mise/_assets/js/signalr.min.js?v=']").GetAttributeAsync("src"))!;
@@ -363,7 +363,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         var page = await SignInAsync();
         await page.SetViewportSizeAsync(390, 844);
         await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
-        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
+        await TakenAsync(page);
         await page.ReloadAsync(); // its files are kept from here
         var asked = new System.Collections.Concurrent.ConcurrentQueue<string>();
         page.Context.Request += (_, r) =>
@@ -387,6 +387,15 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         try { return request.Frame is null; }
         catch (PlaywrightException e) when (e.Message.Contains("Service Worker", StringComparison.OrdinalIgnoreCase)) { return true; }
         catch (PlaywrightException) { return false; }
+    }
+
+    /// <summary>The worker answers for this page. One that opened just as the first worker took over isn't its own until it's opened again.</summary>
+    private static async Task TakenAsync(IPage page)
+    {
+        await page.EvaluateAsync("() => navigator.serviceWorker.ready");
+        await page.WaitForFunctionAsync("async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated'");
+        if (await page.EvaluateAsync<bool>("() => navigator.serviceWorker.controller === null")) await page.ReloadAsync();
+        await page.WaitForFunctionAsync("() => navigator.serviceWorker.controller !== null");
     }
 
     private static Task BackOnlineAsync(IPage page) => page.EvaluateAsync("window.dispatchEvent(new Event('online'))");
@@ -436,6 +445,11 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await ShotAsync(page, "prep");
         await page.ClickAsync("#oc-start");
 
+        // The Cook tab goes back to it, rather than starting it again.
+        await Expect(page.Locator(".step__text")).ToHaveTextAsync($"Brown the {mince}.");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+        await Expect(page.Locator(".tonight__actions a[href*='" + id + "']")).ToHaveCountAsync(0);
+        await page.Locator(".tonight__actions").GetByRole(AriaRole.Link, new() { Name = "Cooking now" }).ClickAsync();
         await Expect(page.Locator(".step__text")).ToHaveTextAsync($"Brown the {mince}.");
         var tick = page.GetByRole(AriaRole.Checkbox, new() { Name = mince });
         await Expect(tick).ToContainTextAsync("×2 of 400 g");

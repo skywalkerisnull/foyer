@@ -75,11 +75,20 @@ public static class ShoppingMealText
     public static bool Buys(ShoppingMeal meal) =>
         (meal.Entry.Kind == MealKind.Recipe || meal.Entry is { Kind: MealKind.Freezer, FinishRecipeId.Length: > 0 }) && meal.ServingsToBuy > 0;
 
-    /// <summary>"3 to buy": the unticked items the meals use, each counted once; "Nothing left to buy" once they're all ticked.</summary>
+    /// <summary>
+    /// "2 to buy, 3 to check": what the page calls "To buy" of what the meals use, each counted once, and what's still asked about under "Check you have
+    /// these". "Nothing left to buy" only when there's neither.
+    /// </summary>
     public static string ToBuy(IReadOnlyCollection<string> entryIds, IEnumerable<ShoppingItem> items)
     {
-        var count = items.Count(i => !i.Checked && i.EntryIds.Any(entryIds.Contains));
-        return count == 0 ? "Nothing left to buy" : $"{count} to buy";
+        var used = items.Where(i => i.EntryIds.Any(entryIds.Contains)).ToList();
+        return (used.Count(ShoppingCheckText.IsToBuy), used.Count(ShoppingCheckText.Asks)) switch
+        {
+            (0, 0) => "Nothing left to buy",
+            (var buy, 0) => $"{buy} to buy",
+            (0, var check) => $"{check} to check",
+            var (buy, check) => $"{buy} to buy, {check} to check",
+        };
     }
 
     /// <summary>"1 serving", "5 servings".</summary>

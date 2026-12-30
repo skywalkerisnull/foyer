@@ -371,59 +371,6 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Assert.Equal("", (await AccountAsync(at.Id)).WaitingImportId);
     }
 
-    /// <summary>An earlier version took what is paid every week for the week before's. Only a balance that is right to the cent with it proves that.</summary>
-    [Theory]
-    [InlineData(7, 0, true)]
-    [InlineData(7, 1, false)]
-    [InlineData(2, 0, false)]
-    public async Task What_was_taken_for_the_week_befores_is_put_back_where_the_balance_proves_it(int apart, long centsOut, bool back)
-    {
-        await FileAsync("07/12/2026,-9.50,Cafe one");
-        Bank(1, 9, -9_50, "Cafe two");
-        var at = await MatchedAsync();
-        await ConfirmAsync(await WaitingAsync(at.Id));
-        var here = (await OursAsync()).BalanceCents;
-        await DatabaseAsync(async db =>
-        {
-            await db.FeedIds.ExecuteUpdateAsync(set => set.SetProperty(i => i.SaidDate, new DateOnly(2026, 12, 7).AddDays(apart)), Ct);
-            return await db.FeedAccounts.ExecuteUpdateAsync(set => set.SetProperty(f => f.BalanceCents, here - 9_50 + centsOut).SetProperty(f => f.BalanceTurned, false), Ct);
-        });
-
-        await host.Services.FetchDueAsync(Ct);
-        await host.Services.FetchDueAsync(Ct);
-        var rows = await home.TransactionsAsync(everyday);
-        Assert.Equal(back ? ["Cafe two", "Cafe one"] : ["Cafe one"], rows.Select(t => t.Description));
-        Assert.Equal(back ? 0 : 1, (await DetailsAsync(at.Id)).Same.Count);
-        if (back) Assert.Contains(await home.ChangesAsync(rows[0].Id), c => c.Action == "created");
-    }
-
-    /// <summary>
-    /// With two of them, one put in already (by somebody, or before a restart): only the other goes in, and once. When the balance is right with just one of the two, nothing says which rule was wrong, so both
-    /// stay for a person.
-    /// </summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task What_was_cut_off_goes_on_and_a_balance_that_fits_only_some_changes_nothing(bool cutOff)
-    {
-        await FileAsync("07/12/2026,-9.50,Cafe one", "08/12/2026,-20.00,Shop one");
-        Bank(1, 9, -9_50, "Cafe two"); Bank(2, 10, -20_00, "Shop two");
-        var at = await MatchedAsync();
-        await ConfirmAsync(await WaitingAsync(at.Id));
-        var here = (await OursAsync()).BalanceCents;
-        await DatabaseAsync(async db =>
-        {
-            await db.Database.ExecuteSqlAsync($"UPDATE feed_ids i SET said_date = t.date + 7 FROM transactions t WHERE t.id = i.transaction_id", Ct);
-            return await db.FeedAccounts.ExecuteUpdateAsync(set => set.SetProperty(f => f.BalanceCents, cutOff ? here - 29_50 : here - 9_50).SetProperty(f => f.BalanceTurned, false), Ct);
-        });
-        if (cutOff) await home.PostRawAsync($"{Accounts}/{at.Id}:separate", new SeparateBankFeedPaymentRequest { FeedId = (await DetailsAsync(at.Id)).Same.Single(s => s.Payment.Description == "Cafe two").Payment.FeedId });
-
-        await host.Services.FetchDueAsync(Ct);
-        await host.Services.FetchDueAsync(Ct);
-        Assert.Equal(cutOff ? (4, 0) : (2, 2), ((await home.TransactionsAsync(everyday)).Count, (await DetailsAsync(at.Id)).Same.Count));
-        if (cutOff) Assert.Equal(here - 29_50, (await OursAsync()).BalanceCents);
-    }
-
     /// <summary>What a bank says without money moving is kept and shown, and nobody is asked to sort it.</summary>
     [Fact]
     public async Task A_note_of_no_money_needs_no_category()

@@ -15,6 +15,6 @@
     /// <summary>Its panel, once Plan has one.</summary>
     private string Address => AppPages.PanelAt($"{GoalForms.Page}/{Goal.Goal.Id}") is null ? $"{GoalForms.Page}#goal-{Goal.Goal.Id}" : $"{GoalForms.Page}/{Goal.Goal.Id}";
 
-    private string Next => Goal.ExtraWeeklyCents > 0 ? $". {MoneyText.Dollars(GoalText.Up(Goal.ExtraWeeklyCents))} more a week makes it"
+    private string Next => Goal.ExtraWeeklyCents > 0 ? $". {GoalText.More(Goal)}"
         : Goal.Status != GoalStatus.Reached && GoalText.Expected(Goal, Today) is { } on ? $". {on.ToDay().ToString("MMM yyyy", CultureInfo.InvariantCulture)}" : "";
 }

@@ -92,6 +92,16 @@ public class StylesheetTests
         }
     }
 
+    /// <summary>A label is bold, which a whole line with a switch isn't: only its title is. And a page's cards stand apart from each other and from the words above them.</summary>
+    [Fact]
+    public void A_line_with_a_switch_is_bold_in_its_title_alone_and_the_choices_are_spaced()
+    {
+        string Rule(string selector) => string.Concat(Regex.Matches(Css, $@"(?<=^|[}}\n]){Regex.Escape(selector)}\{{([^}}]*)\}}").Select(m => m.Groups[1].Value + ";"));
+        Assert.Contains("font-weight:640", Rule("label,legend"), StringComparison.Ordinal);
+        Assert.Contains("font-weight:400", Rule("label.li"), StringComparison.Ordinal);
+        Assert.Matches("display:grid;gap:[1-9]", Rule("#notification-choices"));
+    }
+
     private static readonly string Root = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
 
     private static IEnumerable<string> Files(params string[] kinds) =>

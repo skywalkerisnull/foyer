@@ -25,7 +25,7 @@ public sealed class PantryStaples
     public bool Covers(string ingredient) => Covers(IngredientMatch.Words(ingredient));
 
     public bool Covers(string[] ingredient) =>
-        staples.Any(s => IngredientMatch.Matches(s, ingredient)) && !notStaples.Any(n => IngredientMatch.Matches(n, ingredient));
+        staples.Any(s => IngredientMatch.IsOnHand(s, ingredient)) && !notStaples.Any(n => IngredientMatch.Matches(n, ingredient));
 
     private static PantryStaples Load()
     {

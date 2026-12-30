@@ -13,7 +13,7 @@ internal static class ShellParts
         routes.MapGet("/_parts/to-buy", async (MiseApiClient api, TimeProvider clock, IZones zones, CancellationToken ct) =>
         {
             var list = await api.GetShoppingListAsync(Weeks.ToText(Weeks.Today(clock, zones)), ct);
-            return Badge(list.Items.Count(i => !i.Checked), "to buy");
+            return Badge(list.Items.Count(ShoppingCheckText.IsToBuy), "to buy");
         });
 
         // One that has run out matters more than those still counting.

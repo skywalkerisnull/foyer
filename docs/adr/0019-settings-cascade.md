@@ -443,7 +443,7 @@ seen in the preview first. It is never done for them.
    - **Where one can't sensibly be less than another, the reader sees to it**, rather than the page: a part is silent, and a calendar behind, only after twice as long as they're said or read, whatever is set.
    - **A change to how often parts say they're running goes round safely**: they do so at once, and a shorter silence counts only when every container has had time to hear of it (`Parts/Settles.cs`).
    - **Times under a second are a choice of a few** (`PartSettings.Moments`), as a duration is whole seconds.
-   - **The log's level only leaves things out.** What's finer than usual may quote what people wrote, so only the server's files can ask for it. What they say of one library stays.
+   - **The log's level only leaves things out.** What's finer than usual may quote what people wrote, so only the server's files can ask for it. What they say of one library stays. The one that answers assistants is the exception: it repeats what they sent, so nothing gets more than errors out of it.
    - **What people can look back on can't be kept for less than it was**: what assistants did (90 days) and the weather's hours (40, which the garden counts back over). Nor can what phones sent (60), or one that was away could do a thing twice. What was sent to phones may be (8). Where shortening one again deletes, its words say so.
    - **The weather is fetched every 5 hours at the slowest**, so it's never stale (6 hours) for want of being asked for. When it's stale and too old stays fixed: the parts count on it.
    - **Changed settings are looked for every 10 seconds at the slowest**, as a change that's tried first is kept only once every container has it.

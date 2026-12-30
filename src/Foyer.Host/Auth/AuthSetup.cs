@@ -31,6 +31,9 @@ internal static class AuthSetup
             throw new InvalidOperationException("Auth:Authority is not configured. Foyer has no anonymous mode.");
         }
 
+        // A certificate, not a secret, proves who Foyer is at the code exchange. One that can't be used stops the start.
+        var certificate = ClientAssertion.Of(o);
+
         services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
 
         services.AddAuthentication(a =>
@@ -105,10 +108,8 @@ internal static class AuthSetup
 
                     return Home.PersonDirectory.ClaimOnSignInAsync(context);
                 };
-                if (!string.IsNullOrWhiteSpace(o.ClientCertificatePath))
+                if (certificate is not null)
                 {
-                    // A certificate, not a secret, proves who Foyer is at the code exchange.
-                    var certificate = ClientAssertion.Load(o.ClientCertificatePath, o.ClientCertificatePassword);
                     oidc.ClientSecret = null;
                     oidc.Events.OnAuthorizationCodeReceived = async context =>
                     {
@@ -241,7 +242,7 @@ internal static class AuthSetup
     }
 
     /// <summary>The server for assistants: tokens only, like the API it calls.</summary>
-    private static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Assistants.McpSetup.Path);
+    public static bool IsMcpRequest(HttpRequest request) => request.Path.StartsWithSegments(Assistants.McpSetup.Path);
 
     private static bool IsUnderPart(HttpRequest request, string name) =>
         (request.Path.Value ?? "").Split('/', 4) is [_, _, var second, ..] && second.Equals(name, StringComparison.OrdinalIgnoreCase);

@@ -85,6 +85,11 @@
         {
             <span class="count"><span class="sr-only">, </span>@Model.ToBuy<span class="sr-only"> to buy</span></span>
         }
+        else if (Model.ToCheck > 0)
+        {
+            // Nothing to buy yet, and not finished either.
+            <span class="count"><span class="sr-only">, </span>@Model.ToCheck to check</span>
+        }
     };
 
     private IReadOnlyList<(MealSlot Slot, string Name)> shown = [];

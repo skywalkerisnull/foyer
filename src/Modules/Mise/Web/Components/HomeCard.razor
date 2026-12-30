@@ -23,11 +23,11 @@
         <div class="btns">
             @if (cooking is { Resting: true })
             {
-                <a class="btn p" href="/mise/cook/sessions/@cooking.Id">Carry on</a>
+                <a class="btn p" href="/mise/cook/sessions/@cooking.Id">@CookText.UnderWay(cooking)</a>
             }
             else if (cooking is not null)
             {
-                <a class="btn p" href="/mise/cook">Cooking now</a>
+                <a class="btn p" href="/mise/cook">@CookText.UnderWay(cooking)</a>
             }
             else if (Pages.Cook.Starts(all).FirstOrDefault() is { } start)
             {
