@@ -25,11 +25,31 @@ internal sealed class FeedRounds(
     public async Task<int> RunAsync(CancellationToken ct)
     {
         if (!FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home)) await MoveAsync(ct);
+        await PutBackAsync(ct);
         for (var asked = 0; ; asked++)
         {
             var claim = Guid.CreateVersion7();
             if (FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home) || await ClaimAsync(claim, ct) is not { } turn) return asked;
             await AskAsync(turn.Connection, claim, turn.DueAt, ct);
+        }
+    }
+
+    /// <summary>Puts in what was wrongly taken for the week before's (<see cref="ImportGrpcService.WeekApartAsync"/>). One that fails keeps nothing else waiting.</summary>
+    private async Task PutBackAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            foreach (var (account, payment) in await scope.ServiceProvider.GetRequiredService<ImportGrpcService>().WeekApartAsync(ct))
+            {
+                await using var own = scopes.CreateAsyncScope();
+                own.ServiceProvider.GetRequiredService<CurrentPerson>().GoesOnFor(null, PaymentLinker.Name);
+                await own.ServiceProvider.GetRequiredService<ImportGrpcService>().SeparateAsync(account, payment, ct);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Putting back payments that were taken for the week before's failed ({Failure}). It is tried again later.", ex.GetType().Name);
         }
     }
 

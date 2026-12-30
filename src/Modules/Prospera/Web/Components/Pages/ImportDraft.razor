@@ -232,7 +232,7 @@ else
         @if (OpensAsFileSays) { <p>@accountName opens with <Money Cents="account!.OpeningBalanceCents" /> on @ImportWords.Day(account.OpeningDate), as the file says.</p> }
         @if (CanImport && BalanceAfter is { } check)
         {
-            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" FromBank="IsFetch" HasBankBalance="@(preview.Fetch is { HasBankBalanceCents: true })" Form="@FormId" CurrentPage="page" />
+            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" FromBank="IsFetch" HasBankBalance="@(preview.Fetch is { HasBankBalanceCents: true })" BankNowCents="@(preview.Fetch is { HasBankBalanceCents: true, HasBalanceTurned: true } has ? (has.BalanceTurned ? -has.BankBalanceCents : has.BankBalanceCents) : null)" Form="@FormId" CurrentPage="page" />
         }
         @if ((CanImport || IsFetch) && preview.Mismatch.Length == 0)
         {

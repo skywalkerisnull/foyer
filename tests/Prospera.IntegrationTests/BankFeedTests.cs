@@ -371,6 +371,32 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Assert.Equal("", (await AccountAsync(at.Id)).WaitingImportId);
     }
 
+    /// <summary>An earlier version took what is paid every week for the week before's. Only a balance that is right to the cent with it proves that.</summary>
+    [Theory]
+    [InlineData(7, 0, true)]
+    [InlineData(7, 1, false)]
+    [InlineData(2, 0, false)]
+    public async Task What_was_taken_for_the_week_befores_is_put_back_where_the_balance_proves_it(int apart, long centsOut, bool back)
+    {
+        await FileAsync("07/12/2026,-9.50,Cafe one");
+        Bank(1, 9, -9_50, "Cafe two");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        var here = (await OursAsync()).BalanceCents;
+        await DatabaseAsync(async db =>
+        {
+            await db.FeedIds.ExecuteUpdateAsync(set => set.SetProperty(i => i.SaidDate, new DateOnly(2026, 12, 7).AddDays(apart)), Ct);
+            return await db.FeedAccounts.ExecuteUpdateAsync(set => set.SetProperty(f => f.BalanceCents, here - 9_50 + centsOut).SetProperty(f => f.BalanceTurned, false), Ct);
+        });
+
+        await host.Services.FetchDueAsync(Ct);
+        await host.Services.FetchDueAsync(Ct);
+        var rows = await home.TransactionsAsync(everyday);
+        Assert.Equal(back ? ["Cafe two", "Cafe one"] : ["Cafe one"], rows.Select(t => t.Description));
+        Assert.Equal(back ? 0 : 1, (await DetailsAsync(at.Id)).Same.Count);
+        if (back) Assert.Contains(await home.ChangesAsync(rows[0].Id), c => c.Action == "created");
+    }
+
     [Fact]
     public async Task What_somebody_took_for_the_same_can_be_put_in_after_all()
     {

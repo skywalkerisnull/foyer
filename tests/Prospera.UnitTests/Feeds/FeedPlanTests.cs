@@ -108,6 +108,16 @@ public class FeedPlanTests
         Assert.Equal(5, counted.Select(p => p.Recognised ?? p.SimilarTo).Distinct().Count());
     }
 
+    /// <summary>The first fetch begins in the middle of what is here, and the last week's is new: the week before's isn't it, and none is moved along to make room.</summary>
+    [Fact]
+    public void What_is_paid_every_week_isnt_taken_for_the_week_befores()
+    {
+        var rows = Enumerable.Range(2, 3).Select(i => new ParsedRow(i, Start.AddDays(7 * i), 50_00, "SAVINGS", $"example:{i}")).ToList();
+        var here = Enumerable.Range(0, 4).Select(i => new ExistingRow(Guid.NewGuid(), Start.AddDays(7 * i), 50_00, "SAVINGS", null, 1)).ToList();
+
+        Assert.Equal([RowState.AlreadyImported, RowState.AlreadyImported, RowState.New], ImportPlanner.Plan(rows, here, FeedPlan.ApartDays, byCount: true).Select(p => p.State));
+    }
+
     [Fact]
     public void One_that_an_earlier_fetch_passed_over_isnt_taken_for_a_later_one_without_a_word()
     {

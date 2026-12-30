@@ -476,6 +476,29 @@ public sealed partial class ImportGrpcService
     private Task<bool> HasSavedAsync(Guid feedAccount, CancellationToken ct) => db.Imports.AnyAsync(i => i.FeedAccountId == feedAccount && i.State == ImportState.Confirmed, ct);
 
     /// <summary>
+    /// The payments that were taken for the same as the week before's, by a rule that looked a whole week apart, where the bank's balance proves otherwise: with all of them the account comes to just what the
+    /// bank says, and without them it doesn't. Everything else stays for a person to say.
+    /// </summary>
+    internal async Task<IReadOnlyList<(Guid Account, string FeedId)>> WeekApartAsync(CancellationToken ct)
+    {
+        var taken = await (
+            from i in db.FeedIds.AsNoTracking()
+            join t in db.Transactions on i.TransactionId equals t.Id
+            join f in db.FeedAccounts on i.AccountId equals f.AccountId
+            where i.SaidDate == t.Date.AddDays(7) && i.SaidCents == t.AmountCents && f.State == FeedAccountState.On && f.BalanceCents != null && f.BalanceTurned != null
+            select new { i.AccountId, i.FeedId, Cents = t.AmountCents, Bank = f.BalanceTurned == true ? -f.BalanceCents!.Value : f.BalanceCents!.Value }).ToListAsync(ct);
+        var found = new List<(Guid, string)>();
+        foreach (var those in taken.GroupBy(t => t.AccountId))
+        {
+            var account = await db.Accounts.AsNoTracking().SingleAsync(a => a.Id == those.Key, ct);
+            if (account.ClosedOn is not null || account.Source != BalanceSource.Transactions || those.Sum(t => t.Cents) is var all && all == 0) continue;
+            if (await ComesToAsync(account, household.Today(), ct) + all == those.First().Bank) found.AddRange(those.Select(t => (those.Key, t.FeedId)));
+        }
+
+        return found;
+    }
+
+    /// <summary>
     /// A person took a payment of the bank's for one that is here, and says now that it is another: it goes in by itself, into the import that found it, with its id. The one it was taken for stays.
     /// </summary>
     internal async Task SeparateAsync(Guid accountId, string feedId, CancellationToken ct)

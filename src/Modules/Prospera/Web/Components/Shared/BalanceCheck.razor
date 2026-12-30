@@ -3,6 +3,8 @@
     <h2 id="balance-check">
         @switch (Difference)
         {
+            case null when FromBankNow is 0: <Icon Name="check" /><span>The same as the bank has now</span> break;
+            case null when FromBankNow is { } apart: <Icon Name="alert" /><span><Money Cents="Math.Abs(apart)" /> from what the bank has now</span> break;
             case null: <Icon Name="info" /><span>@(HasBankBalance ? "The bank’s balance can’t be checked against these yet" : $"The {(FromBank ? "bank gave" : "file has")} no balance to check against")</span> break;
             case 0: <Icon Name="check" /><span>The balance matches the @(FromBank ? "bank" : "file")</span> break;
             default: <Icon Name="alert" /><span>Balance is out by <Money Cents="Math.Abs(Difference.Value)" /></span> break;
@@ -18,6 +20,11 @@
             <dt class="sums-total">Difference</dt><dd class="sums-total"><Money Cents="Difference!.Value" /></dd>
         }
     </dl>
+    @if (Difference is null && FromBankNow is { } off)
+    {
+        <dl class="sums"><dt>The bank has now</dt><dd><Money Cents="BankNowCents!.Value" /></dd></dl>
+        @if (off != 0) { <p class="small">@(Selection.Rows.Any(r => !r.IsTicked && r.Row.State == ImportRowState.PossibleDuplicate) ? "A row that looks like a repeat may be another payment: tick it if it is." : "Something may be on its way, or missing here.")</p> }
+    }
     @if (Counts.Problems > 0 && Check.HasFileBalanceCents)
     {
         <p class="small"><strong>@ImportWords.Count(Counts.Problems, "row") couldn’t be read</strong>, so the @(FromBank ? "bank’s" : "file’s own last") balance may differ.</p>
@@ -40,6 +47,8 @@
     [Parameter] public bool FromBank { get; set; }
     /// <summary>The bank gave one, but without a day that is over, so nothing says which of these are in it.</summary>
     [Parameter] public bool HasBankBalance { get; set; }
+    /// <summary>That balance, with money you have positive; null when it isn't known which way round it is.</summary>
+    [Parameter] public long? BankNowCents { get; set; }
     [Parameter, EditorRequired] public ImportSelection Selection { get; set; } = null!;
     [Parameter, EditorRequired] public ImportCounts Counts { get; set; } = null!;
     /// <summary>The id of the rows' form, and where it posts to show the page again.</summary>
@@ -48,6 +57,8 @@
     [Parameter, EditorRequired] public int CurrentPage { get; set; }
 
     private long After => Check.BalanceNowCents + Selection.TickedCents;
+
+    private long? FromBankNow => BankNowCents - After;
 
     private long? Difference => Check.HasFileBalanceCents ? Check.FileBalanceCents - After : null;
 
