@@ -155,7 +155,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
         var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
-        Assert.Equal(["assistant_calls", "bill_reminders", "feed_paces", "feed_turns", "sent_forms"], HouseholdVersion.LeftOut);
+        Assert.Equal(["assistant_calls", "bill_reminders", "feed_paces", "feed_turns", "rule_counts", "sent_forms"], HouseholdVersion.LeftOut);
         foreach (var table in HouseholdVersion.LeftOut)
         {
             // It may be one that only a newer version has. It loses a trigger it was given before it was left out.
@@ -429,7 +429,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         foreach (var assistant in new[] { assistantFirst, !assistantFirst, assistantFirst })
         {
             http.HttpContext = By(assistant);
-            var (whole, part) = await WithAsync(host, db => memory.AskAsync<Tuple<string, string>>(db, "who", async (services, _) =>
+            var (whole, part) = await WithAsync(host, db => memory.AskAsync<Tuple<string, string>>(Seen(db, assistant), "who", async (services, _) =>
             {
                 var reading = services.GetRequiredService<HouseholdReading>();
                 var shared = await reading.ShareAsync("part", () => Task.FromResult($"{reading.ForAssistant}"), 1);
@@ -439,6 +439,33 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         }
 
         Assert.Equal(2, memory.WorkedOut);
+    }
+
+    /// <summary>An answer that has someone's records isn't given to whoever may not see them, and an assistant whose request wasn't narrowed gets none.</summary>
+    [Fact]
+    public async Task Assistants_share_an_answer_only_when_they_see_the_same()
+    {
+        await using var host = fixture.OnNewDatabase(Today);
+        using var home = await Household.CreateAsync(fixture, host);
+        var (http, alex, sam) = (new HttpContextAccessor(), Guid.Parse(home.Alex.Id), Guid.Parse(home.Sam.Id));
+        var memory = new HouseholdMemory(host.Services.GetRequiredService<IServiceScopeFactory>(), host.Services.GetRequiredService<HouseholdClock>(), host.Services.GetRequiredService<IHostApplicationLifetime>(), http, host.Services.GetRequiredService<HomeChoices>());
+
+        http.HttpContext = By(true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PeopleAsync(null));
+        Assert.Equal(["1", "2", "1", "2"], [await PeopleAsync(new(alex, [])), await PeopleAsync(new(alex, [sam])), await PeopleAsync(new(alex, [])), await PeopleAsync(new(alex, [sam]))]);
+        Assert.Equal(2, memory.WorkedOut);
+        http.HttpContext = By(false);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PeopleAsync(new(alex, [])));
+
+        Task<string> PeopleAsync(Sight? sight) => WithAsync(host, db =>
+        {
+            if (sight is not null) db.Narrow(sight);
+            return memory.AskAsync<string>(db, "how many", async (services, stopping) =>
+            {
+                var seen = await services.GetRequiredService<ProsperaDbContext>().SeenPeople.CountAsync(stopping);
+                return () => Task.FromResult($"{seen}");
+            }, _ => 1, Ct);
+        });
     }
 
     [Fact]
@@ -472,7 +499,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Task<string> AskAsync(string name, bool assistant, CancellationToken ct)
         {
             http.HttpContext = By(assistant);
-            return WithAsync(host, db => memory.AskAsync<string>(db, name, (_, _) => Task.FromResult<Func<Task<string>>>(async () =>
+            return WithAsync(host, db => memory.AskAsync<string>(Seen(db, assistant), name, (_, _) => Task.FromResult<Func<Task<string>>>(async () =>
             {
                 order.Enqueue(name);
                 begun.TrySetResult();
@@ -510,7 +537,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         Task<string> AskAsync(string name, bool assistant, bool waits = false)
         {
             http.HttpContext = By(assistant);
-            return WithAsync(host, db => memory.AskAsync<string>(db, name, async (_, _) =>
+            return WithAsync(host, db => memory.AskAsync<string>(Seen(db, assistant), name, async (_, _) =>
             {
                 await Task.Delay(100, Ct);
                 return async () =>
@@ -521,6 +548,15 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
             }, _ => 1, Ct, waits));
         }
     }
+
+    /// <summary>What an assistant's request reads is narrowed when it is let in, before anything is asked.</summary>
+    private static ProsperaDbContext Seen(ProsperaDbContext db, bool assistant, params Guid[] agreed)
+    {
+        if (assistant) db.Narrow(new(Asker, agreed));
+        return db;
+    }
+
+    private static readonly Guid Asker = Guid.NewGuid();
 
     private static DefaultHttpContext By(bool assistant) =>
         new() { User = new(new ClaimsIdentity(assistant ? [new(Foyer.Roles.ClaimType, Foyer.Roles.Adult), new(Foyer.Roles.AssistantClaim, "helper")] : [new(Foyer.Roles.ClaimType, Foyer.Roles.Adult)], "test")) };

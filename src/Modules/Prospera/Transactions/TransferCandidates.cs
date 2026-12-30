@@ -3,7 +3,7 @@ using Prospera.Server.Data;
 
 namespace Prospera.Server.Transactions;
 
-/// <summary>Reads what <see cref="TransferMatcher"/> suggests transfers from.</summary>
+/// <summary>Reads what <see cref="TransferMatcher"/> suggests transfers from. The context's filters don't reach SQL of its own, so each statement here leaves out what a narrowed one doesn't see.</summary>
 internal static class TransferCandidates
 {
     /// <summary>
@@ -19,6 +19,7 @@ internal static class TransferCandidates
             FROM transactions t
             WHERE (transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
                 AND transfer_account_id IS NULL AND NOT is_split AND amount_cents <> 0
+                AND ({!db.IsNarrowed} OR account_id = ANY ({db.Seen.Accounts.ToArray()}))
                 AND account_id <> ALL (ARRAY(SELECT id FROM accounts WHERE closed_on IS NOT NULL))
             WINDOW near AS (PARTITION BY abs(amount_cents) ORDER BY date
                 RANGE BETWEEN make_interval(days => {daysApart}) PRECEDING AND make_interval(days => {daysApart}) FOLLOWING)
@@ -47,6 +48,7 @@ internal static class TransferCandidates
         WHERE (t.transfer_id IS NULL OR EXISTS (SELECT 1 FROM transactions o WHERE o.transfer_id = t.transfer_id AND o.id <> t.id AND o.account_id = t.account_id))
             AND t.transfer_account_id IS NULL AND NOT t.is_split AND w.amount_cents <> 0
             AND w.transfer_id IS NULL AND w.transfer_account_id IS NOT NULL
+            AND ({!db.IsNarrowed} OR (w.account_id = ANY ({db.Seen.Accounts.ToArray()}) AND t.account_id = ANY ({db.Seen.Accounts.ToArray()})))
         ORDER BY w.date DESC, w.id, t.id
         """).ToListAsync(ct);
 }

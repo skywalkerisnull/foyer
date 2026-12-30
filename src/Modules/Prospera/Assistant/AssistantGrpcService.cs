@@ -12,12 +12,14 @@ using AssistantCall = Prospera.Contracts.V1.AssistantCall;
 
 namespace Prospera.Server.Assistant;
 
-/// <summary>Whether AI assistants may read, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
+/// <summary>Whether AI assistants are let in, and what they asked for (ADR-0004). For people only, but for the one that writes an assistant's calls down.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class AssistantGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options, ISettings settings) : AssistantService.AssistantServiceBase
 {
     private const int PageSize = 50;
+    /// <summary>In the change record: what they agreed that assistants may change. Not there in agreements from when they only read.</summary>
+    public const string MayChange = "may_change";
 
     public override async Task<GetAssistantAccessResponse> GetAssistantAccess(GetAssistantAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(context.CancellationToken) };
@@ -33,13 +35,12 @@ public sealed class AssistantGrpcService(
         await db.LockPeopleAsync(ct);
         // Read once the rows are held: someone unlinked a moment ago has no say any more.
         var me = await current.RequireAsync(ct);
-        if (await db.People.AnyAsync(p => p.Subject == null, ct)) throw RpcErrors.Precondition("Someone in the household has no sign-in linked, so they can't allow it themselves. It can't be turned on without them.");
         var now = clock.GetUtcNow();
         var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct);
         var before = agreement?.EndsAt;
         if (agreement is null) db.AssistantAgreements.Add(agreement = new() { PersonId = me.Id });
         (agreement.AgreedAt, agreement.EndsAt) = (now, now.AddDays(days));
-        changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt))]);
+        changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt)), new(MayChange, null, "Categories and rules")]);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Access = await ReadAsync(ct) };
@@ -95,14 +96,43 @@ public sealed class AssistantGrpcService(
         };
     }
 
+    [AssistantRecords]
+    public override async Task<RecordAssistantCallResponse> RecordAssistantCall(RecordAssistantCallRequest request, ServerCallContext context)
+    {
+        // Also when the assistant has stopped waiting.
+        var ct = CancellationToken.None;
+        if (!current.IsAssistant) throw RpcErrors.PermissionDenied("Only an assistant's calls are written down.");
+        if (Mcp.McpSetup.Find(request.Tool) is null) throw RpcErrors.Invalid("tool", "There is no such tool.");
+        var read = new Fields();
+        var (from, to) = (read.Day("from", request.From), read.Day("to", request.To));
+        read.ThrowIfInvalid();
+        var person = await current.GetAsync(ct);
+        var now = clock.GetUtcNow();
+        var agreements = await db.AgreementsAsync(ct);
+        var sight = options.Value.Offered ? agreements.SightOf(person?.Id, now) : null;
+        var verdict = person is null ? AssistantVerdict.NotLinked
+            : request.Changed ? AssistantVerdict.Give
+            : sight is null ? AssistantVerdict.NotAgreed
+            : !request.Refused && !(request.Seen.Count == 1 && request.Seen[0] == $"{sight}") ? AssistantVerdict.Changed : AssistantVerdict.Give;
+        var refused = request.Refused || verdict != AssistantVerdict.Give;
+        db.AssistantCalls.Add(new()
+        {
+            At = now, PersonId = person?.Id, PersonName = person?.DisplayName ?? "", Tool = request.Tool,
+            From = from, To = to, Rows = refused ? 0 : request.Rows, Refused = refused,
+        });
+        await db.SaveChangesAsync(ct);
+        var leftOut = verdict == AssistantVerdict.Give && sight is not null ? agreements.Where(a => !sight.People.Contains(a.PersonId)).Select(a => a.Name) : [];
+        return new() { Verdict = verdict, LeftOut = { leftOut } };
+    }
+
     private async Task<AssistantAccess> ReadAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var agreements = await db.AgreementsAsync(ct);
+        var (agreements, me) = (await db.AgreementsAsync(ct), await current.GetAsync(ct));
         return new()
         {
             Available = options.Value.Offered,
-            On = options.Value.Offered && agreements.Allow(now),
+            On = options.Value.Offered && agreements.SightOf(me?.Id, now) is not null,
             People =
             {
                 agreements.Select(a => new AssistantAgreement

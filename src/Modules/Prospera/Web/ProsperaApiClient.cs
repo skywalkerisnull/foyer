@@ -5,8 +5,10 @@ using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Prospera.Contracts.V1;
+using Prospera.Server.Assistant;
 using Prospera.Server.Auth;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Mcp;
 
 namespace Prospera.Server.Web;
 
@@ -30,7 +32,8 @@ public sealed record AllTransactions(IReadOnlyList<Transaction> Rows, bool Compl
 /// </summary>
 /// <param name="http">Where the API is.</param>
 /// <param name="settings">What is chosen; without it, what is usual.</param>
-public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settings = null)
+/// <param name="note">What is noted of an assistant's call.</param>
+public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settings = null, AssistantNote? note = null)
 {
     private static readonly JsonParser Parser = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 
@@ -293,6 +296,13 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     /// <summary>The rules, in the order they are tried.</summary>
     public async Task<IReadOnlyList<CategoryRule>> ListRulesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListRulesResponse>(HttpMethod.Get, "v1/rules", null, ct)).Rules;
+
+    /// <summary>How many transactions here have this text in their description.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="word">What lets the question about a rule ask it (<see cref="Auth.RuleQuestion"/>).</param>
+    /// <param name="ct">When they gave up.</param>
+    public async Task<int> CountRuleMatchesAsync(string text, string word, CancellationToken ct = default) =>
+        (await SendAsync<CountRuleMatchesResponse>(HttpMethod.Post, "v1/rules:count", new CountRuleMatchesRequest { Text = text }, ct, (Auth.RuleQuestion.Header, word))).Count;
 
     public Task<CategoryRule> CreateRuleAsync(CreateRuleRequest request, CancellationToken ct = default) =>
         SendAsync<CategoryRule>(HttpMethod.Post, "v1/rules", request, ct);
@@ -725,6 +735,10 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<ListAssistantCallsResponse> ListAssistantCallsAsync(string pageToken = "", CancellationToken ct = default) =>
         SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);
 
+    /// <summary>Writes an assistant's call down, and asks whether its answer may be given.</summary>
+    public Task<RecordAssistantCallResponse> RecordAssistantCallAsync(RecordAssistantCallRequest request, CancellationToken ct = default) =>
+        SendAsync<RecordAssistantCallResponse>(HttpMethod.Post, "v1/assistant/calls", request, ct);
+
     public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
         SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);
 
@@ -749,7 +763,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     /// <summary>The most any answer may take.</summary>
     internal static readonly TimeSpan Longest = TimeSpan.FromMinutes(10);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
+    private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct, (string Name, string Value)? header = null) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);
         if (body is not null)
@@ -757,11 +771,13 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
             request.Content = new StringContent(JsonFormatter.Default.Format(body), Encoding.UTF8, "application/json");
         }
 
+        if (header is var (name, value)) request.Headers.Add(name, value);
         if (OnlyRemembered) request.Headers.Add(HouseholdMemory.OnlyRemembered, "true");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(LimitOf(url));
         using var response = await http.SendAsync(request, limit.Token);
         var text = await response.Content.ReadAsStringAsync(limit.Token);
+        if (response.Headers.TryGetValues(AssistantAgreements.SeenHeader, out var seen)) note?.Seen.UnionWith(seen);
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();

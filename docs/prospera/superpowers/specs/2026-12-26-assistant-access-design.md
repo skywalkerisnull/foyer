@@ -4,6 +4,9 @@ The household wants to ask an AI assistant "can we afford this?" and "where are 
 Protocol (MCP). Mise has a server for it where the assistant can do everything its person can. Prospera holds a household's finances,
 so here it starts from nothing and is given only what is listed.
 
+**Changed 30 December 2026** ([ADR-0006](../../adr/0006-assistants-change-categories-and-rules.md)): each person decides for themselves (D1), and an assistant may also add and rename categories, and add rules (D9).
+Signing in, the address `/mcp` and the settings are Foyer's now (its [ADR-0006](../../../adr/0006-what-an-assistant-may-do.md)): `Auth:AssistantScope` and `Auth:Assistants`, not the settings in D3.
+
 ## What can go wrong
 
 1. **The figures leave the house.** Whatever a tool answers goes to the company behind the assistant. Prospera can't call it back.
@@ -16,10 +19,9 @@ so here it starts from nothing and is given only what is listed.
 ## Decisions
 
 ### Who may connect
-- **D1. Off until both agree.** Every person in the household turns it on for themselves, under AI assistant on their profile. With one
-  missing, or with no sign-in linked, every tool refuses. Any of them turns it off at once for all, because joint figures and forecasts can't be divided. Someone who
-  is added later hasn't agreed, so it stops until they do. Unlinking anyone's sign-in ends everyone's agreement, and it can't be allowed again until they sign in, so nobody's no
-  is got round by unlinking them; the change record says that this stopped it. A household of one needs only that one.
+- **D1. Each person decides for themselves**, under AI assistant on their profile. Their assistant works while they agree, and sees what is theirs and what is joint. What is only somebody else's is left out until they agree
+  too, and each answer says that it isn't the whole household. It is narrowed in one place, before anything is worked out. Someone who is added later, or has no sign-in, hasn't agreed: theirs is left out. Stopping works at once, for
+  one's own assistant and for what others' see. Unlinking a sign-in ends that person's agreement, and the change record says so.
 - **D2. It ends.** Agreement lasts 90 days, or as many as the home had chosen when it was given, then has to be given again. The page says until when.
 - **D3. A token of its own.** Assistants' tokens are for another audience (`Auth:AssistantAudience`) with a scope of their own (`Auth:AssistantScope`); in Entra ID, a second app registration
   that issues v2 tokens, so that issuer and `oid` match the person's sign-in. `/v1` and the pages refuse them, and `/mcp` refuses the pages' tokens. Without the setting, `/mcp`
@@ -38,9 +40,10 @@ so here it starts from nothing and is given only what is listed.
   assistants at a time, also when whoever asked has given up, so a page never waits for more than one. A request is at most 64 KB.
 
 ### What it can do
-- **D9. Read, and nothing else.** No tool changes, saves or deletes. This is held in the API, not only by leaving tools out: the assistant's bearer scheme itself gives the role `assistant`, never `member`, and
-  the one `Member` policy that every service carries lets an assistant through only with the loopback secret and only on a method marked `[AssistantMayRead]`. Tests pin the marked list, try every
-  other method over REST and native gRPC, and check that no marked method changes a row. (`ListBudgets` makes missing budgets today: that moves out of the read first.)
+- **D9. Read, add and rename categories, and add rules. Nothing else.** The three methods for the changes are marked `[AssistantMayChange]`, need the person's own `prospera.change`, and are pinned by a test. A rule asks
+  the person first, with how many payments already here it matches, which the assistant isn't told; it works on new payments only. Each change is in the change record with the assistant's name. No other tool changes, saves or deletes. This is held in the API, not only by leaving tools out: the assistant's bearer scheme itself gives the role `assistant`, never `member`, and
+  the one `Member` policy that every service carries lets an assistant through only with the loopback secret and only on a marked method. Tests pin the marked list, try every
+  other method over REST and native gRPC, and check that no method marked `[AssistantMayRead]` changes a row. (`ListBudgets` makes missing budgets today: that moves out of the read first.)
 - **D10. It can try a what-if without saving it** (`try_what_if`): the changes are given in the call, to a new RPC that
   stores nothing. Pay changes aren't among them: a 1% rise would give the pay itself away.
 - **D11. Every name is outside text.** Accounts, envelopes, bills, goals, categories and what-ifs go out by name, cut to 100 characters without control characters; the server's
@@ -49,7 +52,7 @@ so here it starts from nothing and is given only what is listed.
 ### What people can see
 - **D12. Every call is recorded**: when, whose assistant, which tool, the dates asked about, how many rows, and whether it was refused. Never the
   figures. Both people see the whole list, a page at a time, with a count by day and tool. Kept 90 days unless set otherwise.
-- **D13. The page says it plainly**: what will be sent, that it goes to the company behind the assistant, and that it can't be taken back.
+- **D13. The page says it plainly**: what will be sent, whose, what an assistant may change, that it goes to the company behind the assistant, and that it can't be taken back. When it comes to say that they may do more, agreements from before end.
 
 ## How a call travels
 
@@ -72,6 +75,10 @@ check is in the scheme and policy, so native gRPC paths meet it too. With `Auth:
 | `list_what_ifs` | the saved what-ifs |
 | `compare_what_ifs` | up to three saved ones against the forecast |
 | `try_what_if` | changes given in the call against the forecast; saves nothing |
+| `list_categories` | each category's id, name, group and kind, without archived ones |
+| `add_category` | changes: a new category, as saved |
+| `change_category` | changes: its name, its group or both, as saved |
+| `add_rule` | changes, after the person's yes: the category it gives, and that it works on new payments only |
 
 ## Where the build is stricter
 
@@ -100,13 +107,14 @@ The page says these too, except the last.
 - **Some single payments.** A category with one purchase in a month shows it, and so does an envelope with one this week.
 - **Single transactions, to one that asks every day.** None is given, but balances and this week's budget are as they are now, so what changed between two days is often one payment. That is the price of answering "can we afford this?"; the
   record of calls shows how often each tool was used each day.
-- **One person can still take the other's place**, in several steps: unlink them, then either link a second account that has the household role to their record, or change the owners of their accounts, delete their record and agree alone. A household that
-  really becomes one person needs the second way. The change record shows each step. The other person signing in again as someone new stops it.
+- **Who hasn't agreed**, by name, and that a joint account was paid from somewhere that isn't seen.
+- **One person can still take the other's place**, in several steps: unlink them, then either link a second account that has the household role to their record and agree as them, or make themselves an owner of their accounts. A household that
+  really becomes one person needs the second way. The change record shows each step.
 
 ## Left for later
 - **Worth and gain by holding**, as the shares design proposes (`list_holdings`). Gain together with worth gives the cost, which is one trade when there was only one, so it needs its own look.
 - **Transactions**, as a second level each person chooses, after some real use. **Interest checks**, whose page explains them better.
-- **Letting it suggest changes**, such as moving money between envelopes, which wait in Prospera until a person accepts. Never direct writes.
+- **Letting it suggest changes** beyond categories and rules, such as moving money between envelopes, which wait until a person accepts. Never direct writes.
 - **Reaching it from outside the house.** Both addresses answer only at home, so hosted assistants can't connect. That needs its own decision once sign-in is real.
 
 ## Reviewed

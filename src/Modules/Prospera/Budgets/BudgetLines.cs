@@ -65,7 +65,7 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
         var budgets = await db.Budgets.AsNoTracking().ToListAsync(ct);
         var (inBudgets, owners) = await OwnedAsync(ct);
         return new(
-            budgets.Find(b => b.Id == BudgetEntity.JointId)?.SharedFrom, inBudgets, budgets.ToDictionary(b => b.Id, b => b.StartWeek),
+            budgets.Find(b => b.Id == BudgetEntity.JointId)?.SharedFrom, db.IsNarrowed ? new Dictionary<Guid, Guid>(inBudgets) { [Sharing.Unseen] = Sharing.Unseen } : inBudgets, budgets.ToDictionary(b => b.Id, b => b.StartWeek),
             await db.Accounts.Where(a => a.ForBudgetId != null).ToDictionaryAsync(a => a.Id, a => a.ForBudgetId!.Value, ct),
             await db.Categories.Where(c => c.ForBudgetId != null).ToDictionaryAsync(c => c.Id, c => c.ForBudgetId!.Value, ct),
             await OpeningAsync(budgets.Find(b => b.Id == BudgetEntity.JointId)?.SharedFrom, ct)) { Owners = owners };
@@ -343,7 +343,7 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
     private IQueryable<TransferSide> Transfers(BudgetScheme scheme, DateOnly from, DateOnly to) => Sides(Own(scheme, from, to));
 
     /// <summary>These transactions' sides of transfers, of either form, with the account at the other end.</summary>
-    private IQueryable<TransferSide> Sides(IQueryable<TransactionEntity> own)
+    internal IQueryable<TransferSide> Sides(IQueryable<TransactionEntity> own)
     {
         var linked = from t in own.Where(t => t.TransferId != null)
                      join o in db.Transactions on t.TransferId equals o.TransferId
@@ -359,7 +359,17 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
                 Id = t.Id, Date = t.Date, AmountCents = t.AmountCents, AccountId = t.AccountId, OtherAccountId = t.TransferAccountId!.Value,
                 ForBudgetId = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId,
             });
-        return linked.Concat(marked);
+        if (!db.IsNarrowed) return linked.Concat(marked);
+
+        // Whichever way it was put down, and whatever the account is, or how it is counted would say something of an account that isn't seen.
+        var seen = db.Seen.Accounts;
+        var unseen = own.Where(t => (t.TransferAccountId != null && !seen.Contains(t.TransferAccountId.Value)) || (t.TransferId != null && !db.Transactions.Any(o => o.TransferId == t.TransferId && o.Id != t.Id)))
+            .Select(t => new TransferSide
+            {
+                Id = t.Id, Date = t.Date, AmountCents = t.AmountCents, AccountId = t.AccountId, OtherAccountId = Sharing.Unseen,
+                ForBudgetId = t.ForChosenBy == ForSource.Person ? t.ForBudgetId : t.SettledFor ?? t.ForBudgetId,
+            });
+        return linked.Concat(marked.Where(t => seen.Contains(t.OtherAccountId))).Concat(unseen);
     }
 
     private IQueryable<TransactionEntity> Own(BudgetScheme scheme, DateOnly from, DateOnly to)
@@ -368,7 +378,7 @@ public sealed class BudgetLines(ProsperaDbContext db, HomeChoices home)
         return db.Transactions.AsNoTracking().Where(t => accounts.Contains(t.AccountId) && t.Date >= from && t.Date <= to);
     }
 
-    private sealed class TransferSide
+    internal sealed class TransferSide
     {
         public Guid Id { get; init; }
         public DateOnly Date { get; init; }

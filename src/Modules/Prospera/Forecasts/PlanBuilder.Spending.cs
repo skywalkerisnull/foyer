@@ -1262,6 +1262,6 @@ public sealed partial class PlanBuilder
     private sealed record HistoryLine(Guid TransactionId, Guid AccountId, DateOnly Date, long AmountCents, Guid? CategoryId, Guid? ForBudgetId, CategoryKind? Kind, string? Category, string MatchText);
 
     /// <summary>The same id each time for the transfers between two accounts, and for no others.</summary>
-    private static Guid Between(Guid one, Guid two) =>
+    internal static Guid Between(Guid one, Guid two) =>
         new(System.Security.Cryptography.SHA256.HashData([.. one.ToByteArray(), .. two.ToByteArray()]).AsSpan(0, 16));
 }

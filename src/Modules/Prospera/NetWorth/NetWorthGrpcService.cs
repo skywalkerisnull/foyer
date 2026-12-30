@@ -131,7 +131,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         var to = last ?? from.AddMonths(1).AddDays(-1);
 
         await using var moment = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        if (personId is not null && !await db.People.AnyAsync(p => p.Id == personId, ct)) throw RpcErrors.NotFound("Person");
+        if (personId is not null && !await db.SeenPeople.AnyAsync(p => p.Id == personId, ct)) throw RpcErrors.NotFound("Person");
 
         // While spending is shared, a person's part also comes from accounts they don't own.
         var sharing = personId is null ? null : await budgetLines.SharingAsync(ct);
@@ -181,7 +181,7 @@ public sealed class NetWorthGrpcService(ProsperaDbContext db, AccountBalances ba
         }
     }
 
-    private Task<List<PersonEntity>> PeopleAsync(CancellationToken ct) => db.People.AsNoTracking().OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct);
+    private Task<List<PersonEntity>> PeopleAsync(CancellationToken ct) => db.SeenPeople.AsNoTracking().OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).ToListAsync(ct);
 
     private Task<List<AccountEntity>> AccountsAsync(CancellationToken ct) =>
         db.Accounts.AsNoTracking().Include(a => a.Shares).ThenInclude(s => s.Person).OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(ct);

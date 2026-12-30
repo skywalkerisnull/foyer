@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Prospera.Server.Data;
 
 /// <summary>
-/// One person's agreement that AI assistants may read the household's figures. It goes when their sign-in is unlinked, so whoever
+/// One person's agreement to AI assistants (ADR-0006): that their own may read what is theirs and joint, and that those of others who agree may read what is theirs. It goes when their sign-in is unlinked, so whoever
 /// signs in as them next hasn't agreed.
 /// </summary>
 public sealed class AssistantAgreementEntity

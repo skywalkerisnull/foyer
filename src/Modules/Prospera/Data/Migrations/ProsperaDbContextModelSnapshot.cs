@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230024537_PendingPayments";
+    public override string LastMigrationId => "20261230120631_RuleCounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2377,6 +2377,25 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("PropertyAccountId");
 
                 b.ToTable("rental_flows");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.RuleCountEntity", b =>
+            {
+                b.Property<byte[]>("Id")
+                    .HasColumnType("bytea")
+                    .HasColumnName("id");
+
+                b.Property<int>("Count")
+                    .HasColumnType("integer")
+                    .HasColumnName("count");
+
+                b.Property<DateTimeOffset>("Until")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("until");
+
+                b.HasKey("Id");
+
+                b.ToTable("rule_counts");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.ScenarioChangeEntity", b =>

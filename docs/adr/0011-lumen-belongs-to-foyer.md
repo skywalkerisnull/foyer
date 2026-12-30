@@ -30,8 +30,9 @@ Every part already has tools for outside assistants (ADR-0005, 0006), each a cli
   waits. A draft lasts a day.
 - **A tool called for its answer isn't Lumen's** (`ForItsAnswer`): a draft has nowhere to show it. "Send to Coles" gives a link and counts the packs as sent, so without the link they'd never be bought.
 - **Each part is its own switch, off to begin with.** An adult says in Settings that the part may send to a recipient, by name, which covers everything the part uses models for (ADR-0013). If the model comes to belong to somebody else it's off for them until an adult agrees. Off, neither
-  its tools nor its guide are given to the model. Prospera's "everyone has agreed" holds here as well: it gives Foyer no tools yet, so it can't be
-  turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. When it gives some, its `ILumen` has to ask. One switch over all of them, "AI models", turns Lumen and every other use of a model off at once. A part's own permission for its Lumen (`{part}.lumen`), where it has one, is asked as well.
+  its tools nor its guide are given to the model. Prospera has no `ILumen`, so it can't be
+  turned on, and what it has in search or "Needs a look" is left out of what Lumen finds. Its tools answer only an outside assistant, with a token that says so: that is how it knows to leave out what others haven't agreed to
+  (Prospera's ADR-0006). If Lumen is to have them, it has to ask as one. One switch over all of them, "AI models", turns Lumen and every other use of a model off at once. A part's own permission for its Lumen (`{part}.lumen`), where it has one, is asked as well.
 - **Nothing it reads can carry anything out.** Tools that reach outside Foyer (`OpenWorld`, which is what a tool is unless it says otherwise) are never offered to it: a page someone gives the address of, or a
   shop's search, which sends the words on. Its answers are shown as text and simple formatting: no pictures, and links only to Foyer's own pages. One that can't be read as formatting is shown as it was typed.
 - **Limits**, each a setting: rounds of tools and length for an answer, and questions sent a day for each person. The page shows what's been used, as LiteLLM counts it.
