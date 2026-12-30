@@ -43,6 +43,54 @@ public class AssistantTests(Services services)
         (await AnswerAsync(person)).EnsureSuccessStatusCode();
     }
 
+    /// <summary>What's left out or can't be read is said without a word of what was sent, and counts as a call that failed. It asks its person nothing.</summary>
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task Arguments_that_cant_be_read_are_said_and_nothing_is_asked_or_done(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        await using var helper = await ConnectAsync(foyer, "parent");
+        await LetAsync(helper, person, "alpha", true);
+
+        foreach (var tool in (string[])["add_note", "shout", "maybe"])
+        {
+            Assert.Equal((true, "The arguments can't be read. Check them against the tool's description."), await CallAsync(helper, tool, new() { ["txet"] = "ZQTYPED" }));
+            Assert.Equal((true, "The arguments can't be read. Check them against the tool's description."), await CallAsync(helper, "use_tool", new() { ["name"] = tool, ["arguments"] = new { } }));
+        }
+
+        Assert.Equal((true, "The arguments can't be read. Check them against the tool's description."), await CallAsync(helper, "add_note", new() { ["text"] = new[] { "ZQTYPED" } }));
+        var waiting = await ReadAsync(person, "/v1/assistant-asks");
+        Assert.True(!waiting.TryGetProperty("asks", out var asks) || asks.GetArrayLength() == 0);
+        Assert.Equal((false, "Buy eggs"), await CallAsync(helper, "add_note", new() { ["text"] = "Buy eggs" }));
+    }
+
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task A_call_that_is_too_long_is_turned_away(bool split)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split);
+        using var person = await foyer.ApiAsync("parent");
+        await ReadAsync(person, "/v1/assistants");
+        using var helper = await foyer.AssistantAsync("parent");
+        helper.DefaultRequestHeaders.Accept.ParseAdd("application/json, text/event-stream");
+
+        Assert.Equal(HttpStatusCode.OK, await SendAsync(1 << 20, false));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await SendAsync((1 << 20) + 1, false));
+        Assert.Equal(HttpStatusCode.OK, await SendAsync((1 << 20) - 4096, true));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, await SendAsync((1 << 20) + 1, true));
+
+        async Task<HttpStatusCode> SendAsync(int bytes, bool chunked)
+        {
+            const string Start = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search_foyer","arguments":{"words":" """, End = "\"}}}";
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp") { Content = new StringContent(Start + new string('a', bytes - Start.Length - End.Length) + End, System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.TransferEncodingChunked = chunked;
+            using var answer = await helper.SendAsync(request, Ct);
+            return answer.StatusCode;
+        }
+    }
+
     [Theory]
     [MemberData(nameof(Both))]
     public async Task An_assistant_starts_with_nothing_and_is_let_in_part_by_part(bool split)

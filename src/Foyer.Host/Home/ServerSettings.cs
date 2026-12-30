@@ -34,7 +34,7 @@ internal static class ServerSettings
 
     /// <summary>No finer than usual: what's finer may quote what people wrote, and the log never does. Only the server's files can ask for that.</summary>
     public static Setting<string> LogLevel { get; } = Runs(Home, Setting.Choice("home.log_level", "Home:LogLevel", "How much is written in the log",
-        "Of Foyer's own and of the libraries under it, but for those the server's files name: they stay as they are there. Only errors also leaves out warnings worth seeing, such as that people were turned away for coming too fast.",
+        "Of Foyer's own and of the libraries under it, but for those the server's files name: they stay as they are there. The library that answers assistants only ever writes errors, as the rest of what it writes repeats what they sent. Only errors also leaves out warnings worth seeing, such as that people were turned away for coming too fast.",
         "Information", [("Information", "What it does, warnings and errors"), ("Warning", "Warnings and errors"), ("Error", "Only errors")]));
 
     // Calendars
