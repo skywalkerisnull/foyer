@@ -39,6 +39,8 @@
   </Folder>
   <Folder Name="/tools/">
     <Project Path="tools/Mise.ReadAgain/Mise.ReadAgain.csproj" />
+    <Project Path="tools/Foyer.MadeUp/Foyer.MadeUp.csproj" />
+    <Project Path="tools/Foyer.Pictures/Foyer.Pictures.csproj" />
     <Project Path="tools/Prospera.DemoData/Prospera.DemoData.csproj" />
   </Folder>
 </Solution>
