@@ -264,7 +264,7 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         var old = await browser.ReadPageAsync(address);
         Assert.Contains("Look through what was fetched", old, StringComparison.Ordinal);
         Assert.Contains("$45.00 went out: Grocer 12", old, StringComparison.Ordinal);
-        Assert.Contains("that you have", old, StringComparison.Ordinal);
+        Assert.Contains("You have $", old, StringComparison.Ordinal);
         Assert.DoesNotContain("Discard file", old, StringComparison.Ordinal);
 
         Bank(3, 15, -7_25, "Bakery");

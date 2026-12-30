@@ -3,7 +3,7 @@
     <h2 id="balance-check">
         @switch (Difference)
         {
-            case null: <Icon Name="info" /><span>The @(FromBank ? "bank gave" : "file has") no balance to check against</span> break;
+            case null: <Icon Name="info" /><span>@(HasBankBalance ? "The bank’s balance can’t be checked against these yet" : $"The {(FromBank ? "bank gave" : "file has")} no balance to check against")</span> break;
             case 0: <Icon Name="check" /><span>The balance matches the @(FromBank ? "bank" : "file")</span> break;
             default: <Icon Name="alert" /><span>Balance is out by <Money Cents="Math.Abs(Difference.Value)" /></span> break;
         }
@@ -38,6 +38,8 @@
     [Parameter] public bool Opened { get; set; }
     /// <summary>It was fetched, and there is no file.</summary>
     [Parameter] public bool FromBank { get; set; }
+    /// <summary>The bank gave one, but without a day that is over, so nothing says which of these are in it.</summary>
+    [Parameter] public bool HasBankBalance { get; set; }
     [Parameter, EditorRequired] public ImportSelection Selection { get; set; } = null!;
     [Parameter, EditorRequired] public ImportCounts Counts { get; set; } = null!;
     /// <summary>The id of the rows' form, and where it posts to show the page again.</summary>

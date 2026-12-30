@@ -54,7 +54,7 @@ public sealed class FeedTextTests
         };
 
         var said = Said(await DrawAsync("feed-first-fetch"));
-        foreach (var words in (string[])["$1,200.00 came in: Example Pay, 14 Dec 2026", "$40.00 came in: Refund", "$300.00 went out: Rent", "$45.00 went out: Grocer 12", "The balance is $500.00 that you have", "Turn the payments round"])
+        foreach (var words in (string[])["$1,200.00 came in: Example Pay, 14 Dec 2026", "$40.00 came in: Refund", "$300.00 went out: Rent", "$45.00 went out: Grocer 12", "You have $500.00", "Turn the payments round"])
         {
             Assert.Contains(words, said, StringComparison.Ordinal);
         }
@@ -63,7 +63,7 @@ public sealed class FeedTextTests
 
         // Turned round, the same bank balance is a debt.
         preview.Fetch.BalanceTurned = true;
-        Assert.Contains("The balance is $500.00 that you owe", Said(await DrawAsync("feed-first-fetch-turned")), StringComparison.Ordinal);
+        Assert.Contains("You owe $500.00", Said(await DrawAsync("feed-first-fetch-turned")), StringComparison.Ordinal);
 
         // With payments here that were read by it, it can't be turned, and isn't asked.
         preview.Fetch.MayTurn = false;

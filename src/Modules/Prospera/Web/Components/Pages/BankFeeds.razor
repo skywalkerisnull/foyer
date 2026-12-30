@@ -66,7 +66,7 @@
                     @foreach (var account in bank.Accounts)
                     {
                         var ours = accounts.GetValueOrDefault(account.AccountId);
-                        <li data-feed-account="@account.Id">
+                        <li data-feed-account="@account.Id" class="@(accounts.ContainsKey(account.SuggestedAccountId) ? "asks" : null)">
                             <div class="row-main">
                                 <PanelLink Href="@BankFeedForms.Account(account.Id)" Query="false" Class="row-name" Words="true">@FeedText.Name(account)</PanelLink>
                                 @if (ours is not null) { <span class="row-meta">Goes into <a href="@($"/prospera/accounts/{ours.Id}")">@ours.Name</a></span> }

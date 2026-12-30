@@ -38,7 +38,7 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
         await page.GetByRole(AriaRole.Button, new() { Name = "Bills account" }).ClickAsync();
         await Assertions.Expect(page.Locator("[data-feed-account]")).ToContainTextAsync("Goes into Bills account");
         await FetchedAsync();
-        await SaveAsync("$250.00 came in: Transfer in", "$50.00 went out: Corner Grocer", "The balance is $200.00 that you have");
+        await SaveAsync("$250.00 came in: Transfer in", "$50.00 went out: Corner Grocer", "You have $200.00", "The bank’s balance can’t be checked against these yet");
         Assert.Equal([-50_00, 250_00], (await HereAsync()).Select(t => t.AmountCents));
 
         // The other company has the account by other ids and words, and a payment more.

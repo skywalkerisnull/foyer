@@ -123,7 +123,7 @@ internal static class FeedText
 
     /// <summary>The same of the balance.</summary>
     /// <param name="cents">As it is read here: what is owed is below nothing.</param>
-    public static string Balance(long cents) => cents == 0 ? "" : $"The balance is {MoneyText.Format(Math.Abs(cents))} that you {(cents > 0 ? "have" : "owe")}";
+    public static string Balance(long cents) => cents == 0 ? "" : $"You {(cents > 0 ? "have" : "owe")} {MoneyText.Format(Math.Abs(cents))}";
 
     /// <summary>Why a fetch waits, a sentence for each reason.</summary>
     public static string Of(FetchReason reason) => reason switch
