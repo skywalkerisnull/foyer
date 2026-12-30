@@ -60,7 +60,7 @@
     <ul class="tx-facts">
         @if (IsOpen && !State.MayChange)
         {
-            @if (!IsTransfer && !IsSplit) { <li>@(Names.Category(Row.CategoryId)?.Name ?? "No category")</li> }
+            @if (!IsTransfer && !IsSplit) { <li>@(Names.Category(Row.CategoryId)?.Name ?? (Row.AmountCents == 0 ? "A note from the bank. No money moved." : "No category"))</li> }
             @if (Row.CountsForBudgetId.Length > 0) { <li>For @SharingText.For(Row.CountsForBudgetId, Names), @SharingText.Why(Row.ForReason)</li> }
             @if (Row.Note.Length > 0) { <li>@Row.Note</li> }
         }

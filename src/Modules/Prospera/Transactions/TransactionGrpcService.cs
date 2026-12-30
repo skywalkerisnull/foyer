@@ -49,7 +49,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         }
 
         // Both counts are of every page, so before the page token.
-        var uncategorised = query.Where(t => t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit);
+        // A bank's note of no money needs none.
+        var uncategorised = query.Where(t => t.AmountCents != 0 && t.CategoryId == null && t.TransferId == null && t.TransferAccountId == null && !t.IsSplit);
         var uncategorisedCount = await uncategorised.CountAsync(context.CancellationToken);
         if (categoryId is not null) query = query.InCategory(db, categoryId.Value);
         if (request.Uncategorised) query = uncategorised;

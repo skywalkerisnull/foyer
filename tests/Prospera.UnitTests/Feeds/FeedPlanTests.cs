@@ -118,6 +118,26 @@ public class FeedPlanTests
         Assert.Equal([RowState.AlreadyImported, RowState.AlreadyImported, RowState.New], ImportPlanner.Plan(rows, here, FeedPlan.ApartDays, byCount: true).Select(p => p.State));
     }
 
+    /// <summary>A weekend or a holiday moves a day, and what was on its way settles later: up to six days it is asked about. A week on it is another payment.</summary>
+    [Theory]
+    [InlineData(5, RowState.PossibleDuplicate)]
+    [InlineData(6, RowState.PossibleDuplicate)]
+    [InlineData(-6, RowState.PossibleDuplicate)]
+    [InlineData(7, RowState.New)]
+    public void The_same_amount_is_asked_about_up_to_six_days_apart(int apart, RowState state)
+    {
+        var here = new ExistingRow(Guid.NewGuid(), Start.AddDays(10), -45_00, "SHOP", null, 1);
+        Assert.Equal(state, Assert.Single(ImportPlanner.Plan([new(1, Start.AddDays(10 + apart), -45_00, "SHOP", "example:1")], [here], FeedPlan.ApartDays, byCount: true)).State);
+    }
+
+    [Fact]
+    public void Two_of_one_amount_on_one_day_are_two()
+    {
+        var here = new ExistingRow(Guid.NewGuid(), Start, -45_00, "SHOP", null, 1);
+        ParsedRow[] rows = [new(1, Start, -45_00, "SHOP", "example:1"), new(2, Start, -45_00, "SHOP", "example:2")];
+        Assert.Equal([RowState.AlreadyImported, RowState.New], ImportPlanner.Plan(rows, [here], FeedPlan.ApartDays, byCount: true).Select(p => p.State));
+    }
+
     [Fact]
     public void One_that_an_earlier_fetch_passed_over_isnt_taken_for_a_later_one_without_a_word()
     {

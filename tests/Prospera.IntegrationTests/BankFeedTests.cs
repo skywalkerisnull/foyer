@@ -397,6 +397,48 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         if (back) Assert.Contains(await home.ChangesAsync(rows[0].Id), c => c.Action == "created");
     }
 
+    /// <summary>
+    /// With two of them, one put in already (by somebody, or before a restart): only the other goes in, and once. When the balance is right with just one of the two, nothing says which rule was wrong, so both
+    /// stay for a person.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task What_was_cut_off_goes_on_and_a_balance_that_fits_only_some_changes_nothing(bool cutOff)
+    {
+        await FileAsync("07/12/2026,-9.50,Cafe one", "08/12/2026,-20.00,Shop one");
+        Bank(1, 9, -9_50, "Cafe two"); Bank(2, 10, -20_00, "Shop two");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        var here = (await OursAsync()).BalanceCents;
+        await DatabaseAsync(async db =>
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE feed_ids i SET said_date = t.date + 7 FROM transactions t WHERE t.id = i.transaction_id", Ct);
+            return await db.FeedAccounts.ExecuteUpdateAsync(set => set.SetProperty(f => f.BalanceCents, cutOff ? here - 29_50 : here - 9_50).SetProperty(f => f.BalanceTurned, false), Ct);
+        });
+        if (cutOff) await home.PostRawAsync($"{Accounts}/{at.Id}:separate", new SeparateBankFeedPaymentRequest { FeedId = (await DetailsAsync(at.Id)).Same.Single(s => s.Payment.Description == "Cafe two").Payment.FeedId });
+
+        await host.Services.FetchDueAsync(Ct);
+        await host.Services.FetchDueAsync(Ct);
+        Assert.Equal(cutOff ? (4, 0) : (2, 2), ((await home.TransactionsAsync(everyday)).Count, (await DetailsAsync(at.Id)).Same.Count));
+        if (cutOff) Assert.Equal(here - 29_50, (await OursAsync()).BalanceCents);
+    }
+
+    /// <summary>What a bank says without money moving is kept and shown, and nobody is asked to sort it.</summary>
+    [Fact]
+    public async Task A_note_of_no_money_needs_no_category()
+    {
+        await FileAsync("07/12/2026,0.00,ACCOUNT ADDED AS OFFSET ACCOUNT", "08/12/2026,-9.50,Cafe one");
+        var all = await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={everyday.Id}");
+        Assert.Equal((2, 1), (all.TotalCount, all.UncategorisedCount));
+        Assert.Equal("Cafe one", Assert.Single((await home.GetAsync<ListTransactionsResponse>($"/prospera/v1/transactions?account_id={everyday.Id}&uncategorised=true")).Transactions).Description);
+
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var rows = (await browser.ReadPageAsync($"/prospera/transactions?account_id={everyday.Id}")).Split("<li class=\"tx");
+        Assert.Contains("Bank note", rows.Single(r => r.Contains("ADDED AS OFFSET", StringComparison.Ordinal)), StringComparison.Ordinal);
+        Assert.Contains("Choose", rows.Single(r => r.Contains("Cafe one", StringComparison.Ordinal)), StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task What_somebody_took_for_the_same_can_be_put_in_after_all()
     {

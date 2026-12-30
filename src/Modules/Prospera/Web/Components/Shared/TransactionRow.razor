@@ -23,6 +23,10 @@
         {
             <span class="tx-is"><Icon Name="transfer" /><span>@TransferText.Where(Row.AmountCents, Row.AccountId, Row.TransferAccountId, Names)@(TransferText.IsWaiting(Row, Names) ? ", " + TransferText.NotInRecords : "")</span></span>
         }
+        else if (IsNote)
+        {
+            <span class="tx-is"><Icon Name="info" /><span>Bank note</span></span>
+        }
         else
         {
             <span class="tx-is">@(category?.Name ?? "No category")@(IsOpen ? "" : " (closed account)")</span>
@@ -64,9 +68,11 @@
     private string? error;
 
     private bool IsOpen => Names.IsOpen(Row.AccountId);
-    private bool CanCategorise => State.MayChange && IsOpen && !IsTransfer && !IsSplit;
+    private bool CanCategorise => State.MayChange && IsOpen && !IsTransfer && !IsSplit && !IsNote;
     private bool IsSplit => Row.Parts.Count > 0;
     private bool IsTransfer => Row.TransferAccountId.Length > 0;
+    /// <summary>The bank says something with it, such as a new interest rate or that an account was added as an offset, and no money moved: nothing to sort.</summary>
+    private bool IsNote => Row.AmountCents == 0 && Row.CategoryId.Length == 0;
     private string Panel => "/prospera/transactions/" + Row.Id;
     /// <summary>The end of the id is the random part, and enough for one page.</summary>
     private string Pop => "cat-" + Row.Id[^12..];

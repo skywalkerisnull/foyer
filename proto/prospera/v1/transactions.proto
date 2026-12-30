@@ -491,7 +491,7 @@ message ListTransactionsRequest {
   string account_id = 2;
   // Only those in this category. Not together with uncategorised.
   string category_id = 3;
-  // Only those without a category, leaving out transfers, which never have one.
+  // Only those without a category, leaving out transfers and notes of no money, which need none.
   bool uncategorised = 4;
   // Only those on or after this date.
   google.type.Date from = 5;
@@ -521,7 +521,7 @@ message ListTransactionsResponse {
   string next_page_token = 2;
   // How many the filters find, on all pages.
   int32 total_count = 3;
-  // How many the filters other than the category find that have no category, leaving out transfers.
+  // How many the filters other than the category find that have no category, leaving out transfers and notes of no money.
   int32 uncategorised_count = 4;
 }
 
