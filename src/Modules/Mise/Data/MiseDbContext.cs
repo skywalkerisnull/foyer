@@ -28,6 +28,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<CookSessionStepEntity> CookSessionSteps => Set<CookSessionStepEntity>();
     public DbSet<CookSessionTickEntity> CookSessionTicks => Set<CookSessionTickEntity>();
     public DbSet<CookSessionTimerEntity> CookSessionTimers => Set<CookSessionTimerEntity>();
+    public DbSet<CookHelpMessageEntity> CookHelpMessages => Set<CookHelpMessageEntity>();
+    public DbSet<CookHelpPhotoEntity> CookHelpPhotos => Set<CookHelpPhotoEntity>();
+    public DbSet<CookHelpDraftEntity> CookHelpDrafts => Set<CookHelpDraftEntity>();
+    public DbSet<CookHelpUseEntity> CookHelpUses => Set<CookHelpUseEntity>();
     public DbSet<KitchenTimerEntity> KitchenTimers => Set<KitchenTimerEntity>();
     public DbSet<SentChangeEntity> SentChanges => Set<SentChangeEntity>();
     public DbSet<MealEntryCookEntity> MealEntryCooks => Set<MealEntryCookEntity>();
@@ -580,6 +584,75 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             // A step has at most one timer.
             e.HasIndex(t => new { t.SessionId, t.StepNumber }).IsUnique().HasFilter("step_number IS NOT NULL");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(t => t.StartedBy).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        model.Entity<CookHelpMessageEntity>(e =>
+        {
+            e.ToTable("cook_help_messages", t => t.HasCheckConstraint("ck_cook_help_messages_state", "state IN (1, 2, 3)"));
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id");
+            e.Property(m => m.SessionId).HasColumnName("session_id");
+            e.Property(m => m.PersonId).HasColumnName("person_id");
+            e.Property(m => m.StepNumber).HasColumnName("step_number");
+            e.Property(m => m.Question).HasColumnName("question");
+            e.Property(m => m.Answer).HasColumnName("answer");
+            e.Property(m => m.State).HasColumnName("state");
+            e.Property(m => m.Problem).HasColumnName("problem").HasMaxLength(300).IsRequired();
+            e.Property(m => m.HadPhoto).HasColumnName("had_photo");
+            e.Property(m => m.SentTo).HasColumnName("sent_to").HasMaxLength(200).IsRequired();
+            e.Property(m => m.AskedAt).HasColumnName("asked_at");
+            // One question at a time for each person, whichever container they ask from.
+            e.HasIndex(m => m.PersonId).IsUnique().HasFilter("state = 1").HasDatabaseName("ux_cook_help_messages_asking");
+            e.HasIndex(m => new { m.SessionId, m.PersonId, m.AskedAt });
+            e.HasOne<CookSessionEntity>().WithMany().HasForeignKey(m => m.SessionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(m => m.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(m => m.Drafts).WithOne().HasForeignKey(d => d.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<CookHelpPhotoEntity>(e =>
+        {
+            e.ToTable("cook_help_photos");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id");
+            e.Property(p => p.SessionId).HasColumnName("session_id");
+            e.Property(p => p.PersonId).HasColumnName("person_id");
+            e.Property(p => p.MessageId).HasColumnName("message_id");
+            e.Property(p => p.Content).HasColumnName("content");
+            e.Property(p => p.Width).HasColumnName("width");
+            e.Property(p => p.Height).HasColumnName("height");
+            e.Property(p => p.SizeBytes).HasColumnName("size_bytes");
+            e.Property(p => p.AddedAt).HasColumnName("added_at");
+            // One waiting to be sent, for each person in a cook.
+            e.HasIndex(p => new { p.SessionId, p.PersonId }).IsUnique().HasFilter("message_id IS NULL").HasDatabaseName("ux_cook_help_photos_waiting");
+            e.HasIndex(p => p.MessageId).IsUnique();
+            e.HasOne<CookSessionEntity>().WithMany().HasForeignKey(p => p.SessionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(p => p.PersonId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<CookHelpMessageEntity>().WithMany().HasForeignKey(p => p.MessageId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<CookHelpDraftEntity>(e =>
+        {
+            e.ToTable("cook_help_drafts", t => t.HasCheckConstraint("ck_cook_help_drafts_kind", "kind IN (1, 2) AND state BETWEEN 1 AND 5"));
+            e.HasKey(d => d.Id);
+            e.Property(d => d.Id).HasColumnName("id");
+            e.Property(d => d.MessageId).HasColumnName("message_id");
+            e.Property(d => d.Position).HasColumnName("position");
+            e.Property(d => d.Kind).HasColumnName("kind");
+            e.Property(d => d.Text).HasColumnName("text");
+            e.Property(d => d.Minutes).HasColumnName("minutes");
+            e.Property(d => d.State).HasColumnName("state");
+            e.Property(d => d.Problem).HasColumnName("problem").HasMaxLength(300).IsRequired();
+            e.Property(d => d.PressedAt).HasColumnName("pressed_at");
+        });
+
+        model.Entity<CookHelpUseEntity>(e =>
+        {
+            e.ToTable("cook_help_uses");
+            e.HasKey(u => new { u.PersonId, u.Day });
+            e.Property(u => u.PersonId).HasColumnName("person_id");
+            e.Property(u => u.Day).HasColumnName("day");
+            e.Property(u => u.Asked).HasColumnName("asked");
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(u => u.PersonId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<MealEntryCookEntity>(e =>

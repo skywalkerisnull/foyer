@@ -1,0 +1,36 @@
+@* What goes with a question, and then the whole of it as it would go. *@
+<h3 class="t-h2">What goes with a question</h3>
+<section class="cook-help__sent" aria-labelledby="sent-h">
+    <h4 class="t-h3" id="sent-h">Sent@(To.Length > 0 ? $" to {To}" : "")</h4>
+    <ul>
+        <li>Your question, and what you've asked in this cook</li>
+        <li>Your photo if you add one, made smaller, without where or when it was taken</li>
+        <li>This recipe: its name, notes, ingredients and steps</li>
+        <li>The step you're on, what's ticked, and how long things have been going</li>
+        <li>Allergies of anyone eating, without saying whose</li>
+    </ul>
+    <h4 class="t-h3">Never sent</h4>
+    <ul>
+        <li>Names of anyone in the household, or who's cooking</li>
+        <li>Where you are, or the time and date</li>
+        <li>The rest of the plan, your other recipes or the shopping list</li>
+        <li>Anything from the rest of Foyer</li>
+    </ul>
+    <h4 class="t-h3">Kept in Foyer</h4>
+    <p>@Model.Help.Kept It's encrypted.@(To.Length > 0 ? $" What {To} keeps is up to them." : "")</p>
+    <p class="muted t-small">Foyer can't take anything out of the picture itself. If there's a face or a letter in it, take another.</p>
+</section>
+@if (Model.Preview is { } preview)
+{
+    <section class="cook-help__sent" aria-labelledby="exact-h">
+        <h4 class="t-h3" id="exact-h">Exactly this</h4>
+        @if (preview.WhyNot.Length > 0){<p>@preview.WhyNot</p>}
+        @if (preview.Body.Length > 0){<pre class="cook-help__exact" tabindex="0" aria-labelledby="exact-h">@preview.Body</pre>}
+    </section>
+}
+<CookHelpForm Action="@($"{Model.Base}/back")" Step="Model.Step"><input type="hidden" name="text" value="@Model.Text" /><Button Variant="ButtonVariant.Secondary" Icon="IconName.ChevronLeft" id="cook-help-back">Back</Button></CookHelpForm>
+
+@code {
+    [Parameter, EditorRequired] public CookHelpModel Model { get; set; } = null!;
+    private string To => Model.Help.SentTo;
+}

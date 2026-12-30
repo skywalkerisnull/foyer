@@ -238,6 +238,8 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             await db.CookSessions.Where(s => s.Id == entity.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.State, CookSessionEntity.Finished).SetProperty(x => x.FinishedAt, now), ct);
         }
 
+        await Help.CookHelpStore.CookIsOverAsync(db, settings, [.. ended.Select(e => e.Item1)], ct);
+
         return ended;
     }
 

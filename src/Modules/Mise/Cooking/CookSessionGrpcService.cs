@@ -433,6 +433,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 session.State = CookSessionEntity.Finished;
                 session.FinishedAt = clock.GetUtcNow();
                 session.Note = note;
+                await Help.CookHelpStore.CookIsOverAsync(db, settings, [id], ct);
             }),
         };
     }

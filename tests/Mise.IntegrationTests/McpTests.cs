@@ -101,7 +101,8 @@ public class McpTests(MiseFixture fixture)
         var covered = typeof(Mise.Server.MiseModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()).SelectMany(m => m.GetCustomAttributes(false))
             .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Distinct().Order().ToList();
         // Changing the day weeks start on is a setting, and no assistant changes those.
-        Assert.Equal(["ChangeWeekStart", "PreviewWeekStart"], rpcs.Except(covered));
+        // And what's asked of a model while cooking is asked by a person, about food they can see: a model asking a model would go round, and IModels refuses it (ADR-0012).
+        Assert.Equal(new[] { "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion" }.Order(), rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));
     }
 

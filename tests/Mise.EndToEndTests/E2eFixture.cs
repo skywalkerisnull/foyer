@@ -59,6 +59,7 @@ public class E2eFixture : IAsyncLifetime
             b.UseSetting("Coles:Enabled", "true");
             b.UseSetting("Coles:PartnerHost", "partner");
             b.UseSetting("Coles:SearchPartner", "partner");
+            ConfigureHost(b);
             b.UseUrls(BaseUrl);
             b.ConfigureServices(s => s.AddSingleton<IStartupFilter, AwayFromHome>());
             // Never a real push service from a test: pushes are only counted.
@@ -91,6 +92,11 @@ public class E2eFixture : IAsyncLifetime
 
     /// <summary>The mock provider's issuer, for a subclass that needs its own tokens.</summary>
     protected string Issuer => issuer;
+
+    /// <summary>A subclass's own settings.</summary>
+    protected virtual void ConfigureHost(IWebHostBuilder builder)
+    {
+    }
 
     /// <summary>A subclass's own test services (e.g. a clock), registered after the fixture's.</summary>
     protected virtual void ConfigureTestServices(IServiceCollection services)

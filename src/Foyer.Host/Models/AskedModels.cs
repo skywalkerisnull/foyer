@@ -9,6 +9,7 @@ internal abstract class AskedModels(ModuleSet modules, IHttpContextAccessor acce
 {
     protected abstract Task<ModelState> StateAsync(string use, bool alone, CancellationToken ct);
     protected abstract Task<ModelAnswer<string>> SendAsync(Question question, CancellationToken ct);
+    protected abstract Task<ModelAnswer<string>> ShowAsync(Question question, CancellationToken ct);
 
     public Task<ModelState> StateAsync(string use, CancellationToken ct)
     {
@@ -25,11 +26,26 @@ internal abstract class AskedModels(ModuleSet modules, IHttpContextAccessor acce
         return said.Value is not { } text ? new(null, said.SentTo, said.Why) : StrictJson.Read<T>(text) is { } value ? new(value, said.SentTo, null) : new(null, said.SentTo, NoAnswer.Unreadable);
     }
 
-    private Task<ModelAnswer<string>> AskAsync(string use, ModelQuestion question, string? schema, CancellationToken ct)
+    public Task<ModelAnswer<string>> PreviewAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class
+    {
+        StrictJson.CheckCanAsk<T>();
+        return PutAsync(use, question, StrictJson.SchemaOf<T>(), ShowAsync, ct);
+    }
+
+    private Task<ModelAnswer<string>> AskAsync(string use, ModelQuestion question, string? schema, CancellationToken ct) => PutAsync(use, question, schema, SendAsync, ct);
+
+    private Task<ModelAnswer<string>> PutAsync(string use, ModelQuestion question, string? schema, Func<Question, CancellationToken, Task<ModelAnswer<string>>> put, CancellationToken ct)
     {
         IsAUse(use);
+        if (question.Pictures.Count > 0)
+        {
+            if (!modules.ModelUses.First(u => u.Id == use).Pictures) throw new ArgumentException($"'{use}' doesn't say it sends pictures.", nameof(question));
+            if (question.Pictures.Any(p => !p.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]))) throw new ArgumentException("A picture is sent as a JPEG.", nameof(question));
+            if (question.Pictures.Sum(p => (long)p.Length) > ModelQuestion.MostPictures) throw new ArgumentException("That's more picture than can be sent.", nameof(question));
+        }
+
         return NotFor(out var alone) is { } why ? Task.FromResult(new ModelAnswer<string>(null, null, why))
-            : SendAsync(new(use, question.Instructions, question.Text, question.Hiding?.Kind ?? "", question.Hiding is { } hiding ? [.. hiding.Names] : null, question.Longest, schema, alone), ct);
+            : put(new(use, question.Instructions, question.Text, question.Hiding?.Kind ?? "", question.Hiding is { } hiding ? [.. hiding.Names] : null, question.Longest, schema, alone) { Pictures = question.Pictures.Count > 0 ? [.. question.Pictures] : null }, ct);
     }
 
     private void IsAUse(string use)
@@ -58,6 +74,7 @@ internal sealed class ModelsHere(ModelDesk desk, ModuleSet modules, IHttpContext
 {
     protected override Task<ModelState> StateAsync(string use, bool alone, CancellationToken ct) => desk.StateAsync(use, alone, ct);
     protected override Task<ModelAnswer<string>> SendAsync(Question question, CancellationToken ct) => desk.AskAsync(question, ct);
+    protected override Task<ModelAnswer<string>> ShowAsync(Question question, CancellationToken ct) => desk.ShowAsync(question, ct);
 }
 
 /// <summary>In a part's own container, which has neither the gateway nor its key: the front is asked (<see cref="ModelsSetup.MapModelsDoor"/>).</summary>
@@ -70,6 +87,9 @@ internal sealed partial class ModelsAtFront(IHttpClientFactory clients, ModelPro
 
     protected override async Task<ModelAnswer<string>> SendAsync(Question question, CancellationToken ct) =>
         ModelDesk.IsTooLong(question, settings) ? new(null, null, NoAnswer.TooLong) : await PutAsync<ModelAnswer<string>>(ModelsSetup.Ask, question, ct) ?? new(null, null, NoAnswer.NotAnswering);
+
+    protected override async Task<ModelAnswer<string>> ShowAsync(Question question, CancellationToken ct) =>
+        ModelDesk.IsTooLong(question, settings) ? new(null, null, NoAnswer.TooLong) : await PutAsync<ModelAnswer<string>>(ModelsSetup.Show, question, ct) ?? new(null, null, NoAnswer.NotAnswering);
 
     private async Task<T?> PutAsync<T>(string path, Question question, CancellationToken ct) where T : class
     {

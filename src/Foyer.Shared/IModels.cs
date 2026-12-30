@@ -10,7 +10,8 @@ namespace Foyer;
 /// <param name="Description">What's sent, and what for. It's read by whoever agrees to it.</param>
 /// <param name="Background">Whether it may be asked with nobody there. The settings page says so.</param>
 /// <param name="ADay">How many times a day, until an adult says otherwise.</param>
-public sealed record ModelUse(string Id, string Title, string Description, bool Background = false, int ADay = 20);
+/// <param name="Pictures">Whether it may send pictures. One from a use that doesn't say so is a mistake, and throws.</param>
+public sealed record ModelUse(string Id, string Title, string Description, bool Background = false, int ADay = 20, bool Pictures = false);
 
 /// <summary>
 /// Asks a language model for one of a part's uses, from any container. Only through the household's LiteLLM, and only the model and the recipient an adult chose and agreed to.
@@ -39,17 +40,34 @@ public interface IModels
     /// record of something that can be null. A list in a record is fine.</para>
     /// </summary>
     Task<ModelAnswer<T>> AskAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class;
+
+    /// <summary>
+    /// What <see cref="AskAsync{T}"/> would send, word for word, for whoever is about to press: the request as JSON, made the same way, with the names out of it. A picture is told by its size.
+    /// Nothing is sent, and it isn't counted. It says why when nothing could be sent.
+    /// </summary>
+    Task<ModelAnswer<string>> PreviewAsync<T>(string use, ModelQuestion question, CancellationToken ct) where T : class;
 }
 
 /// <param name="Instructions">What to do, in the part's own words. Nothing anyone else wrote belongs in it.</param>
 /// <param name="Text">What to do it with.</param>
 /// <param name="Hiding">The names not to send. Null when they can't be had, and then nothing is sent. None to hide is an empty list.</param>
 /// <param name="Longest">In tokens, about four letters each. A model that thinks first uses it for that too.</param>
-public sealed record ModelQuestion(string Instructions, string Text, Hidden? Hiding, int Longest = 2000);
+public sealed record ModelQuestion(string Instructions, string Text, Hidden? Hiding, int Longest = 2000)
+{
+    /// <summary>The most all of a question's pictures may be together, in bytes.</summary>
+    public const int MostPictures = 4 << 20;
+
+    /// <summary>
+    /// Pictures that go with the text, as JPEGs. No name in one can be hidden, and nothing is taken out of one here: the part takes off where and when it was taken, and has asked the person first.
+    /// Anything that isn't a JPEG, or more than <see cref="MostPictures"/>, throws <see cref="ArgumentException"/>.
+    /// </summary>
+    public IReadOnlyList<byte[]> Pictures { get; init; } = [];
+}
 
 /// <param name="SentTo">Who receives what's sent. Null when there's no model.</param>
 /// <param name="Why">Why there'd be no answer; null when it's ready.</param>
-public sealed record ModelState(string? SentTo, NoAnswer? Why)
+/// <param name="ReadsPictures">Whether its model can look at a picture, for a use that sends them. Null when nobody could say: it may be tried.</param>
+public sealed record ModelState(string? SentTo, NoAnswer? Why, bool? ReadsPictures = null)
 {
     public bool Ready => Why is null;
 }
@@ -77,4 +95,6 @@ public enum NoAnswer
     NotAnswering,
     /// <summary>It isn't what the schema says.</summary>
     Unreadable,
+    /// <summary>Its model can't look at pictures, or wouldn't take this one. Words alone may still do.</summary>
+    NoPictures,
 }

@@ -70,7 +70,7 @@ public class ModelTests
         /// <summary>As they were last opened, to change while something is asked.</summary>
         public ModelChoices Opened { get; private set; } = null!;
 
-        public ModuleSet Modules { get; } = new([new Alpha(), new Beta { Info = new Beta().Info with { Models = [new("beta.tidy", "Tidying", "Tidies."), new("beta.nightly", "Nightly", "By itself.", Background: true, ADay: 2)] } }], new ConfigurationBuilder().Build());
+        public ModuleSet Modules { get; } = new([new Alpha(), new Beta { Info = new Beta().Info with { Models = [new("beta.tidy", "Tidying", "Tidies."), new("beta.nightly", "Nightly", "By itself.", Background: true, ADay: 2), new("beta.look", "Looking", "Looks at a photo.", Pictures: true)] } }], new ConfigurationBuilder().Build());
 
         public static DefaultHttpContext Someone(params string[] roles) => new() { User = new(new ClaimsIdentity(roles.Select(r => new Claim(Roles.ClaimType, r)), "test")) };
 
@@ -91,6 +91,71 @@ public class ModelTests
     }
 
     private static ModelQuestion Ask(string text = "Robin ate", string hide = "Robin") => new("Tidy this.", text, new("child", [hide]));
+
+    private sealed record Seen(string Verdict);
+    private static readonly byte[] Photo = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4];
+
+    [Fact]
+    public async Task A_photo_goes_beside_the_words_and_what_was_shown_first_is_what_goes()
+    {
+        var house = new House();
+        house.Agree("beta", Ours);
+        house.Gateway.Does = (_, _) => new("""{"verdict":"Fine"}""");
+        var models = house.Open().Models;
+        var question = Ask() with { Pictures = [Photo] };
+
+        var shown = await models.PreviewAsync<Seen>("beta.look", question, Ct);
+        Assert.Empty(house.Gateway.Asked);
+        Assert.Equal(Ours, shown.SentTo);
+        Assert.Equal("Fine", (await models.AskAsync<Seen>("beta.look", question, Ct)).Value?.Verdict);
+
+        var went = Assert.Single(house.Gateway.Asked);
+        var parts = went["messages"]![1]!["content"]!.AsArray();
+        Assert.Equal("beta-child-1 ate", parts[0]!["text"]!.GetValue<string>());
+        Assert.Equal("data:image/jpeg;base64," + Convert.ToBase64String(Photo), parts[1]!["image_url"]!["url"]!.GetValue<string>());
+        // The same, but for the letters of the photo.
+        parts[1]!["image_url"]!["url"] = "(your photo, 0 KB)";
+        Assert.True(System.Text.Json.Nodes.JsonNode.DeepEquals(went, System.Text.Json.Nodes.JsonNode.Parse(shown.Value!)));
+        Assert.DoesNotContain("Robin", shown.Value, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_model_that_cant_look_isnt_sent_a_photo_and_still_answers_words()
+    {
+        var house = new House();
+        house.Agree("beta", Ours);
+        house.Gateway.Looks = new() { ["mock"] = false };
+        var models = house.Open().Models;
+        Assert.Equal(new ModelState(Ours, null, false), await models.StateAsync("beta.look", Ct));
+        Assert.Equal((null, NoAnswer.NoPictures), Of(await models.AskAsync("beta.look", Ask() with { Pictures = [Photo] }, Ct)));
+        Assert.Empty(house.Gateway.Asked);
+        Assert.Equal(("Hello.", null), Of(await models.AskAsync("beta.look", Ask(), Ct)));
+
+        // One that only finds out when it's asked. That one went, so it counts.
+        house.Gateway.Looks = null;
+        house.Gateway.Does = (_, _) => new(Status: HttpStatusCode.BadRequest);
+        models = house.Open().Models;
+        Assert.Null((await models.StateAsync("beta.look", Ct)).ReadsPictures);
+        Assert.Equal((null, NoAnswer.NoPictures), Of(await models.AskAsync("beta.look", Ask() with { Pictures = [Photo] }, Ct)));
+        Assert.Equal((null, NoAnswer.NotAnswering), Of(await models.AskAsync("beta.look", Ask(), Ct)));
+
+        house.Gateway.Looks = new() { ["mock"] = true };
+        Assert.True((await house.Open().Models.StateAsync("beta.look", Ct)).ReadsPictures);
+        // Nobody else's page waits to hear about pictures.
+        Assert.Null((await house.Open().Models.StateAsync("beta.tidy", Ct)).ReadsPictures);
+    }
+
+    [Fact]
+    public async Task Only_a_use_that_says_so_sends_pictures_and_only_jpegs_of_a_sensible_size()
+    {
+        var house = new House();
+        house.Agree("beta", Ours);
+        var models = house.Open().Models;
+        await Assert.ThrowsAsync<ArgumentException>(() => models.AskAsync("beta.tidy", Ask() with { Pictures = [Photo] }, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => models.AskAsync("beta.look", Ask() with { Pictures = ["%PDF-1.7"u8.ToArray()] }, Ct));
+        await Assert.ThrowsAsync<ArgumentException>(() => models.AskAsync("beta.look", Ask() with { Pictures = [[.. Photo, .. new byte[ModelQuestion.MostPictures]]] }, Ct));
+        Assert.Empty(house.Gateway.Asked);
+    }
 
     [Fact]
     public void The_nearest_choice_answers_and_no_other_is_tried()
@@ -167,12 +232,12 @@ public class ModelTests
     public async Task Something_new_that_runs_by_itself_waits_to_be_agreed_to()
     {
         var house = new House();
-        house.Agree("beta", Ours, "beta.tidy");
+        house.Agree("beta", Ours, "beta.tidy", "beta.look");
         Assert.Equal(new ModelState(Ours, NoAnswer.NotAgreed), await house.Open().Models.StateAsync("beta.nightly", Ct));
         Assert.Equal((null, NoAnswer.NotAgreed), Of(await house.Open().Models.AskAsync("beta.nightly", Ask(), Ct)));
         Assert.Empty(house.Gateway.Asked);
         Assert.Equal(["beta.nightly"], house.Opened.AddedSince("beta", Ours).Select(u => u.Id));
-        house.Agree("beta", Ours, "beta.nightly");
+        house.Agree("beta", Ours, "beta.nightly", "beta.look");
         foreach (var use in new[] { "beta.tidy", "beta.nightly" }) Assert.True((await house.Open().Models.StateAsync(use, Ct)).Ready, use);
         Assert.Equal(["beta.tidy"], house.Opened.AddedSince("beta", Ours).Select(u => u.Id));
         house.Agree("beta", Ours);
