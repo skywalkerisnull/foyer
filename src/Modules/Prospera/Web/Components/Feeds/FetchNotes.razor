@@ -40,7 +40,7 @@ else if (Fetch.MayTurn && !Asks && (Examples.Count > 0 || Balance.Length > 0))
             @if (Balance.Length > 0) { <li>@Balance</li> }
         </ul>
         <p>If it does, there is nothing to do here: look through the payments below and save them.</p>
-        <details><summary>It’s backwards</summary>
+        <details class="fold"><summary>It’s backwards</summary>
         <p class="small soft">Some banks write these the other way about. Put it right before you save: afterwards every fetch has to be taken out first.</p>
         <div class="actions">
             @if (Examples.Count > 0) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Swap “came in” and “went out”"><input type="hidden" name="turned" value="@(Fetch.AmountsTurned ? "false" : "true")" /></PostButton> }
