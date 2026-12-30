@@ -64,6 +64,8 @@ internal sealed class AssistantScene : IAsyncDisposable
 
     public Task<AssistantAccess> AllowAsync(HttpClient who) => who.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest());
 
+    public Task<AssistantAccess> StopAsync(HttpClient who) => who.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
+
     public async Task BothAllowAsync()
     {
         await AllowAsync(Home.Client);

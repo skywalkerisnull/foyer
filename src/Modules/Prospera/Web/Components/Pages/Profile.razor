@@ -21,7 +21,7 @@
         {
             <li id="assistant">
                 <span class="row-ico row-ico--quiet"><Icon Name="question" /></span>
-                <span class="row-main"><PanelLink Href="@AssistantForms.Page" Class="row-name">AI assistant</PanelLink><span class="row-meta">@(access.On ? "An assistant you connect can read the household's figures." : "No assistant can read anything.")</span></span>
+                <span class="row-main"><PanelLink Href="@AssistantForms.Page" Class="row-name">AI assistant</PanelLink><span class="row-meta">@(access.On ? "An assistant you connect can read your figures and the joint ones." : "You haven't let an assistant in.")</span></span>
                 <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
             </li>
         }

@@ -46,7 +46,7 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantGate gate, Ass
         return new(DayText.ForInput(clock.Today()), people, budgets,
             ["budgets and what is safe to spend", $"bills, income and whether they are paid: up to {SpanText.Days(home.Get(ProsperaSettings.LateFor))} after the date one is late, then missed", "goals", "accounts and balances", "net worth", "spending by category", $"the forecast and what-ifs, {Horizons.Words(Horizons.Offered(home))} ahead"],
             ["add a category", "rename a category or move it to another group", "add a rule that puts new payments with some text in a category"],
-            ["single transactions and their descriptions", "notes", "account numbers and banks", "which shares are held, trades, what they cost and gains", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "changing anything else, or deleting or archiving anything"]);
+            ["single transactions and their descriptions", "notes", "account numbers and banks", "which shares are held, trades, what they cost and gains", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "what belongs only to someone who hasn't let AI assistants in", "changing anything else, or deleting or archiving anything"]);
     });
 
     [Rpc("ListBudgets", "GetBudgetPeriod", "RecordAssistantCall")]
@@ -98,7 +98,7 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantGate gate, Ass
 
     [Rpc("ListGoalProgress", "RecordAssistantCall")]
     [McpServerTool(Name = "list_goals", Title = "Goals", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The household's goals in their order: an amount to save, or a debt to bring down. How far along each is, and an estimate of when it is reached. The estimate leaves out what goes into super from pay, and all tax.")]
+    [Description("The goals in their order: an amount to save, or a debt to bring down. How far along each is, and an estimate of when it is reached. The estimate leaves out what goes into super from pay, and all tax.")]
     public Task<Answer<GoalList>> GoalsAsync(RequestContext<CallToolRequestParams> call, CancellationToken ct) => gate.RunAsync<GoalList>(call, async () =>
     {
         var answer = await api.ListGoalProgressAsync(ct: ct);

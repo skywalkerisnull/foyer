@@ -13,6 +13,7 @@ using ModelContextProtocol;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Prospera.Server;
+using Prospera.Server.Assistant;
 using Prospera.Server.Auth;
 using Prospera.Server.Mcp;
 
@@ -100,11 +101,12 @@ public sealed class AssistantToolsTests : IDisposable
         Assert.Equal($$"""{"categories":[{"id":"{{Category}}","name":"Kids' food","group":"Food","kind":"spending"}]}""", await CallAsync("list_categories"));
 
         Assert.Equal(["GET categories", "POST assistant/calls"], api.Asked);
-        Assert.Equal("""{"tool":"list_categories","rows":1}""", Assert.Single(api.Recorded));
+        Assert.Equal("""{"tool":"list_categories","rows":1,"seen":["alex"]}""", Assert.Single(api.Recorded));
     }
 
     [Theory]
-    [InlineData("ASSISTANT_VERDICT_NOT_AGREED", "Not everyone in the household")]
+    [InlineData("ASSISTANT_VERDICT_NOT_AGREED", "You haven't let AI assistants in")]
+    [InlineData("ASSISTANT_VERDICT_CHANGED", "Ask again")]
     [InlineData("ASSISTANT_VERDICT_NOT_LINKED", "isn't linked to a person")]
     [InlineData("", "there is no answer")]
     public async Task Nothing_is_answered_that_Prospera_refuses_or_cannot_write_down(string verdict, string expected)
@@ -118,15 +120,43 @@ public sealed class AssistantToolsTests : IDisposable
         }
     }
 
+    /// <summary>What is said goes by who hasn't agreed, never by what they have.</summary>
+    [Fact]
+    public async Task Each_answer_that_isnt_of_the_whole_household_says_so_first()
+    {
+        Assert.StartsWith("""{"accounts":""", await CallAsync("list_accounts"), StringComparison.Ordinal);
+
+        api.LeftOut = """["Sam\u202e"]""";
+        var said = JsonNode.Parse(await CallAsync("list_accounts"))!.AsObject();
+        Assert.Equal(["covers", "accounts"], said.Select(p => p.Key));
+        Assert.Equal(AssistantGate.Covers(["Sam"]), (string?)said["covers"]);
+        Assert.StartsWith("Not the whole household: Sam hasn't let AI assistants in.", AssistantGate.Covers(["Sam"]), StringComparison.Ordinal);
+        Assert.StartsWith("Not the whole household: Sam and Kim haven't let AI assistants in.", AssistantGate.Covers(["Sam", "Kim"]), StringComparison.Ordinal);
+        // The categories are everyone's.
+        Assert.DoesNotContain("covers", await CallAsync("list_categories"), StringComparison.Ordinal);
+        Assert.Contains("\"covers\"", McpSetup.Guide, StringComparison.Ordinal);
+    }
+
+    /// <summary>The API says with each answer whose records it is from, and is told when the call is written down. One call's answers can be from before and after somebody's yes.</summary>
+    [Fact]
+    public async Task Whose_records_an_answer_is_from_is_handed_back()
+    {
+        api.Seen.Enqueue("alex,sam");
+        await CallAsync("get_net_worth");
+        Assert.Equal(["alex", "alex,sam"], JsonNode.Parse(api.Recorded[^1])!["seen"]!.AsArray().Select(s => (string)s!).Order(StringComparer.Ordinal));
+        await CallAsync("get_net_worth");
+        Assert.Equal(["alex"], JsonNode.Parse(api.Recorded[^1])!["seen"]!.AsArray().Select(s => (string)s!));
+    }
+
     [Fact]
     public async Task The_api_refusing_is_said_as_the_agreement_that_is_missing()
     {
         (api.Forbids, api.Verdict) = (true, "ASSISTANT_VERDICT_NOT_AGREED");
-        Assert.StartsWith("Not everyone in the household", await RefusedAsync("list_categories"), StringComparison.Ordinal);
-        Assert.StartsWith("Not everyone in the household", (await Assert.ThrowsAsync<McpException>(() => SaysAsync("shop", Category))).Message, StringComparison.Ordinal);
+        Assert.StartsWith("You haven't let AI assistants in", await RefusedAsync("list_categories"), StringComparison.Ordinal);
+        Assert.StartsWith("You haven't let AI assistants in", (await Assert.ThrowsAsync<McpException>(() => SaysAsync("shop", Category))).Message, StringComparison.Ordinal);
         Assert.All(api.Recorded, r => Assert.Contains("\"refused\":true", r, StringComparison.Ordinal));
 
-        // Everyone agrees, but their person may not change records.
+        // They agree, but change records themselves.
         api.Verdict = "ASSISTANT_VERDICT_GIVE";
         Assert.Contains("may not change records", await RefusedAsync("add_category", new { name = "Pets", group = "Animals", kind = "spending" }), StringComparison.Ordinal);
     }
@@ -138,7 +168,7 @@ public sealed class AssistantToolsTests : IDisposable
         Asks();
         foreach (var method in Methods.Where(m => m.GetParameters().All(p => p.HasDefaultValue || p.Name is "call" or "ct")))
         {
-            Assert.Contains("only an assistant", await RefusedAsync(method.GetCustomAttribute<McpServerToolAttribute>()!.Name!), StringComparison.Ordinal);
+            Assert.Contains("only an AI assistant", await RefusedAsync(method.GetCustomAttribute<McpServerToolAttribute>()!.Name!), StringComparison.Ordinal);
         }
 
         await Assert.ThrowsAsync<McpException>(() => SaysAsync("shop", Category));
@@ -189,7 +219,7 @@ public sealed class AssistantToolsTests : IDisposable
         Assert.Equal(["GET categories", "POST rules:count"], api.Asked);
         Assert.Equal("""{"category":"Kids' food","group":"Food","works_on":"new payments only"}""", await CallAsync("add_rule", new { text = "shop", category = Category }));
         Assert.DoesNotContain("POST rules:count", api.Asked.Skip(2));
-        Assert.Equal("""{"tool":"add_rule","rows":1,"changed":true}""", Assert.Single(api.Recorded));
+        Assert.Equal("""{"tool":"add_rule","rows":1,"changed":true,"seen":["alex"]}""", Assert.Single(api.Recorded));
         await Assert.ThrowsAnyAsync<Exception>(() => SaysAsync("shop", "../rules"));
     }
 
@@ -237,7 +267,7 @@ public sealed class AssistantToolsTests : IDisposable
         Assert.Equal([true, true, false], new[] { pace.Take(), pace.Take(), pace.Take() });
     }
 
-    private sealed class Usual : ISettings, IZones
+    internal sealed class Usual : ISettings, IZones
     {
         public TimeZoneInfo Home => TimeZoneInfo.Utc;
         public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Of(setting.Usual);
@@ -257,6 +287,10 @@ public sealed class AssistantToolsTests : IDisposable
         public bool Forbids { get; set; }
         /// <summary>What becomes of an answer; empty when it can't be written down.</summary>
         public string Verdict { get; set; } = "ASSISTANT_VERDICT_GIVE";
+        /// <summary>The names of whoever hasn't agreed, as JSON.</summary>
+        public string LeftOut { get; set; } = "[]";
+        /// <summary>Whose records the next answers are from; alex's when there is none.</summary>
+        public Queue<string> Seen { get; } = [];
         public string? Word { get; private set; }
         public List<string> Asked { get; } = [];
         public List<string> Sent { get; } = [];
@@ -273,17 +307,21 @@ public sealed class AssistantToolsTests : IDisposable
             if (path == "assistant/calls")
             {
                 Recorded.Add(sent);
-                return Verdict.Length == 0 ? new(HttpStatusCode.InternalServerError) : Json($$"""{"verdict":"{{Verdict}}"}""");
+                return Verdict.Length == 0 ? new(HttpStatusCode.InternalServerError) : Json($$"""{"verdict":"{{Verdict}}","leftOut":{{LeftOut}}}""");
             }
 
             const string One = $$"""{"id":"{{Category}}","name":"Kids' food","group":"Food","kind":"CATEGORY_KIND_SPENDING"}""";
-            return Forbids ? new(HttpStatusCode.Forbidden) : Json((request.Method.Method, path) switch
+            if (Forbids) return new(HttpStatusCode.Forbidden);
+            var answer = Json((request.Method.Method, path) switch
             {
                 ("GET", "categories") => $$"""{"categories":[{{One}}]}""",
                 ("POST", "categories") => One,
                 ("POST", "rules:count") => $$"""{"count":{{Matches}}}""",
+                ("GET", "net-worth" or "net-worth/history") => """{"date":{"year":2026,"month":12,"day":30},"household":{}}""",
                 _ => "{}",
             });
+            answer.Headers.Add(AssistantAgreements.SeenHeader, Seen.TryDequeue(out var seen) ? seen : "alex");
+            return answer;
 
             static HttpResponseMessage Json(string text) => new(HttpStatusCode.OK) { Content = new StringContent(text, Encoding.UTF8, "application/json") };
         }

@@ -16,10 +16,10 @@ public sealed class AssistantJourneyTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture);
         var page = await scene.SignInAsync(javaScript, phone: true);
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/profile");
-        await Expect(page.Locator("#main")).ToContainTextAsync("No assistant can read anything.");
+        await Expect(page.Locator("#main")).ToContainTextAsync("You haven't let an assistant in.");
         await page.OpenPanelAsync("AI assistant", javaScript);
         var panel = page.Locator("#panel");
-        await Expect(panel).ToContainTextAsync("No assistant can read anything.");
+        await Expect(panel).ToContainTextAsync("An assistant you connect can't read anything.");
         await Expect(panel).ToContainTextAsync("It goes to the company behind the assistant, and can't be taken back.");
 
         await panel.GetByRole(AriaRole.Button, new() { Name = "Allow for 90 days" }).ClickAsync();

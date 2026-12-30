@@ -35,7 +35,6 @@ public sealed class AssistantGrpcService(
         await db.LockPeopleAsync(ct);
         // Read once the rows are held: someone unlinked a moment ago has no say any more.
         var me = await current.RequireAsync(ct);
-        if (await db.People.AnyAsync(p => p.Subject == null, ct)) throw RpcErrors.Precondition("Someone in the household has no sign-in linked, so they can't allow it themselves. It can't be turned on without them.");
         var now = clock.GetUtcNow();
         var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == me.Id, ct);
         var before = agreement?.EndsAt;
@@ -109,8 +108,12 @@ public sealed class AssistantGrpcService(
         read.ThrowIfInvalid();
         var person = await current.GetAsync(ct);
         var now = clock.GetUtcNow();
+        var agreements = await db.AgreementsAsync(ct);
+        var sight = options.Value.Offered ? agreements.SightOf(person?.Id, now) : null;
         var verdict = person is null ? AssistantVerdict.NotLinked
-            : request.Changed || (options.Value.Offered && (await db.AgreementsAsync(ct)).Allow(now)) ? AssistantVerdict.Give : AssistantVerdict.NotAgreed;
+            : request.Changed ? AssistantVerdict.Give
+            : sight is null ? AssistantVerdict.NotAgreed
+            : !request.Refused && !(request.Seen.Count == 1 && request.Seen[0] == $"{sight}") ? AssistantVerdict.Changed : AssistantVerdict.Give;
         var refused = request.Refused || verdict != AssistantVerdict.Give;
         db.AssistantCalls.Add(new()
         {
@@ -118,17 +121,18 @@ public sealed class AssistantGrpcService(
             From = from, To = to, Rows = refused ? 0 : request.Rows, Refused = refused,
         });
         await db.SaveChangesAsync(ct);
-        return new() { Verdict = verdict };
+        var leftOut = verdict == AssistantVerdict.Give && sight is not null ? agreements.Where(a => !sight.People.Contains(a.PersonId)).Select(a => a.Name) : [];
+        return new() { Verdict = verdict, LeftOut = { leftOut } };
     }
 
     private async Task<AssistantAccess> ReadAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var agreements = await db.AgreementsAsync(ct);
+        var (agreements, me) = (await db.AgreementsAsync(ct), await current.GetAsync(ct));
         return new()
         {
             Available = options.Value.Offered,
-            On = options.Value.Offered && agreements.Allow(now),
+            On = options.Value.Offered && agreements.SightOf(me?.Id, now) is not null,
             People =
             {
                 agreements.Select(a => new AssistantAgreement

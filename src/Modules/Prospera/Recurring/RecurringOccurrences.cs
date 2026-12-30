@@ -171,7 +171,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
     private Task<List<Candidate>> CandidatesAsync(DateOnly first, DateOnly last, PaymentMatch match, CancellationToken ct)
     {
         var (start, end) = (Shift(first, -match.EarliestDays), Shift(last, match.DaysAfter));
-        // What went straight through an account paid nothing, unless someone chose it before.
+        // What went straight through an account paid nothing, unless someone chose it before. A side whose other one an assistant doesn't see went to an account like no other.
         return (from t in db.Transactions
                 // Never null on this side, so that PostgreSQL can look the pair up instead of trying every transaction with every transfer.
                 from pair in db.Transactions.Where(p => p.TransferId != null && p.TransferId == (t.TransferId ?? Guid.Empty) && p.Id != t.Id).DefaultIfEmpty()
@@ -182,7 +182,7 @@ public sealed class RecurringOccurrences(ProsperaDbContext db, HouseholdClock cl
                                 && (t.MatchText.Contains(i.MatchText) || (t.CategoryId == null && !t.IsSplit)))))
                     || db.RecurringExceptions.Any(x => x.TransactionId != null && (x.TransactionId == t.Id || x.TransactionId == pair.Id))
                 select new Candidate(
-                    t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId ?? (Guid?)pair.AccountId, (Guid?)pair.Id, t.CategoryId != null || t.IsSplit)).ToListAsync(ct);
+                    t.Id, t.AccountId, t.Date, t.AmountCents, t.MatchText, t.TransferAccountId ?? (Guid?)pair.AccountId ?? (t.TransferId == null ? null : Guid.Empty), (Guid?)pair.Id, t.CategoryId != null || t.IsSplit)).ToListAsync(ct);
     }
 
     private static DateOnly Shift(DateOnly day, int days) => DateOnly.FromDayNumber(Math.Clamp(day.DayNumber + days, 0, DateOnly.MaxValue.DayNumber));

@@ -40,7 +40,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantGate gate, A
 
     [Rpc("CompareScenarios", "RecordAssistantCall")]
     [McpServerTool(Name = "get_forecast", Title = "Forecast", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("An estimate of where the household is heading if things go on as entered: net worth, cash and debts a year at a time, when debts are cleared, what to watch out for, and what was assumed. It leaves out what goes into super from pay, and all tax.")]
+    [Description("An estimate of where things are heading if things go on as entered: net worth, cash and debts a year at a time, when debts are cleared, what to watch out for, and what was assumed. It leaves out what goes into super from pay, and all tax.")]
     public Task<Answer<ForecastFigures>> ForecastAsync(RequestContext<CallToolRequestParams> call, [Description(YearsMeans)] int? years = null, CancellationToken ct = default) => gate.RunAsync<ForecastFigures>(call, async () =>
     {
         // The baseline of a comparison with nothing has the summary too.
@@ -58,7 +58,7 @@ internal sealed class ForecastTools(ProsperaApiClient api, AssistantGate gate, A
 
     [Rpc("ListScenarios", "RecordAssistantCall")]
     [McpServerTool(Name = "list_what_ifs", Title = "What-ifs", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("The what-ifs someone saved in Prospera, and what kinds of change each one makes.")]
+    [Description("The saved what-ifs, and what kinds of change each one makes.")]
     public Task<Answer<WhatIfList>> WhatIfsAsync(RequestContext<CallToolRequestParams> call, CancellationToken ct) => gate.RunAsync<WhatIfList>(call, async () =>
     {
         var scenarios = await api.ListScenariosAsync(ct);

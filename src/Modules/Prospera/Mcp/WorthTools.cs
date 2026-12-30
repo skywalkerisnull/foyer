@@ -39,7 +39,7 @@ internal sealed class WorthTools(ProsperaApiClient api, AssistantGate gate, Assi
 
     [Rpc("GetNetWorth", "GetNetWorthHistory", "RecordAssistantCall")]
     [McpServerTool(Name = "get_net_worth", Title = "Net worth", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What the household owns, owes and is worth today, each person's part, and net worth at the last 12 month ends.")]
+    [Description("What is owned, owed and left over today, each person's part, and net worth at the last 12 month ends.")]
     public Task<Answer<NetWorthFigures>> NetWorthAsync(RequestContext<CallToolRequestParams> call, CancellationToken ct) => gate.RunAsync<NetWorthFigures>(call, async () =>
     {
         var now = await api.GetNetWorthAsync(ct);
@@ -53,7 +53,7 @@ internal sealed class WorthTools(ProsperaApiClient api, AssistantGate gate, Assi
 
     [Rpc("GetMoneyInOut", "RecordAssistantCall")]
     [McpServerTool(Name = "get_spending", Title = "Money in and out", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("What came in and went out in one or more whole months that are over, added up by category. Spending is negative. Transfers between the household's own accounts are left out. Single transactions aren't given, and nothing for this month yet.")]
+    [Description("What came in and went out in one or more whole months that are over, added up by category. Spending is negative. Transfers between accounts are left out. Single transactions aren't given, and nothing for this month yet.")]
     public Task<Answer<SpendingFigures>> SpendingAsync(RequestContext<CallToolRequestParams> call,
         [Description("The first month, YYYY-MM.")] string from, [Description("The last month, YYYY-MM: the same one, or at most 12 months in all.")] string to, CancellationToken ct) => gate.RunAsync<SpendingFigures>(call, async () =>
     {

@@ -59,11 +59,11 @@ internal static class ChangeText
             "envelope" => Envelope(change, fields),
             "envelope_move" => Move(change, fields),
             "assistant" => change.Action == "allowed"
-                ? new("allowed AI assistants to read the household's figures" + (Value(fields, AssistantGrpcService.MayChange) is null ? "" : ", to add and rename categories, and to add rules")
+                ? new("allowed AI assistants to read their figures and the joint ones" + (Value(fields, AssistantGrpcService.MayChange) is null ? "" : ", to add and rename categories, and to add rules")
                     + (Value(fields, "until_date") is { } until ? $" until {Show("until_date", until)}" : ""), [])
                 : change.Action == "stopped_by_unlinking"
-                    ? new($"stopped AI assistants from reading the household's figures, by unlinking {Value(fields, "person") ?? "someone"}'s sign-in. Everyone has to allow it again", [])
-                : new("stopped AI assistants from reading the household's figures", []),
+                    ? new($"stopped AI assistants from reading what is {Value(fields, "person") ?? "someone"}'s, by unlinking that sign-in", [])
+                : new("stopped AI assistants from reading their figures", []),
             "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };

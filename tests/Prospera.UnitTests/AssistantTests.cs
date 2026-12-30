@@ -44,6 +44,6 @@ public class AssistantTests
         var allowed = new Change { RecordType = "assistant", Action = "allowed", Fields = { new ChangedField { Field = "until_date", NewValue = "2027-03-30" } } };
         Assert.DoesNotContain("categories", ChangeText.Describe(allowed, new Dictionary<string, string>()).Text, StringComparison.Ordinal);
         allowed.Fields.Add(new ChangedField { Field = "may_change", NewValue = "Categories and rules" });
-        Assert.StartsWith("allowed AI assistants to read the household's figures, to add and rename categories, and to add rules until ", ChangeText.Describe(allowed, new Dictionary<string, string>()).Text, StringComparison.Ordinal);
+        Assert.StartsWith("allowed AI assistants to read their figures and the joint ones, to add and rename categories, and to add rules until ", ChangeText.Describe(allowed, new Dictionary<string, string>()).Text, StringComparison.Ordinal);
     }
 }

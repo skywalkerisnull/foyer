@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Prospera.Server.Data;
 
-public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
+public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
 {
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<AccountEntity> Accounts => Set<AccountEntity>();
@@ -73,5 +73,6 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     {
         model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
         model.HasDbFunction(() => Prospera.Server.Budgets.BudgetLines.WidthBucket(default, default!)).HasName("width_bucket").IsBuiltIn();
+        if (IsNarrowed) Narrow(model);
     }
 }

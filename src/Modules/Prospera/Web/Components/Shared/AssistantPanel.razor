@@ -3,20 +3,27 @@
 @inject PageState State
 @inject HouseholdClock Clock
 @inject ISettings Settings
-@* Whether AI assistants may read the household's figures and change its categories and rules, who agreed, and what they did. In /profile/assistant. *@
+@* Whether this person lets AI assistants in, whose figures theirs can read, who else agreed, and what assistants did. In /profile/assistant. *@
 @if (access.Available)
 {
     <div class="sections assistant" id="assistant">
         <p>
             <span class="state @(access.On ? "state--new" : "state--seen")"><Icon Name="@(access.On ? "check" : "info")" />@(access.On ? "On" : "Off")</span>
-            @(access.On ? "An assistant you connect can read the household's figures, add and rename categories, and add rules." : "No assistant can read anything.")
+            @(access.On ? "An assistant you connect can read your figures and the joint ones, add and rename categories, and add rules." : "An assistant you connect can't read anything.")
         </p>
-        <p>You can connect an AI assistant, such as Claude, and ask it "can we afford this?". Everyone in the household has to allow it, because the figures belong to all of you.</p>
+        <p>You can connect an AI assistant, such as Claude, and ask it "can we afford this?". Each of you decides for yourself.</p>
+        <h2>Whose figures</h2>
+        <ul class="bullets">
+            <li>Your assistant works once you allow it. It sees your own accounts and the joint ones, your budget and the household's, and your income, bills, goals and what-ifs.</li>
+            <li>It sees what is only someone else's when they have allowed it too. Until then their accounts, budget, income and goals are left out, by name as well, and each answer says that it isn't the whole household.</li>
+            <li>It works the same way for you: once you allow it, <strong>the assistants of everyone else who has allowed it see what is yours</strong>.</li>
+            <li>A joint account is seen by the assistant of anyone who owns part of it, with everything paid from it or into it, whoever did that. So pay that goes into a joint account counts in its totals, also when the person it is from hasn't allowed this.</li>
+        </ul>
         <h2>What is sent</h2>
         <ul class="bullets">
             <li>This week's budget so far, and totals by envelope and by category for months that are over.</li>
             <li>Bills, goals, today's balances, net worth, the forecast and what-ifs.</li>
-            <li>Your names and your take-home pay. Anyone can work out from that roughly what you earn before tax.</li>
+            <li>Everyone's names, and the take-home pay of those it sees. Anyone can work out from that roughly what you earn before tax.</li>
             <li>The names of accounts, envelopes, bills, goals, categories and what-ifs, whatever was typed in them.</li>
         </ul>
         <h2>What isn't sent</h2>
@@ -31,12 +38,12 @@
         <h2>What it may change</h2>
         <ul class="bullets">
             <li>It can add a category, rename one, and move one to another group. That shows at once for everyone, also on the payments already in it.</li>
-            <li>It can add a rule, which puts new payments with some text in a category. Foyer asks the person whose assistant it is each time, and tells them how many payments already here have that text. The assistant isn't told how many.</li>
+            <li>It can add a rule, which puts new payments with some text in a category, on everyone's accounts. Foyer asks the person whose assistant it is each time, and tells them how many payments already here have that text. The assistant isn't told how many.</li>
             <li>Adding a rule changes no payment that is already here. If one of you runs the rules later, it can sort those with no category, or only the bank's, too. It never replaces a category that somebody chose.</li>
         </ul>
         <p>It can change nothing else: no payments, amounts, accounts, budgets, bills, goals or settings, and it can't delete or archive anything. It can do this only for someone who may change records themselves. Each change is under <a href="/prospera/changes?what=rules">Changes</a>, with the assistant's name.</p>
         <h2>Who allows it</h2>
-        <p>Every person under People, each with their own sign-in. Unlinking anyone's sign-in stops it, and it can't be turned on again until they sign in and everyone has allowed it.</p>
+        <p>Each person with their own sign-in. Unlinking a sign-in takes that person's yes back.</p>
         <ul class="list">
             @foreach (var (person, i) in access.People.Select((p, i) => (p, i)))
             {
@@ -48,17 +55,13 @@
         </ul>
         @if (Mine is { Agreed: true })
         {
-            <p class="small soft">Stopping works at once, for everyone.</p>
+            <p class="small soft">Stopping works at once: your assistant gets nothing more, and nobody else's sees what is only yours. Joint accounts stay with the assistants of their other owners who allow it.</p>
             <PostForm Asks="true" Action="@AssistantForms.Stop" Submit="Stop now" Danger="true" />
             <RevealForm Action="@AssistantForms.Allow" Label="Allow for longer" Submit="@($"Allow for {ImportWords.Count(Lasts, "day")} from today")"><input type="hidden" name="days" value="@Lasts" /></RevealForm>
         }
-        else if (NoSignIn.Length > 0)
-        {
-            <p class="state-line"><span class="state state--seen"><Icon Name="info" />Not yet</span> It can't be turned on while @NoSignIn no sign-in, because they can't allow it themselves. They can sign in to Prospera and choose their name.</p>
-        }
         else
         {
-            <p class="small">By allowing it you agree that these figures go to that company, and that assistants may add and rename categories and add rules. The assistant isn't given single transactions, but one that asks every day can work some out from how balances change.</p>
+            <p class="small">By allowing it you agree that what is yours and what is joint goes to the company behind your assistant, and what is yours to those behind the assistants of others who allow it, and that your assistant may add and rename categories and add rules. The assistant isn't given single transactions, but one that asks every day can work some out from how balances change.</p>
             <PostForm Asks="true" Action="@AssistantForms.Allow" Submit="@($"Allow for {ImportWords.Count(Lasts, "day")}")"><input type="hidden" name="days" value="@Lasts" /></PostForm>
         }
         <h2 id="assistant-calls">What assistants did lately</h2>
@@ -112,10 +115,6 @@
     [SupplyParameterFromQuery(Name = "calls")] private string? Page { get; set; }
     private string Token => Page ?? "";
     private List<IGrouping<Google.Type.Date, AssistantCallCount>> ByDay => [.. looked.Days.GroupBy(d => d.Day)];
-
-    /// <summary>Whoever can't agree, with the verb: "Sam has", "Sam and Kim have". Empty when everyone can.</summary>
-    private string NoSignIn => access.People.Where(p => !p.SignsIn).Select(p => p.DisplayName).ToList() is { Count: > 0 } names
-        ? $"{string.Join(" and ", names)} {(names.Count == 1 ? "has" : "have")}" : "";
 
     private AssistantAgreement? Mine => access.People.FirstOrDefault(p => p.PersonId == State.Me?.Person?.Id);
 

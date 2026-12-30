@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Prospera.Server.Assistant;
+using Prospera.Server.Data;
 
 namespace Prospera.Server.Auth;
 
@@ -18,7 +19,7 @@ internal sealed class AssistantMayReadAttribute : Attribute;
 internal sealed class AssistantMayChangeAttribute : Attribute;
 
 /// <summary>
-/// On the method that writes an assistant's calls down. An assistant's tool may call it whether or not anyone agrees, since refusals are written down too, and it tells no more than that.
+/// On the method that writes an assistant's calls down. An assistant's tool may call it whether or not its person agrees, since refusals are written down too, and it tells no more than that.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 internal sealed class AssistantRecordsAttribute : Attribute;
@@ -32,7 +33,7 @@ internal sealed class OnlyForTheQuestionAttribute : Attribute;
 
 /// <summary>
 /// An adult, or one of their assistants (<see cref="Roles.IsAssistant"/>) on a method marked <see cref="AssistantMayReadAttribute"/> or
-/// <see cref="AssistantMayChangeAttribute"/>, while everyone in the household agrees. A child is refused here and nowhere else, whatever Settings opens.
+/// <see cref="AssistantMayChangeAttribute"/>, while that adult agrees to it. What it is answered from is narrowed to them and whoever else agrees (<see cref="Sight"/>). A child is refused here and nowhere else, whatever Settings opens.
 /// </summary>
 internal sealed class MemberRequirement : IAuthorizationRequirement;
 
@@ -51,6 +52,7 @@ internal sealed class MemberHandler : AuthorizationHandler<MemberRequirement>
         if (about.GetMetadata<AssistantRecordsAttribute>() is not null) return true;
         var isMarked = about.GetMetadata<AssistantMayReadAttribute>() is not null || about.GetMetadata<AssistantMayChangeAttribute>() is not null
             || (about.GetMetadata<OnlyForTheQuestionAttribute>() is not null && http.RequestServices.GetRequiredService<RuleQuestion>().IsAsked(http));
-        return isMarked && await http.AssistantsMayReadAsync();
+        // Narrowing is what lets it in, so nothing can answer an assistant from a context that isn't narrowed.
+        return isMarked && await http.NarrowForAssistantAsync();
     }
 }

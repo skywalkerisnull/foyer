@@ -5,8 +5,10 @@ using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Prospera.Contracts.V1;
+using Prospera.Server.Assistant;
 using Prospera.Server.Auth;
 using Prospera.Server.Infrastructure;
+using Prospera.Server.Mcp;
 
 namespace Prospera.Server.Web;
 
@@ -30,7 +32,8 @@ public sealed record AllTransactions(IReadOnlyList<Transaction> Rows, bool Compl
 /// </summary>
 /// <param name="http">Where the API is.</param>
 /// <param name="settings">What is chosen; without it, what is usual.</param>
-public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settings = null)
+/// <param name="note">What is noted of an assistant's call.</param>
+public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settings = null, AssistantNote? note = null)
 {
     private static readonly JsonParser Parser = new(JsonParser.Settings.Default.WithIgnoreUnknownFields(true));
 
@@ -733,8 +736,8 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
         SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);
 
     /// <summary>Writes an assistant's call down, and asks whether its answer may be given.</summary>
-    public async Task<AssistantVerdict> RecordAssistantCallAsync(RecordAssistantCallRequest request, CancellationToken ct = default) =>
-        (await SendAsync<RecordAssistantCallResponse>(HttpMethod.Post, "v1/assistant/calls", request, ct)).Verdict;
+    public Task<RecordAssistantCallResponse> RecordAssistantCallAsync(RecordAssistantCallRequest request, CancellationToken ct = default) =>
+        SendAsync<RecordAssistantCallResponse>(HttpMethod.Post, "v1/assistant/calls", request, ct);
 
     public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
         SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);
@@ -774,6 +777,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
         limit.CancelAfter(LimitOf(url));
         using var response = await http.SendAsync(request, limit.Token);
         var text = await response.Content.ReadAsStringAsync(limit.Token);
+        if (response.Headers.TryGetValues(AssistantAgreements.SeenHeader, out var seen)) note?.Seen.UnionWith(seen);
         switch (response.StatusCode)
         {
             case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();

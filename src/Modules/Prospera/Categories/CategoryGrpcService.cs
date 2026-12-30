@@ -102,8 +102,8 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         if (!question.IsAbout(context.GetHttpContext(), request.Text)) throw RpcErrors.PermissionDenied("Only the person is told this.");
         return new() { Count = await asked.GetAsync($"{current.SignIn.Issuer} {current.SignIn.Subject}", text, CountAsync) };
 
-        // As RuleMatcher finds it, and as ApplyRules leaves transfers out.
-        Task<int> CountAsync() => db.Transactions.CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken);
+        // As RuleMatcher finds it, and as ApplyRules leaves transfers out. On everyone's accounts, whoever has agreed to what: it is for the person, who sees them all here, and the rule is for all of them.
+        Task<int> CountAsync() => db.Transactions.IgnoreQueryFilters().CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken);
     }
 
     [Authorize(Policy = ProsperaPolicies.Change), AssistantMayChange]

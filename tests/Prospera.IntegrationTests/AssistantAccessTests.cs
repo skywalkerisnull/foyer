@@ -82,16 +82,20 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
 
     /// <summary>What Foyer lets a tool call is what the tool names. Prospera's own rule stands behind that, for every method there is.</summary>
     [Fact]
-    public async Task Whatever_its_tool_was_allowed_only_marked_methods_answer_an_assistant_and_only_while_everyone_agrees()
+    public async Task Whatever_its_tool_was_allowed_only_marked_methods_answer_an_assistant_and_only_while_its_person_agrees()
     {
         await using var scene = await AssistantScene.EmptyAsync(fixture);
         using var client = await scene.AssistantAsync(fixture);
         foreach (var make in new Func<MethodDescriptor, HttpRequestMessage>[] { Rest, Grpc })
         {
             Assert.Equal([Records], await AnswersAsync(client, make, HttpStatusCode.Forbidden));
-            await scene.BothAllowAsync();
+            await scene.AllowAsync(scene.Sam);
+            Assert.Equal([Records], await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            await scene.AllowAsync(scene.Home.Client);
             Assert.Equal(Marked.Concat(Changing).Append(Records).Order(StringComparer.Ordinal), await AnswersAsync(client, make, HttpStatusCode.Forbidden));
-            await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
+            await scene.StopAsync(scene.Sam);
+            Assert.Equal(Marked.Concat(Changing).Append(Records).Order(StringComparer.Ordinal), await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            await scene.StopAsync(scene.Home.Client);
             Assert.Equal([Records], await AnswersAsync(client, make, HttpStatusCode.Forbidden));
         }
     }

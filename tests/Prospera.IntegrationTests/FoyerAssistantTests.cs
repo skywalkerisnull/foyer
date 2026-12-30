@@ -11,7 +11,7 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>
-/// Foyer's own assistants (ADR-0006) and Prospera, in one container and in two. Its tools answer once their person let one in and everyone in the household agrees; search and "Needs a look" tell it nothing.
+/// Foyer's own assistants (ADR-0006) and Prospera, in one container and in two. Its tools answer once their person let one in and agrees in Prospera; search and "Needs a look" tell it nothing.
 /// What a tool could call is held in Prospera's own API too: a marked method, and nothing else. The few that change something need their person's permission as well.
 /// </summary>
 [Collection(ArrangementCollection.Name)]
@@ -37,7 +37,7 @@ public class FoyerAssistantTests(Services services)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Its_tools_answer_once_their_person_and_everyone_in_the_household_agrees(bool split)
+    public async Task Its_tools_answer_once_their_person_agrees(bool split)
     {
         await using var foyer = await StartAsync(split);
         using var person = await SetUpAsync(foyer);
@@ -46,9 +46,9 @@ public class FoyerAssistantTests(Services services)
         Assert.DoesNotContain(await helper.ListToolsAsync(cancellationToken: Ct), t => t.Name == "list_accounts");
         await RefusedAsync("list_accounts", "haven't let you", []);
         await LetAsync(helper, person);
-        await RefusedAsync("list_accounts", "Not everyone in the household", []);
-        await RefusedAsync("add_category", "Not everyone in the household", Pets());
-        await RefusedAsync("add_rule", "Not everyone in the household", new() { ["text"] = Word, ["category"] = Guid.NewGuid().ToString() });
+        await RefusedAsync("list_accounts", "You haven't let AI assistants in", []);
+        await RefusedAsync("add_category", "You haven't let AI assistants in", Pets());
+        await RefusedAsync("add_rule", "You haven't let AI assistants in", new() { ["text"] = Word, ["category"] = Guid.NewGuid().ToString() });
         await AgreeAsync(person);
 
         var accounts = await SayAsync(helper, "list_accounts");
@@ -66,15 +66,15 @@ public class FoyerAssistantTests(Services services)
         Assert.Contains("new payments only", await SayAsync(helper, "check_on_call", new() { ["callId"] = held.Split('"')[1] }), StringComparison.Ordinal);
         Assert.Contains((await person.CallAsync<ListChangesResponse>(HttpMethod.Get, "/prospera/v1/changes")).Changes, c => c.RecordType == "rule" && c.Fields.Any(f => f.Field == "assistant" && f.NewValue == "Helper"));
 
-        // Someone who has never signed in can't agree, so nobody's assistant is told anything.
+        // Someone who has never signed in can't agree, so theirs is left out and the answer says so. In two containers that comes back in a header.
+        Assert.DoesNotContain("covers", accounts, StringComparison.Ordinal);
         var sam = await person.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
-        await RefusedAsync("list_accounts", "Not everyone in the household", []);
-        using (var again = await person.PostAsJsonAsync("/prospera/v1/assistant:allow", new { }, Ct)) Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        Assert.StartsWith("{\"covers\":\"Not the whole household: Sam hasn't let AI assistants in.", await SayAsync(helper, "list_accounts"), StringComparison.Ordinal);
         await person.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{sam.Id}");
         await SayAsync(helper, "list_accounts");
 
         var calls = (await person.CallAsync<ListAssistantCallsResponse>(HttpMethod.Get, "/prospera/v1/assistant/calls")).Calls;
-        Assert.Equal([false, true, false, true], calls.Where(c => c.Tool == "list_accounts").Select(c => c.Refused));
+        Assert.Equal([false, false, false, true], calls.Where(c => c.Tool == "list_accounts").Select(c => c.Refused));
         Assert.Equal([false, true], calls.Where(c => c.Tool == "add_rule").Select(c => c.Refused));
 
         async Task RefusedAsync(string tool, string why, Dictionary<string, object?> with)
@@ -112,7 +112,7 @@ public class FoyerAssistantTests(Services services)
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task The_api_answers_one_only_on_marked_methods_and_only_while_everyone_agrees(bool split)
+    public async Task The_api_answers_one_only_on_marked_methods_and_only_while_its_person_agrees(bool split)
     {
         await using var foyer = await StartAsync(split);
         using var person = await SetUpAsync(foyer);
@@ -121,14 +121,12 @@ public class FoyerAssistantTests(Services services)
 
         await AnswersAsync("nobody has agreed", HttpStatusCode.Forbidden);
         await AgreeAsync(person);
-        await AnswersAsync("everyone agrees", HttpStatusCode.OK);
+        await AnswersAsync("they agree", HttpStatusCode.OK);
         // The proof is for the one method.
         Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(foyer, token, HttpMethod.Get, "accounts", "ListPeople"));
 
-        var sam = await person.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
-        await AnswersAsync("someone more hasn't", HttpStatusCode.Forbidden);
-        await person.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{sam.Id}");
-        await AnswersAsync("everyone agrees again", HttpStatusCode.OK);
+        await person.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        await AnswersAsync("someone else hasn't", HttpStatusCode.OK);
         using var stopped = await person.PostAsJsonAsync("/prospera/v1/assistant:stop", new { }, Ct);
         stopped.EnsureSuccessStatusCode();
         await AnswersAsync("it was withdrawn", HttpStatusCode.Forbidden);

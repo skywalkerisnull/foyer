@@ -605,7 +605,7 @@ public class ArrangementTests(Services services)
         foreach (var page in (string[])[await child.GetStringAsync("/", Ct), await FoundAsync(child)]) Assert.DoesNotContain("/prospera/", page.Replace("/prospera/_assets/", "", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
-    /// <summary>Prospera's tools for AI assistants are at Foyer's one address and have none of their own. Everyone can be asked to agree to them.</summary>
+    /// <summary>Prospera's tools for AI assistants are at Foyer's one address and have none of their own. Each person can be asked to agree to them.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

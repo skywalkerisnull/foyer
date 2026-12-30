@@ -20,6 +20,12 @@ public sealed record Sharing(
     /// <summary>The budget of whoever owns an account, also one that is in no budget.</summary>
     public IReadOnlyDictionary<Guid, Guid> Owners { get; init; } = new Dictionary<Guid, Guid>();
 
+    /// <summary>
+    /// The account at the other end of a transfer when an assistant doesn't see which it is, and its budget. It is another budget's like any person's own, so money to or from it is what one budget gave
+    /// another. The database has no such ids.
+    /// </summary>
+    internal static readonly Guid Unseen = Guid.Empty;
+
     public bool IsOn => From is not null;
 
     /// <summary>The days on which what a purchase is for may change.</summary>
