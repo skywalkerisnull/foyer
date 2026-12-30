@@ -204,6 +204,28 @@ public class CookLiveJourneyTests(E2eFixture fixture)
         Assert.Equal("screen", await page.EvaluateAsync<string>("() => window.__wakeLockType"));
     }
 
+    [Fact]
+    public async Task An_open_cook_loads_whole_at_the_first_answer_from_an_updated_Foyer_and_loses_nothing()
+    {
+        var (_, session) = await StartAsync();
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        await page.GotoAsync(fixture.BaseUrl + session);
+        await page.EvaluateAsync("() => { window.before = true; }");
+        await page.Context.AddCookiesAsync([new() { Name = "test-version", Value = "newer", Url = fixture.BaseUrl }]);
+
+        // What was pressed is done, once, and the step it leads to is on a page of its own.
+        await page.Locator("nav.cook-nav #next").ClickAsync();
+        await page.WaitForFunctionAsync("() => window.before === undefined && !!document.querySelector('#step-h')");
+        await Expect(page.Locator("#step-h")).ToContainTextAsync("Step 2 of");
+        await Expect(page.Locator(".cook-phone .progress .is-done")).ToHaveCountAsync(1);
+
+        // And then it's as ever: not again and again.
+        await page.EvaluateAsync("() => { window.before = true; }");
+        await page.Locator("nav.cook-nav #next").ClickAsync();
+        await Expect(page.Locator("#step-h")).ToContainTextAsync("Step 3 of");
+        Assert.True(await page.EvaluateAsync<bool>("() => window.before === true"));
+    }
+
     // A phone's screen, which __refuses to stay on when told to, and counts what's __held.
     internal const string Screen = @"(() => {
         window.__held = 0; window.__refuses = sessionStorage.getItem('refuses') === 'yes';

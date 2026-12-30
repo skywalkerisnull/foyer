@@ -121,6 +121,12 @@
     });
   }
 
+  // A finish note, a question for Lumen, or anything else open over the step.
+  function beingTyped() {
+    var at = document.activeElement;
+    return !!document.querySelector("dialog[open], #panel-host > *, #cook-live form.cook-finish") || !!at && at.matches("input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, select");
+  }
+
   document.addEventListener("htmx:beforeRequest", function (event) {
     var d = event.detail;
     if (d && d.xhr && d.target && d.target.id === "cook-live" && d.elt && d.elt.id !== "cook-live") actions.push(d.xhr);
@@ -134,6 +140,17 @@
     // An answer older than what is on screen is not swapped in.
     var m = /data-version="(\d+)"/.exec(d.xhr.responseText || "");
     if (m && Number(m[1]) < versionOf(root())) { d.shouldSwap = false; return; }
+    // Foyer was updated under this page: the answer is drawn for styles and scripts that aren't here. What was pressed is done and the cook is kept on the server,
+    // so the whole page is loaded instead. Not over something being typed, and once for each version, so never again and again.
+    var now = d.xhr.getResponseHeader("X-Foyer"), meta = document.querySelector("meta[name=foyer-build]");
+    if (d.xhr.status < 400 && now && meta && meta.content && now !== meta.content && !beingTyped() && sessionStorage.getItem("mise.cook-reloaded") !== now) {
+      sessionStorage.setItem("mise.cook-reloaded", now);
+      d.shouldSwap = false;
+      stopped = true;
+      var to = d.xhr.getResponseHeader("HX-Push-Url") || d.xhr.getResponseHeader("HX-Replace-Url");
+      if (to && to !== "false" && new URL(to, location.href).href !== location.href) location.assign(to); else location.reload();
+      return;
+    }
     if (d.elt && d.elt.id === "cook-live") kept = keepFinishForm(d.target);
   });
 
@@ -269,7 +286,8 @@
       connection.start().then(watch, function () { setTimeout(start, 5000); });
     }
     connection.onreconnecting(function () { watching(false); });
-    connection.onreconnected(watch);
+    // Foyer may have been updated while it was away: asking again finds out, before anyone taps.
+    connection.onreconnected(function () { watch(); refresh(); });
     // Out of reconnect attempts (a long time offline): keep trying, less often.
     connection.onclose(function () { watching(false); if (!stopped) setTimeout(start, 30000); });
     start();
