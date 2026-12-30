@@ -11,6 +11,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<HouseholdEntity> Households => Set<HouseholdEntity>();
     public DbSet<MembershipEntity> Memberships => Set<MembershipEntity>();
     public DbSet<SignInEntity> SignIns => Set<SignInEntity>();
+    public DbSet<KeptSignInEntity> KeptSignIns => Set<KeptSignInEntity>();
     public DbSet<PartEntity> Parts => Set<PartEntity>();
 
     public DbSet<PersonAccessEntity> PersonAccess => Set<PersonAccessEntity>();
@@ -103,6 +104,20 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(s => new { s.Issuer, s.Subject }).IsUnique().AreNullsDistinct(false);
             e.HasIndex(s => new { s.Issuer, s.ObjectId }).IsUnique().HasFilter("object_id IS NOT NULL");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(s => s.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<KeptSignInEntity>(e =>
+        {
+            e.ToTable("kept_sign_ins");
+            e.HasKey(s => s.Id);
+            e.Property(s => s.Id).HasColumnName("id");
+            e.Property(s => s.Subject).HasColumnName("subject").HasMaxLength(200);
+            e.Property(s => s.Tokens).HasColumnName("tokens");
+            e.Property(s => s.AskAt).HasColumnName("ask_at");
+            e.Property(s => s.GoodUntil).HasColumnName("good_until");
+            e.Property(s => s.StartedAt).HasColumnName("started_at");
+            e.Property(s => s.UsedAt).HasColumnName("used_at");
+            e.Property(s => s.EndsAt).HasColumnName("ends_at");
+            e.HasIndex(s => s.EndsAt);
         });
         model.Entity<PersonAccessEntity>(e =>
         {

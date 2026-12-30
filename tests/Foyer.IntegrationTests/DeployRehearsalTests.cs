@@ -51,7 +51,7 @@ public sealed class DeployRehearsalTests(Services services)
             string alex, sam, robin;
             Dictionary<string, string> alexs, sams;
             Dictionary<string, List<string>> rows;
-            // Signed in once, and never again: a tab left open across every switch.
+            // Signed in once, and never again: a tab left open across every switch. But for a version that keeps its session under another name (ADR-0020), once for each name.
             HttpClient open;
 
             // The version before, with a household that has been using it.
@@ -195,6 +195,15 @@ public sealed class DeployRehearsalTests(Services services)
     /// <summary>They see what they saw, and at their next sign-in are the same two people with the same things allowed.</summary>
     private static async Task StillThemselvesAsync(Running foyer, NpgsqlDataSource data, string alex, string sam, Dictionary<string, string> alexs, Dictionary<string, string> sams, HttpClient open, bool back = false)
     {
+        using (var first = await open.GetAsync("/", Ct))
+        {
+            if (first.StatusCode == HttpStatusCode.Redirect)
+            {
+                var had = string.Join("; ", first.RequestMessage!.Headers.GetValues("Cookie")).Split("; ").Select(c => c.Split('=')[0]);
+                Assert.DoesNotContain(await foyer.SignInOnAsync(open, Sam), had);
+            }
+        }
+
         Assert.Contains("aria-label=\"Sam: your menu\"", await open.GetStringAsync("/", Ct));
         Assert.Contains("Everyday", await open.GetStringAsync("/prospera/accounts", Ct));
         const string Given = "SELECT string_agg(person_id || what || allowed, ';' ORDER BY person_id, what) FROM home.person_access";
@@ -609,12 +618,19 @@ public sealed class DeployRehearsalTests(Services services)
         public async Task<HttpClient> BrowserAsync((string Subject, string Name, string Username, string ObjectId) who)
         {
             var browser = new HttpClient(new Arrangement.Cookies()) { BaseAddress = address };
+            await SignInOnAsync(browser, who);
+            return browser;
+        }
+
+        /// <summary>The name of the cookie that has the session.</summary>
+        public async Task<string> SignInOnAsync(HttpClient browser, (string Subject, string Name, string Username, string ObjectId) who)
+        {
             var challenge = await browser.GetAsync("/", Ct);
             using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
             using var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = who.Subject }), Ct);
             using var back = await browser.GetAsync(login.Headers.Location, Ct);
             Assert.Equal(HttpStatusCode.Redirect, back.StatusCode);
-            return browser;
+            return back.Headers.GetValues("Set-Cookie").Select(c => c.Split('=')[0]).Single(n => n is "foyer.auth" or "foyer.session");
         }
 
         public async Task<HttpClient> ApiAsync((string Subject, string Name, string Username, string ObjectId) who)
