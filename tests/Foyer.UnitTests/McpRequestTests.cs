@@ -3,6 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Foyer.Host.Assistants;
+using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
 using Foyer.Tests;
 using Microsoft.AspNetCore.Builder;
@@ -10,6 +11,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Server;
@@ -42,11 +44,23 @@ public sealed class McpRequestTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseKestrelCore().UseUrls("http://127.0.0.1:0");
-        builder.Logging.ClearProviders().AddProvider(heard).SetMinimumLevel(LogLevel.Trace);
+        // All there is, asked for in every way there is: what's left out has to be left out whatever is asked.
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            [LogLevels.InFiles] = "Trace",
+            ["Logging:LogLevel:ModelContextProtocol"] = "Trace",
+            ["Logging:LogLevel:ModelContextProtocol.Server.McpServer"] = "Trace",
+            ["Logging:Listener:LogLevel:Default"] = "Trace",
+            ["Logging:Listener:LogLevel:ModelContextProtocol.Server"] = "Trace",
+        });
+        builder.Logging.ClearProviders().AddConfiguration(builder.Configuration.GetSection("Logging")).AddProvider(heard);
         QuietFailures.Use(builder.Services);
-        builder.Services.AddSingleton<ISettings>(new Chosen());
+        LogLevels.Use(builder.Services);
+        builder.Services.AddSingleton<ISettings>(new Chosen().With(ServerSettings.LogLevel, "Trace"));
         builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true).WithTools<Tools>()
             .WithRequestFilters(f => f.AddCallToolFilter(next => McpSetup.Explained((context, ct) =>
+                // What no tool here answers goes the way it does in Foyer, which turns it away before it asks who's calling.
+                context.MatchedPrimitive is null ? new(new AssistantCalls(new ToolSet([]), null!, null!, null!, TimeProvider.System, null!).CallAsync(context, ct)) :
                 McpSetup.LeavesOut(context.MatchedPrimitive is McpServerTool t ? t.ProtocolTool : null!, context.Params!.Arguments ?? new Dictionary<string, JsonElement>())
                     ? throw new ModelContextProtocol.McpException(McpSetup.CantRead) : next(context, ct))));
         app = builder.Build();
@@ -119,7 +133,7 @@ public sealed class McpRequestTests : IAsyncLifetime
 
         Assert.Contains("be read", said, StringComparison.Ordinal);
         Assert.DoesNotContain(Word, said, StringComparison.Ordinal);
-        Assert.Equal("Warning The tool unreadable met something it couldn't read (JsonException).\n", Assert.Single(heard.All, l => l.Contains(nameof(JsonException), StringComparison.Ordinal)));
+        Assert.Equal("Warning Foyer.Host.Assistants.McpSetup: The tool unreadable met something it couldn't read (JsonException).\n", Assert.Single(heard.All, l => l.Contains(nameof(JsonException), StringComparison.Ordinal)));
         Assert.DoesNotContain(heard.All, l => l.Contains(Word, StringComparison.Ordinal));
     }
 
@@ -132,7 +146,10 @@ public sealed class McpRequestTests : IAsyncLifetime
         Assert.Contains("An error occurred", said, StringComparison.Ordinal);
         Assert.DoesNotContain("be read", said, StringComparison.Ordinal);
         Assert.DoesNotContain(Word, said, StringComparison.Ordinal);
-        Assert.Contains(heard.All, l => l.StartsWith("Error", StringComparison.Ordinal) && l.Contains(nameof(ArgumentException), StringComparison.Ordinal));
+        // Which tool, what kind and where in it.
+        var logged = Assert.Single(heard.All, l => l.StartsWith("Error", StringComparison.Ordinal));
+        Assert.StartsWith("Error ModelContextProtocol.Server.McpServer: \"mistaken\" threw an unhandled exception.\nSystem.ArgumentException", logged, StringComparison.Ordinal);
+        Assert.Contains($"{nameof(Tools)}.{nameof(Tools.Mistaken)}(", logged, StringComparison.Ordinal);
         Assert.DoesNotContain(heard.All, l => l.Contains(Word, StringComparison.Ordinal));
     }
 
@@ -154,17 +171,49 @@ public sealed class McpRequestTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await SendAsync(Call("count", """{"text":"a"}"""), chunked)).Status);
     }
 
-    private sealed class Listener : ILoggerProvider, ILogger
+    /// <summary>The name of a tool or a method there isn't can be any words at all, and so can a call's number and what an assistant calls itself.</summary>
+    [Theory]
+    [InlineData("tools/call", """{"name":"ZQTYPED","arguments":{}}""", "Unknown tool")]
+    [InlineData("tools/call", """{"name":"use_tool","arguments":{"name":"ZQTYPED","arguments":{"text":"ZQTYPED"}}}""", "Unknown tool")]
+    [InlineData("ZQTYPED/list", "{}", "is not available")]
+    [InlineData("prompts/get", """{"name":"ZQTYPED"}""", "is not available")]
+    [InlineData("resources/read", """{"uri":"foyer://ZQTYPED"}""", "is not available")]
+    [InlineData("initialize", """{"protocolVersion":"ZQTYPED","capabilities":{},"clientInfo":{"name":"ZQTYPED","version":"ZQTYPED"}}""", "is not available")]
+    public async Task Names_there_are_none_of_arent_logged_at_any_level(string method, string sent, string answer)
+    {
+        var (status, said) = await SendAsync($$"""{"jsonrpc":"2.0","id":"ZQTYPED","method":"{{method}}","params":{{sent}}}""");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains(answer, said, StringComparison.Ordinal);
+        // The rest is there, down to the finest, so it isn't that nothing was listening.
+        Assert.Contains(heard.All, l => l.StartsWith("Trace", StringComparison.Ordinal) || l.StartsWith("Debug", StringComparison.Ordinal));
+        Assert.DoesNotContain(heard.All, l => l.Contains(Word, StringComparison.Ordinal) || l.Contains(" ModelContextProtocol", StringComparison.Ordinal));
+    }
+
+    /// <summary>An answer to a call Foyer never made has no name but its number.</summary>
+    [Fact]
+    public async Task An_answer_nobody_asked_for_isnt_logged()
+    {
+        await SendAsync("""{"jsonrpc":"2.0","id":"ZQTYPED","result":{}}""");
+        Assert.DoesNotContain(heard.All, l => l.Contains(Word, StringComparison.Ordinal));
+    }
+
+    [ProviderAlias("Listener")]
+    private sealed class Listener : ILoggerProvider
     {
         private readonly List<string> said = [];
         public IReadOnlyList<string> All { get { lock (said) return [.. said]; } }
-        public ILogger CreateLogger(string categoryName) => this;
+        public ILogger CreateLogger(string categoryName) => new Named(this, categoryName);
         public void Dispose() { }
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+
+        private sealed class Named(Listener listener, string category) : ILogger
         {
-            lock (said) said.Add($"{logLevel} {formatter(state, exception)}\n{exception}");
+            public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+            public bool IsEnabled(LogLevel logLevel) => true;
+            public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            {
+                lock (listener.said) listener.said.Add($"{logLevel} {category}: {formatter(state, exception)}\n{exception}");
+            }
         }
     }
 }
