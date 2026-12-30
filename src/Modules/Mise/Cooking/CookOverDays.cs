@@ -61,6 +61,33 @@ public static class CookOverDays
         return over.Count > 0 && !plan.Steps.Any(s => !over.Contains(s.Part) && (s.DoneTime is not null || s.ClaimedByPersonId.Length > 0));
     }
 
+    /// <summary>
+    /// What a resting cook waits for: the part to do next, and when the wait before it began. Null when nothing's left but the wait. The part's time can move
+    /// while it's left undone; when the wait began doesn't.
+    /// </summary>
+    public static (CookPlanPart Part, DateTimeOffset Since)? Next(CookPlan plan)
+    {
+        if (!Resting(plan)) return null;
+        var waits = plan.Steps.Where(s => s.Timing.Kind == StepTimingKind.LongWait && s.DoneTime is not null).ToList();
+        var over = waits.Select(s => s.Part).ToHashSet();
+        return plan.Parts.FirstOrDefault(p => !over.Contains(p.Number)) is { } next ? (next, waits.Max(s => s.DoneTime.ToDateTimeOffset())) : null;
+    }
+
+    /// <summary>Whether a cook with a wait begun still had something going on after <paramref name="since"/>: a step done, or the part it's at, or the last wait, not over before then.</summary>
+    public static bool GoingSince(CookPlan plan, DateTimeOffset since)
+    {
+        var begun = plan.Steps.Where(s => s.Timing.Kind == StepTimingKind.LongWait && s.DoneTime is not null).ToList();
+        if (plan.Parts.Count == 0 || begun.Count == 0) return false;
+        if (plan.Steps.Any(s => s.DoneTime is not null && s.DoneTime.ToDateTimeOffset() >= since)) return true;
+        var over = begun.Select(s => s.Part).ToHashSet();
+        if (plan.Parts.FirstOrDefault(p => !over.Contains(p.Number)) is not { } next) return begun.Any(s => s.WaitEndTime?.ToDateTimeOffset() >= since);
+        var end = next.EndTime.ToDateTimeOffset();
+        if (next.WaitEndTime is null) return end >= since;
+        // An early part nobody does is put off to today every day: it's over when it could last have been.
+        var last = begun.Max(s => s.DoneTime.ToDateTimeOffset().AddMinutes(LongWait.Of(s.Timing)!.Longest)) + (end - next.StartTime.ToDateTimeOffset());
+        return (end < last ? end : last) >= since;
+    }
+
     /// <summary>The recipe one of the plan's early parts is of (its title; empty for a recipe by itself) and its number there; null for the last part.</summary>
     public static (string Dish, int Number)? Own(CookPlan plan, int part)
     {

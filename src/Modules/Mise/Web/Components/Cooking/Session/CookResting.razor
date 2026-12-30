@@ -17,7 +17,7 @@
             <Alert Tone="AlertTone.Warn">@tooLong</Alert>
         }
     </section>
-    <p class="t-small muted">Your ticks are kept, and Mise reminds you when it's time.</p>
+    <p class="t-small muted">@(Model.Session.RemindsMe ? "Your ticks are kept, and Mise reminds you when it's time." : "Your ticks are kept.")</p>
     @if (Model.Resumes is { } step)
     {
         <CookForm Action="@($"{Model.Base}/steps/{step.Number}/claim")" Back="@Model.StepUrl(step.Number)" Block="true"><Button Size="UiSize.Lg" Block="true" Icon="IconName.Flame" id="carry-on">Carry on now</Button></CookForm>

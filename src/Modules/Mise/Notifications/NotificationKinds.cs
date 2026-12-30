@@ -7,10 +7,10 @@ namespace Mise.Server.Notifications;
 public static class NotificationKinds
 {
     public static readonly NotificationKind StartBy = new("start_by", "Time to start cooking",
-        "A little before a planned meal with a serve time needs starting, and again when it does. How long before is yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named.", Urgent: true, GoodFor: MiseSettings.StartByWorth.Usually(), ListedFor: TimeSpan.FromMinutes(MiseSettings.StartByAhead.Usually())) { AnyHour = true };
+        "A little before a planned meal with a serve time needs starting, and again when it does. How long before is yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named. The last part of something you're cooking over days without planning it counts too, once.", Urgent: true, GoodFor: MiseSettings.StartByWorth.Usually(), ListedFor: TimeSpan.FromMinutes(MiseSettings.StartByAhead.Usually())) { AnyHour = true };
 
     public static readonly NotificationKind EarlySteps = new("early_steps", "Early steps",
-        "When part of a planned meal is done days before it: making Saturday's dough on Wednesday, or putting something in to marinate. How long before, and at what time of day, are yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named.",
+        "When part of a planned meal is done days before it: making Saturday's dough on Wednesday, or putting something in to marinate. The same for something you're cooking over days without planning it. How long before, and at what time of day, are yours to set, under Mise’s settings. Goes to its cooks, or to everyone when nobody's named.",
         GoodFor: MiseSettings.EarlyStepsWorth.Usually(), ListedFor: TimeSpan.FromDays(1)) { AnyHour = true };
 
     public static readonly NotificationKind CookTimers = new("cook_timers", "Timers and the oven",

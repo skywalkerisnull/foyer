@@ -270,4 +270,44 @@ public class LongWaitTests
         Assert.Equal(At(16, 9), after.Parts[1].DoneTime.ToDateTimeOffset());
         Assert.Null(after.Parts[0].DoneTime);
     }
+
+    [Fact]
+    public void One_cooked_by_itself_is_ready_when_its_waits_say_not_when_it_was_to_be_eaten()
+    {
+        CookPlan Of_(DateTimeOffset? serve, DateTimeOffset now, params (int Step, DateTimeOffset At)[] done) =>
+            CookPlanner.TogetherWhenReady(Input(Pizza(), serve, now, At(16, 14)), [], new CookedSoFar(1, done.ToDictionary(d => d.Step, d => d.At)));
+
+        // For tonight, before it had a wait. In the fridge at 4:15 pm on the 16th: dinner nearest to 3 days on is the 19th's.
+        foreach (var now in new[] { At(16, 16), At(18, 9), At(19, 15) })
+        {
+            var plan = Of_(At(16, 18, 30), now, (6, At(16, 16, 15)));
+            Assert.Null(plan.ReadyTime);
+            Assert.Equal((At(19, 18, 30), At(19, 16)), (plan.ServeTime.ToDateTimeOffset(), Starts(plan, 2)));
+        }
+
+        // Never given a time: when it was put in, not when it's asked, says.
+        Assert.Equal(Starts(Of_(null, At(16, 17), (6, At(16, 16, 15))), 2), Starts(Of_(null, At(18, 17), (6, At(16, 16, 15))), 2));
+        // One that can still be on time is left alone.
+        Assert.Equal(At(19, 19), Of_(At(19, 19), At(16, 17), (6, At(16, 16, 15))).ServeTime.ToDateTimeOffset());
+        // Not in the fridge yet.
+        Assert.Null(Of_(At(16, 18, 30), At(16, 17)).ReadyTime);
+    }
+
+    [Fact]
+    public void An_early_part_left_undone_is_put_off_and_what_follows_goes_with_it()
+    {
+        var bread = Of("Bread", Step("Feed it.", 10), Wait("Leave it.", Day, 18 * 60, 30 * 60), Step("Mix.", 30), Wait("Prove it.", Day, 12 * 60, 2 * Day), Step("Bake.", 45));
+        var plan = CookPlanner.TogetherWhenReady(Input(bread, At(16, 18, 30), At(19, 10)), [], new CookedSoFar(1, new Dictionary<int, DateTimeOffset> { [2] = At(15, 9) }));
+        Assert.Null(plan.ReadyTime);
+        Assert.Equal(19, TimeZoneInfo.ConvertTime(Starts(plan, 2), Brisbane).Day);
+        Assert.InRange(Starts(plan, 3) - plan.Parts[1].EndTime.ToDateTimeOffset(), TimeSpan.FromHours(12), TimeSpan.FromDays(2));
+        Assert.True(CookOverDays.GoingSince(Done(plan, 2, At(15, 9)), At(16, 9)));
+        Assert.False(CookOverDays.GoingSince(Done(plan, 2, At(15, 9)), At(18, 9)));
+
+        static CookPlan Done(CookPlan plan, int step, DateTimeOffset at)
+        {
+            plan.Steps[step - 1].DoneTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(at);
+            return plan;
+        }
+    }
 }

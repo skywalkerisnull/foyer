@@ -70,23 +70,45 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         return Plan(session, sources, (await DaysAsync([session], sources, ct)).GetValueOrDefault(session.Id), clock.GetUtcNow());
     }
 
-    /// <summary>Active sessions started lately, newest first: how lately is the home's setting. Older ones still open by id.</summary>
+    /// <summary>
+    /// Active sessions started lately, newest first: how lately is the home's setting. One over days is listed until the part it's at, or rests before, has been over
+    /// that long. Older ones still open by id.
+    /// </summary>
     public async Task<IReadOnlyList<CookSession>> ListActiveAsync(CancellationToken ct)
     {
         var since = clock.GetUtcNow() - TimeSpan.FromHours(settings.Get(MiseSettings.CooksListed));
+        var begun = AfterAWait();
         var sessions = await db.CookSessions.AsNoTracking()
-            .Where(s => s.State == CookSessionEntity.Active && (s.CreatedAt >= since || s.ServeTime >= since))
+            .Where(s => s.State == CookSessionEntity.Active && (s.CreatedAt >= since || s.ServeTime >= since || begun.Contains(s.Id)))
             .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id)
             .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes)
             .AsSplitQuery()
             .ToListAsync(ct);
-        return await ContractsAsync(sessions, ct);
+        return [.. sessions.Zip(await ContractsAsync(sessions, ct)).Where(s => s.First.CreatedAt >= since || s.First.ServeTime >= since || CookOverDays.GoingSince(s.Second.Plan, since)).Select(s => s.Second)];
     }
 
-    private async Task<IReadOnlyList<CookSession>> ContractsAsync(IReadOnlyList<CookSessionEntity> sessions, CancellationToken ct)
+    /// <summary>The active cooks with no planned meal that are resting between parts, as at <paramref name="now"/>. A planned meal is reminded of as itself.</summary>
+    public async Task<IReadOnlyList<CookSession>> RestingAloneAsync(DateTimeOffset now, CancellationToken ct, Guid? only = null)
+    {
+        var begun = AfterAWait();
+        var sessions = await db.CookSessions.AsNoTracking()
+            .Where(s => s.State == CookSessionEntity.Active && s.MealEntryId == null && (only == null || s.Id == only) && begun.Contains(s.Id))
+            .Include(s => s.Cooks).Include(s => s.Steps).Include(s => s.Ticks).Include(s => s.Timers).Include(s => s.Dishes)
+            .AsSplitQuery()
+            .ToListAsync(ct);
+        return [.. (await ContractsAsync(sessions, ct, now)).Where(s => s.Resting)];
+    }
+
+    /// <summary>The active sessions with a long wait begun in any of their recipes, as near as the database can say: something's done, and a recipe has one.</summary>
+    private IQueryable<Guid> AfterAWait() => db.CookSessions
+        .Where(s => s.State == CookSessionEntity.Active && s.Steps.Any(x => x.DoneAt != null)
+            && db.Recipes.Any(r => (r.Id == s.RecipeId || s.Dishes.Any(d => d.RecipeId == r.Id)) && r.Steps.Any(x => x.TimingKind == (short)Mise.Contracts.Recipes.V1.StepTimingKind.LongWait)))
+        .Select(s => s.Id);
+
+    private async Task<IReadOnlyList<CookSession>> ContractsAsync(IReadOnlyList<CookSessionEntity> sessions, CancellationToken ct, DateTimeOffset? at = null)
     {
         var sources = await SourcesAsync(sessions, ct);
-        var now = clock.GetUtcNow();
+        var now = at ?? clock.GetUtcNow();
         var frozen = await WithFreezerAsync(sessions, ct);
         var days = await DaysAsync(sessions, sources, ct);
         return sessions.Select(s =>
@@ -234,8 +256,10 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             Doneness = d.WeightGrams > 0 && sources[d.RecipeId].Profile is { } guide ? RoastCalculator.DonenessOr(guide, (Doneness)d.Doneness) : Doneness.Unspecified,
             Picks = IngredientPicking.Load(d.Picks),
         })];
+        var sofar = new CookedSoFar(s.StartPart, s.Steps.Where(x => x.DoneAt is not null).ToDictionary(x => (int)x.Number, x => x.DoneAt!.Value), s.PartStartedAt);
         return days is null ? CookPlanner.Together(main, dishes)
-            : CookPlanner.Together(main, dishes, new CookedSoFar(s.StartPart, s.Steps.Where(x => x.DoneAt is not null).ToDictionary(x => (int)x.Number, x => x.DoneAt!.Value), s.PartStartedAt));
+            // A planned meal keeps its day, and the plan says when it's too late for it; one cooked by itself is ready when it's ready.
+            : s.MealEntryId is null ? CookPlanner.TogetherWhenReady(main, dishes, sofar) : CookPlanner.Together(main, dishes, sofar);
     }
 
     private CookSession ToContract(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, SessionDays? days, DateTimeOffset now)

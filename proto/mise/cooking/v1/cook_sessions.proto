@@ -261,6 +261,9 @@ message CookSession {
   // Whether it's waiting between parts (CookPlan.parts): one is finished and nothing of the next has been done. It isn't
   // being cooked now; the plan says when its next part is. Doing any step of that part carries on. Output only.
   bool resting = 21;
+  // While it's resting: whether whoever asks will be told on their phone when the next part is to be started. False once
+  // that time has come, for someone who isn't one of its cooks, and with that kind of notification off. Output only.
+  bool reminds_me = 22;
 }
 
 message StartCookSessionRequest {
