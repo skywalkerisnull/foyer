@@ -14,7 +14,7 @@
     @if (!IsSet)
     {
         <p>@TermsText.Without(Account, assumed)</p>
-        <p><PanelLink Href="@Form" Class="@(Account.Kind.Terms() == TermsKind.Growth ? "tap" : "btn btn--primary")">@TermsText.Title(Account, false)</PanelLink></p>
+        <p><PanelLink Href="@Form" Class="@(Account.Kind.Terms() == TermsKind.Growth || Account.Kind == AccountKind.Offset ? "tap" : "btn btn--primary")">@TermsText.Title(Account, false)</PanelLink></p>
     }
     else if (Account.Kind.Terms() == TermsKind.Loan) { <details class="data-table" open="@(IsChosen && Noted is { State: NotedTermsState.Dismissed })"><summary>What it goes by</summary>
         @Entered
@@ -22,6 +22,7 @@
         @if (Noted is { State: NotedTermsState.Dismissed } && State.MayChange) { <NotedOffer Noted="Noted" Names="Names" Today="Today" IsChosen="IsChosen" /> }
     </details> }
     else { @Entered }
+    @if (State.MayChange && Account.Kind.Terms() == TermsKind.Savings) { <Prospera.Server.Web.Components.Savings.PaidInterestButton Account="Account" /> }
     @if (paidBp is { } paid) { <p class="small soft">Dividends in the last 12 months came to @ShareText.Percent(paid).TrimStart('+') of what it holds now. That changes nothing by itself.</p> }
     <a class="more" href="@ForecastForms.AssumptionsPage">What it assumes</a>
 </section>

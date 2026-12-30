@@ -9,6 +9,7 @@ using Prospera.Server.Holdings;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Reconciliations;
+using Prospera.Server.Savings;
 
 namespace Prospera.Server.Accounts;
 
@@ -24,7 +25,8 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             .Where(a => request.IncludeClosed || a.ClosedOn == null).OrderBy(a => a.Name).ThenBy(a => a.Id).ToListAsync(context.CancellationToken);
         var today = await balances.DetailAsync(db.Accounts, clock.Today(), context.CancellationToken);
         var names = await db.OnlyNamesAsync(context.CancellationToken);
-        return new() { Accounts = { accounts.Select(a => ToMessage(a, today.GetValueOrDefault(a.Id), names.Contains(a.Id))) } };
+        var linked = await db.LinkedAsync([.. accounts.Select(a => a.Id)], context.CancellationToken);
+        return new() { Accounts = { accounts.Select(a => ToMessage(a, today.GetValueOrDefault(a.Id), names.Contains(a.Id), linked[a.Id].On(clock.Today()))) } };
     }
 
     public override async Task<GetAccountResponse> GetAccount(GetAccountRequest request, ServerCallContext context)
@@ -105,6 +107,8 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
 
         var (openedOn, opened, was) = (account.OpeningDate, account.OpeningBalanceCents, account.Kind);
         Apply(details, account);
+        if (request.NoInterest && !account.Kind.HoldsCash()) throw RpcErrors.Invalid("no_interest", "Only an account that holds cash can be paid no interest.");
+        account.NoInterest = account.Kind.HoldsCash() && (request.HasNoInterest ? request.NoInterest : account.NoInterest);
         if (account.Source == BalanceSource.Transactions && account.OpeningDate == openedOn && account.OpeningBalanceCents != opened) await MovedOpenings.CorrectedAsync(db, account, opened, ct);
         var fields = FieldChange.Between(before, Describe(account));
         if (fields.Count > 0)
@@ -468,6 +472,7 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         new("source", account.Source.ToString()),
         RecordedField.Date("opening_date", account.OpeningDate),
         RecordedField.Cents("opening_balance_cents", account.OpeningBalanceCents),
+        new(PaidRatesGrpcService.NoInterest, account.NoInterest ? PaidRatesGrpcService.Yes : null),
         new("owners", string.Join(", ", InOrder(account.Shares).Select(s => $"{s.Person.DisplayName} {Percent(s.BasisPoints)}"))),
     ];
 
@@ -514,10 +519,11 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
     internal async Task<Account> ToMessageAsync(AccountEntity account, CancellationToken ct)
     {
         var today = await balances.DetailAsync(db.Accounts.Where(a => a.Id == account.Id), clock.Today(), ct);
-        return ToMessage(account, today.GetValueOrDefault(account.Id), await db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).AnyAsync(a => a.Id == account.Id, ct));
+        return ToMessage(account, today.GetValueOrDefault(account.Id), await db.Accounts.Where(NamedAccounts.IsOnlyAName(db)).AnyAsync(a => a.Id == account.Id, ct),
+            (await db.LinkedAsync([account.Id], ct))[account.Id].On(clock.Today()));
     }
 
-    private static Account ToMessage(AccountEntity account, AccountBalance? balance, bool onlyAName)
+    private static Account ToMessage(AccountEntity account, AccountBalance? balance, bool onlyAName, LinkedTime? linked)
     {
         var message = new Account
         {
@@ -534,6 +540,8 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
             IsDebt = account.Kind.IsDebt(),
             Version = account.Version,
             OnlyAName = onlyAName,
+            NoInterest = account.NoInterest,
+            OffsetLoanId = account.ClosedOn is null && linked is not null ? linked.LoanId.ToString() : "",
         };
         // An account closed today still has today's balance, zero, but a closed account shows none.
         if (balance is not null && account.ClosedOn is null)
