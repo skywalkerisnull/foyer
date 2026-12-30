@@ -76,13 +76,9 @@ internal static class BankFeedForms
         app.MapForm("/prospera/bank-feeds/accounts/{id:guid}/separate", AccountPage, (Guid id, [FromForm(Name = "feed_id")] string? feedId, ProsperaApiClient api, CancellationToken ct) =>
             api.SeparateBankFeedPaymentAsync(new() { AccountId = id.ToString(), FeedId = feedId ?? "" }, ct));
 
-        // The bank's own balance, by the same change as correcting it by hand. Nothing is taken that the person wasn't shown.
-        app.MapForm("/prospera/bank-feeds/accounts/{id:guid}/take-balance", AccountPage, async (Guid id, [FromForm] uint version, [FromForm(Name = "bank_cents")] long bank, [FromForm(Name = "here_cents")] long here, ProsperaApiClient api, CancellationToken ct) =>
-        {
-            var feed = (await api.GetBankFeedAccountAsync(id.ToString(), ct)).Account;
-            if (feed is not { HasBankBalanceCents: true, HasHereCents: true, CanTakeBalance: true } || (feed.BankBalanceCents, feed.HereCents) != (bank, here)) throw new ApiStaleException("The balances changed.");
-            await AccountForms.CorrectAsync(await api.GetAccountAsync(feed.AccountId, ct), version, bank - here, api, ct);
-        });
+        // The bank's own balance, by the same change as correcting it by hand.
+        app.MapForm("/prospera/bank-feeds/accounts/{id:guid}/take-balance", AccountPage, (Guid id, [FromForm] uint version, [FromForm(Name = "bank_cents")] long bank, [FromForm(Name = "here_cents")] long here,
+            ProsperaApiClient api, Infrastructure.HouseholdClock clock, CancellationToken ct) => FeedCorrection.TakeAsync(id, version, bank, here, api, clock, ct));
 
         // The way round that is wanted, and not "the other way": a second tap changes nothing.
         app.MapForm("/prospera/import/{id:guid}/turn-amounts", "/prospera/import/{id:guid}", (Guid id, [FromForm] string? turned, ProsperaApiClient api, CancellationToken ct) =>

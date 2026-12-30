@@ -506,6 +506,7 @@ public sealed class BankFeedGrpcService(
             if (next < covered.AddDays(-FeedDays.LookBack)) message.LooksFrom = next.ToProto();
         }
 
+        message.HasUnread = a.UnreadAccepted.Length > 0;
         message.HasNoBalance = a is { State: FeedAccountState.On, FetchedAt: not null, BalanceCents: null };
         if (a is { OffSince: { } since, BalanceCents: { } bank, AccountId: { } ours })
         {

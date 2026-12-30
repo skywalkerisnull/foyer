@@ -109,7 +109,13 @@ public sealed class AccountGrpcService(ProsperaDbContext db, CurrentPerson curre
         Apply(details, account);
         if (request.NoInterest && !account.Kind.HoldsCash()) throw RpcErrors.Invalid("no_interest", "Only an account that holds cash can be paid no interest.");
         account.NoInterest = account.Kind.HoldsCash() && (request.HasNoInterest ? request.NoInterest : account.NoInterest);
-        if (account.Source == BalanceSource.Transactions && account.OpeningDate == openedOn && account.OpeningBalanceCents != opened) await MovedOpenings.CorrectedAsync(db, account, opened, ct);
+        if (account.Source == BalanceSource.Transactions && account.OpeningDate == openedOn && account.OpeningBalanceCents != opened)
+        {
+            await MovedOpenings.CorrectedAsync(db, account, opened, ct);
+            // How long the bank's balance has differed is counted anew from a correction: what differs next is something else.
+            await db.FeedAccounts.Where(f => f.AccountId == id).ExecuteUpdateAsync(set => set.SetProperty(f => f.OffSince, (DateOnly?)null).SetProperty(f => f.OffCount, 0), ct);
+        }
+
         var fields = FieldChange.Between(before, Describe(account));
         if (fields.Count > 0)
         {

@@ -84,8 +84,8 @@ internal static class FeedText
         : $"The bank says {MoneyText.Format(account.BankBalanceCents)}. Prospera has {MoneyText.Format(account.HereCents)}.";
 
     /// <summary>What the bank's figure is good for.</summary>
-    public static string Closing(BankFeedAccount account) => account.ClosingOn is { } on ? $"The bank’s figure is what {DayText.Short(on)} closed on."
-        : "The bank’s figure may have payments in it that are still on their way. It is surest after a day without any.";
+    public static string Closing(BankFeedAccount account) => (account.ClosingOn is { } on ? $"The bank gave this figure once {DayText.Short(on)} was over, and nothing here is from after that day."
+        : "The bank gave this figure on a day that has payments here, or doesn’t say when it is from.") + " It can still have payments in it that are on their way.";
 
     /// <summary>A payment whose amount is just what the balances differ by, and that would make them agree: one the bank no longer shows, or one that was left out here. Null when there is none.</summary>
     public static BankFeedPayment? Explains(BankFeedAccount account, IEnumerable<BankFeedPayment> gone, IEnumerable<BankFeedPayment> leftOut)

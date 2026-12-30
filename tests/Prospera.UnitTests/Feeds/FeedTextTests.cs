@@ -76,43 +76,100 @@ public sealed class FeedTextTests
         static ImportRow Row(int line, long cents, string words) => new() { Line = line, State = ImportRowState.New, Date = Day(14), AmountCents = cents, Description = words };
     }
 
-    /// <summary>What the account opened with was worked back from a balance that had payments on their way in it. Nobody has to work out another.</summary>
-    [Fact]
-    public async Task A_difference_can_be_put_right_from_the_banks_figure_with_one_tap()
+    /// <summary>What the account opened with was worked back from a balance that had payments on their way in it. Nobody has to work out another, and nothing else is hidden by it.</summary>
+    [Theory]
+    [InlineData("", "Use the bank’s $500.00")]
+    // A payment on its way: the very first difference, three fetches in two days, and two fetches in a week.
+    [InlineData("first", "mostly settles this by itself")]
+    [InlineData("two days", "mostly settles this by itself")]
+    [InlineData("two fetches", "mostly settles this by itself")]
+    [InlineData("unread", "couldn’t be read")]
+    [InlineData("statement", "The reconciliation finished for 30 Nov 2026 agrees")]
+    [InlineData("waits", "")]
+    public async Task An_opening_is_put_right_with_one_tap_only_when_nothing_else_says_what_is_out(string what, string says)
     {
-        var id = Guid.NewGuid().ToString();
-        var ours = new Account { Id = Guid.NewGuid().ToString(), Name = "Everyday", Kind = AccountKind.Transaction, Source = BalanceSource.Transactions, OpeningDate = Day(1), OpeningBalanceCents = 480_00, Version = 7 };
-        var found = new GetBankFeedAccountResponse
-        {
-            Feed = new() { Name = "Stand-in" }, Bank = new() { Name = "Example Bank" },
-            Account = new() { Id = id, Name = "Everyday Example", AccountId = ours.Id, State = BankFeedAccountState.On, OffSince = Day(12), OffCount = 3, BankBalanceCents = 500_00, HereCents = 480_00, CanTakeBalance = true, ClosingOn = Day(14) },
-        };
+        var (id, ours, found, values) = Differing();
+        var feed = found.Account;
+        if (what == "first") (feed.OffSince, feed.OffCount) = (Of(Today), 1);
+        if (what == "two days") feed.OffSince = Of(Today.AddDays(-2));
+        if (what == "two fetches") (feed.OffSince, feed.OffCount) = (Of(Today.AddDays(-7)), 2);
+        if (what == "unread") feed.HasUnread = true;
+        if (what == "waits") feed.CanTakeBalance = false;
+        // One that doesn't agree is no evidence.
+        values.Values.Add(new RecordedValue { Date = new() { Year = 2026, Month = 11, Day = 30 }, Reconciled = true, AmountCents = 100_00, CalculatedCents = what == "statement" ? 100_00 : 80_00 });
 
-        var page = await DrawAsync("feed-differs");
-        foreach (var words in (string[])["Use the bank’s $500.00", "is what 14 Dec 2026 closed on", "/take-balance", "name=\"version\" value=\"7\"", "name=\"bank_cents\" value=\"50000\"", "name=\"here_cents\" value=\"48000\"", "Every earlier balance moves by $20.00"])
+        var page = await DrawAsync($"feed-differs-{what.Replace(' ', '-')}", id, ours, found, values);
+        Assert.Contains(says, page, StringComparison.Ordinal);
+        Assert.Contains("typed in before the bank has it", page, StringComparison.Ordinal);
+        Assert.Equal(what.Length == 0, page.Contains("/take-balance", StringComparison.Ordinal));
+
+        // A post made by hand gets no further.
+        using var answers = new PageDrawing.Answers(Known(id, ours, found, values));
+        using var http = new HttpClient(answers) { BaseAddress = new("http://localhost/") };
+        var api = new ProsperaApiClient(http);
+        Task TakeAsync(long bank) => FeedCorrection.TakeAsync(Guid.Parse(id), 7, bank, 480_00, api, new(new At(), new PageDrawing.Zones()), TestContext.Current.CancellationToken);
+        await Assert.ThrowsAsync<ApiStaleException>(() => TakeAsync(499_00));
+        if (what.Length > 0)
+        {
+            await Assert.ThrowsAsync<ApiPreconditionException>(() => TakeAsync(500_00));
+            Assert.Empty(answers.Sent);
+            return;
+        }
+
+        await TakeAsync(500_00);
+        Assert.Contains("\"openingBalanceCents\": \"50000\"", Assert.Single(answers.Sent), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Beside_the_tap_the_page_says_what_the_banks_figure_is_and_which_payment_is_just_the_difference()
+    {
+        var (id, ours, found, values) = Differing();
+        var page = await DrawAsync("feed-differs", id, ours, found, values);
+        foreach (var words in (string[])["once 14 Dec 2026 was over", "still have payments in it that are on their way", "name=\"version\" value=\"7\"", "name=\"bank_cents\" value=\"50000\"", "name=\"here_cents\" value=\"48000\"", "Every earlier balance moves by $20.00"])
         {
             Assert.Contains(words, page, StringComparison.Ordinal);
         }
 
         Assert.DoesNotContain("Look at this one first", page, StringComparison.Ordinal);
-
-        // A payment that is just the difference isn't hidden by it.
-        found.LeftOut.Add(new BankFeedPayment { FeedId = "a", Date = Day(9), AmountCents = 20_00, Description = "Refund" });
+        found.LeftOut.Add(new BankFeedPayment { FeedId = "a", Date = Of(Today), AmountCents = 20_00, Description = "Refund" });
         found.Account.ClosingOn = null;
-        page = await DrawAsync("feed-differs-explained");
+        page = await DrawAsync("feed-differs-explained", id, ours, found, values);
         Assert.Contains("Look at this one first", page, StringComparison.Ordinal);
-        Assert.Contains("still on their way", page, StringComparison.Ordinal);
+        Assert.Contains("still have payments in it that are on their way", page, StringComparison.Ordinal);
         found.LeftOut[0].AmountCents = -20_00;
-        Assert.DoesNotContain("Look at this one first", await DrawAsync("feed-differs-other-way"), StringComparison.Ordinal);
+        Assert.DoesNotContain("Look at this one first", await DrawAsync("feed-differs-other-way", id, ours, found, values), StringComparison.Ordinal);
+        // Not for somebody who may only look.
+        Assert.DoesNotContain("/take-balance", await DrawAsync("feed-differs-looking", id, ours, found, values, mayChange: false), StringComparison.Ordinal);
+    }
 
-        // Not while something waits, and not for somebody who may only look.
-        Assert.DoesNotContain("/take-balance", await DrawAsync("feed-differs-looking", mayChange: false), StringComparison.Ordinal);
-        found.Account.CanTakeBalance = false;
-        Assert.DoesNotContain("/take-balance", await DrawAsync("feed-differs-waits"), StringComparison.Ordinal);
+    private static Google.Type.Date Of(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
 
-        Task<string> DrawAsync(string look, bool mayChange = true) => PageDrawing.DrawAsync<BankFeedAccountDetails>($"/prospera/bank-feeds/accounts/{id}", look,
-            new() { [$"bank-feed-accounts/{id}"] = found, [$"accounts/{ours.Id}"] = ours, ["imports"] = new ListImportsResponse(), [$"accounts/{ours.Id}/values"] = new ListValuesResponse() }, new() { ["Id"] = Guid.Parse(id) }, mayChange);
-        static Google.Type.Date Day(int day) => new() { Year = 2026, Month = 12, Day = day };
+    /// <summary>An account that has been $20.00 below its bank's balance for three days.</summary>
+    private static (string Id, Account Ours, GetBankFeedAccountResponse Found, ListValuesResponse Values) Differing()
+    {
+        var id = Guid.NewGuid().ToString();
+        var ours = new Account { Id = Guid.NewGuid().ToString(), Name = "Everyday", Kind = AccountKind.Transaction, Source = BalanceSource.Transactions, OpeningDate = new() { Year = 2026, Month = 1, Day = 1 }, OpeningBalanceCents = 480_00, Version = 7 };
+        return (id, ours, new()
+        {
+            Feed = new() { Name = "Stand-in" }, Bank = new() { Name = "Example Bank" },
+            Account = new()
+            {
+                Id = id, Name = "Everyday Example", AccountId = ours.Id, State = BankFeedAccountState.On, OffSince = Of(Today.AddDays(-3)), OffCount = 3, BankBalanceCents = 500_00, HereCents = 480_00, CanTakeBalance = true,
+                ClosingOn = new() { Year = 2026, Month = 12, Day = 14 },
+            },
+        }, new());
+    }
+
+    private static Dictionary<string, Google.Protobuf.IMessage> Known(string id, Account ours, GetBankFeedAccountResponse found, ListValuesResponse values) =>
+        new() { [$"bank-feed-accounts/{id}"] = found, [$"accounts/{ours.Id}"] = ours, ["imports"] = new ListImportsResponse(), [$"accounts/{ours.Id}/values"] = values };
+
+    private static Task<string> DrawAsync(string look, string id, Account ours, GetBankFeedAccountResponse found, ListValuesResponse values, bool mayChange = true) =>
+        PageDrawing.DrawAsync<BankFeedAccountDetails>($"/prospera/bank-feeds/accounts/{id}", look, Known(id, ours, found, values), new() { ["Id"] = Guid.Parse(id) }, mayChange, clock: new At());
+
+    /// <summary>Noon at home on <see cref="Today"/>.</summary>
+    private sealed class At : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(Today.ToDateTime(new(2, 0)), TimeSpan.Zero);
     }
 
     [Fact]
