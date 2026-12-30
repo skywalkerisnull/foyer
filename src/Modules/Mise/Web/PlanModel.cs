@@ -65,7 +65,7 @@ public sealed record PlanModel(
     /// <summary>The desktop shelf ("Add to the week"): parents only, else null.</summary>
     public ShelfModel? Shelf { get; init; }
 
-    /// <summary>Unticked items on this week's shopping list, for the board's "Shopping list" button (null when unknown).</summary>
+    /// <summary>What this week's shopping list calls "To buy", for the board's "Shopping list" button (null when unknown).</summary>
     public int? ToBuy { get; init; }
 
     /// <summary>Everyone in the household, in its order (parents first). Empty until people are added.</summary>
@@ -368,7 +368,7 @@ public static class PlanLoader
     {
         try
         {
-            return (await api.GetShoppingListAsync(weekStart, ct)).Items.Count(i => !i.Checked);
+            return (await api.GetShoppingListAsync(weekStart, ct)).Items.Count(ShoppingCheckText.IsToBuy);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
