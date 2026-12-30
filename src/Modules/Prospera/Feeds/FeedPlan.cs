@@ -1,4 +1,5 @@
 using Prospera.Contracts.V1;
+using Prospera.Server.Accounts;
 using Prospera.Server.Imports;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Transactions;
@@ -226,6 +227,10 @@ internal static class FeedSigns
 {
     /// <summary>The fewest payments that must agree, with none against.</summary>
     public const int Enough = 3;
+
+    /// <summary>Whether an account is one where it isn't documented which way round a bank writes. Either side can say so: a bank's card can be matched to an account that was set up here as an everyday one.</summary>
+    /// <param name="atBank">Null when the bank doesn't say, or says nothing that is known.</param>
+    public static bool IsDebt(AccountKind here, AccountKind? atBank) => here.IsDebt() || atBank?.IsDebt() == true;
 
     /// <summary>Whether the amounts are the other way round. A payment that has something here both ways says nothing.</summary>
     /// <param name="lines">As the bank signs them.</param>

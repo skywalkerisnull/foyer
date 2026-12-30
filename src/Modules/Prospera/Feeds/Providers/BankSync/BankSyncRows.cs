@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Prospera.Contracts.V1;
+using Prospera.Server.Accounts;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
 using static Prospera.Server.Feeds.Providers.ProviderJson;
@@ -65,10 +66,12 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
     }
 
     /// <summary>What the Consumer Data Right calls each kind, or plainer words for it. Null for everyday accounts, which it puts together with savings.</summary>
-    internal static AccountKind? KindOf(string? type) => (type ?? "").ToUpperInvariant().Replace(' ', '_') switch
+    internal static AccountKind? KindOf(string? type, string? name) => (type ?? "").ToUpperInvariant().Replace(' ', '_') switch
     {
         "CRED_AND_CHRG_CARDS" or "CREDIT" or "CREDIT_CARD" => AccountKind.CreditCard,
         "RESIDENTIAL_MORTGAGES" or "MORTGAGE" or "HOME_LOAN" => AccountKind.Mortgage,
-        _ => null,
+        // A loan for something else. The name says for what, sometimes.
+        var other when other.Contains("LOAN", StringComparison.Ordinal) => FileAccount.KindOf(name) is { } kind && kind.IsLoan() ? kind : AccountKind.OtherLoan,
+        _ => FileAccount.KindOf(name),
     };
 }

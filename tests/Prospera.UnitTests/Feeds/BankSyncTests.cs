@@ -193,6 +193,14 @@ public sealed class BankSyncTests
         Assert.Equal((new DateOnly(2026, 11, 10), new DateOnly(2026, 11, 28)), (later.From, later.To));
     }
 
+    [Theory]
+    [InlineData("PERS_LOANS", "Example facility", AccountKind.OtherLoan)]
+    [InlineData("PERS_LOANS", "Example car loan", AccountKind.CarLoan)]
+    [InlineData("RESIDENTIAL_MORTGAGES", "Example facility", AccountKind.Mortgage)]
+    [InlineData("TRANS_AND_SAVINGS_ACCOUNTS", "Example facility", null)]
+    [InlineData(null, "Example Visa", AccountKind.CreditCard)]
+    public void A_loan_is_one_whatever_it_is_called(string? type, string name, AccountKind? kind) => Assert.Equal(kind, BankSyncRows.KindOf(type, name));
+
     [Fact]
     public async Task What_was_changed_or_taken_away_since_is_followed()
     {

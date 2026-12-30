@@ -42,8 +42,8 @@ internal sealed class RedbarkRows(DateOnly from, DateOnly to) : ProviderRows(Red
     internal static AccountKind? KindOf(string? type, string? name) => type switch
     {
         "credit-card" => AccountKind.CreditCard,
-        // It doesn't say what for. The name does, sometimes; otherwise a person chooses.
-        "loan" => FileAccount.KindOf(name) is { } kind && kind.IsLoan() ? kind : null,
+        // It doesn't say what for. The name does, sometimes.
+        "loan" => FileAccount.KindOf(name) is { } kind && kind.IsLoan() ? kind : AccountKind.OtherLoan,
         "savings" => AccountKind.Savings,
         _ => null,
     };

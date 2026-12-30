@@ -139,7 +139,7 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
     private static FeedBankAccount Account(string bank, string? bankName, JsonElement account)
     {
         var (type, name) = (Text(account, "accountType"), Text(account, "accountName"));
-        return new(new(bank, Reference(account, "id")), FileAccount.Of(Text(account, "accountNumber"), name: name, bank: bankName, kind: BankSyncRows.KindOf(type) ?? FileAccount.KindOf(name)),
+        return new(new(bank, Reference(account, "id")), FileAccount.Of(Text(account, "accountNumber"), name: name, bank: bankName, kind: BankSyncRows.KindOf(type, name)),
             FileCurrency.Other(Text(account, "currency")) is null);
     }
 

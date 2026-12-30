@@ -74,6 +74,12 @@ public class RedbarkTests
         Assert.Empty(banks[1].Accounts);
     }
 
+    [Theory]
+    [InlineData("loan", "Example facility", AccountKind.OtherLoan)]
+    [InlineData("loan", "Example car loan", AccountKind.CarLoan)]
+    [InlineData("transaction", "Example facility", null)]
+    public void A_loan_is_one_whatever_it_is_called(string type, string name, AccountKind? kind) => Assert.Equal(kind, RedbarkRows.KindOf(type, name));
+
     [Fact]
     public async Task Cents_are_whole_and_both_ways_of_saying_which_way_have_to_agree()
     {

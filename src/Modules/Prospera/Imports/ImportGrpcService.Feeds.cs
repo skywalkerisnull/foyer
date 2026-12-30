@@ -237,7 +237,7 @@ public sealed partial class ImportGrpcService
     private async Task LearnSignsAsync(FeedAccountEntity feed, AccountEntity account, FeedContent content, int similarDays, CancellationToken ct)
     {
         var here = await HereAsync(feed, account.Id, content, similarDays, ct);
-        var wasKnown = feed.AmountsTurned is not null;
+        var (wasKnown, isDebt) = (feed.AmountsTurned is not null, FeedSigns.IsDebt(account.Kind, feed.Kind));
         if (wasKnown)
         {
             var existing = FeedPlan.Existing(await ProviderOfAsync(feed, ct), content, here, []);
@@ -245,7 +245,7 @@ public sealed partial class ImportGrpcService
         }
 
         // Known until now, and it no longer fits: then nothing is taken for granted on any account.
-        feed.AmountsTurned ??= FeedSigns.Amounts(content.Lines, here, wasKnown || account.Kind.IsDebt());
+        feed.AmountsTurned ??= FeedSigns.Amounts(content.Lines, here, wasKnown || isDebt);
         if (feed.BalanceTurned is not null || content.BalanceCents is null) return;
         long? ours = null;
         if (feed.AmountsTurned is not null && (here.Count > 0 || await db.Transactions.AnyAsync(t => t.AccountId == account.Id, ct)))
@@ -255,7 +255,7 @@ public sealed partial class ImportGrpcService
             ours = await ComesToAsync(account, content.BalanceOn ?? content.To, ct) + reading.Plan.Rows.Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents);
         }
 
-        feed.BalanceTurned = FeedSigns.Balance(content.BalanceCents, ours, account.Kind.IsDebt());
+        feed.BalanceTurned = FeedSigns.Balance(content.BalanceCents, ours, isDebt);
     }
 
     /// <summary>

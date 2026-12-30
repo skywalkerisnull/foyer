@@ -372,6 +372,21 @@ public class FeedPlanTests
         Assert.Equal([FeedDoubt.Signs], ledger.Fetch(Read(0, 11, ("a", 1, -5_00, "BAKER")), Start.AddDays(11)).Plan!.Doubts);
     }
 
+    /// <summary>A bank's card matched to an account that is an everyday one here is a card all the same.</summary>
+    [Theory]
+    [InlineData(AccountKind.Transaction, null, false)]
+    [InlineData(AccountKind.Transaction, AccountKind.Savings, false)]
+    [InlineData(AccountKind.Transaction, AccountKind.CreditCard, true)]
+    [InlineData(AccountKind.Savings, AccountKind.OtherLoan, true)]
+    [InlineData(AccountKind.CreditCard, null, true)]
+    [InlineData(AccountKind.Mortgage, AccountKind.Transaction, true)]
+    public void Which_way_round_is_asked_when_either_side_is_a_card_or_a_loan(AccountKind here, AccountKind? atBank, bool asks)
+    {
+        FeedLine[] lines = [new(1, "example:1", Start.AddDays(1), -5_00, "BAKER")];
+        var isDebt = FeedSigns.IsDebt(here, atBank);
+        Assert.Equal(asks ? (null, null) : (false, false), (FeedSigns.Amounts(lines, [], isDebt), FeedSigns.Balance(-5_00, null, isDebt)));
+    }
+
     /// <summary>Elsewhere than on a card or a loan the sign is documented, so nobody is asked unless something here says otherwise.</summary>
     [Fact]
     public void On_an_everyday_account_the_sign_is_as_documented_unless_a_payment_here_contradicts_it()
