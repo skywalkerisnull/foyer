@@ -1,3 +1,5 @@
+using Prospera.Server.Infrastructure;
+
 namespace Prospera.Server.Transactions;
 
 /// <summary>A transaction that isn't a transfer between two accounts yet.</summary>
@@ -26,6 +28,11 @@ public sealed record SuggestionGroup(IReadOnlySet<Guid> Outs, IReadOnlySet<Guid>
     public int Count => Math.Min(Outs.Count, Ins.Count);
 }
 
+/// <summary>What <see cref="TransferMatcher.Suggest"/> finds, without every pair of it.</summary>
+/// <param name="All">Every transaction that is in a suggestion.</param>
+/// <param name="Clear">The unambiguous ones, in their order.</param>
+public sealed record SuggestedSides(IReadOnlySet<Guid> All, IReadOnlyList<Suggestion> Clear);
+
 /// <summary>Finds pairs that look like transfers between accounts.</summary>
 public static class TransferMatcher
 {
@@ -52,6 +59,53 @@ public static class TransferMatcher
             .. pairs.Where(p => Math.Abs(p.In.Date.DayNumber - p.Out.Date.DayNumber) <= daysApart).Select(p => new Suggestion(
                 p.Out.Id, p.In.Id, Math.Abs(p.In.Date.DayNumber - p.Out.Date.DayNumber) <= TransferRules.Usually.DaysApart && uses[p.Out.Id] == 1 && uses[p.In.Id] == 1 && !p.Out.Undone && !p.In.Undone && !p.Out.PassedByPerson && !p.In.PassedByPerson, p.Out.Undone || p.In.Undone, p.Out.Sorted && p.In.Sorted)),
         ];
+    }
+
+    /// <summary>
+    /// Which transactions <see cref="Suggest"/> has in a pair, and the unambiguous pairs, for what is done without asking. Those that are alike are counted together, and the pairs aren't written out: of
+    /// a thousand equal amounts out and as many in there are a million, and none of them is clear.
+    /// </summary>
+    public static SuggestedSides Sides(IReadOnlyList<Candidate> candidates, int daysApart, LongWork work)
+    {
+        var (all, clear) = (new HashSet<Guid>(), new List<(Candidate Out, Candidate In)>());
+        foreach (var same in candidates.Where(c => c.AmountCents != 0).GroupBy(c => Math.Abs(c.AmountCents)))
+        {
+            var alike = same.GroupBy(c => (c.AmountCents > 0, c.AccountId, c.Date, c.Passed, c.Sorted)).Select(g => new Alike(g.First(), [.. g])).OrderBy(a => a.Like.Date).ToList();
+            var received = alike.Where(a => a.Like.AmountCents > 0).ToList();
+            var first = 0;
+            foreach (var paid in alike.Where(a => a.Like.AmountCents < 0))
+            {
+                while (first < received.Count && received[first].Like.Date.DayNumber < paid.Like.Date.DayNumber - daysApart) first++;
+                for (var i = first; i < received.Count && received[i].Like.Date.DayNumber <= paid.Like.Date.DayNumber + daysApart; i++)
+                {
+                    work.Step();
+                    var (o, got) = (paid.Like, received[i]);
+                    if (got.Like.AccountId == o.AccountId || (o.Passed && got.Like.Sorted) || (got.Like.Passed && o.Sorted)) continue;
+                    (paid.Uses, paid.Last) = (paid.Uses + got.Rows.Count, got);
+                    got.Uses += paid.Rows.Count;
+                }
+            }
+
+            foreach (var one in alike.Where(a => a.Uses > 0)) all.UnionWith(one.Rows.Select(r => r.Id));
+            clear.AddRange(alike.Where(a => a is { Uses: 1, Last.Uses: 1 }).Select(a => (a.Rows[0], a.Last!.Rows[0])));
+        }
+
+        return new(all,
+        [
+            .. clear.Where(p => Math.Abs(p.In.Date.DayNumber - p.Out.Date.DayNumber) <= TransferRules.Usually.DaysApart && p is { Out: { Undone: false, PassedByPerson: false }, In: { Undone: false, PassedByPerson: false } })
+                .OrderByDescending(p => p.Out.Date).ThenBy(p => p.Out.Id).Select(p => new Suggestion(p.Out.Id, p.In.Id, true, false, p.Out.Sorted && p.In.Sorted)),
+        ]);
+    }
+
+    /// <summary>Transactions that fit the same others.</summary>
+    private sealed class Alike(Candidate like, IReadOnlyList<Candidate> rows)
+    {
+        public Candidate Like { get; } = like;
+        public IReadOnlyList<Candidate> Rows { get; } = rows;
+        /// <summary>How many fit each of them.</summary>
+        public int Uses { get; set; }
+        /// <summary>For what went out, what came in that fits; the last of them.</summary>
+        public Alike? Last { get; set; }
     }
 
     private const int MostTried = 500;
@@ -93,11 +147,12 @@ public static class TransferMatcher
             {
                 group.Outs.UnionWith(b.Outs);
                 group.Ins.UnionWith(b.Ins);
+                foreach (var id in b.Outs.Concat(b.Ins)) groups[id] = group;
             }
 
             group.Outs.Add(outId);
             group.Ins.Add(inId);
-            foreach (var id in group.Outs.Concat(group.Ins)) groups[id] = group;
+            (groups[outId], groups[inId]) = (group, group);
         }
 
         return [.. groups.Values.DistinctBy(g => g.Outs).Select(g => new SuggestionGroup(g.Outs, g.Ins))];

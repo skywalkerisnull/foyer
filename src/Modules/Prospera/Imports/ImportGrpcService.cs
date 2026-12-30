@@ -716,7 +716,7 @@ public sealed partial class ImportGrpcService(
     private async Task<Holdings> HoldingsAsync(IReadOnlyList<Guid> accountIds, CancellationToken ct)
     {
         var rows = await db.Transactions.Where(t => accountIds.Contains(t.AccountId))
-            .Select(t => new Held(t.Id, t.AccountId, t.ImportId, t.Date, t.AmountCents, t.CategoryId != null || t.IsSplit, t.IsSplit, t.Note != "",
+            .Select(t => new HeldRow(t.Id, t.AccountId, t.ImportId, t.Date, t.AmountCents, t.CategoryId != null || t.IsSplit, t.IsSplit, t.Note != "",
                 t.TransferId != null || t.TransferAccountId != null, db.FeedIds.Any(i => i.TransactionId == t.Id)))
             .ToListAsync(ct);
         var sums = rows.Where(r => r.ImportId is not null).GroupBy(r => r.ImportId!.Value).ToDictionary(
@@ -724,13 +724,14 @@ public sealed partial class ImportGrpcService(
         var (repeats, may) = (new Dictionary<Guid, Dictionary<Guid, Guid>>(), new Dictionary<Guid, Guid>());
         var order = await db.Imports.Where(i => i.AccountId != null && accountIds.Contains(i.AccountId.Value) && i.State == ImportState.Confirmed)
             .OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Select(i => i.Id).ToListAsync(ct);
+        var work = new LongWork(ct);
         foreach (var account in rows.GroupBy(r => r.AccountId))
         {
             var similarDays = await SimilarDaysAsync(account.Key, ct);
             var byAmount = account.GroupBy(r => r.AmountCents).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList());
             foreach (var import in account.Where(r => r.ImportId is not null).GroupBy(r => r.ImportId!.Value))
             {
-                var pairs = Lookalikes(import, byAmount, import.Key, similarDays);
+                var pairs = Lookalikes.Find(import, byAmount, import.Key, similarDays, work);
                 if (pairs.Count == 0) continue;
                 repeats[import.Key] = pairs.ToDictionary(p => p.Row, p => p.Other.Id);
                 // Only the later of two is marked, and only when most of it is there twice: a coffee a day is not.
@@ -742,44 +743,6 @@ public sealed partial class ImportGrpcService(
         }
 
         return new(sums, repeats, may);
-    }
-
-    private sealed record Held(Guid Id, Guid AccountId, Guid? ImportId, DateOnly Date, long AmountCents, bool Sorted, bool Split, bool Noted, bool Linked, bool HasFeedId);
-
-    /// <summary>Pairs an import's rows with others of the same amount as near as a file's possible duplicates are, the nearest first, each used once.</summary>
-    private static List<(Guid Row, Held Other)> Lookalikes(IEnumerable<Held> rows, Dictionary<long, List<Held>> byAmount, Guid importId, int similarDays)
-    {
-        var used = new HashSet<Guid>();
-        var paired = new Dictionary<Guid, Held>();
-        var left = rows.OrderBy(r => r.Date).ThenBy(r => r.Id).ToList();
-        for (var days = 0; days <= similarDays; days++)
-        {
-            foreach (var row in left)
-            {
-                if (paired.ContainsKey(row.Id)) continue;
-                var others = byAmount[row.AmountCents];
-                // Sorted by date, so only those within reach are looked at.
-                var (low, high) = (0, others.Count);
-                while (low < high)
-                {
-                    var middle = (low + high) / 2;
-                    if (others[middle].Date.DayNumber < row.Date.DayNumber - days) low = middle + 1;
-                    else high = middle;
-                }
-
-                for (var i = low; i < others.Count && others[i].Date.DayNumber <= row.Date.DayNumber + days; i++)
-                {
-                    var other = others[i];
-                    // Two that a feed has an id for each are two: the bank says so.
-                    if (other.ImportId == importId || used.Contains(other.Id) || (row.HasFeedId && other.HasFeedId)) continue;
-                    used.Add(other.Id);
-                    paired.Add(row.Id, other);
-                    break;
-                }
-            }
-        }
-
-        return [.. paired.Select(p => (p.Key, p.Value))];
     }
 
     private static void Fill(Import message, Holdings holdings)

@@ -22,7 +22,7 @@ internal static class LearntTransfers
     public static async Task<TransferWords> WordsAsync(ProsperaDbContext db, CancellationToken ct) =>
         new((await db.Transactions.Where(t => Regex.IsMatch(t.MatchText, "[0-9]")).GroupBy(t => new { t.AccountId, MoneyIn = t.AmountCents > 0, t.MatchText })
                 .Select(g => new { g.Key, Times = g.Count() }).ToListAsync(ct))
-            .Select(g => (g.Key.AccountId, g.Key.MoneyIn, g.Key.MatchText, g.Times)));
+            .Select(g => (g.Key.AccountId, g.Key.MoneyIn, g.Key.MatchText, g.Times)), ct);
 
     /// <summary>
     /// Where words have gone, by what people linked, marked and undid. Only a side that a person chose teaches: one that came for a person's mark may have come
@@ -73,12 +73,12 @@ internal static class LearntTransfers
         var ids = free.Select(c => c.Id).Concat(waiting.SelectMany(w => new[] { w.OutId, w.InId })).Distinct().ToArray();
         var rows = ids.Length == 0 ? [] : await SidesAsync(db.Transactions.Where(t => ids.Contains(t.Id)), learnt.Words, ct);
         LeaveToWaiting(rows, waiting, rules.DaysApart);
-        var (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart);
+        var (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart, new(ct));
         if (pairs.Count > 0)
         {
             // Only now, because it reads every purchase. Refusing some can only leave fewer pairs.
             await RefuseRefundsAsync(db, rows, learnt.Words, said, ct);
-            (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart);
+            (pairs, open) = RouteMatcher.Pair(rows, routes, rules.DaysApart, new(ct));
         }
 
         var alone = await OneSidedAsync(db, learnt, rules, only, [.. open, .. pairs.SelectMany(p => new[] { p.OutId, p.InId })], said, ct);

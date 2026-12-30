@@ -1,4 +1,5 @@
 using System.Globalization;
+using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Transactions;
 
@@ -67,25 +68,34 @@ internal static class StraightThroughMatcher
     /// <param name="rows">Everything on the accounts, whatever it is by now.</param>
     /// <param name="daysApart">How far apart the two may be, as the home chose. Further than usual is only asked.</param>
     /// <param name="newest">The last day of each account's records.</param>
-    public static IReadOnlyList<ThroughPair> Find(IReadOnlyList<ThroughRow> rows, StraightThroughWords words, int daysApart, IReadOnlyDictionary<Guid, DateOnly> newest)
+    /// <param name="onlyCertain">Only the certain ones, which are what is done without asking. Nothing else fits either side of one, so equal amounts by the thousand take no longer.</param>
+    /// <param name="work">Counts what it looks at, and stops it.</param>
+    public static IReadOnlyList<ThroughPair> Find(
+        IReadOnlyList<ThroughRow> rows, StraightThroughWords words, int daysApart, IReadOnlyDictionary<Guid, DateOnly> newest, bool onlyCertain = false, LongWork? work = null)
     {
+        work ??= new();
         var usual = TransferRules.Usually.DaysApart;
         var byId = rows.ToDictionary(r => r.Id);
-        var alike = rows.Where(r => r.AmountCents != 0).ToLookup(r => (r.AccountId, r.AmountCents));
+        // In the order of their days, as every pair asks what is near.
+        var alike = rows.Where(r => r.AmountCents != 0).GroupBy(r => (r.AccountId, r.AmountCents)).ToDictionary(g => g.Key, g => g.OrderBy(r => r.Date).ToArray());
         // What fits further away than was asked for still makes one unclear.
         var reach = Math.Max(daysApart, usual);
         var found = new List<(ThroughPair Pair, int Days)>();
         foreach (var arrived in rows.Where(r => r.AmountCents > 0 && r.Hold != ThroughHold.Taken && !StraightThroughWords.SaysRefund(r.Description)))
         {
-            foreach (var left in alike[(arrived.AccountId, -arrived.AmountCents)].Where(o => o.Hold != ThroughHold.Taken))
+            work.Step();
+            if (onlyCertain && Near(arrived, -arrived.AmountCents) != 1) continue;
+            foreach (var left in Within(arrived, -arrived.AmountCents, daysApart))
             {
+                work.Step();
+                if (left.Hold == ThroughHold.Taken) continue;
                 var days = left.Date.DayNumber - arrived.Date.DayNumber;
-                if (Math.Abs(days) > daysApart) continue;
                 var how = StraightThroughWords.Of(left.Description);
                 if (how == Leaving.Bought) continue;
                 // A shop's money back: it came after, or says the same as what was paid.
                 if (how == Leaving.Unclear && (days < 0 || SaysTheSame(arrived, left))) continue;
                 var (doubt, reason) = Judge(arrived, left, days, how);
+                if (onlyCertain && doubt != ThroughDoubt.None) continue;
                 found.Add((new(left.Id, arrived.Id, doubt, reason, doubt is ThroughDoubt.None or ThroughDoubt.NoOtherSign && FitsWell(arrived, left), words.SenderOf(arrived.Description) ?? ""), Math.Abs(days)));
             }
         }
@@ -119,8 +129,30 @@ internal static class StraightThroughMatcher
             return words.Shared(arrived.Description, left.Description) is { } said ? (ThroughDoubt.None, $"both say {said[0]}{said[1..].ToLowerInvariant()}") : (ThroughDoubt.NoOtherSign, "");
         }
 
-        int Near(ThroughRow row, long cents) => alike[(row.AccountId, cents)].Count(o => Math.Abs(o.Date.DayNumber - row.Date.DayNumber) <= reach);
-        bool IsRepeated(ThroughRow row) => alike[(row.AccountId, row.AmountCents)].Any(o => o.Date != row.Date); // As far back as the records go: some come every four months.
+        int Near(ThroughRow row, long cents) => Within(row, cents, reach).Count;
+        // As far back as the records go: some come every four months.
+        bool IsRepeated(ThroughRow row) => alike[(row.AccountId, row.AmountCents)] is var all && (all[0].Date != row.Date || all[^1].Date != row.Date);
+
+        ArraySegment<ThroughRow> Within(ThroughRow row, long cents, int apart)
+        {
+            if (!alike.TryGetValue((row.AccountId, cents), out var all)) return ArraySegment<ThroughRow>.Empty;
+            var from = Before(all, row.Date.DayNumber - apart);
+            return new(all, from, Before(all, row.Date.DayNumber + apart + 1) - from);
+        }
+
+        // How many there are before a day.
+        static int Before(ThroughRow[] sorted, int day)
+        {
+            var (low, high) = (0, sorted.Length);
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (sorted[middle].Date.DayNumber < day) low = middle + 1;
+                else high = middle;
+            }
+
+            return low;
+        }
 
         bool IsShared(ThroughPair pair) => words.Shared(byId[pair.InId].Description, byId[pair.OutId].Description) is not null;
     }

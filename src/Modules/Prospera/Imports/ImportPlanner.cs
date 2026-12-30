@@ -1,4 +1,5 @@
 using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Imports;
@@ -80,9 +81,11 @@ public static class ImportPlanner
     /// <param name="similarDays">How far apart the same amount is a possible duplicate. More only adds to them: those with fewer stay.</param>
     /// <param name="insisted">Lines to import whatever was answered before.</param>
     /// <param name="byCount">Also ask about a new row when the account has as many of its amount around those days as the file: see <see cref="MarkByCount"/>.</param>
+    /// <param name="work">Counts what it looks at, and stops it.</param>
     public static IReadOnlyList<PlannedRow> Plan(
-        IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, int similarDays, IReadOnlySet<int>? insisted = null, bool byCount = false)
+        IReadOnlyList<ParsedRow> rows, IReadOnlyList<ExistingRow> existing, int similarDays, IReadOnlySet<int>? insisted = null, bool byCount = false, LongWork? work = null)
     {
+        work ??= new();
         var byBankId = new Dictionary<string, ExistingRow>(StringComparer.Ordinal);
         foreach (var e in existing.Where(e => !e.IsAnswer && e.BankId is not null)) byBankId.TryAdd(e.BankId!, e);
         var unreliable = rows.Where(r => r.BankId is not null).GroupBy(r => r.BankId!, StringComparer.Ordinal)
@@ -111,6 +114,7 @@ public static class ImportPlanner
         // Every id first, so that nothing found by its id is also counted as some other row.
         for (var i = 0; i < rows.Count; i++)
         {
+            work.Step();
             var row = rows[i];
             var id = row.BankId;
             if (id is not null)
@@ -154,13 +158,13 @@ public static class ImportPlanner
 
         // Then as someone once said, for what no row is itself.
         var answersById = existing.Where(e => e.IsAnswer && e.BankId is not null).ToLookup(e => e.BankId!, StringComparer.Ordinal);
-        var answersBySaying = existing.Where(e => e.IsAnswer).ToLookup(e => (e.Date, e.AmountCents, e.MatchText));
+        var answersBySaying = existing.Where(e => e.IsAnswer).GroupBy(e => (e.Date, e.AmountCents, e.MatchText)).ToDictionary(g => g.Key, g => new Answers(g, work));
         foreach (var (i, row, id) in rest)
         {
             if (plan[i] is not null || insisted?.Contains(row.Line) == true) continue;
             var answer = (id is null ? null : answersById[id].FirstOrDefault(e => !matched.Contains(e.Id) && SameTransaction(e, row)))
                 // With an id of its own, an answer is for that id only.
-                ?? answersBySaying[Key(row)].FirstOrDefault(e => !matched.Contains(e.Id) && (row.BankId is null || e.BankId is null));
+                ?? answersBySaying.GetValueOrDefault(Key(row))?.First(row.BankId is not null, matched);
             if (answer is null) continue;
             matched.Add(answer.Id);
             plan[i] = new(row, RowState.AlreadyImported, 1, null, Recognised: answer.Id, Answered: true);
@@ -179,7 +183,7 @@ public static class ImportPlanner
 
         var planned = plan.Select(p => p!).ToArray();
         MarkSimilar(planned, existing.Where(e => !e.IsAnswer && !matched.Contains(e.Id)), similarDays);
-        if (byCount) MarkByCount(planned, rest.Select(r => r.Index).Where(i => !planned[i].Answered && !planned[i].SameBankId), existing, matched, similarDays);
+        if (byCount) MarkByCount(planned, rest.Select(r => r.Index).Where(i => !planned[i].Answered && !planned[i].SameBankId), existing, matched, similarDays, work);
         return planned;
     }
 
@@ -220,9 +224,11 @@ public static class ImportPlanner
     /// <param name="existing">What they were planned against.</param>
     /// <param name="opening">When the account opens, and with what.</param>
     /// <param name="balance">What it comes to on the file's last date without the file; null when that isn't known.</param>
+    /// <param name="work">Counts what it looks at, and stops it.</param>
     public static IReadOnlyList<PlannedRow> Separate(
-        ParsedFile file, IReadOnlyList<PlannedRow> plan, IReadOnlyList<ExistingRow> existing, (DateOnly Date, long Cents) opening, long? balance)
+        ParsedFile file, IReadOnlyList<PlannedRow> plan, IReadOnlyList<ExistingRow> existing, (DateOnly Date, long Cents) opening, long? balance, LongWork? work = null)
     {
+        work ??= new();
         var same = plan.Where(p => p.State == RowState.AlreadyImported).ToList();
         if (same.Count == 0 || balance is not { } now || file.ClosingBalanceCents is not { } closing || file.Rows.Any(r => r.BankId is not null)) return plan;
 
@@ -240,28 +246,39 @@ public static class ImportPlanner
         var sum = plan.Where(p => p.State == RowState.New).Sum(p => p.Row.AmountCents);
         var similar = plan.Where(p => p.State == RowState.PossibleDuplicate).Sum(p => p.Row.AmountCents);
         if (closings.Any(c => c - now - sum == 0 || c - now - sum == similar || (opening.Date == day && c == opening.Cents))) return plan;
-        if (closing != now + file.Rows.Sum(r => r.AmountCents) || AnyCancelOut(here.Select(e => e.AmountCents).Concat(file.Rows.Where(r => r.Date == day).Select(r => r.AmountCents)))) return plan;
+        if (closing != now + file.Rows.Sum(r => r.AmountCents) || AnyCancelOut(here.Select(e => e.AmountCents).Concat(file.Rows.Where(r => r.Date == day).Select(r => r.AmountCents)), work)) return plan;
 
-        var numbers = new Dictionary<(DateOnly, long, string), int>();
+        // The last number that each has, here or in the file.
+        var numbers = here.Select(e => (Key: (e.Date, e.AmountCents, e.MatchText), e.Occurrence)).Concat(plan.Select(p => (Key: Key(p.Row), p.Occurrence))).GroupBy(n => n.Key).ToDictionary(g => g.Key, g => g.Max(n => n.Occurrence));
         return [.. plan.Select(p => p.State != RowState.AlreadyImported ? p
             : p with { State = RowState.PossibleDuplicate, Occurrence = NextFree(Key(p.Row)), SimilarTo = p.Recognised, Recognised = null })];
 
-        int NextFree((DateOnly, long, string) key) => numbers[key] = 1 + (numbers.TryGetValue(key, out var number) ? number
-            : here.Where(e => (e.Date, e.AmountCents, e.MatchText) == key).Select(e => e.Occurrence).Concat(plan.Where(p => Key(p.Row) == key).Select(p => p.Occurrence)).Max());
+        int NextFree((DateOnly, long, string) key) => ++numbers[key];
     }
 
     /// <summary>Whether some of the amounts come to nothing together. So many that it can't be told count as if they do.</summary>
-    private static bool AnyCancelOut(IEnumerable<long> amounts)
+    private static bool AnyCancelOut(IEnumerable<long> amounts, LongWork work)
     {
         const int most = 100_000;
         var sums = new HashSet<long>();
         // Money in first: once only money out is left, a sum below nothing never comes back to it.
-        foreach (var cents in amounts.Where(a => a != 0).OrderDescending())
+        foreach (var same in amounts.Where(a => a != 0).GroupBy(a => a).OrderByDescending(g => g.Key))
         {
-            var next = sums.Select(s => s + cents).Append(cents).Where(s => s >= 0).ToList();
-            if (next.Contains(0)) return true;
-            sums.UnionWith(next);
-            if (sums.Count > most) return true;
+            // Of one amount that is there many times, each time only goes on from what was new the time before: from the rest it has gone on already.
+            List<long> last = [0, .. sums];
+            for (var times = same.Count(); times > 0 && last.Count > 0; times--)
+            {
+                var next = new List<long>();
+                foreach (var sum in last)
+                {
+                    work.Step();
+                    if (sum + same.Key == 0) return true;
+                    if (sum + same.Key > 0 && sums.Add(sum + same.Key)) next.Add(sum + same.Key);
+                }
+
+                if (sums.Count > most) return true;
+                last = next;
+            }
         }
 
         return false;
@@ -303,7 +320,7 @@ public static class ImportPlanner
     /// one source has by the day it was bought and the other by the day it was posted looks the same on every day but the last two, which seem new: the two that nothing accounts for are at the other end. Each row
     /// that seemed new and can be paired after all, once others move along, is a possible duplicate. Those that were found by their words stay found, as another of the same.
     /// </summary>
-    private static void MarkByCount(PlannedRow[] plan, IEnumerable<int> rows, IReadOnlyList<ExistingRow> existing, HashSet<Guid> matched, int similarDays)
+    private static void MarkByCount(PlannedRow[] plan, IEnumerable<int> rows, IReadOnlyList<ExistingRow> existing, HashSet<Guid> matched, int similarDays, LongWork work)
     {
         var mine = rows.Where(i => plan[i].Row.AmountCents != 0).GroupBy(i => plan[i].Row.AmountCents).Where(g => g.Any(i => plan[i].State == RowState.New)).ToList();
         if (mine.Count == 0) return;
@@ -313,39 +330,28 @@ public static class ImportPlanner
             var taken = alike.Where(i => plan[i].State != RowState.New).ToDictionary(i => (plan[i].Recognised ?? plan[i].SimilarTo)!.Value);
             var all = here[alike.Key].Where(e => taken.ContainsKey(e.Id) || !matched.Contains(e.Id)).ToList();
             if (all.Count == taken.Count) continue;
-            foreach (var row in alike.Where(i => plan[i].State == RowState.New).ToList())
-            {
-                // The shortest way from this row to a transaction that nothing accounts for, over rows that could have been paired another way.
-                var (from, next) = (new Dictionary<Guid, int>(), new Queue<int>([row]));
-                Guid? free = null;
-                while (free is null && next.TryDequeue(out var at))
-                {
-                    foreach (var e in all.Where(e => !from.ContainsKey(e.Id) && CouldBe(e, plan[at].Row)).OrderBy(e => Math.Abs(e.Date.DayNumber - plan[at].Row.Date.DayNumber)))
-                    {
-                        from[e.Id] = at;
-                        if (taken.TryGetValue(e.Id, out var other)) next.Enqueue(other);
-                        else
-                        {
-                            free = e.Id;
-                            break;
-                        }
-                    }
-                }
-
-                for (var to = free; to is { } id;)
-                {
-                    var at = from[id];
-                    var before = plan[at].Recognised ?? plan[at].SimilarTo;
-                    var isFar = Math.Abs(all.Find(e => e.Id == id)!.Date.DayNumber - plan[at].Row.Date.DayNumber) > AroundDays;
-                    plan[at] = plan[at].State == RowState.AlreadyImported ? plan[at] with { Recognised = id } : plan[at] with { State = RowState.PossibleDuplicate, SimilarTo = id, IsFar = isFar };
-                    taken[id] = at;
-                    to = before;
-                }
-            }
+            var ways = new OtherWays(plan, all, taken, similarDays, work);
+            foreach (var row in alike.Where(i => plan[i].State == RowState.New).ToList()) ways.Pair(row);
         }
+    }
 
-        // The bank gave each of two with an id its own.
-        bool CouldBe(ExistingRow e, ParsedRow row) => Math.Abs(e.Date.DayNumber - row.Date.DayNumber) <= similarDays && (row.BankId is null || e.BankId is null);
+    /// <summary>What someone once said of rows that say the same: the first of them for a transaction that no row has taken. One that is taken stays so, and is passed over once.</summary>
+    private sealed class Answers(IEnumerable<ExistingRow> those, LongWork work)
+    {
+        private readonly Queue<ExistingRow> any = new(those), withoutId = new(those.Where(e => e.BankId is null));
+
+        public ExistingRow? First(bool rowHasId, HashSet<Guid> matched)
+        {
+            var from = rowHasId ? withoutId : any;
+            while (from.TryPeek(out var answer))
+            {
+                work.Step();
+                if (!matched.Contains(answer.Id)) return answer;
+                from.Dequeue();
+            }
+
+            return null;
+        }
     }
 
     /// <summary>The transactions identical to some rows, and the occurrence numbers in use among those without a bank id.</summary>
