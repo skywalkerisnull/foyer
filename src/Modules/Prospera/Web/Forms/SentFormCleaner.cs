@@ -17,7 +17,7 @@ internal sealed class SentFormCleaner(IServiceProvider services, TimeProvider cl
             {
                 await RoundAsync(services, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogError(ex, "Forgetting old sent forms failed.");
             }

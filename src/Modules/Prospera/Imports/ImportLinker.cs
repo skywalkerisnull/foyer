@@ -26,7 +26,7 @@ internal sealed class ImportLinker(IServiceProvider services, TimeProvider clock
             {
                 await RoundAsync(services, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogError(ex, "Linking what imports left unlinked failed.");
             }
@@ -66,7 +66,7 @@ internal sealed class ImportLinker(IServiceProvider services, TimeProvider clock
                 scope.ServiceProvider.GetRequiredService<CurrentPerson>().GoesOnFor(by?.PersonId, by?.PersonName ?? PaymentLinker.Name);
                 await scope.ServiceProvider.GetRequiredService<PaymentLinker>().LinkImportAsync(id, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 // It keeps none of the others waiting.
                 await LaterAsync(services, id, ex, ct);

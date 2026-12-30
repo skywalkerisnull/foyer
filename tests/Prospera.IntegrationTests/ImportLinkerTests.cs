@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Google.Protobuf;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
 using Prospera.Server.Imports;
 using static Prospera.IntegrationTests.Household;
@@ -139,6 +140,27 @@ public sealed class ImportLinkerTests(ProsperaFixture fixture) : IClassFixture<P
 
         Task<DateTimeOffset?> DueAsync() => fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(id)).Select(i => i.LinkDue).SingleAsync(Ct), host);
         Task<short> TriesAsync() => fixture.WithDatabaseAsync(db => db.Imports.Where(i => i.Id == Guid.Parse(id)).Select(i => i.LinkTries).SingleAsync(Ct), host);
+    }
+
+    [Fact]
+    public async Task One_that_gave_up_waiting_is_tried_later_and_keeps_none_of_the_others_waiting()
+    {
+        // Two of those there are, as if they had been cut off as well.
+        Assert.Equal(2, await RunAsync("UPDATE prospera.imports SET link_due = now() - interval '1 second' WHERE id IN (SELECT id FROM prospera.imports WHERE state = 'Confirmed' ORDER BY created_at, id LIMIT 2)"));
+
+        // The round's own scope, the one for what is waiting, and then the first import's.
+        await ImportLinker.RoundAsync(new GivesUp(host.Services, at: 3), Ct);
+
+        var tries = await fixture.WithDatabaseAsync(db => db.Imports.OrderBy(i => i.CreatedAt).ThenBy(i => i.Id).Take(2).Select(i => new { i.LinkTries, IsWaiting = i.LinkDue != null }).ToListAsync(Ct), host);
+        Assert.Equal([(1, true), (0, false)], tries.Select(t => ((int)t.LinkTries, t.IsWaiting)));
+    }
+
+    /// <summary>The server's services, but for one scope that gives up waiting.</summary>
+    private sealed class GivesUp(IServiceProvider services, int at) : IServiceProvider, IServiceScopeFactory
+    {
+        private int scopes;
+        public object? GetService(Type serviceType) => serviceType == typeof(IServiceScopeFactory) ? this : services.GetService(serviceType);
+        public IServiceScope CreateScope() => ++scopes == at ? throw new TaskCanceledException() : services.CreateScope();
     }
 
     /// <summary>What an import that saves something leaves, whether it links anything or not.</summary>

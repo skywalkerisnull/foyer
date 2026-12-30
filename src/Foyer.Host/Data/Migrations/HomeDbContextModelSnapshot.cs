@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229002912_ForecastWind";
+    public override string LastMigrationId => "20261230201911_KeptSignIns";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -557,6 +557,51 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("households", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.KeptSignInEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AskAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ask_at");
+
+                b.Property<DateTimeOffset>("EndsAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("ends_at");
+
+                b.Property<DateTimeOffset>("GoodUntil")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("good_until");
+
+                b.Property<DateTimeOffset>("StartedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("started_at");
+
+                b.Property<string>("Subject")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("subject");
+
+                b.Property<string>("Tokens")
+                    .IsRequired()
+                    .HasColumnType("text")
+                    .HasColumnName("tokens");
+
+                b.Property<DateTimeOffset>("UsedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("used_at");
+
+                b.HasKey("Id");
+
+                b.HasIndex("EndsAt");
+
+                b.ToTable("kept_sign_ins", "home");
             });
 
         modelBuilder.Entity("Foyer.Host.Data.LumenConversationEntity", b =>

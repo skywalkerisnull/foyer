@@ -179,6 +179,20 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
     }
 
     [Fact]
+    public async Task One_company_that_gives_no_answer_in_time_keeps_no_other_waiting()
+    {
+        await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        await home.PostAsync<BankFeed>(Feeds, Connect(second));
+        await host.Services.FetchDueAsync(Ct);
+
+        first.Meanwhile = () => throw new TaskCanceledException();
+        Assert.Equal(2, await host.Services.FetchAgainAsync(Ct));
+
+        Assert.Null(first.Meanwhile);
+        Assert.Equal([("Other company", BankFeedTrouble.Unspecified), ("Stand-in", BankFeedTrouble.TryLater)], (await ListAsync()).Feeds.Select(f => (f.Name, f.Trouble)).OrderBy(f => f.Name, StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task A_wrong_match_is_put_right_and_what_waited_for_it_is_dropped()
     {
         var other = await home.AddAsync(home.NewAccount(AccountKind.Savings));

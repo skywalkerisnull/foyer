@@ -23,7 +23,7 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
             {
                 await RoundAsync(services, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // Such as the database being away. The next round tries again; the server stays up.
                 logger.LogError(ex, "Cleaning old import drafts failed.");
