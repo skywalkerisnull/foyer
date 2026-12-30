@@ -74,6 +74,17 @@ internal static class AccountForms
             }, ct);
         });
 
+        // Whether it is paid interest. Everything else about it stays, a rate that was entered included.
+        app.MapForm("/prospera/accounts/{id:guid}/interest", AccountPage, async (Guid id, [Microsoft.AspNetCore.Mvc.FromForm] uint version, [Microsoft.AspNetCore.Mvc.FromForm] bool paid, ProsperaApiClient api, CancellationToken ct) =>
+        {
+            var account = await api.GetAccountAsync(id.ToString(), ct);
+            await api.UpdateAccountAsync(new()
+            {
+                Id = account.Id, Version = version, Name = account.Name, Institution = account.Institution, Kind = account.Kind, LastFour = account.LastFour, Source = account.Source,
+                OpeningDate = account.OpeningDate, OpeningBalanceCents = account.OpeningBalanceCents, Owners = { account.Owners }, NoInterest = !paid,
+            }, ct);
+        });
+
         app.MapForm("/prospera/accounts/{id:guid}/values/{date}/delete", AccountPage, async (Guid id, string date, ProsperaApiClient api, CancellationToken ct) =>
         {
             if (!DayText.TryParse(date, out var day)) throw new ApiNotFoundException();

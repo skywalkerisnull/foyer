@@ -14,6 +14,7 @@ using Indexation = Prospera.Forecasting.Indexation;
 using LoanTerms = Prospera.Forecasting.LoanTerms;
 using PlanAssumptions = Prospera.Forecasting.Assumptions;
 using RateStep = Prospera.Forecasting.RateStep;
+using Prospera.Server.Savings;
 using SavingsTerms = Prospera.Forecasting.SavingsTerms;
 
 namespace Prospera.Server.Forecasts;
@@ -90,6 +91,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         var items = await occurrences.ItemsAsync(ct);
         var outside = await OutsideAsync(stored, items, start, ct);
         stored.RemoveAll(a => outside.ContainsKey(a.Id));
+        var linked = await db.LinkedAsync([.. stored.Select(a => a.Id)], ct);
         var opening = await balances.DetailAsync(db.Accounts, start.AddDays(-1), ct);
         // One that opens on the first day has no balance the day before.
         var first = await balances.DetailAsync(db.Accounts, start, ct);
@@ -104,8 +106,10 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
             if (balance is null) gaps.Add(new(ForecastGapKind.NoBalance, account.Name, "It has no balance yet, so it starts from zero. Record what it is worth.", account.Id));
             var own = terms.GetValueOrDefault(account.Id) is { } t && t.Kind == account.Kind.Terms() ? t : null;
             if (own is { Kind: TermsKind.Growth, YearlyRateBp: { } growth }) entered.Add(account.Id, growth);
-            accounts.Add(new(account.Id, account.Name, account.Kind.PlanType(), balance?.Cents ?? 0,
-                [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], Terms(account, own, assumptions, open, start, gaps)));
+            var runsOn = Terms(account, own, assumptions, open, [.. linked[account.Id].Select(l => l.Days)], start, gaps);
+            // The engine pays an offset nothing. One that has a rate is paid it on the days that it isn't linked, which its terms say.
+            accounts.Add(new(account.Id, account.Name, runsOn is SavingsTerms ? AccountType.Savings : account.Kind.PlanType(), balance?.Cents ?? 0,
+                [.. account.Shares.Select(s => new Owner(s.PersonId, s.BasisPoints, order[s.PersonId]))], runsOn));
         }
 
         var records = await RecordsAsync(open, opening, start, ct);
@@ -248,7 +252,8 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
                 + $" is paid besides what {name}'s own terms repay, until it is cleared, because your recurring transfers to it come to more than that.", loan, item.Id, now * item.Schedule.PerYear / 52));
         }
 
-        var history = await HistoryAsync(budgets, open, outside, accounts, items, every, repaid, still, paidDown, byLoan, taxed: planPays.Count > 0, records, start, gaps, ct);
+        var paidNone = stored.Where(a => a.NoInterest || linked[a.Id].On(start) is not null).Select(a => a.Id).ToHashSet();
+        var history = await HistoryAsync(budgets, open, outside, accounts, paidNone, items, every, repaid, still, paidDown, byLoan, taxed: planPays.Count > 0, records, start, gaps, ct);
         flows.AddRange([.. paidDown.Values.SelectMany(p => p.Flows), .. history.Flows]);
         flows.AddRange(catchUp.Flows);
 
@@ -295,7 +300,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         onFirstDay is null ? null : account.Source == BalanceSource.Transactions && account.OpeningDate == start ? new(account.OpeningBalanceCents, null) : onFirstDay;
 
     /// <summary>The terms an account runs on, or null for one that only holds its balance. What is missing is added to the gaps.</summary>
-    private static Prospera.Forecasting.AccountTerms? Terms(AccountEntity account, AccountTermsEntity? stored, AssumptionsEntity assumptions, Dictionary<Guid, AccountEntity> open, DateOnly start, List<Gap> gaps)
+    private static Prospera.Forecasting.AccountTerms? Terms(AccountEntity account, AccountTermsEntity? stored, AssumptionsEntity assumptions, Dictionary<Guid, AccountEntity> open, IReadOnlyList<DaySpan> linked, DateOnly start, List<Gap> gaps)
     {
         var kind = account.Kind.Terms();
         if (kind == TermsKind.Growth)
@@ -317,6 +322,15 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         }
 
         if (kind is null) return null;
+        if (kind == TermsKind.Savings)
+        {
+            // Paid none, or none any more: there is no rate to ask for either.
+            var isLinked = linked.Any(l => l.Has(start));
+            if (account.NoInterest || linked.Any(l => l.Has(start) && l.To is null)) return null;
+            // Whether an offset account is paid any, only a rate says.
+            if (stored is null && (isLinked || account.Kind == AccountKind.Offset)) return null;
+        }
+
         if (stored is null)
         {
             gaps.Add(new(ForecastGapKind.NoTerms, account.Name, WithoutTerms(kind.Value), account.Id));
@@ -324,7 +338,7 @@ public sealed partial class PlanBuilder(ProsperaDbContext db, AccountBalances ba
         }
 
         IReadOnlyList<RateStep> rates = [.. stored.RateSteps.OrderBy(s => s.From).Select(s => new RateStep(s.From, s.RateBp))];
-        if (kind == TermsKind.Savings) return new SavingsTerms(rates, stored.BonusBp ?? 0, Same<Prospera.Forecasting.BonusRule>(stored.BonusRule));
+        if (kind == TermsKind.Savings) return new SavingsTerms(rates, stored.BonusBp ?? 0, Same<Prospera.Forecasting.BonusRule>(stored.BonusRule), linked.Count == 0 ? null : linked);
         if (stored.PaidFromAccountId is not { } paidFrom || !open.ContainsKey(paidFrom))
         {
             gaps.Add(new(ForecastGapKind.NoPayingAccount, account.Name, WithoutTerms(kind.Value, closed: true), account.Id));

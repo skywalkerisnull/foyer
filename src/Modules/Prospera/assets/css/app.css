@@ -172,6 +172,7 @@ main:scope:has(> #panel) { padding-inline: max(var(--gutter), (100% - var(--over
 .part-head a, .more { display: inline-flex; align-items: center; min-width: var(--tap); min-height: var(--tap); justify-content: flex-end; font-weight: var(--fw-medium); white-space: nowrap; }
 .more { justify-content: flex-start; }
 .part-note { color: var(--c-ink-soft); font-size: var(--fs-s); }
+.part > p + .actions { margin-top: var(--s-3); }
 @media (min-width: 48rem) { .sheet { padding: var(--s-2) var(--s-5) var(--s-3); } }
 
 /* Rows: a mark or a date, a name with what is known about it, and its figure or action. An a.row-name is the whole row's link. */
@@ -486,7 +487,7 @@ legend { padding: 0; margin-bottom: var(--s-1); }
 /* .table--stack turns each row into a block on phones; every td needs data-label */
 @media (max-width: 47.99rem) {
   .table--stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .table--stack, .table--stack tbody, .table--stack tr, .table--stack th, .table--stack td { display: block; }
+  .table--stack, .table--stack caption, .table--stack tbody, .table--stack tr, .table--stack th, .table--stack td { display: block; }
   .table--stack tr { padding-block: var(--s-2); border-bottom: 1px solid var(--c-line); }
   .table--stack th, .table--stack td { border: 0; padding: 2px 0; text-align: left; }
   .table--stack td { display: flex; justify-content: space-between; gap: var(--s-3); }

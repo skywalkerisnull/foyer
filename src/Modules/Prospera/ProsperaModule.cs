@@ -19,6 +19,7 @@ using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Reconciliations;
 using Prospera.Server.Recurring;
+using Prospera.Server.Savings;
 using Prospera.Server.Search;
 using Prospera.Server.StartAgain;
 using Prospera.Server.Transactions;
@@ -124,6 +125,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         Guard<LoanInterestGrpcService>(grpc);
         Guard<LoanGrpcService>(grpc);
         Guard<LoanNotesGrpcService>(grpc);
+        Guard<PaidRatesGrpcService>(grpc);
         Guard<SearchGrpcService>(grpc);
         Guard<AssistantGrpcService>(grpc);
         Guard<StartAgainGrpcService>(grpc);
@@ -177,6 +179,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         routes.MapGrpcService<LoanInterestGrpcService>();
         routes.MapGrpcService<LoanGrpcService>();
         routes.MapGrpcService<LoanNotesGrpcService>();
+        routes.MapGrpcService<PaidRatesGrpcService>();
         routes.MapGrpcService<SearchGrpcService>();
         routes.MapGrpcService<AssistantGrpcService>();
         routes.MapGrpcService<StartAgainGrpcService>();
