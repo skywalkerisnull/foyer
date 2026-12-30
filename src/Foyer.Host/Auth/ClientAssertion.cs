@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -16,6 +17,36 @@ internal static class ClientAssertion
     /// <summary>The certificate (with its private key) at <paramref name="path"/>, a PKCS#12 / .pfx file.</summary>
     public static X509Certificate2 Load(string path, string? password) =>
         X509CertificateLoader.LoadPkcs12FromFile(path, string.IsNullOrEmpty(password) ? null : password);
+
+    /// <summary>
+    /// The one the settings name, or null when they name none. One that can't be used is refused by its setting and its file, with nothing of what's in it: read
+    /// only when somebody signs in, it was an error on every page of a Foyer that said it was well.
+    /// </summary>
+    public static X509Certificate2? Of(FoyerAuthOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(options.ClientCertificatePath)) return null;
+        X509Certificate2 certificate;
+        try
+        {
+            certificate = Load(options.ClientCertificatePath, options.ClientCertificatePassword);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
+        {
+            var why = e switch
+            {
+                FileNotFoundException or DirectoryNotFoundException => "there's no such file",
+                _ when Directory.Exists(options.ClientCertificatePath) => "that's a folder, which Docker makes when the file it was told of isn't there",
+                UnauthorizedAccessException => "Foyer isn't allowed to read it",
+                CryptographicException => "it isn't a .pfx, or Auth:ClientCertificatePassword isn't its password",
+                _ => "it can't be read",
+            };
+            throw new InvalidOperationException($"Foyer can't sign in with the certificate that Auth:ClientCertificatePath names, {options.ClientCertificatePath}: {why}.");
+        }
+
+        if (certificate.HasPrivateKey) return certificate;
+        certificate.Dispose();
+        throw new InvalidOperationException($"Foyer can't sign in with the certificate that Auth:ClientCertificatePath names, {options.ClientCertificatePath}: it has no private key in it.");
+    }
 
     /// <summary>A signed assertion that <paramref name="clientId"/> is calling <paramref name="tokenEndpoint"/>, good for five minutes.</summary>
     public static string Create(X509Certificate2 certificate, string clientId, string tokenEndpoint, DateTimeOffset now)

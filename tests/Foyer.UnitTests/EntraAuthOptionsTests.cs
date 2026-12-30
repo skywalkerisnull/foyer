@@ -71,6 +71,40 @@ public class EntraAuthOptionsTests
         }
     }
 
+    /// <summary>Found only at the first sign-in, a certificate that can't be read was an error on every page and nothing said so at the start.</summary>
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("not a certificate")]
+    [InlineData("wrong password")]
+    [InlineData("no private key")]
+    public void A_certificate_that_cant_be_used_stops_the_start(string how)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"foyer-{Guid.NewGuid():N}.pfx");
+        using var cert = Certificate();
+        using var publicOnly = X509CertificateLoader.LoadCertificate(cert.Export(X509ContentType.Cert));
+        if (how != "missing") File.WriteAllBytes(path, how == "not a certificate" ? "what was in the file"u8.ToArray() : (how == "no private key" ? publicOnly : cert).Export(X509ContentType.Pfx, "pw"));
+        try
+        {
+            var refused = Assert.Throws<InvalidOperationException>(() => Services(new() { ["Auth:ClientCertificatePath"] = path, ["Auth:ClientCertificatePassword"] = how == "wrong password" ? "hunter2" : "pw" }));
+
+            Assert.Contains("Auth:ClientCertificatePath", refused.Message, StringComparison.Ordinal);
+            Assert.Contains(path, refused.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("hunter2", refused.ToString(), StringComparison.Ordinal);
+            Assert.DoesNotContain("what was in", refused.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory, InlineData(""), InlineData(" ")]
+    public void Without_a_certificate_nothing_is_read(string path)
+    {
+        using var sp = Services(new() { ["Auth:ClientCertificatePath"] = path, ["Auth:ClientSecret"] = "s" });
+        Assert.Equal("s", Oidc(sp).ClientSecret);
+    }
+
     [Fact]
     public async Task A_client_assertion_is_a_short_lived_ps256_jwt_naming_the_client_and_the_token_endpoint()
     {
