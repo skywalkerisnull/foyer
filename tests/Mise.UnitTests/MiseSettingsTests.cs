@@ -78,6 +78,7 @@ public class MiseSettingsTests
     [InlineData("mise.early_steps_worth", "7200")]
     [InlineData("mise.chime_loud", "usual")]
     [InlineData("mise.alarm_every", "10")]
+    [InlineData("mise.screen_on", "true")]
     [InlineData("mise.alarm_for", "120")]
     [InlineData("mise.start_by_worth", "600")]
     [InlineData("mise.timers_worth", "300")]
@@ -557,10 +558,23 @@ public class MiseSettingsTests
     }
 
     [Fact]
+    [Setting("mise.screen_on")]
+    public async Task The_screen_stays_on_as_was_chosen_and_each_screen_has_its_own()
+    {
+        async Task<string?> SaysAsync(Chosen settings) =>
+            (await UiRenderer.RenderAsync<CookSounds>(new Dictionary<string, object?>(), s => s.AddSettings(settings))).QuerySelector("[data-screen-stays]")!.GetAttribute("data-screen-stays");
+
+        Assert.Equal("true", await SaysAsync(new()));
+        Assert.Equal("false", await SaysAsync(new Chosen().With(MiseSettings.ScreenOn, false)));
+        Assert.False(CookWays.For(Asking.With(new Chosen(), "mise-screen-on", "false")).ScreenOn);
+        Assert.True(CookWays.For(Asking.With(new Chosen().With(MiseSettings.ScreenOn, false), "mise-screen-on", "true")).ScreenOn);
+    }
+
+    [Fact]
     public void What_the_scripts_are_told_is_what_was_chosen()
     {
         var ways = CookWays.For(new Chosen().With(MiseSettings.EatAt, new(17, 45)).With(MiseSettings.OvenHeats, 12).With(MiseSettings.AirFryerHeats, 0).With(MiseSettings.Doneness, "medium_well"), null);
-        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual"}""", ways.ToJson().ToJsonString());
+        Assert.Equal("""{"clock":12,"eatAt":"17:45","earlyStepsAt":"18:00","ovenHeats":12,"airFryerHeats":0,"liked":"DONENESS_MEDIUM_WELL","alarmEvery":10,"alarmFor":120,"loud":"usual","screenOn":true}""", ways.ToJson().ToJsonString());
     }
 
     [Fact]

@@ -11,6 +11,10 @@
     }
     <h1 class="t-h3 cook-header__title">@Title</h1>
     <LiveChip Cooks="Model.Cooks" Short="true" />
+    @if (!Model.Finished)
+    {
+        <CookScreen />
+    }
 </header>
 
 @code {

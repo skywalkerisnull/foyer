@@ -119,6 +119,10 @@ public static class MiseSettings
     public static readonly Setting<string> ChimeLoud = Everyones(Setting.Choice("mise.chime_loud", "Mise:ChimeLoud", "How loud cooking timers sound", "Each screen remembers its own.", "usual", [("quiet", "Quiet"), ("usual", "As usual"), ("loud", "Loud")]))
         with { Lowest = SettingLevel.Device, Cookie = "mise-chime", Group = Timers, Everyday = true };
 
+    /// <summary>The sun at the top of cook mode is a screen's own (<c>js/cook-sound.js</c>).</summary>
+    public static readonly Setting<bool> ScreenOn = Everyones(Setting.Flag("mise.screen_on", "Mise:ScreenOn", "Keep the screen on while cooking", "In cook mode, and while a cooking timer is running. Each screen remembers its own once somebody presses the sun there.", on: true))
+        with { Lowest = SettingLevel.Device, Cookie = "mise-screen-on", Group = Timers };
+
     public static readonly Setting<int> StartByAhead = Own(Setting.Number("mise.start_by_ahead", "Mise:StartByAhead", "Say it's nearly time to start cooking", "This long before a planned meal with a time needs starting. You're told again when it does.", 15, 5, 60))
         with { Measure = "minutes", Takes = Takes.NextRound, Group = Timers, Everyday = true };
 
@@ -182,7 +186,7 @@ public static class MiseSettings
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
         LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
-        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
+        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,
     ];

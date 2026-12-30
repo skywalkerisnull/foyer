@@ -881,6 +881,7 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 :where(:scope, *).cook-mode { height: 100dvh; overflow: auto; padding: 0; display: flex; flex-direction: column; }
 .cook-live { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .cook-header__title { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.screen-on[aria-pressed="true"] { background: var(--btn); color: var(--btn-ink); }
 .cook-phone, .cook-body { flex: 1; padding: 0 var(--s4) var(--s6); display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .cook-error { margin: var(--s3) var(--s4) 0; }
 :where(:scope, *).cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }

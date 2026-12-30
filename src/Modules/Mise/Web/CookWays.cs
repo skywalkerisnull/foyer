@@ -20,6 +20,9 @@ public sealed record CookWays
     /// <summary>"quiet", "usual" or "loud".</summary>
     public string Loud { get; init; } = MiseSettings.ChimeLoud.Usually();
 
+    /// <summary>Whether the screen stays on in cook mode and while a timer runs.</summary>
+    public bool ScreenOn { get; init; } = MiseSettings.ScreenOn.Usually();
+
     public static CookWays Usual { get; } = new();
 
     public static CookWays For(HttpContext http) => For(http.RequestServices.GetRequiredService<ISettings>(), http);
@@ -27,7 +30,7 @@ public sealed record CookWays
     public static CookWays For(ISettings settings, HttpContext? http) => new()
     {
         EatAt = settings.Get(MiseSettings.EatAt, http), EarlyStepsAt = settings.Get(MiseSettings.EarlyStepsAt, http), Heats = HeatingUp.Of(settings), Liked = RoastCalculator.Liked(settings.Get(MiseSettings.Doneness, http)),
-        AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http),
+        AlarmEvery = settings.Get(MiseSettings.AlarmEvery, http), AlarmFor = settings.Get(MiseSettings.AlarmFor, http), Loud = settings.Get(MiseSettings.ChimeLoud, http), ScreenOn = settings.Get(MiseSettings.ScreenOn, http),
     };
 
     /// <summary>For <c>js/cook-calc.js</c> and <c>js/cook-sound.js</c>, which have no figures of their own but these.</summary>
@@ -42,5 +45,6 @@ public sealed record CookWays
         ["alarmEvery"] = (int)AlarmEvery.TotalSeconds,
         ["alarmFor"] = (int)AlarmFor.TotalSeconds,
         ["loud"] = Loud,
+        ["screenOn"] = ScreenOn,
     };
 }

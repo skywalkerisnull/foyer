@@ -1,0 +1,6 @@
+@* Keeps this screen on, or lets it sleep. js/cook-sound.js shows it where the browser can, says whether it is on now, and remembers what was pressed. *@
+<button type="button" class="btn-icon screen-on" id="@Id" data-screen-on hidden aria-pressed="false" aria-label="Keep the screen on" title="Keep the screen on"><Icon Name="IconName.Sun" Size="20" /></button>
+
+@code {
+    [Parameter] public string Id { get; set; } = "screen-on";
+}
