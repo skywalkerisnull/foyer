@@ -49,7 +49,7 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
             {
                 sent += await TellAsync(listener.Subject, bills, ct);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 // The others are told all the same, and this one is tried again in the next round. Its words could be the bill's.
                 logger.LogWarning("Reminding someone of bills failed ({Failure}). It is tried again in five minutes.", ex.GetType().Name);
@@ -177,25 +177,22 @@ internal sealed class BillReminders(ProsperaDbContext db, INotifier notifier, IS
 /// <summary>Looks every five minutes: it is about days, so a few minutes late is soon enough. What went wrong is logged by its kind alone, as its words could be the bill's.</summary>
 internal sealed class BillReminderWorker(IServiceScopeFactory scopes, TimeProvider clock, ILogger<BillReminderWorker> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    /// <summary>The first round is after the first wait, not at start-up.</summary>
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5), clock);
-        try
+        while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            try
             {
-                try
-                {
-                    await RoundAsync(scopes, stoppingToken);
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    logger.LogWarning("Looking for bills to remind people of failed ({Failure}). It is tried again in five minutes.", ex.GetType().Name);
-                }
+                await RoundAsync(scopes, stoppingToken);
             }
-        }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-        {
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Looking for bills to remind people of failed ({Failure}). It is tried again in five minutes.", ex.GetType().Name);
+            }
         }
     }
 

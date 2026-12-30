@@ -83,7 +83,7 @@ internal sealed class FeedRounds(
         {
             (trouble, after, hasFailed) = (ex.Trouble, ex.After, true);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             // Its words could be a payment's.
             logger.LogWarning("Reading bank feed {Feed} failed ({Failure}). It is tried again later.", id, ex.GetType().Name);
@@ -166,7 +166,7 @@ internal sealed class FeedRounds(
                 scope.ServiceProvider.GetRequiredService<CurrentPerson>().GoesOnFor(null, PaymentLinker.Name);
                 if (await scope.ServiceProvider.GetRequiredService<ImportGrpcService>().TakeInAsync(new(account.Id, claim, read, balances.GetValueOrDefault(account.Ref)), ct) == FetchedState.Dropped) continue;
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {
                 // Nothing of this account was saved, and it keeps none of the others waiting.
                 logger.LogWarning("Saving what was fetched for bank feed account {Account} failed ({Failure}). It is read again later.", account.Id, ex.GetType().Name);
@@ -213,7 +213,7 @@ internal sealed class FeedRounds(
             await using var scope = scopes.CreateAsyncScope();
             await scope.ServiceProvider.GetRequiredService<PendingPayments>().WriteAsync(account, claim, pending.Rows, ct);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             logger.LogWarning("Saving the pending payments of bank feed account {Account} failed ({Failure}).", account, ex.GetType().Name);
         }
@@ -391,7 +391,7 @@ internal sealed class FeedWorker(IServiceScopeFactory scopes, FeedRounds rounds,
             {
                 await RoundAsync(scopes, rounds, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning("Looking for bank feeds to read failed ({Failure}). It is tried again in five minutes.", ex.GetType().Name);
             }
