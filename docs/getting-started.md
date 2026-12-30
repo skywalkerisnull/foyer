@@ -267,6 +267,7 @@ If you add these later, each has its own page:
 
 - Lumen and its language model: [deploy/lumen.md](../deploy/lumen.md). It costs money if a company runs the model, and it sends that company what's looked up to answer you
 - The camera and the baby's room: [deploy/feeding/README.md](../deploy/feeding/README.md)
+- An AI assistant of your own, such as Claude: [assistants.md](assistants.md). It gets only what each person allows. Not yet tried with a real Entra ID
 - Microsoft 365 calendars and Home Assistant: **Connections**, in Foyer. For Microsoft 365, the registration also needs the redirect address `https://foyer.home.example/connections/microsoft-365/callback` and the delegated Graph permission `Calendars.Read`. **Not tried** for this guide
 
 ## On your phone
