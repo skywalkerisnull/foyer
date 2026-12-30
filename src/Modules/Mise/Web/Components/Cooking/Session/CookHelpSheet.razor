@@ -1,0 +1,6 @@
+@* The sheet over a step: a panel, loaded into #panel-host and opened by panel.js. *@
+<Overlay Kind="OverlayKind.Panel" Id="cook-help-panel" Title="Lumen" Subtitle="@Model.Where" class="cook-help-panel"><CookHelpBody Model="Model" /></Overlay>
+
+@code {
+    [Parameter, EditorRequired] public CookHelpModel Model { get; set; } = null!;
+}

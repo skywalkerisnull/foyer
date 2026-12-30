@@ -1,0 +1,13 @@
+@* One thing to press on the sheet: a plain form post, which htmx sends instead and swaps the sheet with the answer. *@
+<form method="post" action="@Action" enctype="@(Files ? "multipart/form-data" : null)" hx-post="@Action" hx-encoding="@(Files ? "multipart/form-data" : null)" hx-target="#cook-help" hx-swap="outerHTML" hx-disabled-elt="find button" class="@Class" id="@Id">
+    <AntiforgeryToken /><input type="hidden" name="step" value="@Step" />@ChildContent
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Action { get; set; } = "";
+    [Parameter, EditorRequired] public int Step { get; set; }
+    [Parameter] public bool Files { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -74,7 +74,22 @@ internal sealed class Outgoing
     public string Back(string text) => hiding.Back(text);
 
     /// <param name="code">Made from our own code, and goes after it as it is: a child called Rose is no reason to call a property something else.</param>
-    public void Say(string role, string text, string code = "") => messages.Add(new JsonObject { ["role"] = role, ["content"] = Out(text) + code });
+    /// <param name="pictures">JPEGs that go with it. No name is looked for in one.</param>
+    public void Say(string role, string text, string code = "", IReadOnlyList<byte[]>? pictures = null)
+    {
+        var said = Out(text) + code;
+        JsonNode content = said;
+        if (pictures is { Count: > 0 })
+        {
+            HasPictures = true;
+            content = new JsonArray([new JsonObject { ["type"] = "text", ["text"] = said },
+                .. pictures.Select(p => new JsonObject { ["type"] = "image_url", ["image_url"] = new JsonObject { ["url"] = "data:image/jpeg;base64," + Convert.ToBase64String(p) } })]);
+        }
+
+        messages.Add(new JsonObject { ["role"] = role, ["content"] = content });
+    }
+
+    public bool HasPictures { get; private set; }
 
     /// <summary>What the model asked for, back to it with the answers. Its own words, which had no names in them; <paramref name="text"/> has had them put back.</summary>
     public void Asked(string text, Ending end)

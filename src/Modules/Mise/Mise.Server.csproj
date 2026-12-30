@@ -18,6 +18,8 @@
     <PackageReference Include="AngleSharp" />
     <PackageReference Include="Grpc.StatusProto" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Pantry/pantry-staples.json" LogicalName="Mise.Server.Pantry.pantry-staples.json" />

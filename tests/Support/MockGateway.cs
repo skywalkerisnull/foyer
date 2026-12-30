@@ -24,6 +24,9 @@ public sealed class MockGateway : HttpMessageHandler
     /// <summary>The models it has. Null for a gateway that doesn't say.</summary>
     public string[]? Aliases { get; set; } = ["mock"];
 
+    /// <summary>Which of its models it says can look at pictures, and can't. Null for a gateway that doesn't say.</summary>
+    public Dictionary<string, bool>? Looks { get; set; }
+
     /// <summary>What happens before it says which models it has.</summary>
     public Func<CancellationToken, Task>? Listing { get; set; }
 
@@ -45,6 +48,9 @@ public sealed class MockGateway : HttpMessageHandler
             if (Listing is { } listing) await listing(ct);
             return Aliases is null ? new(HttpStatusCode.BadGateway) : new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { data = Aliases.Select(a => new { id = a }) })) };
         }
+
+        if (request.RequestUri!.AbsoluteUri == "http://gateway.example:4000/v1/model/info")
+            return Looks is null ? new(HttpStatusCode.NotFound) : new(HttpStatusCode.OK) { Content = new StringContent(JsonSerializer.Serialize(new { data = Looks.Select(l => new { model_name = l.Key, model_info = new { supports_vision = l.Value } }) })) };
 
         if (request.RequestUri!.AbsoluteUri != "http://gateway.example:4000/v1/chat/completions") throw new InvalidOperationException("Not the gateway: " + request.RequestUri);
         var asked = JsonNode.Parse(await request.Content!.ReadAsStringAsync(ct))!.AsObject();

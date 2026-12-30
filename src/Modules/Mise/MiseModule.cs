@@ -3,6 +3,7 @@ using Mise.Server.Auth;
 using Microsoft.Extensions.FileProviders;
 using Mise.Server.Coles;
 using Mise.Server.Cooking;
+using Mise.Server.Cooking.Help;
 using Mise.Server.Data;
 using Mise.Server.Household;
 using Mise.Server.Mcp;
@@ -35,7 +36,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         Scripts: [.. ((string[])["waits", "cook-sound", "kitchen-timers", "roast-timer", "panel", "search-select", "board", "find-product"]).Select(n => $"{Files}js/{n}.js")],
         OwnStyles: true, PicturesFrom: ["productimages.coles.com.au"], SharedTo: "/mise/products/shared", Worker: Files + "worker.js", Notifications: NotificationKinds.All, Permissions: MisePolicies.All,
         Settings: MiseSettings.All,
-        Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true);
+        Shortcuts: [new("Shopping", "/mise/shopping"), new("Cook tonight", "/mise/cook"), new("Freezer", "/mise/freezer")], HearsBack: true, Models: [CookHelpUse.Use]);
 
     public IFileProvider Assets { get; } = new ManifestEmbeddedFileProvider(typeof(MiseModule).Assembly, "assets");
 
@@ -66,6 +67,12 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         services.AddScoped<MealParts>();
         services.AddScoped<CookSessionStore>();
         services.AddSingleton<CookSessionNotifier>();
+        services.AddSingleton<CookHelpSecrets>();
+        services.AddScoped<CookHelpStore>();
+        services.AddSingleton<CookHelpTyped>();
+        services.AddHostedService<CookHelpTidy>();
+        // A photo in, as it comes from the phone.
+        services.AddGrpc().AddServiceOptions<CookHelpGrpcService>(o => o.MaxReceiveMessageSize = MiseSettings.CookPhotoFile.Most + (1 << 20));
         // Notifications, sent by Foyer: the timed ones looked for every 30 s, plan activity as it happens.
         services.AddSingleton<NotificationQueue>();
         services.AddScoped<Listeners>();
@@ -98,11 +105,13 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapGrpcService<ProductLinkGrpcService>();
         routes.MapGrpcService<CookingGrpcService>();
         routes.MapGrpcService<CookSessionGrpcService>();
+        routes.MapGrpcService<CookHelpGrpcService>();
         routes.MapGrpcService<KitchenTimerGrpcService>();
         routes.MapGrpcService<PeopleGrpcService>();
         routes.MapHub<CookHub>("/hubs/cook").RequireAuthorization(Policies.Member);
         routes.MapWebEndpoints();
         routes.MapCookEndpoints();
+        routes.MapCookHelpEndpoints();
         routes.MapKitchenTimerEndpoints();
         routes.MapOfflineEndpoints();
         routes.MapShellParts();

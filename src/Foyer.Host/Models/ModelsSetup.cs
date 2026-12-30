@@ -10,10 +10,10 @@ namespace Foyer.Host.Models;
 internal static partial class ModelsSetup
 {
     /// <summary>No part can be called this, so it's nobody's page.</summary>
-    public const string Ask = "/_models/ask", State = "/_models/state";
+    public const string Ask = "/_models/ask", State = "/_models/state", Show = "/_models/show";
 
-    /// <summary>The longest question, as it's sent between containers: a letter may take several bytes.</summary>
-    private static int MostBytes(HttpContext http) => 10 * http.RequestServices.GetRequiredService<ISettings>().Get(ServerSettings.ModelLetters);
+    /// <summary>The longest question, as it's sent between containers: a letter may take several bytes, and a picture a third more than it is.</summary>
+    private static int MostBytes(HttpContext http) => 10 * http.RequestServices.GetRequiredService<ISettings>().Get(ServerSettings.ModelLetters) + 4 * ModelQuestion.MostPictures / 3 + 1024;
 
     public static void AddModelsHere(this IServiceCollection services)
     {
@@ -39,6 +39,7 @@ internal static partial class ModelsSetup
     public static void MapModelsDoor(this WebApplication app)
     {
         app.MapPost(State, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.StateAsync(q.Use, q.Alone, http.RequestAborted))).AllowAnonymous().DisableAntiforgery();
+        app.MapPost(Show, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.ShowAsync(q, http.RequestAborted))).AllowAnonymous().DisableAntiforgery();
         app.MapPost(Ask, (HttpContext http, ModelProof proof, ModuleSet modules, ModelDesk desk) => AnswerAsync(http, proof, modules, async q => await desk.AskAsync(q, http.RequestAborted))).AllowAnonymous().DisableAntiforgery();
     }
 

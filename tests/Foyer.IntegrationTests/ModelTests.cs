@@ -108,7 +108,7 @@ public class ModelTests(Services services)
 
         foreach (var who in new[] { nobody, alex, parent, helper })
         {
-            foreach (var path in new[] { ModelsSetup.Ask, ModelsSetup.State })
+            foreach (var path in new[] { ModelsSetup.Ask, ModelsSetup.State, ModelsSetup.Show })
             {
                 foreach (var forged in new[] { null, "", "true", new string('A', 400) }) Assert.Equal(HttpStatusCode.NotFound, await KnockAsync(who, path, forged));
                 using var looked = await who.GetAsync(path, Ct);

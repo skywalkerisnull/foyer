@@ -558,6 +558,91 @@ public sealed class MiseApiClient(HttpClient http)
         return warnings;
     }
 
+    /// <summary>Whether to offer Lumen in cook mode. False when that can't be told at once: cooking never waits for it.</summary>
+    public async Task<bool> OffersCookHelpAsync(CancellationToken ct = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMilliseconds(500));
+        try
+        {
+            return (await SendAsync<CookHelpOffer>(HttpMethod.Get, "mise/v1/cook-help", null, limit.Token)).Available;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is (HttpRequestException or OperationCanceledException or ApiForbiddenException or ApiNotFoundException or ApiUnauthorizedException or ApiValidationException))
+        {
+            return false;
+        }
+    }
+
+    /// <summary>What they asked in a cook that's over, when the home keeps it. Null when there's nothing, or that can't be told at once.</summary>
+    public async Task<CookHelp?> KeptCookHelpAsync(string sessionId, CancellationToken ct = default)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromMilliseconds(500));
+        try
+        {
+            return await GetCookHelpAsync(sessionId, limit.Token) is { Questions.Count: > 0 } help ? help : null;
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is (HttpRequestException or OperationCanceledException or ApiForbiddenException or ApiUnauthorizedException or ApiValidationException))
+        {
+            return null;
+        }
+    }
+
+    public async Task<CookHelp?> GetCookHelpAsync(string sessionId, CancellationToken ct = default)
+    {
+        try
+        {
+            return await SendAsync<CookHelp>(HttpMethod.Get, $"{Session(sessionId)}/help", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    public Task<CookPhoto> AddCookPhotoAsync(string sessionId, byte[] content, CancellationToken ct = default) =>
+        SendAsync<CookPhoto>(HttpMethod.Post, $"{Session(sessionId)}/help/photos", new AddCookPhotoRequest { SessionId = sessionId, Content = UnsafeByteOperations.UnsafeWrap(content) }, ct);
+
+    /// <summary>The JPEG; null when it isn't there, or isn't theirs.</summary>
+    public async Task<byte[]?> GetCookPhotoFileAsync(string id, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"mise/v1/cook-help/photos/{Uri.EscapeDataString(id)}/file", ct);
+        if (response.StatusCode == HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
+    public async Task DeleteCookPhotoAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<DeleteCookPhotoResponse>(HttpMethod.Delete, $"mise/v1/cook-help/photos/{Uri.EscapeDataString(id)}", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already gone: the outcome the caller wanted.
+        }
+    }
+
+    public Task<CookQuestionPreview> PreviewCookQuestionAsync(string sessionId, int step, string text, string photoId, CancellationToken ct = default) =>
+        SendAsync<CookQuestionPreview>(HttpMethod.Post, $"{Session(sessionId)}/help:preview", new PreviewCookQuestionRequest { SessionId = sessionId, StepNumber = step, Text = text, PhotoId = photoId }, ct);
+
+    /// <summary>Waits for the answer, and gives null when that takes longer than a request may: it's still coming.</summary>
+    public async Task<CookHelp?> AskCookHelpAsync(string sessionId, int step, string text, string photoId, CancellationToken ct = default)
+    {
+        try
+        {
+            return await SendAsync<CookHelp>(HttpMethod.Post, $"{Session(sessionId)}/help:ask", new AskCookHelpRequest { SessionId = sessionId, StepNumber = step, Text = text, PhotoId = photoId }, ct);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
+    public Task<CookHelp> AnswerCookDraftAsync(string id, bool accept, CancellationToken ct = default) =>
+        SendAsync<CookHelp>(HttpMethod.Post, $"mise/v1/cook-help/drafts/{Uri.EscapeDataString(id)}:answer", new AnswerCookDraftRequest { Id = id, Accept = accept }, ct);
+
     private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);

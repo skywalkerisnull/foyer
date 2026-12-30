@@ -38,6 +38,11 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// step offered on "Add a timer". Null once finished.</summary>
     public KitchenTimersModel? Kitchen { get; init; }
 
+    /// <summary>Lumen can be asked about this step: it's on, and the viewer may.</summary>
+    public bool OffersHelp { get; init; }
+
+    public string HelpUrl => $"{Base}/help?step={Step}";
+
     public string MeId => Me?.Id ?? "";
 
     /// <summary>A roast: the timeline view has something to show.</summary>
@@ -178,7 +183,7 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// <summary>Reads the session and the household, plus what the view needs: the meal's slot and the frozen batch to
     /// finish, the recipe and roast profile for the timeline. Null when there is no such session.</summary>
     public static async Task<CookSessionModel?> LoadAsync(MiseApiClient api, string id, CookView view, int? step, DateTimeOffset now,
-        TimeZoneInfo zone, bool canMarkCooked, CancellationToken ct)
+        TimeZoneInfo zone, bool canMarkCooked, bool mayAskLumen, CancellationToken ct)
     {
         var session = await api.GetCookSessionAsync(id, ct);
         if (session is null) return null;
@@ -201,6 +206,8 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
             var profile = recipe is { RoastProfileId.Length: > 0 } ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;
             model = model with { Recipe = recipe, Profile = profile };
         }
+
+        if (!model.Finished && view == CookView.Step && model.Current is not null && !model.Resting && mayAskLumen) model = model with { OffersHelp = await api.OffersCookHelpAsync(ct) };
 
         if (!model.Finished)
         {

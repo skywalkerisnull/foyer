@@ -54,6 +54,39 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
     /// <summary>Whether it said it hasn't this one. Not when it couldn't be asked.</summary>
     public async Task<bool> IsGoneAsync(string alias, CancellationToken ct) => await AliasesAsync(ct) is { } all && !all.Contains(alias);
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long At, bool? Reads)> looks = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Whether a model can look at pictures, as LiteLLM has it (<c>model_info.supports_vision</c>). Null when it doesn't say: not every gateway knows, and nor does every key get to ask.
+    /// </summary>
+    public async Task<bool?> ReadsPicturesAsync(string alias, CancellationToken ct)
+    {
+        if (looks.TryGetValue(alias, out var k) && clock.GetElapsedTime(k.At) < settings.Get(ServerSettings.ModelsListed)) return k.Reads;
+        bool? reads = null;
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(Patience);
+        try
+        {
+            using var request = Request(HttpMethod.Get, "v1/model/info");
+            using var response = await clients.CreateClient(Client).SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (response.IsSuccessStatusCode)
+            {
+                await response.Content.LoadIntoBufferAsync(MostInALine, limit.Token);
+                using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(limit.Token));
+                // One name can have several behind it, and any of them may be the one that answers.
+                var all = json.RootElement.GetProperty("data").EnumerateArray().Where(m => Text(m, "model_name") == alias)
+                    .Select(m => m.TryGetProperty("model_info", out var info) && info.ValueKind == JsonValueKind.Object && info.TryGetProperty("supports_vision", out var can) ? can.ValueKind : JsonValueKind.Null).ToList();
+                reads = all.Contains(JsonValueKind.False) ? false : all.Count > 0 && all.All(a => a == JsonValueKind.True) ? true : null;
+            }
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested && e is (HttpRequestException or IOException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException))
+        {
+        }
+
+        looks[alias] = (clock.GetTimestamp(), reads);
+        return reads;
+    }
+
     /// <summary>Asks once for everybody who wants to know, and for nobody in particular.</summary>
     private Task<IReadOnlySet<string>?> Fresh()
     {
@@ -100,17 +133,23 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
         return request;
     }
 
-    /// <param name="schema">For an answer in JSON. A model that can't be held to one may still give something else.</param>
-    /// <summary>Answers as it's written. The last piece has the ending; without one it throws <see cref="NoAnswerException"/>.</summary>
-    public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, JsonNode? schema, [EnumeratorCancellation] CancellationToken ct)
+    /// <summary>The whole of what's put to the model.</summary>
+    public static JsonObject BodyOf(Outgoing going, JsonArray tools, bool mayUseTools, int longest, JsonNode? schema)
     {
-        var options = LumenOptions.Of(configuration);
         var body = new JsonObject
         {
             ["model"] = going.To.Alias, ["disable_fallbacks"] = true, ["messages"] = going.Messages(), ["max_tokens"] = longest, ["stream"] = true, ["stream_options"] = new JsonObject { ["include_usage"] = true },
         };
         if (tools.Count > 0) (body["tools"], body["tool_choice"]) = (tools.DeepClone(), mayUseTools ? "auto" : "none");
         if (schema is not null) body["response_format"] = new JsonObject { ["type"] = "json_schema", ["json_schema"] = new JsonObject { ["name"] = "answer", ["schema"] = schema.DeepClone() } };
+        return body;
+    }
+
+    /// <param name="schema">For an answer in JSON. A model that can't be held to one may still give something else.</param>
+    /// <summary>Answers as it's written. The last piece has the ending; without one it throws <see cref="NoAnswerException"/>.</summary>
+    public async IAsyncEnumerable<Piece> AskAsync(Outgoing going, JsonArray tools, bool mayUseTools, int longest, JsonNode? schema, [EnumeratorCancellation] CancellationToken ct)
+    {
+        var body = BodyOf(going, tools, mayUseTools, longest, schema);
         using var request = Request(HttpMethod.Post, "v1/chat/completions");
         request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
 
@@ -152,7 +191,7 @@ internal sealed class Gateway(IHttpClientFactory clients, IConfiguration configu
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "The model's gateway refused Foyer. Whoever runs Foyer needs to look at its key.",
                 HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge => "The model couldn't take the question. A new conversation, or a shorter question, may do.",
                 _ => "The model can't be reached just now.",
-            });
+            }, going.HasPictures && response.StatusCode is (HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.UnsupportedMediaType) ? NoAnswer.NoPictures : NoAnswer.NotAnswering);
         }
 
         await using var stream = await InTimeAsync(c => response.Content.ReadAsStreamAsync(c));

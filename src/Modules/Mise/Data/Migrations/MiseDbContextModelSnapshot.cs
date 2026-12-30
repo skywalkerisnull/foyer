@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230073928_MultiDayCooking";
+    public override string LastMigrationId => "20261230085145_CookHelp";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -104,6 +104,199 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     {
                         t.HasCheckConstraint("ck_coles_sends_quantity", "quantity > 0");
                     });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpDraftEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint")
+                    .HasColumnName("kind");
+
+                b.Property<Guid>("MessageId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("message_id");
+
+                b.Property<int>("Minutes")
+                    .HasColumnType("integer")
+                    .HasColumnName("minutes");
+
+                b.Property<short>("Position")
+                    .HasColumnType("smallint")
+                    .HasColumnName("position");
+
+                b.Property<DateTimeOffset?>("PressedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("pressed_at");
+
+                b.Property<string>("Problem")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("problem");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.Property<byte[]>("Text")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("text");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MessageId");
+
+                b.ToTable("cook_help_drafts", t =>
+                    {
+                        t.HasCheckConstraint("ck_cook_help_drafts_kind", "kind IN (1, 2) AND state BETWEEN 1 AND 5");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpMessageEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<byte[]>("Answer")
+                    .HasColumnType("bytea")
+                    .HasColumnName("answer");
+
+                b.Property<DateTimeOffset>("AskedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("asked_at");
+
+                b.Property<bool>("HadPhoto")
+                    .HasColumnType("boolean")
+                    .HasColumnName("had_photo");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<string>("Problem")
+                    .IsRequired()
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .HasColumnName("problem");
+
+                b.Property<byte[]>("Question")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("question");
+
+                b.Property<string>("SentTo")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("sent_to");
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<short>("State")
+                    .HasColumnType("smallint")
+                    .HasColumnName("state");
+
+                b.Property<short>("StepNumber")
+                    .HasColumnType("smallint")
+                    .HasColumnName("step_number");
+
+                b.HasKey("Id");
+
+                b.HasIndex("PersonId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_cook_help_messages_asking")
+                    .HasFilter("state = 1");
+
+                b.HasIndex("SessionId", "PersonId", "AskedAt");
+
+                b.ToTable("cook_help_messages", t =>
+                    {
+                        t.HasCheckConstraint("ck_cook_help_messages_state", "state IN (1, 2, 3)");
+                    });
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpPhotoEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("bytea")
+                    .HasColumnName("content");
+
+                b.Property<int>("Height")
+                    .HasColumnType("integer")
+                    .HasColumnName("height");
+
+                b.Property<Guid?>("MessageId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("message_id");
+
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<Guid>("SessionId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("session_id");
+
+                b.Property<int>("SizeBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("size_bytes");
+
+                b.Property<int>("Width")
+                    .HasColumnType("integer")
+                    .HasColumnName("width");
+
+                b.HasKey("Id");
+
+                b.HasIndex("MessageId")
+                    .IsUnique();
+
+                b.HasIndex("PersonId");
+
+                b.HasIndex("SessionId", "PersonId")
+                    .IsUnique()
+                    .HasDatabaseName("ux_cook_help_photos_waiting")
+                    .HasFilter("message_id IS NULL");
+
+                b.ToTable("cook_help_photos");
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpUseEntity", b =>
+            {
+                b.Property<Guid>("PersonId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("person_id");
+
+                b.Property<DateOnly>("Day")
+                    .HasColumnType("date")
+                    .HasColumnName("day");
+
+                b.Property<int>("Asked")
+                    .HasColumnType("integer")
+                    .HasColumnName("asked");
+
+                b.HasKey("PersonId", "Day");
+
+                b.ToTable("cook_help_uses");
             });
 
         modelBuilder.Entity("Mise.Server.Data.CookSessionCookEntity", b =>
@@ -1765,6 +1958,59 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("Person");
             });
 
+        modelBuilder.Entity("Mise.Server.Data.CookHelpDraftEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.CookHelpMessageEntity", null)
+                    .WithMany("Drafts")
+                    .HasForeignKey("MessageId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpMessageEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Mise.Server.Data.CookSessionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpPhotoEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.CookHelpMessageEntity", null)
+                    .WithMany()
+                    .HasForeignKey("MessageId")
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                b.HasOne("Mise.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+
+                b.HasOne("Mise.Server.Data.CookSessionEntity", null)
+                    .WithMany()
+                    .HasForeignKey("SessionId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpUseEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.PersonEntity", null)
+                    .WithMany()
+                    .HasForeignKey("PersonId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Mise.Server.Data.CookSessionCookEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.PersonEntity", null)
@@ -2077,6 +2323,11 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("Mise.Server.Data.WeekChangeMealEntity", "EntryId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Mise.Server.Data.CookHelpMessageEntity", b =>
+            {
+                b.Navigation("Drafts");
             });
 
         modelBuilder.Entity("Mise.Server.Data.CookSessionEntity", b =>

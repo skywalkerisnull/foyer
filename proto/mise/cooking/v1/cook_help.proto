@@ -1,0 +1,349 @@
+syntax = "proto3";
+
+package mise.cooking.v1;
+
+import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Mise.Contracts.Cooking.V1";
+
+// Asking Lumen about the food while cooking (ADR-0012): a question, and a photo if there is one, answered with what it
+// looks like, what to do and how sure that is. It may suggest a timer or a recipe note. Nothing it suggests is done
+// until the person who asked accepts it.
+//
+// For those with the `mise.cook_help` permission. What someone asks, their photos and the answers are theirs alone:
+// nobody else in the household can read them, and to anyone else they are NOT_FOUND. Words and photos are kept
+// encrypted, and removed when the cook is over unless the home keeps them longer.
+//
+// Not for assistants: a call made by one, or by a tool, never asks a model.
+service CookHelpService {
+  // Whether to offer it at all: it's on, the caller may use it and a model has been agreed to. Quick, for a page being drawn.
+  rpc GetCookHelpOffer(GetCookHelpOfferRequest) returns (GetCookHelpOfferResponse) {
+    option (google.api.http) = {
+      get: "/v1/cook-help"
+      response_body: "offer"
+    };
+  }
+
+  // What the caller has asked in this cook, the photo they've added and not sent, and whether they can ask now.
+  // An unknown session is NOT_FOUND.
+  rpc GetCookHelp(GetCookHelpRequest) returns (GetCookHelpResponse) {
+    option (google.api.http) = {
+      get: "/v1/cook-sessions/{session_id}/help"
+      response_body: "help"
+    };
+  }
+
+  // Adds a photo to look at before it's sent. It's read and made again as a JPEG: turned the right way up, no larger
+  // than the home's setting, with where and when it was taken and everything else about it left behind. It stays in
+  // Foyer until AskCookHelp names it. It takes the place of one that was added and not sent. Anything that isn't a
+  // JPEG, PNG or WebP picture, or is too large, is INVALID_ARGUMENT.
+  rpc AddCookPhoto(AddCookPhotoRequest) returns (AddCookPhotoResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-sessions/{session_id}/help/photos"
+      body: "*"
+      response_body: "photo"
+    };
+  }
+
+  // The photo itself, a JPEG: the same one a model gets. Over HTTP the answer is the file, not JSON.
+  // Only an answer that is an HttpBody is sent as it is, so this one has no message of its own.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc GetCookPhotoFile(GetCookPhotoFileRequest) returns (google.api.HttpBody) {
+    option (google.api.http) = {get: "/v1/cook-help/photos/{id}/file"};
+  }
+
+  // Removes a photo, sent or not. What was said about it stays.
+  rpc DeleteCookPhoto(DeleteCookPhotoRequest) returns (DeleteCookPhotoResponse) {
+    option (google.api.http) = {delete: "/v1/cook-help/photos/{id}"};
+  }
+
+  // Exactly what AskCookHelp would send now with this question and photo. Nothing is sent. It's a POST so that the
+  // question isn't in an address.
+  rpc PreviewCookQuestion(PreviewCookQuestionRequest) returns (PreviewCookQuestionResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-sessions/{session_id}/help:preview"
+      body: "*"
+      response_body: "preview"
+    };
+  }
+
+  // Asks, and waits for the answer. It's kept even when the caller goes away. A question about whether meat, poultry,
+  // seafood, eggs or reheated food is cooked or safe is answered by Foyer itself, and nothing is sent.
+  // One at a time for each person, and only so many a day: otherwise FAILED_PRECONDITION, which says why. A question a
+  // model didn't answer comes back in the help with its problem.
+  rpc AskCookHelp(AskCookHelpRequest) returns (AskCookHelpResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-sessions/{session_id}/help:ask"
+      body: "*"
+      response_body: "help"
+    };
+  }
+
+  // Accepts a suggestion, or puts it aside. Accepted, a timer is started in the cook (StartCookTimer) or a note is added
+  // to the recipe (UpdateRecipe), as the caller and with their permissions. Each is done once at most: one already
+  // answered is left as it is.
+  rpc AnswerCookDraft(AnswerCookDraftRequest) returns (AnswerCookDraftResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-help/drafts/{id}:answer"
+      body: "*"
+      response_body: "help"
+    };
+  }
+}
+
+// How sure an answer says it is.
+enum CookSureness {
+  // Not said.
+  COOK_SURENESS_UNSPECIFIED = 0;
+  // It's plain to see.
+  COOK_SURENESS_SURE = 1;
+  // Likely.
+  COOK_SURENESS_FAIRLY_SURE = 2;
+  // A guess.
+  COOK_SURENESS_NOT_SURE = 3;
+}
+
+// Where a question is up to.
+enum CookQuestionState {
+  // Not set.
+  COOK_QUESTION_STATE_UNSPECIFIED = 0;
+  // Waiting for the answer.
+  COOK_QUESTION_STATE_ASKING = 1;
+  // Answered.
+  COOK_QUESTION_STATE_ANSWERED = 2;
+  // There was no answer; problem says why.
+  COOK_QUESTION_STATE_FAILED = 3;
+}
+
+// What a suggestion does once it's accepted.
+enum CookDraftKind {
+  // Not set.
+  COOK_DRAFT_KIND_UNSPECIFIED = 0;
+  // Starts a timer in the cook.
+  COOK_DRAFT_KIND_TIMER = 1;
+  // Adds a note to the recipe. Accepting it needs the `mise.recipes` permission.
+  COOK_DRAFT_KIND_RECIPE_NOTE = 2;
+}
+
+// Where a suggestion is up to.
+enum CookDraftState {
+  // Not set.
+  COOK_DRAFT_STATE_UNSPECIFIED = 0;
+  // Waiting for the person.
+  COOK_DRAFT_STATE_WAITING = 1;
+  // Accepted, and done.
+  COOK_DRAFT_STATE_DONE = 2;
+  // Accepted, but it couldn't be done; problem says why. It can be accepted again.
+  COOK_DRAFT_STATE_FAILED = 3;
+  // Put aside.
+  COOK_DRAFT_STATE_PUT_ASIDE = 4;
+  // Accepted, and being done.
+  COOK_DRAFT_STATE_RUNNING = 5;
+}
+
+// Whether to offer Lumen in cook mode.
+message CookHelpOffer {
+  // On, allowed for the caller, and somebody has agreed to who receives it.
+  bool available = 1;
+}
+
+// Something Lumen suggests.
+message CookDraft {
+  // The suggestion's id.
+  string id = 1;
+  // What it does.
+  CookDraftKind kind = 2;
+  // The timer's label, or the note.
+  string text = 3;
+  // The timer's minutes. 0 for a note.
+  int32 minutes = 4;
+  // Where it's up to.
+  CookDraftState state = 5;
+  // Why it couldn't be done, for a person to read. Empty otherwise.
+  string problem = 6;
+  // Whether the caller may accept it.
+  bool may_accept = 7;
+}
+
+// An answer. Everything in it but safety is what a model wrote, unless from_foyer: show it as text.
+message CookAnswer {
+  // What it looks like, in a few words.
+  string verdict = 1;
+  // Why, in a sentence or two. May be empty.
+  string why = 2;
+  // What to do, in order. May be empty.
+  repeated string steps = 3;
+  // How sure it is.
+  CookSureness sureness = 4;
+  // What it can't tell. May be empty.
+  string unsure = 5;
+  // Foyer's own line about using a thermometer, with a temperature only where Foyer holds one with its source. Set
+  // whenever there's meat, poultry, seafood, eggs or reheated food about.
+  string safety = 6;
+  // What it suggests doing.
+  repeated CookDraft drafts = 7;
+  // Questions to ask next.
+  repeated string follow_ups = 8;
+  // Foyer answered this itself, and nothing was sent or what came back wasn't fit to show.
+  bool from_foyer = 9;
+}
+
+// One question and its answer.
+message CookQuestion {
+  // The question's id.
+  string id = 1;
+  // The step they were on; 0 for none.
+  int32 step_number = 2;
+  // What was asked.
+  string text = 3;
+  // The photo that went with it. Empty without one, or once it's removed.
+  string photo_id = 4;
+  // A photo went with it, whether or not it's still kept.
+  bool had_photo = 5;
+  // Where it's up to.
+  CookQuestionState state = 6;
+  // The answer, once there is one.
+  CookAnswer answer = 7;
+  // Why there's no answer, for a person to read.
+  string problem = 8;
+  // When it was asked.
+  google.protobuf.Timestamp ask_time = 9;
+  // Who received it. Empty when nothing was sent.
+  string sent_to = 10;
+}
+
+// A photo that's been added.
+message CookPhoto {
+  // The photo's id.
+  string id = 1;
+  // Its size once it was made again.
+  int32 width = 2;
+  // Its size once it was made again.
+  int32 height = 3;
+  // How big the file is.
+  int32 size_bytes = 4;
+}
+
+// What the caller has asked in one cook.
+message CookHelp {
+  // The cook.
+  string session_id = 1;
+  // Whether they can ask now.
+  bool can_ask = 2;
+  // Why they can't, for a person to read. Empty when they can.
+  string why_not = 3;
+  // Who receives what's sent, as whoever runs Foyer named them. Empty when nobody would.
+  string sent_to = 4;
+  // Whether a photo may be sent. False when the model is known not to look at pictures, or nothing can be asked.
+  bool photos = 5;
+  // Oldest first.
+  repeated CookQuestion questions = 6;
+  // One they've added and haven't sent.
+  CookPhoto photo = 7;
+  // How many more they may ask today.
+  int32 left_today = 8;
+  // How long questions and photos are kept, for a person to read.
+  string kept = 9;
+  // The longest side a photo is made to, in pixels: a client may shrink one to it first.
+  int32 photo_side = 10;
+  // The largest file AddCookPhoto takes.
+  int32 photo_bytes = 11;
+}
+
+// What would be sent.
+message CookQuestionPreview {
+  // The whole request, as JSON. The photo is told by its size.
+  string body = 1;
+  // Who would receive it.
+  string sent_to = 2;
+  // Why nothing would be sent, for a person to read. Empty when it would.
+  string why_not = 3;
+}
+
+message GetCookHelpOfferRequest {}
+
+message GetCookHelpOfferResponse {
+  // Whether to offer it.
+  CookHelpOffer offer = 1;
+}
+
+message GetCookHelpRequest {
+  // The cook session.
+  string session_id = 1;
+}
+
+message GetCookHelpResponse {
+  // What they've asked.
+  CookHelp help = 1;
+}
+
+message AddCookPhotoRequest {
+  // The cook session.
+  string session_id = 1;
+  // The picture's file: JPEG, PNG or WebP. Told by what's in it, never by its name.
+  bytes content = 2;
+}
+
+message AddCookPhotoResponse {
+  // The photo, as it's kept.
+  CookPhoto photo = 1;
+}
+
+message GetCookPhotoFileRequest {
+  // The photo.
+  string id = 1;
+}
+
+message DeleteCookPhotoRequest {
+  // The photo.
+  string id = 1;
+}
+
+message DeleteCookPhotoResponse {}
+
+message PreviewCookQuestionRequest {
+  // The cook session.
+  string session_id = 1;
+  // The step they're on; 0 for none.
+  int32 step_number = 2;
+  // The question, at most 500 characters.
+  string text = 3;
+  // A photo they've added. Empty for none.
+  string photo_id = 4;
+}
+
+message PreviewCookQuestionResponse {
+  // What would be sent.
+  CookQuestionPreview preview = 1;
+}
+
+message AskCookHelpRequest {
+  // The cook session. FAILED_PRECONDITION once it has finished.
+  string session_id = 1;
+  // The step they're on; 0 for none.
+  int32 step_number = 2;
+  // The question, at most 500 characters.
+  string text = 3;
+  // A photo they've added. Empty for none.
+  string photo_id = 4;
+}
+
+message AskCookHelpResponse {
+  // What they've asked, with this and its answer.
+  CookHelp help = 1;
+}
+
+message AnswerCookDraftRequest {
+  // The suggestion.
+  string id = 1;
+  // True does it; false puts it aside.
+  bool accept = 2;
+}
+
+message AnswerCookDraftResponse {
+  // What they've asked, with the suggestion as it now is.
+  CookHelp help = 1;
+}

@@ -25,6 +25,10 @@
     @if (finished is not null)
     {
         <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, CanMarkCooked)</Alert>
+        @if (askedLumen)
+        {
+            <p><a class="text-link" id="cook-asked" href="@($"/mise/cook/sessions/{finished.Id}/help")">What you asked Lumen</a></p>
+        }
     }
 
     <section class="tonight" aria-labelledby="tonight-h">
@@ -212,6 +216,7 @@
 
     private bool loaded;
     private CookSession? finished;
+    private bool askedLumen;
     private DateOnly today;
     private IReadOnlyList<Person> people = [];
     private IReadOnlyList<CookSession> sessions = [];
@@ -234,7 +239,11 @@
             return;
         }
 
-        if (FinishedId is { Length: > 0 } id && Guid.TryParse(id, out _) && await Api.GetCookSessionAsync(id) is { State: CookSessionState.Finished } done) finished = done;
+        if (FinishedId is { Length: > 0 } id && Guid.TryParse(id, out _) && await Api.GetCookSessionAsync(id) is { State: CookSessionState.Finished } done)
+        {
+            finished = done;
+            askedLumen = Settings.Get(MiseSettings.CookPhotosKept) != "cook" && HttpContext is { } http && http.User.May(MisePolicies.CookHelp) && await Api.KeptCookHelpAsync(id) is not null;
+        }
 
         today = Weeks.Today(Clock, Zones);
         var weekTask = Api.GetWeekAsync(Weeks.ToText(today));

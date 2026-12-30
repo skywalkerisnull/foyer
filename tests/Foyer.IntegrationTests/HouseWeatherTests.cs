@@ -232,8 +232,8 @@ public sealed class HouseWeatherTests(Services services)
         await FetchAsync(foyer);
         Assert.True(foyer.Outside.HouseSays.TryRemove($"{Forecasts} {kind}", out var gone));
         var hourly = kind == "hourly";
-        // The days are for hotter weather now.
-        if (hourly) foyer.Outside.HouseSays[Forecasts + " daily"] = foyer.Outside.HouseSays[Forecasts + " daily"].Replace("31", "36", StringComparison.Ordinal);
+        // The days are for hotter weather now. Only their temperature: the 31st is a day too.
+        if (hourly) foyer.Outside.HouseSays[Forecasts + " daily"] = foyer.Outside.HouseSays[Forecasts + " daily"].Replace("\"temperature\":31", "\"temperature\":36", StringComparison.Ordinal);
         await DoAsync(foyer, "UPDATE home.weather_place SET last_ok_at = now() - interval '7 hours', hours_at = now() - interval '7 hours', next_fetch_at = now()");
         await FetchAsync(foyer, "trouble LIKE '%didn''t give%'");
         var weather = await ReadAsync(alex);

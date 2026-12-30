@@ -128,7 +128,21 @@ public static class MiseSettings
     public static readonly Setting<int> EarlyStepsAhead = Own(Setting.Number("mise.early_steps_ahead", "Mise:EarlyStepsAhead", "Say an early step is coming", "This long before it starts. 0 says it when it does.", 30, 0, 720))
         with { Measure = "minutes", Takes = Takes.NextRound, Group = Timers };
 
+    // Asking Lumen while cooking (ADR-0012). Who may is a permission, given to each person at /people.
+
+    public static readonly Setting<bool> CookHelp = Homes(Setting.Flag("mise.cook_help", "Mise:CookHelp", "Ask Lumen while cooking", "“Does this look right?” in cook mode, for those allowed to. Off, nobody can, and cooking is as it was.", on: true)) with { Group = Timers, Everyday = true };
+
+    /// <summary>Goes for what's asked as well: the words say as much as the photo does.</summary>
+    public static readonly Setting<string> CookPhotosKept = Homes(Setting.Choice("mise.cook_photos_kept", "Mise:CookPhotosKept", "Photos and questions from cooking are kept", "Only whoever asked can see theirs. A cook nobody finishes has its own removed after a week.",
+        "cook", [("cook", "Until the cook is finished"), ("7", "For 7 days"), ("30", "For 30 days"), ("recipe", "Until the recipe is deleted")])) with { Group = Timers };
+
+    public static readonly Setting<int> CookPhotoSide = Homes(Setting.Number("mise.cook_photo_side", "Mise:CookPhotoSide", "Longest side of a cooking photo", "It's made this size before it's kept or sent. Larger shows more, takes longer and costs more to send.", 1280, 640, 2048)) with { Measure = "pixels", Group = Timers };
+
+    public static readonly Setting<int> CookQuestions = Homes(Setting.Number("mise.cook_questions", "Mise:CookQuestions", "Cooking questions each person may ask a day", "Then not until tomorrow.", 30, 1, 200)) with { Measure = "questions", Group = Timers };
+
     // Whoever runs Foyer's
+
+    public static readonly Setting<int> CookPhotoFile = Runs(Setting.Size("mise.cook_photo_file", "Mise:CookPhotoFile", "Largest cooking photo taken in", "As it comes from the phone, before it's made smaller.", 15 << 20, 2 << 20, 20 << 20));
 
     public static readonly Setting<TimeSpan> StartByWorth = Runs(Setting.Duration("mise.start_by_worth", "Mise:StartByWorth", "“Time to start cooking” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20))) with { Takes = Takes.NextRound };
 
@@ -168,9 +182,9 @@ public static class MiseSettings
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
         LeftoversLatest, FreezerStale, FreezerOnlyPortions, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
-        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor,
+        EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
-        StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook,
+        StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,
     ];
 
     /// <summary>What it is until somebody says otherwise.</summary>

@@ -9,7 +9,11 @@ namespace Foyer.Host.Models;
 /// <param name="Kind">What the names are; with <paramref name="Names"/>, null when they couldn't be had.</param>
 /// <param name="Schema">For JSON.</param>
 /// <param name="Alone">Nobody is there.</param>
-internal sealed record Question(string Use, string Instructions, string Text, string Kind, string[]? Names, int Longest, string? Schema, bool Alone);
+internal sealed record Question(string Use, string Instructions, string Text, string Kind, string[]? Names, int Longest, string? Schema, bool Alone)
+{
+    /// <summary>JPEGs that go with it. Null for none.</summary>
+    public byte[][]? Pictures { get; init; }
+}
 
 /// <summary>
 /// Answers a part's question for one of its uses, in the front. Everything that could stop it comes before anything is sent: whether it's on, which model was chosen, whether an adult agreed to who
@@ -22,7 +26,8 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
     public async Task<ModelState> StateAsync(string use, bool alone, CancellationToken ct)
     {
         var (its, model, why) = await ReadyAsync(use, alone, ct);
-        return new(model?.SentTo, why ?? await CountedAsync(async () => await count.UsedAsync(use, Today, ct) < ADay(its)));
+        why ??= await CountedAsync(async () => await count.UsedAsync(use, Today, ct) < ADay(its));
+        return new(model?.SentTo, why, its.Pictures && why is null ? await gateway.ReadsPicturesAsync(model!.Alias, ct) : null);
     }
 
     /// <summary>Why the count stops it. What can't be counted isn't sent.</summary>
@@ -50,10 +55,46 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         }
     }
 
-    public async Task<ModelAnswer<string>> AskAsync(Question question, CancellationToken ct)
+    /// <summary>What <see cref="AskAsync"/> would send now, made by the same code. Nothing is sent or counted.</summary>
+    public async Task<ModelAnswer<string>> ShowAsync(Question question, CancellationToken ct)
+    {
+        var (its, to, why) = await CanAskAsync(question, ct);
+        if (why is not null) return new(null, to?.SentTo, why);
+        var body = Gateway.BodyOf(GoingFor(question, its, to!), [], false, LongestOf(question), SchemaOf(question));
+        // A picture is a few million letters nobody can read.
+        foreach (var part in body["messages"]!.AsArray().Select(m => m!["content"]).OfType<JsonArray>().SelectMany(c => c).OfType<JsonObject>())
+        {
+            if (part["image_url"] is JsonObject picture) picture["url"] = $"(your photo, {picture["url"]!.GetValue<string>().Length * 3L / 4 / 1024} KB)";
+        }
+
+        return new(body.ToJsonString(Shown), to!.SentTo, null);
+    }
+
+    private static readonly System.Text.Json.JsonSerializerOptions Shown = new() { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private async Task<(ModelUse Use, Model? To, NoAnswer? Why)> CanAskAsync(Question question, CancellationToken ct)
     {
         var (its, to, why) = await ReadyAsync(question.Use, question.Alone, ct);
         why ??= question.Names is null ? NoAnswer.NothingHidden : IsTooLong(question, settings) ? NoAnswer.TooLong : null;
+        if (why is null && question.Pictures is { Length: > 0 } && await gateway.ReadsPicturesAsync(to!.Alias, ct) == false) why = NoAnswer.NoPictures;
+        return (its, to, why);
+    }
+
+    private Outgoing GoingFor(Question question, ModelUse its, Model to)
+    {
+        var going = Outgoing.Of(to, modules.Known.First(p => p.Id == ModuleSet.PartOf(its)), new(question.Kind, question.Names!));
+        // For a model that can't be given one: LiteLLM leaves it out, and says nothing.
+        going.Say("system", question.Instructions, question.Schema is null ? "" : $"\n\nAnswer with JSON alone, to this schema: {question.Schema}");
+        going.Say("user", question.Text, pictures: question.Pictures);
+        return going;
+    }
+
+    private int LongestOf(Question question) => Math.Clamp(question.Longest, 1, settings.Get(ServerSettings.ModelTokens));
+    private static JsonNode? SchemaOf(Question question) => question.Schema is null ? null : JsonNode.Parse(question.Schema);
+
+    public async Task<ModelAnswer<string>> AskAsync(Question question, CancellationToken ct)
+    {
+        var (its, to, why) = await CanAskAsync(question, ct);
         var day = Today;
         why ??= await CountedAsync(() => count.TakeAsync(question.Use, day, ADay(its), ct));
         if (why is not null) return new(null, to?.SentTo, why);
@@ -68,12 +109,9 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
             var (_, now, whyNow) = await AllowedAsync(question.Use, question.Alone, ct);
             if (whyNow is null && now != to) whyNow = NoAnswer.NoModel;
             if (whyNow is not null) throw new NoAnswerException("", whyNow.Value);
-            going = Outgoing.Of(to!, modules.Known.First(p => p.Id == ModuleSet.PartOf(its)), new(question.Kind, question.Names!));
-            // For a model that can't be given one: LiteLLM leaves it out, and says nothing.
-            going.Say("system", question.Instructions, question.Schema is null ? "" : $"\n\nAnswer with JSON alone, to this schema: {question.Schema}");
-            going.Say("user", question.Text);
+            going = GoingFor(question, its, to!);
             var (said, end) = (new System.Text.StringBuilder(), (Ending?)null);
-            await foreach (var piece in gateway.AskAsync(going, [], false, Math.Clamp(question.Longest, 1, settings.Get(ServerSettings.ModelTokens)), question.Schema is null ? null : JsonNode.Parse(question.Schema), either.Token))
+            await foreach (var piece in gateway.AskAsync(going, [], false, LongestOf(question), SchemaOf(question), either.Token))
             {
                 said.Append(piece.Text);
                 end = piece.End ?? end;
