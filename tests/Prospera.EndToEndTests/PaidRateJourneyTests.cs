@@ -52,7 +52,7 @@ public sealed class PaidRateJourneyTests(E2eFixture fixture)
 
         await page.GotoAsync($"{scene.Host.BaseUrl}/prospera/accounts/{savings.Id}");
         var part = page.Locator("#paid-rate");
-        await Assertions.Expect(part).ToContainTextAsync("Has paid about 4.75% a year since October 2026.");
+        await Assertions.Expect(part).ToContainTextAsync("Has paid about 4.75% a year since September 2026.");
         await Assertions.Expect(part).ToContainTextAsync("The forecast goes by 5%.");
         await part.GetByRole(AriaRole.Button, new() { Name = "Keep mine" }).ClickAsync();
         await Assertions.Expect(part).ToContainTextAsync("You won't be told again unless it pays another rate.");

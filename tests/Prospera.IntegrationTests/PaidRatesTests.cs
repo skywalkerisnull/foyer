@@ -140,7 +140,7 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
 
         var used = await UseAsync(savings, await ReadAsync(savings));
 
-        Assert.Equal([(Day(2026, 1, 1), 75), (Day(2026, 10, 1), 50)], await RatesAsync(savings));
+        Assert.Equal([(Day(2026, 1, 1), 75), (Day(2026, 9, 1), 50)], await RatesAsync(savings));
         Assert.Equal((PaidRateState.Fits, 475, 425), (used.State, used.EnteredBp, used.BonusBp));
         await UndoAsync(savings, used);
         Assert.Equal([(Day(2026, 1, 1), 75)], await RatesAsync(savings));
@@ -340,6 +340,18 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
 
     private async Task<int> GapsAsync(Account account) =>
         (await home.PostAsync<RunForecastResponse>("/prospera/v1/forecast:run", new RunForecastRequest { Years = 1 })).Gaps.Count(g => g.Kind == ForecastGapKind.NoTerms && g.AccountId == account.Id);
+
+    /// <summary>The version before goes on running for a moment beside this one, and knows nothing of the column.</summary>
+    [Fact]
+    public async Task An_account_that_the_version_before_adds_may_be_paid_interest()
+    {
+        var id = Guid.CreateVersion7();
+        Assert.Equal(1, await fixture.WithDatabaseAsync(db => db.Database.ExecuteSqlAsync(
+            $"INSERT INTO accounts (id, name, institution, kind, last_four, source, opening_date, opening_balance_cents) VALUES ({id}, 'Added before', 'Bank', 'Savings', '', 'Transactions', '2026-01-01', 100000)",
+            TestContext.Current.CancellationToken), host));
+
+        Assert.False(await fixture.WithDatabaseAsync(db => db.Accounts.Where(a => a.Id == id).Select(a => a.NoInterest).SingleAsync(TestContext.Current.CancellationToken), host));
+    }
 
     [Fact]
     public async Task One_linked_to_a_loan_is_paid_none_and_is_asked_for_nothing()
