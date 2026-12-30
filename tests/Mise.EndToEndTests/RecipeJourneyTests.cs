@@ -37,14 +37,14 @@ public class RecipeJourneyTests(E2eFixture fixture)
 
         var ingredients = page.Locator("#ingredients li");
         await Expect(ingredients).ToHaveCountAsync(3);
-        await Expect(ingredients.Nth(0)).ToContainTextAsync("2 cup");
+        await Expect(ingredients.Nth(0)).ToContainTextAsync("2 cups");
         await Expect(ingredients.Nth(0)).ToContainTextAsync("plain flour");
         await Expect(page.Locator(".steps li")).ToHaveCountAsync(2);
 
         // htmx: changing servings swaps the ingredient list in place.
         await page.FillAsync("#servings", "8");
         await page.Locator("#servings").DispatchEventAsync("change");
-        await Expect(ingredients.Nth(0)).ToContainTextAsync("4 cup");
+        await Expect(ingredients.Nth(0)).ToContainTextAsync("4 cups");
         await Expect(ingredients.Nth(1)).ToContainTextAsync("400 g");
     }
 

@@ -404,7 +404,7 @@ input.switch:disabled { cursor: not-allowed; opacity: 0.5; }
 .recipe-eaters__serves { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: var(--s3); }
 .ing__second { font-weight: 400; color: var(--muted); white-space: nowrap; }
 /* Two measures need the room: "500 g · 4 cups". Each stays whole, and the second goes below when it doesn't fit. */
-.ingredient-list:has(.ing__second) .ing__qty, .cook-ings:has(.ing__second) .ing__qty { width: 128px; }
+.ingredient-list:has(.ing__second) .ing__qty, #cook-live:has(.cook-ing .ing__second) .ing__qty { width: 128px; }
 .ing__name { min-width: 0; overflow-wrap: anywhere; }
 .ing__warn { margin-left: auto; align-self: center; flex: 0 1 auto; min-width: 0; max-width: 50%; white-space: normal; overflow-wrap: anywhere; }
 .tile__warn { display: inline-flex; align-items: center; color: var(--danger); }

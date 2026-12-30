@@ -37,19 +37,20 @@
   function kg(grams) { return text(grams / 1000, 3); }
 
   var FRACTIONS = [[0.125, '⅛'], [0.25, '¼'], [1 / 3, '⅓'], [0.375, '⅜'], [0.5, '½'], [0.625, '⅝'], [2 / 3, '⅔'], [0.75, '¾'], [0.875, '⅞']];
+  function near(q, parts) { return evenly(digits(q * parts)) / parts; }
   function quantity(value) {
     var q = digits(value);
-    if (q <= 0) return '';
+    if (value <= 0) return '';
     if (q >= 10) return String(evenly(q));
-    if (q < 0.01) return String(Math.max(0.0001, Number(q.toFixed(q < 0.001 ? 4 : 3))));
+    if (q < 0.01) return String(Math.max(0.0001, near(q, q < 0.001 ? 10000 : 1000)));
     var whole = Math.trunc(q);
-    var part = digits(q - whole);
+    var part = Number((q - whole).toFixed(10));
     if (whole > 0 && part < 0.02) return String(whole);
     if (part > 0.98) return String(whole + 1);
     for (var i = 0; i < FRACTIONS.length; i++) {
-      if (Math.abs(part - FRACTIONS[i][0]) < 0.02) return (whole === 0 ? '' : whole) + FRACTIONS[i][1];
+      if (digits(Math.abs(part - FRACTIONS[i][0])) < 0.02) return (whole === 0 ? '' : whole) + FRACTIONS[i][1];
     }
-    return String(Number(value.toFixed(2))); // from the number's exact value, as decimal does: 0.025 is a hair over, so 0.03
+    return String(near(q, 100));
   }
 
   // One of it → several. Measures written short (g, ml, tsp …) never change.
@@ -78,7 +79,7 @@
   function both(line) { return amount(line) + (second(line) ? ' · ' + second(line) : ''); }
   function inWords(line) { return amount(line) + (second(line) ? ' (' + second(line) + ')' : ''); }
   // What's stored keeps four decimals, and an amount never scales away to nothing.
-  function times(value, scale) { return value > 0 && scale > 0 ? Math.max(0.0001, round(value * scale * 10000) / 10000) : value; }
+  function times(value, scale) { return value > 0 && scale > 0 ? Math.max(0.0001, round(digits(digits(value * scale) * 10000)) / 10000) : value; }
   function scaled(line, scale) {
     if (!hasQuantity(line)) return line;
     var more = { quantity: times(line.quantity, scale) };

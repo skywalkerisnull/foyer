@@ -161,7 +161,8 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
 
         if (r.TryGetProperty("recipeInstructions", out var instructions))
         {
-            recipe.Steps.AddRange(Steps(instructions).Select(Clean).Where(s => s.Length > 0));
+            // Curly brackets name an ingredient in a step here (StepText); on someone else's page they're only punctuation.
+            recipe.Steps.AddRange(Steps(instructions).Select(Clean).Where(s => s.Length > 0).Select(s => s.Replace('{', '(').Replace('}', ')')));
         }
 
         var tags = new List<string>();

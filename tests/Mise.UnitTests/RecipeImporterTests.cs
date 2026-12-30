@@ -79,6 +79,18 @@ public class RecipeImporterTests
     }
 
     [Fact]
+    public void Both_amounts_are_read_and_curly_brackets_in_a_step_are_only_punctuation()
+    {
+        var page = GraphPage.Replace("500g lamb mince", "500g flour (4 cups)", StringComparison.Ordinal).Replace("Brown the lamb.", "Brown {well} the lamb.", StringComparison.Ordinal);
+
+        var r = RecipeImporter.ExtractFromHtml(page, 4, 20)!;
+
+        Assert.Equal(("flour", 4, "cup"), (r.Ingredients[0].Name, r.Ingredients[0].SecondQuantity, r.Ingredients[0].SecondUnit));
+        Assert.Equal("Brown (well) the lamb.", r.Steps[0]);
+        Assert.Empty(RecipeValidator.Validate(r));
+    }
+
+    [Fact]
     public void A_page_without_a_recipe_yields_nothing()
     {
         Assert.Null(RecipeImporter.ExtractFromHtml("<html><script type=\"application/ld+json\">{not json</script></html>", 4, 20));

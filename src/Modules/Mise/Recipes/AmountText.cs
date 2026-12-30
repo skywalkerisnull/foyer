@@ -63,5 +63,5 @@ public static class AmountText
     }
 
     private static double Times(double quantity, double scale) =>
-        quantity > 0 && scale > 0 ? Math.Max(Least, Math.Round(quantity * scale, 4, MidpointRounding.AwayFromZero)) : quantity;
+        quantity > 0 && scale > 0 ? Math.Max(Least, (double)Math.Round(Math.Round((decimal)(quantity * scale), 10), 4, MidpointRounding.AwayFromZero)) : quantity;
 }
