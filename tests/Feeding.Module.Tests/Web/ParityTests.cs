@@ -143,7 +143,7 @@ public class ParityTests(Containers containers)
         var medicine = await api.PostAsync<Medicine>("medicines", new Medicine { Name = "Paracetamol", Active = true, IntervalHours = 4 });
         var feed = await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(1) });
         var browser = await app.SignInAsync("sam");
-        foreach (var page in (string[])["events", "formula", "vitamin-d", "reactions", "sleep", "solids", "solids/plan", "foods", "files", "charts", "charts/nappies", "charts/nursery", "charts/temperature", "baby"])
+        foreach (var page in (string[])["events", "formula", "vitamin-d", "reactions", "sleep", "solids", "solids/plan", "files", "charts", "charts/nappies", "charts/nursery", "charts/temperature", "baby"])
             Assert.Matches("<h1>[^<]*</h1>(?s:.{0,900})<p class=\"n under\">[^<]{8,90}</p>", await browser.PageAsync("/feeding/" + page));
         foreach (var (page, save) in (ValueTuple<string, string>[])[("log/feed", "Save feed"), ("log/nappy", "Save nappy"), ("log/dose", "Save dose"), ("log/measurement", "Save measurement"), ("log/event", "Save event"), ("log/solids", "Save solids"),
             ("log/reaction", "Save reaction"), ("medicines/new", "Save medicine"), ("foods/new", "Save food"), ("meals/new", "Save meal")])

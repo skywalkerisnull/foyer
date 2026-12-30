@@ -11,7 +11,7 @@
         <section>
             <Which Kind="@Kind" Open="new(new(Logbook.NoErrors), default, null, was.What, was.When)" />
             <dl class="read">
-                @foreach (var (name, said) in was.Lines)
+                @foreach (var (name, said) in was.Lines.Where(l => l.Said != was.What && l.Said != was.When))
                 {
                     <div class="li"><dt class="grow">@name</dt><dd class="lines">@said</dd></div>
                 }

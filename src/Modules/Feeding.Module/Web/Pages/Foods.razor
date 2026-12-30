@@ -16,7 +16,6 @@
                 <div class="btns" id="live-add" data-fresh><a class="btn p" href="@Api.To(at.To("/feeding/foods/new"))"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="@Api.To(at.To("/feeding/foods/new?tier=2"))"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="@Api.To(at.To("/feeding/meals/new"))"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
             }
         </div>
-        <Lead Says="What there is to give, and when it was last had." />
         <LogNow At="@at.Query()" Done="@Done" />
         @if (said is not null)
         {

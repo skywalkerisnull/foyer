@@ -213,7 +213,7 @@
 /* Less than last time is said in words, and stands out as well. */
 .fd .says.lost{color:var(--bad);font-weight:640}
 /* A line under a title, and which record a form is about. */
-.fd .under{margin:-8px 6px 0}.fd-sheet .under{margin:0 0 10px}.fd .which{display:flex;align-items:center;gap:12px;margin:0 0 12px}.fd .which strong,.fd .which small{display:block;overflow-wrap:anywhere}.fd .which small{color:var(--soft)}
+.fd .under{margin:-8px 6px 0}.fd#chart .under{margin:-14px 6px -8px}.fd-sheet .under{margin:0 0 10px}.fd .which{display:flex;align-items:center;gap:12px;margin:0 0 12px}.fd .which strong,.fd .which small{display:block;overflow-wrap:anywhere}.fd .which small{color:var(--soft)}
 .fd .read{margin:0}.fd .read .li{align-items:baseline;gap:16px}.fd .read dt{color:var(--soft)}.fd .read dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:70%}
 /* Save, in the colour of what it saves. It says what, too. */
 .fd .btn.p.saves[style]{background:var(--k);border-color:var(--k);color:light-dark(#fff,#13211b)}

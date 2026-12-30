@@ -346,7 +346,8 @@
     for (const first of document.querySelectorAll('.fd form [name=breast]')) {
       const on = ['breast', 'ebm', 'formula'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
       legend.textContent = on ? `What \u00b7 ${on} selected` : 'What';
-      if (save) save.textContent = on > 1 ? 'Save combo feed' : 'Save';
+      // One that's changed still says so.
+      if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes/.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
     }
   };
   document.addEventListener('change', event => { if (['breast', 'ebm', 'formula'].includes(event.target.name)) kinds(); });
@@ -477,8 +478,12 @@
       if (find && was.find) { find.value = was.find; find.dispatchEvent(new Event('input', { bubbles: true })); }
       if (!was.top) return;
       window.feedingScrolls().scrollTop = was.top;
-      // What was done, and its Undo, are at the top of the page.
-      document.querySelector('.wrap.fd > div.done')?.classList.add('stays');
+      // What was done, and its Undo, are at the top of the page: they come along until someone reads on.
+      const done = document.querySelector('.wrap.fd > div.done'), box = window.feedingScrolls(), from = box.scrollTop;
+      if (!done) return;
+      done.classList.add('stays');
+      const on = () => { if (Math.abs(box.scrollTop - from) < 300) return; done.classList.remove('stays'); box.removeEventListener('scroll', on); };
+      box.addEventListener('scroll', on, { passive: true });
     });
   };
 

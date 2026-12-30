@@ -23,7 +23,15 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
 
     private static async Task StayedAsync(IPage page, int was)
     {
-        await page.WaitForFunctionAsync("was => Math.abs(window.feedingScrolls().scrollTop - was) < 120", was);
+        try
+        {
+            await page.WaitForFunctionAsync("was => Math.abs(window.feedingScrolls().scrollTop - was) < 120", was);
+        }
+        catch (TimeoutException)
+        {
+            Assert.Fail($"It was at {was}, and came back at {await PlaceAsync(page)}.");
+        }
+
         await Expect(page.Locator("div.done")).ToBeInViewportAsync();
     }
 
@@ -72,11 +80,12 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/timeline?view=list&days=7");
-        var row = page.Locator(".li", new() { HasText = "Formula 95 mL" });
+        var row = page.Locator(".li", new() { HasText = "95 mL" });
         var days = await page.Locator("#live-days section[data-day]").CountAsync();
         var place = script ? await DownAsync(page, row) : 0;
         await row.GetByRole(AriaRole.Link).ClickAsync();
         await Expect(page.Locator(".which")).ToContainTextAsync("95 mL");
+        await Expect(page.Locator("button.saves")).ToHaveTextAsync("Save changes");
         await visit.LooksRightAsync(Named("parity-which", script, width));
         await Button(page, "Delete").ClickAsync();
         await Expect(page.Locator("div.done")).ToContainTextAsync("Feed deleted");
@@ -110,8 +119,8 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
         var page = visit.Page;
 
         await page.GotoAsync(app.Address + "feeding/log/nappy");
-        await page.GetByRole(AriaRole.Group, new() { Name = "Dirty" }).GetByText("S", new() { Exact = true }).ClickAsync();
-        await page.GetByText("Blood", new() { Exact = true }).ClickAsync();
+        await page.Locator("label", new() { Has = page.Locator("[name=dirty][value='1']") }).ClickAsync();
+        await page.Locator("label.alarm").ClickAsync();
         await Expect(page.Locator(".alarm .mark")).ToBeVisibleAsync();
         await visit.LooksRightAsync(Named("parity-blood", script, width));
 
