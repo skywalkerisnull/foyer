@@ -1,0 +1,10 @@
+@* htmx's answer to other servings on the recipe page: the ingredients, and the method for the amounts in its steps. *@
+<IngredientList Ingredients="Recipe.Ingredients" Factor="Factor" Warnings="Warnings" Grouped="true" />
+<MethodList Steps="Recipe.Method" Ingredients="Recipe.Ingredients" Factor="Factor" Profile="Profile" HasGuide="@(Profile is not null)" Oob="true" />
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter] public double Factor { get; set; } = 1;
+    [Parameter] public IReadOnlyList<FoodWarning> Warnings { get; set; } = [];
+    [Parameter] public RoastProfile? Profile { get; set; }
+}

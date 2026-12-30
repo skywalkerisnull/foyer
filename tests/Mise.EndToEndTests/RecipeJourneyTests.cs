@@ -37,14 +37,14 @@ public class RecipeJourneyTests(E2eFixture fixture)
 
         var ingredients = page.Locator("#ingredients li");
         await Expect(ingredients).ToHaveCountAsync(3);
-        await Expect(ingredients.Nth(0)).ToContainTextAsync("2 cup");
+        await Expect(ingredients.Nth(0)).ToContainTextAsync("2 cups");
         await Expect(ingredients.Nth(0)).ToContainTextAsync("plain flour");
         await Expect(page.Locator(".steps li")).ToHaveCountAsync(2);
 
         // htmx: changing servings swaps the ingredient list in place.
         await page.FillAsync("#servings", "8");
         await page.Locator("#servings").DispatchEventAsync("change");
-        await Expect(ingredients.Nth(0)).ToContainTextAsync("4 cup");
+        await Expect(ingredients.Nth(0)).ToContainTextAsync("4 cups");
         await Expect(ingredients.Nth(1)).ToContainTextAsync("400 g");
     }
 
@@ -167,6 +167,34 @@ public class RecipeJourneyTests(E2eFixture fixture)
         await start.ClickAsync();
         await Expect(page.Locator("dialog#start-panel[open]")).ToBeVisibleAsync();
         Assert.Equal($"/mise/recipes/{id}", new Uri(page.Url).AbsolutePath);
+    }
+
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(820, 1000)]
+    [InlineData(960, 900)]
+    public async Task The_buttons_sit_against_the_tabs_with_nothing_showing_below_them(int width, int height)
+    {
+        var page = await fixture.SignInAsync($"aubrey-recipe-bar-{width}", width: width, height: height);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
+        await page.FillAsync("#title", Unique("Long method"));
+        await StepsUi.FillAsync(page, [.. Enumerable.Range(1, 14).Select(n => $"Step {n}: stir slowly, taste, and wait until it has thickened before going on to the next one.")]);
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await Expect(page.Locator("ol.method > li.method__step")).ToHaveCountAsync(14);
+
+        // Partway down and at the very end: what's below the bar is where the page ends, and the bar reaches both sides.
+        foreach (var part in new[] { 0.5, 1.0 })
+        {
+            var gaps = await page.EvaluateAsync<double[]>("""
+                part => {
+                    const main = document.querySelector('main'), bar = document.querySelector('.actionbar');
+                    main.scrollTop = (main.scrollHeight - main.clientHeight) * part;
+                    const m = main.getBoundingClientRect(), b = bar.getBoundingClientRect();
+                    return [m.top + main.clientHeight - b.bottom, b.left - m.left, m.left + main.clientWidth - b.right, main.scrollWidth - main.clientWidth];
+                }
+                """, part);
+            Assert.All(gaps, gap => Assert.InRange(gap, -1, 1));
+        }
     }
 
     [Fact]

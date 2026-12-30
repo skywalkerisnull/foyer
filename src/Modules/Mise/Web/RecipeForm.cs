@@ -34,11 +34,19 @@ public sealed class RecipeForm
     /// <summary>The part of a meal it usually is (<c>Course</c>'s number); 0 when nobody has said.</summary>
     public int Course { get; set; }
 
-    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
+    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
     public string? Command { get; set; }
 
     /// <summary>"Make this a choice": followed by the ingredient line to write as a "Pick one from" group.</summary>
     public const string ChoiceCommand = "choice:";
+
+    /// <summary>"Put it in": <see cref="AmountOf"/>'s amount goes in step <see cref="AmountStep"/>.</summary>
+    public const string AmountCommand = "amount";
+
+    /// <summary>The ingredient to put in a step, by the name <see cref="StepText.NameOf"/> gives it.</summary>
+    public string? AmountOf { get; set; }
+    /// <summary>The step it goes in, from 1.</summary>
+    public int? AmountStep { get; set; }
 
     /// <summary>An empty form for a new recipe: one blank step row.</summary>
     public static RecipeForm New(int serves) => new() { Servings = serves, Steps = [new StepRow()] };
@@ -102,6 +110,14 @@ public sealed class RecipeForm
         if (command == "add")
         {
             Steps.Add(new StepRow());
+            return true;
+        }
+
+        if (command == AmountCommand)
+        {
+            if (AmountOf is { Length: > 0 } name && AmountStep is { } n && n >= 1 && n <= Steps.Count)
+                Steps[n - 1].Text = StepText.Insert(Steps[n - 1].Text, name, IngredientParser.ParseLines(Lines(IngredientsText)));
+            AmountOf = null;
             return true;
         }
 

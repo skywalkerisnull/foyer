@@ -13,8 +13,9 @@ public static class QuantityFormatter
 
     public static string Format(double quantity)
     {
-        var q = (decimal)quantity;
-        if (q <= 0)
+        // The number that was meant: a double's own decimals run on ("0.025000000000000001"), and cook-calc.js couldn't round them alike.
+        var q = Math.Round((decimal)quantity, 10);
+        if (quantity <= 0)
         {
             return "";
         }
@@ -25,9 +26,15 @@ public static class QuantityFormatter
             return Math.Round(q).ToString("0", CultureInfo.InvariantCulture);
         }
 
+        // A very little is still some: never "0".
+        if (q < 0.01m)
+        {
+            return (q < 0.0001m ? 0.0001m : Math.Round(q, q < 0.001m ? 4 : 3)).ToString("0.####", CultureInfo.InvariantCulture);
+        }
+
         var whole = decimal.Truncate(q);
         var frac = q - whole;
-        if (frac < 0.02m)
+        if (whole > 0 && frac < 0.02m)
         {
             return whole.ToString("0", CultureInfo.InvariantCulture);
         }

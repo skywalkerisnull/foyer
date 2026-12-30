@@ -40,7 +40,7 @@ internal sealed class MealDates(MiseApiClient api, WeekRule rule, IZones zones) 
         var starts = new List<DateOnly>();
         for (var week = Weeks.StartOf(first, rule.Starts); week <= last; week = week.AddDays(7)) starts.Add(week);
         var weeks = await Task.WhenAll(starts.Select(w => api.GetWeekAsync(Weeks.ToText(w), ct)));
-        // What's done ahead for one, on its own day (ADR-0010).
+        // What's done ahead for one, on its own day (ADR-0011).
         var ahead = weeks.SelectMany(w => w.EarlyParts.Select(p => (w.WeekStart, Part: p, Day: Weeks.TryParse(p.Date, out var day) ? day : default))).Where(p => p.Day >= first && p.Day <= last)
             .Select(p => new DatedItem(p.Day, TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(p.Part.StartTime.ToDateTimeOffset(), zones.Home).DateTime), p.Part.Title, "Ahead of time", $"/mise/plan/{p.WeekStart}/day/{p.Part.Date}"));
         return [.. ahead, .. weeks.SelectMany(w => w.Entries.Where(e => e.Status == MealEntryStatus.Planned && e.WithEntryId.Length == 0).Select(e => (Week: w.WeekStart, Meal: e)))

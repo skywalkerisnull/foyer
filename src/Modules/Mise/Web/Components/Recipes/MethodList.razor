@@ -1,7 +1,7 @@
 @* The recipe page's method (m-recipe, m-recipe-roast, d-recipe): numbered steps, each with its timer rule as a .rule
    pill, and what it cooks in ("Oven 200 °C") as a second. Timers only run in cook mode; here they say what each step will time. With Times (the cook timeline), each
    step leads with its clock time. *@
-<section class="method-section" aria-labelledby="method-heading">
+<section class="method-section" id="method" aria-labelledby="method-heading" hx-swap-oob="@(Oob ? "true" : null)">
     <div class="section-head">
         <h2 class="t-h2" id="method-heading">Method</h2>
         @if (Steps.Count > 0)
@@ -29,7 +29,7 @@
                         {
                             <span class="t-num method__time">@times[i]</span>
                         }
-                        <span>@step.Text</span>
+                        <span>@(Texts is { } texts && i < texts.Count ? texts[i] : StepText.Show(step.Text, Ingredients, Factor))</span>
                         @if (pill is not null)
                         {
                             <span class="@PillClass(step)"><Icon Name="IconName.Timer" Size="14" />@pill</span>
@@ -47,6 +47,13 @@
 
 @code {
     [Parameter] public IReadOnlyList<RecipeStep> Steps { get; set; } = [];
+    /// <summary>The recipe's lines and what they're multiplied by, for the amounts in the steps.</summary>
+    [Parameter] public IReadOnlyList<Ingredient> Ingredients { get; set; } = [];
+    [Parameter] public double Factor { get; set; } = 1;
+    /// <summary>The steps as a cook's plan already reads them, amounts and all.</summary>
+    [Parameter] public IReadOnlyList<string>? Texts { get; set; }
+    /// <summary>Swapped in beside what htmx asked for.</summary>
+    [Parameter] public bool Oob { get; set; }
     /// <summary>The recipe's roast guide, for the bench and rest minutes on the pills.</summary>
     [Parameter] public RoastProfile? Profile { get; set; }
     /// <summary>Whether the recipe links a roast guide at all; without one, roast guide steps are muted.</summary>

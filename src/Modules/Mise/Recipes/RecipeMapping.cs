@@ -28,14 +28,16 @@ internal static class RecipeMapping
         {
             r.Ingredients.AddRange(e.Ingredients.OrderBy(i => i.Position).Select(i =>
             {
-                var c = new Ingredient { Unit = i.Unit, Name = i.Name, Note = i.Note, OriginalText = i.OriginalText, PickGroup = i.PickGroup, PickedByDefault = i.PickGroup.Length > 0 && i.PickedByDefault, PickOne = i.PickGroup.Length > 0 && i.PickOne };
+                var c = new Ingredient { Unit = i.Unit, Name = i.Name, Note = i.Note, OriginalText = i.OriginalText, PickGroup = i.PickGroup, PickedByDefault = i.PickGroup.Length > 0 && i.PickedByDefault, PickOne = i.PickGroup.Length > 0 && i.PickOne, SecondUnit = i.SecondUnit };
                 if (i.Quantity is { } q) c.Quantity = (double)q;
+                if (i.SecondQuantity is { } second) c.SecondQuantity = (double)second;
                 return c;
             }));
             foreach (var step in e.Steps.OrderBy(s => s.Position))
             {
-                r.Method.Add(new RecipeStep { Text = step.Text, Timing = ToTiming(step), Appliance = (Appliance)step.Appliance, Celsius = step.Appliance == 0 ? 0 : step.Celsius });
-                r.Steps.Add(step.Text);
+                var shown = StepText.Show(step.Text, r.Ingredients);
+                r.Method.Add(new RecipeStep { Text = step.Text, ShownText = shown, Timing = ToTiming(step), Appliance = (Appliance)step.Appliance, Celsius = step.Appliance == 0 ? 0 : step.Celsius });
+                r.Steps.Add(shown);
             }
         }
 
@@ -60,9 +62,25 @@ internal static class RecipeMapping
     }
 
     /// <summary>
+    /// A steps-only client's <c>steps</c> as written before: one it gives back as it read it (<c>shown_text</c>) is the stored step's own
+    /// text again, amounts by name and all. Changes <paramref name="r"/>.
+    /// </summary>
+    public static void WithSteps(this Recipe r, Recipe stored)
+    {
+        if (r.Method.Count > 0) return;
+        var at = 0;
+        for (var i = 0; i < r.Steps.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(r.Steps[i])) continue;
+            if (at < stored.Method.Count && r.Steps[i].Trim() == stored.Method[at].ShownText.Trim()) r.Steps[i] = stored.Method[at].Text;
+            at++;
+        }
+    }
+
+    /// <summary>
     /// Copies a validated contract recipe's content onto an entity, replacing lines wholesale. A non-empty
     /// <c>method</c> is used as given. Otherwise each <c>steps</c> string becomes a step, and keeps the timer of the
-    /// <paramref name="previous"/> step at the same position with the same text, so a steps-only client doesn't wipe timers.
+    /// <paramref name="previous"/> step at the same position with the same text (<see cref="WithSteps"/>), so a steps-only client doesn't wipe timers.
     /// </summary>
     public static void Apply(this RecipeEntity e, Recipe r, IReadOnlyList<RecipeStepEntity>? previous = null)
     {
@@ -88,6 +106,8 @@ internal static class RecipeMapping
             PickGroup = i.PickGroup.Trim(),
             PickedByDefault = i.PickGroup.Trim().Length > 0 && i.PickedByDefault,
             PickOne = i.PickGroup.Trim().Length > 0 && i.PickOne,
+            SecondQuantity = i.HasSecondQuantity ? Math.Round((decimal)i.SecondQuantity, 4) : null,
+            SecondUnit = i.SecondUnit.Trim(),
         }).ToList();
         if (r.Method.Count > 0)
         {

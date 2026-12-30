@@ -12,7 +12,7 @@ namespace Mise.Server.Web;
 /// <summary>One day of the plan: its entries (planned, options and skipped), ordered by slot, status and when they were added.</summary>
 public sealed record DayPlan(DateOnly Date, IReadOnlyList<MealEntry> Entries)
 {
-    /// <summary>What's done on this day for a meal on a later one (ADR-0010): "Make the dough for Saturday's pizza".</summary>
+    /// <summary>What's done on this day for a meal on a later one (ADR-0011): "Make the dough for Saturday's pizza".</summary>
     public IReadOnlyList<MealPart> Parts { get; init; } = [];
 
     public string Id => "d-" + DateText;

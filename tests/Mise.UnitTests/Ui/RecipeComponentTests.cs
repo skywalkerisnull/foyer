@@ -267,4 +267,54 @@ public class RecipeComponentTests
         Assert.Equal("Step 2 timer: 8 min, cooks in the oven at 200 °C",
             root.QuerySelector("li.steps-editor__row:nth-child(2) summary")!.GetAttribute("aria-label"));
     }
+
+    [Fact]
+    public async Task The_editor_offers_the_ingredients_with_an_amount_to_put_in_a_step()
+    {
+        var form = TwoRows();
+        form.IngredientsText = "100 g butter\n20 g butter, melted\n500 g flour (4 cups)\nsalt";
+        form.AmountStep = 2;
+
+        var root = await RenderEditor(form);
+
+        Assert.Equal(["", "butter", "butter, melted", "flour"], root.QuerySelectorAll("#steps-editor #amount-of option").Select(o => o.GetAttribute("value")));
+        Assert.Equal("2", root.QuerySelector("#amount-step option[selected]")!.GetAttribute("value"));
+        var add = root.QuerySelector("#step-amounts-add")!;
+        Assert.Equal(("submit", "Form.Command", "amount"), (add.GetAttribute("type"), add.GetAttribute("name"), add.GetAttribute("value")));
+    }
+
+    [Fact]
+    public async Task With_no_ingredients_yet_the_editor_says_to_write_them_first()
+    {
+        var root = await RenderEditor(TwoRows());
+
+        Assert.Null(root.QuerySelector("#amount-of"));
+        Assert.Contains("Write the ingredients first", root.QuerySelector("#step-amounts")!.TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Other_servings_change_the_ingredients_and_the_amounts_in_the_steps()
+    {
+        var recipe = new Recipe { Title = "Loaf", Servings = 2 };
+        recipe.Ingredients.AddRange(Mise.Server.Recipes.IngredientParser.ParseLines(["1.5 g dry yeast (½ tsp)"]));
+        recipe.Method.Add(new RecipeStep { Text = "Dissolve the {yeast}." });
+
+        var root = await UiRenderer.RenderAsync<Mise.Server.Web.Components.Partials.ScaledRecipe>(new Dictionary<string, object?> { ["Recipe"] = recipe, ["Factor"] = 2d });
+
+        Assert.Equal("3 g · 1 tsp", root.QuerySelector(".ing__qty")!.TextContent);
+        Assert.Equal("· 1 tsp", root.QuerySelector(".ing__second")!.TextContent);
+        var method = root.QuerySelector("#method")!;
+        Assert.Equal("true", method.GetAttribute("hx-swap-oob"));
+        Assert.Contains("Dissolve the 3 g (1 tsp) yeast.", method.TextContent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_preview_shows_a_second_amount_in_a_column_of_its_own_only_when_there_is_one()
+    {
+        async Task<string[]> Heads(params string[] lines) => [.. (await UiRenderer.RenderAsync<Mise.Server.Web.Components.Partials.IngredientPreview>(new Dictionary<string, object?>
+            { ["Ingredients"] = Mise.Server.Recipes.IngredientParser.ParseLines(lines) })).QuerySelectorAll("thead th").Select(h => h.TextContent)];
+
+        Assert.Equal(["Qty", "Unit", "Also", "Ingredient", "Note"], await Heads("500 g flour (4 cups)", "2 eggs"));
+        Assert.Equal(["Qty", "Unit", "Ingredient", "Note"], await Heads("2 eggs"));
+    }
 }

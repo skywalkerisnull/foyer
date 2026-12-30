@@ -46,7 +46,7 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// <summary>The next oven or air fryer change still to come, if the plan has one.</summary>
     public HeatChange? NextHeat => Plan.Heat.FirstOrDefault(h => h.Time.ToDateTimeOffset() > Now);
 
-    /// <summary>Between parts (ADR-0010): the step view says when the next one is instead of a step.</summary>
+    /// <summary>Between parts (ADR-0011): the step view says when the next one is instead of a step.</summary>
     public bool Resting => Session.Resting && !Finished;
 
     /// <summary>The part after the wait it's in; null for a recipe that ends in one.</summary>

@@ -1,0 +1,5 @@
+@* An ingredient's amounts: the one the recipe gives first, then the same measured the other way, lighter. "3 g · 1 tsp". Mirrored in offline-cook.js. *@
+@AmountText.First(Line)@if (AmountText.Second(Line) is { Length: > 0 } second){@(" ")<span class="ing__second">· @second</span>}
+@code {
+    [Parameter, EditorRequired] public Ingredient Line { get; set; } = null!;
+}

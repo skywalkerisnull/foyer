@@ -315,8 +315,8 @@ message CookPlan {
   int32 servings = 2;
   // servings divided by the recipe's servings (1 when the recipe gives none).
   double scale = 3;
-  // The recipe's ingredients with quantities multiplied by scale. Lines without a quantity
-  // are unchanged; original_text is kept as written.
+  // The recipe's ingredients with quantities (and second quantities) multiplied by scale.
+  // Lines without a quantity are unchanged; original_text is kept as written.
   repeated mise.recipes.v1.Ingredient ingredients = 4;
   // The method steps, in order, each with its worked-out timer and start time.
   repeated CookStep steps = 5;
@@ -418,7 +418,8 @@ message CookPlanDish {
 message CookStep {
   // 1-based position in the method, or in the whole meal's steps.
   int32 number = 1;
-  // What to do.
+  // What to do, with the amount in place of each ingredient named in curly brackets
+  // (RecipeStep.text), at the servings being cooked.
   string text = 2;
   // The step's timer rule, as stored on the recipe.
   mise.recipes.v1.StepTiming timing = 3;

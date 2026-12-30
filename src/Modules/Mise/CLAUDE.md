@@ -14,8 +14,9 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `async OnInitializedAsync` renders once *before* it completes: guard markup that needs loaded state.
 - **Offline** — `assets/worker.js` names the pages and data to keep, `assets/js/waits.js` the forms that can wait. `/mise/cook`, the
   start sheet, cook mode and `/mise/plan/{week}/add` are `offline-cook.html` + `js/offline-cook.js` offline, whose sums are
-  `js/cook-calc.js`: a copy of `CookPlanner`, `RoastCalculator`, `StepIngredients`, `QuantityFormatter` and `CookPlanText`. **Change
-  both together** (`CookCalculatorTests` compares them).
+  `js/cook-calc.js`: a copy of `CookPlanner`, `RoastCalculator`, `StepIngredients`, `QuantityFormatter`, `AmountText`, `StepText`
+  and `CookPlanText`. **Change both together** (`CookCalculatorTests` compares them). `/offline/recipes/{id}` isn't quite the API's recipe: a step that names an
+  ingredient has plain words as `text` and what's written as `written` (`OfflineEndpoints.ToKeep`), so scripts from before a deploy never show a bracket.
 - **Data** — `MiseDbContext` with snake_case tables; migrations apply at boot. Tag search uses a mapped
   `array_to_string` because EF can't translate predicates over the `text[]` column.
 - **Settings** — `MiseSettings` (`/docs/adr/0019`): what a home, a person or a screen may choose, each usually what Mise always did; figures below are the usual ones. Read
@@ -109,11 +110,17 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   A step may name an `appliance` (oven, air fryer) and `celsius` (0 = as it is). `CookPlanner.Heat` follows each appliance through a
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
-- **Over several days** — ADR-0010. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
+- **Over several days** — ADR-0011. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
   zone) places them back from the serve time and `CookPlannerOverDays` plans the steps, mirrored in `cook-calc.js`. Parts are worked out on read (`MealParts`): only "moved to" and
   "done at" are stored (`meal_entry_parts`). `Week.early_parts` are the ones done that week for any later meal; the plan shows them on their own day (`DayPlan.Parts`, `PartCard`, `AheadToday`), the list says
   `needed_by`, and the kind `early_steps` reminds. Too late says `ready_from` and never blocks. A cook session **rests** between parts (`CookSession.resting`, `CookResting`): it isn't "Cooking now",
   and claiming the next part's first step wakes it. `LongWaitPhrases` only offers "Make it a long wait" in the editor.
+- **Two measures** — ADR-0010. "500 g flour (4 cups)": a line's `second_quantity`/`second_unit` are the first amount measured another way. The line decides which is first: no setting.
+  `SecondMeasure` reads one from brackets only when sure (not each, pack, per, range, drained or "made from"). Both scale (`AmountText.Scaled`); shopping, packs and the pantry use the first only.
+  `AmountText` is the only thing that says an amount ("4 cups", "1 cup", "1.13 kg", never "0"): use it, or `Partials/Amounts.razor`, on a screen.
+- **Amounts in steps** — ADR-0010. `Dissolve the {yeast}.` reads "Dissolve the 3 g (1 tsp) yeast." (`StepText`). `RecipeStep.text` is as written, for the editor; **show people** `shown_text`, a plan's
+  `CookStep.text` (scaled) or `StepText.Show`, never `text`. An unknown or unclear name is refused on save; one that goes missing later reads as the name.
+- **Reading old lines again** — `dotnet run --project tools/Mise.ReadAgain` takes lines, or a COPY of what's stored, on stdin and lists what would read differently. It changes nothing; how to feed it is at the top of its `Program.cs`.
 - **Reading a line** — `IngredientParser` keeps the line as written; `IngredientPreparation` puts what the cook does in the note ("chopped almonds" is almonds, chopped) and leaves forms it's bought in (ground, shredded, roasted, canned).
 - **Pick from these** — an ingredient line may sit in a `pick_group` (`picked_by_default` or offered); in the ingredients box a
   `Pick from Vegetables:` line starts a group and `?` marks one offered. `Pick one from Chicken:` (`pick_one`) is one thing or another: exactly one is used, the usual unless another is picked (picks that don't mention the group still buy it; boxes marked `data-pick-one` untick each other). `IngredientChoices` spots "thighs or breast" lines and the editor offers "Make this a choice", never by itself. `IngredientPicking` is the one rule (mirrored in `cook-calc.js`):

@@ -402,6 +402,9 @@ input.switch:disabled { cursor: not-allowed; opacity: 0.5; }
 .recipe-eaters__people .person-toggle { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .recipe-eaters__people .avatar--alert { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--danger); }
 .recipe-eaters__serves { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: var(--s3); }
+.ing__second { font-weight: 400; color: var(--muted); white-space: nowrap; }
+/* Two measures need the room: "500 g · 4 cups". Each stays whole, and the second goes below when it doesn't fit. */
+.ingredient-list:has(.ing__second) .ing__qty, #cook-live:has(.cook-ing .ing__second) .ing__qty { width: 128px; }
 .ing__name { min-width: 0; overflow-wrap: anywhere; }
 .ing__warn { margin-left: auto; align-self: center; flex: 0 1 auto; min-width: 0; max-width: 50%; white-space: normal; overflow-wrap: anywhere; }
 .tile__warn { display: inline-flex; align-items: center; color: var(--danger); }
@@ -601,6 +604,10 @@ dialog.panel-dialog { overflow: hidden; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
 .method__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 4px; }
 .roast-guide__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--s2); }
+/* Over the page's own padding (:scope), which a sticky bar otherwise stops short of, letting the method show below it. */
+.actionbar.only-phone { bottom: calc(-1 * var(--s6)); margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s6)); }
+/* Where the sheets open, over everything: no gap for it below the bar. */
+.recipe-page + #panel-host { position: absolute; }
 .actionbar > .btn { flex: 1; }
 .actionbar > .btn--primary { flex: 1.4; }
 .add-to-plan__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
@@ -627,6 +634,11 @@ dialog.panel-dialog { overflow: hidden; }
 .steps-editor__add { align-self: flex-start; }
 /* "Sounds like it waits 2 to 3 days in the fridge": offered under a step, never done by itself. */
 .steps-editor__offer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.step-amounts { border: 1px solid var(--border); border-radius: var(--r-md); margin: var(--s2) 0 0; padding: var(--s3); min-width: 0; }
+.step-amounts > legend { padding: 0 var(--s1); }
+.step-amounts > p { margin: 0 0 var(--s2); }
+.step-amounts__pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: end; }
+.step-amounts__pick > .btn { grid-column: 1 / -1; justify-self: start; }
 .rule-picker > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
 .rule-picker > summary::-webkit-details-marker { display: none; }
 .rule-picker > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-pill); }
@@ -715,7 +727,7 @@ ul.list { list-style: none; margin: 0; padding: 0; }
 .cook-resting { display: flex; flex-direction: column; gap: var(--s4); }
 .cook-steplist__part { list-style: none; padding: var(--s3) 0 0; }
 .cook-resting-card .cook-now__end { flex-basis: 100%; }
-/* What's done ahead for a meal on a later day (ADR-0010). */
+/* What's done ahead for a meal on a later day (ADR-0011). */
 .ahead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s4); background: var(--card); border: 1.5px solid var(--border); border-radius: var(--r-md); }
 .ahead__what { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .tile__ahead { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; }

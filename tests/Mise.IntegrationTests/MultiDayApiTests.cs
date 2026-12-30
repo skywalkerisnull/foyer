@@ -12,7 +12,7 @@ using Mise.Server.Notifications;
 
 namespace Mise.IntegrationTests;
 
-/// <summary>Recipes that take several days (Mise's ADR-0010): their parts on the plan, the shopping list, reminders and cooking, over REST.</summary>
+/// <summary>Recipes that take several days (Mise's ADR-0011): their parts on the plan, the shopping list, reminders and cooking, over REST.</summary>
 [Collection(MiseCollection.Third)]
 public class MultiDayApiTests(MiseFixture fixture)
 {
@@ -57,7 +57,7 @@ public class MultiDayApiTests(MiseFixture fixture)
             ingredients = new object[] { new { name = "bakers flour", quantity = 500.0, unit = "g" }, new { name = "dry yeast", quantity = 3.0, unit = "g" }, new { name = "mozzarella", quantity = 250.0, unit = "g" } },
             method = new[]
             {
-                Fixed("Mix the bakers flour and dry yeast with water.", 20), Fixed("Knead it, then leave it to rise.", 70),
+                Fixed("Mix the {bakers flour} and {dry yeast} with water.", 20), Fixed("Knead it, then leave it to rise.", 70),
                 Wait("Divide into balls and refrigerate.", 3 * 1440, 2 * 1440, 0, "Make the dough"),
                 Fixed("Take the dough out.", 120), Fixed("Shape it and top with the mozzarella.", 30), Fixed("Bake.", 10),
             },
@@ -207,6 +207,7 @@ public class MultiDayApiTests(MiseFixture fixture)
         var session = await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/cook-sessions", new { mealEntryId = id }, Ct));
         var url = $"/mise/v1/cook-sessions/{session["id"]}";
         Assert.False(session["resting"]?.GetValue<bool>() ?? false);
+        Assert.Equal("Mix the 500 g bakers flour and 3 g dry yeast with water.", Str(session["plan"]!["steps"]![0]!["text"]));
         Assert.Equal(Local(date, 23, 0), At(session["plan"]!["serveTime"]));
         Assert.Equal([1, 1, 1, 2, 2, 2], session["plan"]!["steps"]!.AsArray().Select(s => s!["part"]!.GetValue<int>()));
         // It can't be said to be done on the plan while it's being cooked.

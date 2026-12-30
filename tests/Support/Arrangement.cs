@@ -183,7 +183,7 @@ public sealed class Recorded : IPushTransport
     /// <summary>How long each may wait for its phone.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<TimeSpan> Lives { get; } = new();
 
-    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    public Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, ModuleInfo? from, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         Sent.Enqueue((device.Endpoint, notice));
         Lives.Enqueue(timeToLive);

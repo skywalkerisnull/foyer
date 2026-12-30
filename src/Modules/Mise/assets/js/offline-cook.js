@@ -103,7 +103,7 @@
     var mine = Object.values(cooks());
     var shared = data.sessions.filter(function (s) { return !mine.some(function (c) { return c.sessionId === s.id; }); });
     var html = heading('Cook');
-    // What's between two of its parts isn't being cooked now (ADR-0010).
+    // What's between two of its parts isn't being cooked now (ADR-0011).
     var where = function (c) { return c.sessionId ? '/mise/cook/sessions/' + c.sessionId : '/mise/cook/offline?id=' + c.id; };
     var going = mine.filter(function (c) { return !restOf(c); }).map(function (c) { return row(where(c), c.title, doneCount(c), 'Flame'); })
       .concat(shared.filter(function (s) { return !s.resting; }).map(function (s) { return row('/mise/cook/sessions/' + s.id, s.title, 'Carry on from what this phone last saw', 'Flame'); }));
@@ -161,7 +161,7 @@
 
   // When a meal with no time of its own is taken to be eaten (MealParts.Usually); dinner is as the home says.
   var USUAL = { MEAL_SLOT_BREAKFAST: '07:30', MEAL_SLOT_LUNCH: '12:30', MEAL_SLOT_SNACKS: '15:00', MEAL_SLOT_SUPPER: '20:30' };
-  // Cooked over days (ADR-0010): the sheet asks the day too, and which part you're up to.
+  // Cooked over days (ADR-0011): the sheet asks the day too, and which part you're up to.
   function overDays() { return calc.splits(sheet.recipe) || (sheet.whole && sheet.dishes.some(function (d) { return calc.splits(d.recipe); })); }
   function known(entry) {
     return ((entry && entry.parts) || []).map(function (p) { return { number: p.number, doneAt: p.doneTime ? Date.parse(p.doneTime) : null, movedTo: p.moved ? Date.parse(p.startTime) : null }; }).filter(function (k) { return k.doneAt || k.movedTo; });
@@ -399,7 +399,7 @@
   }
   function needsList(lines) {
     return '<ul class="ingredient-list">' + lines.map(function (i) {
-      return '<li class="ing"><span class="ing__qty">' + esc(calc.amount(i)) + '</span><span class="ing__name">' + esc(i.name) + (i.note ? '<span class="muted">, ' + esc(i.note) + '</span>' : '') + '</span></li>';
+      return '<li class="ing"><span class="ing__qty">' + amounts(i) + '</span><span class="ing__name">' + esc(i.name) + (i.note ? '<span class="muted">, ' + esc(i.note) + '</span>' : '') + '</span></li>';
     }).join('') + '</ul>';
   }
   function timeline(rows, now) {
@@ -637,10 +637,12 @@
     return '<nav class="cook-nav" aria-label="Steps">' + (step > 1 ? act('step', step - 1, 'Previous', 'btn--ghost', { before: 'ChevronLeft' }) : '<span></span>')
       + act('view', 'steps', 'All steps', 'btn--ghost', { before: 'List' }) + act('next', step, isWait(cook.plan.steps[step - 1]) && !cook.done[step] ? 'Done for now' : canFinish() ? 'Finish' : step >= total ? 'Done' : 'Next', 'btn--primary', { after: step >= total ? 'Check' : 'ChevronRight' }) + '</nav>';
   }
+  // As Amounts.razor: "3 g · 1 tsp", the second lighter.
+  function amounts(line) { return esc(calc.amount(line)) + (calc.second(line) ? ' <span class="ing__second">· ' + esc(calc.second(line)) + '</span>' : ''); }
   function tick(index) {
-    var line = cook.plan.ingredients[index], on = !!cook.ticks[index], from = calc.scaledFrom(line, calc.scaleOf(cook.plan, index)), amount = calc.amount(line);
+    var line = cook.plan.ingredients[index], on = !!cook.ticks[index], from = calc.scaledFrom(line, calc.scaleOf(cook.plan, index)), amount = amounts(line);
     return '<button type="button" class="row cook-tick' + (on ? ' row--done' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="tick" data-value="' + index + '" id="oc-tick-' + index + '"><span class="check' + (on ? ' check--on' : '') + '">' + (on ? icon('Check', 16) : '')
-      + '</span><span class="row__body"><span class="row__title">' + esc((amount ? amount + ' ' : '') + line.name + (line.note ? ', ' + line.note : '')) + '</span>' + (from ? '<span class="row__sub">' + esc(from) + '</span>' : '') + '</span></button>';
+      + '</span><span class="row__body"><span class="row__title">' + (amount ? amount + ' ' : '') + esc(line.name + (line.note ? ', ' + line.note : '')) + '</span>' + (from ? '<span class="row__sub">' + esc(from) + '</span>' : '') + '</span></button>';
   }
   function single() { return '<div class="cook-nav cook-nav--single">' + act('view', 'step', 'Back to step ' + step, 'btn--primary btn--lg btn--block') + '</div>'; }
   function stepsView() {

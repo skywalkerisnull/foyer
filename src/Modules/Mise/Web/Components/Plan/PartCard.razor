@@ -1,6 +1,6 @@
 @inject IZones Zones
 @inject TimeProvider Clock
-@* One thing done ahead for a meal on a later day (ADR-0010): what and when, "Start cooking" (or back to the cook that's under way), "Done" and when
+@* One thing done ahead for a meal on a later day (ADR-0011): what and when, "Start cooking" (or back to the cook that's under way), "Done" and when
    to do it. Every form is a plan action (PlanForm); anyone in the household may. *@
 <div class="@Css.Join("card card--plain entry part", Part.DoneTime is null ? null : "part--done")" data-part="@($"{Part.EntryId}:{Part.Number}")">
     <div class="entry__head">

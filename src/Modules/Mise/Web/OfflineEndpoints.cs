@@ -105,7 +105,7 @@ internal static class OfflineEndpoints
         app.MapGet("/offline/recipes/{id}", async (string id, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            return await api.GetRecipeAsync(id, ct) is { } recipe ? Results.Text(Json.Format(recipe), "application/json") : Results.NotFound();
+            return await api.GetRecipeAsync(id, ct) is { } recipe ? Results.Text(ToKeep(recipe).ToJsonString(), "application/json") : Results.NotFound();
         }).RequireAuthorization(MisePolicies.Member);
 
         // A cook started on the phone carries on at this address once Mise is back. The page itself holds nothing of ours.
@@ -114,6 +114,24 @@ internal static class OfflineEndpoints
             http.Response.Headers.CacheControl = "no-cache";
             return Results.Stream(OfflinePage.CreateReadStream(), "text/html; charset=utf-8");
         }).RequireAuthorization(MisePolicies.Member);
+    }
+
+    /// <summary>
+    /// The recipe as the API gives it, but for steps that name an ingredient's amount (<see cref="Recipes.StepText"/>): their <c>text</c> is only
+    /// words, and what's written is beside it. A phone may save this while it still has the scripts from before a deploy, which show the text.
+    /// </summary>
+    internal static JsonNode ToKeep(Contracts.Recipes.V1.Recipe recipe)
+    {
+        var json = JsonNode.Parse(Json.Format(recipe))!;
+        foreach (var step in json["method"]!.AsArray())
+        {
+            var written = step!["text"]!.GetValue<string>();
+            if (Recipes.StepText.Plain(written) is var plain && plain == written) continue;
+            step["text"] = plain;
+            step["written"] = written;
+        }
+
+        return json;
     }
 
     private static JsonArray Array(IEnumerable<IMessage> messages) => new([.. messages.Select(m => JsonNode.Parse(Json.Format(m)))]);

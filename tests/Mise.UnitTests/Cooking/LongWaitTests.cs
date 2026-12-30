@@ -4,7 +4,7 @@ using Mise.Server.Cooking;
 
 namespace Mise.UnitTests.Cooking;
 
-/// <summary>Recipes that go over days (ADR-0010): split at their long waits, each hands-on part on its own day.</summary>
+/// <summary>Recipes that go over days (ADR-0011): split at their long waits, each hands-on part on its own day.</summary>
 public class LongWaitTests
 {
     private static readonly TimeZoneInfo Brisbane = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");
@@ -40,6 +40,18 @@ public class LongWaitTests
         Step("Mix the flour, water and yeast.", 5), Step("Rest.", 20), Step("Knead.", 10), Step("Rest again.", 60), Step("Divide into balls."),
         Wait("Into the fridge.", 3 * Day, 2 * Day, 3 * Day, "Make the dough"),
         Step("Take the balls out.", 120), Step("Shape them.", 20), Step("Bake.", 10, 250));
+
+    [Fact]
+    public void Amounts_in_the_words_of_any_part_are_said_for_the_servings()
+    {
+        var recipe = Pizza();
+        recipe.Ingredients.Add(new Ingredient { Name = "flour", Quantity = 500, Unit = "g" });
+        recipe.Method[0].Text = "Mix the {flour} and water.";
+        recipe.Method[7].Text = "Shape them on the {flour}.";
+        var plan = CookPlanner.Plan(Input(recipe, At(19, 18, 30), At(14, 9)) with { Servings = 8 });
+        Assert.Equal(["Mix the 1 kg flour and water.", "Shape them on the 1 kg flour."], [plan.Steps[0].Text, plan.Steps[7].Text]);
+        Assert.Equal([0], plan.Steps[0].IngredientIndexes);
+    }
 
     private static CookPlanInput Input(Recipe recipe, DateTimeOffset? serve, DateTimeOffset now, DateTimeOffset? start = null, TimeZoneInfo? zone = null, int from = 1, params PartKnown[] known) =>
         new(recipe, null, 4, 0, Doneness.Unspecified, serve, start, now) { Days = new OverDays { Zone = zone ?? Brisbane, EarlyAt = new(18, 0), EatAt = new(18, 30), From = from, Known = known } };

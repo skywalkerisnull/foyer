@@ -163,6 +163,8 @@ public static class CookText
         foreach (var mark in new[] { ",", " and ", "." })
         {
             var i = t.IndexOf(mark, StringComparison.Ordinal);
+            // The dot in "1.1 kg" ends nothing.
+            while (mark == "." && i >= 0 && i + 1 < t.Length && char.IsAsciiDigit(t[i + 1])) i = t.IndexOf(mark, i + 1, StringComparison.Ordinal);
             if (i > 0 && i < cut) cut = i;
         }
 
@@ -228,21 +230,23 @@ public static class CookText
         return $"{session.TickedIngredients.Count(i => i >= 0 && i < count)} of {count} ticked";
     }
 
-    /// <summary>A scaled quantity as a cook reads it: "1.1 kg" (from 1125 g), "4½ tbsp", "2"; "" with no quantity.</summary>
-    public static string Amount(Ingredient ingredient) => ingredient.HasQuantity ? Amount(ingredient.Quantity, ingredient.Unit) : "";
+    /// <summary>A scaled quantity as a cook reads it: "1.13 kg" (from 1125 g), "4½ tbsp", "2"; "" with no quantity.</summary>
+    public static string Amount(Ingredient ingredient) => AmountText.First(ingredient);
 
-    /// <summary>"1.1 kg beef mince", "parmesan, to serve".</summary>
+    /// <summary>"1.13 kg beef mince", "3 g · 1 tsp dry yeast", "parmesan, to serve".</summary>
     public static string IngredientLine(Ingredient ingredient)
     {
-        var amount = Amount(ingredient);
-        var name = ingredient.Note.Length > 0 ? $"{ingredient.Name}, {ingredient.Note}" : ingredient.Name;
-        return amount.Length > 0 ? $"{amount} {name}" : name;
+        var amount = AmountText.Both(ingredient);
+        return amount.Length > 0 ? $"{amount} {IngredientName(ingredient)}" : IngredientName(ingredient);
     }
 
-    /// <summary>"×2.25 of 500 g": what the scaled line was in the recipe. "" at the recipe's own size or with no quantity.</summary>
+    /// <summary>"parmesan, to serve": the line without its amounts.</summary>
+    public static string IngredientName(Ingredient ingredient) => ingredient.Note.Length > 0 ? $"{ingredient.Name}, {ingredient.Note}" : ingredient.Name;
+
+    /// <summary>"×2.25 of 500 g", "×2 of 1½ g · ½ tsp": what the scaled line was in the recipe. "" at the recipe's own size or with no quantity.</summary>
     public static string ScaledFrom(Ingredient ingredient, double scale) =>
         !ingredient.HasQuantity || scale <= 0 || Math.Abs(scale - 1) < 0.0001 ? ""
-        : $"×{Number(scale)} of {Amount(ingredient.Quantity / scale, ingredient.Unit)}";
+        : $"×{Number(scale)} of {AmountText.Both(AmountText.Scaled(ingredient, 1 / scale))}";
 
     /// <summary>The next button: "Next: stir in tomato paste", or "Done" on the last step.</summary>
     public static string NextLabel(CookPlan plan, int n)
@@ -303,15 +307,6 @@ public static class CookText
     private static string Plural(int n, string unit) => n == 1 ? $"1 {unit}" : $"{n} {unit}s";
 
     private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
-
-    private static string Amount(double quantity, string unit)
-    {
-        var u = (unit ?? "").Trim();
-        if (u == "g" && quantity >= 1000) return $"{(quantity / 1000).ToString("0.#", CultureInfo.InvariantCulture)} kg";
-        if (u == "ml" && quantity >= 1000) return $"{(quantity / 1000).ToString("0.#", CultureInfo.InvariantCulture)} L";
-        var q = QuantityFormatter.Format(quantity);
-        return u.Length == 0 ? q : $"{q} {u}";
-    }
 
     // "1 to 3", "1 to 3 and 5", "1, 2 and 4".
     private static string Ranges(IReadOnlyList<int> numbers)

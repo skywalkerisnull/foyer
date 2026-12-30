@@ -223,4 +223,23 @@ public class RecipeFormTests
         Assert.Equal((shortest, longest), (back.ShortestMinutes is 0 ? best : back.ShortestMinutes, back.LongestMinutes is 0 ? best : back.LongestMinutes));
         Assert.Equal(("Make the dough", WaitPlace.Bench), (back.PartName, back.WaitPlace));
     }
+
+    [Fact]
+    public void Putting_an_amount_in_a_step_changes_only_that_step()
+    {
+        var form = Rows(Row("Rub in the butter", StepTimingKind.Fixed, 5), Row("Add the flour"));
+        form.IngredientsText = "100 g butter\n500 g plain flour (4 cups)";
+        (form.Command, form.AmountOf, form.AmountStep) = (RecipeForm.AmountCommand, "plain flour", 2);
+
+        Assert.True(form.ApplyCommand());
+        Assert.Equal([("Rub in the butter", StepTimingKind.Fixed, 5), ("Add the {flour}", StepTimingKind.None, null)], Shape(form));
+
+        // Nothing chosen, or a step that isn't there: nothing changes, and nothing is saved.
+        foreach (var (of, step) in new[] { ((string?)null, (int?)1), ("butter", 9), ("butter", null) })
+        {
+            (form.Command, form.AmountOf, form.AmountStep) = (RecipeForm.AmountCommand, of, step);
+            Assert.True(form.ApplyCommand());
+            Assert.Equal(["Rub in the butter", "Add the {flour}"], form.Steps.Select(s => s.Text));
+        }
+    }
 }

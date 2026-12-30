@@ -187,6 +187,23 @@ public class McpTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task A_second_measure_and_a_steps_amounts_are_kept_whichever_way_the_step_is_given_back()
+    {
+        await using var client = await ConnectAsync("parent");
+        var made = await ReadAsync(client, "create_recipe", new { title = $"Loaf {Guid.NewGuid():N}", servings = 2, ingredients = new[] { "500 g flour (4 cups)" }, steps = new[] { new { text = "Whisk the {flour}.", minutes = 5 } } });
+        var id = (string)made["id"]!;
+
+        var recipe = await ReadAsync(client, "get_recipe", new { recipeId = id });
+        Assert.Contains("\"secondQuantity\"", recipe.ToJsonString(), StringComparison.Ordinal);
+        Assert.Contains("Whisk the 500 g (4 cups) flour.", System.Text.RegularExpressions.Regex.Unescape(recipe.ToJsonString()), StringComparison.Ordinal);
+
+        // As it was read out: it's still the flour by name.
+        await ReadAsync(client, "update_recipe", new { recipeId = id, steps = new[] { new { text = "Whisk the 500 g (4 cups) flour.", minutes = 5 }, new { text = "Bake.", minutes = 0 } } });
+        var after = (await ReadAsync(client, "get_recipe", new { recipeId = id })).ToJsonString();
+        Assert.Contains("Whisk the {flour}.", after, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Refusals_are_said_in_words_the_assistant_can_act_on()
     {
         await using var parent = await ConnectAsync("parent");

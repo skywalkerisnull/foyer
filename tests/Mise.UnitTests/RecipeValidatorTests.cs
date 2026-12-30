@@ -7,6 +7,47 @@ public class RecipeValidatorTests
 {
     private static Recipe Valid() => new() { Title = "Pancakes", Servings = 4 };
 
+    [Theory]
+    [InlineData("1.5 g dry yeast (½ tsp)", null)]
+    [InlineData("- | 0.5 tsp", "Give yeast a first amount before a second.")]
+    [InlineData("1 g | 0 tsp", "The second amount of yeast must be more than 0.")]
+    [InlineData("1 g | 0.00001 tsp", "The second amount of yeast must be more than 0.")]
+    [InlineData("1 g | 1 ", "Give the second amount of yeast a unit, like cups.")]
+    [InlineData("1 g | - tsp", "Say how many tsp of yeast, or leave the second amount out.")]
+    public void A_second_amount_needs_a_first_a_number_and_a_unit(string line, string? problem)
+    {
+        var r = Valid();
+        if (line.Split(" | ") is [var first, var second])
+        {
+            var i = new Ingredient { Name = "yeast", Unit = first == "-" ? "" : "g", SecondUnit = second.Split(' ')[1] };
+            if (first != "-") i.Quantity = 1;
+            if (second[0] != '-') i.SecondQuantity = double.Parse(second.Split(' ')[0], System.Globalization.CultureInfo.InvariantCulture);
+            r.Ingredients.Add(i);
+        }
+        else
+        {
+            r.Ingredients.Add(IngredientParser.Parse(line));
+        }
+
+        Assert.Equal(problem, RecipeValidator.Validate(r).GetValueOrDefault("ingredients"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_step_that_names_no_ingredient_is_refused_by_its_number(bool method)
+    {
+        var r = Valid();
+        r.Ingredients.Add(IngredientParser.Parse("500 g flour (4 cups)"));
+        foreach (var text in new[] { "Sift the {flour}.", " ", "Add {yeast}." })
+        {
+            if (method) r.Method.Add(new RecipeStep { Text = text });
+            else r.Steps.Add(text);
+        }
+
+        Assert.StartsWith("Step 2: “{yeast}” isn't one of the ingredients.", RecipeValidator.Validate(r)["method"], StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_minimal_recipe_is_valid() => Assert.Empty(RecipeValidator.Validate(Valid()));
 

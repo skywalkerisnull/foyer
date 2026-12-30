@@ -7,7 +7,7 @@ using static Microsoft.Playwright.Assertions;
 
 namespace Mise.EndToEndTests;
 
-/// <summary>Something cooked over days (ADR-0010): written, planned, started, left in the fridge and carried on with, on a phone in light and dark, without
+/// <summary>Something cooked over days (ADR-0011): written, planned, started, left in the fridge and carried on with, on a phone in light and dark, without
 /// JavaScript and away from home.</summary>
 [Collection(E2eCollection.Name)]
 public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
@@ -46,7 +46,7 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
             ingredients = new object[] { new { name = "bakers flour", quantity = 500.0, unit = "g" }, new { name = "buttermilk", quantity = 300.0, unit = "ml" }, new { name = "mozzarella", quantity = 250.0, unit = "g" } },
             method = new[]
             {
-                Fixed("Mix the bakers flour with the buttermilk and knead it.", 30), Fixed("Rest, then divide into balls.", 60),
+                Fixed("Mix the {bakers flour} with the {buttermilk} and knead it.", 30), Fixed("Rest, then divide into balls.", 60),
                 new { text = "Put the balls in the fridge.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 4320, shortestMinutes = 2880, longestMinutes = 4320, waitPlace = "WAIT_PLACE_FRIDGE", partName = "Make the dough" } },
                 Fixed("Take the balls out of the fridge.", 120), Fixed("Shape them and top with the mozzarella.", 30), Fixed("Bake.", 10),
             },

@@ -72,7 +72,7 @@ public class CookingComponentTests
         var needs = (await Panel(model)).QuerySelector("#prep-preview .start-needs")!;
         Assert.Equal("What you'll need", needs.QuerySelector("h3")!.TextContent);
         Assert.Equal(model.Plan!.Ingredients.Count, needs.QuerySelectorAll(".ing").Length);
-        Assert.Contains(needs.QuerySelectorAll(".ing"), i => i.TextContent.Contains("1.1 kg", StringComparison.Ordinal) && i.TextContent.Contains("mince", StringComparison.Ordinal));
+        Assert.Contains(needs.QuerySelectorAll(".ing"), i => i.TextContent.Contains("1.13 kg", StringComparison.Ordinal) && i.TextContent.Contains("mince", StringComparison.Ordinal));
         Assert.Empty(needs.QuerySelectorAll("h4"));
 
         // A whole meal: each dish's under its own name.

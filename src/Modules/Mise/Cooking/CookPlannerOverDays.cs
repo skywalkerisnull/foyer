@@ -5,7 +5,7 @@ using Mise.Contracts.Recipes.V1;
 namespace Mise.Server.Cooking;
 
 /// <summary>
-/// A recipe with long waits (ADR-0010): split at them into hands-on parts, each laid out back from its own end as a whole recipe is from the serve time,
+/// A recipe with long waits (ADR-0011): split at them into hands-on parts, each laid out back from its own end as a whole recipe is from the serve time,
 /// and placed on its day by <see cref="PartSchedule"/>. A wait's step belongs to the part before it: it starts when that part's hands-on steps are over.
 /// </summary>
 public static partial class CookPlanner
@@ -51,7 +51,7 @@ public static partial class CookPlanner
         var part = parts[p];
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
         var roast = profile is null || p != roastPart ? null : RoastCalculator.Plan(profile, grams, input.Doneness, end, input.Heats);
-        var steps = Enumerable.Range(part.From, part.To - part.From).Select(i => Time(i + 1, recipe.Method[i], profile, roast, grams)).ToList();
+        var steps = Enumerable.Range(part.From, part.To - part.From).Select(i => Time(i + 1, recipe.Method[i], recipe.Method[i].Text, profile, roast, grams)).ToList();
         var starts = new DateTimeOffset[steps.Count];
         var cursor = end;
         for (var i = steps.Count - 1; i >= 0; i--)
@@ -121,6 +121,7 @@ public static partial class CookPlanner
             foreach (var (step, start) in laid.Steps)
             {
                 step.Step.Part = p + 1;
+                step.Step.Text = Recipes.StepText.Show(step.Step.Text, input.Recipe.Ingredients, scale, input.Picks);
                 steps.Add(step);
                 starts.Add(start);
             }

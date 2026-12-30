@@ -1,0 +1,43 @@
+@* Under the editor's steps: puts an ingredient's amount in a step, as its name in curly brackets (ADR-0010). A submit button like the
+   rows' own, so it works as a plain form post; htmx swaps in the steps. Typing in the ingredients box brings the names up to date. *@
+<fieldset id="step-amounts" class="step-amounts" hx-swap-oob="@(Oob ? "true" : null)">
+    <legend class="t-h3">Amounts in the steps</legend>
+    @if (names.Count == 0)
+    {
+        <p class="t-small muted">Write the ingredients first. Then a step can say how much of one it takes, and the amount changes with the servings.</p>
+        <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm" name="Form.Command" value="@RecipeForm.AmountCommand" formnovalidate id="step-amounts-show" @attributes="StepsEditor.Htmx">Show the ingredients</Button>
+    }
+    else
+    {
+        <p class="t-small muted" id="step-amounts-hint">Put an ingredient in a step and it says how much, whatever the servings. In the step it looks like @($"{{{names[0]}}}"): you can type that too.</p>
+        <div class="step-amounts__pick">
+            <SelectField Id="amount-of" Label="Ingredient">
+                <select id="amount-of" name="Form.AmountOf" class="select" aria-describedby="step-amounts-hint">
+                    <option value="">Choose one</option>
+                    @foreach (var name in names) { <option value="@name">@name</option> }
+                </select>
+            </SelectField>
+            <SelectField Id="amount-step" Label="Step">
+                <select id="amount-step" name="Form.AmountStep" class="select">
+                    @for (var n = 1; n <= StepCount; n++) { <option value="@n" selected="@(n == Step)">Step @n</option> }
+                </select>
+            </SelectField>
+            <Button Variant="ButtonVariant.Secondary" name="Form.Command" value="@RecipeForm.AmountCommand" formnovalidate id="step-amounts-add" @attributes="StepsEditor.Htmx">Put it in</Button>
+        </div>
+    }
+</fieldset>
+
+@code {
+    /// <summary>The recipe's lines as they read now.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Ingredient> Ingredients { get; set; } = [];
+    [Parameter] public int StepCount { get; set; }
+    /// <summary>The step chosen last, from 1.</summary>
+    [Parameter] public int Step { get; set; }
+    [Parameter] public bool Oob { get; set; }
+
+    private IReadOnlyList<string> names = [];
+
+    // Only what has an amount to say, and a name that's no other's.
+    protected override void OnParametersSet() =>
+        names = [.. Ingredients.Where(i => i.HasQuantity).Select(i => StepText.NameOf(i, Ingredients)).OfType<string>().Distinct()];
+}

@@ -220,7 +220,7 @@
 
         @if (Model.Parts.Count > 0)
         {
-            @* Over days (ADR-0010): what's to do now. Those before it are taken as done, so the last part can be cooked without having said a word about the first. *@
+            @* Over days (ADR-0011): what's to do now. Those before it are taken as done, so the last part can be cooked without having said a word about the first. *@
             <fieldset class="field start-sheet__parts" aria-labelledby="start-parts">
                 <span class="field__label" id="start-parts">Where are you up to?</span>
                 @foreach (var part in Model.Parts)

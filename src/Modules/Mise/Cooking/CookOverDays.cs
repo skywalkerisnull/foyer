@@ -6,7 +6,7 @@ using Mise.Server.Plans;
 
 namespace Mise.Server.Cooking;
 
-/// <summary>Cooking what goes over days (ADR-0010): which part to start at, and what a planned meal knows of its parts.</summary>
+/// <summary>Cooking what goes over days (ADR-0011): which part to start at, and what a planned meal knows of its parts.</summary>
 public static class CookOverDays
 {
     /// <summary>A meal's own moved and done parts, by the meal or dish they're of.</summary>

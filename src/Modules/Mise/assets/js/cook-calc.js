@@ -2,7 +2,8 @@
 // of the server's rules, taking and giving the API's own JSON:
 //   plan, needsWeight, donenessError  Cooking/CookPlanner      roast            Cooking/RoastCalculator
 //   stepIngredients                   Cooking/StepIngredients  quantity         Recipes/QuantityFormatter
-//   rows, scaleText, summary …        Web/CookPlanText         amount, clause … Web/CookText
+//   amount, second, inWords, scaled   Recipes/AmountText       stepText         Recipes/StepText
+//   rows, scaleText, summary …        Web/CookPlanText         clause …         Web/CookText
 // The server's is the rule: change both together. CookCalculatorTests asks both the same questions and compares.
 (function () {
   'use strict';
@@ -36,30 +37,57 @@
   function kg(grams) { return text(grams / 1000, 3); }
 
   var FRACTIONS = [[0.125, '⅛'], [0.25, '¼'], [1 / 3, '⅓'], [0.375, '⅜'], [0.5, '½'], [0.625, '⅝'], [2 / 3, '⅔'], [0.75, '¾'], [0.875, '⅞']];
+  function near(q, parts) { return evenly(digits(q * parts)) / parts; }
   function quantity(value) {
     var q = digits(value);
-    if (q <= 0) return '';
+    if (value <= 0) return '';
     if (q >= 10) return String(evenly(q));
+    if (q < 0.01) return String(Math.max(0.0001, near(q, q < 0.001 ? 10000 : 1000)));
     var whole = Math.trunc(q);
-    var part = digits(q - whole);
-    if (part < 0.02) return String(whole);
+    var part = Number((q - whole).toFixed(10));
+    if (whole > 0 && part < 0.02) return String(whole);
     if (part > 0.98) return String(whole + 1);
     for (var i = 0; i < FRACTIONS.length; i++) {
-      if (Math.abs(part - FRACTIONS[i][0]) < 0.02) return (whole === 0 ? '' : whole) + FRACTIONS[i][1];
+      if (digits(Math.abs(part - FRACTIONS[i][0])) < 0.02) return (whole === 0 ? '' : whole) + FRACTIONS[i][1];
     }
-    return String(Number(value.toFixed(2))); // from the number's exact value, as decimal does: 0.025 is a hair over, so 0.03
+    return String(near(q, 100));
   }
 
+  // One of it → several. Measures written short (g, ml, tsp …) never change.
+  var SEVERAL = { cup: 'cups', clove: 'cloves', can: 'cans', tin: 'tins', pinch: 'pinches', bunch: 'bunches', slice: 'slices', sprig: 'sprigs', handful: 'handfuls',
+    packet: 'packets', sachet: 'sachets', stalk: 'stalks', sheet: 'sheets', piece: 'pieces', stick: 'sticks', head: 'heads', bulb: 'bulbs', fillet:
+    'fillets', rasher: 'rashers', knob: 'knobs', dash: 'dashes', drop: 'drops', jar: 'jars', bottle: 'bottles', box: 'boxes', bag: 'bags', leaf:
+    'leaves', loaf: 'loaves', punnet: 'punnets', scoop: 'scoops' };
+  var ONE = {};
+  Object.keys(SEVERAL).forEach(function (u) { ONE[SEVERAL[u]] = u; });
+  function unitFor(value, unit) {
+    var names = value < 1 || quantity(value) === '1' ? ONE : SEVERAL, key = unit.toLowerCase();
+    return Object.prototype.hasOwnProperty.call(names, key) ? names[key] : unit;
+  }
   function amountOf(value, unit) {
-    var u = (unit || '').trim();
-    if (u === 'g' && value >= 1000) return text(value / 1000, 1) + ' kg';
-    if (u === 'ml' && value >= 1000) return text(value / 1000, 1) + ' L';
-    return u ? quantity(value) + ' ' + u : quantity(value);
+    var u = (unit || '').trim(), q;
+    if (u === 'g' && value >= 1000) return text(value / 1000, 2) + ' kg';
+    if (u === 'ml' && value >= 1000) return text(value / 1000, 2) + ' L';
+    q = quantity(value);
+    return u && q ? q + ' ' + unitFor(value, u) : q;
   }
   function hasQuantity(line) { return typeof line.quantity === 'number'; }
+  function hasSecond(line) { return hasQuantity(line) && typeof line.secondQuantity === 'number'; }
   function amount(line) { return hasQuantity(line) ? amountOf(line.quantity, line.unit) : ''; }
+  // The same measured the other way, when the recipe says.
+  function second(line) { return hasSecond(line) ? amountOf(line.secondQuantity, line.secondUnit) : ''; }
+  function both(line) { return amount(line) + (second(line) ? ' · ' + second(line) : ''); }
+  function inWords(line) { return amount(line) + (second(line) ? ' (' + second(line) + ')' : ''); }
+  // What's stored keeps four decimals, and an amount never scales away to nothing.
+  function times(value, scale) { return value > 0 && scale > 0 ? Math.max(0.0001, round(digits(digits(value * scale) * 10000)) / 10000) : value; }
+  function scaled(line, scale) {
+    if (!hasQuantity(line)) return line;
+    var more = { quantity: times(line.quantity, scale) };
+    if (hasSecond(line)) more.secondQuantity = times(line.secondQuantity, scale);
+    return Object.assign({}, line, more);
+  }
   function scaledFrom(line, scale) {
-    return !hasQuantity(line) || scale <= 0 || Math.abs(scale - 1) < 0.0001 ? '' : '×' + text(scale, 2) + ' of ' + amountOf(line.quantity / scale, line.unit);
+    return !hasQuantity(line) || scale <= 0 || Math.abs(scale - 1) < 0.0001 ? '' : '×' + text(scale, 2) + ' of ' + both(scaled(line, 1 / scale));
   }
 
   // ---- Which step uses which ingredient ----
@@ -82,6 +110,39 @@
       if (step >= 0) result[step].push(i);
     });
     return result;
+  }
+
+  // ---- Amounts in a step's words: "Whisk in the {flour}." ----
+
+  function named(step, how) { return /[{}]/.test(step) ? step.replace(/\{([^{}]*)\}/g, function (all, name) { return how(name); }).replace(/[{}]/g, '') : step; }
+  function said(name) { return name.split(',')[0].trim(); }
+  function whole(a, b) { return a.length === b.length && within(a, b); }
+  function within(few, all) {
+    for (var at = 0; at + few.length <= all.length; at++) if (few.every(function (w, i) { return all[at + i] === w; })) return true;
+    return false;
+  }
+  // The line a name means, or none when it's no ingredient or could be several.
+  function find(name, lines, picks) {
+    var mine = words(name);
+    if (!mine.length) return null;
+    var noted = function (l) { return words(l.name + ' ' + (l.note || '')); };
+    var fits = [function (l) { return whole(mine, noted(l)); }, function (l) { return whole(mine, words(l.name)); },
+      function (l) { return within(mine, words(l.name)); }, function (l) { return within(mine, noted(l)); }];
+    for (var i = 0; i < fits.length; i++) {
+      var could = lines.filter(fits[i]);
+      if (could.length === 0) continue;
+      if (could.length === 1) return could[0];
+      // Of one thing or another it's whichever is used.
+      return could.every(function (l) { return l.pickOne && l.pickGroup && l.pickGroup.toLowerCase() === could[0].pickGroup.toLowerCase(); })
+        ? could.find(function (l) { return usesLine(l, lines, picks); }) || could[0] : null;
+    }
+    return null;
+  }
+  function stepText(step, lines, scale, picks) {
+    return named(step, function (name) {
+      var line = find(name, lines, picks);
+      return line && hasQuantity(line) && usesLine(line, lines, picks) ? inWords(scaled(line, scale)) + ' ' + said(name) : said(name);
+    });
   }
 
   // ---- A roast ----
@@ -282,7 +343,7 @@
   function layOut(input, grams, parts, p, roastPart, end) {
     var recipe = input.recipe, part = parts[p], profile = recipe.roastProfileId ? input.profile : null;
     var meat = profile && p === roastPart ? roast(profile, grams, input.doneness, end) : null;
-    var steps = recipe.method.slice(part.from, part.to).map(function (s, i) { return time(part.from + i + 1, s, profile, meat, grams); });
+    var steps = recipe.method.slice(part.from, part.to).map(function (s, i) { return time(part.from + i + 1, s, s.written || s.text, profile, meat, grams); });
     var starts = [], cursor = end, begins = end, firstTimed = -1, i;
     for (i = steps.length - 1; i >= 0; i--) {
       if (steps[i].pinned !== null) { starts[i] = steps[i].pinned; cursor = Math.min(cursor, starts[i]); }
@@ -430,7 +491,7 @@
     m.parts.forEach(function (part, p) {
       var laid = layOut(input, grams, m.parts, p, m.roastPart, times.parts[p].end);
       meat = meat || laid.roast;
-      laid.steps.forEach(function (s, i) { s.step.part = p + 1; steps.push(s); starts.push(laid.starts[i]); });
+      laid.steps.forEach(function (s, i) { s.step.part = p + 1; s.step.text = stepText(s.step.text, input.recipe.ingredients, scale, input.picks); steps.push(s); starts.push(laid.starts[i]); });
       if (part.wait) {
         starts[starts.length - 1] = times.parts[p].doneAt || times.parts[p].end;
         steps[steps.length - 1].step.waitEndTime = iso(times.parts[p + 1].start);
@@ -494,7 +555,9 @@
     var recipe = input.recipe;
     var profile = recipe.roastProfileId ? input.profile : null;
     var meat = profile ? roast(profile, grams, input.doneness, serve) : null;
-    var steps = recipe.method.map(function (s, i) { return time(i + 1, s, profile, meat, grams); });
+    // What's saved for offline has a step as it's written beside its words (/offline/recipes).
+    var written = recipe.method.map(function (s) { return s.written || s.text; });
+    var steps = recipe.method.map(function (s, i) { return time(i + 1, s, stepText(written[i], recipe.ingredients, scale, input.picks), profile, meat, grams); });
 
     var cursor = serve, starts = [], i;
     for (i = steps.length - 1; i >= 0; i--) {
@@ -523,21 +586,19 @@
   function made(input, servings, scale, grams, meat, begins, serve, steps, starts) {
     var recipe = input.recipe;
     var lines = used(recipe.ingredients, input.picks);
-    var uses = stepIngredients(lines, recipe.method.map(function (s) { return s.text; }));
+    var uses = stepIngredients(lines, recipe.method.map(function (s) { return named(s.written || s.text, said); }));
     return {
       recipeId: recipe.id, servings: servings, scale: scale,
-      ingredients: lines.map(function (line) {
-        return hasQuantity(line) ? Object.assign({}, line, { quantity: round(line.quantity * scale * 10000) / 10000 }) : line;
-      }),
+      ingredients: lines.map(function (line) { return scaled(line, scale); }),
       steps: steps.map(function (s, n) { return Object.assign(s.step, { startTime: iso(starts[n]), ingredientIndexes: uses[n] }); }),
       roast: meat, startTime: iso(begins), serveTime: iso(serve), totalMinutes: round((serve - begins) / MINUTE),
       weightGrams: grams, doneness: meat ? meat.doneness : 'DONENESS_UNSPECIFIED', parts: [], readyTime: null,
     };
   }
 
-  function time(number, source, profile, meat, grams) {
+  function time(number, source, words, profile, meat, grams) {
     var timing = source.timing || { kind: 'STEP_TIMING_KIND_NONE', minutes: 0, minutesPerKg: 0, plusMinutes: 0, roastStage: 'ROAST_STAGE_UNSPECIFIED' };
-    var step = { number: number, text: source.text, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0, part: 0, waitEndTime: null };
+    var step = { number: number, text: words, timing: timing, minutes: 0, timingNote: '', appliance: source.appliance || 'APPLIANCE_UNSPECIFIED', celsius: source.celsius || 0, part: 0, waitEndTime: null };
     var pinned = null;
     function at() {
       for (var k = 0; k < arguments.length; k++) {
@@ -716,7 +777,11 @@
 
   function clause(step) {
     var t = (step || '').trim(), cut = t.length;
-    [',', ' and ', '.'].forEach(function (mark) { var i = t.indexOf(mark); if (i > 0 && i < cut) cut = i; });
+    [',', ' and ', '.'].forEach(function (mark) { 
+      var i = t.indexOf(mark);
+      while (mark === '.' && i >= 0 && /[0-9]/.test(t.charAt(i + 1))) i = t.indexOf(mark, i + 1); // the dot in "1.1 kg" ends nothing
+      if (i > 0 && i < cut) cut = i;
+    });
     t = t.slice(0, cut).trim();
     if (t.length <= 32) return t;
     var head = t.slice(0, 31), space = head.lastIndexOf(' ');
@@ -729,7 +794,7 @@
   }
 
   window.miseCalc = {
-    plan: plan, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, scaledFrom: scaledFrom,
+    plan: plan, together: together, carryOn: carryOn, splits: splits, waitText: waitText, partName: partName, dated: dated, clashText: clashText, usesLine: usesLine, scaleOf: scaleOf, roast: roast, needsWeight: needsWeight, stepIngredients: stepIngredients, quantity: quantity, amount: amount, second: second, amountOf: amountOf, stepText: stepText, scaledFrom: scaledFrom,
     duration: duration, clock: clock, local: local, addDays: addDays, dayName: dayName, at: at, scaleText: scaleText, summary: summary,
     lateWarning: lateWarning, rows: rows, donenessHint: donenessHint, defaultDoneness: defaultDoneness, donenessName: function (d) { return DONENESS[d] || ''; },
     grams: grams, kg: kg, servingsFor: servingsFor, clause: clause, countdown: countdown, setZone: function (z) { zone = z; },

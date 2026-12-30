@@ -107,7 +107,7 @@
     {
         var next = WaitText.NextPart(session.Plan);
         var wait = session.Plan.Steps.LastOrDefault(s => s.WaitEndTime is not null && s.DoneTime is not null);
-        @* Between parts (ADR-0010): quiet, with when it's wanted next. *@
+        @* Between parts (ADR-0011): quiet, with when it's wanted next. *@
         <section class="ahead cook-resting-card" aria-labelledby="@($"rest-{session.Id}")">
             <span class="ahead__what">
                 <h2 class="t-h3" id="@($"rest-{session.Id}")">@session.Title</h2>

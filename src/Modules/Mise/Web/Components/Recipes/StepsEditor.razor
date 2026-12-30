@@ -45,6 +45,7 @@
     </ol>
     <p class="t-small muted">Timer rules: None; Fixed (a set number of minutes); Per kg (minutes per kg plus extra, from the weight entered at Start cooking); Roast guide (the recipe's roast guide works out every stage); Long wait (hours or days with nothing to do, so the plan spreads the recipe over its days).</p>
     <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="add" formnovalidate class="steps-editor__add" @attributes="Htmx">Add a step</Button>
+    <StepAmounts Ingredients="IngredientParser.ParseLines(RecipeForm.Lines(Form.IngredientsText))" StepCount="Form.Steps.Count" Step="Form.AmountStep ?? 0" />
 </section>
 
 @code {
@@ -57,7 +58,7 @@
     [Parameter] public string? Error { get; set; }
 
     /// <summary>Re-post the whole form and swap in only this section, so typed text elsewhere is kept.</summary>
-    private static readonly Dictionary<string, object> Htmx = new()
+    internal static readonly Dictionary<string, object> Htmx = new()
     {
         ["hx-post"] = "",
         ["hx-include"] = "closest form",

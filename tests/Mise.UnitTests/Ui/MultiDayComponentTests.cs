@@ -15,7 +15,7 @@ using static Mise.UnitTests.Web.PlanSamples;
 
 namespace Mise.UnitTests.Ui;
 
-/// <summary>What's cooked over days (ADR-0010) on the plan, the shopping list, the start sheet and in cook mode.</summary>
+/// <summary>What's cooked over days (ADR-0011) on the plan, the shopping list, the start sheet and in cook mode.</summary>
 public class MultiDayComponentTests
 {
     private static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane");

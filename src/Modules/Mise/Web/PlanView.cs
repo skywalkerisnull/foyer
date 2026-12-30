@@ -5,6 +5,7 @@ using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Auth;
 using Mise.Server.Plans;
+using Mise.Server.Recipes;
 using Mise.Server.Web.Components.Ui;
 
 namespace Mise.Server.Web;
@@ -82,7 +83,7 @@ public static class PlanView
 
     public static string FormatAmounts(ShoppingItem item)
     {
-        var parts = item.Amounts.Select(a => (QuantityFormatter(a.Quantity) + (a.Unit.Length > 0 ? " " + a.Unit : "")).Trim()).ToList();
+        var parts = item.Amounts.Select(a => AmountText.Of(a.Quantity, a.Unit)).ToList();
         if (item.HasUnquantified) parts.Add(parts.Count == 0 ? "some" : "a little extra");
         return string.Join(" + ", parts);
     }
@@ -136,8 +137,6 @@ public static class PlanView
         "Frozen " + (Weeks.TryParse(frozenOn, out var d)
             ? d.ToString(d.Year == today.Year ? "d MMMM" : "d MMMM yyyy", Au)
             : frozenOn);
-
-    private static string QuantityFormatter(double q) => Recipes.QuantityFormatter.Format(q);
 }
 
 /// <summary>One row the add panel offers: <c>Pick</c> is what the form posts (<c>r:</c>, <c>f:</c>, <c>l:</c> or <c>t:</c> + id).</summary>

@@ -33,7 +33,7 @@ public sealed record PartsOfMeal(MealEntryEntity Entry, Recipe Recipe, IReadOnly
 }
 
 /// <summary>
-/// The parts planned meals have on earlier days (ADR-0010): their recipes' long waits, worked back from when each is served, with what's been moved and
+/// The parts planned meals have on earlier days (ADR-0011): their recipes' long waits, worked back from when each is served, with what's been moved and
 /// done. Worked out on read, so moving, skipping or removing a meal takes them with it.
 /// </summary>
 public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones, ISettings settings)
@@ -151,7 +151,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
     /// </summary>
     public IReadOnlyDictionary<int, DateOnly> NeededOn(PartsOfMeal meal)
     {
-        var steps = StepIngredients.Assign(meal.Recipe.Ingredients, [.. meal.Recipe.Method.Select(s => s.Text)]);
+        var steps = StepIngredients.Assign(meal.Recipe.Ingredients, [.. meal.Recipe.Method.Select(s => Recipes.StepText.Plain(s.Text))]);
         var placed = DayOf(meal.Entry.PlacedAt);
         var needed = new Dictionary<int, DateOnly>();
         for (var i = 0; i < meal.Recipe.Ingredients.Count; i++)

@@ -138,7 +138,7 @@ public sealed record StartCookingChoices(IReadOnlyList<string> Eating, bool Eate
     public IngredientPicks? Picks { get; init; }
     /// <summary>The sheet showed the pick groups.</summary>
     public bool PicksPosted { get; init; }
-    /// <summary>It's cooked over days (ADR-0010): the sheet asks which day to eat, and where you're up to.</summary>
+    /// <summary>It's cooked over days (ADR-0011): the sheet asks which day to eat, and where you're up to.</summary>
     public bool OverDays { get; init; }
     /// <summary>The day to eat, when <see cref="OverDays"/>.</summary>
     public DateOnly On { get; init; }

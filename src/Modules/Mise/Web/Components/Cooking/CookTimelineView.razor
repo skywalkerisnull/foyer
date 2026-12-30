@@ -54,7 +54,7 @@
             <h2 class="t-h2" id="ingredients-heading">Ingredients</h2>
             <IngredientList Ingredients="plan.Ingredients" />
         </section>
-        @if (plan.Dishes.Count == 0) { <MethodList Steps="Recipe.Method" Times="StepTimes(plan)" /> }
+        @if (plan.Dishes.Count == 0) { <MethodList Steps="Recipe.Method" Texts="plan.Steps.OrderBy(s => s.Number).Select(s => s.Text).ToList()" Times="StepTimes(plan)" /> }
     }
 
     <Alert Icon="IconName.Flame">@(roast ? "Screen stays on while you cook. Times are a guide: trust the probe." : "Screen stays on while you cook.")</Alert>

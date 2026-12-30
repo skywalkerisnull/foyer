@@ -1,5 +1,5 @@
 @inject IZones Zones
-@* On a meal that takes several days (ADR-0010): what's done ahead for it and when, each a way to its day; and when it can't be ready in time, the soonest it could. *@
+@* On a meal that takes several days (ADR-0011): what's done ahead for it and when, each a way to its day; and when it can't be ready in time, the soonest it could. *@
 @if (Entry.Parts.Count > 0)
 {
     @if (WaitText.TooLate(Entry) is { } late)

@@ -8,7 +8,7 @@ public class IngredientPreparationTests
     [Theory]
     [InlineData("1/3 cup chopped almonds", "almonds", "chopped")]
     [InlineData("2 tbsp chopped PISTACHIOS", "PISTACHIOS", "chopped")]
-    [InlineData("250 g chopped pitted dates (2 1/2 cups)", "pitted dates", "chopped; 2 1/2 cups")]
+    [InlineData("250 g chopped pitted dates (2 1/2 cups)", "pitted dates", "chopped")]
     [InlineData("80 g pitted chopped green olives", "pitted green olives", "chopped")]
     [InlineData("210 g Dark Chocolate 70% Finely Chopped (Cadbury)", "Dark Chocolate 70%", "finely chopped; Cadbury")]
     [InlineData("1 thinly sliced lemon", "lemon", "thinly sliced")]
