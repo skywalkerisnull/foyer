@@ -9,13 +9,14 @@
 @if (Ingredients.Count > 0)
 {
     <Table Caption="How the lines read" ShowCaption="true" class="ingredient-preview">
-        <Head><th scope="col">Qty</th><th scope="col">Unit</th><th scope="col">Ingredient</th><th scope="col">Note</th>@if (HasGroups){<th scope="col">Pick from</th>}</Head>
+        <Head><th scope="col">Qty</th><th scope="col">Unit</th>@if (HasSeconds){<th scope="col">Also</th>}<th scope="col">Ingredient</th><th scope="col">Note</th>@if (HasGroups){<th scope="col">Pick from</th>}</Head>
         <Body>
             @foreach (var i in Ingredients)
             {
                 <tr>
                     <td class="t-num">@(i.HasQuantity ? QuantityFormatter.Format(i.Quantity) : "")</td>
-                    <td>@i.Unit</td>
+                    <td>@(i.HasQuantity ? AmountText.Unit(i.Quantity, i.Unit) : i.Unit)</td>
+                    @if (HasSeconds) { <td>@AmountText.Second(i)</td> }
                     <td>@i.Name</td>
                     <td>@i.Note</td>
                     @if (HasGroups)
@@ -35,6 +36,8 @@
     [Parameter] public IReadOnlyList<IngredientChoices.Choice> Choices { get; set; } = [];
 
     private static string Sentence(string s) => char.ToUpperInvariant(s[0]) + s[1..];
+
+    private bool HasSeconds => Ingredients.Any(i => i.HasSecondQuantity);
 
     private bool HasGroups => IngredientPicking.HasGroups(Ingredients);
 }

@@ -105,9 +105,9 @@ message Recipe {
   // Ingredients in the order they are listed.
   repeated Ingredient ingredients = 8;
   // Method steps in order, one instruction each. A plain-text mirror of method, kept for
-  // clients that predate timers: on output steps[i] is always method[i].text. On input it
-  // is read only when method is empty; each non-blank string becomes a step, and on update
-  // a step keeps the stored timer of the step at the same position with the same text.
+  // clients that predate timers: on output steps[i] is always method[i].shown_text. On input
+  // it is read only when method is empty; each non-blank string becomes a step, and on update
+  // a step given back unchanged keeps the stored text and timer of the step at that position.
   repeated string steps = 9;
   // Free-form tags, lower-cased, e.g. "dinner", "vegetarian".
   repeated string tags = 10;
@@ -133,7 +133,12 @@ message Recipe {
 
 // One step of a recipe's method.
 message RecipeStep {
-  // The instruction, e.g. "Brown the beef in batches." Required; blank steps are dropped.
+  // The instruction as written, e.g. "Brown the beef in batches." Required; blank steps are
+  // dropped. An ingredient's name in curly brackets stands for how much of it the recipe
+  // needs: "Whisk in the {flour}." The name is the ingredient's or some of its words together,
+  // with its note after a comma when two are called the same ("{butter, melted}"). One that
+  // is no ingredient of the recipe, or could be several, is refused (method). To show a step
+  // to someone use shown_text.
   string text = 1;
   // How long the step takes, if it has a timer. Absent means no timer.
   StepTiming timing = 2;
@@ -144,6 +149,10 @@ message RecipeStep {
   // appliance reads (fan-forced or not). 0 means whatever it is already at. 30 to 300;
   // only with an appliance.
   int32 celsius = 4;
+  // Output only: text as it reads at the recipe's own servings, "Whisk in the 500 g (4 cups)
+  // flour." A name whose ingredient has no amount, or isn't used, is just the name. A cook
+  // plan's steps read so at the servings being cooked.
+  string shown_text = 5;
 }
 
 // What a step cooks in, when the cook plan should keep track of its temperature.
@@ -225,6 +234,14 @@ message Ingredient {
   // picks, the first picked line that isn't the usual one, else the usual one. So a group
   // the picks say nothing about still gives its usual. Ignored outside a group.
   bool pick_one = 8;
+  // The same amount measured another way, when the line gives one: "500 g flour (4 cups)" is
+  // 500 g and 4 cups. quantity is whichever the line gives first; both scale with the
+  // servings. For reading only: shopping, packs and the pantry go by quantity. Above 0, at
+  // most 100000, and only with a quantity and a second_unit.
+  optional double second_quantity = 9;
+  // second_quantity's unit, as unit is written, at most 32 characters. Required with a
+  // second_quantity, and empty without one.
+  string second_unit = 10;
 }
 
 // Which lines of a recipe's pick groups were picked. Absent wherever it's used means the

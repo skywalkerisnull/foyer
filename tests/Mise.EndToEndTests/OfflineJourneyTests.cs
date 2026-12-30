@@ -572,6 +572,59 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Both_amounts_and_those_in_the_steps_are_worked_out_offline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var page = await SignInAsync();
+        var title = $"Offline loaf {Tag()}";
+        var date = DateOnly.ParseExact(PlanUi.Today(), "yyyy-MM-dd").AddDays(7).ToString("yyyy-MM-dd");
+        using var api = await fixture.ApiClientAsync("parent");
+        async Task<string> PostAsync(string url, object body)
+        {
+            var r = await api.PostAsJsonAsync(url, body, ct);
+            var text = await r.Content.ReadAsStringAsync(ct);
+            Assert.True(r.IsSuccessStatusCode, text);
+            return System.Text.Json.Nodes.JsonNode.Parse(text)!["id"]!.GetValue<string>();
+        }
+
+        var id = await PostAsync("mise/v1/recipes", new
+        {
+            title, servings = 2,
+            ingredients = new object[] { new { name = "dry yeast", quantity = 1.5, unit = "g", secondQuantity = 0.5, secondUnit = "tsp" }, new { name = "flour", quantity = 500.0, unit = "g", secondQuantity = 4.0, secondUnit = "cup" } },
+            method = new object[] { new { text = "Whisk {yeast} into {flour}." } },
+        });
+        var meal = await PostAsync("mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_DINNER", recipeId = id, servings = 4 });
+        try
+        {
+            await page.EvaluateAsync("sessionStorage.removeItem('foyer.saved')"); // the plan was changed behind this phone's back
+            await page.GotoAsync(fixture.BaseUrl + "/mise/recipes");
+            await SavedAsync(page, "/mise/offline/data", title);
+            await SavedAsync(page, "/mise/offline/recipes/" + id);
+            await AwayAsync(page);
+
+            await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/prep?entry={meal}&week={PlanUi.WeekOf(date)}");
+            await Expect(page.Locator("#oc-preview .ing", new() { HasText = "dry yeast" }).Locator(".ing__qty")).ToHaveTextAsync("3 g · 1 tsp");
+            await Expect(page.Locator("body")).Not.ToContainTextAsync("{");
+            await ShotAsync(page, "measures-start");
+            await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
+            await ShotAsync(page, "measures-start-dark");
+            await page.ClickAsync("#oc-start");
+            await Expect(page.Locator(".step__text")).ToHaveTextAsync("Whisk 3 g (1 tsp) yeast into 1 kg (8 cups) flour.");
+            await Expect(page.Locator(".cook-tick").First).ToContainTextAsync("3 g · 1 tsp dry yeast");
+            await Expect(page.Locator(".cook-tick").First).ToContainTextAsync("×2 of 1½ g · ½ tsp");
+            await ShotAsync(page, "measures-step-dark");
+            await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Light });
+            await ShotAsync(page, "measures-step");
+        }
+        finally
+        {
+            await HomeAsync(page);
+            await api.DeleteAsync($"mise/v1/meal-entries/{meal}", ct);
+            await page.Context.CloseAsync();
+        }
+    }
+
+    [Fact]
     public async Task A_shared_cook_carries_on_when_the_signal_goes_and_everyone_sees_it_after()
     {
         var page = await SignInAsync();

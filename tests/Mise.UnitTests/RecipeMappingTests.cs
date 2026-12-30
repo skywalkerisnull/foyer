@@ -41,4 +41,32 @@ public class RecipeMappingTests
 
         Assert.Equal([(1, 200), (0, 0)], e.Steps.Select(s => ((int)s.Appliance, s.Celsius)));
     }
+
+    [Fact]
+    public void Both_amounts_and_a_steps_names_are_stored_as_given_and_the_mirror_reads_them_out()
+    {
+        var recipe = Recipe(new RecipeStep { Text = "Whisk in the {flour}." });
+        recipe.Ingredients.AddRange(IngredientParser.ParseLines(["500 g flour (4 cups)", "2 eggs"]));
+        var e = new RecipeEntity { Title = "" };
+        e.Apply(recipe);
+
+        Assert.Equal([(4m, "cup"), (null, "")], e.Ingredients.Select(i => (i.SecondQuantity, i.SecondUnit)));
+        var back = e.ToContract();
+        Assert.Equal(recipe.Ingredients, back.Ingredients);
+        Assert.Equal(("Whisk in the {flour}.", "Whisk in the 500 g (4 cups) flour."), (back.Method[0].Text, back.Method[0].ShownText));
+        Assert.Equal(["Whisk in the 500 g (4 cups) flour."], back.Steps);
+    }
+
+    [Fact]
+    public void What_a_phone_keeps_never_shows_brackets_even_to_the_scripts_from_before()
+    {
+        var recipe = Recipe(new RecipeStep { Text = "Whisk in the {flour}." }, new RecipeStep { Text = "Bake." });
+        recipe.Ingredients.Add(IngredientParser.Parse("500 g flour (4 cups)"));
+
+        var steps = Mise.Server.Web.OfflineEndpoints.ToKeep(recipe)["method"]!.AsArray();
+
+        Assert.Equal(["Whisk in the flour.", "Bake."], steps.Select(s => s!["text"]!.GetValue<string>()));
+        Assert.Equal("Whisk in the {flour}.", steps[0]!["written"]!.GetValue<string>());
+        Assert.Null(steps[1]!["written"]);
+    }
 }

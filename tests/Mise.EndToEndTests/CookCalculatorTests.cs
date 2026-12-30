@@ -4,6 +4,7 @@ using Google.Protobuf;
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Cooking;
+using Mise.Server.Recipes;
 using Mise.Server.Web;
 
 namespace Mise.EndToEndTests;
@@ -44,6 +45,14 @@ public class CookCalculatorTests(E2eFixture fixture)
         return line;
     }
 
+    /// <summary>A line measured two ways.</summary>
+    private static Ingredient Line(double quantity, string unit, double second, string secondUnit, string name, string note = "")
+    {
+        var line = Line(quantity, unit, name, note);
+        (line.SecondQuantity, line.SecondUnit) = (second, secondUnit);
+        return line;
+    }
+
     private static Recipe Recipe(string profile, int prep, int cook, params RecipeStep[] method)
     {
         var recipe = new Recipe { Id = "r", Title = "r", Servings = 4, PrepMinutes = prep, CookMinutes = cook, RoastProfileId = profile };
@@ -52,6 +61,7 @@ public class CookCalculatorTests(E2eFixture fixture)
         [
             Line(500, "g", "beef mince"), Line(1.5, "tbsp", "olive oil"), Line(1, "", "onion", "diced"), Line(null, "", "salt and pepper"), Line(1.0 / 3, "cup", "cherry tomatoes"),
             Line(2.125, "kg", "potatoes"), Line(0.1, "tsp", "chilli"), Line(12.5, "ml", "radishes"), Line(400, "ml", "stock"), Line(7, "", "bay leaves"), Line(0.6, "l", "peaches"),
+            Line(1.5, "g", 0.5, "tsp", "dry yeast"), Line(500, "g", 4, "cup", "bread flour"), Line(1, "cup", 250, "ml", "milk", "warm"), Line(2, "clove", "garlic"), Line(0.02, "g", 0.0002, "cup", "saffron"),
         ]);
         // A pick group: pumpkin and parsnip by default, carrots offered.
         foreach (var (name, picked) in new[] { ("pumpkin", true), ("Carrots", false), ("parsnip", true) })
@@ -88,6 +98,9 @@ public class CookCalculatorTests(E2eFixture fixture)
             (Recipe("", 15, 30, Step("Brown the minces in oil.", StepTimingKind.Fixed, 8), Step("Add the onions; stir."), Step("Simmer with stock and tomato", StepTimingKind.Fixed, 45)), null),
             (Recipe("", 0, 0, Step("Boil the potato."), Step("Season with pepper.")), null),
             (Recipe("", 5, 0), null),
+            // Amounts in the steps: found by name, by note, one thing or another, not picked, no amount, gone and unclear; and braces left over.
+            (Recipe("", 0, 0, Step("Whisk {bread flour}, {yeast} and {milk, warm}.", StepTimingKind.Fixed, 5), Step("Brown {Chicken} with {garlic} and {pumpkin}, {carrots}."),
+                Step("Add {salt and pepper}, {walnuts}, { saffron } and {} to the } potatoes {."), Step("Tip in {beef mince}; stir. Rest.", StepTimingKind.Fixed, 3)), null),
             (Recipe("", 10, 0, Step("Heat the oven."), Step("Roast it.", StepTimingKind.PerKg, 0, 41.5, 12), Step("Rest.", StepTimingKind.Fixed, 10)), null),
             (Recipe("beef", 20, 0, Step("Take it out.", StepTimingKind.RoastGuide, stage: RoastStage.Bench), Step("Peel the potatoes.", StepTimingKind.Fixed, 15),
                 Step("In it goes.", StepTimingKind.RoastGuide, stage: RoastStage.Oven), Step("Rest it.", StepTimingKind.RoastGuide, stage: RoastStage.Rest), Step("Gravy.", StepTimingKind.Fixed, 5)),
@@ -139,7 +152,7 @@ public class CookCalculatorTests(E2eFixture fixture)
               return JSON.stringify(JSON.parse(asked).map((input) => {
                 const p = c.plan(input);
                 return { plan: p, rows: c.rows(p, input.profile).map((r) => `${r.time}|${r.title}|${r.sub}|${r.minutes}`), scale: c.scaleText(p), summary: c.summary(p, now),
-                  late: c.lateWarning(p, now), amounts: p.ingredients.map((i) => c.amount(i)), from: p.ingredients.map((i) => c.scaledFrom(i, p.scale)) };
+                  late: c.lateWarning(p, now), amounts: p.ingredients.map((i) => c.amount(i)), seconds: p.ingredients.map((i) => c.second(i)), clauses: p.steps.map((s) => c.clause(s.text)), from: p.ingredients.map((i) => c.scaledFrom(i, p.scale)) };
               }));
             }
             """, new object[] { asked.ToJsonString(), Now.ToUnixTimeMilliseconds(), Ways(heats) })).RootElement;
@@ -151,12 +164,15 @@ public class CookCalculatorTests(E2eFixture fixture)
             var theirs = answered[i];
             var at = $"case {i}: {c.Recipe.RoastProfileId} {c.Servings} {c.WeightGrams} {c.Doneness} {c.ServeTime}";
             var phone = JsonParser.Default.Parse<CookPlan>(theirs.GetProperty("plan").GetRawText());
-            Assert.True(mine.Equals(phone), $"{at}\nserver {mine}\nphone  {phone}");
+            Assert.True(mine.Equals(phone), $"{at}\n{Apart(mine, phone)}");
             Assert.Equal(CookPlanText.Rows(mine, c.Profile, Zone).Select(r => $"{r.Time}|{r.Title}|{r.Sub}|{r.Minutes}"), Texts(theirs, "rows"));
             Assert.Equal(CookPlanText.Scale(mine), theirs.GetProperty("scale").GetString());
             Assert.Equal(CookPlanText.Summary(mine, Zone, new DateOnly(2026, 12, 20)), theirs.GetProperty("summary").GetString());
             Assert.Equal(CookPlanText.LateWarning(mine, Now, Zone), theirs.GetProperty("late").GetString());
             Assert.Equal(mine.Ingredients.Select(CookText.Amount), Texts(theirs, "amounts"));
+            Assert.Equal(mine.Ingredients.Select(AmountText.Second), Texts(theirs, "seconds"));
+            Assert.Equal(mine.Steps.Select(x => CookText.Clause(x.Text)), Texts(theirs, "clauses"));
+            Assert.DoesNotContain(mine.Steps, x => x.Text.Contains('{') || x.Text.Contains('}'));
             Assert.Equal(mine.Ingredients.Select(x => CookText.ScaledFrom(x, mine.Scale)), Texts(theirs, "from"));
         }
 
@@ -199,7 +215,7 @@ public class CookCalculatorTests(E2eFixture fixture)
         {
             var mine = CookPlanner.Together(mains[i], [.. new[] { sauce, mash, veg, pie }.Select(r => mains[i] with { Recipe = r, Profile = null, Servings = 6, WeightGrams = 0, Doneness = Doneness.Unspecified, Picks = null })]);
             var phone = JsonParser.Default.Parse<CookPlan>(answered[i].GetProperty("plan").GetRawText());
-            Assert.True(mine.Equals(phone), $"case {i}\nserver {mine}\nphone  {phone}");
+            Assert.True(mine.Equals(phone), $"case {i}\n{Apart(mine, phone)}");
             Assert.Equal(CookPlanText.Rows(mine, mains[i].Profile, Zone).Select(r => $"{r.Time}|{r.Title}|{r.Sub}|{r.Minutes}"), Texts(answered[i], "rows"));
             Assert.Equal(mine.Clashes.Select(x => CookPlanText.ClashText(x, Zone)), Texts(answered[i], "clashes"));
             Assert.Equal(CookPlanText.Scale(mine), answered[i].GetProperty("scale").GetString());
@@ -253,10 +269,30 @@ public class CookCalculatorTests(E2eFixture fixture)
             // The lamb's oven is followed: on for it, or already there for the main's roast (or a clash with it).
             if (mains[i].Profile is null) Assert.Contains(mine.Heat, h => h.Dish == "Lamb");
             var phone = JsonParser.Default.Parse<CookPlan>(answered[i].GetProperty("plan").GetRawText());
-            Assert.True(mine.Equals(phone), $"case {i}\nserver {mine}\nphone  {phone}");
+            Assert.True(mine.Equals(phone), $"case {i}\n{Apart(mine, phone)}");
             Assert.Equal(CookPlanText.Rows(mine, mains[i].Profile, Zone).Select(r => $"{r.Time}|{r.Title}|{r.Sub}|{r.Minutes}"), Texts(answered[i], "rows"));
             Assert.Equal(mine.Clashes.Select(x => CookPlanText.ClashText(x, Zone)), Texts(answered[i], "clashes"));
         }
+
+        await page.Context.CloseAsync();
+    }
+
+    /// <summary>Every size an amount can be, in units that change with it and units that don't.</summary>
+    [Fact]
+    public async Task Amounts_are_said_the_same()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        double[] sizes =
+        [
+            0.00001, .. Enumerable.Range(1, 400).Select(n => n / 10000d), .. Enumerable.Range(1, 2400).Select(n => n / 200d), .. Enumerable.Range(1, 60).Select(n => n / 7d),
+            .. Enumerable.Range(1, 60).Select(n => n / 3d), 12.5, 13.5, 333.33, 999.4, 999.5, 999.9, 1000, 1004.9, 1005, 1015, 1125, 1250, 1575, 12345,
+        ];
+        string[] units = ["", "g", "ml", "cup", "cups", "Clove", "slice", "sachet", "bunch", "leaf", "tsp", "kg", "constructor"];
+        var theirs = JsonDocument.Parse(await page.EvaluateAsync<string>("([sizes, units]) => JSON.stringify(units.map((u) => sizes.map((s) => window.miseCalc.amountOf(s, u))))", new object[] { sizes, units })).RootElement;
+
+        for (var u = 0; u < units.Length; u++)
+            Assert.Equal(sizes.Select(s => $"{s:R}: {AmountText.Of(s, units[u])}"), theirs[u].EnumerateArray().Select((said, i) => $"{sizes[i]:R}: {said.GetString()}"));
 
         await page.Context.CloseAsync();
     }
@@ -323,6 +359,14 @@ public class CookCalculatorTests(E2eFixture fixture)
         }
 
         await page.Context.CloseAsync();
+    }
+
+    /// <summary>Where two plans part ways: whole ones are too long to read.</summary>
+    private static string Apart(CookPlan mine, CookPlan phone)
+    {
+        var (server, theirs) = (mine.ToString(), phone.ToString());
+        var at = Math.Max(0, server.Zip(theirs).TakeWhile(x => x.First == x.Second).Count() - 150);
+        return $"server …{server[at..Math.Min(server.Length, at + 300)]}\nphone  …{theirs[at..Math.Min(theirs.Length, at + 300)]}";
     }
 
     private static IEnumerable<string?> Texts(JsonElement element, string name) => element.GetProperty(name).EnumerateArray().Select(x => x.GetString());

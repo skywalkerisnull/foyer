@@ -402,6 +402,9 @@ input.switch:disabled { cursor: not-allowed; opacity: 0.5; }
 .recipe-eaters__people .person-toggle { width: 100%; min-width: 0; overflow-wrap: anywhere; }
 .recipe-eaters__people .avatar--alert { box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--danger); }
 .recipe-eaters__serves { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--border); padding-top: var(--s3); }
+.ing__second { font-weight: 400; color: var(--muted); white-space: nowrap; }
+/* Two measures need the room: "500 g · 4 cups". Each stays whole, and the second goes below when it doesn't fit. */
+.ingredient-list:has(.ing__second) .ing__qty, #cook-live:has(.cook-ing .ing__second) .ing__qty { width: 128px; }
 .ing__name { min-width: 0; overflow-wrap: anywhere; }
 .ing__warn { margin-left: auto; align-self: center; flex: 0 1 auto; min-width: 0; max-width: 50%; white-space: normal; overflow-wrap: anywhere; }
 .tile__warn { display: inline-flex; align-items: center; color: var(--danger); }
@@ -629,6 +632,11 @@ dialog.panel-dialog { overflow: hidden; }
 .steps-editor__row > .rule-picker { grid-area: rule; }
 .steps-editor__actions { grid-area: actions; display: flex; gap: var(--s1); justify-content: flex-end; }
 .steps-editor__add { align-self: flex-start; }
+.step-amounts { border: 1px solid var(--border); border-radius: var(--r-md); margin: var(--s2) 0 0; padding: var(--s3); min-width: 0; }
+.step-amounts > legend { padding: 0 var(--s1); }
+.step-amounts > p { margin: 0 0 var(--s2); }
+.step-amounts__pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: end; }
+.step-amounts__pick > .btn { grid-column: 1 / -1; justify-self: start; }
 .rule-picker > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
 .rule-picker > summary::-webkit-details-marker { display: none; }
 .rule-picker > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-pill); }

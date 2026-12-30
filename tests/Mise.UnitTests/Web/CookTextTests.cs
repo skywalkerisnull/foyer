@@ -163,9 +163,9 @@ public class CookTextTests
     public void Scaled_amounts_read_as_a_cook_would()
     {
         var plan = FlowSession().Plan;
-        Assert.Equal("1.1 kg beef mince", CookText.IngredientLine(plan.Ingredients[0]));
+        Assert.Equal("1.13 kg beef mince", CookText.IngredientLine(plan.Ingredients[0]));
         Assert.Equal("4½ tbsp olive oil", CookText.IngredientLine(plan.Ingredients[5]));
-        Assert.Equal("1.6 kg passata", CookText.IngredientLine(plan.Ingredients[6]));
+        Assert.Equal("1.58 kg passata", CookText.IngredientLine(plan.Ingredients[6]));
         Assert.Equal("parmesan, to serve", CookText.IngredientLine(plan.Ingredients[10]));
         Assert.Equal("×2.25 of 500 g", CookText.ScaledFrom(plan.Ingredients[0], plan.Scale));
         Assert.Equal("", CookText.ScaledFrom(plan.Ingredients[10], plan.Scale));

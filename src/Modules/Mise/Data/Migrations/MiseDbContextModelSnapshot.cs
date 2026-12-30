@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261228191622_WeekStartsOn";
+    public override string LastMigrationId => "20261230064949_IngredientSecondMeasure";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1183,6 +1183,19 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("numeric(12,4)")
                     .HasColumnName("quantity");
 
+                b.Property<decimal?>("SecondQuantity")
+                    .HasPrecision(12, 4)
+                    .HasColumnType("numeric(12,4)")
+                    .HasColumnName("second_quantity");
+
+                b.Property<string>("SecondUnit")
+                    .IsRequired()
+                    .ValueGeneratedOnAdd()
+                    .HasMaxLength(32)
+                    .HasColumnType("character varying(32)")
+                    .HasDefaultValue("")
+                    .HasColumnName("second_unit");
+
                 b.Property<string>("Unit")
                     .IsRequired()
                     .HasMaxLength(32)
@@ -1191,7 +1204,10 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("RecipeId", "Position");
 
-                b.ToTable("recipe_ingredients");
+                b.ToTable("recipe_ingredients", t =>
+                    {
+                        t.HasCheckConstraint("ck_recipe_ingredients_second", "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)");
+                    });
             });
 
         modelBuilder.Entity("Mise.Server.Data.RecipeStepEntity", b =>

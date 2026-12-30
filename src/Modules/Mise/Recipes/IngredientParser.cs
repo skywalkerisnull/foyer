@@ -55,7 +55,11 @@ public static partial class IngredientParser
     [GeneratedRegex(@"\s*\((?<note>[^)]*)\)\s*", RegexOptions.CultureInvariant)]
     private static partial Regex Parenthetical();
 
-    public static Ingredient Parse(string line)
+    public static Ingredient Parse(string line) => Parse(line, seconds: true);
+
+    /// <param name="line">The line as written.</param>
+    /// <param name="seconds">False reads it as before second measures: one in brackets is left in the note (<see cref="ReadAgain"/>).</param>
+    internal static Ingredient Parse(string line, bool seconds)
     {
         ArgumentNullException.ThrowIfNull(line);
         var original = Collapse(line);
@@ -90,10 +94,17 @@ public static partial class IngredientParser
 
         var asWritten = notes.Count;
 
-        // Parenthetical asides become notes: "butter (softened)".
+        // Parenthetical asides become notes, "butter (softened)", but for the same amount measured another way: "500 g flour (4 cups)".
+        var outside = seconds && ingredient.HasQuantity && notes.Count == 0 ? Collapse(Parenthetical().Replace(text, " ")) : "";
         text = Parenthetical().Replace(text, m =>
         {
-            notes.Add(m.Groups["note"].Value.Trim());
+            var note = m.Groups["note"].Value.Trim();
+            if (outside.Length > 0 && !ingredient.HasSecondQuantity && SecondMeasure.Read(note, ingredient, outside) is { } second)
+            {
+                (ingredient.SecondQuantity, ingredient.SecondUnit, note) = second;
+            }
+
+            notes.Add(note);
             return " ";
         });
 
@@ -246,12 +257,33 @@ public static partial class IngredientParser
     {
         if (!string.IsNullOrWhiteSpace(i.OriginalText)) return i.OriginalText;
         var parts = new List<string>();
-        if (i.HasQuantity) parts.Add(QuantityFormatter.Format(i.Quantity));
-        if (i.Unit.Length > 0) parts.Add(i.Unit);
+        if (i.HasQuantity) parts.Add(Written(i.Quantity));
+        if (i.Unit.Length > 0) parts.Add(i.HasQuantity ? Written(i.Quantity, i.Unit) : i.Unit);
         parts.Add(i.Name);
+        if (i.HasSecondQuantity) parts.Add($"({Written(i.SecondQuantity)} {Written(i.SecondQuantity, i.SecondUnit)})");
         var line = string.Join(' ', parts);
         return i.Note.Length > 0 ? $"{line}, {i.Note}" : line;
     }
+
+    // To the last digit, where a screen would round it: "12.5" and not "12".
+    private static string Written(double quantity)
+    {
+        var shown = QuantityFormatter.Format(quantity);
+        return TryParseQuantity(shown, out var read) && Math.Round(read, 4) == Math.Round((decimal)quantity, 4)
+            ? shown : Math.Round((decimal)quantity, 4).ToString("0.####", CultureInfo.InvariantCulture);
+    }
+
+    // "4 cups", as long as it's read back as the same unit.
+    private static string Written(double quantity, string unit) =>
+        AmountText.Unit(quantity, unit) is var said && UnitOf(said) == unit ? said : unit;
+
+    /// <summary>The unit a word is, or null.</summary>
+    internal static string? UnitOf(string word) => Units.GetValueOrDefault(word);
+
+    /// <summary>What a text starts with as an amount: how much, whether it's a range, and what follows. Null when it doesn't.</summary>
+    internal static (decimal Quantity, bool Range, string After)? AmountAt(string text) =>
+        LeadingAmount().Match(NormaliseFractions(text)) is { Success: true } m && TryParseQuantity(m.Groups["qty"].Value.Trim(), out var quantity)
+            ? (quantity, m.Groups["max"].Success, m.Groups["rest"].Value) : null;
 
     internal static bool TryParseQuantity(string text, out decimal value)
     {

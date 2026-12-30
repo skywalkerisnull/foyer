@@ -11,7 +11,7 @@
                 <ul class="ingredient-list">
                     @foreach (var i in dish.Select(i => Plan.Ingredients[i]))
                     {
-                        <li class="ing"><span class="ing__qty">@CookText.Amount(i)</span><span class="ing__name">@i.Name@if (i.Note.Length > 0){<span class="muted">, @i.Note</span>}</span></li>
+                        <li class="ing"><span class="ing__qty"><Amounts Line="i" /></span><span class="ing__name">@i.Name@if (i.Note.Length > 0){<span class="muted">, @i.Note</span>}</span></li>
                     }
                 </ul>
             </div>

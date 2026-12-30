@@ -35,6 +35,9 @@ public sealed class RecipeIngredientEntity
     public bool PickedByDefault { get; set; }
     /// <summary>Only one of the group's lines is used ("chicken thighs or breast").</summary>
     public bool PickOne { get; set; }
+    /// <summary>The same amount measured another way ("4 cups" of 500 g); null when the line gives only one.</summary>
+    public decimal? SecondQuantity { get; set; }
+    public string SecondUnit { get; set; } = "";
 }
 
 public sealed class RecipeStepEntity
