@@ -15,6 +15,13 @@ internal static class McpSetup
     /// <summary>An assistant's token, and nothing else.</summary>
     public const string Policy = "assistant";
 
+    /// <summary>
+    /// The most a request may hold. The longest thing any tool takes is a recipe of Mise's at its own limits: 200 steps of 4000 letters, 200 ingredients of 500 and a description of 4000, near
+    /// 970,000 letters with the names around them. Most recipes are under a hundredth of that. A part whose tools come to take more has to change this.
+    /// </summary>
+    public const int LargestRequest = 1 << 20;
+    internal const string CantRead = "The arguments can't be read. Check them against the tool's description.";
+
     private const string Guide =
         """
         Foyer is one family's home, made of parts. You start with none of them: my_access says what you may use, ask_for_access asks the person for more.
@@ -54,19 +61,29 @@ internal static class McpSetup
                     options.ServerInstructions = string.Join("\n\n", [Guide.Trim(), .. catalogue.Where(m => open.Contains(m.Info.Id) && grants.ContainsKey(m.Info.Id) && m.ToolsGuide is not null).Select(m => HouseSettings.WithEmergency(m.ToolsGuide!, http.RequestServices.GetRequiredService<ISettings>()).Trim())]);
                 };
             })
-            .WithRequestFilters(filters => filters.AddCallToolFilter(_ => async (context, ct) =>
-            {
-                try
-                {
-                    return await context.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext!.RequestServices.GetRequiredService<AssistantCalls>().CallAsync(context, ct);
-                }
-                catch (Exception e) when (Explain(e) is { } message)
-                {
-                    return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = message }] };
-                }
-            }))
+            .WithRequestFilters(filters => filters.AddCallToolFilter(_ => Explained((context, ct) =>
+                new(context.Services!.GetRequiredService<IHttpContextAccessor>().HttpContext!.RequestServices.GetRequiredService<AssistantCalls>().CallAsync(context, ct)))))
             .WithTools([.. ToolSet.Ours, .. catalogue.SelectMany(m => m.Tools)]);
     }
+
+    /// <summary>What's expected to go wrong is said. Anything else is left to the server, which logs it and answers only that the call failed.</summary>
+    internal static McpRequestHandler<CallToolRequestParams, CallToolResult> Explained(McpRequestHandler<CallToolRequestParams, CallToolResult> call) => async (context, ct) =>
+    {
+        try
+        {
+            return await call(context, ct);
+        }
+        catch (Exception e) when (Explain(e) is { } message)
+        {
+            // It may be a fault of a tool's own, such as an answer it couldn't read. Only the kind is written down: the words can hold what was sent.
+            if (e is System.Text.Json.JsonException) context.Services!.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(McpSetup)).LogWarning("The tool {Tool} met something it couldn't read ({Failure}).", context.Params?.Name, e.GetType().Name);
+            return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = message }] };
+        }
+    };
+
+    /// <summary>Whether something the tool must have was left out. The server would throw an <see cref="ArgumentException"/> for it, which a mistake inside a tool does as well.</summary>
+    internal static bool LeavesOut(Tool tool, IDictionary<string, System.Text.Json.JsonElement> arguments) =>
+        tool.InputSchema.TryGetProperty("required", out var needed) && needed.EnumerateArray().Any(n => !arguments.ContainsKey(n.GetString()!));
 
     /// <summary>What the assistant is told when the API refuses; null for anything unexpected, which says nothing of itself.</summary>
     internal static string? Explain(Exception e) => e switch
@@ -76,6 +93,7 @@ internal static class McpSetup
         ApiNotFoundException => "Not found: check the id with one of the list tools.",
         ApiValidationException v => v.Fields.Count == 0 ? v.Message : string.Join("\n", v.Fields.Select(f => $"{f.Key}: {f.Value}")),
         ModelContextProtocol.McpException m => m.Message, // one of the tools' own
+        System.Text.Json.JsonException => CantRead, // never its own words, which can hold what was sent
         _ => null,
     };
 }

@@ -5,7 +5,8 @@ namespace Foyer.Host.Infrastructure;
 
 /// <summary>
 /// Failures are logged by type and place, never by what they say: a message can hold an amount, a name or a line of someone's bank
-/// file, and one container's logs are every part's. It holds for every logger, whoever writes and wherever it goes.
+/// file, and one container's logs are every part's. It holds for every logger, whoever writes and wherever it goes. So does what's left out
+/// of the assistants' library (<see cref="LeastOf"/>): a filter's rule would lose to one in the files for a longer name or for one place logs go.
 /// </summary>
 internal sealed class QuietFailures(LoggerFactory inner) : ILoggerFactory
 {
@@ -14,18 +15,32 @@ internal sealed class QuietFailures(LoggerFactory inner) : ILoggerFactory
     public static void Use(IServiceCollection services) =>
         services.Replace(ServiceDescriptor.Singleton<ILoggerFactory>(sp => new QuietFailures(ActivatorUtilities.CreateInstance<LoggerFactory>(sp))));
 
-    public ILogger CreateLogger(string categoryName) => loggers.GetOrAdd(categoryName, name => new Quiet(inner.CreateLogger(name)));
+    public ILogger CreateLogger(string categoryName) => loggers.GetOrAdd(categoryName, name => new Quiet(inner.CreateLogger(name), LeastOf(name)));
     public void AddProvider(ILoggerProvider provider) => inner.AddProvider(provider);
     public void Dispose() => inner.Dispose();
 
-    private sealed class Quiet(ILogger inner) : ILogger
+    /// <summary>
+    /// The least that's written of a logger's, whatever the files and the settings say. The library that answers assistants repeats what they sent
+    /// up to its warnings: the name of a tool or a method there isn't, or what an assistant calls itself. Of its errors only the server's are kept, which name
+    /// the tool that failed and nothing else; one of the connection's gives the number of the call, which can be any words. A name there's no tool of never
+    /// gets that far, as <see cref="Assistants.AssistantCalls"/> turns it away as expected.
+    /// </summary>
+    internal static LogLevel LeastOf(string category) => category switch
+    {
+        "ModelContextProtocol.Server.McpServer" => LogLevel.Error,
+        _ when category.StartsWith("ModelContextProtocol", StringComparison.Ordinal) => LogLevel.Critical,
+        _ => LogLevel.Trace,
+    };
+
+    private sealed class Quiet(ILogger inner, LogLevel least) : ILogger
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => inner.BeginScope(state);
-        public bool IsEnabled(LogLevel logLevel) => inner.IsEnabled(logLevel);
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= least && inner.IsEnabled(logLevel);
 
         // The words are made without it: a formatter may repeat what it says.
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
+            if (logLevel < least) return;
             if (exception is null) inner.Log(logLevel, eventId, state, null, formatter);
             // Some, like Entity Framework, have already put it in what they log.
             else if (Repeats(state, formatter(state, null), exception)) inner.Log(logLevel, eventId, "It failed. What was logged repeated the failure, so it's left out.", new Failure(exception), (s, _) => s);
