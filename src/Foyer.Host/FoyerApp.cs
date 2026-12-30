@@ -200,7 +200,7 @@ public static class FoyerApp
             app.MapGrpcService<WeatherGrpcService>();
             app.MapGrpcService<HomeGrpcService>();
             app.MapGrpcService<NotificationsGrpcService>();
-            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy);
+            app.MapMcp(McpSetup.Path).RequireAuthorization(McpSetup.Policy).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(McpSetup.LargestRequest));
             app.MapGrpcService<AssistantsGrpcService>();
             app.MapAssistantEndpoints();
             app.MapGrpcService<LumenGrpcService>();

@@ -47,7 +47,7 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
         {
             // Their yes may come an hour on: it's to the time it has now.
             var filled = tool.Filled(runs.ProtocolTool, Node(arguments), clock.GetUtcNow(), await zones.OfAsync(Http.User, ct), ownId: false).ToDictionary(a => a.Key, a => JsonSerializer.SerializeToElement(a.Value));
-            if (await SaysAsync(tool, runs, filled, ct) is { } says) return await HoldAsync(person, assistant, tool, filled, says, ct);
+            if (!McpSetup.LeavesOut(runs.ProtocolTool, filled) && await SaysAsync(tool, runs, filled, ct) is { } says) return await HoldAsync(person, assistant, tool, filled, says, ct);
         }
 
         return await DoAsync(context, tool, runs, person, assistant, arguments, ct);
@@ -76,6 +76,7 @@ internal sealed class AssistantCalls(ToolSet tools, AssistantStore store, Assist
         var outcome = AssistantActEntity.Failed;
         try
         {
+            if (McpSetup.LeavesOut(runs.ProtocolTool, arguments)) throw new McpException(McpSetup.CantRead);
             context.Params = new CallToolRequestParams { Name = tool.Name, Arguments = arguments };
             var result = await AsAllowedAsync(tool.Part, tool.Methods, async () => await runs.InvokeAsync(context, ct));
             if (result.IsError != true) outcome = AssistantActEntity.Done;
