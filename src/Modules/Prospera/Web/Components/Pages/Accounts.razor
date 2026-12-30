@@ -94,7 +94,7 @@
                                     @if (row.Account.OnlyAName) { <span class="soft">No transactions yet</span> } else if (row.Cents is { } cents) { <span class="amount"><Money Cents="cents" /></span> } else { <span class="soft">No value yet</span> }
                                     @if (pending.GetValueOrDefault(row.Account.Id) is { } its)
                                     {
-                                        @if (After(row.Account, its) is { } after) { <span class="row-meta" data-after-pending>@PendingText.After(after, row.Account.IsDebt)</span> } else { <span class="row-meta">@PendingText.Short(its)</span> }
+                                        @if (After(row.Account, its) is { } after) { <span class="row-meta" data-after-pending>@PendingText.After(after)</span> } else { <span class="row-meta">@PendingText.Short(its)</span> }
                                         @if (its.TwiceCents != 0) { <span class="row-meta">@PendingText.Twice(its)</span> }
                                     }
                                     @if (row.Cents is not null && row.Cents != row.Account.BalanceCents) { <span class="row-meta">Share of <Money Cents="row.Account.BalanceCents" /></span> }

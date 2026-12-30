@@ -105,11 +105,10 @@ public partial class PendingTests
     }
 
     [Theory]
-    [InlineData(1_265_00, false, "$1,265.00 after pending")]
-    [InlineData(-565_00, true, "$565.00 owed after pending")]
-    [InlineData(20_00, true, "$20.00 in credit after pending")]
-    [InlineData(0, true, "$0.00 after pending")]
-    public void A_debt_is_said_as_what_is_owed(long cents, bool isDebt, string words) => Assert.Equal(words, PendingText.After(cents, isDebt));
+    [InlineData(1_265_00, "$1,265.00 after pending")]
+    [InlineData(-565_00, "−$565.00 after pending")]
+    [InlineData(0, "$0.00 after pending")]
+    public void It_is_signed_as_the_settled_balance_above_it(long cents, string words) => Assert.Equal(words, PendingText.After(cents));
 
     [Fact]
     public async Task The_accounts_show_both_balances_and_the_totals_say_that_they_are_the_settled_ones()
@@ -117,7 +116,7 @@ public partial class PendingTests
         var home = new Home();
         home.Pending.Accounts.AddRange([home.List(home.Everyday, 1_265_00, 45_00), home.List(home.Card, -565_00)]);
         var said = Said(await home.DrawAsync<AccountsPage>("/prospera/accounts", "pending-accounts"));
-        foreach (var words in (string[])["$1,340.00", "$1,265.00 after pending", "May count $45.00 twice", "$565.00 owed after pending", "Settled payments only."]) Assert.Contains(words, said, StringComparison.Ordinal);
+        foreach (var words in (string[])["$1,340.00", "$1,265.00 after pending", "May count $45.00 twice", "−$565.00 after pending", "Settled payments only."]) Assert.Contains(words, said, StringComparison.Ordinal);
 
         foreach (var (doubt, words) in new[] { (PendingDoubt.Old, "not read lately"), (PendingDoubt.Waits, "A fetch waits"), (PendingDoubt.Behind, "Has pending payments"), (PendingDoubt.WayUnknown, "Has pending payments"), (PendingDoubt.NotWhole, "Has pending payments") })
         {
@@ -168,7 +167,7 @@ public partial class PendingTests
 
         foreach (var (doubt, words, isListed) in new[]
         {
-            (PendingDoubt.Old, "too long ago to show", false), (PendingDoubt.Waits, "a fetch that waits for you", true), (PendingDoubt.Behind, "couldn’t be read", true),
+            (PendingDoubt.Old, "too long ago to show", false), (PendingDoubt.Waits, "a fetch that’s waiting for you", true), (PendingDoubt.Behind, "couldn’t be read", true),
             (PendingDoubt.WayUnknown, "which way the pending payments go", true), (PendingDoubt.NotWhole, "may not be here yet", true),
         })
         {
@@ -183,7 +182,7 @@ public partial class PendingTests
         home.Pending.Accounts.Clear();
         Assert.DoesNotContain("pending", await home.DrawAsync<AccountDetails>($"/prospera/accounts/{home.Everyday.Id}", "pending-account-none", home.Everyday), StringComparison.OrdinalIgnoreCase);
         home.Pending.Accounts.Add(home.List(home.Card, -565_00));
-        Assert.Contains("$565.00 owed after pending", Said(await home.DrawAsync<AccountDetails>($"/prospera/accounts/{home.Card.Id}", "pending-card", home.Card)), StringComparison.Ordinal);
+        Assert.Contains("−$565.00 after pending", Said(await home.DrawAsync<AccountDetails>($"/prospera/accounts/{home.Card.Id}", "pending-card", home.Card)), StringComparison.Ordinal);
     }
 
     [Fact]

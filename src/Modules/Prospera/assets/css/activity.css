@@ -227,3 +227,4 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 @media (max-width: 47.99rem) {
   .rows > li.asks { grid-template-columns: minmax(0, 1fr); row-gap: var(--s-2); }
 }
+.sheet[data-pending] { padding-top: var(--s-3); }

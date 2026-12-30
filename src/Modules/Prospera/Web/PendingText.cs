@@ -6,14 +6,9 @@ namespace Prospera.Server.Web;
 /// <summary>What the pages say of payments that a bank hasn't settled.</summary>
 internal static class PendingText
 {
-    /// <summary>What an account comes to after them, in the words its page has for its balance.</summary>
+    /// <summary>What an account comes to after them, signed as the settled balance above it is: what is owed is below nothing.</summary>
     /// <param name="cents">The whole account's, or a person's part of it.</param>
-    public static string After(long cents, bool isDebt) => (isDebt, cents) switch
-    {
-        (true, < 0) => $"{MoneyText.Format(-cents)} owed after pending",
-        (true, > 0) => $"{MoneyText.Format(cents)} in credit after pending",
-        _ => $"{MoneyText.Format(cents)} after pending",
-    };
+    public static string After(long cents) => $"{MoneyText.Format(cents)} after pending";
 
     /// <summary>What of that may be here twice; empty when nothing is.</summary>
     public static string Twice(PendingAccount pending) => pending.TwiceCents == 0 ? "" : $"May count {MoneyText.Format(pending.TwiceCents)} twice";
@@ -23,7 +18,7 @@ internal static class PendingText
     {
         PendingDoubt.Unspecified => "",
         PendingDoubt.Old => $"Pending payments were last read {FeedText.When(pending.ReadAt, clock)}, too long ago to show.",
-        PendingDoubt.Waits => "Without the payments of a fetch that waits for you, or the pending ones.",
+        PendingDoubt.Waits => "This leaves out a fetch that’s waiting for you, and what’s pending.",
         PendingDoubt.Behind => "The latest pending payments couldn’t be read, so there is no balance after them.",
         PendingDoubt.WayUnknown => "It isn’t known yet which way the pending payments go, so there is no balance after them.",
         _ => "Some settled payments may not be here yet, so there is no balance after the pending ones.",

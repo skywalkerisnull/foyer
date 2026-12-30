@@ -51,7 +51,7 @@ else
             <p class="big">@if (account.OnlyAName) { @("Not known yet") } else if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
             @if (pending is { HasAfterPendingCents: true })
             {
-                <p data-after-pending>@PendingText.After(pending.AfterPendingCents, account.IsDebt)@if (pending.TwiceCents != 0) { <span class="small soft"> · @PendingText.Twice(pending)</span> }</p>
+                <p data-after-pending>@PendingText.After(pending.AfterPendingCents)@if (pending.TwiceCents != 0) { <span class="small soft"> · @PendingText.Twice(pending)</span> }</p>
             }
             else if (pending is not null) { <p class="small soft">@PendingText.WhyNot(pending, Clock)</p> }
             @if (account.ValueDate?.ToDay() is { } valued)
