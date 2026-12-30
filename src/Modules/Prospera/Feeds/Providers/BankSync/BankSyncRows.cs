@@ -15,8 +15,11 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
 
     private readonly HashSet<string> categories = new(StringComparer.Ordinal);
 
-    /// <summary>How many payments the pages had, and how many of them BankSync put in a category of its own. Its documentation says that it can, and not for which banks.</summary>
-    public (int Payments, int Sorted, int Categories) Seen { get; private set; }
+    /// <summary>
+    /// How many payments the pages had, how many of them BankSync put in a category of its own, and how many have something else there than a word. Its documentation says neither for which banks it does
+    /// so nor what one looks like.
+    /// </summary>
+    public (int Payments, int Sorted, int Categories, int Otherwise) Seen { get; private set; }
 
     public override void Add(JsonElement page)
     {
@@ -46,9 +49,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
     private void Add(JsonElement row, bool instead)
     {
         Given();
-        var category = Text(row, "category");
-        if (!string.IsNullOrWhiteSpace(category)) categories.Add(category);
-        Seen = (Seen.Payments + 1, Seen.Sorted + (string.IsNullOrWhiteSpace(category) ? 0 : 1), categories.Count);
+        CountCategory(row);
         var id = Text(row, "id");
         if (instead) Replace(id);
         // A payment that is on its way comes again once it is settled, under an id of its own. One that doesn't say may be either.
@@ -67,6 +68,22 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
 
         var cents = Cents(row, "amount");
         Take(id, Day(Text(row, "date")), cents, Words(row), IsDisputed(row, cents));
+    }
+
+    private void CountCategory(JsonElement row)
+    {
+        var (sorted, otherwise) = (0, 0);
+        if (row.TryGetProperty("category", out var category))
+        {
+            if (category.ValueKind != JsonValueKind.String) otherwise = category.ValueKind == JsonValueKind.Null ? 0 : 1;
+            else if (!string.IsNullOrWhiteSpace(category.GetString()))
+            {
+                sorted = 1;
+                categories.Add(category.GetString()!);
+            }
+        }
+
+        Seen = (Seen.Payments + 1, Seen.Sorted + sorted, categories.Count, Seen.Otherwise + otherwise);
     }
 
     private void TakePending(JsonElement row, string? id)

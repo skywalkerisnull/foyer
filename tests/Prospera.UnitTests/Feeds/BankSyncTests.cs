@@ -53,12 +53,13 @@ public sealed class BankSyncTests
         var heard = new Heard();
         var bank = new InventedBankSync(_ => Page(string.Join(',', Row("t1", "2026-11-05", "-1", more: Known + ",\"category\":\"ZQFOOD\""), Row("t2", "2026-11-05", "-2", more: Known + ",\"category\":\"ZQFOOD\""),
             Row("t3", "2026-11-06", "-3", more: Known + ",\"category\":\"ZQFUEL\""), Row("t4", "2026-11-06", "-4", more: Known + ",\"category\":null"),
-            Row("t5", "2026-11-06", "-5", more: Known + ",\"category\":[\"ZQOTHER\"]"), Row("t6", "2026-11-06", "-6"))));
+            Row("t5", "2026-11-06", "-5", more: Known + ",\"category\":[\"ZQOTHER\"]"), Row("t6", "2026-11-06", "-6"),
+            Row("t7", "2026-11-06", "-7", more: Known + ",\"category\":{\"name\":\"ZQOBJECT\"}"), Row("t8", "2026-11-06", "-8", more: Known + ",\"category\":\" \""))));
 
         var read = await new BankSyncProvider(bank, TimeProvider.System, heard).ReadAsync(Access, Account, From, To, Ct);
 
-        Assert.Equal(6, read.Rows.Count);
-        Assert.Equal(["BankSync gave 6 payments, 3 of them in one of 2 categories of its own."], heard.Said);
+        Assert.Equal(8, read.Rows.Count);
+        Assert.Equal(["BankSync gave 8 payments, 3 of them in one of 2 categories of its own, and 2 with a category that isn't a word."], heard.Said);
     }
 
     private sealed class Heard : Microsoft.Extensions.Logging.ILogger<BankSyncProvider>

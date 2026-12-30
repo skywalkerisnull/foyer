@@ -131,7 +131,7 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
                 if (!hasMore)
                 {
                     // Numbers alone: neither what a category is called nor whose payments they are.
-                    if (logger is not null) LogSorted(logger, rows.Seen.Payments, rows.Seen.Sorted, rows.Seen.Categories);
+                    if (logger is not null) LogSorted(logger, rows.Seen.Payments, rows.Seen.Sorted, rows.Seen.Categories, rows.Seen.Otherwise);
                     return rows;
                 }
 
@@ -153,8 +153,8 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
 
     private static JsonElement Data(JsonDocument answer) => answer.RootElement.TryGetProperty("data", out var data) ? data : throw NotUnderstood();
 
-    [LoggerMessage(LogLevel.Information, "BankSync gave {Payments} payments, {Sorted} of them in one of {Categories} categories of its own.")]
-    private static partial void LogSorted(ILogger logger, int payments, int sorted, int categories);
+    [LoggerMessage(LogLevel.Information, "BankSync gave {Payments} payments, {Sorted} of them in one of {Categories} categories of its own, and {Otherwise} with a category that isn't a word.")]
+    private static partial void LogSorted(ILogger logger, int payments, int sorted, int categories, int otherwise);
 
     [GeneratedRegex(@"\Absk_[A-Za-z0-9_\-]{8,200}\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyShape();
