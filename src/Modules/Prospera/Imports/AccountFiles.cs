@@ -1,5 +1,6 @@
 using Prospera.Contracts.V1;
 using Prospera.Server.Imports.Parsing;
+using Prospera.Server.Infrastructure;
 using Prospera.Server.Transactions;
 
 namespace Prospera.Server.Imports;
@@ -59,7 +60,8 @@ internal sealed class FilePlan(Guid id)
 /// </summary>
 /// <param name="account">Null for one that isn't here yet.</param>
 /// <param name="similarDays">How far apart the same amount is a possible duplicate.</param>
-internal sealed class AccountFiles(AccountNow? account, int similarDays)
+/// <param name="ct">Stops the planning.</param>
+internal sealed class AccountFiles(AccountNow? account, int similarDays, CancellationToken ct = default)
 {
     /// <summary>A quiet week isn't a gap.</summary>
     private const int QuietDays = 7;
@@ -235,7 +237,8 @@ internal sealed class AccountFiles(AccountNow? account, int similarDays)
         var opens = isOpen ? (first, (closing ?? 0) - rows.Sum(r => r.AmountCents)) : opening;
         // With a file of an account that is here waiting, or one that said the account is out, something may be missing from it, and that can be as much as a row.
         var isInDoubt = !isOpen && (outOn is not null || files.Exists(f => f != plan && f.Hold != ImportHold.Unspecified));
-        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here, similarDays, byCount: similarDays >= Feeds.FeedPlan.ApartDays), here, opens, isInDoubt ? null : Now(plan));
+        var work = new LongWork(ct);
+        var planned = ImportPlanner.Separate(file, ImportPlanner.Plan(file.Rows, here, similarDays, byCount: similarDays >= Feeds.FeedPlan.ApartDays, work: work), here, opens, isInDoubt ? null : Now(plan), work);
         plan.NewRows = planned.Count(p => p.State == RowState.New);
         plan.AlreadyHere = planned.Count(p => p.State == RowState.AlreadyImported);
         plan.Possible = planned.Count - plan.NewRows - plan.AlreadyHere;

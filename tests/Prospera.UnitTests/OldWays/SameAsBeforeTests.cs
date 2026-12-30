@@ -100,6 +100,31 @@ public sealed class SameAsBeforeTests
     }
 
     [Fact]
+    public void So_many_sums_that_it_cant_be_told_is_said_of_the_same_days()
+    {
+        var (separated, untold) = (0, 0);
+        for (var seed = 0; seed < 40; seed++)
+        {
+            var random = new Random(seed);
+            // Each amount doubles the sums, up to about the 100,000 that are looked at. The same amount again goes over that part of the way.
+            var amounts = Enumerable.Range(0, random.Next(14, 18)).Select(i => 10_00L << i).ToList();
+            for (var again = random.Next(4); again > 0; again--) amounts.Add(One(random, amounts));
+            if (random.Next(4) == 0) amounts.Add(-random.Next(1, 10_00));
+            var here = amounts.Select((cents, i) => new ExistingRow(Id(random), Start, cents, $"SHOP {i}", null, 1)).ToList();
+            ParsedRow[] rows = [new(1, Start, here[0].AmountCents, here[0].MatchText, null), new(2, Start.AddDays(1), 7_77, "New", null)];
+            var file = new ParsedFile(rows, [], 100_00 + rows.Sum(r => r.AmountCents), 100_00) { Settles = true };
+            var plan = ImportPlanner.Plan(rows, here, 3);
+
+            var before = OldPlanner.Separate(file, plan, here, (Start.AddDays(-9), 0), 100_00);
+            Assert.Equal(before, ImportPlanner.Separate(file, plan, here, (Start.AddDays(-9), 0), 100_00));
+            if (before.SequenceEqual(plan)) untold++;
+            else separated++;
+        }
+
+        Assert.True(separated > 5 && untold > 5, $"{separated}, {untold}");
+    }
+
+    [Fact]
     public void An_imports_repeats_are_the_same()
     {
         var found = 0;
@@ -145,6 +170,50 @@ public sealed class SameAsBeforeTests
         }
 
         Assert.True(references > 200, $"{references}");
+    }
+
+    [Fact]
+    public void What_hides_the_start_of_a_number_is_the_same_whichever_marks_it_is()
+    {
+        string[] gaps = [" ", "  ", " 25/12/2026 ", " 24 DEC ", " 8:15 ", "\t", "\u00a0"];
+        string[] marks = ["", "", "XX", "x", "*", "**", "..", ".", "...", "#", "XX-", "* ", "X*", "*X", ".. - ", "Xx.", "\u0660"];
+        var references = SameWords(Cases * 2, random => Enumerable.Range(0, random.Next(4, 26))
+            .Select(_ => $"TRANSFER{One(random, gaps)}{One(random, marks)}{random.Next(1, 40)}{One(random, gaps)}{(random.Next(4) == 0 ? One(random, marks) + random.Next(3) : "")}")).References;
+
+        Assert.True(references > 1000, $"{references}");
+    }
+
+    [Fact]
+    public void A_number_that_comes_again_on_another_day_is_no_reference_as_before()
+    {
+        var (references, kept) = SameWords(Cases * 2, random =>
+        {
+            var most = random.Next(10, 200);
+            // Two that differ only by their dates are two descriptions, and say one number.
+            return Enumerable.Range(0, random.Next(4, 40)).Select(_ => $"TRANSFER {random.Next(1, most)}{One(random, ["", " 25/12", " 26/12", " 8:15"])}");
+        });
+
+        Assert.True(references > 1000 && kept > 1000, $"{references}, {kept}");
+    }
+
+    /// <summary>Holds what is made of some descriptions against what was, and counts those with a reference taken out and the others.</summary>
+    private static (int References, int Kept) SameWords(int cases, Func<Random, IEnumerable<string>> descriptions)
+    {
+        var (account, references, kept) = (Guid.NewGuid(), 0, 0);
+        for (var seed = 0; seed < cases; seed++)
+        {
+            var each = descriptions(new(seed)).CountBy(t => t).Select(t => (account, true, t.Key, t.Value)).ToList();
+            var (before, now) = (new OldTransferWords(each), new TransferWords(each));
+            foreach (var (_, _, text, _) in each)
+            {
+                var said = before.Of(account, true, text);
+                Assert.Equal(said, now.Of(account, true, text));
+                if (said.Contains($" {TransferWords.Reference}", StringComparison.Ordinal)) references++;
+                else kept++;
+            }
+        }
+
+        return (references, kept);
     }
 
     [Fact]
@@ -223,6 +292,55 @@ public sealed class SameAsBeforeTests
         }
 
         Assert.True(made > 5000 && open > 5000, $"{made}, {open}");
+    }
+
+    [Fact]
+    public void The_same_transfers_are_linked_where_several_wordings_lead_to_one_account()
+    {
+        var (made, several) = (0, 0);
+        for (var seed = 0; seed < Cases * 5; seed++)
+        {
+            var random = new Random(seed);
+            var accounts = Enumerable.Range(0, random.Next(2, 5)).Select(_ => Id(random)).ToList();
+            var routes = new TransferRoutes();
+            foreach (var (from, to) in accounts.SelectMany(from => accounts.Where(to => to != from).Select(to => (from, to))))
+            {
+                if (random.Next(3) == 0) continue;
+                var (a, b) = (accounts.IndexOf(from), accounts.IndexOf(to));
+                for (var way = random.Next(3); way >= 0; way--) routes.Confirmed(from, false, $"TO {b} W{way}", to, random.Next(1, 4), Start);
+                if (random.Next(3) == 0) routes.Confirmed(to, true, $"FROM {a}", from, 1, Start);
+                // Words that are only known from Prospera's own links.
+                if (random.Next(2) == 0) routes.Linked(to, true, One(random, ["DEPOSIT", $"FROM {a}", "IN #", ""]), from);
+                if (random.Next(8) == 0) routes.Against(from, false, $"TO {b} W0", random.Next(1, 5));
+            }
+
+            var (days, marked, rows) = (random.Next(1, 9), One(random, [0, 0, 0, 10]), new List<TransferSide>());
+            for (var i = random.Next(1, 14); i > 0; i--)
+            {
+                var (from, to) = (One(random, accounts), One(random, accounts));
+                if (from == to) continue;
+                var (on, cents) = (Start.AddDays(random.Next(days)), 100 * random.Next(1, 3));
+                // One side of some isn't here.
+                if (random.Next(6) != 0) Add(from, on, -cents, random.Next(8) == 0 ? $"SHOP {random.Next(3)}" : $"TO {accounts.IndexOf(to)} W{random.Next(3)}");
+                if (random.Next(6) != 0) Add(to, on.AddDays(random.Next(-1, 4)), cents, One(random, ["DEPOSIT", "DEPOSIT", $"FROM {accounts.IndexOf(from)}", "IN #", "", $"SHOP {random.Next(3)}"]));
+            }
+
+            var apart = random.Next(6);
+            var before = OldRouteMatcher.Pair(rows, routes, apart);
+            var now = RouteMatcher.Pair(rows, routes, apart);
+            Assert.True(before.Pairs.SequenceEqual(now.Pairs), $"Seed {seed}: {before.Pairs.Count} and {now.Pairs.Count}");
+            Assert.Equal(before.Open.Order(), now.Open.Order());
+            made += now.Pairs.Count;
+            var byId = rows.ToDictionary(r => r.Id);
+            several += now.Pairs.Count(p => (byId[p.OutId], byId[p.InId]) is var (paid, got) && rows.Exists(r => r.AccountId == paid.AccountId && r.AmountCents == paid.AmountCents
+                && Math.Abs(r.Date.DayNumber - got.Date.DayNumber) <= apart && r.Words != paid.Words && paid.Words.StartsWith("TO ", StringComparison.Ordinal) && r.Words.StartsWith(paid.Words[..^1], StringComparison.Ordinal)));
+
+            void Add(Guid account, DateOnly on, long cents, string words) =>
+                rows.Add(new(Id(random), account, on, cents, words, random.Next(100) < marked, random.Next(100) < marked ? One(random, accounts) : null));
+        }
+
+        // Of those, where another that says it in other words fitted as well.
+        Assert.True(made > 2000 && several > 200, $"{made}, {several}");
     }
 
     [Fact]
