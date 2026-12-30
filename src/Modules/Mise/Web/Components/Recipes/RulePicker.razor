@@ -12,7 +12,7 @@
             <h3 class="t-h3" id="@($"{Prefix}-timer")">Step @Number timer</h3>
             @if (!string.IsNullOrWhiteSpace(Row.Text)) { <span class="t-small muted">@Row.Text</span> }
         </div>
-        <div class="segmented segmented--radios" role="radiogroup" aria-label="Timer rule">
+        <div class="segmented segmented--radios rule-picker__rules" role="radiogroup" aria-label="Timer rule">
             @foreach (var (value, text) in Rules)
             {
                 <label><input type="radio" name="@($"Form.Steps[{Index}].Rule")" value="@value" checked="@(Row.Rule == value)" />@text</label>
@@ -108,7 +108,8 @@
     private string? Heat => StepTimingText.Heat(Row.Appliance, Celsius);
     private string Prefix => $"step-{Number}";
     private StepTiming Timing => Row.ToTiming();
-    private string? Pill => StepTimingText.Pill(Timing, Profile, HasGuide);
+    // What's best is in the sheet: the pill has a phone's width to share with the row's buttons.
+    private string? Pill => Timing.Kind == StepTimingKind.LongWait && WaitText.Length(Timing) is { Length: > 0 } wait ? wait : StepTimingText.Pill(Timing, Profile, HasGuide);
     private string PillClass => Css.Join("rule", Pill is null ? "rule--add" : null, Timing.Kind == StepTimingKind.RoastGuide && !HasGuide ? "rule--muted" : null);
 
     private string MinutesHint => Row.Minutes is > 0 and var m && Time.Format(m) is var spoken

@@ -103,12 +103,15 @@
     var mine = Object.values(cooks());
     var shared = data.sessions.filter(function (s) { return !mine.some(function (c) { return c.sessionId === s.id; }); });
     var html = heading('Cook');
-    if (mine.length + shared.length > 0) {
-      html += '<section class="cook-view__section"><h2 class="section-title">Cooking now</h2><div class="list">'
-        + mine.map(function (c) { var rest = restOf(c); return rest ? row(c.sessionId ? '/mise/cook/sessions/' + c.sessionId : '/mise/cook/offline?id=' + c.id, c.title, rest.next ? 'Next part ' + whenOver(rest) : 'Ready ' + whenOver(rest), 'Timer') : '' ; }).join('')
-        + mine.filter(function (c) { return !restOf(c); }).map(function (c) { return row(c.sessionId ? '/mise/cook/sessions/' + c.sessionId : '/mise/cook/offline?id=' + c.id, c.title, doneCount(c), 'Flame'); }).join('')
-        + shared.map(function (s) { return row('/mise/cook/sessions/' + s.id, s.title, 'Carry on from what this phone last saw', 'Flame'); }).join('') + '</div></section>';
-    }
+    // What's between two of its parts isn't being cooked now (ADR-0010).
+    var where = function (c) { return c.sessionId ? '/mise/cook/sessions/' + c.sessionId : '/mise/cook/offline?id=' + c.id; };
+    var going = mine.filter(function (c) { return !restOf(c); }).map(function (c) { return row(where(c), c.title, doneCount(c), 'Flame'); })
+      .concat(shared.filter(function (s) { return !s.resting; }).map(function (s) { return row('/mise/cook/sessions/' + s.id, s.title, 'Carry on from what this phone last saw', 'Flame'); }));
+    var resting = mine.filter(restOf).map(function (c) { var rest = restOf(c); return row(where(c), c.title, (rest.next ? 'Next part ' : 'Ready ') + whenOver(rest), 'Timer'); })
+      .concat(shared.filter(function (s) { return s.resting; }).map(function (s) { return row('/mise/cook/sessions/' + s.id, s.title, 'Between its parts', 'Timer'); }));
+    [['Cooking now', going], ['Carry on later', resting]].forEach(function (group) {
+      if (group[1].length > 0) html += '<section class="cook-view__section"><h2 class="section-title">' + group[0] + '</h2><div class="list">' + group[1].join('') + '</div></section>';
+    });
     // What's done today for a meal on a later day (MealPart).
     partsOn(now).forEach(function (p) {
       html += '<section class="ahead"><span class="ahead__what"><span class="t-h3">' + esc(p.title) + '</span><span class="t-small muted">' + esc(calc.clock(Date.parse(p.startTime))) + '</span></span>'
@@ -132,7 +135,9 @@
     draw(html);
   }
   function partsOn(date) {
-    return data.entries.reduce(function (all, e) { return all.concat(e.parts || []); }, []).filter(function (p) { return p.date === date && !p.doneTime; });
+    return data.entries.reduce(function (all, e) { return all.concat(e.parts || []); }, []).filter(function (p) {
+      return p.date === date && !p.doneTime && !Object.values(cooks()).some(function (c) { return c.entryId === p.entryId; }); // one being cooked here is above
+    });
   }
   function byTitle(a, b) { return a.title.localeCompare(b.title); }
   function row(href, title, sub, name) {

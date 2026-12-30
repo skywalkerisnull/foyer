@@ -109,6 +109,11 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   A step may name an `appliance` (oven, air fryer) and `celsius` (0 = as it is). `CookPlanner.Heat` follows each appliance through a
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
+- **Over several days** — ADR-0010. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
+  zone) places them back from the serve time and `CookPlannerOverDays` plans the steps, mirrored in `cook-calc.js`. Parts are worked out on read (`MealParts`): only "moved to" and
+  "done at" are stored (`meal_entry_parts`). `Week.early_parts` are the ones done that week for any later meal; the plan shows them on their own day (`DayPlan.Parts`, `PartCard`, `AheadToday`), the list says
+  `needed_by`, and the kind `early_steps` reminds. Too late says `ready_from` and never blocks. A cook session **rests** between parts (`CookSession.resting`, `CookResting`): it isn't "Cooking now",
+  and claiming the next part's first step wakes it. `LongWaitPhrases` only offers "Make it a long wait" in the editor.
 - **Reading a line** — `IngredientParser` keeps the line as written; `IngredientPreparation` puts what the cook does in the note ("chopped almonds" is almonds, chopped) and leaves forms it's bought in (ground, shredded, roasted, canned).
 - **Pick from these** — an ingredient line may sit in a `pick_group` (`picked_by_default` or offered); in the ingredients box a
   `Pick from Vegetables:` line starts a group and `?` marks one offered. `Pick one from Chicken:` (`pick_one`) is one thing or another: exactly one is used, the usual unless another is picked (picks that don't mention the group still buy it; boxes marked `data-pick-one` untick each other). `IngredientChoices` spots "thighs or breast" lines and the editor offers "Make this a choice", never by itself. `IngredientPicking` is the one rule (mirrored in `cook-calc.js`):

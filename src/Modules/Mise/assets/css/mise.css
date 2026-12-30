@@ -634,6 +634,7 @@ dialog.panel-dialog { overflow: hidden; }
 .rule-picker__head { display: flex; flex-direction: column; gap: 2px; }
 .rule-picker__head > .t-h3 { margin: 0; }
 .rule-picker .segmented--radios label { font-size: 14px; white-space: nowrap; padding: 0 4px; }
+.rule-picker__rules { grid-auto-flow: row; grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .rule-picker__fixed, .rule-picker__perkg, .rule-picker__guide, .rule-picker__wait { display: none; }
 .rule-picker:has(input[value="Fixed"]:checked) .rule-picker__fixed,
 .rule-picker:has(input[value="PerKg"]:checked) .rule-picker__perkg,
@@ -708,6 +709,9 @@ ul.list { list-style: none; margin: 0; padding: 0; }
 .serve-time__input { width: auto; min-width: 7.5em; }
 .cook-timeline__day { padding: var(--s3) 0 0; border-bottom: 0; }
 .start-sheet__parts { border: 0; margin: 0; padding: 0; min-width: 0; }
+.start-sheet__parts .check-line { display: flex; align-items: flex-start; gap: var(--s3); min-height: 44px; padding: 6px 0; box-sizing: border-box; cursor: pointer; }
+.start-sheet__parts .check-line input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+.start-sheet__parts .check-line > span { display: flex; flex-direction: column; gap: 2px; }
 .cook-resting { display: flex; flex-direction: column; gap: var(--s4); }
 .cook-steplist__part { list-style: none; padding: var(--s3) 0 0; }
 .cook-resting-card .cook-now__end { flex-basis: 100%; }
@@ -849,8 +853,9 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 .timer--done { background: var(--success-bg); }
 .timer--mini { padding: 8px 12px; gap: var(--s2); } .timer--mini .timer__time { font-size: 20px; letter-spacing: 0; }
 .claim { display: inline-flex; align-items: center; gap: var(--s2); font-size: 14px; font-weight: 680; }
-.cook-nav { display: grid; grid-template-columns: 1fr auto 1fr; gap: var(--s2); padding: var(--s3) var(--s4) var(--s5); border-top: 1px solid var(--border); background: var(--bg); }
+.cook-nav { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: var(--s2); padding: var(--s3) var(--s4) var(--s5); border-top: 1px solid var(--border); background: var(--bg); }
 .cook-nav .btn { padding: 0 10px; gap: 4px; white-space: nowrap; }
+.cook-nav > .btn:last-child, .cook-nav > :last-child .btn { white-space: normal; line-height: 1.15; } /* "Done for now" beside the others on a narrow phone */
 .steplist { display: flex; flex-direction: column; gap: var(--s2); }
 .steplist__item { display: flex; gap: var(--s3); align-items: flex-start; padding: 12px; border-radius: var(--r-md); background: var(--surface); }
 .steplist__item--current { background: var(--card); border: 2px solid var(--outline); }

@@ -43,9 +43,9 @@ public static class WaitText
         return date == today ? $"today's {name}" : date > today && date <= today.AddDays(6) ? $"{date.ToString("dddd", Au)}'s {name}" : $"the {name} on {date.ToString("ddd d MMM", Au)}";
     }
 
-    /// <summary>"6:00 pm · 1 h 40 min, then about 3 days in the fridge".</summary>
+    /// <summary>"6:00 pm · 1 h 40 min, then about 3 days in the fridge". One that's too late for its wait doesn't say what little there'd be.</summary>
     public static string PartLine(MealPart part, TimeZoneInfo zone) =>
-        $"{CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), zone)}{(part.Minutes > 0 ? $" · {Time.Format(part.Minutes)}" : "")}, then {About(part.WaitMinutes)}{Place(part.WaitPlace)}";
+        $"{CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), zone)}{(part.Minutes > 0 ? $" · {Time.Format(part.Minutes)}" : "")}{(part.Late ? "" : $", then {About(part.WaitMinutes)}{Place(part.WaitPlace)}")}";
 
     /// <summary>"about 3 days", or in hours under a day and a half.</summary>
     public static string About(int minutes) => minutes < 36 * 60 ? $"about {One(Math.Max(1, (int)Math.Round(minutes / 60.0)) * 60)}" : $"about {One((int)Math.Round(minutes / 1440.0) * 1440)}";

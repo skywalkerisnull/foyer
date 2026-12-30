@@ -232,7 +232,10 @@ public class MultiDayApiTests(MiseFixture fixture)
         // Not finished after all.
         await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/3:complete", new { reopen = true }, Ct));
         Assert.Null((await EntryAsync(parent, date, id))["parts"]![0]!["doneTime"]);
-        await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/3:complete", new { }, Ct));
+        // Ticked off with no connection five hours ago and only sent now: it's been waiting since then.
+        var then = DateTimeOffset.UtcNow.AddHours(-5);
+        await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/3:complete", new { doneTime = then.ToString("O") }, Ct));
+        Assert.InRange(At((await EntryAsync(parent, date, id))["parts"]![0]!["doneTime"]) - then, TimeSpan.FromSeconds(-1), TimeSpan.FromSeconds(1));
         await ReadAsync(await parent.PostAsJsonAsync($"{url}/steps/4:release", new { }, Ct));
 
         // Taken off the plan, there's nothing to carry on with.
