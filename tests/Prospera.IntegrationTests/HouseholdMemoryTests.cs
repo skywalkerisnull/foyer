@@ -155,7 +155,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         await using var host = fixture.OnNewDatabase(Today);
         using var api = await LoadDemoAsync(host);
         var scenario = (await api.CallAsync<ListScenariosResponse>(HttpMethod.Get, "/prospera/v1/scenarios")).Scenarios.First(s => s.Changes.Count > 0).Id;
-        Assert.Equal(["assistant_calls", "bill_reminders", "feed_paces", "feed_turns", "sent_forms"], HouseholdVersion.LeftOut);
+        Assert.Equal(["assistant_calls", "bill_reminders", "feed_paces", "feed_turns", "rule_counts", "sent_forms"], HouseholdVersion.LeftOut);
         foreach (var table in HouseholdVersion.LeftOut)
         {
             // It may be one that only a newer version has. It loses a trigger it was given before it was left out.

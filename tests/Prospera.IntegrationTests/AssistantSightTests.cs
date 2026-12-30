@@ -300,6 +300,48 @@ public class AssistantSightTests(ProsperaFixture fixture) : IClassFixture<Prospe
         static (string, string, string, Func<string, Dictionary<string, object?>>) Try(string what, string id, Func<string, object> change) => (what, id, "try_what_if", i => new() { ["years"] = 5, ["changes"] = new[] { change(i) } });
     }
 
+    /// <summary>A rule goes after every other, so that it changes how nobody else's payments are sorted. What the assistant is told is the same as when there were no others.</summary>
+    [Fact]
+    public async Task A_new_rule_goes_after_those_that_arent_seen_and_says_nothing_of_them()
+    {
+        await using var scene = await CreateAsync(fixture);
+        var home = scene.Home;
+        var (one, two, three) = (await home.AddCategoryAsync(), await home.AddCategoryAsync(), await home.AddCategoryAsync());
+        var card = await home.AddAsync(OfSam(scene, "card", opening: 500_000));
+        var seen = await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = "seen", CategoryId = one.Id });
+        await scene.AllowAsync(home.Client);
+        await using var client = await scene.ConnectAsync(fixture);
+        var before = await AddAsync("before");
+        var hidden = new List<CategoryRule>();
+        foreach (var (text, category) in new[] { ($"{Mark} bakery", two), ($"{Mark} bak", one) })
+        {
+            hidden.Add(await home.PostAsync<CategoryRule>("/prospera/v1/rules", new CreateRuleRequest { Text = text, AccountId = card.Id, CategoryId = category.Id }));
+        }
+
+        var after = await AddAsync(Mark);
+
+        Assert.Equal(before, after);
+        var rules = (await home.GetAsync<ListRulesResponse>("/prospera/v1/rules")).Rules;
+        Assert.Equal([seen.Id, hidden[0].Id, hidden[1].Id], rules.Where(r => r.Text != "before" && r.Text != Mark).Select(r => r.Id));
+        Assert.Equal(Mark, rules[^1].Text);
+        var positions = await fixture.WithDatabaseAsync(db => db.CategoryRules.OrderBy(r => r.Position).Select(r => r.Position).ToListAsync(Ct), scene.Host);
+        Assert.Equal(positions.Distinct(), positions);
+        // Sam's payments go where they went before.
+        var paid = await home.SpendAsync(card, Day(2026, 12, 23), -1_234, $"{Mark} bakery");
+        var other = await home.SpendAsync(card, Day(2026, 12, 23), -1_235, $"{Mark} baker");
+        await home.PostAsync<ApplyRulesResponse>("/prospera/v1/rules:apply", new ApplyRulesRequest());
+        Assert.Equal((two.Id, one.Id), ((await home.ReadAsync(paid)).CategoryId, (await home.ReadAsync(other)).CategoryId));
+
+        // Everything it was told, but for the call's own id.
+        async Task<string> AddAsync(string text)
+        {
+            var (_, held) = await CallAsync(client, "add_rule", new() { ["text"] = text, ["category"] = three.Id });
+            var call = held.Split('"')[1];
+            await AssistantDoor.AnswerAsync(home.Client);
+            return held.Replace(call, "", StringComparison.Ordinal) + await SayAsync(client, "check_on_call", new() { ["callId"] = call });
+        }
+    }
+
     /// <summary>Foyer's own search and what needs a look have nothing of Prospera's for an assistant, and so nothing of Sam's.</summary>
     [Fact]
     public async Task Searching_finds_nothing_of_someone_elses()

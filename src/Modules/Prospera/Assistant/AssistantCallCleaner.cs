@@ -4,7 +4,7 @@ using Prospera.Server.Infrastructure;
 
 namespace Prospera.Server.Assistant;
 
-/// <summary>Removes the record of what assistants asked for after <see cref="ProsperaSettings.CallsKept"/> days. Runs at start-up and every hour.</summary>
+/// <summary>Removes the record of what assistants asked for after <see cref="ProsperaSettings.CallsKept"/> days, and the numbers no question about a rule needs any more. Runs at start-up and every hour.</summary>
 internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvider clock, ILogger<AssistantCallCleaner> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -37,7 +37,9 @@ internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvid
     public static async Task CleanAsync(IServiceProvider services, CancellationToken ct)
     {
         await using var scope = services.CreateAsyncScope();
-        var before = scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow().AddDays(-scope.ServiceProvider.GetRequiredService<ISettings>().Get(ProsperaSettings.CallsKept));
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().AssistantCalls.Where(c => c.At <= before).ExecuteDeleteAsync(ct);
+        var (db, now) = (scope.ServiceProvider.GetRequiredService<ProsperaDbContext>(), scope.ServiceProvider.GetRequiredService<TimeProvider>().GetUtcNow());
+        var before = now.AddDays(-scope.ServiceProvider.GetRequiredService<ISettings>().Get(ProsperaSettings.CallsKept));
+        await db.AssistantCalls.Where(c => c.At <= before).ExecuteDeleteAsync(ct);
+        await db.RuleCounts.Where(c => c.Until <= now).ExecuteDeleteAsync(ct);
     }
 }

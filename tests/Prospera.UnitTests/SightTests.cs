@@ -19,7 +19,7 @@ public sealed class SightTests
     [
         "AccountCsvMappingEntity", "AccountNumberEntity", "AccountNumberKeyEntity", "AssistantAgreementEntity", "AssistantCallEntity", "BankCategoryEntity", "BillReminderEntity", "ChangeEntity", "ChangedFieldEntity",
         "FeedBankEntity", "FeedConnectionEntity", "FeedIdEntity", "FeedLeftOutEntity", "FeedPaceEntity", "FeedPendingEntity", "FeedTurnEntity", "ImportAnswerEntity", "ImportEntity", "ImportFileEntity",
-        "ImportGivenIdEntity", "ImportRecognisedEntity", "LinkLotEntity", "MovementWordEntity", "ReconciliationEntity", "ReconciliationTickEntity", "RecurringDismissalEntity", "SentFormEntity", "ShareReportEntity",
+        "ImportGivenIdEntity", "ImportRecognisedEntity", "LinkLotEntity", "MovementWordEntity", "ReconciliationEntity", "ReconciliationTickEntity", "RecurringDismissalEntity", "RuleCountEntity", "SentFormEntity", "ShareReportEntity",
         "ShareReportNumberEntity", "ShareReportRecognisedEntity", "StartAgainEntity",
     ];
 
@@ -116,8 +116,9 @@ public sealed class SightTests
         var module = Path.Combine(Root(), "src", "Modules", "Prospera");
         var files = Directory.EnumerateFiles(module, "*.cs", SearchOption.AllDirectories).Where(f => !Regex.IsMatch(f, @"[\\/](obj|bin|Migrations)[\\/]")).Select(f => (Name: Path.GetFileName(f), Text: File.ReadAllText(f))).ToList();
 
-        // What a narrowed context sees is read before there is anything to go by, and what a person is asked about a rule is for the person.
-        Assert.Equal(["CategoryGrpcService.cs", "Sight.cs"], files.Where(f => f.Text.Contains("IgnoreQueryFilters", StringComparison.Ordinal)).Select(f => f.Name).Order(StringComparer.Ordinal));
+        // What a narrowed context sees is read before there is anything to go by. A new rule goes after every other, and what a person is asked about one is for the person, whose number is kept.
+        var round = files.Where(f => f.Name != "Sight.cs").Select(f => (f.Name, Regex.Count(f.Text, @"\bIgnoreQueryFilters\("))).Where(f => f.Item2 > 0).OrderBy(f => f.Name, StringComparer.Ordinal);
+        Assert.Equal([("CategoryGrpcService.cs", 2), ("RuleQuestion.cs", 1)], round);
         // The candidates leave out by themselves what isn't seen, and the version is a number for all of it. Nothing marked for assistants reaches the others: locks, feeds and what goes straight through.
         Assert.Equal(["AccountGrpcService.cs", "FeedPace.cs", "FeedRounds.cs", "HouseholdVersion.cs", "ImportGrpcService.Feeds.cs", "PendingPayments.cs", "ShareReportGrpcService.cs", "StraightThrough.cs", "TransferCandidates.cs"],
             files.Where(f => Regex.IsMatch(f.Text, @"\b(SqlQuery|SqlQueryRaw|FromSql|FromSqlRaw|FromSqlInterpolated)\b")).Select(f => f.Name).Order(StringComparer.Ordinal));

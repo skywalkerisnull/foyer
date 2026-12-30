@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Prospera.Server.Data;
 
 namespace Prospera.Server.Auth;
 
@@ -44,18 +46,35 @@ public sealed class RuleQuestion(IDataProtectionProvider keys, TimeProvider cloc
 
 /// <summary>
 /// How many payments a text had when an assistant's person was first asked about it. Foyer works its question out again before it does what was agreed to, and tells the assistant when it has
-/// changed. With a new count each time, that would tell it that a payment with the text had come in. So the number stays for as long as a question and its yes can last.
+/// changed. With a new count each time, that would tell it that a payment with the text had come in. So the number stays for as long as the latest question with it, and the yes to it, can last. It is
+/// in the database, so that a restart in between changes nothing.
 /// </summary>
 public sealed class AskedCounts(TimeProvider clock)
 {
     /// <summary>Foyer keeps a question for two hours at most, and a yes for half an hour.</summary>
-    private static readonly TimeSpan Kept = TimeSpan.FromHours(3);
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Whose, string Text), (int Count, DateTimeOffset Until)> counts = new();
+    internal static readonly TimeSpan Kept = TimeSpan.FromHours(3);
 
-    public async Task<int> GetAsync(string whose, string text, Func<Task<int>> count)
+    /// <param name="db">An assistant's context, which sees no row of this table: hence without its filters.</param>
+    public async Task<int> GetAsync(ProsperaDbContext db, SignIn whose, string text, Func<Task<int>> count, CancellationToken ct)
+    {
+        var id = SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new[] { whose.Issuer, whose.Subject, text }));
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Two questions at once must have one number.
+        await db.Database.ExecuteSqlAsync($"LOCK TABLE rule_counts IN SHARE ROW EXCLUSIVE MODE", ct);
+        var asked = await db.RuleCounts.IgnoreQueryFilters().SingleOrDefaultAsync(c => c.Id == id, ct);
+        if (asked is null) db.RuleCounts.Add(asked = new() { Id = id });
+        var number = await AskAsync(asked, count);
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        return number;
+    }
+
+    /// <summary>Each question keeps the number for as long again. Only one that no question can still be waiting with is counted anew.</summary>
+    internal async Task<int> AskAsync(RuleCountEntity asked, Func<Task<int>> count)
     {
         var now = clock.GetUtcNow();
-        foreach (var (old, (_, until)) in counts) if (until <= now) counts.TryRemove(old, out _);
-        return counts.TryGetValue((whose, text), out var known) ? known.Count : counts.GetOrAdd((whose, text), (await count(), now + Kept)).Count;
+        if (asked.Until <= now) asked.Count = await count();
+        asked.Until = now + Kept;
+        return asked.Count;
     }
 }

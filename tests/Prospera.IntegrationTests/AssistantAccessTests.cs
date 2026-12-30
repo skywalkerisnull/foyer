@@ -243,10 +243,25 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         }
 
         await scene.Home.SpendAsync(scene.Everyday, Household.Day(2026, 12, 23), -1_00, "ZQDESCRIPTION again");
+        // Nor does it go with a restart: it's kept as a number and a hash, renewed by each question, and cleaned away after.
+        var kept = await RuleCountsAsync();
+        Assert.Equal([0, 0, 0, 1, 3], kept.Select(c => c.Count).Order());
+        Assert.All(kept, c => Assert.InRange(c.Until, DateTimeOffset.UtcNow.AddHours(2.9), DateTimeOffset.UtcNow.AddHours(3)));
+        await fixture.WithDatabaseAsync(db => db.RuleCounts.ExecuteUpdateAsync(s => s.SetProperty(c => c.Until, DateTimeOffset.UtcNow.AddMinutes(5)), Ct), scene.Host);
         Assert.Equal((HttpStatusCode.OK, 3), await CountAsync("zqdescription", question.Word("zqdescription", token)));
         Assert.Equal(4, (await scene.Home.PostAsync<CountRuleMatchesResponse>("/prospera/v1/rules:count", new CountRuleMatchesRequest { Text = "zqdescription" })).Count);
-        await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
+        await Server.Assistant.AssistantCallCleaner.CleanAsync(scene.Host.Services, Ct);
+        kept = await RuleCountsAsync();
+        Assert.Equal((5, 1), (kept.Count, kept.Count(c => c.Until > DateTimeOffset.UtcNow.AddHours(2.9))));
+        // Only once no question can be waiting with it is it counted again.
+        await fixture.WithDatabaseAsync(db => db.RuleCounts.ExecuteUpdateAsync(s => s.SetProperty(c => c.Until, DateTimeOffset.UtcNow.AddMinutes(-1)), Ct), scene.Host);
+        Assert.Equal((HttpStatusCode.OK, 4), await CountAsync("zqdescription", question.Word("zqdescription", token)));
+        await Server.Assistant.AssistantCallCleaner.CleanAsync(scene.Host.Services, Ct);
+        Assert.Equal(4, Assert.Single(await RuleCountsAsync()).Count);
+        await scene.StopAsync(scene.Home.Client);
         Assert.Equal(HttpStatusCode.Forbidden, (await CountAsync("zqdescription", question.Word("zqdescription", token))).Status);
+
+        Task<List<Server.Data.RuleCountEntity>> RuleCountsAsync() => fixture.WithDatabaseAsync(db => db.RuleCounts.AsNoTracking().ToListAsync(Ct), scene.Host);
 
         async Task<(HttpStatusCode Status, int Count)> CountAsync(string text, string? word)
         {

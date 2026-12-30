@@ -253,11 +253,22 @@ public sealed class AssistantToolsTests : IDisposable
     [Fact]
     public async Task A_count_stays_for_as_long_as_its_question_can()
     {
-        var counts = new AskedCounts(TimeProvider.System);
-        Assert.Equal(3, await counts.GetAsync("alex", "SHOP", () => Task.FromResult(3)));
-        Assert.Equal(3, await counts.GetAsync("alex", "SHOP", () => Task.FromResult(4)));
-        Assert.Equal(4, await counts.GetAsync("sam", "SHOP", () => Task.FromResult(4)));
+        var asked = new Prospera.Server.Data.RuleCountEntity { Id = [1] };
+        Assert.Equal(3, await AtAsync(0, 3));
+        // Asked again near the end, and worked out again for its yes after the first would have run out.
+        Assert.Equal(3, await AtAsync(170, 4));
+        Assert.Equal(3, await AtAsync(170 + 149, 5));
+        // Every question lasts as long: this one is from when the last was worked out.
+        Assert.Equal(3, await AtAsync(170 + 149 + 179, 6));
+        Assert.Equal(7, await AtAsync(170 + 149 + 179 + 180, 7));
+
+        // Another reader each time, as after a restart: only the row is kept.
+        Task<int> AtAsync(int minutes, int there) => new AskedCounts(new At(new DateTimeOffset(2026, 12, 30, 9, 0, 0, TimeSpan.Zero).AddMinutes(minutes))).AskAsync(asked, () => Task.FromResult(there));
     }
+
+    /// <summary>The longest that Foyer can be told to keep a question and a yes, which it holds whatever this says.</summary>
+    [Fact]
+    public void A_count_outlasts_the_longest_question_and_its_yes() => Assert.True(AskedCounts.Kept >= TimeSpan.FromHours(2) + TimeSpan.FromMinutes(30));
 
     [Fact]
     public void They_answer_so_many_calls_a_minute()
@@ -273,6 +284,11 @@ public sealed class AssistantToolsTests : IDisposable
         public T Get<T>(Setting<T> setting, Whom whom = default) => setting.Of(setting.Usual);
         public Task<TimeZoneInfo> OfAsync(ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(Home);
         public Task<TimeZoneInfo> OfAsync(string subject, CancellationToken ct = default) => Task.FromResult(Home);
+    }
+
+    private sealed class At(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class Then(int seconds) : TimeProvider

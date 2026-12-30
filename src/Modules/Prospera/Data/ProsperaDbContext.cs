@@ -63,6 +63,7 @@ public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext
     public DbSet<FeedPendingEntity> FeedPending => Set<FeedPendingEntity>();
     public DbSet<FeedTurnEntity> FeedTurns => Set<FeedTurnEntity>();
     public DbSet<FeedPaceEntity> FeedPaces => Set<FeedPaceEntity>();
+    public DbSet<RuleCountEntity> RuleCounts => Set<RuleCountEntity>();
     public DbSet<SentFormEntity> SentForms => Set<SentFormEntity>();
     public DbSet<StartAgainEntity> StartAgains => Set<StartAgainEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();

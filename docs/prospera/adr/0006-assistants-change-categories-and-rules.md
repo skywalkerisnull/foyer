@@ -36,7 +36,11 @@ that were the other's own.
 - The tools are at Foyer's `/mcp` (`IModule.Tools`), each with the methods it calls in `[Rpc]`. Only Foyer's server asks the person, so `add_rule` must never be offered by another.
 - A new table needs a line in `Sight.cs`, or assistants never see it. SQL that is written out goes round the filters, and so does `IgnoreQueryFilters`: a unit test lists every file that has either.
 - A partial forecast can be further off than a whole one: what someone else pays into a joint account is only there as far as it has come in, not as it is planned. `covers` says that.
-- What still shows: everyone's names; that a joint account got money from somewhere else, and how much; that somebody hasn't agreed.
+- **Known and accepted.** Everyone's names show, because an answer says who hasn't agreed. How long an answer takes can show that something in the household changed, since remembered answers go when any record does.
+  An account that stops being joint in the middle of a call can be in that one answer.
+- The number of payments a person is told with a rule stays the same for three hours after the latest question about that text, longer than any question and its yes can wait. Otherwise "what it would do has changed" would
+  tell the assistant that a payment had come in. It is in the database (`rule_counts`, with a hash of the text), so a restart gives no sign either. The person can be told a number that is some hours old.
+- What still shows besides: that a joint account got money from somewhere else, and how much; that somebody hasn't agreed.
 - A rule or a category that one person's assistant adds is the household's, so a rule works on new payments on everyone's accounts. It tells the assistant nothing about them.
 - Unlinking a sign-in ends that person's agreement only. Before, it ended everyone's, since unlinking whoever said no would have been a way to a yes. Now it hides what is theirs.
 - To let assistants change more: mark the method, change the page and `SaidSince` with it, and the pinned lists. Then everyone is asked again.
