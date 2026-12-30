@@ -22,6 +22,7 @@
   var calc = window.miseCalc, pwa = window.foyer;
   var COOKS = 'mise-cooks';
   var ICONS = {
+    Sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
     Flame: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-3 2-4 2-7 2 1 3 3 3 5 1-2 1-6 1-9z"/>',
     Timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
     Check: '<path d="M5 12l5 5 9-10"/>',
@@ -591,10 +592,11 @@
     var title = { steps: 'All steps', ingredients: 'Ingredients' }[view] || cook.title;
     var html = '<header class="m-header cook-header">' + (view === 'step' ? '<a class="btn-icon" href="/mise/cook" aria-label="Leave cook mode">' + icon('Close', 20) + '</a>'
       : '<button type="button" class="btn-icon" data-act="view" data-value="step" aria-label="Back to step ' + step + '">' + icon('ChevronLeft', 20) + '</button>')
-      + '<h1 class="t-h3 cook-header__title">' + esc(title) + '</h1></header>';
+      + '<h1 class="t-h3 cook-header__title">' + esc(title) + '</h1><button type="button" class="btn-icon screen-on" id="screen-on" data-screen-on hidden aria-pressed="false" aria-label="Keep the screen on" title="Keep the screen on">' + icon('Sun', 20) + '</button></header>';
     if (back && cook.sessionId) html += '<div class="cook-phone oc-back">' + note("You're back online. Your timers stay here until you go back to the shared cook.") + act('rejoin', '', 'Back to the shared cook', 'btn--secondary') + '</div>';
     html += { step: stepView, steps: stepsView, ingredients: ingredientsView, timeline: timelineView, finish: finishView }[view]();
     draw('<div class="cook-mode">' + html + '</div>');
+    if (window.miseCook) window.miseCook.showScreen();
     ticking();
   }
 

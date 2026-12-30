@@ -14,6 +14,7 @@
             <span class="meta"><span>@CookText.Portions(Model.Session)</span>@if (Model.Plan.ServeTime is { } serve){<span>Eat @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</span>}</span>
         </div>
         <LiveChip Cooks="Model.Cooks" />
+        <CookScreen Id="d-screen-on" />
     </header>
     <div class="cook-board">
         <section class="cook-board__col cook-board__ings" aria-labelledby="d-ings-h">

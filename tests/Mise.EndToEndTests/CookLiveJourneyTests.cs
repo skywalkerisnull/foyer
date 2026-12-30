@@ -204,6 +204,85 @@ public class CookLiveJourneyTests(E2eFixture fixture)
         Assert.Equal("screen", await page.EvaluateAsync<string>("() => window.__wakeLockType"));
     }
 
+    // A phone's screen, which __refuses to stay on when told to, and counts what's __held.
+    internal const string Screen = @"(() => {
+        window.__held = 0; window.__refuses = sessionStorage.getItem('refuses') === 'yes';
+        Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: function () {
+            if (window.__refuses) return Promise.reject(new DOMException('no', 'NotAllowedError'));
+            window.__held++;
+            var gone = [];
+            return Promise.resolve({ addEventListener: function (_, f) { gone.push(f); }, release: function () { window.__held--; gone.forEach(function (f) { f(); }); return Promise.resolve(); } });
+        } } });
+    })()";
+
+    [Fact]
+    public async Task The_screen_is_kept_on_or_not_from_every_page_of_cook_mode_and_remembered()
+    {
+        var (_, session) = await StartAsync();
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        await page.Context.AddInitScriptAsync(Screen);
+        var button = page.Locator("[data-screen-on]:visible");
+        Task HeldAsync(int count) => page.WaitForFunctionAsync("n => window.__held === n", count);
+
+        // On to begin with, on every page.
+        foreach (var view in new[] { "", "/steps", "/ingredients", "/timeline", "/finish" })
+        {
+            await page.GotoAsync(fixture.BaseUrl + session + view);
+            await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
+            await HeldAsync(1);
+            await ShotAsync(page, "phone" + view.Replace('/', '-'));
+        }
+
+        // Off, and still off after another page and an action's answer.
+        await button.ClickAsync();
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
+        await HeldAsync(0);
+        await page.GotoAsync(fixture.BaseUrl + session + "?step=3");
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
+        await page.EvaluateAsync("() => document.querySelector('[data-screen-on]').setAttribute('data-old', '')");
+        await page.Locator("#claim-3").ClickAsync();
+        await Expect(page.Locator("[data-old]")).ToHaveCountAsync(0);
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
+        await HeldAsync(0);
+
+        // On again, and still shown as on once a swap has drawn the button anew.
+        await button.ClickAsync();
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
+        await page.EvaluateAsync("() => { document.querySelector('[data-screen-on]').setAttribute('data-old', ''); document.dispatchEvent(new Event('visibilitychange')); }");
+        await Expect(page.Locator("[data-old]")).ToHaveCountAsync(0);
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
+        await HeldAsync(1);
+
+        await page.SetViewportSizeAsync(1280, 900);
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
+        await ShotAsync(page, "desktop");
+    }
+
+    private static async Task ShotAsync(IPage page, string name)
+    {
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, $"screen-{name}.png") });
+    }
+
+    [Fact]
+    public async Task A_phone_that_wont_keep_its_screen_on_says_so_and_is_asked_again_at_the_next_tap()
+    {
+        var (_, session) = await StartAsync();
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844);
+        await page.Context.AddInitScriptAsync("sessionStorage.setItem('refuses', 'yes')");
+        await page.Context.AddInitScriptAsync(Screen);
+        await page.GotoAsync(fixture.BaseUrl + session);
+        var button = page.Locator("[data-screen-on]:visible");
+
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
+        await button.ClickAsync();
+        await Expect(page.Locator("#said")).ToContainTextAsync("won't keep its screen on");
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "false");
+
+        await page.EvaluateAsync("() => { window.__refuses = false; }");
+        await page.Locator("h1:visible").ClickAsync();
+        await Expect(button).ToHaveAttributeAsync("aria-pressed", "true");
+    }
+
     [Fact]
     public async Task Roast_timeline_still_chimes()
     {

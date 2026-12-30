@@ -426,6 +426,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await SavedAsync(page, "/mise/offline/recipes/" + id);
         await SavedAsync(page, "/mise/recipes/" + id, mince);
         await AwayAsync(page);
+        await page.Context.AddInitScriptAsync(CookLiveJourneyTests.Screen);
 
         // The recipe itself.
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
@@ -462,6 +463,14 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.ReloadAsync();
         await Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = mince })).ToHaveAttributeAsync("aria-checked", "true");
         await Expect(page.Locator(".timer--running")).ToHaveCountAsync(1);
+
+        // The screen stays on, unless it's told not to; that's remembered here too.
+        await Expect(page.Locator("#screen-on")).ToHaveAttributeAsync("aria-pressed", "true");
+        await page.ClickAsync("#screen-on");
+        await page.ReloadAsync();
+        await Expect(page.Locator("#screen-on")).ToHaveAttributeAsync("aria-pressed", "false");
+        await page.ClickAsync("#screen-on");
+        await Expect(page.Locator("#screen-on")).ToHaveAttributeAsync("aria-pressed", "true");
 
         await page.GetByRole(AriaRole.Button, new() { Name = "Next", Exact = true }).ClickAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Done", Exact = true }).ClickAsync();

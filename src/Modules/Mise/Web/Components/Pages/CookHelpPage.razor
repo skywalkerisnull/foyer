@@ -22,7 +22,7 @@
             <HeadContent><noscript><meta http-equiv="refresh" content="5" /></noscript></HeadContent>
         }
         <div class="cook-help-page">
-            <header class="m-header"><IconButton Href="@model.BackToCook" Icon="IconName.ChevronLeft" Label="Back to the step" id="help-back" /><div class="overlay__title cook-header__title"><h1 class="t-h2">Lumen</h1><span class="t-small muted">@model.Where</span></div></header>
+            <header class="m-header"><IconButton Href="@model.BackToCook" Icon="IconName.ChevronLeft" Label="Back to the step" id="help-back" /><div class="overlay__title cook-header__title"><h1 class="t-h2">Lumen</h1><span class="t-small muted">@model.Where</span></div><CookScreen /></header>
             <CookHelpBody Model="model" />
         </div>
     }

@@ -1,5 +1,5 @@
 // The cook screens' shared sound and screen (Call 15): window.miseCook.chime() plays three short beeps (and buzzes a
-// phone that can), and window.miseCook.keepAwake() holds a screen wake lock while the page is visible. Used by
+// phone that can), and window.miseCook.keepAwake() keeps the screen on while the page is visible, unless this screen was told not to. Used by
 // roast-timer.js (the start sheet's timeline) and cook-live.js (cook mode). Both fail quietly: no audio or no wake
 // lock leaves the page working, just quieter. How loud, how often a done timer rings again and for how long are the screen's,
 // the person's or the home's (settings): the page says so in [data-cook-sounds] (CookSounds.razor), and the offline cook with use().
@@ -34,14 +34,57 @@
     if (navigator.vibrate) navigator.vibrate([300, 150, 300]);
   }
 
-  // The browser releases the lock when the page is hidden ("release" clears it here), so a caller asks again on
-  // visibilitychange.
-  var wakeLock = null;
-  function keepAwake() {
-    if ("wakeLock" in navigator && !wakeLock) {
-      navigator.wakeLock.request("screen").then(function (l) { wakeLock = l; l.addEventListener("release", function () { wakeLock = null; }); }).catch(function () {});
-    }
+  // ---- Keeping the screen on ----
+  // [data-screen-on] (CookScreen.razor, and the offline cook) is lit while the screen is really being kept on. Pressing it is this
+  // screen's own choice, in the cookie its setting reads; until then it goes by the person's or the home's.
+  // A phone may refuse unless it's asked by a tap, so while it should be on and isn't, the next tap anywhere asks again.
+  // The browser lets go when the page is hidden, so a caller asks again on visibilitychange.
+  var COOKIE = "mise-screen-on", wakeLock = null, asking = null, wanted = false;
+  var can = "wakeLock" in navigator;
+  function chosen() {
+    var own = /(?:^|; )mise-screen-on=(true|false)/.exec(document.cookie);
+    if (own) return own[1] === "true";
+    var e = document.querySelector("[data-screen-stays]");
+    return said ? said.screenOn !== false : !e || e.getAttribute("data-screen-stays") !== "false";
   }
+  function showScreen() {
+    document.querySelectorAll("[data-screen-on]").forEach(function (b) {
+      b.hidden = !can;
+      b.setAttribute("aria-pressed", String(!!wakeLock));
+    });
+  }
+  function letGo() {
+    var held = wakeLock;
+    wakeLock = null;
+    if (held) held.release().catch(function () {});
+    showScreen();
+  }
+  // Whether it's on, once the browser has said.
+  function ask() {
+    if (wakeLock || !can) return Promise.resolve(!!wakeLock);
+    return asking = asking || navigator.wakeLock.request("screen").then(function (l) {
+      wakeLock = l;
+      l.addEventListener("release", function () { if (wakeLock === l) { wakeLock = null; showScreen(); } });
+      if (!chosen()) letGo(); // turned off while it was being asked for
+    }).catch(function () {}).then(function () { asking = null; showScreen(); return !!wakeLock; });
+  }
+  function keepAwake() {
+    wanted = true;
+    if (chosen()) ask(); else showScreen();
+  }
+  function tell(text) { if (window.foyer && window.foyer.say) window.foyer.say(text); }
 
-  window.miseCook = { chime: chime, keepAwake: keepAwake, rings: rings, every: every, use: function (w) { said = w; } };
+  document.addEventListener("click", function (event) {
+    var b = event.target.closest && event.target.closest("[data-screen-on]");
+    if (!b) { if (wanted && !wakeLock && chosen()) ask(); return; }
+    var on = !wakeLock;
+    document.cookie = COOKIE + "=" + on + "; path=/; max-age=31536000; samesite=lax" + (location.protocol === "https:" ? "; secure" : "");
+    wanted = true;
+    if (!on) { letGo(); tell("The screen can turn off by itself."); return; }
+    ask().then(function (held) { tell(held ? "The screen stays on while you cook." : "This device won't keep its screen on. Low battery or Low Power Mode can stop it."); });
+  });
+  document.addEventListener("htmx:afterSwap", showScreen);
+  document.addEventListener("DOMContentLoaded", showScreen);
+
+  window.miseCook = { chime: chime, keepAwake: keepAwake, showScreen: showScreen, rings: rings, every: every, use: function (w) { said = w; } };
 })();
