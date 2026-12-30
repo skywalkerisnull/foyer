@@ -3,6 +3,7 @@ using System.Text.Json;
 using Lib.Net.Http.WebPush;
 using Lib.Net.Http.WebPush.Authentication;
 using Foyer.Host.Data;
+using Foyer.Host.Infrastructure;
 
 namespace Foyer.Host.Notifications;
 
@@ -12,8 +13,9 @@ public enum PushOutcome { Delivered, Gone, Failed }
 /// <summary>Hands one encrypted push to a device's push service. Tests swap it for one that only records.</summary>
 public interface IPushTransport
 {
+    /// <param name="from">The part it's from; null for Foyer itself.</param>
     /// <param name="key">Which it is on the person's list, so that opening it there or here is the same; null when it isn't on it.</param>
-    Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct);
+    Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, ModuleInfo? from, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct);
 }
 
 /// <summary>
@@ -24,14 +26,21 @@ internal sealed class WebPushTransport(HttpClient http, VapidKeys vapid, ILogger
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    public async Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
+    /// <summary>A part's logo, or Foyer's. Drawn by <c>scripts/part-logos.py</c>.</summary>
+    internal static string Logo(ModuleInfo? from) => $"{Assets.ShellPath}/icons/{(from is null ? "icon-192" : $"part-{from.Id}")}.png";
+
+    /// <summary>Apple shows the Home Screen app's own icon whatever it's sent (WebKit bug 280162), so there the title says which part it's from.</summary>
+    internal static string Title(string endpoint, string title, ModuleInfo? from) =>
+        from is not null && new Uri(endpoint).IdnHost.EndsWith(".push.apple.com", StringComparison.OrdinalIgnoreCase) ? $"{from.Name} · {title}" : title;
+
+    public async Task<PushOutcome> SendAsync(PushDeviceEntity device, Notice notice, ModuleInfo? from, string? key, TimeSpan timeToLive, bool urgent, CancellationToken ct)
     {
         var keys = await vapid.GetAsync(ct);
         var client = new PushServiceClient(http) { AutoRetryAfter = false };
         var subscription = new PushSubscription { Endpoint = device.Endpoint };
         subscription.SetKey(PushEncryptionKeyName.P256DH, device.P256dh);
         subscription.SetKey(PushEncryptionKeyName.Auth, device.Auth);
-        var message = new PushMessage(JsonSerializer.Serialize(new { notice.Title, notice.Body, Url = notice.Path, notice.Tag, Key = key }, Json))
+        var message = new PushMessage(JsonSerializer.Serialize(new { Title = Title(device.Endpoint, notice.Title, from), notice.Body, Url = notice.Path, notice.Tag, Key = key, Icon = Logo(from) }, Json))
         {
             TimeToLive = (int)Math.Clamp(timeToLive.TotalSeconds, 0, 2419200),
             Urgency = urgent ? PushMessageUrgency.High : PushMessageUrgency.Normal,
