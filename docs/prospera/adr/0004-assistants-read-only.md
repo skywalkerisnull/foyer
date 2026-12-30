@@ -1,6 +1,6 @@
 # ADR-0004: AI assistants may read, through a server of their own
 
-**Status:** Accepted, 2026-12-26
+**Status:** Accepted, 2026-12-26. Amended 2026-12-30 by [ADR-0006](0006-assistants-change-categories-and-rules.md): they may also add and rename categories, and add rules, and each person decides for themselves rather than all together.
 
 ## Context
 
@@ -22,7 +22,7 @@ question in its ADR-0008.
 `/mcp` is a carve-out from ARCH-010. It is a client of the API, not a second one:
 
 - It has no rule, query or figure of its own. Its tools call the marked methods through `ProsperaApiClient`, over loopback.
-- It exists only where `Auth:AssistantAudience` is set, and answers only while every person agrees, which takes a sign-in.
+- It exists only where `Auth:AssistantAudience` is set, and answered only while every person agreed, which takes a sign-in. (ADR-0006: only its own person has to agree, and it is told less while others haven't.)
 - An assistant's token gives the role `assistant`, never `member`. The one `Member` policy lets it through only on a method marked
   `[AssistantMayRead]`, and only with a secret that this process alone knows.
 - Answers are types of their own, written field by field. Every call is recorded without its figures.

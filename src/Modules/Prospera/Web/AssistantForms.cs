@@ -31,6 +31,10 @@ internal static class AssistantForms
         "list_what_ifs" => "The saved what-ifs",
         "compare_what_ifs" => "Saved what-ifs, compared",
         "try_what_if" => "A what-if of its own",
+        "list_categories" => "Categories",
+        "add_category" => "Added a category",
+        "change_category" => "Changed a category",
+        "add_rule" => "Added a rule",
         "" => "Something Prospera doesn't have",
         var other => other.Replace('_', ' '),
     };

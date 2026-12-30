@@ -1,3 +1,5 @@
+using Prospera.Server.Assistant;
+using Prospera.Server.Data;
 using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Loans;
@@ -23,6 +25,15 @@ internal static class ChangeText
     /// <param name="names">What accounts and people are called, by id.</param>
     public static ChangeSentence Describe(Change change, IReadOnlyDictionary<string, string> names)
     {
+        if (change.Fields.FirstOrDefault(f => f.Field == ChangeRecorder.AssistantField) is not { } by) return DescribeOwn(change, names);
+        var own = change.Clone();
+        own.Fields.Remove(by);
+        var said = DescribeOwn(own, names);
+        return said with { Text = $"{said.Text}, through the AI assistant {by.NewValue}" };
+    }
+
+    private static ChangeSentence DescribeOwn(Change change, IReadOnlyDictionary<string, string> names)
+    {
         // A field may be there more than once: the first is the one meant.
         var fields = change.Fields.GroupBy(f => f.Field).ToDictionary(g => g.Key, g => g.First());
         return change.RecordType switch
@@ -31,6 +42,7 @@ internal static class ChangeText
             "person" => Person(change, fields, names),
             "transaction" => Transaction(change, fields),
             "rule" => Rule(change, fields),
+            "category" => change.Action == "created" ? new($"added the category {Value(fields, "name")}", Lines(change, "name")) : Changed(change, "a category"),
             // One that went straight through has the one account.
             "transfer" when fields.ContainsKey("account") => new(change.Action == "unlinked" ? Value(fields, "by") is not null ? "had Prospera count money again that it had zeroed out" : "said that money didn't go straight through an account after all"
                 : Value(fields, "by") is null ? "zeroed out money that went straight through an account" : "had Prospera zero out money that went straight through an account", Lines(change, "by")),
@@ -47,10 +59,11 @@ internal static class ChangeText
             "envelope" => Envelope(change, fields),
             "envelope_move" => Move(change, fields),
             "assistant" => change.Action == "allowed"
-                ? new(Value(fields, "until_date") is { } until ? $"allowed AI assistants to read the household's figures until {Show("until_date", until)}" : "allowed AI assistants to read the household's figures", [])
+                ? new("allowed AI assistants to read their figures and the joint ones" + (Value(fields, AssistantGrpcService.MayChange) is null ? "" : ", to add and rename categories, and to add rules")
+                    + (Value(fields, "until_date") is { } until ? $" until {Show("until_date", until)}" : ""), [])
                 : change.Action == "stopped_by_unlinking"
-                    ? new($"stopped AI assistants from reading the household's figures, by unlinking {Value(fields, "person") ?? "someone"}'s sign-in. Everyone has to allow it again", [])
-                : new("stopped AI assistants from reading the household's figures", []),
+                    ? new($"stopped AI assistants from reading what is {Value(fields, "person") ?? "someone"}'s, by unlinking that sign-in", [])
+                : new("stopped AI assistants from reading their figures", []),
             "assumptions" => change.Action == "reset" ? new("put the forecast's assumptions back to their defaults", Lines(change)) : Changed(change, "the forecast"),
             _ => new("made a change", Lines(change)),
         };

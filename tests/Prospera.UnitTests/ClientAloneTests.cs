@@ -14,11 +14,15 @@ public class ClientAloneTests
         var services = new ServiceCollection();
         services.AddHttpContextAccessor();
         services.AddTransient<Foyer.AccessTokenHandler>();
+        services.AddLogging().AddSingleton(TimeProvider.System).AddSingleton<Foyer.ISettings, AssistantToolsTests.Usual>().AddSingleton<Foyer.IZones, AssistantToolsTests.Usual>();
+        services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
         new ProsperaModule().AddClient(services, new ConfigurationBuilder().Build());
 
         using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         using var scope = provider.CreateScope();
 
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<ProsperaApiClient>());
+        // Its tools run in the front too.
+        Assert.NotNull(scope.ServiceProvider.GetRequiredService<Prospera.Server.Mcp.AssistantGate>());
     }
 }

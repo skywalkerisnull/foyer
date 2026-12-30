@@ -24,7 +24,7 @@ act, in the browser), "Activity and audit" (an assistant's act names both it and
 - **Tools follow.** The list has what's allowed, plus tools to find what else there is and to ask for it.
 - **Some calls are held.** What a part marks as needing a yes each time (deleting, sending to Coles) waits for a person. The answer says it's held and gives an id. The assistant asks after
   that id and doesn't repeat the call. Waiting ones show in "Needs a look" and as a notification. They run once, or run out.
-- **A part can still say no** for a reason of its own, checked on every call: Prospera's "everyone has agreed".
+- **A part can still say no** for a reason of its own, checked on every call: in Prospera its person agrees as well, and what is only somebody else's is left out until they do.
 - **What assistants did is shown**: which one, for whom, which tool, when, and how it went, refusals too. Never the contents.
 
 ## Consequences

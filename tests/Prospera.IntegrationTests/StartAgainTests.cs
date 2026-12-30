@@ -25,7 +25,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "bill_reminders", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
         "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries", "import_answers", "import_files",
         "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations",
-        "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows",
+        "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows", "rule_counts",
         "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports",
         "transaction_splits", "transactions",
     ];
@@ -73,8 +73,8 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
         await RunAsync("UPDATE prospera.imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'; DELETE FROM prospera.import_files; DELETE FROM prospera.feed_pending");
         var before = await AnswersAsync();
         var rows = await RowsAsync();
-        // Nobody has sent a form or asked as an assistant, and the files and what was pending were just taken away.
-        Assert.Equal(["assistant_calls", "feed_pending", "import_files", "sent_forms"], Gone.Where(t => rows[t].Count == 0));
+        // Nobody has sent a form, asked as an assistant or been asked about a rule, and the files and what was pending were just taken away.
+        Assert.Equal(["assistant_calls", "feed_pending", "import_files", "rule_counts", "sent_forms"], Gone.Where(t => rows[t].Count == 0));
         var version = await VersionAsync();
 
         var status = await ClearAsync();

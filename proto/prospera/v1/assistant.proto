@@ -8,13 +8,14 @@ import "google/type/date.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
-// Whether AI assistants may read the household's figures, and what they looked at.
+// Whether AI assistants are let in, and what they did.
 //
-// Every method needs the "member" role, which an assistant never has. Assistants connect at /mcp, not here, and can
-// only read. They can as long as every person of the household has agreed to it, which takes a sign-in. One person's agreement lasts as many days as
-// the household chose when it was given, 90 unless it did, and all of them end when anyone's sign-in is unlinked.
+// Every method but RecordAssistantCall is for people, never an assistant. Assistants connect at Foyer's /mcp, not here, and can
+// read, add and rename categories, and add rules. Each person agrees for themselves, which takes a sign-in. Their assistant then sees
+// what is theirs and what is joint, and what belongs only to someone else when that person has agreed too: every other method answers an assistant as if the rest weren't there. An agreement lasts as many
+// days as the household chose when it was given, 90 unless it did, and ends when that person's sign-in is unlinked.
 service AssistantService {
-  // Tells whether assistants can read, and who has agreed.
+  // Tells whether the caller's assistant is let in, and who has agreed.
   rpc GetAssistantAccess(GetAssistantAccessRequest) returns (GetAssistantAccessResponse) {
     option (google.api.http) = {
       get: "/v1/assistant"
@@ -22,8 +23,8 @@ service AssistantService {
     };
   }
 
-  // Agrees for the caller, for as many days from now as the household chose, 90 unless it did. ABORTED when days isn't that any more. FAILED_PRECONDITION when this server isn't set up for assistants, the
-  // caller's sign-in is linked to nobody, or a person has no sign-in linked, since they couldn't agree.
+  // Agrees for the caller, for as many days from now as the household chose, 90 unless it did. ABORTED when days isn't that any more. FAILED_PRECONDITION when this server isn't set up for assistants, or the
+  // caller's sign-in is linked to nobody.
   rpc AllowAssistant(AllowAssistantRequest) returns (AllowAssistantResponse) {
     option (google.api.http) = {
       post: "/v1/assistant:allow"
@@ -32,7 +33,7 @@ service AssistantService {
     };
   }
 
-  // Takes the caller's agreement back, which stops assistants for the whole household at once.
+  // Takes the caller's agreement back, which stops their own assistant and hides what is theirs from everyone else's at once.
   rpc StopAssistant(StopAssistantRequest) returns (StopAssistantResponse) {
     option (google.api.http) = {
       post: "/v1/assistant:stop"
@@ -45,13 +46,62 @@ service AssistantService {
   rpc ListAssistantCalls(ListAssistantCallsRequest) returns (ListAssistantCallsResponse) {
     option (google.api.http) = {get: "/v1/assistant/calls"};
   }
+
+  // Writes down one call of an assistant's, and says whether its answer may be given. Prospera's own tools ask it after every call, with the assistant's token,
+  // before anything they found leaves. PERMISSION_DENIED for a person.
+  rpc RecordAssistantCall(RecordAssistantCallRequest) returns (RecordAssistantCallResponse) {
+    option (google.api.http) = {
+      post: "/v1/assistant/calls"
+      body: "*"
+    };
+  }
 }
 
-// Whether assistants can read the household's figures.
+// What becomes of a tool's answer.
+enum AssistantVerdict {
+  // Not given.
+  ASSISTANT_VERDICT_UNSPECIFIED = 0;
+  // It may be given.
+  ASSISTANT_VERDICT_GIVE = 1;
+  // It may not: the sign-in is linked to nobody in Prospera.
+  ASSISTANT_VERDICT_NOT_LINKED = 2;
+  // It may not: the person whose assistant it is doesn't allow assistants now.
+  ASSISTANT_VERDICT_NOT_AGREED = 3;
+  // It may not: somebody else allowed or stopped assistants while it was worked out, so it is from other records than the assistant may see now.
+  ASSISTANT_VERDICT_CHANGED = 4;
+}
+
+// One call of an assistant's, without what it was given.
+message RecordAssistantCallRequest {
+  // The tool, one of Prospera's.
+  string tool = 1;
+  // The first date it asked about, when it gave one.
+  google.type.Date from = 2;
+  // The last date it asked about, when it gave one.
+  google.type.Date to = 3;
+  // How many rows it would be given.
+  int32 rows = 4;
+  // Whether the tool refused.
+  bool refused = 5;
+  // Whether the tool has changed something. That is then recorded as done, even when someone has stopped assistants since.
+  bool changed = 6;
+  // Whose records the answer is from: what the X-Prospera-Seen header said with each answer the tool got. More than one when it changed between them.
+  repeated string seen = 7;
+}
+
+// Whether the answer may be given.
+message RecordAssistantCallResponse {
+  // What becomes of it.
+  AssistantVerdict verdict = 1;
+  // The names of the people whose own records the answer leaves out, because they don't allow assistants. Empty unless it may be given.
+  repeated string left_out = 2;
+}
+
+// Who allows assistants.
 message AssistantAccess {
   // Whether this server is set up for assistants at all. Nothing else means anything when it isn't.
   bool available = 1;
-  // Whether they can read now: everyone has agreed, and nobody's agreement has ended.
+  // Whether the caller's own assistant is let in now: they have agreed, and that hasn't ended. What it sees of others goes by whether they have.
   bool on = 2;
   // Every person, in the order they were added.
   repeated AssistantAgreement people = 3;
@@ -67,7 +117,7 @@ message AssistantAgreement {
   bool agreed = 3;
   // The day it ends, or ended. Not set when they never agreed or took it back.
   google.type.Date until = 4;
-  // Whether a sign-in is linked to them. While one person has none, assistants can't be allowed.
+  // Whether a sign-in is linked to them. Without one they can't agree, and assistants never see what is theirs.
   bool signs_in = 5;
 }
 
@@ -89,10 +139,10 @@ message AssistantCall {
   bool refused = 7;
 }
 
-// Asks whether assistants can read.
+// Asks who allows assistants.
 message GetAssistantAccessRequest {}
 
-// Whether assistants can read.
+// Who allows assistants.
 message GetAssistantAccessResponse {
   // As it is now.
   AssistantAccess access = 1;

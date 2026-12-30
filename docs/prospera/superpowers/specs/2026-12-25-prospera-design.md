@@ -81,7 +81,7 @@ tests/                      unit, integration, end-to-end
 - **One household per deployment** ([ADR-0002](../../adr/0002-single-household.md)).
 - **No messaging yet (call).** Nothing publishes messages. Bank feeds, when they are taken up, may; if so they use Wolverine (ARCH-030 to 035).
 - **No offline cache (call).** Mise has one. Here it would put financial data on more devices, so it needs its own decision.
-- **An MCP server that only reads** ([ADR-0004](../../adr/0004-assistants-read-only.md)), off until everyone in the household allows it. See [its design](2026-12-26-assistant-access-design.md).
+- **Tools for AI assistants that read, and change only categories and rules** ([ADR-0004](../../adr/0004-assistants-read-only.md), [ADR-0006](../../adr/0006-assistants-change-categories-and-rules.md)), off until each person allows theirs. See [its design](2026-12-26-assistant-access-design.md).
 
 ### Money and dates
 
