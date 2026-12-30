@@ -25,6 +25,9 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     public bool ConsentIsOver { get; set; }
     public FeedTrouble? Fails { get; set; }
     public DateTimeOffset? FreshAt { get; set; }
+
+    /// <summary>The days of payments that can't be read, on every account.</summary>
+    public List<DateOnly> Unreadable { get; } = [];
     /// <summary>How many questions it was asked.</summary>
     public int Asked { get; private set; }
     /// <summary>What somebody does while it is being asked, once.</summary>
@@ -59,7 +62,7 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     public async Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var first = from < Goes ? Goes : from;
-        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to);
+        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to, Unread: [.. Unreadable.Where(d => d >= first && d <= to).Select(d => $"unread {d:yyyyMMdd}")]);
     }
 
     public async Task<IReadOnlyDictionary<FeedAccountRef, FeedBalance>> BalancesAsync(FeedAccess access, IReadOnlyCollection<FeedAccountRef> accounts, CancellationToken ct)

@@ -783,7 +783,7 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
             await NextDayAsync();
             var off = await AccountAsync(at.Id);
             Assert.Equal((935_00, 915_00, fetch, Day(2026, 12, 19 + fetch)), (off.BankBalanceCents, off.HereCents, off.OffCount, off.ClosingOn));
-            await RefusedAsync(935_00, 915_00);
+            await RefusedAsync(browser, page, 935_00, 915_00);
         }
 
         await NextDayAsync();
@@ -804,7 +804,20 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         first.Accounts["acc-1"] = ("Everyday Example", "00114321", 930_00);
         await NextDayAsync();
         Assert.Equal(1, (await AccountAsync(at.Id)).OffCount);
-        await RefusedAsync(930_00, 935_00);
+        await RefusedAsync(browser, page, 930_00, 935_00);
+
+        // While what they differ by changes, it is payments on their way, however many days it goes on.
+        for (var day = 1; day <= 5; day++)
+        {
+            first.Accounts["acc-1"] = ("Everyday Example", "00114321", 930_00 - (day * 1_00));
+            await NextDayAsync();
+            await RefusedAsync(browser, page, 930_00 - (day * 1_00), 935_00);
+        }
+
+        Assert.Equal((6, 1), ((await AccountAsync(at.Id)).OffCount, (await AccountAsync(at.Id)).SameCount));
+        Assert.Contains("changes from day to day", await browser.ReadPageAsync(page), StringComparison.Ordinal);
+        for (var i = 0; i < 3; i++) await NextDayAsync();
+        Assert.Contains("/take-balance", await browser.ReadPageAsync(page), StringComparison.Ordinal);
 
         // A statement that agrees says that the opening is right, however long they differ.
         var address = $"/prospera/v1/accounts/{everyday.Id}/reconciliation";
@@ -812,32 +825,66 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         var lines = (await home.GetAsync<AccountReconciliation>(address)).Lines.Select(l => l.TransactionId);
         await home.PostAsync<TickTransactionsResponse>($"/prospera/v1/reconciliations/{open.Id}:tick", new TickTransactionsRequest { Ticked = true, TransactionIds = { lines } });
         await home.PostAsync<FinishReconciliationResponse>($"/prospera/v1/reconciliations/{open.Id}:finish", new FinishReconciliationRequest { Version = (await home.GetAsync<AccountReconciliation>(address)).Open.Version });
-        for (var i = 0; i < 4; i++) await NextDayAsync();
-        Assert.Equal(5, (await AccountAsync(at.Id)).OffCount);
-        await RefusedAsync(930_00, 935_00);
+        await RefusedAsync(browser, page, 925_00, 935_00);
         Assert.Contains("agrees, so what the account opened with isn’t what is out", WebUtility.HtmlDecode(await browser.ReadPageAsync(page)), StringComparison.Ordinal);
+    }
 
-        async Task NextDayAsync()
+    /// <summary>A payment that couldn't be read is still missing once no fetch goes back to its day, and its amount mustn't go into the opening.</summary>
+    [Fact]
+    public async Task While_a_payment_that_couldnt_be_read_is_missing_the_banks_balance_isnt_taken()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        // One of $20.00, which the bank has in its balance.
+        first.Unreadable.Add(new(2026, 12, 14));
+        first.Accounts["acc-1"] = ("Everyday Example", "00114321", 935_00);
+        first.FreshAt = clock.Now;
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        for (var i = 0; i < 6; i++) await NextDayAsync(5);
+
+        // Every fetch begins after its day by now.
+        Assert.True(await DatabaseAsync(db => db.FeedAccounts.Select(f => f.CoveredTo).SingleAsync(Ct)) > new DateOnly(2027, 1, 10));
+        var off = await AccountAsync(at.Id);
+        Assert.Equal((935_00, 955_00, 7, 7, true, true), (off.BankBalanceCents, off.HereCents, off.OffCount, off.SameCount, off.HasUnread, off.CanTakeBalance));
+        var page = $"/prospera/bank-feeds/accounts/{at.Id}";
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        await RefusedAsync(browser, page, 935_00, 955_00);
+        Assert.Contains("couldn’t be read", WebUtility.HtmlDecode(await browser.ReadPageAsync(page)), StringComparison.Ordinal);
+
+        // A correction by hand that doesn't make them agree changes nothing of that.
+        using (var corrected = await browser.SendFormAsync($"/prospera/accounts/{everyday.Id}", $"/prospera/accounts/{everyday.Id}/balance", ("balance_cents", "950.00"))) Assert.Equal(HttpStatusCode.Redirect, corrected.StatusCode);
+        await NextDayAsync();
+        off = await AccountAsync(at.Id);
+        Assert.Equal((950_00, 1, true), (off.HereCents, off.OffCount, off.HasUnread));
+
+        // Once they agree nothing of it is missing.
+        first.Accounts["acc-1"] = ("Everyday Example", "00114321", 950_00);
+        await NextDayAsync();
+        off = await AccountAsync(at.Id);
+        Assert.Equal((null, false), (off.OffSince, off.HasUnread));
+    }
+
+    private Task<Account> OursAsync() => home.GetAsync<Account>($"/prospera/v1/accounts/{everyday.Id}");
+
+    /// <summary>Some days later the bank gives a balance as of then, and is asked again.</summary>
+    private async Task NextDayAsync(int days = 1)
+    {
+        clock.Now = clock.Now.AddDays(days);
+        first.FreshAt = clock.Now;
+        await host.Services.FetchAgainAsync(Ct);
+    }
+
+    /// <summary>The bank's balance can't be taken for the account's: neither on the page, nor by a post made by hand.</summary>
+    private async Task RefusedAsync(HttpClient browser, string page, long bank, long here)
+    {
+        Assert.DoesNotContain("/take-balance", await browser.ReadPageAsync(page), StringComparison.Ordinal);
+        var (before, token) = (await OursAsync(), System.Text.RegularExpressions.Regex.Match(await browser.ReadPageAsync("/prospera/accounts/add"), "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value);
+        using var posted = await browser.PostAsync(page + "/take-balance", new FormUrlEncodedContent(new Dictionary<string, string>
         {
-            clock.Now = clock.Now.AddDays(1);
-            first.FreshAt = clock.Now;
-            await host.Services.FetchAgainAsync(Ct);
-        }
-
-        // Neither on the page, nor by a post made by hand.
-        async Task RefusedAsync(long bank, long here)
-        {
-            Assert.DoesNotContain("/take-balance", await browser.ReadPageAsync(page), StringComparison.Ordinal);
-            var (before, token) = (await OursAsync(), System.Text.RegularExpressions.Regex.Match(await browser.ReadPageAsync("/prospera/accounts/add"), "__RequestVerificationToken\" value=\"([^\"]+)").Groups[1].Value);
-            using var posted = await browser.PostAsync(page + "/take-balance", new FormUrlEncodedContent(new Dictionary<string, string>
-            {
-                ["__RequestVerificationToken"] = token, ["version"] = $"{before.Version}", ["bank_cents"] = $"{bank}", ["here_cents"] = $"{here}",
-            }), Ct);
-            Assert.Contains("can’t be used now", WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync(Ct)), StringComparison.Ordinal);
-            Assert.Equal(before.OpeningBalanceCents, (await OursAsync()).OpeningBalanceCents);
-        }
-
-        Task<Account> OursAsync() => home.GetAsync<Account>($"/prospera/v1/accounts/{everyday.Id}");
+            ["__RequestVerificationToken"] = token, ["version"] = $"{before.Version}", ["bank_cents"] = $"{bank}", ["here_cents"] = $"{here}",
+        }), Ct);
+        Assert.Contains("can’t be used now", WebUtility.HtmlDecode(await posted.Content.ReadAsStringAsync(Ct)), StringComparison.Ordinal);
+        Assert.Equal(before.OpeningBalanceCents, (await OursAsync()).OpeningBalanceCents);
     }
 
     [Fact]

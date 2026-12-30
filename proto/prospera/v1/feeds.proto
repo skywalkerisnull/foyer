@@ -301,6 +301,10 @@ message BankFeedAccount {
   bool can_take_balance = 25;
   // Whether somebody went on without payments of its that couldn't be read. They aren't here, and may be what the balances differ by.
   bool has_unread = 26;
+  // Since when they have differed by just the amount they do now. Not set when that has changed since the last fetch, or they agree.
+  google.type.Date same_since = 27;
+  // For how many fetches running. Set only with same_since.
+  int32 same_count = 28;
 }
 
 // Why an account here is suggested.

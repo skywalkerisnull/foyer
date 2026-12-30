@@ -104,6 +104,9 @@ internal static class FeedText
     /// <summary>Whether that has gone on for long enough to be told.</summary>
     public static bool IsOff(BankFeedAccount account, DateOnly today) => account.OffSince is { } since && account.OffCount >= OffFetches && since.ToDay() <= today.AddDays(-OffFetches);
 
+    /// <summary>Whether they have differed by one and the same amount for as long.</summary>
+    public static bool IsSteady(BankFeedAccount account, DateOnly today) => account.SameSince is { } since && account.SameCount >= OffFetches && since.ToDay() <= today.AddDays(-OffFetches);
+
     /// <summary>The day a bank's approval ends, when that is soon.</summary>
     public static bool EndsSoon(BankFeedBank bank, DateOnly today) => bank.ApprovedUntil is { } until && until.ToDay() <= today.AddDays(EndsSoonDays);
 

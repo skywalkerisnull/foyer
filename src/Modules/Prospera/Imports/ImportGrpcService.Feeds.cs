@@ -72,8 +72,8 @@ public sealed partial class ImportGrpcService
         var isOurs = (await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE claimed_by = {fetched.Claim} AND claimed_until > {now} FOR UPDATE").ToListAsync(ct)).Count > 0;
         if (!isOurs) return (FetchedState.Dropped, null);
 
-        // The import, then the account, then the feed: the order of every write here.
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE feed_account_id = {feedId} AND state = 'Draft' ORDER BY id FOR NO KEY UPDATE", ct);
+        // The imports, then the account, then the feed: the order of every write here. Those that are in as well, since one of them may be given its closing balance, and a correction holds them first.
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM imports WHERE feed_account_id = {feedId} AND state IN ('Draft', 'Confirmed') ORDER BY id FOR NO KEY UPDATE", ct);
         var accountId = await db.FeedAccounts.Where(f => f.Id == feedId).Select(f => f.AccountId).SingleOrDefaultAsync(ct);
         if (accountId is not { } wanted) return (FetchedState.Dropped, null);
         var account = await db.LockAccountAsync(wanted, ct);
@@ -386,7 +386,6 @@ public sealed partial class ImportGrpcService
     {
         var (feed, content, today) = (reading.Feed, reading.Content, household.Today());
         if (feed.State == FeedAccountState.First) (feed.State, feed.FetchFrom) = (FeedAccountState.On, content.From);
-        feed.UnreadAccepted = isAnswered ? [.. content.Unread] : [.. feed.UnreadAccepted.Intersect(content.Unread)];
         // Seen now, or the bank hasn't what was asked for.
         if (isAnswered || content is { IsWhole: true, IsBelieved: true }) feed.ShowNext = false;
         if (content.CoversTo > (feed.CoveredTo ?? DateOnly.MinValue)) feed.CoveredTo = content.CoversTo;
@@ -394,6 +393,7 @@ public sealed partial class ImportGrpcService
 
         await MarkAsync(feed, account.Id, content, ct);
         await CompareAsync(feed, account, content.BalanceCents, content.BalanceOn, today, ct);
+        feed.GoOnWithout(content.Unread, isAnswered);
     }
 
     /// <summary>How the bank writes what is here by its ids, and what it no longer shows of what it had. That is so whether or not the fetch waits, so that by the next day it is believed.</summary>
@@ -426,8 +426,7 @@ public sealed partial class ImportGrpcService
     {
         if (feed.BalanceTurned is not { } turned || bank is not { } cents) return;
         var ours = await ComesToAsync(account, on ?? today, ct);
-        if (ours == (turned ? -cents : cents)) (feed.OffSince, feed.OffCount, feed.AgreedTo) = (null, 0, feed.CoveredTo);
-        else if (ours is not null) (feed.OffSince, feed.OffCount) = (feed.OffSince ?? today, feed.OffCount + 1);
+        if (ours is { } here) feed.Compared(here - (turned ? -cents : cents), today);
     }
 
     /// <summary>The account at the bank that a waiting fetch is from, locked, after the account here. FAILED_PRECONDITION when it isn't matched to that any more.</summary>

@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230003259_BankFeeds";
+    public override string LastMigrationId => "20261230005748_BankFeeds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1031,6 +1031,18 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("ref_print");
+
+                b.Property<long?>("SameCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("same_cents");
+
+                b.Property<int>("SameCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("same_count");
+
+                b.Property<DateOnly?>("SameSince")
+                    .HasColumnType("date")
+                    .HasColumnName("same_since");
 
                 b.Property<DateTimeOffset?>("SettledAt")
                     .HasColumnType("timestamp with time zone")

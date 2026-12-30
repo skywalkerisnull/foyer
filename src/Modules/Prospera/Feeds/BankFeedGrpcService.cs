@@ -517,6 +517,8 @@ public sealed class BankFeedGrpcService(
             if (here is { } cents && cents != says)
             {
                 (message.OffSince, message.OffCount, message.BankBalanceCents, message.HereCents) = (since.ToProto(), a.OffCount, says, cents);
+                // A payment here since then has changed it as well.
+                if (a is { SameSince: { } same } && a.SameCents == cents - says) (message.SameSince, message.SameCount) = (same.ToProto(), a.SameCount);
                 message.CanTakeBalance = a.State == FeedAccountState.On && a.FetchedAt is not null && a.SettledAt == a.FetchedAt && !waiting.Any();
                 // As FeedContent.Closing has it.
                 if (message.CanTakeBalance && a.BalanceAsOf is not null && a.UnreadAccepted.Length == 0 && !await db.Transactions.AnyAsync(t => t.AccountId == ours && t.Date >= on, ct)) message.ClosingOn = on.AddDays(-1).ToProto();

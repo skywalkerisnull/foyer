@@ -45,7 +45,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO bill_reminders (person_id, what, due, telling, notice, over, again, at) SELECT id, gen_random_uuid(), '2027-01-14', 'Early', 'bill:example', false, 0, now() FROM people LIMIT 1",
         "INSERT INTO feed_connections (id, provider, name, added_at, limited_by, can_do_more, is_paused) VALUES (gen_random_uuid(), 'example', 'Example', now(), 'example', false, false)",
         "INSERT INTO feed_banks (id, connection_id, ref_print, ref) SELECT gen_random_uuid(), id, 'example', '\\x01'::bytea FROM feed_connections LIMIT 1",
-        "INSERT INTO feed_accounts (id, bank_id, ref_print, ref, is_our_currency, is_there, state, unread_accepted, show_next, off_count) SELECT gen_random_uuid(), id, 'example', '\\x01'::bytea, true, true, 'New', ARRAY[]::text[], false, 0 FROM feed_banks LIMIT 1",
+        "INSERT INTO feed_accounts (id, bank_id, ref_print, ref, is_our_currency, is_there, state, unread_accepted, show_next, off_count, same_count) SELECT gen_random_uuid(), id, 'example', '\\x01'::bytea, true, true, 'New', ARRAY[]::text[], false, 0, 0 FROM feed_banks LIMIT 1",
         "INSERT INTO feed_ids (account_id, feed_id, transaction_id, import_id) SELECT t.account_id, 'example:1', t.id, i.id FROM imports i, transactions t LIMIT 1",
         "INSERT INTO feed_left_out (account_id, feed_id, payment, date, amount_cents, description) SELECT id, 'example:2', gen_random_uuid(), '2026-12-01', -100, 'EXAMPLE' FROM accounts LIMIT 1",
         "INSERT INTO feed_paces (limited_by, next_call_at) VALUES ('example', now())",

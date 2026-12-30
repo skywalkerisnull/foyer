@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261230003259_BankFeeds")]
-partial class _20261230003259_BankFeeds
+[Migration("20261230005748_BankFeeds")]
+partial class _20261230005748_BankFeeds
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1029,6 +1029,18 @@ partial class _20261230003259_BankFeeds
                     .HasMaxLength(64)
                     .HasColumnType("character varying(64)")
                     .HasColumnName("ref_print");
+
+                b.Property<long?>("SameCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("same_cents");
+
+                b.Property<int>("SameCount")
+                    .HasColumnType("integer")
+                    .HasColumnName("same_count");
+
+                b.Property<DateOnly?>("SameSince")
+                    .HasColumnType("date")
+                    .HasColumnName("same_since");
 
                 b.Property<DateTimeOffset?>("SettledAt")
                     .HasColumnType("timestamp with time zone")

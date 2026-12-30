@@ -14,6 +14,9 @@ internal enum FeedCorrectionState
     Statement,
     /// <summary>A payment on its way settles by itself in some days.</summary>
     TooSoon,
+    /// <summary>The amount changes, as it does with payments on their way.</summary>
+    Moves,
+    /// <summary>They have differed by the same amount for some days, as they do when the opening is out.</summary>
     Offered,
 }
 
@@ -25,7 +28,8 @@ internal static class FeedCorrection
         feed is not { OffSince: not null, CanTakeBalance: true, HasBankBalanceCents: true, HasHereCents: true } ? FeedCorrectionState.None
         : feed.HasUnread ? FeedCorrectionState.Unread
         : Agreeing(values) is not null ? FeedCorrectionState.Statement
-        : FeedText.IsOff(feed, today) ? FeedCorrectionState.Offered : FeedCorrectionState.TooSoon;
+        : FeedText.IsSteady(feed, today) ? FeedCorrectionState.Offered
+        : feed.OffCount > feed.SameCount ? FeedCorrectionState.Moves : FeedCorrectionState.TooSoon;
 
     /// <summary>The day of the latest finished reconciliation that agrees now; null when none does.</summary>
     public static DateOnly? Agreeing(IEnumerable<RecordedValue> values) =>

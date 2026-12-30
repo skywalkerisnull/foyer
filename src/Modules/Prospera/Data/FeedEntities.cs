@@ -120,9 +120,40 @@ public sealed class FeedAccountEntity
     /// <summary>Since when, and for how many fetches running, that isn't what it comes to here.</summary>
     public DateOnly? OffSince { get; set; }
     public int OffCount { get; set; }
+    /// <summary>What ours was over the bank's by at the last of those, and since when and for how many running it has been just that. An opening that is out differs steadily, and payments on their way don't.</summary>
+    public long? SameCents { get; set; }
+    public DateOnly? SameSince { get; set; }
+    public int SameCount { get; set; }
     /// <summary>How far it was here whole when the two last agreed. While they differ, each fetch begins before that.</summary>
     public DateOnly? AgreedTo { get; set; }
     public uint Version { get; set; }
+
+    /// <summary>Counts for how many fetches the bank's balance hasn't been ours, and by the same amount.</summary>
+    /// <param name="over">What ours is over the bank's by.</param>
+    /// <param name="today">The day at home.</param>
+    internal void Compared(long over, DateOnly today)
+    {
+        if (over == 0)
+        {
+            (OffSince, OffCount, SameCents, SameSince, SameCount, AgreedTo) = (null, 0, null, null, 0, CoveredTo);
+            return;
+        }
+
+        // Without OffSince the counting began anew, as after a correction.
+        (SameSince, SameCount) = OffSince is not null && SameCents == over ? (SameSince, SameCount + 1) : (today, 1);
+        (OffSince, OffCount, SameCents) = (OffSince ?? today, OffCount + 1, over);
+    }
+
+    /// <summary>
+    /// Goes on without payments that couldn't be read, once the balances have been compared. Those from before are kept while the balances differ, also when no fetch goes back to their day any more: they are missing here still.
+    /// </summary>
+    /// <param name="unread">The prints of those in this fetch.</param>
+    /// <param name="isAnswered">Whether somebody saw them and went on.</param>
+    internal void GoOnWithout(IReadOnlyList<string> unread, bool isAnswered)
+    {
+        string[] still = OffSince is null ? [.. UnreadAccepted.Intersect(unread)] : UnreadAccepted;
+        UnreadAccepted = isAnswered ? [.. unread, .. still.Except(unread)] : still;
+    }
 
     /// <summary>Where its next fetch begins.</summary>
     /// <param name="last">Its last payment here that came from a bank.</param>
@@ -270,6 +301,9 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.Property(a => a.BalanceAsOf).HasColumnName("balance_as_of");
         e.Property(a => a.OffSince).HasColumnName("off_since");
         e.Property(a => a.OffCount).HasColumnName("off_count");
+        e.Property(a => a.SameCents).HasColumnName("same_cents");
+        e.Property(a => a.SameSince).HasColumnName("same_since");
+        e.Property(a => a.SameCount).HasColumnName("same_count");
         e.Property(a => a.Version).IsRowVersion();
         e.HasOne<FeedBankEntity>().WithMany().HasForeignKey(a => a.BankId).OnDelete(DeleteBehavior.Cascade);
         // An account that is deleted had nothing in it, so its feed only has to be matched again.

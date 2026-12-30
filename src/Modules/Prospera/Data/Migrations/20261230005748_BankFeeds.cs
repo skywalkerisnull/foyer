@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
 [CopiesFit(true, because: "an older copy has no bank feeds, and an import without one is a file's")]
-public partial class _20261230003259_BankFeeds : Migration
+public partial class _20261230005748_BankFeeds : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -202,6 +202,9 @@ public partial class _20261230003259_BankFeeds : Migration
                 balance_as_of = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 off_since = table.Column<DateOnly>(type: "date", nullable: true),
                 off_count = table.Column<int>(type: "integer", nullable: false),
+                same_cents = table.Column<long>(type: "bigint", nullable: true),
+                same_since = table.Column<DateOnly>(type: "date", nullable: true),
+                same_count = table.Column<int>(type: "integer", nullable: false),
                 agreed_to = table.Column<DateOnly>(type: "date", nullable: true),
                 xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
             },

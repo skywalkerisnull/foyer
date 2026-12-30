@@ -83,6 +83,9 @@ public sealed class FeedTextTests
     [InlineData("first", "mostly settles this by itself")]
     [InlineData("two days", "mostly settles this by itself")]
     [InlineData("two fetches", "mostly settles this by itself")]
+    // However long: a card nearly always has something on its way.
+    [InlineData("moves", "changes from day to day")]
+    [InlineData("moved since", "changes from day to day")]
     [InlineData("unread", "couldn’t be read")]
     [InlineData("statement", "The reconciliation finished for 30 Nov 2026 agrees")]
     [InlineData("waits", "")]
@@ -90,9 +93,11 @@ public sealed class FeedTextTests
     {
         var (id, ours, found, values) = Differing();
         var feed = found.Account;
-        if (what == "first") (feed.OffSince, feed.OffCount) = (Of(Today), 1);
-        if (what == "two days") feed.OffSince = Of(Today.AddDays(-2));
-        if (what == "two fetches") (feed.OffSince, feed.OffCount) = (Of(Today.AddDays(-7)), 2);
+        if (what == "first") (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount) = (Of(Today), 1, Of(Today), 1);
+        if (what == "two days") feed.OffSince = feed.SameSince = Of(Today.AddDays(-2));
+        if (what == "two fetches") (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount) = (Of(Today.AddDays(-7)), 2, Of(Today.AddDays(-7)), 2);
+        if (what == "moves") (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount) = (Of(Today.AddDays(-30)), 30, Of(Today.AddDays(-1)), 2);
+        if (what == "moved since") (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount) = (Of(Today.AddDays(-30)), 30, null, 0);
         if (what == "unread") feed.HasUnread = true;
         if (what == "waits") feed.CanTakeBalance = false;
         // One that doesn't agree is no evidence.
@@ -118,6 +123,44 @@ public sealed class FeedTextTests
 
         await TakeAsync(500_00);
         Assert.Contains("\"openingBalanceCents\": \"50000\"", Assert.Single(answers.Sent), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_same_difference_is_counted_apart_from_any_difference()
+    {
+        var feed = new Prospera.Server.Data.FeedAccountEntity { RefPrint = "", Ref = [], CoveredTo = Today };
+        foreach (var (day, over) in new[] { -20_00L, -25_00, -25_00, -25_00 }.Index()) feed.Compared(over, Today.AddDays(day));
+        Assert.Equal((Today, 4, Today.AddDays(1), 3), (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount));
+        // As much the other way is another difference.
+        feed.Compared(25_00, Today.AddDays(4));
+        Assert.Equal((5, Today.AddDays(4), 1), (feed.OffCount, feed.SameSince, feed.SameCount));
+        // A correction takes away since when they differ, and all is counted from there.
+        (feed.OffSince, feed.OffCount) = (null, 0);
+        feed.Compared(25_00, Today.AddDays(5));
+        Assert.Equal((Today.AddDays(5), 1, Today.AddDays(5), 1), (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount));
+        feed.Compared(0, Today.AddDays(6));
+        Assert.Equal((null, 0, null, 0, Today), (feed.OffSince, feed.OffCount, feed.SameSince, feed.SameCount, feed.AgreedTo));
+    }
+
+    [Fact]
+    public void Payments_that_couldnt_be_read_are_remembered_while_the_balances_differ()
+    {
+        var feed = new Prospera.Server.Data.FeedAccountEntity { RefPrint = "", Ref = [] };
+        feed.Compared(20_00, Today);
+        feed.GoOnWithout(["a"], isAnswered: true);
+        // No fetch goes back to its day any more, also not one that brings another.
+        feed.Compared(20_00, Today.AddDays(30));
+        feed.GoOnWithout([], isAnswered: false);
+        feed.GoOnWithout(["b"], isAnswered: true);
+        Assert.Equal(["a", "b"], feed.UnreadAccepted.Order());
+        // A correction by hand that didn't make them agree.
+        (feed.OffSince, feed.OffCount) = (null, 0);
+        feed.Compared(5_00, Today.AddDays(31));
+        feed.GoOnWithout([], isAnswered: false);
+        Assert.Equal(2, feed.UnreadAccepted.Length);
+        feed.Compared(0, Today.AddDays(32));
+        feed.GoOnWithout(["b"], isAnswered: false);
+        Assert.Equal(["b"], feed.UnreadAccepted);
     }
 
     [Fact]
@@ -154,7 +197,7 @@ public sealed class FeedTextTests
             Feed = new() { Name = "Stand-in" }, Bank = new() { Name = "Example Bank" },
             Account = new()
             {
-                Id = id, Name = "Everyday Example", AccountId = ours.Id, State = BankFeedAccountState.On, OffSince = Of(Today.AddDays(-3)), OffCount = 3, BankBalanceCents = 500_00, HereCents = 480_00, CanTakeBalance = true,
+                Id = id, Name = "Everyday Example", AccountId = ours.Id, State = BankFeedAccountState.On, OffSince = Of(Today.AddDays(-3)), OffCount = 3, SameSince = Of(Today.AddDays(-3)), SameCount = 3, BankBalanceCents = 500_00, HereCents = 480_00, CanTakeBalance = true,
                 ClosingOn = new() { Year = 2026, Month = 12, Day = 14 },
             },
         }, new());
