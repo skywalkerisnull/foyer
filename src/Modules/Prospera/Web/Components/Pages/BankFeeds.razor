@@ -75,7 +75,7 @@
                                 {
                                     <span class="row-meta">It looks like @suggested.Name, as @FeedText.Why(account.SuggestedBy). @(account.IsCarriedOn ? "It would carry on from here, and the way it’s fetched now would stop." : "") Its first fetch would go back to @DayText.Short(account.FetchFrom).</span>
                                 }
-                                @if (account.OffSince is not null) { <span class="row-meta">@FeedText.Difference(account)</span> }
+                                @if (account.OffSince is not null && !account.HasPendingCents) { <span class="row-meta">@FeedText.Difference(account)</span> }
                             </div>
                             <div class="row-end--acts">
                                 @if (account.State == BankFeedAccountState.New && account is { IsOurCurrency: true, IsThere: true })

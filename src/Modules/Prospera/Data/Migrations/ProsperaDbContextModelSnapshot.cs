@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230005748_BankFeeds";
+    public override string LastMigrationId => "20261230024537_PendingPayments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1021,6 +1021,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("date")
                     .HasColumnName("off_since");
 
+                b.Property<DateTimeOffset?>("PendingReadAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("pending_read_at");
+
                 b.Property<byte[]>("Ref")
                     .IsRequired()
                     .HasColumnType("bytea")
@@ -1323,6 +1327,40 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("LimitedBy");
 
                 b.ToTable("feed_paces");
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedPendingEntity", b =>
+            {
+                b.Property<Guid>("FeedAccountId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("feed_account_id");
+
+                b.Property<int>("Place")
+                    .HasColumnType("integer")
+                    .HasColumnName("place");
+
+                b.Property<long>("AmountCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("amount_cents");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date")
+                    .HasColumnName("date");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)")
+                    .HasColumnName("description");
+
+                b.Property<string>("FeedId")
+                    .HasMaxLength(96)
+                    .HasColumnType("character varying(96)")
+                    .HasColumnName("feed_id");
+
+                b.HasKey("FeedAccountId", "Place");
+
+                b.ToTable("feed_pending");
             });
 
         modelBuilder.Entity("Prospera.Server.Data.FeedTurnEntity", b =>
@@ -3575,6 +3613,15 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Prospera.Server.Data.AccountEntity", null)
                     .WithMany()
                     .HasForeignKey("AccountId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Prospera.Server.Data.FeedPendingEntity", b =>
+            {
+                b.HasOne("Prospera.Server.Data.FeedAccountEntity", null)
+                    .WithMany()
+                    .HasForeignKey("FeedAccountId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });

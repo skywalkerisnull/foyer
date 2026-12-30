@@ -101,8 +101,8 @@ internal static class FeedText
     /// <summary>What is said where the bank gives no balance.</summary>
     public const string Unchecked = "The bank gives no balance for this account, so nothing here can check whether a payment is missing. Look at the bank’s own list now and then, above all after a long stop.";
 
-    /// <summary>Whether that has gone on for long enough to be told.</summary>
-    public static bool IsOff(BankFeedAccount account, DateOnly today) => account.OffSince is { } since && account.OffCount >= OffFetches && since.ToDay() <= today.AddDays(-OffFetches);
+    /// <summary>Whether that has gone on for long enough to be told, and isn't just what is pending.</summary>
+    public static bool IsOff(BankFeedAccount account, DateOnly today) => account.OffSince is { } since && account.OffCount >= OffFetches && since.ToDay() <= today.AddDays(-OffFetches) && !account.HasPendingCents;
 
     /// <summary>Whether they have differed by one and the same amount for as long.</summary>
     public static bool IsSteady(BankFeedAccount account, DateOnly today) => account.SameSince is { } since && account.SameCount >= OffFetches && since.ToDay() <= today.AddDays(-OffFetches);

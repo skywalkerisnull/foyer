@@ -36,6 +36,17 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     public string Consent { get; set; } = "consent-1";
     public Dictionary<string, (string Name, string Number, long BalanceCents)> Accounts { get; } = [];
     public Dictionary<string, List<StandInPayment>> Settled { get; } = [];
+    /// <summary>What is on its way, by account. An account that isn't here has no such list, as with a bank that gives none.</summary>
+    public Dictionary<string, List<StandInPayment>> Pending { get; } = [];
+    /// <summary>Whether <see cref="Pending"/> comes with the settled payments, as at BankSync, or is asked for apart, as at Redbark.</summary>
+    public bool PendingComesAlong { get; set; }
+    /// <summary>What it says when it is asked for that list apart.</summary>
+    public FeedTrouble? PendingFails { get; set; }
+    /// <summary>It can't give the list whole.</summary>
+    public bool PendingIsPartial { get; set; }
+    /// <summary>How often it was asked for that list apart.</summary>
+    public int PendingAsked { get; private set; }
+
     /// <summary>The first day it has; it says so when asked for one before.</summary>
     public DateOnly Goes { get; set; } = new(2020, 1, 1);
 
@@ -62,8 +73,18 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     public async Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var first = from < Goes ? Goes : from;
-        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to, Unread: [.. Unreadable.Where(d => d >= first && d <= to).Select(d => $"unread {d:yyyyMMdd}")]);
+        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to, Unread: [.. Unreadable.Where(d => d >= first && d <= to).Select(d => $"unread {d:yyyyMMdd}")]) { Pending = PendingComesAlong ? PendingOf(account) : null };
     }
+
+    public async Task<FeedPending?> PendingAsync(FeedAccess access, FeedAccountRef account, DateOnly to, CancellationToken ct)
+    {
+        await AskAsync(access, ct);
+        PendingAsked++;
+        return PendingFails is { } trouble ? throw new FeedException(trouble) : PendingOf(account);
+    }
+
+    private FeedPending? PendingOf(FeedAccountRef account) => !Pending.TryGetValue(account.Account, out var all) ? null
+        : new([.. all.Select(p => new FeedPendingRow(FeedIds.Of(id, p.Id), p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], !PendingIsPartial);
 
     public async Task<IReadOnlyDictionary<FeedAccountRef, FeedBalance>> BalancesAsync(FeedAccess access, IReadOnlyCollection<FeedAccountRef> accounts, CancellationToken ct)
     {

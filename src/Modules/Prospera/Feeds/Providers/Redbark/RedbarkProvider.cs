@@ -21,6 +21,9 @@ internal sealed partial class RedbarkProvider(IHttpClientFactory clients, TimePr
     private const int MostPages = 60;
     private const int MostBalances = 100;
 
+    /// <summary>How far back a payment can still be on its way: a hotel or a hired car holds money for some weeks.</summary>
+    private const int PendingDays = 30;
+
     public FeedProviderInfo Info { get; } = new(Id, "Redbark",
         [new(Key, "API key", "In Redbark, open Settings, then API & MCP. Give the key only “connections:read” and “data:read”.", IsSecret: true)],
         [
@@ -93,6 +96,19 @@ internal sealed partial class RedbarkProvider(IHttpClientFactory clients, TimePr
             return rows;
         });
         return read.Of(from, to);
+    }
+
+    /// <summary>A question of its own: with them in it Redbark reads the two apart, and refuses the whole when it can't put them together.</summary>
+    public async Task<FeedPending?> PendingAsync(FeedAccess access, FeedAccountRef account, DateOnly to, CancellationToken ct)
+    {
+        var (client, from) = (Client(access), to.AddDays(-PendingDays));
+        var read = await ProviderRows.ReadAsync(from, to, async (first, last) =>
+        {
+            var rows = new RedbarkRows(first, last, onlyPending: true);
+            await EachPageAsync(client, "transactions", FormattableString.Invariant($"account={Uri.EscapeDataString(account.Account)}&from={first:yyyy-MM-dd}&to={last:yyyy-MM-dd}&include_pending=true&"), rows.Add, ct);
+            return rows;
+        });
+        return read.Of(from, to).Pending;
     }
 
     public async Task<IReadOnlyDictionary<FeedAccountRef, FeedBalance>> BalancesAsync(FeedAccess access, IReadOnlyCollection<FeedAccountRef> accounts, CancellationToken ct)

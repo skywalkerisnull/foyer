@@ -60,6 +60,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<FeedAccountEntity> FeedAccounts => Set<FeedAccountEntity>();
     public DbSet<FeedIdEntity> FeedIds => Set<FeedIdEntity>();
     public DbSet<FeedLeftOutEntity> FeedLeftOut => Set<FeedLeftOutEntity>();
+    public DbSet<FeedPendingEntity> FeedPending => Set<FeedPendingEntity>();
     public DbSet<FeedTurnEntity> FeedTurns => Set<FeedTurnEntity>();
     public DbSet<FeedPaceEntity> FeedPaces => Set<FeedPaceEntity>();
     public DbSet<SentFormEntity> SentForms => Set<SentFormEntity>();

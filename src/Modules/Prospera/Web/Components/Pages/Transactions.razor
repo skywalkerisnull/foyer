@@ -37,6 +37,7 @@
 {
     <p class="tx-only"><span>Showing only: @filter.Words(names)</span><a class="tap" href="/prospera/transactions">Clear</a></p>
 }
+<PendingList Lists="pending" Names="names" SaysAccount="filter.AccountId.Length == 0" SaysOld="true" />
 @if (list.Transactions.Count > 0)
 {
     <section class="sheet tx-list" aria-label="Transactions">
@@ -127,6 +128,8 @@ else
     private HouseholdNames? names;
     private ListTransactionsResponse list = new();
     private RuleSuggestion? offer;
+    /// <summary>What banks haven't settled, on the first page of everything or of an account's or a person's. What asks for anything else, such as words, a category or days, is about transactions, and these are none.</summary>
+    private IReadOnlyList<PendingAccount> pending = [];
     private string? badDates;
     private DateOnly today;
     private int pageSize;
@@ -187,6 +190,12 @@ else
             {
                 // An old address: it has gone.
             }
+        }
+
+        if (badDates is null && filter.PageToken.Length == 0 && !(filter with { AccountId = "", PersonId = "" }).IsSet)
+        {
+            pending = await Api.ListPendingPaymentsAsync(filter.AccountId, ct);
+            if (filter.PersonId.Length > 0) pending = [.. pending.Where(p => known.Account(p.AccountId)?.Owners.Any(o => o.PersonId == filter.PersonId) == true)];
         }
 
         names = known;

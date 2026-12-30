@@ -463,6 +463,7 @@ public sealed partial class ImportGrpcService
             || await LockFeedAsync(id, ct) is not { } feed || feed.AccountId != import.AccountId) return;
         (feed.State, feed.CoveredTo, feed.SettledAt, feed.OffSince, feed.OffCount, feed.AgreedTo) = (FeedAccountState.TakenOut, null, null, null, 0, null);
         (feed.LeapOn, feed.StopFrom, feed.StopUntil) = (null, null, null);
+        await PendingPayments.ForgetAsync(db, [feed.Id], ct);
         // It may have saved nothing, and only found what was here: then the days it began with still count.
         feed.FetchFrom = FeedDays.Again(feed.FetchFrom, earliest);
         foreach (var draft in await db.Imports.Where(i => i.FeedAccountId == id && i.State == ImportState.Draft).ToListAsync(ct)) (draft.State, draft.Content) = (ImportState.Discarded, null);

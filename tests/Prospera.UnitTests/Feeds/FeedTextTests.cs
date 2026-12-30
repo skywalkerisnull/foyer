@@ -185,6 +185,19 @@ public sealed class FeedTextTests
         Assert.DoesNotContain("/take-balance", await DrawAsync("feed-differs-looking", id, ours, found, values, mayChange: false), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task What_is_just_pending_explains_the_difference_and_nothing_is_offered_for_it()
+    {
+        var (id, ours, found, values) = Differing();
+        Assert.Contains("/take-balance", await DrawAsync("feed-differs-not-pending", id, ours, found, values), StringComparison.Ordinal);
+        // As the API has it then.
+        (found.Account.PendingCents, found.Account.CanTakeBalance) = (20_00, false);
+        var page = await DrawAsync("feed-differs-pending", id, ours, found, values);
+        Assert.Contains("$20.00 is pending, which is just what they differ by", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("/take-balance", page, StringComparison.Ordinal);
+        Assert.DoesNotContain("A payment may be missing", page, StringComparison.Ordinal);
+    }
+
     private static Google.Type.Date Of(DateOnly day) => new() { Year = day.Year, Month = day.Month, Day = day.Day };
 
     /// <summary>An account that has been $20.00 below its bank's balance for three days.</summary>

@@ -28,7 +28,7 @@ public class PermissionTests(Services services)
         ListRecurringSuggestions ListRules ListScenarios ListSecurities ListShareReports ListTaxTables ListTransactions ListTransferSuggestions ListTransfers ListValues ListAlikeTransactions ListLinkedLots PreviewBudgetAccount SuggestBudgetAccounts
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
-        ListFeedProviders ListBankFeeds GetBankFeedAccount
+        ListFeedProviders ListBankFeeds GetBankFeedAccount ListPendingPayments
         LinkMe AllowAssistant StopAssistant
         """;
 

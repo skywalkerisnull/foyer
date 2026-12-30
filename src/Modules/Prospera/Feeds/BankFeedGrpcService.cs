@@ -14,7 +14,7 @@ namespace Prospera.Server.Feeds;
 /// <summary>The connections to companies that read banks, and which account is which. It asks a provider only to try what was typed: everything else is the rounds' (<see cref="FeedRounds"/>).</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class BankFeedGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock household, AccountBalances balances, FeedProviders providers, FeedSecrets secrets, IServiceProvider services, TimeProvider time, ISettings settings, IZones zones)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock household, AccountBalances balances, FeedProviders providers, FeedSecrets secrets, IServiceProvider services, TimeProvider time, PendingPayments pending, ISettings settings, IZones zones)
     : BankFeedService.BankFeedServiceBase
 {
     /// <summary>More than two adults need, and few enough for one page.</summary>
@@ -36,6 +36,11 @@ public sealed class BankFeedGrpcService(
             }),
         },
     });
+
+    public override async Task<ListPendingPaymentsResponse> ListPendingPayments(ListPendingPaymentsRequest request, ServerCallContext context) => new()
+    {
+        Accounts = { (await pending.ReadAsync(request.AccountId.Length == 0 ? null : RpcErrors.ParseId("account_id", request.AccountId), context.CancellationToken)).Select(PendingPayments.ToMessage) },
+    };
 
     public override async Task<ListBankFeedsResponse> ListBankFeeds(ListBankFeedsRequest request, ServerCallContext context) => new() { Feeds = { await ReadAsync(null, context.CancellationToken) } };
 
@@ -103,7 +108,8 @@ public sealed class BankFeedGrpcService(
             connection.IsPaused = request.IsPaused;
             // A round that is at it stops before its next call, and saves nothing more.
             (turn.ClaimedBy, turn.ClaimedUntil) = (null, null);
-            if (!request.IsPaused) turn.DueAt = time.GetUtcNow();
+            if (request.IsPaused) await PendingPayments.ForgetAsync(db, await (from f in db.FeedAccounts join b in db.FeedBanks on f.BankId equals b.Id where b.ConnectionId == id select f.Id).ToListAsync(ct), ct);
+            else turn.DueAt = time.GetUtcNow();
             changes.Record(RecordTypes.BankFeed, id, request.IsPaused ? "paused" : "resumed", [new("name", connection.Name, connection.Name)]);
             await db.SaveChangesAsync(ct);
         }
@@ -413,6 +419,7 @@ public sealed class BankFeedGrpcService(
         (feed.StopFrom, feed.StopUntil, feed.AgreedTo) = (null, null, null);
         (feed.UnreadAccepted, feed.DoubtedOn, feed.LeapOn, feed.ShowNext, feed.OffSince, feed.OffCount, feed.BalanceCents, feed.BalanceAsOf) = ([], null, null, false, null, 0, null, null);
         if (feed.Trouble != FeedTrouble.AccountGone) feed.Trouble = null;
+        await PendingPayments.ForgetAsync(db, [feed.Id], ct);
     }
 
     /// <summary>An account that can be fetched into, and where its first fetch would begin.</summary>
@@ -521,6 +528,8 @@ public sealed class BankFeedGrpcService(
                 if (a is { SameSince: { } same } && a.SameCents == cents - says) (message.SameSince, message.SameCount) = (same.ToProto(), a.SameCount);
                 message.CanTakeBalance = a.State == FeedAccountState.On && a.FetchedAt is not null && a.SettledAt == a.FetchedAt && !waiting.Any();
                 // As FeedContent.Closing has it.
+                // The bank most likely counts them, so nothing is out and there is nothing to correct.
+                if ((await pending.ReadAsync(ours, ct)) is [{ AfterCents: not null } ways] && ways.Rows.Sum(r => r.Cents) == says - cents) (message.PendingCents, message.CanTakeBalance) = (says - cents, false);
                 if (message.CanTakeBalance && a.BalanceAsOf is not null && a.UnreadAccepted.Length == 0 && !await db.Transactions.AnyAsync(t => t.AccountId == ours && t.Date >= on, ct)) message.ClosingOn = on.AddDays(-1).ToProto();
             }
         }

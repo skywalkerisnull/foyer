@@ -18,10 +18,15 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     private readonly HashSet<FeedRow> taken = [];
     private readonly HashSet<string> removed = new(StringComparer.Ordinal);
     private readonly List<string> unread = [];
+    private readonly List<FeedPendingRow> pending = [];
+    private bool isPendingWhole = true;
 
     protected DateOnly From { get; set; } = from;
     protected DateOnly To { get; set; } = to;
     protected bool IsWhole { get; set; } = true;
+
+    /// <summary>Whether the answer tells of payments on their way.</summary>
+    protected virtual bool GivesPending => false;
 
     public abstract void Add(JsonElement page);
 
@@ -54,7 +59,16 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
         // One id for several notes would make each of them doubtful, and they are told apart by what they say.
         var shared = all.GroupBy(r => r.Id, StringComparer.Ordinal).Where(g => g.Skip(1).Any()).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
         return new([.. all.Select(r => r.AmountCents == 0 && shared.Contains(r.Id) ? r with { Id = FeedIds.OfNote(provider, r.Date, r.Description) } : r).Distinct()],
-            From, To, IsWhole && From <= To, unread);
+            From, To, IsWhole && From <= To, unread) { Pending = GivesPending ? PendingTo(last) : null };
+    }
+
+    /// <summary>One that another page has as settled, or as taken away, isn't on its way any more. The day it is dated says nothing of whether it is asked for: there is only the one list.</summary>
+    private FeedPending PendingTo(DateOnly last)
+    {
+        var settled = rows.OfType<FeedRow>().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+        var left = pending.Where(p => p.Id is null || !(settled.Contains(p.Id) || removed.Contains(p.Id))).ToList();
+        // The newest of an id: pages can overlap.
+        return new([.. left.Where((p, at) => p.Id is null || left.FindLastIndex(o => o.Id == p.Id) == at)], isPendingWhole && IsWhole && To >= last);
     }
 
     /// <summary>With the days after these, asked for apart from <paramref name="middle"/> on. Days that neither has make it less than whole.</summary>
@@ -66,6 +80,8 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
         foreach (var row in later.rows.OfType<FeedRow>()) Take(row);
         removed.UnionWith(later.removed);
         unread.AddRange(later.unread);
+        pending.AddRange(later.pending);
+        isPendingWhole &= later.isPendingWhole;
         (To, IsWhole) = (later.To, IsWhole && later.IsWhole);
         return this;
     }
@@ -85,6 +101,16 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
 
         Take(new(its, day, amount, description, isDisputed));
     }
+
+    /// <summary>Takes one that is on its way. When it can't be read, the list isn't whole; the settled ones are as good as before.</summary>
+    protected void TakePending(string? id, DateOnly? date, long? cents, IReadOnlyList<string?> words, bool isDisputed)
+    {
+        if (isDisputed || date is not { } day || cents is not { } amount || ImportText.Description(FeedWords.Of(amount, words)) is not { } description) isPendingWhole = false;
+        else pending.Add(new(FeedIds.Of(provider, id), day, amount, description));
+    }
+
+    /// <summary>One that may be on its way, or doesn't say what it is in.</summary>
+    protected void LacksPending() => isPendingWhole = false;
 
     /// <summary>Counts one that can't be read, by what it can be known by the next day: its id, or else all it says.</summary>
     protected void CountUnreadable(JsonElement row, string? id) => CountUnreadable(PrintOf(id, row.GetRawText));
@@ -108,7 +134,9 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     /// <summary>Forgets what came of an id, because it comes again.</summary>
     protected void Replace(string? id)
     {
-        if (FeedIds.Of(provider, id) is not { } its || !places.Remove(its, out var at)) return;
+        if (FeedIds.Of(provider, id) is not { } its) return;
+        pending.RemoveAll(p => p.Id == its);
+        if (!places.Remove(its, out var at)) return;
         foreach (var place in at)
         {
             taken.Remove(rows[place]!);

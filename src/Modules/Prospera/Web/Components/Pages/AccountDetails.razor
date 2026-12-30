@@ -47,8 +47,13 @@ else
 {
     <section class="lead acc-lead" aria-label="Balance">
         <div class="lead-what">
-            <p class="soft">@BalanceLabel</p>
+            <p class="soft">@BalanceLabel@(pending is { HasAfterPendingCents: true } ? ", settled" : "")</p>
             <p class="big">@if (account.OnlyAName) { @("Not known yet") } else if (account.HasBalanceCents) { <Money Cents="account.BalanceCents" Debt="@(account.BalanceCents < 0)" /> } else { @("No value yet") }</p>
+            @if (pending is { HasAfterPendingCents: true })
+            {
+                <p data-after-pending>@PendingText.After(pending.AfterPendingCents, account.IsDebt)@if (pending.TwiceCents != 0) { <span class="small soft"> · @PendingText.Twice(pending)</span> }</p>
+            }
+            else if (pending is not null) { <p class="small soft">@PendingText.WhyNot(pending, Clock)</p> }
             @if (account.ValueDate?.ToDay() is { } valued)
             {
                 @if (holds && entered) { <p class="small soft">At the last prices entered, the oldest from @DayText.Short(valued). <PanelLink Href="/prospera/shares/prices" Query="false" Class="tap tap--after">Enter prices</PanelLink></p> }
@@ -71,7 +76,7 @@ else
 @* One line at most: the first thing that wants a look. The rest is in the parts below. *@
 @if (shortfalls.Count > 0) { <p class="nudge"><Icon Name="alert" /><span>@CoverText.Short(shortfalls[0], account.Name)</span><PanelLink Href="@($"{Address}/cover")" Query="false">See why</PanelLink></p> }
 else if (paidFrom is null && Statements.FirstOrDefault(v => v.Reconciled && v.AmountCents != v.CalculatedCents) is { } wrong && account.ClosedOn is null) { <p class="nudge"><Icon Name="alert" /><span>The statement of @DayText.Short(wrong.Date) no longer agrees.</span><a href="@Address/reconcile">Reconcile</a></p> }
-else if (atBank?.OffSince is not null) { <p class="nudge"><Icon Name="equal" /><span>@FeedText.Difference(atBank)</span><PanelLink Href="@BankFeedForms.Account(atBank.Id)" Query="false">See why</PanelLink></p> }
+else if (atBank is { OffSince: not null, HasPendingCents: false }) { <p class="nudge"><Icon Name="equal" /><span>@FeedText.Difference(atBank)</span><PanelLink Href="@BankFeedForms.Account(atBank.Id)" Query="false">See why</PanelLink></p> }
 @if (paidFrom is not null)
 {
     <Notice Icon="transfer">
@@ -146,6 +151,7 @@ else if (atBank?.OffSince is not null) { <p class="nudge"><Icon Name="equal" /><
                     else { <details class="acc-group"><summary>@BalanceTitle<Icon Name="down" /></summary>@chart</details> }
                 </section>
             }
+            @if (pending is not null) { <PendingList Lists="[pending]" Names="names" Class="part" /> }
             <section class="part" aria-labelledby="latest">
                 <div class="part-head"><h2 id="latest">Latest transactions</h2>@if (account.ClosedOn is null) { <PanelLink Query="false" Words="false" Href="@($"/prospera/import?account_id={account.Id}")">Import</PanelLink> } @if (total > 0) { <a href="/prospera/transactions?account_id=@account.Id">All @total.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</a> }</div>
                 @if (total == 0) { <p>There are none yet.</p> }
@@ -236,6 +242,8 @@ else if (atBank?.OffSince is not null) { <p class="nudge"><Icon Name="equal" /><
     private Import? lastImport;
     /// <summary>The account at the bank that is fetched into it.</summary>
     private BankFeedAccount? atBank;
+    /// <summary>What its bank has and hasn't settled; null when there is nothing, or the home doesn't show it.</summary>
+    private PendingAccount? pending;
     /// <summary>The import whose first day is the day it opens, so most likely where its opening balance came from.</summary>
     private Import? openingImport;
     private HouseholdNames? names;
@@ -324,7 +332,11 @@ else if (atBank?.OffSince is not null) { <p class="nudge"><Icon Name="equal" /><
     {
         var imports = (await Api.ListImportsAsync(found.Id)).Where(i => i.State == ImportState.Confirmed).ToList();
         lastImport = imports.FirstOrDefault();
-        if (found.ClosedOn is null) atBank = (await Api.ListBankFeedsAsync()).SelectMany(f => f.Banks).SelectMany(b => b.Accounts).FirstOrDefault(a => a.AccountId == found.Id);
+        if (found.ClosedOn is null)
+        {
+            atBank = (await Api.ListBankFeedsAsync()).SelectMany(f => f.Banks).SelectMany(b => b.Accounts).FirstOrDefault(a => a.AccountId == found.Id);
+            if (atBank is not null) pending = (await Api.ListPendingPaymentsAsync(found.Id)).FirstOrDefault();
+        }
         openingImport = imports.LastOrDefault(i => i.FirstDate is not null && i.FirstDate.Equals(found.OpeningDate));
         most = Settings.Get(ProsperaSettings.PageMost);
         var latest = await Api.ListTransactionsAsync(new() { AccountId = found.Id });

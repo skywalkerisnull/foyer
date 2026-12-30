@@ -12,7 +12,8 @@
     @if (account.HasNoBalance) { <p>@FeedText.Unchecked</p> }
     @if (account.WaitingImportId.Length > 0 && State.MayChange) { <p><a class="btn btn--primary" href="@($"/prospera/import/{account.WaitingImportId}")">Look through it</a></p> }
     @if (account.State == BankFeedAccountState.TakenOut) { <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/restart")" Label="Start again" /> }
-    @if (account.OffSince is { } since)
+    @if (account.HasPendingCents) { <p><strong>@FeedText.Difference(account)</strong> @PendingText.Explains(account)</p> }
+    else if (account.OffSince is { } since)
     {
         <Notice Tone="Notice.NoticeTone.Warn">
             <p><strong>@FeedText.Difference(account)</strong> They have differed since @DayText.Short(since). A payment may be missing, here twice, or typed in before the bank has it. Nothing is changed to make them agree unless you say so.</p>

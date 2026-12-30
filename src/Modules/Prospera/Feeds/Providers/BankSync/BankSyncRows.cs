@@ -10,6 +10,9 @@ namespace Prospera.Server.Feeds.Providers.BankSync;
 /// <summary>What BankSync's pages have for some days, put together as they come.</summary>
 internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(BankSyncProvider.Id, from, to)
 {
+    /// <summary>In the same answer, for the connections that have them.</summary>
+    protected override bool GivesPending => true;
+
     public override void Add(JsonElement page)
     {
         foreach (var row in List(page, "data")) Add(row, instead: false);
@@ -42,17 +45,35 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
         if (instead) Replace(id);
         // A payment that is on its way comes again once it is settled, under an id of its own. One that doesn't say may be either.
         var isPending = row.TryGetProperty("pending", out var pending) ? pending.ValueKind : JsonValueKind.Undefined;
-        if (isPending == JsonValueKind.True) return;
+        if (isPending == JsonValueKind.True)
+        {
+            TakePending(row, id);
+            return;
+        }
+
         if (isPending != JsonValueKind.False || FileCurrency.Other(Text(row, "currency")) is not null)
         {
             CountUnreadable(row, id);
             return;
         }
 
-        // It names each side of the money as well as signing the amount, and both have to say the same.
-        var (cents, credit, debit) = (Cents(row, "amount"), Cents(row, "creditAmount") ?? 0, Cents(row, "debitAmount") ?? 0);
-        Take(id, Day(Text(row, "date")), cents, [Text(row, "originalDescription"), Text(row, "description")],
-            (cents > 0 && credit == 0 && Math.Abs(debit) == cents) || (cents < 0 && debit == 0 && Math.Abs(credit) == -cents));
+        var cents = Cents(row, "amount");
+        Take(id, Day(Text(row, "date")), cents, Words(row), IsDisputed(row, cents));
+    }
+
+    private void TakePending(JsonElement row, string? id)
+    {
+        var cents = FileCurrency.Other(Text(row, "currency")) is null ? Cents(row, "amount") : null;
+        TakePending(id, Day(Text(row, "date")), cents, Words(row), IsDisputed(row, cents));
+    }
+
+    private static string?[] Words(JsonElement row) => [Text(row, "originalDescription"), Text(row, "description")];
+
+    /// <summary>It names each side of the money as well as signing the amount, and both have to say the same.</summary>
+    private static bool IsDisputed(JsonElement row, long? cents)
+    {
+        var (credit, debit) = (Cents(row, "creditAmount") ?? 0, Cents(row, "debitAmount") ?? 0);
+        return (cents > 0 && credit == 0 && Math.Abs(debit) == cents) || (cents < 0 && debit == 0 && Math.Abs(credit) == -cents);
     }
 
     /// <summary>

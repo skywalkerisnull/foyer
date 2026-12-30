@@ -86,6 +86,31 @@ public sealed class BankSyncTests
     }
 
     [Fact]
+    public async Task What_is_on_its_way_is_given_apart_and_changes_nothing_of_what_is_settled()
+    {
+        string[] settled = [Row("t2", "2026-11-05", "-6", more: "\"pending\":false"), Row("t3", "2026-11-05", "-7", more: "\"type\":\"purchase\"")];
+        var without = await ReadAsync(settled);
+        var read = await ReadAsync([.. settled, Row("t1", "2026-11-05", "-5", "EXAMPLE CAFE", "\"pending\":true"), Row("t2", "2026-11-05", "-6", more: "\"pending\":true"), Row("t1", "2026-11-06", "-5.50", "EXAMPLE CAFE", "\"pending\":true")]);
+
+        Assert.Equal((without.Rows, without.From, without.To, without.IsWhole, without.Unread!.AsEnumerable()), (read.Rows, read.From, read.To, read.IsWhole, read.Unread!), (a, b) => a.Item1.SequenceEqual(b.Item1) && a.Item5.SequenceEqual(b.Item5) && (a.Item2, a.Item3, a.Item4) == (b.Item2, b.Item3, b.Item4));
+        // One of them is settled on another page, and the last word on an id holds.
+        Assert.Equal(new(FeedIds.Of("banksync", "t1"), new(2026, 11, 6), -5_50, "EXAMPLE CAFE"), Assert.Single(read.Pending!.Rows));
+        Assert.True(read.Pending.IsWhole);
+        Assert.Equal((0, true), (without.Pending!.Rows.Count, without.Pending.IsWhole));
+    }
+
+    [Theory]
+    [InlineData("-5", "\"pending\":true,\"currency\":\"USD\"")]
+    [InlineData("\"five\"", "\"pending\":true")]
+    [InlineData("5", "\"pending\":true,\"creditAmount\":0,\"debitAmount\":5")]
+    public async Task One_on_its_way_that_cannot_be_read_makes_that_list_less_than_whole_and_nothing_else(string amount, string more)
+    {
+        var read = await ReadAsync(Row("t1", "2026-11-05", amount, more: more), Row("t2", "2026-11-05", "-6"));
+
+        Assert.Equal((false, true, 0, 1), (read.Pending!.IsWhole, read.IsWhole, read.Unreadable, read.Rows.Count));
+    }
+
+    [Fact]
     public async Task Another_currency_is_not_read_as_dollars()
     {
         var read = await ReadAsync(Row("t1", "2026-11-05", "-5", more: "\"pending\":false,\"currency\":\"USD\""));

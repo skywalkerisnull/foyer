@@ -41,7 +41,8 @@ internal sealed class FeedPrints(int keyId, byte[] secret)
     /// <summary>What a payment says, to know it by when its id is another one.</summary>
     public string Words(string matchText) => Of("words " + matchText);
 
-    private string Id(string id)
+    /// <summary>One id.</summary>
+    public string Id(string id)
     {
         var colon = id.IndexOf(':', StringComparison.Ordinal);
         return $"{Provider(id[..colon])}:{Of(id[(colon + 1)..])}";
