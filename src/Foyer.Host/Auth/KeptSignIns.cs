@@ -1,0 +1,313 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Foyer.Host.Connections;
+using Foyer.Host.Home;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Npgsql;
+
+namespace Foyer.Host.Auth;
+
+/// <summary>
+/// Keeps somebody signed in on a browser for as long as <see cref="ServerSettings.SignedInIdle"/> and <see cref="ServerSettings.SignedInMost"/> say (ADR-0020). The provider is still asked about every
+/// hour whether they may, and who they are: one it has shut out is out by then, and a role that was taken away is gone. What it's asked with, the refresh token, stays in <c>home.kept_sign_ins</c>;
+/// the browser has only the row's id and the tokens of the hour. Signing out deletes the row.
+/// </summary>
+internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
+    IOptions<FoyerAuthOptions> auth, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
+{
+    private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
+
+    /// <summary>How long the provider has to answer. People are waiting for a page.</summary>
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
+
+    /// <summary>After it didn't, it's left alone for this long while what it last said still holds.</summary>
+    private static readonly TimeSpan Pause = TimeSpan.FromSeconds(30);
+
+    private readonly IDataProtector protector = keys.CreateProtector("foyer.kept-sign-ins.v1");
+    private readonly ConcurrentDictionary<Guid, Lazy<Task<Answer>>> asking = new();
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> pausedUntil = new();
+
+    private sealed record Tokens(string Refresh, string Id, string Access, DateTimeOffset AccessEnds);
+    /// <param name="Who">Null when there's nothing new: it has ended, or the provider couldn't be asked.</param>
+    private sealed record Answer(bool Ended, ClaimsIdentity? Who = null, Tokens? Tokens = null, DateTimeOffset AskAt = default, DateTimeOffset GoodUntil = default, DateTimeOffset EndsAt = default);
+
+    /// <summary>As a browser is given its cookie. Without a refresh token, or with staying signed in turned off, the session ends when the sign-in's token does.</summary>
+    public async Task BeginAsync(CookieSigningInContext context)
+    {
+        var (session, now) = (context.Properties, clock.GetUtcNow());
+        var tokens = session.GetTokens().ToList();
+        var refresh = tokens.Find(t => t.Name == "refresh_token")?.Value;
+        // It never goes to the browser, kept or not.
+        session.StoreTokens(tokens.Where(t => t.Name != "refresh_token"));
+        var latest = now + auth.Value.LongestSession;
+        var tokenEnds = session.ExpiresUtc is { } ends && ends < latest ? ends : latest;
+        session.ExpiresUtc = tokenEnds;
+        if (refresh is not { Length: > 0 } || Idle <= TimeSpan.Zero || context.Principal?.IsMember() != true || context.Principal.FindFirst("sub")?.Value is not { } subject) return;
+        if (session.GetTokenValue("id_token") is not { } id || session.GetTokenValue("access_token") is not { } access) return;
+
+        var accessEnds = DateTimeOffset.TryParse(session.GetTokenValue("expires_at"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var said) ? said : tokenEnds;
+        var (askAt, goodUntil) = Times(now, tokenEnds, accessEnds);
+        var (key, until) = (Guid.CreateVersion7(), EndsAt(now, now));
+        try
+        {
+            await using var connection = await data.OpenConnectionAsync(CancellationToken.None);
+            await using (var tidy = new NpgsqlCommand("DELETE FROM home.kept_sign_ins WHERE ends_at <= @now", connection) { Parameters = { new("now", now) } }) await tidy.ExecuteNonQueryAsync(CancellationToken.None);
+            await using var insert = new NpgsqlCommand("INSERT INTO home.kept_sign_ins (id, subject, tokens, ask_at, good_until, started_at, used_at, ends_at) VALUES (@id, @subject, @tokens, @ask, @good, @now, @now, @ends)", connection)
+            {
+                Parameters = { new("id", key), new("subject", subject), new("tokens", Close(new(refresh, id, access, accessEnds))), new("ask", askAt), new("good", goodUntil), new("now", now), new("ends", until) },
+            };
+            await insert.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+        catch (Exception e) when (e is NpgsqlException or TimeoutException)
+        {
+            log.LogWarning(e, "A sign-in couldn't be kept, so it ends with its token.");
+            return;
+        }
+
+        Write(session, key, now, askAt, goodUntil, until);
+    }
+
+    /// <summary>On every request with a cookie. Nearly always the hour isn't over, and nothing is asked of anyone.</summary>
+    public async Task CheckAsync(CookieValidatePrincipalContext context)
+    {
+        var (session, now) = (context.Properties, clock.GetUtcNow());
+        // One of the shorter kind ends by itself.
+        if (!session.Items.TryGetValue(IdItem, out var said)) return;
+        if (!Guid.TryParse(said, out var key) || !Read(session, AskItem, out var askAt) || !Read(session, GoodItem, out var goodUntil) || context.Principal?.FindFirst("sub")?.Value is not { } subject)
+        {
+            context.RejectPrincipal();
+            return;
+        }
+
+        if (now < askAt) return;
+        var answer = await OnceAsync(key, subject);
+        if (answer is { Who: { } who, Tokens: { } tokens })
+        {
+            // Each request has its own, as roles are added to it.
+            context.ReplacePrincipal(new ClaimsPrincipal(who.Clone()));
+            session.UpdateTokenValue("id_token", tokens.Id);
+            session.UpdateTokenValue("access_token", tokens.Access);
+            session.UpdateTokenValue("expires_at", tokens.AccessEnds.ToString("o", CultureInfo.InvariantCulture));
+            Write(session, key, now, answer.AskAt, answer.GoodUntil, answer.EndsAt);
+            context.ShouldRenew = true;
+        }
+        else if (answer.Ended || now >= goodUntil)
+        {
+            context.RejectPrincipal();
+        }
+    }
+
+    /// <summary>Somebody signs out: this browser's cookie is good for nothing once its hour is over, whoever has a copy.</summary>
+    public async Task EndAsync(CookieSigningOutContext context)
+    {
+        var session = (await context.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme)).Properties;
+        if (session is null || !session.Items.TryGetValue(IdItem, out var said) || !Guid.TryParse(said, out var key)) return;
+        try
+        {
+            await using var connection = await data.OpenConnectionAsync(CancellationToken.None);
+            await DeleteAsync(connection, null, key, CancellationToken.None);
+        }
+        catch (Exception e) when (e is NpgsqlException or TimeoutException)
+        {
+            log.LogWarning(e, "A kept sign-in couldn't be deleted as somebody signed out.");
+        }
+    }
+
+    private TimeSpan Idle => TimeSpan.FromDays(settings.Get(ServerSettings.SignedInIdle));
+
+    private DateTimeOffset EndsAt(DateTimeOffset started, DateTimeOffset used)
+    {
+        var (idle, most) = (used + Idle, started + TimeSpan.FromDays(settings.Get(ServerSettings.SignedInMost)));
+        return idle < most ? idle : most;
+    }
+
+    /// <summary>A little before the tokens end, so that no page is left with one that ends as it's used.</summary>
+    private (DateTimeOffset AskAt, DateTimeOffset GoodUntil) Times(DateTimeOffset now, DateTimeOffset idEnds, DateTimeOffset accessEnds)
+    {
+        var good = new[] { idEnds, accessEnds, now + auth.Value.AskedAgainAfter }.Min();
+        var early = (good - now) / 4;
+        return (good - (early < TimeSpan.FromMinutes(5) ? early : TimeSpan.FromMinutes(5)), good);
+    }
+
+    private static void Write(AuthenticationProperties session, Guid key, DateTimeOffset now, DateTimeOffset askAt, DateTimeOffset goodUntil, DateTimeOffset ends)
+    {
+        session.Items[IdItem] = key.ToString();
+        session.Items[AskItem] = askAt.ToString("o", CultureInfo.InvariantCulture);
+        session.Items[GoodItem] = goodUntil.ToString("o", CultureInfo.InvariantCulture);
+        // Both: a renewed cookie lasts as long again as is between them. And for the browser to keep it when it's closed, as a phone does with an app.
+        (session.IssuedUtc, session.ExpiresUtc, session.IsPersistent) = (now, ends, true);
+    }
+
+    private static bool Read(AuthenticationProperties session, string item, out DateTimeOffset at) =>
+        DateTimeOffset.TryParse(session.Items.TryGetValue(item, out var said) ? said : null, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out at);
+
+    /// <summary>A page asks for many things at once, all with the one old cookie: they share one question. Between containers, the row's lock sees to it.</summary>
+    private async Task<Answer> OnceAsync(Guid key, string subject)
+    {
+        if (pausedUntil.TryGetValue(key, out var until))
+        {
+            if (clock.GetUtcNow() < until) return new(Ended: false);
+            pausedUntil.TryRemove(key, out _);
+        }
+
+        var mine = new Lazy<Task<Answer>>(() => AskAsync(key, subject));
+        var shared = asking.GetOrAdd(key, mine);
+        try
+        {
+            return await shared.Value;
+        }
+        finally
+        {
+            if (ReferenceEquals(shared, mine)) asking.TryRemove(key, out _);
+        }
+    }
+
+    private async Task<Answer> AskAsync(Guid key, string subject)
+    {
+        // Not the request's: others wait for the same answer. A new refresh token that's been given must be written down.
+        using var limit = new CancellationTokenSource(Wait, clock);
+        try
+        {
+            return await RenewAsync(key, subject, limit.Token);
+        }
+        catch (Exception e) when (e is NpgsqlException or TimeoutException or HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException)
+        {
+            log.LogWarning("Whether somebody may stay signed in couldn't be asked: {Kind}.", e.GetType().Name);
+            pausedUntil[key] = clock.GetUtcNow() + Pause;
+            return new(Ended: false);
+        }
+    }
+
+    private async Task<Answer> RenewAsync(Guid key, string subject, CancellationToken ct)
+    {
+        await using var connection = await data.OpenConnectionAsync(ct);
+        await using var transaction = await connection.BeginTransactionAsync(ct);
+        string closed;
+        DateTimeOffset askAt, goodUntil, started, used;
+        await using (var read = new NpgsqlCommand("SELECT tokens, ask_at, good_until, started_at, used_at FROM home.kept_sign_ins WHERE id = @id AND subject = @subject FOR UPDATE", connection, transaction) { Parameters = { new("id", key), new("subject", subject) } })
+        await using (var row = await read.ExecuteReaderAsync(ct))
+        {
+            // Signed out, here or in a copy of this browser.
+            if (!await row.ReadAsync(ct)) return new(Ended: true);
+            (closed, askAt, goodUntil, started, used) = (row.GetString(0), row.GetFieldValue<DateTimeOffset>(1), row.GetFieldValue<DateTimeOffset>(2), row.GetFieldValue<DateTimeOffset>(3), row.GetFieldValue<DateTimeOffset>(4));
+        }
+
+        var now = clock.GetUtcNow();
+        // By what's set now, which may be less than when it began.
+        if (EndsAt(started, used) <= now || Open(closed) is not { } kept) return await EndedAsync();
+
+        // Another container has asked already.
+        if (now < askAt) return await IdentityAsync(kept.Id, subject, ct) is { } same ? new(false, same, kept, askAt, goodUntil, EndsAt(started, used)) : await EndedAsync();
+
+        var (next, refused) = await FromProviderAsync(kept, now, ct);
+        if (refused) return await EndedAsync();
+        if (next is null || await IdentityAsync(next.Id, subject, ct) is not { } who) return await EndedAsync();
+        (askAt, goodUntil) = Times(now, new DateTimeOffset(new JsonWebToken(next.Id).ValidTo, TimeSpan.Zero), next.AccessEnds);
+        var ends = EndsAt(started, now);
+        await using (var write = new NpgsqlCommand("UPDATE home.kept_sign_ins SET tokens = @tokens, ask_at = @ask, good_until = @good, used_at = @now, ends_at = @ends WHERE id = @id", connection, transaction)
+        {
+            Parameters = { new("tokens", Close(next)), new("ask", askAt), new("good", goodUntil), new("now", now), new("ends", ends), new("id", key) },
+        })
+        {
+            await write.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        await transaction.CommitAsync(CancellationToken.None);
+        // As at a sign-in: what a changed role takes away is taken away.
+        await using (var scope = scopes.CreateAsyncScope()) await PersonDirectory.ClaimAsync(scope.ServiceProvider, new ClaimsPrincipal(who), CancellationToken.None);
+        return new(false, who, next, askAt, goodUntil, ends);
+
+        async Task<Answer> EndedAsync()
+        {
+            await DeleteAsync(connection, transaction, key, CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
+            return new(Ended: true);
+        }
+    }
+
+    /// <summary>New tokens; or that it refused, for good. Anything else it says or doesn't say is thrown, and tried again later.</summary>
+    private async Task<(Tokens? Next, bool Refused)> FromProviderAsync(Tokens kept, DateTimeOffset now, CancellationToken ct)
+    {
+        var options = oidc.Get(OpenIdConnectDefaults.AuthenticationScheme);
+        var endpoint = (await options.ConfigurationManager!.GetConfigurationAsync(ct)).TokenEndpoint;
+        var asks = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = kept.Refresh, ["client_id"] = options.ClientId!, ["scope"] = string.Join(' ', options.Scope) };
+        if (credentials.Certificate is { } certificate)
+        {
+            asks["client_assertion_type"] = ClientAssertion.Type;
+            asks["client_assertion"] = ClientAssertion.Create(certificate, options.ClientId!, endpoint, now);
+        }
+        else if (options.ClientSecret is { Length: > 0 } secret)
+        {
+            asks["client_secret"] = secret;
+        }
+
+        using var response = await options.Backchannel.PostAsync(endpoint, new FormUrlEncodedContent(asks), ct);
+        using var answer = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        var said = answer.RootElement;
+        if (!response.IsSuccessStatusCode)
+        {
+            // Taken back, run out, or something they have to do there first (RFC 6749 5.2, OpenID Connect 3.1.2.6).
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized && Text(said, "error") is "invalid_grant" or "interaction_required" or "consent_required" or "login_required") return (null, true);
+            throw new HttpRequestException("The sign-in provider didn't renew a sign-in.", null, response.StatusCode);
+        }
+
+        // Without the token that says who they are, their role can't be known: they sign in again.
+        if (Text(said, "access_token") is not { } access || Text(said, "id_token") is not { } id) return (null, false);
+        var lasts = said.TryGetProperty("expires_in", out var seconds) && seconds.ValueKind == JsonValueKind.Number && seconds.TryGetInt32(out var n) ? n : 300;
+        // Most give a new one each time, and the old one runs out.
+        return (new(Text(said, "refresh_token") ?? kept.Refresh, id, access, now.AddSeconds(lasts)), false);
+    }
+
+    /// <summary>Who a token names, as signing in with it would have it. Null when it's somebody else. One that isn't the provider's, or isn't for Foyer, is thrown.</summary>
+    private async Task<ClaimsIdentity?> IdentityAsync(string token, string subject, CancellationToken ct)
+    {
+        var options = oidc.Get(OpenIdConnectDefaults.AuthenticationScheme);
+        var provider = await options.ConfigurationManager!.GetConfigurationAsync(ct);
+        var rules = options.TokenValidationParameters.Clone();
+        (rules.ValidIssuer, rules.IssuerSigningKeys) = (provider.Issuer, provider.SigningKeys);
+        var read = await new JsonWebTokenHandler { MapInboundClaims = false }.ValidateTokenAsync(token, rules);
+        if (!read.IsValid)
+        {
+            // The provider may have changed its keys: they're fetched before it's asked again.
+            options.ConfigurationManager.RequestRefresh();
+            throw new InvalidOperationException("The sign-in provider's token wasn't accepted.", read.Exception);
+        }
+
+        if (read.ClaimsIdentity.FindFirst("sub")?.Value != subject) return null;
+        using var nothing = JsonDocument.Parse("{}");
+        foreach (var action in options.ClaimActions) action.Run(nothing.RootElement, read.ClaimsIdentity, options.ClaimsIssuer ?? OpenIdConnectDefaults.AuthenticationScheme);
+        return read.ClaimsIdentity;
+    }
+
+    private string Close(Tokens tokens) => protector.Protect(JsonSerializer.Serialize(tokens));
+
+    /// <summary>Null when Foyer's keys are no longer those it was closed with.</summary>
+    private Tokens? Open(string closed)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<Tokens>(protector.Unprotect(closed));
+        }
+        catch (CryptographicException)
+        {
+            return null;
+        }
+    }
+
+    private static async Task DeleteAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid key, CancellationToken ct)
+    {
+        await using var delete = new NpgsqlCommand("DELETE FROM home.kept_sign_ins WHERE id = @id", connection, transaction) { Parameters = { new("id", key) } };
+        await delete.ExecuteNonQueryAsync(ct);
+    }
+
+    private static string? Text(JsonElement of, string name) => of.ValueKind == JsonValueKind.Object && of.TryGetProperty(name, out var said) && said.ValueKind == JsonValueKind.String && said.GetString() is { Length: > 0 } text ? text : null;
+}

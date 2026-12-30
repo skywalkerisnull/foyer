@@ -1,0 +1,23 @@
+# ADR-0020: Staying signed in
+
+Accepted, 31 December 2026.
+
+## Context
+
+A session ended with the provider's ID token, about an hour with Entra ID, and its cookie was one a browser forgets when it's closed. On a phone's home screen that meant signing in again
+many times a day, whenever the provider had forgotten the person too.
+
+## Decision
+
+- **Someone stays signed in on a browser for 30 days after they last used Foyer there, and never more than 180 days after they signed in.** Both are settings for whoever runs Foyer
+  (`home.signed_in_idle`, `home.signed_in_most`). At 0 the first turns it off, and a session ends as it did before.
+- **The provider is asked again about every hour** (`Auth:AskedAgainAfter`, or sooner when its tokens end), with a refresh token. Its answer has their role as it is now, and is taken as a new sign-in's is.
+  If it refuses, they're signed out. If it can't be asked, what it last said holds until its time is over, and no longer.
+- **The refresh token stays on the server**, encrypted, in `home.kept_sign_ins`. The cookie has the row's id and the hour's tokens. So signing out ends it for a copy of the cookie too, once its hour is over.
+- **A row is locked while its question is asked.** A page's many requests, and the containers of a split Foyer, ask once between them and share the answer.
+- `offline_access` is asked for only of a provider that says it knows it.
+
+## Consequences
+
+- Whoever holds an unlocked phone can use Foyer as its owner for as long. For a lost one, revoke the person's sessions at the provider: Foyer follows within about an hour.
+- API clients and assistants bring tokens of their own, and nothing changes for them.

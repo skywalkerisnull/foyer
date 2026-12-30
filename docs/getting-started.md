@@ -391,7 +391,7 @@ curl -s -o /dev/null -w '%{http_code}\n' https://foyer.home.example/v1/people
 | The provider says the redirect address doesn't match | It must be the same to the letter, with `https`. If Foyer sent `http`, `FOYER_PROXY` is wrong: see the next line |
 | Signing in goes round in circles, or addresses begin with `http` | Foyer doesn't believe the proxy. `docker inspect caddy` shows its address: put it in `FOYER_PROXY` |
 | "That isn't open to you" after signing in | The provider sent no role Foyer knows. The log says which it did send. Check the app roles and who has them |
-| Signed out every so often | The session lasts as long as the provider's ID token, and 12 hours at most |
+| Signed out every so often | Someone stays signed in for 30 days after they last used Foyer, and 180 at most: whoever runs Foyer can change both in Settings, under Foyer itself. If it's every hour or so, the provider gives no refresh token. With Entra ID, look for "didn't renew" or "couldn't be asked" in the log |
 | Prospera isn't there | It shows only to those let in. Check `FOYER_FIRST_IN` is exactly the name you sign in with |
 | Something chosen in Settings keeps Foyer from working | `FOYER_SETTINGS_IGNORE=true` in `.env`, start it, put the setting right, and take the line out again |
 | No notifications | Press **Send a test**. On an iPhone, Foyer must be opened from the Home Screen. The server must reach the internet |

@@ -231,9 +231,9 @@ public partial class BoundaryTests(Services services)
     }
 
     [Theory, MemberData(nameof(Both))]
-    public async Task A_session_ends_when_the_sign_in_does_however_busy(bool split)
+    public async Task Not_kept_a_session_ends_when_the_sign_in_does_however_busy(bool split)
     {
-        await using var foyer = await Arrangement.StartAsync(services, split, null, $"--Auth:Authority={services.ShortIssuer}");
+        await using var foyer = await Arrangement.StartAsync(services, split, null, $"--Auth:Authority={services.ShortIssuer}", "--Home:SignedInIdle=0");
         var alex = await foyer.SignInAsync("alex");
         var busy = Stopwatch.StartNew();
         while (busy.Elapsed < TimeSpan.FromSeconds(9.5))
@@ -574,7 +574,7 @@ public partial class BoundaryTests(Services services)
     [Fact]
     public async Task A_session_has_a_longest_however_long_the_sign_ins_token()
     {
-        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Auth:LongestSession=00:00:03");
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, "--Auth:LongestSession=00:00:03", "--Home:SignedInIdle=0");
         var alex = await foyer.SignInAsync("alex");
         Assert.Equal(HttpStatusCode.OK, (await alex.GetAsync("/", Ct)).StatusCode);
         await Task.Delay(TimeSpan.FromSeconds(3.5), Ct);

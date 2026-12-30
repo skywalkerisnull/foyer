@@ -35,6 +35,7 @@ internal static class AuthSetup
         var certificate = ClientAssertion.Of(o);
 
         services.AddTransient<IClaimsTransformation, RoleClaimsTransformation>();
+        services.AddSingleton<KeptSignIns>();
 
         services.AddAuthentication(a =>
             {
@@ -51,15 +52,12 @@ internal static class AuthSetup
                 c.Cookie.HttpOnly = true;
                 c.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 c.Cookie.SameSite = SameSiteMode.Lax;
-                // It ends when the sign-in does, however busy: the next one, usually without a word, picks up a role that was taken away.
+                // KeptSignIns says how long it lasts, and asks the provider again meanwhile.
                 c.SlidingExpiration = false;
                 c.AccessDeniedPath = "/denied";
-                c.Events.OnSigningIn = context =>
-                {
-                    var latest = context.HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow() + o.LongestSession;
-                    if (context.Properties.ExpiresUtc is not { } ends || ends > latest) context.Properties.ExpiresUtc = latest;
-                    return Task.CompletedTask;
-                };
+                c.Events.OnSigningIn = context => context.HttpContext.RequestServices.GetRequiredService<KeptSignIns>().BeginAsync(context);
+                c.Events.OnValidatePrincipal = context => context.HttpContext.RequestServices.GetRequiredService<KeptSignIns>().CheckAsync(context);
+                c.Events.OnSigningOut = context => context.HttpContext.RequestServices.GetRequiredService<KeptSignIns>().EndAsync(context);
                 c.Events.OnRedirectToAccessDenied = context =>
                 {
                     // A page put into a piece of a page would ask for that piece again, for ever.
@@ -124,14 +122,14 @@ internal static class AuthSetup
                     };
                 }
                 // A page being swapped in can't follow a redirect to another site: tell htmx to go there as a page.
-                oidc.Events.OnRedirectToIdentityProvider = context =>
+                oidc.Events.OnRedirectToIdentityProvider = async context =>
                 {
                     // A live connection is no page: signed out, it's told so rather than sent to sign in.
                     if (IsHubRequest(context.Request))
                     {
                         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                         context.HandleResponse();
-                        return Task.CompletedTask;
+                        return;
                     }
 
                     var back = ComeBack.AfterSignIn(context.HttpContext);
@@ -143,9 +141,15 @@ internal static class AuthSetup
                         // The answer is that header: no error page in its place.
                         if (context.HttpContext.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } pages) pages.Enabled = false;
                         context.HandleResponse();
+                        return;
                     }
 
-                    return Task.CompletedTask;
+                    // What lets Foyer ask again, later, whether they may still be signed in. Some providers give it unasked, and refuse to be asked.
+                    if ((await context.Options.ConfigurationManager!.GetConfigurationAsync(context.HttpContext.RequestAborted)).ScopesSupported.Contains(OpenIdConnectScope.OfflineAccess)
+                        && !context.Options.Scope.Contains(OpenIdConnectScope.OfflineAccess))
+                    {
+                        context.ProtocolMessage.Scope += " " + OpenIdConnectScope.OfflineAccess;
+                    }
                 };
                 // Come back to in another browser, or after too long, a sign-in can't be finished. The provider knows them by now, so trying
                 // again usually goes through without a word. Once: after that it's theirs to ask for.

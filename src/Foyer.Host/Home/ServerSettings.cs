@@ -37,6 +37,12 @@ internal static class ServerSettings
         "Of Foyer's own and of the libraries under it, but for those the server's files name: they stay as they are there. The library that answers assistants only ever writes errors, as the rest of what it writes repeats what they sent. Only errors also leaves out warnings worth seeing, such as that people were turned away for coming too fast.",
         "Information", [("Information", "What it does, warnings and errors"), ("Warning", "Warnings and errors"), ("Error", "Only errors")]));
 
+    /// <summary>Entra forgets a refresh token that's gone unused for 90 days.</summary>
+    public static Setting<int> SignedInIdle { get; } = Runs(Home, Setting.Number("home.signed_in_idle", "Home:SignedInIdle", "How long someone stays signed in without using Foyer",
+        "On each phone or computer. Whoever holds one that's unlocked can use Foyer as them for as long. The sign-in provider is still asked about every hour, so someone it has shut out is out by then. At 0 they sign in again whenever its sign-in runs out, often after an hour. A change counts within the hour.", 30, 0, 90), "days");
+    public static Setting<int> SignedInMost { get; } = Runs(Home, Setting.Number("home.signed_in_most", "Home:SignedInMost", "How long someone stays signed in at most",
+        "However often they use Foyer, they sign in again after this long. A change counts within the hour.", 180, 1, 365), "days");
+
     // Calendars
 
     public static Setting<TimeSpan> CalendarRefresh { get; } = Runs(Calendars, Setting.Duration("home.calendar_refresh", "Home:CalendarRefresh", "Microsoft 365: how often calendars are read",
@@ -176,7 +182,7 @@ internal static class ServerSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        .. PartSettings.All, PartsKept, PartsMakeDo, SettingsLook, LogLevel,
+        .. PartSettings.All, PartsKept, PartsMakeDo, SettingsLook, LogLevel, SignedInIdle, SignedInMost,
         CalendarRefresh, CalendarLate, WebCalendarRefresh, WebCalendarLate, CalendarWait, WebCalendarsEach, WebCalendarSize, WebCalendarEvents,
         WeatherRefresh, HouseWeatherRefresh, WeatherKept,
         HouseWait, HouseSize, HouseListSize, WebCalendarWait, WeatherWait, WeatherSize, MicrosoftWait, MicrosoftSize, PushWait,
