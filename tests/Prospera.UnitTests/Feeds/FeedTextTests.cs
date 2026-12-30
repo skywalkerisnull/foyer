@@ -54,7 +54,7 @@ public sealed class FeedTextTests
         };
 
         var said = Said(await DrawAsync("feed-first-fetch"));
-        foreach (var words in (string[])["$1,200.00 came in: Example Pay, 14 Dec 2026", "$40.00 came in: Refund", "$300.00 went out: Rent", "$45.00 went out: Grocer 12", "You have $500.00", "Turn the payments round"])
+        foreach (var words in (string[])["$1,200.00 came in: Example Pay, 14 Dec 2026", "$40.00 came in: Refund", "$300.00 went out: Rent", "$45.00 went out: Grocer 12", "You have $500.00", "there is nothing to do here", "backwards"])
         {
             Assert.Contains(words, said, StringComparison.Ordinal);
         }
@@ -64,6 +64,21 @@ public sealed class FeedTextTests
         // Turned round, the same bank balance is a debt.
         preview.Fetch.BalanceTurned = true;
         Assert.Contains("You owe $500.00", Said(await DrawAsync("feed-first-fetch-turned")), StringComparison.Ordinal);
+
+        // The same to the cent as here, but with nothing here that came before: the payments could still be backwards.
+        preview.Fetch.BalanceTurned = false;
+        preview.BalanceCheck = new() { AsOf = Day(14), BalanceAfterCents = 500_00 };
+        Assert.Contains("came in", Said(await DrawAsync("feed-first-fetch-same-balance")), StringComparison.Ordinal);
+
+        // With one that is here already as well, both are proved, and nobody is asked.
+        preview.Rows[6].State = ImportRowState.AlreadyImported;
+        var proved = await DrawAsync("feed-first-fetch-proved");
+        Assert.Equal("", Said(proved));
+        Assert.Contains("has just what the bank has", proved, StringComparison.Ordinal);
+
+        // A cent out proves nothing.
+        preview.BalanceCheck.BalanceAfterCents++;
+        Assert.Contains("came in", Said(await DrawAsync("feed-first-fetch-cent-out")), StringComparison.Ordinal);
 
         // With payments here that were read by it, it can't be turned, and isn't asked.
         preview.Fetch.MayTurn = false;

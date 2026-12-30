@@ -181,7 +181,7 @@ else
     <section class="sheet imp-into">
         <div class="part-head"><p><strong>Into @accountName.</strong> <span class="soft">@Why</span></p>@if (!IsFetch) { <PanelLink Href="@(action + "/account")" Query="false">Change account</PanelLink> }</div>
     </section>
-    @if (preview.Fetch is { } fetch) { <FetchNotes ImportId="@preview.Import.Id" Fetch="fetch" Rows="preview.Rows" /> }
+    @if (preview.Fetch is { } fetch) { <FetchNotes ImportId="@preview.Import.Id" Fetch="fetch" Rows="preview.Rows" ComesToCents="@(UsesOpening ? null : preview.BalanceCheck?.BalanceAfterCents)" /> }
     @if (fetchedTo is not null) { <Notice Icon="import"><p>@accountName is fetched from the bank, and is here already up to @DayText.Short(fetchedTo). You may not need this file.</p></Notice> }
     @SameFile
     @AskMismatch

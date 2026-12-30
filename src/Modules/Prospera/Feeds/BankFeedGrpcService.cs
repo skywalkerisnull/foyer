@@ -383,11 +383,11 @@ public sealed class BankFeedGrpcService(
         return await db.FeedTurns.SingleOrDefaultAsync(t => t.ConnectionId == connection, ct) ?? throw RpcErrors.NotFound("Connection");
     }
 
-    /// <summary>Has a connection asked with the next round.</summary>
+    /// <summary>Has a connection asked with the next round, also when one is at it: that one read before what has just changed.</summary>
     private async Task SoonAsync(Guid connection, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        await db.FeedTurns.Where(t => t.ConnectionId == connection && t.DueAt > now).ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, now), ct);
+        await db.FeedTurns.Where(t => t.ConnectionId == connection && (t.DueAt > now || t.ClaimedBy != null)).ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, now), ct);
     }
 
     private Task LockDraftsAsync(IReadOnlyList<Guid> feeds, CancellationToken ct) =>

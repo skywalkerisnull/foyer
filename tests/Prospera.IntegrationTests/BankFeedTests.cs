@@ -635,6 +635,34 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Assert.True(await DatabaseAsync(db => db.FeedTurns.Where(t => db.FeedConnections.Any(c => c.Id == t.ConnectionId && c.Provider == StandInProvider.Id)).Select(t => t.DueAt).SingleAsync(Ct)) > DateTimeOffset.UtcNow.AddHours(20));
     }
 
+    /// <summary>As when somebody matches one account after another: the first of them starts a round, which doesn't know of the rest.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_account_matched_while_a_round_is_running_is_fetched_right_after_it(bool fails)
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        first.Accounts["acc-2"] = ("Second Example", "00119999", 500_00);
+        first.Settled["acc-2"] = [new("q-1", new(2026, 12, 12), 20_00, false, "Baker 12")];
+        await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        await host.Services.FetchDueAsync(Ct);
+        var (one, two) = (await AtBankAsync("Everyday Example"), await AtBankAsync("Second Example"));
+        var second = await home.AddAsync(home.NewAccount(opening: 500_00));
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{one.Id}:match", new MatchBankFeedAccountRequest { Version = one.Version, AccountId = everyday.Id });
+        first.Meanwhile = async () =>
+        {
+            await home.PostAsync<BankFeedAccount>($"{Accounts}/{two.Id}:match", new MatchBankFeedAccountRequest { Version = two.Version, AccountId = second.Id });
+            if (fails) first.Fails = FeedTrouble.TryLater;
+        };
+        await host.Services.FetchDueAsync(Ct);
+
+        // The provider that didn't answer isn't asked again at once for it.
+        Assert.Equal(!fails, (await AtBankAsync("Second Example")).WaitingImportId.Length > 0);
+        Assert.True(await DatabaseAsync(db => db.FeedTurns.Select(t => t.DueAt).SingleAsync(Ct)) > DateTimeOffset.UtcNow);
+
+        async Task<BankFeedAccount> AtBankAsync(string name) => (await ListAsync()).Feeds[0].Banks[0].Accounts.Single(a => a.Name == name);
+    }
+
     [Theory]
     [InlineData("paused")]
     [InlineData("new key")]

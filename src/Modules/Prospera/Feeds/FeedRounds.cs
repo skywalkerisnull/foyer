@@ -28,8 +28,8 @@ internal sealed class FeedRounds(
         for (var asked = 0; ; asked++)
         {
             var claim = Guid.CreateVersion7();
-            if (FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home) || await ClaimAsync(claim, ct) is not { } connection) return asked;
-            await AskAsync(connection, claim, ct);
+            if (FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home) || await ClaimAsync(claim, ct) is not { } turn) return asked;
+            await AskAsync(turn.Connection, claim, turn.DueAt, ct);
         }
     }
 
@@ -48,23 +48,26 @@ internal sealed class FeedRounds(
         lookedAt = now;
     }
 
-    private async Task<Guid?> ClaimAsync(Guid claim, CancellationToken ct)
+    /// <summary>A turn as it was when a round claimed it.</summary>
+    private sealed record Claimed(Guid Connection, DateTimeOffset DueAt);
+
+    private async Task<Claimed?> ClaimAsync(Guid claim, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var now = clock.GetUtcNow();
-        var found = await Db(scope).Database.SqlQuery<Guid>(
+        var found = await Db(scope).Database.SqlQuery<Claimed>(
             $"""
             UPDATE feed_turns SET claimed_by = {claim}, claimed_until = {now + FeedTimes.Claim}
             WHERE connection_id = (
                 SELECT t.connection_id FROM feed_turns t JOIN feed_connections c ON c.id = t.connection_id
                 WHERE t.due_at <= {now} AND (t.claimed_until IS NULL OR t.claimed_until <= {now}) AND NOT c.is_paused AND (c.trouble IS NULL OR c.trouble <> ALL ({NeedKey}))
                 ORDER BY t.due_at LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
-            RETURNING connection_id AS "Value"
+            RETURNING connection_id AS "Connection", due_at AS "DueAt"
             """).ToListAsync(ct);
         return found.Count == 0 ? null : found[0];
     }
 
-    private async Task AskAsync(Guid id, Guid claim, CancellationToken ct)
+    private async Task AskAsync(Guid id, Guid claim, DateTimeOffset dueAt, CancellationToken ct)
     {
         (FeedTrouble? trouble, TimeSpan? after, var hasFailed) = (null, null, false);
         try
@@ -87,10 +90,10 @@ internal sealed class FeedRounds(
             (trouble, hasFailed) = (FeedTrouble.TryLater, true);
         }
 
-        await FinishAsync(id, claim, trouble, after, hasFailed, ct);
+        await FinishAsync(id, claim, dueAt, trouble, after, hasFailed, ct);
     }
 
-    private async Task FinishAsync(Guid id, Guid claim, FeedTrouble? trouble, TimeSpan? after, bool hasFailed, CancellationToken ct)
+    private async Task FinishAsync(Guid id, Guid claim, DateTimeOffset dueAt, FeedTrouble? trouble, TimeSpan? after, bool hasFailed, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = Db(scope);
@@ -100,8 +103,10 @@ internal sealed class FeedRounds(
         var (now, at) = (clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt));
         (turn.ClaimedBy, turn.ClaimedUntil) = (null, null);
         turn.Failures = hasFailed ? turn.Failures + 1 : 0;
+        // Somebody wanted it again meanwhile, such as by matching an account that this round didn't know of: that turn stands. After a failure it waits all the same, as the provider may have said to.
+        var isWantedAgain = !hasFailed && turn.DueAt != dueAt;
         // What isn't as documented won't be in an hour either.
-        turn.DueAt = !hasFailed || trouble == FeedTrouble.NotUnderstood ? FeedTimes.Next(now, zones.Home, at, id) : FeedTimes.Retry(now, zones.Home, at, id, turn.Failures, after);
+        if (!isWantedAgain) turn.DueAt = !hasFailed || trouble == FeedTrouble.NotUnderstood ? FeedTimes.Next(now, zones.Home, at, id) : FeedTimes.Retry(now, zones.Home, at, id, turn.Failures, after);
         await db.SaveChangesAsync(ct);
         await db.FeedConnections.Where(c => c.Id == id).ExecuteUpdateAsync(
             set => set.SetProperty(c => c.Trouble, trouble).SetProperty(c => c.AnsweredAt, c => hasFailed ? c.AnsweredAt : now), ct);
