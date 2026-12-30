@@ -81,7 +81,10 @@ public static partial class InterestChecker
         {
             OpeningCents = -records.Account.OpeningCents, Entries = [.. records.Account.Entries.Select(Owed)], Stated = [.. (records.Account.Stated ?? []).Select(Owed)],
         };
-        var loan = new InterestRecords(mirrored, [], [new(mirrored.Opened, 1)], 1, [.. payments.Select(p => new Entry(p.On, p.Cents))], [], payments[^1].On);
+        // The nights go on to the last balance of the bank's, which is seldom from a day that interest was paid.
+        var banks = records.Banks.Where(b => b.On <= records.Today).ToList();
+        var through = banks.Select(b => b.On).Append(payments[^1].On).Max();
+        var loan = new InterestRecords(mirrored, [], [new(mirrored.Opened, 1)], 1, [.. payments.Select(p => new Entry(p.On, p.Cents))], [], through);
         var (first, own) = (new Nights(loan, 0, false), new Nights(loan, 1, false));
         var ways = new List<PaidWay>
         {
@@ -100,7 +103,7 @@ public static partial class InterestChecker
         if (level.RateBp is < LeastPaidBp or > MostPaidBp) return null;
         var rate = way.Describe(level);
         var since = rate.Moving.Count > 0 ? rate.Moving[0].From : rate.From;
-        return rate with { IsProven = records.Banks.Any(b => b.On >= since && first.Closed(mirrored.Id, b.On) == -b.Cents) };
+        return rate with { IsProven = banks.Exists(b => b.On >= since && first.Closed(mirrored.Id, b.On) == -b.Cents) };
 
         static Entry Owed(Entry entry) => entry with { Cents = -entry.Cents };
         static DateOnly MonthOf(DateOnly paid) => paid.Day <= 7 ? new DateOnly(paid.Year, paid.Month, 1).AddMonths(-1) : new(paid.Year, paid.Month, 1);
