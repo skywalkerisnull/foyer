@@ -15,9 +15,11 @@ many times a day, whenever the provider had forgotten the person too.
   If it refuses, they're signed out. If it can't be asked, what it last said holds until its time is over, and no longer.
 - **The refresh token stays on the server**, encrypted, in `home.kept_sign_ins`. The cookie has the row's id and the hour's tokens. So signing out ends it for a copy of the cookie too, once its hour is over.
 - **A row is locked while its question is asked.** A page's many requests, and the containers of a split Foyer, ask once between them and share the answer.
-- `offline_access` is asked for only of a provider that says it knows it.
+- `offline_access` is asked for only of a provider that says it knows it, at the sign-in and at each renewal: Entra ID gives a new refresh token only then, and one alone lasts 90 days.
+- **Signing out never waits for the provider**, and leaves a short-lived note of which session it was, so that a late answer to another request can't bring its cookie back.
+- **The cookie has a new name**, `foyer.session`. An older version would take one that lasts a month at its word; going back to one, everybody signs in again.
 
 ## Consequences
 
-- Whoever holds an unlocked phone can use Foyer as its owner for as long. For a lost one, revoke the person's sessions at the provider: Foyer follows within about an hour.
+- Whoever holds an unlocked phone can use Foyer as its owner for as long. For a lost one, revoke the person's sessions at the provider: Foyer follows within about an hour. With Entra ID, a new password alone doesn't do it.
 - API clients and assistants bring tokens of their own, and nothing changes for them.

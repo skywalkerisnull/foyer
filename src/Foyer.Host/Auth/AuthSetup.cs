@@ -15,6 +15,8 @@ namespace Foyer.Host.Auth;
 internal static class AuthSetup
 {
     public const string Smart = "smart";
+    /// <summary>Not "foyer.auth", as it was until sessions were kept: a version from then would go by one of these for a month without asking the provider.</summary>
+    public const string SessionCookie = "foyer.session";
     private const string TriedCookie = "foyer.tried";
 
     /// <summary>
@@ -48,7 +50,7 @@ internal static class AuthSetup
                     : CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, c =>
             {
-                c.Cookie.Name = "foyer.auth";
+                c.Cookie.Name = SessionCookie;
                 c.Cookie.HttpOnly = true;
                 c.Cookie.SecurePolicy = CookieSecurePolicy.Always;
                 c.Cookie.SameSite = SameSiteMode.Lax;
@@ -145,11 +147,7 @@ internal static class AuthSetup
                     }
 
                     // What lets Foyer ask again, later, whether they may still be signed in. Some providers give it unasked, and refuse to be asked.
-                    if ((await context.Options.ConfigurationManager!.GetConfigurationAsync(context.HttpContext.RequestAborted)).ScopesSupported.Contains(OpenIdConnectScope.OfflineAccess)
-                        && !context.Options.Scope.Contains(OpenIdConnectScope.OfflineAccess))
-                    {
-                        context.ProtocolMessage.Scope += " " + OpenIdConnectScope.OfflineAccess;
-                    }
+                    if (await KeptSignIns.OfflineAsync(context.Options, context.HttpContext.RequestAborted) is { } offline) context.ProtocolMessage.Scope += " " + offline;
                 };
                 // Come back to in another browser, or after too long, a sign-in can't be finished. The provider knows them by now, so trying
                 // again usually goes through without a word. Once: after that it's theirs to ask for.

@@ -1,5 +1,6 @@
 using System.Net;
 using Foyer.Tests;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
@@ -50,7 +51,7 @@ public sealed class KeptSignInTests(Services services)
         var alex = await foyer.SignInAsync("alex");
         await Task.Delay(Past, Ct);
         using var r = await alex.GetAsync("/", Ct);
-        var cookie = r.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("foyer.auth=", StringComparison.Ordinal));
+        var cookie = r.Headers.GetValues("Set-Cookie").First(c => c.StartsWith("foyer.session=", StringComparison.Ordinal));
         var expires = DateTimeOffset.Parse(cookie.Split("expires=")[1].Split(';')[0], System.Globalization.CultureInfo.InvariantCulture);
         Assert.InRange(expires - DateTimeOffset.UtcNow, TimeSpan.FromDays(29.9), TimeSpan.FromDays(30.1));
         Assert.Contains("httponly", cookie, StringComparison.OrdinalIgnoreCase);
@@ -91,6 +92,14 @@ public sealed class KeptSignInTests(Services services)
         var token = System.Text.RegularExpressions.Regex.Match(html, "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
         using (var gone = await phone.PostAsync("/signout", new FormUrlEncodedContent([new("__RequestVerificationToken", token)]), Ct)) Assert.Equal(HttpStatusCode.Redirect, gone.StatusCode);
         Assert.Equal(1L, await AskAsync(foyer, "SELECT count(*) FROM home.kept_sign_ins"));
+        // An answer that was on its way brings its cookie back to the browser that signed out: it's still out, though the hour isn't over.
+        using (var late = new HttpRequestMessage(HttpMethod.Get, "/") { Headers = { { "Cookie", cookie } } })
+        using (var r = await phone.SendAsync(late, Ct))
+        {
+            Assert.Contains("foyer.out=", string.Join(' ', late.Headers.GetValues("Cookie")));
+            Assert.Equal(HttpStatusCode.Redirect, r.StatusCode);
+        }
+
         await Task.Delay(Past, Ct);
         using var copy = new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false }) { BaseAddress = foyer.Address, DefaultRequestHeaders = { { "Cookie", cookie } } };
         Assert.False(await IsInAsync(copy));
@@ -107,6 +116,78 @@ public sealed class KeptSignInTests(Services services)
         await AskAsync(foyer, $"UPDATE home.kept_sign_ins SET tokens = '{Protector(foyer).Protect(kept.ToJsonString())}'");
         await Task.Delay(Past, Ct);
         Assert.False(await IsInAsync(alex));
+    }
+
+    /// <summary>The provider, seen from Foyer: what it's asked, and nothing when it's away.</summary>
+    private sealed class Provider() : DelegatingHandler(new SocketsHttpHandler())
+    {
+        public bool Away { get; set; }
+        public System.Collections.Concurrent.ConcurrentQueue<string> Renewals { get; } = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (Away) throw new HttpRequestException("Away.");
+            if (request.Method == HttpMethod.Post && await request.Content!.ReadAsStringAsync(ct) is var asks && asks.Contains("grant_type=refresh_token", StringComparison.Ordinal)) Renewals.Enqueue(asks);
+            var answer = await base.SendAsync(request, ct);
+            if (!request.RequestUri!.AbsolutePath.EndsWith("openid-configuration", StringComparison.Ordinal)) return answer;
+            // As Entra's does.
+            var says = System.Text.Json.Nodes.JsonNode.Parse(await answer.Content.ReadAsStringAsync(ct))!;
+            says["scopes_supported"] = new System.Text.Json.Nodes.JsonArray("openid", "profile", "offline_access");
+            answer.Content = new StringContent(says.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            return answer;
+        }
+    }
+
+    private Task<Arrangement> WithAsync(Provider provider) => Arrangement.StartAsync(services, split: false, null, null,
+        s => s.Configure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, o => o.BackchannelHttpHandler = provider), Often);
+
+    [Fact]
+    public async Task What_renews_it_is_asked_for_at_the_sign_in_and_each_time()
+    {
+        var provider = new Provider();
+        await using var foyer = await WithAsync(provider);
+        using var stranger = foyer.NewBrowser();
+        using (var r = await stranger.GetAsync("/", Ct)) Assert.Contains("offline_access", r.Headers.Location!.Query);
+        var alex = await foyer.SignInAsync("alex");
+        await Task.Delay(Past, Ct);
+        Assert.True(await IsInAsync(alex));
+        Assert.Contains("offline_access", Assert.Single(provider.Renewals));
+    }
+
+    [Fact]
+    public async Task While_the_provider_is_away_nobody_gets_in_past_the_hour_and_anyone_can_still_sign_out()
+    {
+        var provider = new Provider();
+        await using var foyer = await WithAsync(provider);
+        var alex = await foyer.SignInAsync("alex");
+        var token = System.Text.RegularExpressions.Regex.Match(await alex.GetStringAsync("/", Ct), "name=\"__RequestVerificationToken\" value=\"([^\"]+)\"").Groups[1].Value;
+        provider.Away = true;
+        await Task.Delay(Past, Ct);
+        Assert.False(await IsInAsync(alex));
+        // They're still signed in, should it come back.
+        Assert.Equal(1L, await AskAsync(foyer, "SELECT count(*) FROM home.kept_sign_ins"));
+        using (var gone = await alex.PostAsync("/signout", new FormUrlEncodedContent([new("__RequestVerificationToken", token)]), Ct)) Assert.Equal(HttpStatusCode.Redirect, gone.StatusCode);
+        Assert.Equal(0L, await AskAsync(foyer, "SELECT count(*) FROM home.kept_sign_ins"));
+    }
+
+    [Fact]
+    public async Task Signing_in_again_ends_the_session_that_browser_had()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false, null, Often);
+        static async Task<string> CookiesOf(HttpClient browser)
+        {
+            using var r = await browser.GetAsync("/", Ct);
+            return r.RequestMessage!.Headers.GetValues("Cookie").Single();
+        }
+
+        var had = await CookiesOf(await foyer.SignInAsync("alex"));
+        using var again = foyer.NewBrowser();
+        using var challenge = await again.GetAsync("/", Ct);
+        using var provider = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        using var login = await provider.PostAsync(challenge.Headers.Location, new FormUrlEncodedContent([new("username", "alex")]), Ct);
+        using var back = new HttpRequestMessage(HttpMethod.Get, login.Headers.Location) { Headers = { { "Cookie", had } } };
+        using (var signedIn = await again.SendAsync(back, Ct)) Assert.Contains("foyer.session=", string.Join(' ', signedIn.Headers.GetValues("Set-Cookie")));
+        Assert.Equal(1L, await AskAsync(foyer, "SELECT count(*) FROM home.kept_sign_ins"));
     }
 
     private static IDataProtector Protector(Arrangement foyer) => foyer.Front.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector("foyer.kept-sign-ins.v1");

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Npgsql;
 
 namespace Foyer.Host.Auth;
@@ -25,6 +26,9 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
     IOptions<FoyerAuthOptions> auth, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
 {
     private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
+
+    /// <summary>In a browser that has just signed out: which session that was. An answer still on its way may bring that session's cookie back.</summary>
+    private const string OutCookie = "foyer.out";
 
     /// <summary>How long the provider has to answer. People are waiting for a page.</summary>
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(10);
@@ -57,10 +61,12 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
         var accessEnds = DateTimeOffset.TryParse(session.GetTokenValue("expires_at"), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var said) ? said : tokenEnds;
         var (askAt, goodUntil) = Times(now, tokenEnds, accessEnds);
         var (key, until) = (Guid.CreateVersion7(), EndsAt(now, now));
+        // The session this browser had until now has no cookie to end it by any more.
+        var before = context.Options.CookieManager.GetRequestCookie(context.HttpContext, context.Options.Cookie.Name!) is { } old && context.Options.TicketDataFormat.Unprotect(old)?.Properties is { } was ? IdOf(was) : Guid.Empty;
         try
         {
             await using var connection = await data.OpenConnectionAsync(CancellationToken.None);
-            await using (var tidy = new NpgsqlCommand("DELETE FROM home.kept_sign_ins WHERE ends_at <= @now", connection) { Parameters = { new("now", now) } }) await tidy.ExecuteNonQueryAsync(CancellationToken.None);
+            await using (var tidy = new NpgsqlCommand("DELETE FROM home.kept_sign_ins WHERE ends_at <= @now OR id = @before", connection) { Parameters = { new("now", now), new("before", before) } }) await tidy.ExecuteNonQueryAsync(CancellationToken.None);
             await using var insert = new NpgsqlCommand("INSERT INTO home.kept_sign_ins (id, subject, tokens, ask_at, good_until, started_at, used_at, ends_at) VALUES (@id, @subject, @tokens, @ask, @good, @now, @now, @ends)", connection)
             {
                 Parameters = { new("id", key), new("subject", subject), new("tokens", Close(new(refresh, id, access, accessEnds))), new("ask", askAt), new("good", goodUntil), new("now", now), new("ends", until) },
@@ -88,7 +94,14 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
             return;
         }
 
-        if (now < askAt) return;
+        if (context.Request.Cookies[OutCookie] == key.ToString())
+        {
+            context.RejectPrincipal();
+            return;
+        }
+
+        // Whoever wants out is let out, whatever the provider would say, and whether or not it can.
+        if (now < askAt || (HttpMethods.IsPost(context.Request.Method) && context.Request.Path == "/signout")) return;
         var answer = await OnceAsync(key, subject);
         if (answer is { Who: { } who, Tokens: { } tokens })
         {
@@ -110,7 +123,9 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
     public async Task EndAsync(CookieSigningOutContext context)
     {
         var session = (await context.HttpContext.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme)).Properties;
-        if (session is null || !session.Items.TryGetValue(IdItem, out var said) || !Guid.TryParse(said, out var key)) return;
+        if (session is null || IdOf(session) is var key && key == Guid.Empty) return;
+        // For as long as a cookie that comes back would be gone by without a look at its row.
+        context.Response.Cookies.Append(OutCookie, key.ToString(), new CookieOptions { MaxAge = auth.Value.AskedAgainAfter + TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
         try
         {
             await using var connection = await data.OpenConnectionAsync(CancellationToken.None);
@@ -121,6 +136,12 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
             log.LogWarning(e, "A kept sign-in couldn't be deleted as somebody signed out.");
         }
     }
+
+    /// <summary>The scope a refresh token is given for, when the provider says it knows it. Entra ID gives a new one at a renewal only if it's asked for there too.</summary>
+    public static async Task<string?> OfflineAsync(OpenIdConnectOptions options, CancellationToken ct) =>
+        (await options.ConfigurationManager!.GetConfigurationAsync(ct)).ScopesSupported.Contains(OpenIdConnectScope.OfflineAccess) && !options.Scope.Contains(OpenIdConnectScope.OfflineAccess) ? OpenIdConnectScope.OfflineAccess : null;
+
+    private static Guid IdOf(AuthenticationProperties session) => session.Items.TryGetValue(IdItem, out var said) && Guid.TryParse(said, out var key) ? key : Guid.Empty;
 
     private TimeSpan Idle => TimeSpan.FromDays(settings.Get(ServerSettings.SignedInIdle));
 
@@ -239,7 +260,7 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
     {
         var options = oidc.Get(OpenIdConnectDefaults.AuthenticationScheme);
         var endpoint = (await options.ConfigurationManager!.GetConfigurationAsync(ct)).TokenEndpoint;
-        var asks = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = kept.Refresh, ["client_id"] = options.ClientId!, ["scope"] = string.Join(' ', options.Scope) };
+        var asks = new Dictionary<string, string> { ["grant_type"] = "refresh_token", ["refresh_token"] = kept.Refresh, ["client_id"] = options.ClientId!, ["scope"] = string.Join(' ', [.. options.Scope, .. await OfflineAsync(options, ct) is { } offline ? (string[])[offline] : []]) };
         if (credentials.Certificate is { } certificate)
         {
             asks["client_assertion_type"] = ClientAssertion.Type;
