@@ -99,7 +99,7 @@ public sealed class LumenForecastService
         return new
         {
             type = "sleep_duration",
-            note = "Not asleep now — this is the likely length of their next nap.",
+            note = "Not asleep now — this is the likely length of the baby's next nap.",
             predictedDurationMinutes = med,
             windowMinutes = new[] { q1, q3 },
             basis = new { samples = n, conditionedOn = conditioned ? Bucket(bucketHour) : "all naps", windowDays = RecencyDays },
@@ -107,7 +107,7 @@ public sealed class LumenForecastService
         };
     }
 
-    // ── next_sleep (when should they go down) ──────────────────────────────────────
+    // ── next_sleep (when should the baby go down) ──────────────────────────────────────
     private async Task<object> NextSleepAsync(int? ageMonths)
     {
         var sleeps = (await _sleep.GetSleepSessionsInRangeAsync(Now.AddDays(-RecencyDays), Now))
@@ -122,7 +122,7 @@ public sealed class LumenForecastService
             return new
             {
                 type = "next_sleep",
-                note = "They's asleep now; this is the typical awake window for after they wakes.",
+                note = "The baby is asleep now; this is the typical awake window for after they wake.",
                 currentState = new { asleepSince = Local(current.StartTime) },
                 typicalWakeWindowMinutes = med,
                 window = new[] { q1, q3 },
@@ -258,7 +258,7 @@ public sealed class LumenForecastService
         type,
         insufficientData = true,
         samples,
-        note = "Not enough of their own logged history yet for a confident forecast.",
+        note = "Not enough of the baby's own logged history yet for a confident forecast.",
         ageNorm,
     };
 

@@ -6,7 +6,7 @@ namespace Prospera.UnitTests.Forecasting;
 
 /// <summary>
 /// A loan of $500,000 on 1 January 2026, charged and repaid $3,300 on each 1st, with an offset account of $40,000 that gains $1,000
-/// on each 22nd. 6.09%, and 5.84% from 1 July. The charges come from docs/superpowers/plans/2026-12-26-interest-check-figures.py, which adds stretches of days up as exact fractions,
+/// on each 22nd. 6.09%, and 5.84% from 1 July. The charges come from docs/prospera/superpowers/plans/2026-12-26-interest-check-figures.py, which adds stretches of days up as exact fractions,
 /// not night by night; January by hand is (460,000 × 21 + 459,000 × 10) × 6.09% ÷ 365 = $2,377.60.
 /// </summary>
 public class InterestCheckerTests

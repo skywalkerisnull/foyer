@@ -302,7 +302,7 @@ public sealed class GetEventsTool : LumenToolBase
         "List logged life events / 'firsts' in a time window: developmental milestones (first crawl, first word), "
         + "injuries/illness, medical events (vaccinations, appointments), and general notes — each with a category "
         + "(Milestone/Health/Medical/Other), title and optional notes. Events are sparse and span the whole of life, "
-        + "so for 'when did they first…' / 'has they ever…' questions pass a wide window (e.g. from birth).";
+        + "so for 'when did the baby first…' / 'has the baby ever…' questions pass a wide window (e.g. from birth).";
 
     public override async Task<string> ExecuteAsync(JsonElement args, CancellationToken ct)
     {
@@ -331,8 +331,8 @@ public sealed class GetStatusTool : LumenToolBase
     public override string Name => "get_status";
     public override string Description =>
         "The baby's baseline + current state RIGHT NOW: age, current weight, feeding mode, active medications and "
-        + "logged reactions; plus whether they're asleep (since when), time since last feed, naps so far today, and when "
-        + "they last woke. Call this for 'is they asleep / when did they last feed / how is they / is this normal' and before "
+        + "logged reactions; plus whether the baby is asleep (since when), time since last feed, naps so far today, and when "
+        + "they last woke. Call this for 'is the baby asleep / when did they last feed / how are they / is this normal' and before "
         + "any prediction. (This is not in the context below — fetch it when you need it.)";
 
     public override string ParametersSchemaJson => """{"type":"object","properties":{}}""";

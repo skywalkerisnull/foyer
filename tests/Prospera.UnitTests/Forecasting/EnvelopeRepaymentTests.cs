@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// The expected values are from "GG" of docs/superpowers/plans/2026-12-26-forecast-figures.py.
+// The expected values are from "GG" of docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py.
 public class EnvelopeRepaymentTests
 {
     private static readonly Guid Envelope = Id(200);

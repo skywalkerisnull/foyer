@@ -691,7 +691,7 @@ public class ArrangementTests(Services services)
         Assert.NotEqual(["0"], await ReadAsync(db, "SELECT count(*)::text FROM prospera.categories"));
     }
 
-    /// <summary>Someone at psql, as when a lost sign-in is put right (docs/prospera/going-live.md), has the ordinary search path.</summary>
+    /// <summary>Someone at psql, as when a lost sign-in is put right (docs/prospera/lost-sign-in.md), has the ordinary search path.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -493,7 +493,7 @@ public sealed class DemoDataExtendTests(ProsperaFixture fixture) : IClassFixture
     [Fact]
     public async Task Five_years_on_the_envelopes_that_pay_loans_have_spent_only_what_they_leave()
     {
-        // The figures are from "JJ" of docs/superpowers/plans/2026-12-26-forecast-figures.py.
+        // The figures are from "JJ" of docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py.
         await GoToAsync(new(2026, 12, 26));
         // Those have Index funds at its last recorded value, not at what it holds.
         Assert.True(await ExtendAsync(through: new Without("/prospera/v1/securities")) == 0, output.ToString());

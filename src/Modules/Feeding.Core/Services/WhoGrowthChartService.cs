@@ -13,15 +13,14 @@ namespace Feeding.Services;
 /// LMS formula: Z = ((X/M)^L − 1) / (L·S)
 /// Inverse:     X = M * (1 + Z·L·S)^(1/L)
 ///
-/// Sex-specific tables: only boys are wired up for now. Adding girls is a
-/// straightforward LMS-table copy (same algorithm) — flagged in a TODO
-/// at the foot of the file.
+/// Sex-specific tables: this older service has one set, the boys'.
+/// GrowthStandard has both, and Foyer's own charts choose by the profile.
 /// </summary>
 public class WhoGrowthChartService
 {
     private readonly record struct LmsPoint(double L, double M, double S);
 
-    // Boys' figures for every baby, as this app has always shown.
+    // One set of figures, the boys'. Charts that go by the profile use GrowthStandard.
     private static readonly LmsPoint[] BoysWeightLms = Boys(GrowthStandard.Of.Weight);
     private static readonly LmsPoint[] BoysHeightLms = Boys(GrowthStandard.Of.Length);
 

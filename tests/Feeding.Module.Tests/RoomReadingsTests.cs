@@ -94,12 +94,22 @@ public class RoomReadingsTests(Containers containers)
     [Fact]
     public async Task A_setting_that_cant_be_read_stops_the_room_and_nothing_else()
     {
-        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:PollMinutes=five");
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:BaseUrl=http://127.0.0.1:9", "--Ecowitt:PollMinutes=five");
         await Task.Delay(500, Ct);
         using var api = await app.ApiAsync();
         await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });
         using var nobody = new HttpClient { BaseAddress = app.Address };
         Assert.True((await nobody.GetAsync("/health/ready", Ct)).IsSuccessStatusCode);
+    }
+
+    [Fact]
+    public async Task With_no_address_for_the_sensors_none_are_read_and_everything_else_works()
+    {
+        await using var app = await FeedingApp.StartAsync(containers, null, "--Ecowitt:Enabled=true", "--Ecowitt:NurseryChannel=1");
+        Assert.True(app.Services.GetRequiredService<RoomReadings>().ExecuteTask!.IsCompletedSuccessfully);
+        using var api = await app.ApiAsync();
+        Assert.Equal(RoomState.NoReading, (await api.GetAsync<GetRoomResponse>("room")).State);
+        await api.PostAsync<Feed>("feeds", new Feed { Time = Rest.Ago(5), Ebm = true, EbmMl = 90 });
     }
 
     [Fact]

@@ -2,7 +2,7 @@ using Prospera.Forecasting;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Expected values come from docs/superpowers/plans/2026-12-26-forecast-figures.py, never from the engine.
+// Expected values come from docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py, never from the engine.
 public class RatesTests
 {
     [Theory]

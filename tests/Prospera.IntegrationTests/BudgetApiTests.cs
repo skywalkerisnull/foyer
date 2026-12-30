@@ -370,7 +370,7 @@ public class BudgetApiTests(ProsperaFixture fixture) : IClassFixture<ProsperaFix
         await scene.Api.UpdateEnvelopeAsync(new() { Id = envelope.Id, Version = envelope.Version, Name = "Kept", Kind = EnvelopeKind.Spending, CategoryIds = { category.Id } }, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>The totals of the worked example, from docs/superpowers/plans/2026-12-26-budget-figures.py.</summary>
+    /// <summary>The totals of the worked example, from docs/prospera/superpowers/plans/2026-12-26-budget-figures.py.</summary>
     [Fact]
     public async Task Week_and_month_agree()
     {

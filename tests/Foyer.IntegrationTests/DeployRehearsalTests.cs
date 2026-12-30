@@ -371,12 +371,29 @@ public sealed class DeployRehearsalTests(Services services)
         foreach (var (table, rows) in before)
         {
             if (rows.Count == 0) continue;
+            if (table == Moves)
+            {
+                await OnlyForwardAsync(data, rows);
+                continue;
+            }
+
             using var first = JsonDocument.Parse(rows[0]);
             var had = string.Join(',', first.RootElement.EnumerateObject().Select(c => $"'{c.Name}'"));
             var now = await ListAsync(data, $"SELECT (SELECT jsonb_object_agg(c.key, c.value) FROM jsonb_each(to_jsonb(t)) c WHERE c.key IN ({had}))::text FROM {table} t");
             foreach (var row in now) rows.Remove(row);
             Assert.True(rows.Count == 0, $"{table} lost or changed: {string.Join(" ", rows.Take(3))}");
         }
+    }
+
+    /// <summary>Prospera's count of its saves, which its own triggers move with every write: a migration that adds a category moves it too.</summary>
+    private const string Moves = "prospera.household_version";
+
+    /// <summary>Every slot is there still, and none went back: an answer remembered from before would then count as today's.</summary>
+    private static async Task OnlyForwardAsync(NpgsqlDataSource data, IReadOnlyList<string> before)
+    {
+        static Dictionary<int, long> BySlot(IEnumerable<string> rows) => rows.Select(r => JsonDocument.Parse(r).RootElement).ToDictionary(r => r.GetProperty("slot").GetInt32(), r => r.GetProperty("moves").GetInt64());
+        var (had, now) = (BySlot(before), BySlot(await ListAsync(data, $"SELECT to_jsonb(t)::text FROM {Moves} t")));
+        Assert.All(had, slot => Assert.True(now.TryGetValue(slot.Key, out var moves) && moves >= slot.Value, $"{Moves}: slot {slot.Key} went from {slot.Value} to {(now.ContainsKey(slot.Key) ? moves.ToString(System.Globalization.CultureInfo.InvariantCulture) : "nothing")}"));
     }
 
     private const string Medicines = "feeding.\"Medicines\"", ForBabies = "feeding.\"MedicinesForBabies\"";

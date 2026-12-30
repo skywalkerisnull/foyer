@@ -6,7 +6,7 @@ meal-kind colours, light and dark. You are rendering static mockup screens ("art
 
 ## Non-negotiables
 
-1. **Use only the shared stylesheet** `/tmp/mise.css`
+1. **Use only the shared stylesheet** `mise.css`
    (read it first; it is the design system). Use its classes and CSS variables. No raw hex colours in artboards.
    Inline `style` only for layout glue (flex/grid/gap/padding/width/margins) and `var(--token)` references.
    If you truly need a component the CSS lacks, build it from tokens with inline styles AND list it under
@@ -28,7 +28,7 @@ meal-kind colours, light and dark. You are rendering static mockup screens ("art
 
 ## Artboard file format (Design canvas `.dc.html`)
 
-Format reference: `/tmp/type.txt` lines 1–208
+Format reference: the canvas's own description, lines 1–208
 (syntax card) and 274–326 (skeleton + "Rules that bite"). Template — copy exactly, change title, root and content:
 
 ```html
@@ -65,8 +65,8 @@ class Component extends DCLogic {
 Rules: close every non-void element, quote every attribute, `&amp;` in URLs, no `innerHTML`/scripts building UI,
 no iframes, no network except the two links above. Keep each file lean (≈ 8–14 KB). Set `$preview` height to the
 real content height (phone min 844; desktop 900, taller if the page scrolls). Static mockups: `renderVals` returns
-`{}`. File names: `[a-z0-9-]+.dc.html`, all in ONE flat folder
-`/tmp/`.
+`{}`. File names: `[a-z0-9-]+.dc.html`, all in ONE flat folder,
+`screens/`.
 Prefix `m-` phone, `d-` desktop, `flow-` storyboards. Dark variants end `-dark`.
 
 ## Platform rules
@@ -109,7 +109,7 @@ inline in the page. Keyboard: show a focus ring on one control per screen where 
   plain flour). Sample lines: 2.6 kg beef rolled rib eye; 750 g beef mince; 2 brown onions; 3 carrots; 2 celery
   sticks; 700 g passata; 500 g spaghetti; 1 kg potatoes; 1 bunch rosemary; 12 bread rolls; 8 corn tortillas;
   500 g chicken thigh; 1 iceberg lettuce; 200 g sour cream; 2 limes. "Send to Coles" button (parents).
-- Recipes (library of 64 imported from the family blog plus own): Rolled rib eye roast, Spaghetti bolognese,
+- Recipes (library of 64): Rolled rib eye roast, Spaghetti bolognese,
   Zucchini fritters, Zucchini slice, Chicken tacos, Pancakes, Basil pesto, Beef and barley soup, Lemon
   delicious pudding, Chicken korma. Tags: dinner, kids love, freezer friendly, quick, vegetarian.
 - Bolognese recipe: serves 4 (base), 1 h 20 min, tags dinner / freezer friendly / kids love. Ingredients at
@@ -123,7 +123,7 @@ inline in the page. Keyboard: show a focus ring on one control per screen where 
   220 °C for 20 min then 180 °C at 22 min/kg, rest 20 min → oven time 77 min; bench from 3:53 pm, oven in 4:53 pm, out 6:10 pm,
   rest until 6:30 pm.
 
-## New concepts these screens must show (agreed with the user)
+## New concepts these screens must show
 
 - **People / who's eating**: each person has a portion size, allergies (hard: red warning chip, blocks nothing
   but warns "Contains peanuts — Ella is allergic") and dislikes (soft: muted note "Sam doesn't like mushrooms").

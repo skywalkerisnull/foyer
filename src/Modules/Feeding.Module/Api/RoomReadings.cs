@@ -23,6 +23,11 @@ internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceSco
         try
         {
             if (!options.Value.Enabled) return;
+            if (string.IsNullOrWhiteSpace(options.Value.BaseUrl))
+            {
+                log.LogWarning("The room sensors are on (Ecowitt__Enabled) but Ecowitt__BaseUrl, their gateway's address, isn't set, so no readings are taken");
+                return;
+            }
             every = Every;
         }
         catch (InvalidOperationException e)

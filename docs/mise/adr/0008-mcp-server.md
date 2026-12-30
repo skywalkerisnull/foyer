@@ -28,7 +28,7 @@ Context Protocol (MCP). The API is proto-first and transcoded, and MCP's JSON-RP
 
 - The provider has no dynamic client registration, so a client is given an id (`mise-mcp`). The mock provider takes any. Entra ID
   will need an app registration with the client's redirect address.
-- Behind `home-ipallowlist`, only assistants running at home can reach it. Hosted ones (claude.ai connectors) can't.
+- Where the proxy lets in only addresses at home, only assistants running at home can reach it. Hosted ones (claude.ai connectors) can't.
 - Tool names and arguments are a contract: assistants' saved prompts depend on them.
 
 ## Revisit when

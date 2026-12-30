@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Mise's records, from today's Mise into Foyer. On the machine with the databases, from anywhere (docs/mise/switching-over.md):
+# Mise's records, from an older Mise of its own into Foyer. On the machine with the databases, from anywhere:
 #   bring-to-foyer.sh check           the whole move on copies of both databases, beside the real ones. Changes nothing. Both can be running
 #   bring-to-foyer.sh move [--yes]    the real one: Foyer's schema "mise" is replaced, all of it or nothing. Both must be stopped
 #   bring-to-foyer.sh undo [--yes] [<folder>]

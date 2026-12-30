@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Expected values for loans J and K come from docs/superpowers/plans/2026-12-26-forecast-figures.py.
+// Expected values for loans J and K come from docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py.
 public class SummariesTests
 {
     private static readonly Guid Offset = Id(5);

@@ -22,7 +22,7 @@ public class MultiDayApiTests(MiseFixture fixture)
     private static int weekOffset;
 
     // A Saturday, the first day of a week no other test plans in.
-    private static DateOnly FreshSaturday() => new DateOnly(2071, 1, 3).AddDays(7 * 3 * Interlocked.Increment(ref weekOffset));
+    private static DateOnly FreshSaturday() => new DateOnly(2063, 1, 6).AddDays(7 * 3 * Interlocked.Increment(ref weekOffset));
 
     private static DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Brisbane).DateTime);
 

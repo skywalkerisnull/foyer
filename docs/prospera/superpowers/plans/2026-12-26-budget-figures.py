@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent check of the worked example in docs/superpowers/specs/2026-12-26-budget-design.md.
 
-Run: python3 docs/superpowers/plans/2026-12-26-budget-figures.py
+Run: python3 docs/prospera/superpowers/plans/2026-12-26-budget-figures.py
 Money is whole cents. Weeks start on Monday. It shares no code with Prospera.
 """
 from datetime import date, timedelta
