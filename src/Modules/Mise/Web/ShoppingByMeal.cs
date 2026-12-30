@@ -17,11 +17,7 @@ public enum ShoppingView
 public sealed record ShoppingMealRow(ShoppingItem Item, string Amount, string AlsoIn);
 
 /// <summary>A dish's group in "By meal": its heading and its items, the ones to buy first.</summary>
-public sealed record ShoppingMealGroup(ShoppingDish Dish, string Heading, IReadOnlyList<ShoppingMealRow> Rows)
-{
-    /// <summary>The group's items not yet ticked.</summary>
-    public int ToBuy => Rows.Count(r => !r.Item.Checked);
-}
+public sealed record ShoppingMealGroup(ShoppingDish Dish, string Heading, IReadOnlyList<ShoppingMealRow> Rows);
 
 /// <summary>The shopping list "By meal", and which view to show. Pure.</summary>
 public static class ShoppingByMeal

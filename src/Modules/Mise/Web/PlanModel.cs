@@ -68,6 +68,9 @@ public sealed record PlanModel(
     /// <summary>What this week's shopping list calls "To buy", for the board's "Shopping list" button (null when unknown).</summary>
     public int? ToBuy { get; init; }
 
+    /// <summary>What that list still asks about under "Check you have these", which the button says when there's nothing to buy.</summary>
+    public int ToCheck { get; init; }
+
     /// <summary>The cook under way (or resting) of each meal that has one, by the meal's id.</summary>
     public IReadOnlyDictionary<string, CookSession> Cooking { get; init; } = new Dictionary<string, CookSession>();
 
@@ -320,7 +323,7 @@ public static class PlanLoader
         var freezer = may.Plan ? api.ListFreezerBatchesAsync(false, ct) : null;
         var people = api.ListPeopleAsync(ct);
         var absences = api.ListAbsencesAsync(Weeks.ToText(starts[0]), Weeks.ToText(starts[^1].AddDays(6)), ct);
-        var cooking = api.ListCookSessionsAsync(ct);
+        var cooking = CookingAsync(api, ct);
         var toBuy = ToBuyAsync(api, Weeks.ToText(start), ct);
         var shelf = freezer is null ? null : ShelfAsync(api, today, ways, shelfQuery, freezer, WeekAsync, ct);
 
@@ -332,7 +335,8 @@ public static class PlanLoader
         // Votes carry the voter's person's name, so "(your vote)" matches on the caller's person when they have one.
         model = model with { MyName = model.People.FirstOrDefault(p => p.IsMe)?.Name ?? myName };
 
-        model = model with { ToBuy = await toBuy, Cooking = (await cooking).Where(s => s.MealEntryId.Length > 0).DistinctBy(s => s.MealEntryId).ToDictionary(s => s.MealEntryId) };
+        var (buy, check) = await toBuy;
+        model = model with { ToBuy = buy, ToCheck = check, Cooking = await cooking };
         return shelf is null ? model : model with { Shelf = await shelf };
     }
 
@@ -362,15 +366,29 @@ public static class PlanLoader
     }
 
     /// <summary>A nicety for the board's button: any failure hides the count rather than failing the plan.</summary>
-    private static async Task<int?> ToBuyAsync(MiseApiClient api, string weekStart, CancellationToken ct)
+    private static async Task<(int? ToBuy, int ToCheck)> ToBuyAsync(MiseApiClient api, string weekStart, CancellationToken ct)
     {
         try
         {
-            return (await api.GetShoppingListAsync(weekStart, ct)).Items.Count(ShoppingCheckText.IsToBuy);
+            var items = (await api.GetShoppingListAsync(weekStart, ct)).Items;
+            return (items.Count(ShoppingCheckText.IsToBuy), items.Count(ShoppingCheckText.Asks));
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception) when (!ct.IsCancellationRequested)
         {
-            return null;
+            return (null, 0);
+        }
+    }
+
+    /// <summary>A nicety too: when it can't be told what's being cooked, or not in time, the plan opens and every meal offers "Start cooking".</summary>
+    private static async Task<IReadOnlyDictionary<string, CookSession>> CookingAsync(MiseApiClient api, CancellationToken ct)
+    {
+        try
+        {
+            return (await api.ListCookSessionsAsync(ct)).Where(s => s.MealEntryId.Length > 0).DistinctBy(s => s.MealEntryId).ToDictionary(s => s.MealEntryId);
+        }
+        catch (Exception) when (!ct.IsCancellationRequested)
+        {
+            return new Dictionary<string, CookSession>();
         }
     }
 }

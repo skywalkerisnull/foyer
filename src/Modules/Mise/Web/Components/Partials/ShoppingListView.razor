@@ -37,7 +37,7 @@
                         var headingId = $"buy-{group.Dish.Entry.Id}";
                         <section class="shopping-group" aria-labelledby="@headingId" data-entry-id="@group.Dish.Entry.Id">
                             <h3 class="shopping-group__title" id="@headingId">@group.Heading</h3>
-                            <p class="t-small t-num shopping-group__count">@(group.ToBuy == 0 ? "Nothing left to buy" : $"{group.ToBuy} to buy")</p>
+                            <p class="t-small t-num shopping-group__count">@ShoppingMealText.ToBuy(group.Dish.EntryIds, Items)</p>
                             <ul class="shopping-items list list--divided">
                                 @foreach (var row in group.Rows) { @Row(row.Item, row.AlsoIn, row.Amount) }
                             </ul>

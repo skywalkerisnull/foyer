@@ -63,7 +63,6 @@ public class ShoppingByMealTests
         var group = Assert.Single(ShoppingByMeal.Groups([beef, oil, onion, salt], Meals));
 
         Assert.Equal(["oil", "onion", "beef"], group.Rows.Select(r => r.Item.Name));
-        Assert.Equal(2, group.ToBuy);
     }
 
     private static ShoppingMeal Curry(string id, string date, int serves, MealSlot slot = MealSlot.Dinner)
