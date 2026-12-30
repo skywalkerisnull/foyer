@@ -18,6 +18,19 @@ internal sealed class AssistantMayReadAttribute : Attribute;
 internal sealed class AssistantMayChangeAttribute : Attribute;
 
 /// <summary>
+/// On the method that writes an assistant's calls down. An assistant's tool may call it whether or not anyone agrees, since refusals are written down too, and it tells no more than that.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class AssistantRecordsAttribute : Attribute;
+
+/// <summary>
+/// On a method whose answer is for the person an assistant's tool asks first, and never for the assistant. An assistant's token is refused there, as at any method that isn't
+/// marked, unless the call carries the word of <see cref="RuleQuestion"/>. The method itself checks that the word is for what is asked.
+/// </summary>
+[AttributeUsage(AttributeTargets.Method)]
+internal sealed class OnlyForTheQuestionAttribute : Attribute;
+
+/// <summary>
 /// An adult, or one of their assistants (<see cref="Roles.IsAssistant"/>) on a method marked <see cref="AssistantMayReadAttribute"/> or
 /// <see cref="AssistantMayChangeAttribute"/>, while everyone in the household agrees. A child is refused here and nowhere else, whatever Settings opens.
 /// </summary>
@@ -28,11 +41,16 @@ internal sealed class MemberHandler : AuthorizationHandler<MemberRequirement>
     protected override async Task HandleRequirementAsync(AuthorizationHandlerContext context, MemberRequirement requirement)
     {
         if (!context.User.IsAdult()) return;
-        if (context.User.IsAssistant()
-            && !(context.Resource is HttpContext http && IsMarked(http.GetEndpoint()) && await http.AssistantsMayReadAsync())) return;
+        if (context.User.IsAssistant() && !(context.Resource is HttpContext http && await MayAsync(http))) return;
         context.Succeed(requirement);
     }
 
-    private static bool IsMarked(Endpoint? endpoint) =>
-        endpoint?.Metadata.GetMetadata<AssistantMayReadAttribute>() is not null || endpoint?.Metadata.GetMetadata<AssistantMayChangeAttribute>() is not null;
+    private static async Task<bool> MayAsync(HttpContext http)
+    {
+        if (http.GetEndpoint()?.Metadata is not { } about) return false;
+        if (about.GetMetadata<AssistantRecordsAttribute>() is not null) return true;
+        var isMarked = about.GetMetadata<AssistantMayReadAttribute>() is not null || about.GetMetadata<AssistantMayChangeAttribute>() is not null
+            || (about.GetMetadata<OnlyForTheQuestionAttribute>() is not null && http.RequestServices.GetRequiredService<RuleQuestion>().IsAsked(http));
+        return isMarked && await http.AssistantsMayReadAsync();
+    }
 }

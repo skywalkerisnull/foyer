@@ -8,10 +8,10 @@ import "google/type/date.proto";
 
 option csharp_namespace = "Prospera.Contracts.V1";
 
-// Whether AI assistants may read the household's figures, and what they looked at.
+// Whether AI assistants are let in, and what they did.
 //
-// Every method needs the "member" role, which an assistant never has. Assistants connect at /mcp, not here, and can
-// only read. They can as long as every person of the household has agreed to it, which takes a sign-in. One person's agreement lasts as many days as
+// Every method but RecordAssistantCall is for people, never an assistant. Assistants connect at Foyer's /mcp, not here, and can
+// read, add and rename categories, and add rules. They can as long as every person of the household has agreed to it, which takes a sign-in. One person's agreement lasts as many days as
 // the household chose when it was given, 90 unless it did, and all of them end when anyone's sign-in is unlinked.
 service AssistantService {
   // Tells whether assistants can read, and who has agreed.
@@ -45,6 +45,49 @@ service AssistantService {
   rpc ListAssistantCalls(ListAssistantCallsRequest) returns (ListAssistantCallsResponse) {
     option (google.api.http) = {get: "/v1/assistant/calls"};
   }
+
+  // Writes down one call of an assistant's, and says whether its answer may be given. Prospera's own tools ask it after every call, with the assistant's token,
+  // before anything they found leaves. PERMISSION_DENIED for a person.
+  rpc RecordAssistantCall(RecordAssistantCallRequest) returns (RecordAssistantCallResponse) {
+    option (google.api.http) = {
+      post: "/v1/assistant/calls"
+      body: "*"
+    };
+  }
+}
+
+// What becomes of a tool's answer.
+enum AssistantVerdict {
+  // Not given.
+  ASSISTANT_VERDICT_UNSPECIFIED = 0;
+  // It may be given.
+  ASSISTANT_VERDICT_GIVE = 1;
+  // It may not: the sign-in is linked to nobody in Prospera.
+  ASSISTANT_VERDICT_NOT_LINKED = 2;
+  // It may not: not everyone in the household allows assistants now.
+  ASSISTANT_VERDICT_NOT_AGREED = 3;
+}
+
+// One call of an assistant's, without what it was given.
+message RecordAssistantCallRequest {
+  // The tool, one of Prospera's.
+  string tool = 1;
+  // The first date it asked about, when it gave one.
+  google.type.Date from = 2;
+  // The last date it asked about, when it gave one.
+  google.type.Date to = 3;
+  // How many rows it would be given.
+  int32 rows = 4;
+  // Whether the tool refused.
+  bool refused = 5;
+  // Whether the tool has changed something. That is then recorded as done, even when someone has stopped assistants since.
+  bool changed = 6;
+}
+
+// Whether the answer may be given.
+message RecordAssistantCallResponse {
+  // What becomes of it.
+  AssistantVerdict verdict = 1;
 }
 
 // Whether assistants can read the household's figures.

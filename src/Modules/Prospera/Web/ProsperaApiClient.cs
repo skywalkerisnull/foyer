@@ -295,8 +295,11 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
         (await SendAsync<ListRulesResponse>(HttpMethod.Get, "v1/rules", null, ct)).Rules;
 
     /// <summary>How many transactions here have this text in their description.</summary>
-    public async Task<int> CountRuleMatchesAsync(string text, CancellationToken ct = default) =>
-        (await SendAsync<CountRuleMatchesResponse>(HttpMethod.Post, "v1/rules:count", new CountRuleMatchesRequest { Text = text }, ct)).Count;
+    /// <param name="text">The text.</param>
+    /// <param name="word">What lets the question about a rule ask it (<see cref="Auth.RuleQuestion"/>).</param>
+    /// <param name="ct">When they gave up.</param>
+    public async Task<int> CountRuleMatchesAsync(string text, string word, CancellationToken ct = default) =>
+        (await SendAsync<CountRuleMatchesResponse>(HttpMethod.Post, "v1/rules:count", new CountRuleMatchesRequest { Text = text }, ct, (Auth.RuleQuestion.Header, word))).Count;
 
     public Task<CategoryRule> CreateRuleAsync(CreateRuleRequest request, CancellationToken ct = default) =>
         SendAsync<CategoryRule>(HttpMethod.Post, "v1/rules", request, ct);
@@ -729,6 +732,10 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public Task<ListAssistantCallsResponse> ListAssistantCallsAsync(string pageToken = "", CancellationToken ct = default) =>
         SendAsync<ListAssistantCallsResponse>(HttpMethod.Get, $"v1/assistant/calls{Query(("page_token", pageToken))}", null, ct);
 
+    /// <summary>Writes an assistant's call down, and asks whether its answer may be given.</summary>
+    public async Task<AssistantVerdict> RecordAssistantCallAsync(RecordAssistantCallRequest request, CancellationToken ct = default) =>
+        (await SendAsync<RecordAssistantCallResponse>(HttpMethod.Post, "v1/assistant/calls", request, ct)).Verdict;
+
     public Task<CompareScenariosResponse> CompareScenariosAsync(CompareScenariosRequest request, CancellationToken ct = default) =>
         SendAsync<CompareScenariosResponse>(HttpMethod.Post, "v1/scenarios:compare", request, ct);
 
@@ -753,7 +760,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     /// <summary>The most any answer may take.</summary>
     internal static readonly TimeSpan Longest = TimeSpan.FromMinutes(10);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct) where T : IMessage, new()
+    private async Task<T> SendAsync<T>(HttpMethod method, string url, IMessage? body, CancellationToken ct, (string Name, string Value)? header = null) where T : IMessage, new()
     {
         using var request = new HttpRequestMessage(method, url);
         if (body is not null)
@@ -761,6 +768,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
             request.Content = new StringContent(JsonFormatter.Default.Format(body), Encoding.UTF8, "application/json");
         }
 
+        if (header is var (name, value)) request.Headers.Add(name, value);
         if (OnlyRemembered) request.Headers.Add(HouseholdMemory.OnlyRemembered, "true");
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(LimitOf(url));

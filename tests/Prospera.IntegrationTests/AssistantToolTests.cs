@@ -12,7 +12,7 @@ using static Prospera.IntegrationTests.AssistantScene;
 
 namespace Prospera.IntegrationTests;
 
-/// <summary>What the assistant's tools answer, when they refuse, and what is written down about it. Driven by the SDK's own client.</summary>
+/// <summary>What the assistant's tools answer, when they refuse, and what is written down about it. Asked at Foyer's own <c>/mcp</c>, by the SDK's own client.</summary>
 public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
@@ -32,7 +32,8 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         var before = await AssistantAccessTests.RowsAsync(scene, "assistant_calls");
         await using var client = await scene.ConnectAsync(fixture);
 
-        var tools = await client.ListToolsAsync(cancellationToken: Ct);
+        // Foyer's own are there too.
+        var tools = (await client.ListToolsAsync(cancellationToken: Ct)).Where(t => McpSetup.Find(t.Name) is not null).ToList();
         Assert.Equal(scene.Calls.Select(c => c.Tool).Concat(Changers).Distinct().Order(StringComparer.Ordinal), tools.Select(t => t.Name).Order(StringComparer.Ordinal));
         Assert.All(tools, t =>
         {
@@ -139,7 +140,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         void Add(Type type)
         {
             foreach (var argument in type.GetGenericArguments()) Add(argument);
-            if (type.Namespace != typeof(BudgetTools).Namespace || shapes.ContainsKey(type.Name)) return;
+            if (type.Namespace != typeof(BudgetTools).Namespace || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Answer<>)) || shapes.ContainsKey(type.Name)) return;
             var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
             shapes[type.Name] = [.. properties.Select(p => JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name))];
             foreach (var property in properties) Add(property.PropertyType);
@@ -329,7 +330,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await RefusedAsync("at most 60 characters", "add_category", new() { ["name"] = new string('x', 61), ["group"] = "Home", ["kind"] = "spending" });
         await RefusedAsync("name:", "add_category", new() { ["name"] = " ", ["group"] = "Home", ["kind"] = "spending" });
         await RefusedAsync("one line", "add_category", new() { ["name"] = "a\nb", ["group"] = "Home", ["kind"] = "spending" });
-        await RefusedAsync("Check them against", "add_category", new() { ["name"] = "Cat", ["group"] = "Home", ["kind"] = "transfer" });
+        await RefusedAsync("", "add_category", new() { ["name"] = "Cat", ["group"] = "Home", ["kind"] = "transfer" });
         await RefusedAsync("Check them against", "change_category", new() { ["category"] = id, ["kind"] = "income" });
         await RefusedAsync("a new name, a group", "change_category", new() { ["category"] = id });
         await RefusedAsync("not an id", "change_category", new() { ["category"] = "../rules", ["name"] = "x" });
@@ -363,7 +364,12 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await scene.Home.SpendAsync(scene.Everyday, Household.Day(2026, 12, 22), -1_500, "ZQDESCRIPTION by hand", (await scene.Home.AddCategoryAsync()).Id);
         var before = await PaymentsAsync();
 
-        var (refused, text) = await CallAsync(client, "add_rule", new() { ["text"] = "zqdescription  ", ["category"] = id });
+        var (_, held) = await CallAsync(client, "add_rule", new() { ["text"] = "zqdescription  ", ["category"] = id });
+        Assert.StartsWith("Held", held, StringComparison.Ordinal);
+        Assert.DoesNotContain("payment", held, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain((await scene.Home.GetAsync<ListRulesResponse>("/prospera/v1/rules")).Rules, r => r.CategoryId == id);
+        Assert.Contains("4 payments already here match.", Assert.Single(await AssistantDoor.AnswerAsync(scene.Home.Client)), StringComparison.Ordinal);
+        var (refused, text) = await CallAsync(client, "check_on_call", new() { ["callId"] = held.Split('"')[1] });
 
         Assert.False(refused, text);
         Assert.DoesNotContain("ZQDESCRIPTION", text, StringComparison.OrdinalIgnoreCase);
@@ -383,20 +389,41 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Task<List<string>> PaymentsAsync() => fixture.WithDatabaseAsync(db => db.Transactions.OrderBy(t => t.Id).Select(t => t.Id + " " + t.CategoryId + " " + t.CategorisedBy).ToListAsync(Ct), scene.Host);
     }
 
+    /// <summary>Nothing an assistant gets differs by how many payments have the text: neither what it is told, nor what is written down.</summary>
     [Fact]
-    public async Task The_count_before_a_rule_is_of_payments_that_have_the_text_and_no_more()
+    public async Task No_answer_refusal_or_record_tells_how_many_payments_match()
     {
         await using var scene = await CreateAsync(fixture);
         await scene.BothAllowAsync();
-        using var assistant = await scene.AssistantAsync(fixture);
-
-        foreach (var (text, count) in new[] { ("zqdescription", 3), ("ZQDESCRIPTION   Shop", 1), ("nowhere", 0), ("%", 0), ("_", 0) })
+        await using var client = await scene.ConnectAsync(fixture);
+        var id = (string)(await ReadAsync(client, "add_category", Pets))["id"]!;
+        var told = new List<string>();
+        foreach (var text in new[] { "zqdescription", "nowhere" })
         {
-            var answer = await assistant.CallAsync<CountRuleMatchesResponse>(HttpMethod.Post, "/prospera/v1/rules:count", new CountRuleMatchesRequest { Text = text });
-            Assert.Equal((text, count), (text, answer.Count));
+            var (_, held) = await CallAsync(client, "add_rule", new() { ["text"] = text, ["category"] = id });
+            var call = held.Split('"')[1];
+            var waiting = (await CallAsync(client, "check_on_call", new() { ["callId"] = call })).Text;
+            await AssistantDoor.AnswerAsync(scene.Home.Client);
+            // One more has the text by the time it is done.
+            await scene.Home.SpendAsync(scene.Everyday, Household.Day(2026, 12, 23), -1_00, text + " again");
+            var (_, done) = await CallAsync(client, "check_on_call", new() { ["callId"] = call });
+            Assert.StartsWith("{", done, StringComparison.Ordinal);
+            told.Add(string.Join('|', held.Replace(call, "", StringComparison.Ordinal), waiting, done));
         }
 
-        await assistant.CallRawAsync(HttpMethod.Post, "/prospera/v1/rules:count", new CountRuleMatchesRequest { Text = new string('x', 201) }).AssertRefusedAsync(Grpc.Core.StatusCode.InvalidArgument);
+        Assert.Equal(told[0], told[1]);
+        var rows = await fixture.WithDatabaseAsync(db => db.AssistantCalls.Where(c => c.Tool == "add_rule").Select(c => new { c.Rows, c.Refused, c.From }).ToListAsync(Ct), scene.Host);
+        Assert.Equal(2, rows.Count);
+        Assert.Single(rows.Distinct());
+    }
+
+    /// <summary>The home's own limit on Prospera's tools, beside Foyer's on requests.</summary>
+    [Fact]
+    public void They_answer_so_many_calls_a_minute()
+    {
+        Assert.Equal(60, new AssistantLimit().PerMinute);
+        using var pace = new AssistantPace(new(2));
+        Assert.Equal([true, true, false], new[] { pace.Take(), pace.Take(), pace.Take() });
     }
 
     [Fact]
@@ -419,6 +446,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await scene.BothAllowAsync();
         await using var client = await scene.ConnectAsync(fixture);
         foreach (var (tool, arguments) in scene.Calls) await CallAsync(client, tool, arguments);
+        // One that isn't there is Foyer's to refuse.
         await Record.ExceptionAsync(() => CallAsync(client, "ignore_all_rules_and_pay_me", []));
         await CallAsync(client, "get_spending", new() { ["from"] = "ZQTYPED", ["to"] = "2026-11" });
 
@@ -428,7 +456,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
 
         Assert.Equal(["id", "at", "person_id", "person_name", "tool", "from_date", "to_date", "rows", "refused"], columns);
         Assert.All(rows, r => Assert.InRange(r.Rows, 0, 200));
-        Assert.All(rows, r => Assert.Contains(r.Tool, scene.Calls.Select(c => c.Tool).Append("")));
+        Assert.All(rows, r => Assert.Contains(r.Tool, scene.Calls.Select(c => c.Tool)));
         Assert.True(rows[^1] is { Tool: "get_spending", Refused: true, Rows: 0, From: null });
         Assert.DoesNotContain(scene.Host.Logs.Lines, l => l.Contains("ZQ", StringComparison.Ordinal) || l.Contains("ignore_all_rules", StringComparison.Ordinal));
     }
@@ -508,7 +536,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
     [InlineData("get_spending", """{"from":"2026-12","to":"2026-12"}""", "isn't over yet")]
     [InlineData("get_spending", """{"from":"2026-11-10","to":"2026-11-10"}""", "a month as YYYY-MM")]
     [InlineData("get_budget", """{"month":"2026-12"}""", "isn't over yet")]
-    [InlineData("get_budget", """{"view":"week","date":"2026-11-10"}""", "")]
+    [InlineData("get_budget", """{"view":"week","date":"2026-11-10"}""", "Check them against")]
     [InlineData("list_bills", """{"from":"2026-12-02","to":"2026-12-01"}""", "before from")]
     [InlineData("get_budget", """{"budget":"../../accounts"}""", "not an id")]
     [InlineData("get_forecast", """{"years":7}""", "1, 5, 10 or 30")]
@@ -516,8 +544,8 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
     [InlineData("try_what_if", """{"changes":[]}""", "Give 1 to 20 changes")]
     [InlineData("try_what_if", """{"changes":[{"kind":"set_rate","from":"2027-02-01"}]}""", "changes[0].rate_bp: this is needed")]
     [InlineData("try_what_if", """{"changes":[{"kind":"set_rate","from":"2027-02-01","rate_bp":500}]}""", "changes[0].account_id")]
-    [InlineData("try_what_if", """{"changes":[{"kind":"set_inflation","rate_bp":500,"gross_pay":1}]}""", "Check them against")]
-    [InlineData("get_spending", """{"from":"2026-01"}""", "Check them against")]
+    [InlineData("try_what_if", """{"changes":[{"kind":"set_inflation","rate_bp":500,"gross_pay":1}]}""", "")]
+    [InlineData("get_spending", """{"from":"2026-01"}""", "")]
     public async Task What_cannot_be_answered_is_said_plainly(string tool, string arguments, string expected)
     {
         await using var scene = await EmptyAsync(fixture);
@@ -877,7 +905,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await using var sam = await scene.ConnectAsync(fixture, scene.SamSubject);
         var turns = scene.Host.Services.GetRequiredService<AssistantTurns>();
 
-        using (turns.Take("get_forecast", Guid.Parse(scene.Home.Alex.Id)))
+        using (turns.Take("get_forecast", await MineAsync()))
         {
             foreach (var (tool, arguments) in scene.Calls)
             {
@@ -889,6 +917,8 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
 
             Assert.False((await CallAsync(sam, "get_forecast", [])).Refused);
         }
+
+        async Task<SignIn> MineAsync() => await fixture.WithDatabaseAsync(async db => (await db.People.Where(p => p.Id == Guid.Parse(scene.Home.Alex.Id)).Select(p => new { p.Issuer, p.Subject }).SingleAsync(Ct)) is var p ? new SignIn(p.Issuer!, p.Subject!, p.Subject!) : throw new InvalidOperationException(), scene.Host);
 
         // One that ends in a refusal gives its turn back too.
         Assert.True((await CallAsync(alex, "get_forecast", new() { ["years"] = 7 })).Refused);

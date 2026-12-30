@@ -13,7 +13,7 @@ namespace Prospera.Server.Categories;
 
 /// <summary>Categories, and the rules that choose them.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
-public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes) : CategoryService.CategoryServiceBase
+public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, RuleQuestion question, AskedCounts asked) : CategoryService.CategoryServiceBase
 {
     [AssistantMayRead]
     public override async Task<ListCategoriesResponse> ListCategories(ListCategoriesRequest request, ServerCallContext context)
@@ -92,14 +92,18 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<ListRulesResponse> ListRules(ListRulesRequest request, ServerCallContext context) =>
         new() { Rules = { (await OrderedRulesAsync(context.CancellationToken)).Select(ToMessage) } };
 
-    [AssistantMayRead]
+    [OnlyForTheQuestion]
     public override async Task<CountRuleMatchesResponse> CountRuleMatches(CountRuleMatchesRequest request, ServerCallContext context)
     {
         var read = new Fields();
         var text = MatchText.From(read.Line("text", request.Text, CategoryRuleEntity.TextMax, "Enter the text to look for."));
         read.ThrowIfInvalid();
+        if (!current.IsAssistant) return new() { Count = await CountAsync() };
+        if (!question.IsAbout(context.GetHttpContext(), request.Text)) throw RpcErrors.PermissionDenied("Only the person is told this.");
+        return new() { Count = await asked.GetAsync($"{current.SignIn.Issuer} {current.SignIn.Subject}", text, CountAsync) };
+
         // As RuleMatcher finds it, and as ApplyRules leaves transfers out.
-        return new() { Count = await db.Transactions.CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken) };
+        Task<int> CountAsync() => db.Transactions.CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken);
     }
 
     [Authorize(Policy = ProsperaPolicies.Change), AssistantMayChange]

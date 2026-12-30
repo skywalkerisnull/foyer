@@ -5,13 +5,10 @@ using System.Text;
 using System.Text.Json;
 using Google.Api;
 using Google.Protobuf.Reflection;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
-using Prospera.Server.Mcp;
 
 namespace Prospera.IntegrationTests;
 
@@ -23,13 +20,16 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
     /// <summary>Everything an assistant's tools may call. Adding one is a decision about what leaves the house: see ADR-0004.</summary>
     private static readonly string[] Marked =
     [
-        "AccountService/ListAccounts", "BudgetService/GetBudgetPeriod", "BudgetService/ListBudgets", "CategoryService/CountRuleMatches", "CategoryService/ListCategories", "GoalService/ListGoalProgress", "NetWorthService/GetMoneyInOut",
+        "AccountService/ListAccounts", "BudgetService/GetBudgetPeriod", "BudgetService/ListBudgets", "CategoryService/ListCategories", "GoalService/ListGoalProgress", "NetWorthService/GetMoneyInOut",
         "NetWorthService/GetNetWorth", "NetWorthService/GetNetWorthHistory", "PeopleService/ListPeople", "RecurringService/ListOccurrences", "ScenarioService/CompareScenarios",
         "ScenarioService/ListScenarios", "ScenarioService/TryChanges",
     ];
 
     /// <summary>Everything by which an assistant may change something. Adding one is a decision for the household: see Prospera's ADR-0006.</summary>
     private static readonly string[] Changing = ["CategoryService/CreateCategory", "CategoryService/CreateRule", "CategoryService/UpdateCategory"];
+
+    /// <summary>What writes a call down answers whether or not anyone agrees, and tells no more than that.</summary>
+    private const string Records = "AssistantService/RecordAssistantCall";
 
     private static readonly IReadOnlyList<MethodDescriptor> Methods =
     [
@@ -67,12 +67,6 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         return request;
     }
 
-    private static HttpRequestMessage ListTools() => new(HttpMethod.Post, "/prospera/mcp")
-    {
-        Content = new StringContent("""{"jsonrpc":"2.0","id":1,"method":"tools/list"}""", Encoding.UTF8, "application/json"),
-        Headers = { Accept = { new("application/json"), new("text/event-stream") } },
-    };
-
     [Fact]
     public async Task An_assistants_token_opens_nothing_in_the_api_by_itself()
     {
@@ -94,11 +88,11 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         using var client = await scene.AssistantAsync(fixture);
         foreach (var make in new Func<MethodDescriptor, HttpRequestMessage>[] { Rest, Grpc })
         {
-            Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            Assert.Equal([Records], await AnswersAsync(client, make, HttpStatusCode.Forbidden));
             await scene.BothAllowAsync();
-            Assert.Equal(Marked.Concat(Changing).Order(StringComparer.Ordinal), await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            Assert.Equal(Marked.Concat(Changing).Append(Records).Order(StringComparer.Ordinal), await AnswersAsync(client, make, HttpStatusCode.Forbidden));
             await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
-            Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            Assert.Equal([Records], await AnswersAsync(client, make, HttpStatusCode.Forbidden));
         }
     }
 
@@ -121,6 +115,8 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
     {
         Assert.Equal(Marked, With<AssistantMayReadAttribute>());
         Assert.Equal(Changing, With<AssistantMayChangeAttribute>());
+        Assert.Equal([Records], With<AssistantRecordsAttribute>());
+        Assert.Equal(["CategoryService/CountRuleMatches"], With<OnlyForTheQuestionAttribute>());
 
         static IEnumerable<string> With<T>() where T : Attribute => typeof(Server.ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttribute<T>() is not null)
@@ -170,7 +166,6 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await Ask("AccountService/ListAccounts", HttpMethod.Get, "/prospera/v1/accounts?include_closed=true");
         await Ask("BudgetService/ListBudgets", HttpMethod.Get, "/prospera/v1/budgets");
         foreach (var budget in budgets) await Ask("BudgetService/GetBudgetPeriod", HttpMethod.Get, $"/prospera/v1/budgets/{budget.Id}/period?view=1");
-        await Ask("CategoryService/CountRuleMatches", HttpMethod.Post, "/prospera/v1/rules:count", new CountRuleMatchesRequest { Text = "shop" });
         await Ask("CategoryService/ListCategories", HttpMethod.Get, "/prospera/v1/categories?include_archived=true");
         await Ask("GoalService/ListGoalProgress", HttpMethod.Get, "/prospera/v1/goals:progress");
         await Ask("NetWorthService/GetMoneyInOut", HttpMethod.Get, "/prospera/v1/money-in-out?year=2026&month=12");
@@ -221,29 +216,59 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         }
     }
 
+    /// <summary>How many payments have a text would let an assistant guess at descriptions. Its token is refused, with the front's word for any method, whatever it sends beside it.</summary>
     [Fact]
-    public async Task It_answers_so_many_requests_a_minute_and_strangers_use_none_of_them()
+    public async Task An_assistants_token_is_not_told_how_many_payments_match()
     {
-        await using var factory = fixture.WithAssistants.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton(new AssistantLimit(2))));
-        using var stranger = factory.CreateClient();
-        using var assistant = factory.CreateClient();
-        assistant.DefaultRequestHeaders.Authorization = new("Bearer", await fixture.AssistantTokenAsync(ProsperaFixture.NewSubject()));
+        await using var scene = await AssistantScene.CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        using var assistant = await scene.AssistantAsync(fixture);
+        var question = scene.Host.Services.GetRequiredService<RuleQuestion>();
+        var token = assistant.DefaultRequestHeaders.Authorization!.Parameter!;
 
-        for (var i = 0; i < 5; i++)
+        // None, one it made up, one for another text, and one for somebody else's token.
+        foreach (var word in new[] { null, "zqdescription", question.Word("zqd", token), question.Word("zqdescription", await fixture.AssistantTokenAsync(scene.SamSubject)) })
         {
-            using var refused = await stranger.SendAsync(ListTools(), Ct);
-            Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await CountAsync("zqdescription", word)).Status);
         }
 
-        var answers = new List<HttpStatusCode>();
-        for (var i = 0; i < 3; i++)
+        // The question's own, once someone is asked. The number then stays, so that its changing says nothing.
+        foreach (var (text, count) in new[] { ("zqdescription", 3), ("ZQDESCRIPTION   Shop", 1), ("nowhere", 0), ("%", 0), ("_", 0) })
         {
-            using var answer = await assistant.SendAsync(ListTools(), Ct);
-            answers.Add(answer.StatusCode);
+            Assert.Equal((HttpStatusCode.OK, count), await CountAsync(text, question.Word(text, token)));
         }
 
-        Assert.Equal([HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.TooManyRequests], answers);
-        Assert.Equal(60, new AssistantLimit().PerMinute);
+        await scene.Home.SpendAsync(scene.Everyday, Household.Day(2026, 12, 23), -1_00, "ZQDESCRIPTION again");
+        Assert.Equal((HttpStatusCode.OK, 3), await CountAsync("zqdescription", question.Word("zqdescription", token)));
+        Assert.Equal(4, (await scene.Home.PostAsync<CountRuleMatchesResponse>("/prospera/v1/rules:count", new CountRuleMatchesRequest { Text = "zqdescription" })).Count);
+        await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
+        Assert.Equal(HttpStatusCode.Forbidden, (await CountAsync("zqdescription", question.Word("zqdescription", token))).Status);
+
+        async Task<(HttpStatusCode Status, int Count)> CountAsync(string text, string? word)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/prospera/v1/rules:count") { Content = new StringContent(JsonSerializer.Serialize(new { text }), Encoding.UTF8, "application/json") };
+            if (word is not null) request.Headers.Add(RuleQuestion.Header, word);
+            using var answer = await assistant.SendAsync(request, Ct);
+            var body = await answer.Content.ReadAsStringAsync(Ct);
+            return (answer.StatusCode, answer.IsSuccessStatusCode ? CountRuleMatchesResponse.Parser.ParseJson(body).Count : 0);
+        }
+    }
+
+    [Fact]
+    public async Task Only_an_assistants_calls_are_written_down()
+    {
+        await using var scene = await AssistantScene.EmptyAsync(fixture);
+        using var assistant = await scene.AssistantAsync(fixture);
+        var asked = new RecordAssistantCallRequest { Tool = "list_goals", Rows = 4 };
+
+        await scene.Home.Client.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant/calls", asked).AssertRefusedAsync(global::Grpc.Core.StatusCode.PermissionDenied);
+        await assistant.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant/calls", new RecordAssistantCallRequest { Tool = "pay_me" }).AssertRefusedAsync(global::Grpc.Core.StatusCode.InvalidArgument);
+        Assert.Equal(AssistantVerdict.NotAgreed, (await assistant.CallAsync<RecordAssistantCallResponse>(HttpMethod.Post, "/prospera/v1/assistant/calls", asked)).Verdict);
+        await scene.BothAllowAsync();
+        Assert.Equal(AssistantVerdict.Give, (await assistant.CallAsync<RecordAssistantCallResponse>(HttpMethod.Post, "/prospera/v1/assistant/calls", asked)).Verdict);
+
+        var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/prospera/v1/assistant/calls")).Calls;
+        Assert.Equal([(4, false), (0, true)], calls.Select(c => (c.Rows, c.Refused)));
     }
 
     /// <summary>Every table's rows with the transaction that last wrote each, so that even writing the same again shows.</summary>

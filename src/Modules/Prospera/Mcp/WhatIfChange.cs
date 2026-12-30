@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Infrastructure;
 using Date = Google.Type.Date;
@@ -16,9 +17,11 @@ internal enum HowOften { Once, Weekly, Fortnightly, FourWeekly, Monthly, Quarter
 
 internal enum WhoseRates { VariableLoans, Savings, Both }
 
-internal sealed record WhatIfOwner([property: Description("The person's id from get_overview.")] string PersonId, [property: Description("Their share in hundredths of a percent: 5000 is half. The shares add up to 10000.")] int ShareBp);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record WhatIfOwner([property: JsonPropertyName("person_id"), Description("The person's id from get_overview.")] string PersonId, [property: JsonPropertyName("share_bp"), Description("Their share in hundredths of a percent: 5000 is half. The shares add up to 10000.")] int ShareBp);
 
-/// <summary>One change to try, as an assistant writes it. The API checks it as it does a saved one.</summary>
+/// <summary>One change to try, as an assistant writes it. Its fields say their own names, since Foyer's server reads them its own way. The API checks it as it does a saved one.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record WhatIfChange
 {
     [Description("""
@@ -38,28 +41,28 @@ internal sealed record WhatIfChange
         buy_home, buy_investment_property: name, from, price_cents, deposit_cents, costs_cents (stamp duty included), from_account_id, account_id that repays the loan, rate_bp, months (whole years), growth_bp, yearly_costs_cents, owners; weekly_rent_cents for an investment.
         set_inflation, set_property_growth, set_shares_growth, set_super_growth, set_vehicle_growth: rate_bp.
         """)]
-    public required WhatIfKind Kind { get; init; }
-    [Description("What to call it.")] public string Name { get; init; } = "";
-    [Description("The first day of it, or the day it happens: YYYY-MM-DD, not before today.")] public string From { get; init; } = "";
-    [Description("The last day of it, YYYY-MM-DD.")] public string Until { get; init; } = "";
-    [Description("How much, in whole cents and never negative.")] public long? AmountCents { get; init; }
-    [Description("The new amount as a part of the old, in hundredths of a percent: 9000 is a tenth less, 11000 a tenth more.")] public int? PercentBp { get; init; }
-    [Description("A yearly rate in hundredths of a percent: 6.25% is 625.")] public int? RateBp { get; init; }
-    public HowOften? HowOften { get; init; }
-    public WhoseRates? WhoseRates { get; init; }
-    [Description("An account's id from list_accounts.")] public string AccountId { get; init; } = "";
-    [Description("The id of the account money comes from.")] public string FromAccountId { get; init; } = "";
-    [Description("The id of the account money goes to.")] public string ToAccountId { get; init; } = "";
-    [Description("A bill's, income's or transfer's item_id from list_bills.")] public string ItemId { get; init; } = "";
-    [Description("An envelope's id from get_budget.")] public string EnvelopeId { get; init; } = "";
-    public long? PriceCents { get; init; }
-    public long? DepositCents { get; init; }
-    public long? CostsCents { get; init; }
-    [Description("What owning it costs a year, such as rates and insurance.")] public long? YearlyCostsCents { get; init; }
-    public long? WeeklyRentCents { get; init; }
-    [Description("The loan's term in months.")] public int? Months { get; init; }
-    [Description("What it gains in value a year in hundredths of a percent, negative for a loss.")] public int? GrowthBp { get; init; }
-    [Description("Who owns it.")] public IReadOnlyList<WhatIfOwner>? Owners { get; init; }
+    [JsonPropertyName("kind")] [JsonConverter(typeof(Choices<WhatIfKind>))] public required WhatIfKind Kind { get; init; }
+    [JsonPropertyName("name")] [Description("What to call it.")] public string Name { get; init; } = "";
+    [JsonPropertyName("from")] [Description("The first day of it, or the day it happens: YYYY-MM-DD, not before today.")] public string From { get; init; } = "";
+    [JsonPropertyName("until")] [Description("The last day of it, YYYY-MM-DD.")] public string Until { get; init; } = "";
+    [JsonPropertyName("amount_cents")] [Description("How much, in whole cents and never negative.")] public long? AmountCents { get; init; }
+    [JsonPropertyName("percent_bp")] [Description("The new amount as a part of the old, in hundredths of a percent: 9000 is a tenth less, 11000 a tenth more.")] public int? PercentBp { get; init; }
+    [JsonPropertyName("rate_bp")] [Description("A yearly rate in hundredths of a percent: 6.25% is 625.")] public int? RateBp { get; init; }
+    [JsonPropertyName("how_often")] [JsonConverter(typeof(Choices<HowOften>))] public HowOften? HowOften { get; init; }
+    [JsonPropertyName("whose_rates")] [JsonConverter(typeof(Choices<WhoseRates>))] public WhoseRates? WhoseRates { get; init; }
+    [JsonPropertyName("account_id")] [Description("An account's id from list_accounts.")] public string AccountId { get; init; } = "";
+    [JsonPropertyName("from_account_id")] [Description("The id of the account money comes from.")] public string FromAccountId { get; init; } = "";
+    [JsonPropertyName("to_account_id")] [Description("The id of the account money goes to.")] public string ToAccountId { get; init; } = "";
+    [JsonPropertyName("item_id")] [Description("A bill's, income's or transfer's item_id from list_bills.")] public string ItemId { get; init; } = "";
+    [JsonPropertyName("envelope_id")] [Description("An envelope's id from get_budget.")] public string EnvelopeId { get; init; } = "";
+    [JsonPropertyName("price_cents")] public long? PriceCents { get; init; }
+    [JsonPropertyName("deposit_cents")] public long? DepositCents { get; init; }
+    [JsonPropertyName("costs_cents")] public long? CostsCents { get; init; }
+    [JsonPropertyName("yearly_costs_cents")] [Description("What owning it costs a year, such as rates and insurance.")] public long? YearlyCostsCents { get; init; }
+    [JsonPropertyName("weekly_rent_cents")] public long? WeeklyRentCents { get; init; }
+    [JsonPropertyName("months")] [Description("The loan's term in months.")] public int? Months { get; init; }
+    [JsonPropertyName("growth_bp")] [Description("What it gains in value a year in hundredths of a percent, negative for a loss.")] public int? GrowthBp { get; init; }
+    [JsonPropertyName("owners")] [Description("Who owns it.")] public IReadOnlyList<WhatIfOwner>? Owners { get; init; }
 
     /// <summary>The same as the API takes it. What is missing is left out, and the API says what it needs.</summary>
     /// <param name="at">Which one it is, for what is said about it.</param>

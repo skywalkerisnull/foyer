@@ -18,6 +18,7 @@ using Prospera.Server.Imports;
 using Prospera.Server.Imports.Parsing;
 using Prospera.Server.Infrastructure;
 using Prospera.Server.Loans;
+using Prospera.Server.Mcp;
 using Prospera.Server.NetWorth;
 using Prospera.Server.People;
 using Prospera.Server.Reconciliations;
@@ -65,9 +66,8 @@ public sealed class ProsperaModule : IModule, IHasCard
     public void AddServices(IServiceCollection services, IConfiguration configuration)
     {
         services.AddModuleDatabaseOfItsOwn<ProsperaDbContext>(QuietDatabase.Of(configuration), Id);
-        services.AddSingleton<HomeChoices>();
-        services.AddSingleton<HouseholdClock>();
         services.AddScoped<CurrentPerson>();
+        services.AddSingleton<AskedCounts>();
         services.AddScoped<PersonClock>();
         services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, MemberHandler>();
         services.AddAuthorizationBuilder().AddPolicy(ProsperaPolicies.Member, p => p.RequireAuthenticatedUser().AddRequirements(new MemberRequirement()));
@@ -171,11 +171,22 @@ public sealed class ProsperaModule : IModule, IHasCard
             // Straight to this same process: a token never goes by way of a proxy, or on to another address.
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
             .AddHttpMessageHandler<AccessTokenHandler>();
+
+        // What the tools for assistants need, and no more: in the front of a split Foyer nothing else of Prospera's is there.
+        services.AddSingleton<HomeChoices>();
+        services.AddSingleton<HouseholdClock>();
+        services.AddSingleton<RuleQuestion>();
+        services.AddSingleton(new AssistantLimit());
+        services.AddSingleton<AssistantPace>();
+        services.AddSingleton<AssistantTurns>();
+        services.AddScoped<AssistantNote>();
+        services.AddScoped<AssistantGate>();
     }
 
-    /// <summary>
-    /// Prospera's tools for AI assistants (<c>Mcp/</c>) are left out on purpose: Foyer's one server has none of them yet (<see cref="IModule.Tools"/>).
-    /// </summary>
+    /// <summary>They run in Foyer's front, wherever Prospera does, so they have only what <see cref="AddClient"/> adds. <see cref="AssistantGate"/> stands before every one.</summary>
+    public IReadOnlyList<Type> Tools => McpSetup.Tools;
+    public string ToolsGuide => McpSetup.Guide;
+
     public void Map(IEndpointRouteBuilder routes)
     {
         routes.MapGrpcService<PeopleGrpcService>();

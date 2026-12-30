@@ -1,9 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Reflection;
 using System.Text.Json;
 using Foyer.Tests;
-using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Prospera.Contracts.V1;
@@ -13,8 +11,8 @@ using Prospera.Server.Auth;
 namespace Prospera.IntegrationTests;
 
 /// <summary>
-/// Foyer's own assistants (ADR-0006) and Prospera. They have no tools of it yet, and search and "Needs a look" tell them nothing. What a tool could
-/// call is held in Prospera's own API: a marked method, while everyone in the household agrees, and nothing else. The few that change something need their person's permission too.
+/// Foyer's own assistants (ADR-0006) and Prospera, in one container and in two. Its tools answer once their person let one in and everyone in the household agrees; search and "Needs a look" tell it nothing.
+/// What a tool could call is held in Prospera's own API too: a marked method, and nothing else. The few that change something need their person's permission as well.
 /// </summary>
 [Collection(ArrangementCollection.Name)]
 public class FoyerAssistantTests(Services services)
@@ -32,16 +30,61 @@ public class FoyerAssistantTests(Services services)
     [
         (HttpMethod.Get, "me", "GetMe"), (HttpMethod.Post, "me:link", "LinkMe"), (HttpMethod.Post, "people", "CreatePerson"), (HttpMethod.Get, "assistant", "GetAssistantAccess"),
         (HttpMethod.Post, "assistant:allow", "AllowAssistant"), (HttpMethod.Post, "assistant:stop", "StopAssistant"), (HttpMethod.Get, "transactions", "ListTransactions"),
-        (HttpMethod.Post, "search", "Search"), (HttpMethod.Get, "rules", "ListRules"), (HttpMethod.Post, "rules:apply", "ApplyRules"), (HttpMethod.Get, "changes", "ListChanges"), (HttpMethod.Get, "imports", "ListImports"),
+        (HttpMethod.Post, "search", "Search"), (HttpMethod.Get, "rules", "ListRules"), (HttpMethod.Post, "rules:apply", "ApplyRules"), (HttpMethod.Post, "rules:count", "CountRuleMatches"), (HttpMethod.Get, "changes", "ListChanges"), (HttpMethod.Get, "imports", "ListImports"),
     ];
 
-    [Fact]
-    public void It_gives_them_no_tools_yet_and_nothing_to_find()
+    /// <summary>In two containers the tools run where Prospera's database isn't.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Its_tools_answer_once_their_person_and_everyone_in_the_household_agrees(bool split)
     {
-        Foyer.IModule module = new ProsperaModule();
-        Assert.Empty(module.Tools);
-        Assert.Null(module.ToolsGuide);
-        Assert.DoesNotContain(typeof(ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()), m => m.GetCustomAttribute<Foyer.RpcAttribute>() is not null);
+        await using var foyer = await StartAsync(split);
+        using var person = await SetUpAsync(foyer);
+        await using var helper = await ConnectAsync(foyer);
+
+        Assert.DoesNotContain(await helper.ListToolsAsync(cancellationToken: Ct), t => t.Name == "list_accounts");
+        await RefusedAsync("list_accounts", "haven't let you", []);
+        await LetAsync(helper, person);
+        await RefusedAsync("list_accounts", "Not everyone in the household", []);
+        await RefusedAsync("add_category", "Not everyone in the household", Pets());
+        await RefusedAsync("add_rule", "Not everyone in the household", new() { ["text"] = Word, ["category"] = Guid.NewGuid().ToString() });
+        await AgreeAsync(person);
+
+        var accounts = await SayAsync(helper, "list_accounts");
+        Assert.Contains("\"name\":\"ZQGROC Everyday\"", accounts, StringComparison.Ordinal);
+        Assert.DoesNotContain("Harbour Bank", accounts, StringComparison.Ordinal);
+        Assert.DoesNotContain("4821", accounts, StringComparison.Ordinal);
+        foreach (var tool in (string[])["get_overview", "get_budget", "list_goals", "get_net_worth", "get_forecast", "list_what_ifs", "list_categories"])
+        {
+            Assert.DoesNotContain("ZQGROC CORNER", await SayAsync(helper, tool), StringComparison.Ordinal);
+        }
+
+        var id = JsonDocument.Parse(await SayAsync(helper, "add_category", Pets())).RootElement.GetProperty("id").GetString();
+        var held = await SayAsync(helper, "add_rule", new() { ["text"] = Word, ["category"] = id });
+        Assert.Contains("1 payment already here matches.", Assert.Single(await AssistantDoor.AnswerAsync(person)), StringComparison.Ordinal);
+        Assert.Contains("new payments only", await SayAsync(helper, "check_on_call", new() { ["callId"] = held.Split('"')[1] }), StringComparison.Ordinal);
+        Assert.Contains((await person.CallAsync<ListChangesResponse>(HttpMethod.Get, "/prospera/v1/changes")).Changes, c => c.RecordType == "rule" && c.Fields.Any(f => f.Field == "assistant" && f.NewValue == "Helper"));
+
+        // Someone who has never signed in can't agree, so nobody's assistant is told anything.
+        var sam = await person.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/people", new CreatePersonRequest { DisplayName = "Sam" });
+        await RefusedAsync("list_accounts", "Not everyone in the household", []);
+        using (var again = await person.PostAsJsonAsync("/prospera/v1/assistant:allow", new { }, Ct)) Assert.Equal(HttpStatusCode.BadRequest, again.StatusCode);
+        await person.CallAsync<DeletePersonResponse>(HttpMethod.Delete, $"/prospera/v1/people/{sam.Id}");
+        await SayAsync(helper, "list_accounts");
+
+        var calls = (await person.CallAsync<ListAssistantCallsResponse>(HttpMethod.Get, "/prospera/v1/assistant/calls")).Calls;
+        Assert.Equal([false, true, false, true], calls.Where(c => c.Tool == "list_accounts").Select(c => c.Refused));
+        Assert.Equal([false, true], calls.Where(c => c.Tool == "add_rule").Select(c => c.Refused));
+
+        async Task RefusedAsync(string tool, string why, Dictionary<string, object?> with)
+        {
+            var said = await helper.CallToolAsync(tool, with, cancellationToken: Ct);
+            Assert.True(said.IsError == true, tool);
+            Assert.Contains(why, string.Concat(said.Content.OfType<TextContentBlock>().Select(c => c.Text)), StringComparison.Ordinal);
+        }
+
+        static Dictionary<string, object?> Pets() => new() { ["name"] = "Pets", ["group"] = "Animals", ["kind"] = "spending" };
     }
 
     [Theory]
@@ -55,7 +98,6 @@ public class FoyerAssistantTests(Services services)
         await using var helper = await ConnectAsync(foyer);
 
         Assert.DoesNotContain("Prospera", helper.ServerInstructions, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(await helper.ListToolsAsync(cancellationToken: Ct), t => (t.Name + t.Description).Contains("prospera", StringComparison.OrdinalIgnoreCase));
         await ToldNothingAsync(helper);
         await RefusedOutsideToolsAsync(foyer);
 
@@ -140,9 +182,8 @@ public class FoyerAssistantTests(Services services)
         }
     }
 
-    /// <summary>With somewhere to agree, which nobody has yet.</summary>
     private Task<Arrangement> StartAsync(bool split) => Arrangement.StartAsync(services, split, ["prospera"], () => [new ProsperaModule()],
-        s => s.OpenProsperaToAdults().Configure<AssistantOptions>(o => o.Offered = true));
+        s => s.OpenProsperaToAdults());
 
     /// <summary>One person, with an account and a purchase that has no category.</summary>
     private static async Task<HttpClient> SetUpAsync(Arrangement foyer)

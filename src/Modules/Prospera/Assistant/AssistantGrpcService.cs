@@ -12,7 +12,7 @@ using AssistantCall = Prospera.Contracts.V1.AssistantCall;
 
 namespace Prospera.Server.Assistant;
 
-/// <summary>Whether AI assistants are let in, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
+/// <summary>Whether AI assistants are let in, and what they asked for (ADR-0004). For people only, but for the one that writes an assistant's calls down.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class AssistantGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options, ISettings settings) : AssistantService.AssistantServiceBase
@@ -95,6 +95,30 @@ public sealed class AssistantGrpcService(
                     .Select(d => new AssistantCallCount { Day = d.Day.ToProto(), Tool = d.Tool, Calls = d.Calls, Refused = d.Refused }),
             },
         };
+    }
+
+    [AssistantRecords]
+    public override async Task<RecordAssistantCallResponse> RecordAssistantCall(RecordAssistantCallRequest request, ServerCallContext context)
+    {
+        // Also when the assistant has stopped waiting.
+        var ct = CancellationToken.None;
+        if (!current.IsAssistant) throw RpcErrors.PermissionDenied("Only an assistant's calls are written down.");
+        if (Mcp.McpSetup.Find(request.Tool) is null) throw RpcErrors.Invalid("tool", "There is no such tool.");
+        var read = new Fields();
+        var (from, to) = (read.Day("from", request.From), read.Day("to", request.To));
+        read.ThrowIfInvalid();
+        var person = await current.GetAsync(ct);
+        var now = clock.GetUtcNow();
+        var verdict = person is null ? AssistantVerdict.NotLinked
+            : request.Changed || (options.Value.Offered && (await db.AgreementsAsync(ct)).Allow(now)) ? AssistantVerdict.Give : AssistantVerdict.NotAgreed;
+        var refused = request.Refused || verdict != AssistantVerdict.Give;
+        db.AssistantCalls.Add(new()
+        {
+            At = now, PersonId = person?.Id, PersonName = person?.DisplayName ?? "", Tool = request.Tool,
+            From = from, To = to, Rows = refused ? 0 : request.Rows, Refused = refused,
+        });
+        await db.SaveChangesAsync(ct);
+        return new() { Verdict = verdict };
     }
 
     private async Task<AssistantAccess> ReadAsync(CancellationToken ct)

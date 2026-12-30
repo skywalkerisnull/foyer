@@ -75,7 +75,8 @@ service CategoryService {
   }
 
   // Counts the transactions already here whose description has some text, leaving out transfers, so that someone
-  // can be told before a rule is added. It adds nothing, and says only how many.
+  // can be told before a rule is added. It adds nothing, and says only how many. An assistant's token is refused here: only the question Foyer
+  // puts to its person may ask, with a word for that one text that only Prospera's own code can make.
   rpc CountRuleMatches(CountRuleMatchesRequest) returns (CountRuleMatchesResponse) {
     option (google.api.http) = {
       post: "/v1/rules:count"

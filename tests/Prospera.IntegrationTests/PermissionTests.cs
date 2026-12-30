@@ -29,7 +29,7 @@ public class PermissionTests(Services services)
         SuggestEnvelopes
         RunForecast PreviewSharing CheckPrices CompareScenarios TryChanges Search
         ListFeedProviders ListBankFeeds GetBankFeedAccount ListPendingPayments
-        LinkMe AllowAssistant StopAssistant
+        LinkMe AllowAssistant StopAssistant RecordAssistantCall
         """;
 
     private const string Changes = """

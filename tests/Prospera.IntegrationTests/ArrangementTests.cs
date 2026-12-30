@@ -605,7 +605,7 @@ public class ArrangementTests(Services services)
         foreach (var page in (string[])[await child.GetStringAsync("/", Ct), await FoundAsync(child)]) Assert.DoesNotContain("/prospera/", page.Replace("/prospera/_assets/", "", StringComparison.Ordinal), StringComparison.Ordinal);
     }
 
-    /// <summary>Prospera's own tools for AI assistants have no address here, and nobody is asked to agree to anything.</summary>
+    /// <summary>Prospera's tools for AI assistants are at Foyer's one address and have none of their own. Everyone can be asked to agree to them.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -620,7 +620,7 @@ public class ArrangementTests(Services services)
         var routes = foyer.Of("prospera").Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Select(e => e.RoutePattern.RawText ?? "").ToList();
         Assert.Contains(routes, r => r.Contains("prospera/v1/", StringComparison.Ordinal));
         Assert.DoesNotContain(routes, r => r.Contains("prospera/mcp", StringComparison.OrdinalIgnoreCase));
-        Assert.False((await api.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant")).Available);
+        Assert.True((await api.CallAsync<AssistantAccess>(HttpMethod.Get, "/prospera/v1/assistant")) is { Available: true, On: false });
     }
 
     /// <summary>What was typed, looked for or quoted by a failure is in nobody's log: the front's no more than the part's.</summary>

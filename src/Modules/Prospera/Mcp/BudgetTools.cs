@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 using Prospera.Contracts.V1;
 using Prospera.Server.Forecasts;
@@ -32,11 +33,12 @@ internal sealed record GoalAhead(bool Estimate, string? ReachedOn, Money ShortBy
 
 /// <summary>The budget, what is due and the goals.</summary>
 [McpServerToolType]
-internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, HouseholdClock clock, HomeChoices home)
+internal sealed class BudgetTools(ProsperaApiClient api, AssistantGate gate, AssistantNote note, HouseholdClock clock, HomeChoices home)
 {
+    [Rpc("ListPeople", "ListBudgets", "RecordAssistantCall")]
     [McpServerTool(Name = "get_overview", Title = "Overview", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Start here. Today's date where the household lives, the people and the budgets with their ids, and what you can and can't see and change.")]
-    public async Task<Overview> OverviewAsync(CancellationToken ct)
+    public Task<Answer<Overview>> OverviewAsync(RequestContext<CallToolRequestParams> call, CancellationToken ct) => gate.RunAsync<Overview>(call, async () =>
     {
         var people = (await api.ListPeopleAsync(ct)).Select(p => new PersonNamed(p.Id, Said.Name(p.DisplayName))).ToList();
         var budgets = (await api.ListBudgetsAsync(ct)).Select(b => new BudgetNamed(b.Id, Said.Name(b.Name))).ToList();
@@ -45,15 +47,16 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
             ["budgets and what is safe to spend", $"bills, income and whether they are paid: up to {SpanText.Days(home.Get(ProsperaSettings.LateFor))} after the date one is late, then missed", "goals", "accounts and balances", "net worth", "spending by category", $"the forecast and what-ifs, {Horizons.Words(Horizons.Offered(home))} ahead"],
             ["add a category", "rename a category or move it to another group", "add a rule that puts new payments with some text in a category"],
             ["single transactions and their descriptions", "notes", "account numbers and banks", "which shares are held, trades, what they cost and gains", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "changing anything else, or deleting or archiving anything"]);
-    }
+    });
 
+    [Rpc("ListBudgets", "GetBudgetPeriod", "RecordAssistantCall")]
     [McpServerTool(Name = "get_budget", Title = "Budget", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("One budget for this week so far, or for a whole month that is over: each envelope's amount and what was spent, income and bills so far and planned. "
         + "This week also has what is left in each envelope, and how much is safe to spend until the next pay and how that was worked out. Earlier weeks and this month so far can't be asked about.")]
-    public async Task<BudgetFigures> BudgetAsync(
+    public Task<Answer<BudgetFigures>> BudgetAsync(RequestContext<CallToolRequestParams> call,
         [Description("The budget's id from get_overview. Leave out for the joint budget.")] string budget = "",
         [Description("A month that is over, YYYY-MM. Leave out for this week, which starts on the day the home chose.")] string month = "",
-        CancellationToken ct = default)
+        CancellationToken ct = default) => gate.RunAsync<BudgetFigures>(call, async () =>
     {
         // One kind of stretch for what is over. With weeks too, a month less its weeks is a day or two; and what an envelope carried
         // over or had left is a running total up to that day.
@@ -76,12 +79,13 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
             period.WeeklyPlan is { } plan
                 ? new(Said.Money(plan.IncomeCents), Said.Money(plan.ContributionsInCents), Said.Money(plan.ContributionsOutCents), Said.Money(plan.EnvelopesCents), Said.Money(plan.NotGivenAJobCents)) : null,
             period.SafeToSpend is { } safe ? Safe(safe, home.Get(ProsperaSettings.SafeWindow)) : null);
-    }
+    });
 
+    [Rpc("ListOccurrences", "ListAccounts", "RecordAssistantCall")]
     [McpServerTool(Name = "list_bills", Title = "Bills and income", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The bills, income and regular transfers due between two dates, and whether each is paid, due, late (get_overview says for how long), missed or skipped. Amounts are what was planned: positive for money in, negative for money out. Income is after tax.")]
-    public async Task<BillList> BillsAsync(
-        [Description("The first date, YYYY-MM-DD.")] string from, [Description("The last date, YYYY-MM-DD, at most 12 months later.")] string to, CancellationToken ct)
+    public Task<Answer<BillList>> BillsAsync(RequestContext<CallToolRequestParams> call,
+        [Description("The first date, YYYY-MM-DD.")] string from, [Description("The last date, YYYY-MM-DD, at most 12 months later.")] string to, CancellationToken ct) => gate.RunAsync<BillList>(call, async () =>
     {
         var (first, last) = Said.ReadPeriod(note, from, to);
         var due = await api.ListOccurrencesAsync(new() { From = first, To = last }, ct);
@@ -90,11 +94,12 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
         return new(Said.Day(first), Said.Day(last),
             [.. due.Select(o => new BillDue(o.ItemId, Said.Name(o.Name), Said.Kind(o.Kind), Said.Day(o.Due), Said.Money(o.PlannedCents), Said.Words(o.State),
                 accounts.GetValueOrDefault(o.AccountId, ""), accounts.GetValueOrDefault(o.OtherAccountId)))]);
-    }
+    });
 
+    [Rpc("ListGoalProgress", "RecordAssistantCall")]
     [McpServerTool(Name = "list_goals", Title = "Goals", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("The household's goals in their order: an amount to save, or a debt to bring down. How far along each is, and an estimate of when it is reached. The estimate leaves out what goes into super from pay, and all tax.")]
-    public async Task<GoalList> GoalsAsync(CancellationToken ct)
+    public Task<Answer<GoalList>> GoalsAsync(RequestContext<CallToolRequestParams> call, CancellationToken ct) => gate.RunAsync<GoalList>(call, async () =>
     {
         var answer = await api.ListGoalProgressAsync(ct: ct);
         note.Rows = answer.Goals.Count;
@@ -102,7 +107,7 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
             [.. answer.Goals.Select(g => new GoalFigures(
                 Said.Name(g.Goal.Name), g.IsDebt ? "pay down to" : "save", Said.Money(g.Goal.TargetCents), Said.DayOrNone(g.Goal.TargetDate), Said.Money(g.NowCents), Said.Percent(g.ProgressBp),
                 Said.Words(g.Status), new(true, Said.DayOrNone(g.ReachedDate), Said.Money(g.ShortCents), Said.Money(g.ExtraWeeklyCents))))]);
-    }
+    });
 
     private static SafeFigures Safe(SafeToSpend safe, int ahead)
     {
