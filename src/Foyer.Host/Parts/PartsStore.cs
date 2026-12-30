@@ -171,7 +171,9 @@ public sealed class PartsUnknownException(Exception? why) : Exception("The datab
 /// <summary>Says every few seconds that the parts here are running, and says so when they stop.</summary>
 internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvider clock, ILogger<Heartbeat> log) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stopping)
+    protected override Task ExecuteAsync(CancellationToken stopping) => BackgroundWork.UntilStoppedAsync(WorkAsync(stopping), stopping);
+
+    private async Task WorkAsync(CancellationToken stopping)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
         var beats = new Beats(settings, clock);
@@ -182,7 +184,7 @@ internal sealed class Heartbeat(PartsStore parts, ISettings settings, TimeProvid
             {
                 await parts.BeatAsync(stopping);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (!stopping.IsCancellationRequested)
             {
                 log.LogWarning(ex, "Couldn't record that these parts are running. Trying again shortly.");
             }

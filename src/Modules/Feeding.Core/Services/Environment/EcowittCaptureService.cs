@@ -36,11 +36,18 @@ public sealed class EcowittCaptureService : BackgroundService
         _logger.LogInformation("Ecowitt capture every {Min} min from {Url}.", _options.PollMinutes, _options.BaseUrl);
 
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, _options.PollMinutes)));
-        do
+        try
         {
-            await CaptureAsync(stoppingToken);
+            do
+            {
+                await CaptureAsync(stoppingToken);
+            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Shutting down.
+        }
     }
 
     private async Task CaptureAsync(CancellationToken ct)

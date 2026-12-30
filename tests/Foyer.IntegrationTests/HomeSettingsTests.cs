@@ -66,14 +66,14 @@ public sealed class HomeSettingsTests(Services services)
         {
             // The part's own container asks what's new every two seconds.
             var page = await alex.GetStringAsync(path, Ct);
-            for (var i = 0; i < 40 && !page.Contains("data-clock=\"24\"", StringComparison.Ordinal); i++)
+            for (var i = 0; i < 40 && !(page.Contains("data-clock=\"24\"", StringComparison.Ordinal) && IsBetaFirst(page)); i++)
             {
                 await Task.Delay(150, Ct);
                 page = await alex.GetStringAsync(path, Ct);
             }
 
             Assert.Contains("data-clock=\"24\"", page, StringComparison.Ordinal);
-            Assert.InRange(page.IndexOf("data-to=\"beta\"", StringComparison.Ordinal), 1, page.IndexOf("data-to=\"alpha\"", StringComparison.Ordinal));
+            Assert.True(IsBetaFirst(page), $"The order chosen isn't that of {path}.");
         }
 
         await ConnectionTests.PostAsync(alex, "/settings/yours", ("id", "home.clock"), ("value", "12"));
@@ -81,6 +81,9 @@ public sealed class HomeSettingsTests(Services services)
         // A child isn't asked for an order: it would name what's closed to them.
         using var child = await foyer.ApiAsync("child");
         Assert.DoesNotContain("home.parts_order", await child.GetStringAsync("/v1/people/me/settings", Ct), StringComparison.Ordinal);
+
+        // The two were saved one after the other, so the container may have asked in between.
+        static bool IsBetaFirst(string page) => page.IndexOf("data-to=\"beta\"", StringComparison.Ordinal) is > 0 and var beta && beta < page.IndexOf("data-to=\"alpha\"", StringComparison.Ordinal);
     }
 
     [Fact]

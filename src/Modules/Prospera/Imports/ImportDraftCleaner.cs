@@ -13,7 +13,9 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
     /// <summary>A draft uploaded at or before this moment has had its time.</summary>
     public static DateTimeOffset Expiry(TimeProvider clock, ISettings settings) => clock.GetUtcNow() - TimeSpan.FromHours(settings.Get(ProsperaSettings.DraftsKept));
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         while (true)
         {

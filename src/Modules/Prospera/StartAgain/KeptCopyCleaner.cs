@@ -10,7 +10,9 @@ namespace Prospera.Server.StartAgain;
 /// </summary>
 internal sealed class KeptCopyCleaner(IServiceProvider services, TimeProvider clock, ILogger<KeptCopyCleaner> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(10), clock);
         do

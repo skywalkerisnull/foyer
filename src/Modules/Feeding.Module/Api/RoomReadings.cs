@@ -17,7 +17,9 @@ internal sealed class RoomReadings(IParts parts, IFeatures features, IServiceSco
     private TimeSpan Every => TimeSpan.FromMinutes(ways.Get(FeedingSettings.RoomEvery));
     private bool lost;
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         TimeSpan every;
         try

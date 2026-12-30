@@ -167,7 +167,7 @@ internal sealed class SentNotificationsTidy(IServiceScopeFactory scopes, ISettin
                 {
                     await RoundAsync(stoppingToken);
                 }
-                catch (Exception e) when (e is not OperationCanceledException)
+                catch (Exception e) when (!stoppingToken.IsCancellationRequested)
                 {
                     log.LogWarning(e, "Couldn't forget old notifications; trying again next hour");
                 }
