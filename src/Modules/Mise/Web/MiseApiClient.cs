@@ -159,6 +159,15 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:serveTime",
             new SetMealEntryServeTimeRequest { ServeTime = serveTime }, ct);
 
+    /// <summary>Puts an early part of a meal on a day at a time (HH:mm); an empty day puts it back where the plan would have it.</summary>
+    public Task<MealEntry> MoveMealPartAsync(string id, int number, string date, string time, CancellationToken ct = default) =>
+        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}/parts/{number}:move", new MoveMealPartRequest { Id = id, Number = number, Date = date, Time = time }, ct);
+
+    /// <summary>Says an early part of a meal is done (just now, or <paramref name="at"/>), or not after all.</summary>
+    public Task<MealEntry> SetMealPartDoneAsync(string id, int number, bool done, DateTimeOffset? at = null, CancellationToken ct = default) =>
+        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}/parts/{number}:done",
+            new SetMealPartDoneRequest { Id = id, Number = number, Done = done, DoneTime = at is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null }, ct);
+
     /// <summary>Sets how heavy a planned roast is (grams) and how well done; 0 grams clears both. A dish's id sets the dish's own.</summary>
     public Task<MealEntry> SetMealEntryRoastAsync(string id, int weightGrams, Mise.Contracts.Cooking.V1.Doneness doneness, CancellationToken ct = default) =>
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:roast",
@@ -335,14 +344,14 @@ public sealed class MiseApiClient(HttpClient http)
 
     public Task<CookPlan> GetCookPlanAsync(string recipeId, int servings, int weightGrams, Doneness doneness,
         DateTimeOffset? serveTime, DateTimeOffset? startTime, CancellationToken ct = default, string? mealEntryId = null, int dishServings = 0,
-        IngredientPicks? picks = null, IReadOnlyList<DishPicks>? dishPicks = null, IReadOnlyList<AdHocDish>? extraDishes = null)
+        IngredientPicks? picks = null, IReadOnlyList<DishPicks>? dishPicks = null, IReadOnlyList<AdHocDish>? extraDishes = null, int startPart = 0)
     {
         // Picks for the meal's dishes, and dishes cooked with it, can't ride in a query string: the same call as a POST.
         if ((dishPicks is { Count: > 0 } && !string.IsNullOrEmpty(mealEntryId)) || extraDishes is { Count: > 0 })
         {
             var body = new GetCookPlanRequest
             {
-                RecipeId = recipeId, Servings = servings, WeightGrams = weightGrams, Doneness = doneness, MealEntryId = mealEntryId ?? "", DishServings = dishServings, Picks = picks,
+                RecipeId = recipeId, Servings = servings, WeightGrams = weightGrams, Doneness = doneness, MealEntryId = mealEntryId ?? "", DishServings = dishServings, Picks = picks, StartPart = startPart,
                 ServeTime = serveTime is { } s ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(s) : null,
                 StartTime = startTime is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null,
             };
@@ -357,6 +366,7 @@ public sealed class MiseApiClient(HttpClient http)
         if (serveTime is { } serve) url += "&serveTime=" + Rfc3339(serve);
         if (startTime is { } start) url += "&startTime=" + Rfc3339(start);
         if (!string.IsNullOrEmpty(mealEntryId)) url += $"&mealEntryId={Uri.EscapeDataString(mealEntryId)}&dishServings={dishServings}";
+        if (startPart > 0) url += $"&startPart={startPart}";
         // Nothing picked still has to say so: one blank name, which matches no line.
         if (picks is not null) url += string.Concat((picks.Names.Count == 0 ? [""] : picks.Names).Select(n => "&picks.names=" + Uri.EscapeDataString(n)));
         return SendAsync<CookPlan>(HttpMethod.Get, url, null, ct);

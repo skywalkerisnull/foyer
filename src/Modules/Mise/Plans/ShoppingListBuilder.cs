@@ -17,7 +17,15 @@ public static class ShoppingListBuilder
     /// <paramref name="Picks"/> uses are bought (null: the recipe's defaults; see <see cref="IngredientPicking"/>).
     /// </summary>
     public sealed record PlannedRecipe(string Title, int RecipeServings, int PlannedServings, IReadOnlyList<Ingredient> Ingredients, string EntryId = "",
-        Guid? RecipeId = null, IngredientPicks? Picks = null);
+        Guid? RecipeId = null, IngredientPicks? Picks = null)
+    {
+        /// <summary>Of its lines (by place), the only ones this list buys; null for all. The rest are on the list of the week their part of the cooking is in.</summary>
+        public Func<int, bool>? Buys { get; init; }
+
+        /// <summary>The day the meal needs them; a line an early part uses is needed on its own.</summary>
+        public DateOnly? On { get; init; }
+        public IReadOnlyDictionary<int, DateOnly>? EarlierOn { get; init; }
+    }
 
     // Units that merge: each maps to its family's base unit and the factor to get there.
     private static readonly Dictionary<string, (string Base, decimal Factor)> Convertible = new(StringComparer.OrdinalIgnoreCase)
@@ -33,8 +41,11 @@ public static class ShoppingListBuilder
         foreach (var recipe in recipes)
         {
             var factor = recipe.RecipeServings < 1 ? 1m : (decimal)recipe.PlannedServings / recipe.RecipeServings;
-            foreach (var ingredient in IngredientPicking.Used(recipe.Ingredients, recipe.Picks))
+            var used = IngredientPicking.Used(recipe.Ingredients, recipe.Picks).ToHashSet(ReferenceEqualityComparer.Instance);
+            for (var place = 0; place < recipe.Ingredients.Count; place++)
             {
+                var ingredient = recipe.Ingredients[place];
+                if (!used.Contains(ingredient) || recipe.Buys?.Invoke(place) == false) continue;
                 var key = Key(ingredient.Name);
                 if (key.Length == 0) continue;
                 // Lines bought as the same product are one item, whatever the recipes call it; the same ingredient bought as
@@ -50,6 +61,8 @@ public static class ShoppingListBuilder
                 (product == products.For(null, ingredient.Name) ? acc.Keys : acc.OwnKeys).Add(key);
 
                 acc.Recipes.Add(recipe.Title);
+                if (recipe.EarlierOn?.TryGetValue(place, out var early) == true) acc.EarlyOn = acc.EarlyOn is { } first && first < early ? first : early;
+                else if (recipe.On is { } on) acc.On = acc.On is { } first && first < on ? first : on;
                 Share? share = null;
                 if (recipe.EntryId.Length > 0 && !acc.Shares.TryGetValue(recipe.EntryId, out share))
                 {
@@ -82,6 +95,8 @@ public static class ShoppingListBuilder
             .Select(a =>
             {
                 var item = new ShoppingItem { Key = a.Key, Name = a.Name, HasUnquantified = a.Unquantified, Product = Product(a, tablespoon) };
+                // Said only when nothing else needs it sooner.
+                if (a.EarlyOn is { } early && !(a.On <= early)) item.NeededBy = Weeks.ToText(early);
                 item.Amounts.AddRange(a.Amounts.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => Display(kv.Key, kv.Value)));
                 item.RecipeTitles.AddRange(a.Recipes.Order(StringComparer.Ordinal));
                 item.EntryIds.AddRange(a.Entries);
@@ -161,6 +176,9 @@ public static class ShoppingListBuilder
         public string Name { get; } = name;
         public ChosenProduct? Product { get; } = product;
         public bool Unquantified { get; set; }
+        /// <summary>The first day an early part uses it, and the first day a meal of its own day does.</summary>
+        public DateOnly? EarlyOn { get; set; }
+        public DateOnly? On { get; set; }
         public Dictionary<string, decimal> Amounts { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Recipes { get; } = new(StringComparer.Ordinal);
         public List<string> Entries { get; } = [];

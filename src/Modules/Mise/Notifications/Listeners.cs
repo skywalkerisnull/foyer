@@ -22,13 +22,14 @@ public sealed class Listeners(MiseDbContext db, INotifier notifier)
     /// <summary>Takes it off everyone's list. Once a change is saved this isn't stopped by whoever asked for it leaving.</summary>
     public Task WithdrawAsync(string about, string? occasion = null) => notifier.WithdrawAsync(MiseModule.Id, about, occasion, CancellationToken.None);
 
-    /// <summary>Nothing's left to start or thaw for these meals.</summary>
+    /// <summary>Nothing's left to start, thaw or get ready for these meals.</summary>
     public async Task WithdrawMealsAsync(IEnumerable<Guid> meals)
     {
         foreach (var meal in meals)
         {
             await WithdrawAsync(MealNotices.Start(meal));
             await WithdrawAsync(MealNotices.Thaw(meal));
+            await WithdrawAsync(MealNotices.Part(meal));
         }
     }
 }

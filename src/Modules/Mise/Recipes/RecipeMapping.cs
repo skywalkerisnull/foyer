@@ -51,6 +51,10 @@ internal static class RecipeMapping
             StepTimingKind.Fixed => new StepTiming { Kind = kind, Minutes = s.TimingMinutes },
             StepTimingKind.PerKg => new StepTiming { Kind = kind, MinutesPerKg = (double)s.MinutesPerKg, PlusMinutes = s.PlusMinutes },
             StepTimingKind.RoastGuide => new StepTiming { Kind = kind, RoastStage = (RoastStage)s.RoastStage },
+            StepTimingKind.LongWait => new StepTiming
+            {
+                Kind = kind, WaitMinutes = s.WaitMinutes, ShortestMinutes = s.WaitShortest, LongestMinutes = s.WaitLongest, WaitPlace = (WaitPlace)s.WaitPlace, PartName = s.PartName,
+            },
             _ => new StepTiming { Kind = StepTimingKind.None },
         };
     }
@@ -104,6 +108,7 @@ internal static class RecipeMapping
                     step.MinutesPerKg = old.MinutesPerKg;
                     step.PlusMinutes = old.PlusMinutes;
                     step.RoastStage = old.RoastStage;
+                    (step.WaitMinutes, step.WaitShortest, step.WaitLongest, step.WaitPlace, step.PartName) = (old.WaitMinutes, old.WaitShortest, old.WaitLongest, old.WaitPlace, old.PartName);
                     step.Appliance = old.Appliance;
                     step.Celsius = old.Celsius;
                 }
@@ -139,6 +144,11 @@ internal static class RecipeMapping
             case StepTimingKind.RoastGuide:
                 step.TimingKind = (short)StepTimingKind.RoastGuide;
                 step.RoastStage = (short)(t.RoastStage == RoastStage.Unspecified ? RoastStage.Oven : t.RoastStage);
+                break;
+            case StepTimingKind.LongWait:
+                var wait = Cooking.LongWait.Of(t)!;
+                step.TimingKind = (short)StepTimingKind.LongWait;
+                (step.WaitMinutes, step.WaitShortest, step.WaitLongest, step.WaitPlace, step.PartName) = (wait.Minutes, wait.Shortest, wait.Longest, (short)t.WaitPlace, t.PartName.Trim());
                 break;
             default:
                 step.TimingKind = (short)StepTimingKind.None;

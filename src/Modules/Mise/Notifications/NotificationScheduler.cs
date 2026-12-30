@@ -12,11 +12,11 @@ namespace Mise.Server.Notifications;
 /// <summary>
 /// Works out which timed notifications are due at a moment and sends them (each once, through the log in
 /// <see cref="INotifier"/>): start-by for today's and tomorrow's planned meals with a serve time, worked back
-/// with the same planner the Cook tab uses; thaw reminders for planned freezer meals, by each person's lead; and, for
+/// with the same planner the Cook tab uses; the parts of a meal done days before it, the same way; thaw reminders for planned freezer meals, by each person's lead; and, for
 /// active cook sessions and kitchen timers, timers that are done and heat changes that are due.
 /// </summary>
 public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners, MealServings servings, CookSessionStore sessions,
-    IZones zones, ISettings settings, ILogger<NotificationScheduler> log)
+    MealParts parts, IZones zones, ISettings settings, ILogger<NotificationScheduler> log)
 {
     private const short Planned = (short)MealEntryStatus.Planned;
 
@@ -29,6 +29,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var sent = 0;
         sent += await StartByAsync(now, today, zone, ct);
+        sent += await EarlyStepsAsync(now, today, zone, ct);
         sent += await ThawAsync(now, today, zone, ct);
         sent += await CookingAsync(now, zone, ct);
         return sent;
@@ -40,7 +41,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         if (listening.Count == 0) return 0;
         var kind = NotificationKinds.StartBy with { GoodFor = settings.Get(MiseSettings.StartByWorth) };
         var grace = NotificationRules.Grace(kind);
-        var meals = await ToCook().Include(m => m.Eaters).Include(m => m.Cooks).Include(m => m.FreezerBatch)
+        var meals = await (await ToCookAsync(ct)).Include(m => m.Eaters).Include(m => m.Cooks).Include(m => m.FreezerBatch)
             .Where(m => m.Date >= today && m.Date <= today.AddDays(1) && m.WithEntryId == null
                 // A freezer meal is started by the recipe that finishes it; with none there's nothing to start.
                 && ((m.Kind == (short)MealKind.Recipe && m.RecipeId != null) || (m.Kind == (short)MealKind.Freezer && m.FreezerBatch!.FinishRecipeId != null))
@@ -77,15 +78,57 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
             }
 
             // Taken off, moved, or started while it was being said: whoever did that had nothing to withdraw yet.
-            if (sent > before && !await ToCook().AnyAsync(m => m.Id == meal.Id && m.Date == meal.Date && m.ServeTime == meal.ServeTime, ct)) await listeners.WithdrawAsync(MealNotices.Start(meal.Id));
+            if (sent > before && !await (await ToCookAsync(ct)).AnyAsync(m => m.Id == meal.Id && m.Date == meal.Date && m.ServeTime == meal.ServeTime, ct)) await listeners.WithdrawAsync(MealNotices.Start(meal.Id));
         }
 
         return sent;
     }
 
-    /// <summary>Planned, and neither cooked nor being cooked: cook mode says what's next. A dish is cooked with its meal.</summary>
-    private IQueryable<MealEntryEntity> ToCook() => db.MealEntries.AsNoTracking().Where(m => m.Status == Planned && !m.Cooked
-        && !db.CookSessions.Any(s => s.MealEntryId != null && (s.MealEntryId == m.Id || s.MealEntryId == m.WithEntryId) && s.State == CookSessionEntity.Active));
+    /// <summary>The parts of meals that are done days before them: each is told once for the time it's at, and again only when that changes.</summary>
+    private async Task<int> EarlyStepsAsync(DateTimeOffset now, DateOnly today, TimeZoneInfo zone, CancellationToken ct)
+    {
+        var listening = await listeners.OfAsync(NotificationKinds.EarlySteps, ct);
+        if (listening.Count == 0) return 0;
+        var kind = NotificationKinds.EarlySteps with { GoodFor = settings.Get(MiseSettings.EarlyStepsWorth) };
+        var meals = await parts.BetweenAsync(today, today.AddDays(LongWait.DaysAhead), ct, now);
+        if (meals.Count == 0) return 0;
+        var toCook = (await (await ToCookAsync(ct)).Where(m => m.Date >= today).Select(m => m.Id).ToListAsync(ct)).ToHashSet();
+        var sent = 0;
+        foreach (var meal in meals.Where(m => toCook.Contains(m.Entry.Id)))
+        {
+            // Too late for it is for the plan to say; the ones after the next wait for it.
+            if (meal.Next is not { } next || meal.Times.ReadyAt is not null) continue;
+            var time = meal.Times.Parts[next];
+            var before = sent;
+            foreach (var person in NotificationRules.Recipients([.. MealParts.CooksOf(meal.Entry).Select(c => c.PersonId)], listening.Keys))
+            {
+                var due = time.Start.AddMinutes(-settings.Get(MiseSettings.EarlyStepsAhead, Whom.Person(listening[person].Subject)));
+                if (!NotificationRules.IsDue(due, now, NotificationRules.Grace(kind) + (time.Start - due))) continue;
+                using var words = Wording.For(settings, Whom.Person(listening[person].Subject));
+                var date = parts.DayOf(time.Start);
+                var long_ = meal.Recipe.Method.Where(s => s.Timing?.Kind == Contracts.Recipes.V1.StepTimingKind.LongWait).ElementAt(next).Timing;
+                var minutes = (int)Math.Round((time.End - time.Start).TotalMinutes);
+                var payload = new Notice(WaitText.PartTitle(meal.Names[next], next + 1, meal.Recipe.Title, meal.Entry.Date, today),
+                    $"At {NotificationRules.Clock(time.Start, zone)}{(minutes > 0 ? $", about {Time.Format(minutes)}" : "")}. Then {WaitText.Length(long_)}.",
+                    $"/mise/plan/{Weeks.ToText(date)}/day/{Weeks.ToText(date)}", $"part-{meal.Entry.Id}", MealNotices.Part(meal.Entry.Id), $"{next + 1}@{time.Start.UtcDateTime:O}");
+                if (await listeners.SendOnceAsync(listening[person], kind, $"{meal.Entry.Id}:{next + 1}", NotificationRules.ByTheClock(time.Start, zone), payload, ct)) sent++;
+            }
+
+            // Done, moved or taken off while it was being said: whoever did that had nothing to withdraw yet.
+            if (sent == before) continue;
+            var still = await (await ToCookAsync(ct)).Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks).Include(m => m.FreezerBatch).AsSplitQuery().Where(m => m.Id == meal.Entry.Id).ToListAsync(ct);
+            if ((await parts.ForAsync(still, ct, now)).GetValueOrDefault(meal.Entry.Id) is not { } same || same.Next != next || same.Times.Parts[next].Start != time.Start) await listeners.WithdrawAsync(MealNotices.Part(meal.Entry.Id));
+        }
+
+        return sent;
+    }
+
+    /// <summary>Planned, and neither cooked nor being cooked: cook mode says what's next. A dish is cooked with its meal. One resting between its parts isn't being cooked.</summary>
+    private async Task<IQueryable<MealEntryEntity>> ToCookAsync(CancellationToken ct)
+    {
+        var cooking = (await sessions.BeingCookedAsync(ct)).ToList();
+        return db.MealEntries.AsNoTracking().Where(m => m.Status == Planned && !m.Cooked && !cooking.Contains(m.Id) && (m.WithEntryId == null || !cooking.Contains(m.WithEntryId.Value)));
+    }
 
     /// <summary>The first thing to do for a meal served at <paramref name="serve"/>, as the Cook tab works it out; null when it can't (a roast with no weight kept).</summary>
     private async Task<TimelineRow?> StartAsync(MealEntryEntity meal, int mealServings, DateTimeOffset serve, TimeZoneInfo zone, DateTimeOffset now, CancellationToken ct)
@@ -107,8 +150,12 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         {
             var (dishes, _) = await CookPlanSource.DishesAsync(db, meal.Id, liked, ct);
             var each = mealServings > 0 ? mealServings : recipe.Servings;
-            var plan = CookPlanner.Together(input, [.. dishes.Select(d => CookPlanSource.Input(input, d, each))]);
-            return CookPlanText.Rows(plan, profile, zone).FirstOrDefault();
+            input = input with { Days = MealParts.Days(settings, zone, null) };
+            List<CookPlanInput> others = [.. dishes.Select(d => CookPlanSource.Input(input, d, each))];
+            var plan = CookPlanner.Together(input, others);
+            // Over days, only its last part is for today: the ones before it were told of on their own days.
+            if (plan.Parts.Count > 0) plan = CookOverDays.Plan(input, others, plan.Steps.Max(s => s.Part), null)?.Plan ?? plan;
+            return CookPlanText.NextStart(plan, profile, zone);
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException)
         {
@@ -122,7 +169,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
         var listening = await listeners.OfAsync(NotificationKinds.Thaw, ct);
         if (listening.Count == 0) return 0;
         var kind = NotificationKinds.Thaw with { GoodFor = settings.Get(MiseSettings.ThawWorth) };
-        var meals = await ToCook().Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks)
+        var meals = await (await ToCookAsync(ct)).Include(m => m.Cooks).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .Where(m => m.Date >= today && m.Date <= today.AddDays(NotificationLead.MaxDays) && m.Kind == (short)MealKind.Freezer)
             .AsSplitQuery()
             .ToListAsync(ct);
@@ -145,7 +192,7 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
                 if (await listeners.SendOnceAsync(listening[person], kind, meal.Id.ToString(), NotificationRules.ByTheClock(due, zone), payload, ct)) sent++;
             }
 
-            if (sent > before && !await ToCook().AnyAsync(m => m.Id == meal.Id && m.Date == meal.Date, ct)) await listeners.WithdrawAsync(MealNotices.Thaw(meal.Id));
+            if (sent > before && !await (await ToCookAsync(ct)).AnyAsync(m => m.Id == meal.Id && m.Date == meal.Date, ct)) await listeners.WithdrawAsync(MealNotices.Thaw(meal.Id));
         }
 
         return sent;

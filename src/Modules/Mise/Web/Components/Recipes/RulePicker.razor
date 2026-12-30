@@ -33,6 +33,35 @@
             <SelectField Id="@($"{Prefix}-stage")" Name="@($"Form.Steps[{Index}].Stage")" Label="Roast guide stage" Options="Stages" Value="@Row.Stage.ToString()"
                          Hint="@(HasGuide ? "The recipe's roast guide works out this stage's time." : "Choose a roast guide for the recipe under Roast timer.")" />
         </div>
+        <div class="rule-picker__wait">
+            <p class="field__hint">For dough in the fridge, a brine or a slow rise. What comes before it goes on the plan on its own day.</p>
+            <div class="field-row">
+                <TextField Id="@($"{Prefix}-wait")" Name="@($"Form.Steps[{Index}].Wait")" Label="Best left for" Type="number" Value="@Typed(Row.Wait)" min="0" max="672" step="any" inputmode="decimal" />
+                <div class="field">
+                    <span class="field__label" id="@($"{Prefix}-wait-unit")">In</span>
+                    <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="@($"{Prefix}-wait-unit")">
+                        <label><input type="radio" name="@($"Form.Steps[{Index}].WaitUnit")" value="1440" checked="@(Row.WaitUnit != 60)" />Days</label>
+                        <label><input type="radio" name="@($"Form.Steps[{Index}].WaitUnit")" value="60" checked="@(Row.WaitUnit == 60)" />Hours</label>
+                    </div>
+                </div>
+            </div>
+            <div class="field-row">
+                <TextField Id="@($"{Prefix}-wait-least")" Name="@($"Form.Steps[{Index}].WaitAtLeast")" Label="At least" Type="number" Value="@Typed(Row.WaitAtLeast)" min="0" max="672" step="any" inputmode="decimal" />
+                <TextField Id="@($"{Prefix}-wait-most")" Name="@($"Form.Steps[{Index}].WaitAtMost")" Label="At most" Type="number" Value="@Typed(Row.WaitAtMost)" min="0" max="672" step="any" inputmode="decimal" />
+            </div>
+            <p class="field__hint">Blank if it can't change. With some give, the plan can keep it to a sensible time of day.</p>
+            <div class="field">
+                <span class="field__label" id="@($"{Prefix}-wait-place")">Where</span>
+                <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="@($"{Prefix}-wait-place")">
+                    @foreach (var (value, text) in Places)
+                    {
+                        <label><input type="radio" name="@($"Form.Steps[{Index}].WaitPlace")" value="@value" checked="@(Row.WaitPlace == value)" />@text</label>
+                    }
+                </div>
+            </div>
+            <TextField Id="@($"{Prefix}-part")" Name="@($"Form.Steps[{Index}].PartName")" Label="Call the steps before it" Value="@Row.PartName" maxlength="60" placeholder="Make the dough"
+                       Hint="How the plan and its reminders say it." />
+        </div>
         <div class="rule-picker__heat">
             <div class="field">
                 <span class="field__label" id="@($"{Prefix}-cooks-in")">Cooks in</span>
@@ -62,13 +91,17 @@
     [Parameter] public bool HasGuide { get; set; }
 
     private static readonly (StepTimingKind Value, string Text)[] Rules =
-        [(StepTimingKind.None, "None"), (StepTimingKind.Fixed, "Fixed"), (StepTimingKind.PerKg, "Per kg"), (StepTimingKind.RoastGuide, "Roast guide")];
+        [(StepTimingKind.None, "None"), (StepTimingKind.Fixed, "Fixed"), (StepTimingKind.PerKg, "Per kg"), (StepTimingKind.RoastGuide, "Roast guide"), (StepTimingKind.LongWait, "Long wait")];
 
     private static readonly SelectOption[] Stages =
         [new(nameof(RoastStage.Bench), "Bench"), new(nameof(RoastStage.Oven), "In the oven"), new(nameof(RoastStage.Rest), "Resting")];
 
     private static readonly (Appliance Value, string Text)[] Appliances =
         [(Appliance.Unspecified, "None"), (Appliance.Oven, "Oven"), (Appliance.AirFryer, "Air fryer")];
+
+    private static readonly (WaitPlace Value, string Text)[] Places = [(WaitPlace.Fridge, "Fridge"), (WaitPlace.Bench, "Bench"), (WaitPlace.Unspecified, "Not said")];
+
+    private static string? Typed(double? value) => value?.ToString("0.##", CultureInfo.InvariantCulture);
 
     private int Number => Index + 1;
     private int Celsius => Row.Appliance == Appliance.Unspecified ? 0 : Row.Celsius ?? 0;

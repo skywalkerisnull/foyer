@@ -1,10 +1,13 @@
 using Mise.Contracts.Recipes.V1;
+using Mise.Server.Cooking;
 
 namespace Mise.Server.Recipes;
 
 /// <summary>Server-side rules for a recipe's content. Returns field → message, empty when valid.</summary>
 public static class RecipeValidator
 {
+    public const int MaxPartName = 60;
+
     public static Dictionary<string, string> Validate(Recipe r)
     {
         var errors = new Dictionary<string, string>();
@@ -39,6 +42,7 @@ public static class RecipeValidator
         if (texts.Count > 200 || texts.Any(t => t.Length > 4000)) return "Keep the method under 200 steps of 4000 characters.";
 
         var n = 0;
+        var waits = 0L;
         foreach (var step in r.Method.Where(s => !string.IsNullOrWhiteSpace(s.Text)))
         {
             n++;
@@ -58,10 +62,24 @@ public static class RecipeValidator
                     return $"Step {n} uses the roast guide: choose a roast guide for the recipe, or change the step's timer.";
                 case StepTimingKind.RoastGuide when t.RoastStage is not (RoastStage.Unspecified or RoastStage.Bench or RoastStage.Oven or RoastStage.Rest):
                     return $"Step {n}: choose bench, oven or rest for the roast guide timer.";
-                case not (StepTimingKind.Unspecified or StepTimingKind.None or StepTimingKind.Fixed or StepTimingKind.PerKg or StepTimingKind.RoastGuide):
-                    return $"Step {n}: choose none, fixed, per kg or roast guide for the timer.";
+                case StepTimingKind.LongWait when t.WaitMinutes is < LongWait.Least or > LongWait.Most:
+                    return $"Step {n}: a long wait is 1 hour to 28 days.";
+                case StepTimingKind.LongWait when t.ShortestMinutes != 0 && (t.ShortestMinutes < LongWait.Least || t.ShortestMinutes > t.WaitMinutes):
+                    return $"Step {n}: the shortest wait can't be longer than what's best, or under an hour.";
+                case StepTimingKind.LongWait when t.LongestMinutes != 0 && (t.LongestMinutes < t.WaitMinutes || t.LongestMinutes > LongWait.Most):
+                    return $"Step {n}: the longest wait can't be shorter than what's best, or over 28 days.";
+                case StepTimingKind.LongWait when !Enum.IsDefined(t.WaitPlace):
+                    return $"Step {n}: choose the fridge, the bench or neither for where it waits.";
+                case StepTimingKind.LongWait when t.PartName.Trim().Length > MaxPartName:
+                    return $"Step {n}: keep what comes before the wait to {MaxPartName} characters.";
+                case not (StepTimingKind.Unspecified or StepTimingKind.None or StepTimingKind.Fixed or StepTimingKind.PerKg or StepTimingKind.RoastGuide or StepTimingKind.LongWait):
+                    return $"Step {n}: choose none, fixed, per kg, roast guide or long wait for the timer.";
             }
+
+            waits += LongWait.Of(t)?.Longest ?? 0;
         }
+
+        if (waits > LongWait.Most) return "Keep the long waits to 28 days altogether.";
 
         return null;
     }

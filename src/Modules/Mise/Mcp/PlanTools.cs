@@ -204,6 +204,20 @@ internal sealed class PlanTools(MiseApiClient api, TimeProvider clock, IZones zo
         CancellationToken ct = default) =>
         McpJson.Of(await api.SetMealEntryServeTimeAsync(mealId, serveTime ?? "", ct));
 
+    [Rpc("MoveMealPart")]
+    [McpServerTool(Name = "move_meal_part", Title = "When to do an early part", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Puts part of a meal that's done days before it (get_week: earlyParts, or a meal's parts), such as making the dough, on another day or time. It must be from its earliestTime to its latestTime, or the meal isn't ready in time. Anyone in the household may.")]
+    public async Task<string> MovePart([Description("The part's entryId.")] string mealId, [Description("The part's number, from 1.")] int part,
+        [Description("The day. Leave out to go back to the usual time.")] string? date = null, [Description("The time as HH:mm (24-hour, household time).")] string? time = null, CancellationToken ct = default) =>
+        McpJson.Of(await api.MoveMealPartAsync(mealId, part, date ?? "", time ?? "", ct));
+
+    [Rpc("SetMealPartDone")]
+    [McpServerTool(Name = "set_meal_part_done", Title = "Early part done", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Says part of a meal that's done days before it is done, or isn't after all. What follows is worked out from when it was really done. Anyone in the household may; while it's being cooked, use complete_cook_step.")]
+    public async Task<string> PartDone([Description("The part's entryId.")] string mealId, [Description("The part's number, from 1.")] int part, bool done = true,
+        [Description("When it was finished, with its offset, if that wasn't just now.")] DateTimeOffset? doneAt = null, CancellationToken ct = default) =>
+        McpJson.Of(await api.SetMealPartDoneAsync(mealId, part, done, doneAt, ct));
+
     [Rpc("SetMealEntryRoast")]
     [McpServerTool(Name = "set_meal_roast", Title = "Meat weight", Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description("Keeps how heavy a planned roast is (and how well done) on the meal, so the start sheet opens with it and the Cook tab and start-by reminders can say when to start. For a recipe with a roast guide or a per-kg step only. A dish's weight is its own. Anyone in the household may, until it's cooked.")]

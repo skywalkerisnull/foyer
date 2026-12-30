@@ -181,7 +181,7 @@ public sealed class HomeSettingsTests
         IModule[] parts = [new Mise.Server.MiseModule(), new Potager.PotagerModule(), new Feeding.Module.FeedingModule(), new Prospera.Server.ProsperaModule(), new Tablinum.TablinumModule()];
         var kinds = parts.SelectMany(p => p.Info.Notifications ?? []).ToList();
         Assert.All(kinds.Where(k => System.Text.RegularExpressions.Regex.IsMatch(k.Id + " " + k.Title, "timer|medic|dose|frost|time to start|thaw", System.Text.RegularExpressions.RegexOptions.IgnoreCase)), k => Assert.True(k.AnyHour, k.Id));
-        Assert.Equal(["cook_timers", "frost", "spray", "start_by", "thaw"], kinds.Where(k => k.AnyHour).Select(k => k.Id).Order());
+        Assert.Equal(["cook_timers", "early_steps", "frost", "spray", "start_by", "thaw"], kinds.Where(k => k.AnyHour).Select(k => k.Id).Order());
         // Somebody's at the keyboard, and it lapses in an hour.
         Assert.True(Foyer.Host.Assistants.AssistantStore.Asking.AnyHour);
     }

@@ -33,10 +33,17 @@
                     }
                     <IconButton Icon="IconName.Trash" Label="@($"Delete step {n}")" Small="true" name="Form.Command" value="@($"delete:{index}")" formnovalidate @attributes="Htmx" />
                 </div>
+                @if (row.Rule is StepTimingKind.None or StepTimingKind.Fixed && LongWaitPhrases.In(row.Text) is { } wait)
+                {
+                    <div class="steps-editor__offer t-small">
+                        <span class="muted">Sounds like it waits @WaitText.Length(wait).</span>
+                        <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" name="Form.Command" value="@($"wait:{index}")" formnovalidate id="@($"step-{n}-make-wait")" @attributes="Htmx">Make it a long wait</Button>
+                    </div>
+                }
             </li>
         }
     </ol>
-    <p class="t-small muted">Timer rules: None; Fixed (a set number of minutes); Per kg (minutes per kg plus extra, from the weight entered at Start cooking); Roast guide (the recipe's roast guide works out every stage).</p>
+    <p class="t-small muted">Timer rules: None; Fixed (a set number of minutes); Per kg (minutes per kg plus extra, from the weight entered at Start cooking); Roast guide (the recipe's roast guide works out every stage); Long wait (hours or days with nothing to do, so the plan spreads the recipe over its days).</p>
     <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="add" formnovalidate class="steps-editor__add" @attributes="Htmx">Add a step</Button>
 </section>
 

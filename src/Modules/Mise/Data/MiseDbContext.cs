@@ -31,6 +31,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<KitchenTimerEntity> KitchenTimers => Set<KitchenTimerEntity>();
     public DbSet<SentChangeEntity> SentChanges => Set<SentChangeEntity>();
     public DbSet<MealEntryCookEntity> MealEntryCooks => Set<MealEntryCookEntity>();
+    public DbSet<MealEntryPartEntity> MealEntryParts => Set<MealEntryPartEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
     public DbSet<WeekChangeMealEntity> WeekChangeMeals => Set<WeekChangeMealEntity>();
 
@@ -100,10 +101,16 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.PlusMinutes).HasColumnName("plus_minutes").HasDefaultValue(0);
             e.Property(s => s.RoastStage).HasColumnName("roast_stage").HasDefaultValue((short)0);
             e.ToTable(t => t.HasCheckConstraint("ck_recipe_steps_timing",
-                "timing_kind BETWEEN 1 AND 4"
+                "timing_kind BETWEEN 1 AND 5"
                 + " AND (timing_kind <> 2 OR timing_minutes BETWEEN 1 AND 1440)"
                 + " AND (timing_kind <> 3 OR (minutes_per_kg > 0 AND minutes_per_kg <= 600 AND plus_minutes BETWEEN 0 AND 1440))"
-                + " AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3)"));
+                + " AND (timing_kind <> 4 OR roast_stage BETWEEN 1 AND 3)"
+                + " AND (timing_kind <> 5 OR (wait_shortest >= 60 AND wait_shortest <= wait_minutes AND wait_minutes <= wait_longest AND wait_longest <= 40320 AND wait_place BETWEEN 0 AND 2))"));
+            e.Property(s => s.WaitMinutes).HasColumnName("wait_minutes").HasDefaultValue(0);
+            e.Property(s => s.WaitShortest).HasColumnName("wait_shortest").HasDefaultValue(0);
+            e.Property(s => s.WaitLongest).HasColumnName("wait_longest").HasDefaultValue(0);
+            e.Property(s => s.WaitPlace).HasColumnName("wait_place").HasDefaultValue((short)0);
+            e.Property(s => s.PartName).HasColumnName("part_name").HasMaxLength(60).IsRequired().HasDefaultValue("");
             e.Property(s => s.Appliance).HasColumnName("appliance").HasDefaultValue((short)0);
             e.Property(s => s.Celsius).HasColumnName("celsius").HasDefaultValue(0);
             e.ToTable(t => t.HasCheckConstraint("ck_recipe_steps_heat",
@@ -477,6 +484,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.StartTime).HasColumnName("start_time");
             e.Property(s => s.OvenHeats).HasColumnName("oven_heats");
             e.Property(s => s.AirFryerHeats).HasColumnName("air_fryer_heats");
+            e.Property(s => s.StartPart).HasColumnName("start_part").HasDefaultValue((short)1);
+            e.Property(s => s.PartStartedAt).HasColumnName("part_started_at");
             e.Property(s => s.State).HasColumnName("state");
             e.Property(s => s.Version).HasColumnName("version").HasDefaultValue(1L);
             e.Property(s => s.StartedBy).HasColumnName("started_by");
@@ -577,6 +586,19 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(x => x.PersonId).HasColumnName("person_id");
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(x => x.PersonId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.PersonId);
+        });
+
+        model.Entity<MealEntryPartEntity>(e =>
+        {
+            e.ToTable("meal_entry_parts", t => t.HasCheckConstraint("ck_meal_entry_parts_number", "number >= 1"));
+            e.HasKey(x => new { x.EntryId, x.Number });
+            e.Property(x => x.EntryId).HasColumnName("entry_id");
+            e.Property(x => x.Number).HasColumnName("number");
+            e.Property(x => x.StartAt).HasColumnName("start_at");
+            e.Property(x => x.DoneAt).HasColumnName("done_at");
+            e.Property(x => x.DoneBy).HasColumnName("done_by");
+            e.HasOne<MealEntryEntity>().WithMany(m => m.Parts).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PersonEntity>().WithMany().HasForeignKey(x => x.DoneBy).OnDelete(DeleteBehavior.SetNull);
         });
 
         model.Entity<WeekChangeEntity>(e =>

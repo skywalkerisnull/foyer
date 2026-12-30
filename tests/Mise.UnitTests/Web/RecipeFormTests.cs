@@ -188,4 +188,39 @@ public class RecipeFormTests
         Assert.True(form.ApplyCommand());
         Assert.Equal([("B", Appliance.Oven, (int?)220), ("A", Appliance.Unspecified, null)], form.Steps.Select(s => (s.Text, s.Appliance, s.Celsius)));
     }
+
+    [Fact]
+    public void A_step_that_sounds_like_a_long_wait_becomes_one_only_when_asked()
+    {
+        var form = Rows(Row("Mix it."), Row("Refrigerate for 2 to 3 days."));
+        Assert.Equal(StepTimingKind.None, form.ToRecipe("", []).Method[1].Timing.Kind);
+
+        form.Command = "wait:1";
+        Assert.True(form.ApplyCommand());
+        var timing = form.ToRecipe("", []).Method[1].Timing;
+        // Longest is left blank, which is the same as best.
+        Assert.Equal((StepTimingKind.LongWait, 4320, 2880, 0, WaitPlace.Fridge), (timing.Kind, timing.WaitMinutes, timing.ShortestMinutes, timing.LongestMinutes, timing.WaitPlace));
+
+        // A step that says no such thing stays as it is.
+        form.Command = "wait:0";
+        form.ApplyCommand();
+        Assert.Equal(StepTimingKind.None, form.ToRecipe("", []).Method[0].Timing.Kind);
+    }
+
+    [Theory]
+    [InlineData(4320, 2880, 4320, 1440, 3, 2.0, null)]
+    [InlineData(4320, 4320, 4320, 1440, 3, null, null)]
+    [InlineData(720, 480, 1440, 60, 12, 8.0, 24.0)]
+    public void A_long_wait_is_shown_in_whole_days_or_hours_and_goes_back_as_it_was(int best, int shortest, int longest, int unit, double typed, double? least, double? most)
+    {
+        var timing = new StepTiming { Kind = StepTimingKind.LongWait, WaitMinutes = best, ShortestMinutes = shortest, LongestMinutes = longest, PartName = "Make the dough", WaitPlace = WaitPlace.Bench };
+        var row = new StepRow { Text = "Wait." };
+        row.Take(timing);
+        Assert.Equal((unit, typed, least, most), (row.WaitUnit, row.Wait!.Value, row.WaitAtLeast, row.WaitAtMost));
+
+        var back = Rows(row).ToRecipe("", []).Method[0].Timing;
+        Assert.Equal(best, back.WaitMinutes);
+        Assert.Equal((shortest, longest), (back.ShortestMinutes is 0 ? best : back.ShortestMinutes, back.LongestMinutes is 0 ? best : back.LongestMinutes));
+        Assert.Equal(("Make the dough", WaitPlace.Bench), (back.PartName, back.WaitPlace));
+    }
 }

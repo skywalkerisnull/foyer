@@ -128,6 +128,16 @@ public static partial class CookPlanText
         return rows.Select((r, i) => (r, i)).OrderBy(x => x.r.Start).ThenBy(x => x.i).Select(x => x.r).ToList();
     }
 
+    /// <summary>The first thing to do: over days, of the part the plan starts at, so once the wait before it is over.</summary>
+    public static TimelineRow? NextStart(CookPlan plan, RoastProfile? profile, TimeZoneInfo zone)
+    {
+        var rows = Rows(plan, profile, zone);
+        if (plan.Parts.Count == 0) return rows.FirstOrDefault();
+        var waits = plan.Steps.Where(s => s.WaitEndTime is not null && s.StartTime.ToDateTimeOffset() < plan.StartTime.ToDateTimeOffset()).Select(s => s.StartTime.ToDateTimeOffset()).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
+        return rows.FirstOrDefault(r => r.Start > waits) is not { } row ? null
+            : plan.Parts.Any(p => p.Name.Length == 0 && p.StartTime.ToDateTimeOffset() == row.Start && row.Title == WaitText.PartName(p)) ? row with { Title = "Start" } : row;
+    }
+
     /// <summary>"Turn the oven on to 200 °C", "Turn the oven up to 200 °C", "Turn the air fryer off".</summary>
     public static string HeatTitle(HeatChange h)
     {

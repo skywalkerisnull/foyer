@@ -27,6 +27,9 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
     private const int MaxNote = 500;
     private const int MaxTimerLabel = 40;
     private const int MaxTimerMinutes = 1440;
+    // The planned meals with a part done, or not after all, by this call: what was said of it is over.
+    private readonly HashSet<Guid> partsOver = [];
+
     private const string ActiveEntryIndex = "ux_cook_sessions_active_entry";
 
     public override async Task<StartCookSessionResponse> StartCookSession(StartCookSessionRequest request, ServerCallContext context)
@@ -43,7 +46,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         if (request.MealEntryId.Length > 0)
         {
             var entryId = Guid.TryParse(request.MealEntryId, out var e) ? e : throw RpcErrors.NotFound("Meal");
-            entry = await db.MealEntries.AsNoTracking().Include(m => m.Eaters).Include(m => m.FreezerBatch).FirstOrDefaultAsync(m => m.Id == entryId, ct)
+            entry = await db.MealEntries.AsNoTracking().Include(m => m.Eaters).Include(m => m.FreezerBatch).Include(m => m.With).FirstOrDefaultAsync(m => m.Id == entryId, ct)
                 ?? throw RpcErrors.NotFound("Meal");
             // A freezer meal is cooked by the recipe that finishes it.
             var toCook = MealCooking.RecipeToCook(entry);
@@ -81,6 +84,34 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         if (extraProblem is not null) errors["extra_dishes"] = extraProblem;
         var cooks = await CooksAsync(request.CookPersonIds, me.Id, ct);
         if (cooks is null) errors["cook_person_ids"] = "Choose cooks from the household.";
+        // The meal's dishes (unless this recipe is cooked alone), then those asked for alongside it.
+        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, entry.Id, liked, ct, request.DishPicks)).Dishes : [];
+        List<PlanDish> dishes = [.. mealDishes, .. extraDishes];
+
+        // Over days: which part it starts at, and what's over by then.
+        var part = 1;
+        CookPlan? overDays = null;
+        var known = Enumerable.Empty<PartKnown>().ToLookup(_ => Guid.Empty);
+        if (errors.Count == 0 && dishes.Select(d => d.Recipe).Prepend(recipe).Any(LongWait.Splits))
+        {
+            known = await CookOverDays.KnownAsync(db, [entry?.Id ?? Guid.Empty, .. mealDishes.Select(d => d.EntryId)], ct);
+            var days = MealParts.Days(settings, zones.Home, await CookOverDays.CookAsync(db, entry?.Id, me.Subject, ct));
+            input = input with
+            {
+                Days = days with { Known = [.. known[entry?.Id ?? Guid.Empty]] },
+                // An early part of a planned meal is for when that's eaten, whether or not they said.
+                ServeTime = serve ?? (entry is null ? null : ServeTimes.At(entry.Date, MealParts.ServedAt(entry, settings), zones.Home).ToUniversalTime()),
+            };
+            List<CookPlanInput> others = [.. dishes.Select(d => CookPlanSource.Input(input, d, eating) with { Days = days with { Known = d.EntryId == Guid.Empty ? [] : [.. known[d.EntryId]] } })];
+            if (CookOverDays.Plan(input, others, request.StartPart, start ?? now) is not var (plan, from)) errors["start_part"] = "It hasn't that many parts.";
+            else
+            {
+                (overDays, part) = (plan, from);
+                if (part == plan.Steps.Max(s => s.Part) && serve is not null && start is not null) errors["serve_time"] = "Give a serve time or a start time, not both.";
+            }
+        }
+        else if (request.StartPart > 1) errors["start_part"] = "It hasn't that many parts.";
+
         if (errors.Count > 0) throw RpcErrors.Invalid(errors);
 
         if (entry is not null && await StarterOfActiveAsync(entry.Id, ct) is { } starter)
@@ -112,11 +143,9 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         {
             SessionId = session.Id, PersonId = person, JoinedAt = now.AddTicks(i * TimeSpan.TicksPerMicrosecond),
         }));
-        // The meal's dishes (unless this recipe is cooked alone), then those asked for alongside it.
-        IReadOnlyList<PlanDish> mealDishes = entry is not null && !request.OnlyThisRecipe ? (await CookPlanSource.DishesAsync(db, entry.Id, liked, ct, request.DishPicks)).Dishes : [];
-        if (mealDishes.Count + extraDishes.Count > 0)
+        if (dishes.Count > 0)
         {
-            session.Dishes.AddRange(mealDishes.Concat(extraDishes).Select((d, i) => new CookSessionDishEntity
+            session.Dishes.AddRange(dishes.Select((d, i) => new CookSessionDishEntity
             {
                 SessionId = session.Id, Position = (short)i, RecipeId = Guid.Parse(d.Recipe.Id), Servings = d.Servings ?? eating,
                 Picks = IngredientPicking.Store(IngredientPicking.Resolve(d.Recipe.Ingredients, d.Picks)),
@@ -127,6 +156,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
         List<Guid> started = entry is null ? [] : request.OnlyThisRecipe ? [entry.Id] : await db.MealEntries.Where(m => m.Id == entry.Id || m.WithEntryId == entry.Id).Select(m => m.Id).ToListAsync(ct);
         db.CookSessions.Add(session);
+        if (overDays is not null) await StartAtAsync(session, overDays, part, start ?? now, now, ct);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -141,6 +171,27 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
         await listeners.WithdrawMealsAsync(started);
         return new StartCookSessionResponse { Session = await store.ContractAsync(session.Id, ct) };
+    }
+
+    /// <summary>Over days: what's eaten is still eaten then, however early its first part starts; and the parts before the one it starts at are over, here and on the plan.</summary>
+    private async Task StartAtAsync(CookSessionEntity session, CookPlan plan, int part, DateTimeOffset startedAt, DateTimeOffset now, CancellationToken ct)
+    {
+        session.StartPart = (short)part;
+        if (part < plan.Steps.Max(s => s.Part))
+        {
+            session.ServeTime ??= plan.ServeTime.ToDateTimeOffset();
+            session.StartTime = null;
+            session.PartStartedAt = startedAt.ToUniversalTime();
+        }
+
+        foreach (var over in plan.Parts.Where(p => p.Number < part))
+        {
+            // When it was, if somebody said; else when it was to be, unless that's still to come.
+            var ended = over.EndTime.ToDateTimeOffset();
+            var at = over.DoneTime?.ToDateTimeOffset() ?? (ended < now ? ended : now);
+            session.Steps.AddRange(plan.Steps.Where(s => s.Part == over.Number).Select(s => new CookSessionStepEntity { SessionId = session.Id, Number = (short)s.Number, DoneAt = at }));
+            if (over.DoneTime is null) await store.SetPartDoneAsync(session, plan, over.Number, at, null, ct);
+        }
     }
 
     public override async Task<GetCookSessionResponse> GetCookSession(GetCookSessionRequest request, ServerCallContext context) =>
@@ -215,6 +266,10 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             Session = await ChangeAsync(request.SessionId, context, async (id, me, plan, ct) =>
             {
                 var step = await StepAsync(id, StepNumber(plan, request.Number), ct);
+                var now = clock.GetUtcNow();
+                var planned = plan.Steps[request.Number - 1];
+                var over = planned.Timing.Kind == Contracts.Recipes.V1.StepTimingKind.LongWait;
+                if (over) await PartDoneAsync(id, plan, planned.Part, request.Reopen ? null : now, me, ct);
                 if (request.Reopen)
                 {
                     step.DoneBy = null;
@@ -223,10 +278,25 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
                 }
 
                 step.DoneBy = me.Id;
-                step.DoneAt = clock.GetUtcNow();
+                step.DoneAt = now;
                 step.ClaimedBy = null;
             }),
         };
+
+    /// <summary>What's left to wait is over with for now: the part's steps are done with it, nothing of it counts down, and its meal knows. Null: not after all.</summary>
+    private async Task PartDoneAsync(Guid id, CookPlan plan, int part, DateTimeOffset? at, PersonEntity me, CancellationToken ct)
+    {
+        var session = await db.CookSessions.Include(s => s.Dishes).FirstAsync(s => s.Id == id, ct);
+        if (await store.SetPartDoneAsync(session, plan, part, at, me.Id, ct) is { } meal) partsOver.Add(meal);
+        if (at is null) return;
+        foreach (var number in plan.Steps.Where(s => s.Part == part).Select(s => (short)s.Number))
+        {
+            var step = await StepAsync(id, number, ct);
+            step.ClaimedBy = null;
+            if (step.DoneAt is null) (step.DoneAt, step.DoneBy) = (at, me.Id);
+            foreach (var timer in await db.CookSessionTimers.Where(t => t.SessionId == id && t.StepNumber == number).ToListAsync(ct)) CookTimers.Stop(timer);
+        }
+    }
 
     public override async Task<TickCookIngredientResponse> TickCookIngredient(TickCookIngredientRequest request, ServerCallContext context) =>
         new()
@@ -402,6 +472,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
         if (finished) await listeners.WithdrawAsync(CookNotices.About(id));
         else foreach (var timer in over) await listeners.WithdrawAsync(CookNotices.About(id), timer);
 
+        foreach (var meal in partsOver) await listeners.WithdrawAsync(MealNotices.Part(meal));
+
         return await store.ContractAsync(id, ct);
     }
 
@@ -411,7 +483,8 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
 
     /// <summary>The step's stored state, tracked; a new row when nothing has happened to it yet.</summary>
     private async Task<CookSessionStepEntity> StepAsync(Guid id, short number, CancellationToken ct) =>
-        await db.CookSessionSteps.FirstOrDefaultAsync(s => s.SessionId == id && s.Number == number, ct)
+        db.CookSessionSteps.Local.FirstOrDefault(s => s.SessionId == id && s.Number == number)
+        ?? await db.CookSessionSteps.FirstOrDefaultAsync(s => s.SessionId == id && s.Number == number, ct)
         ?? db.CookSessionSteps.Add(new CookSessionStepEntity { SessionId = id, Number = number }).Entity;
 
     /// <summary>The session's timer, tracked, or NOT_FOUND.</summary>

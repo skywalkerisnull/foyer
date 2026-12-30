@@ -11,7 +11,7 @@ internal static class KitchenGuide
         Any day of a week finds that week, and its week_start is the day weeks start on here; dates are YYYY-MM-DD in the household's own time zone. Call get_household first for today's date,
         who eats here and what they can't eat: never plan a meal with someone's allergy in it without saying so.
         Everything the app does can be done here. Planning, recipes, people and the freezer need an adult; a child can look,
-        vote, cook, and change the pantry. Ingredients can be written plainly ("2 cups flour, sifted").
+        vote, cook, and change the pantry. A recipe can take days (dough in the fridge, a marinade): its early parts are on the plan on their own days. Ingredients can be written plainly ("2 cups flour, sifted").
         """;
 
     /// <summary>For Lumen besides (Foyer's ADR-0011).</summary>

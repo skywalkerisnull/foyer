@@ -19,7 +19,7 @@ internal sealed class CookTools(MiseApiClient api)
 
     [Rpc("ListCookSessions")]
     [McpServerTool(Name = "list_cooking", Title = "What's cooking", ReadOnly = true, OpenWorld = false)]
-    [Description("The cooks under way: steps with their times, who's doing each, ingredients ticked and timers.")]
+    [Description("The cooks under way: steps with their times, who's doing each, ingredients ticked and timers. One that's resting is waiting between its parts, for hours or days: its plan says when the next is.")]
     public async Task<string> List(CancellationToken ct) => McpJson.Of(("cooks", await api.ListCookSessionsAsync(ct)));
 
     [Rpc("GetCookSession")]
@@ -45,6 +45,7 @@ internal sealed class CookTools(MiseApiClient api)
         [Description(McpPicks.Description)] string[]? picks = null,
         [Description(McpPicks.WithDescription)] string[]? withRecipeIds = null,
         [Description(McpPicks.WithWeightsDescription)] int[]? withWeightGrams = null,
+        [Description(McpPicks.PartDescription)] int startPart = 0,
         CancellationToken ct = default)
     {
         var request = new StartCookSessionRequest
@@ -52,7 +53,7 @@ internal sealed class CookTools(MiseApiClient api)
             MealEntryId = mealId ?? "", RecipeId = recipeId ?? "", Servings = servings, WeightGrams = weightGrams, Doneness = doneness.ToDoneness(), OnlyThisRecipe = onlyThisRecipe,
             ServeTime = serveAt is { } serve ? Timestamp.FromDateTimeOffset(serve) : null,
             StartTime = startAt is { } start ? Timestamp.FromDateTimeOffset(start) : null,
-            Picks = McpPicks.Of(picks),
+            Picks = McpPicks.Of(picks), StartPart = startPart,
         };
         if (extraToFreeze is { } extra) request.ExtraToFreeze = extra;
         request.CookPersonIds.AddRange(cookPersonIds ?? []);
@@ -73,7 +74,7 @@ internal sealed class CookTools(MiseApiClient api)
 
     [Rpc("CompleteCookStep")]
     [McpServerTool(Name = "complete_cook_step", Title = "Step done", Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Marks a step done, or not done after all.")]
+    [Description("Marks a step done, or not done after all. Doing a step with a long wait finishes that part of the cooking: the rest of its steps are done with it, and it rests until the next part.")]
     public async Task<string> Complete([Description(Cook)] string cookId, [Description("The step's number, from 1.")] int step, bool done = true, CancellationToken ct = default) =>
         McpJson.Of(await api.CompleteCookStepAsync(cookId, step, !done, ct));
 
