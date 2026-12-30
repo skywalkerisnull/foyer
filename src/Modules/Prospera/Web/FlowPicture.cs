@@ -185,14 +185,19 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
         var notes = new List<string>();
         var (flows, paysOn, givenBack, among) = Gather(flow, limits, notes, both);
         if (flows.Count == 0) return null;
+        // Left to right, an account that nothing goes on from is where its money ended, whatever came back from it: at the far right, among the ends.
+        // One that more went out of than came in stays a box, which says what was drawn. So does one with refunds, and the small ones drawn as one: their boxes tell of them.
+        if (!narrow) paysOn = paysOn.Where(e => flows.Any(f => f.First == e) || Change(e) < 0 || givenBack.GetValueOrDefault(e) > 0 || e.AccountId == Guid.Empty).ToHashSet();
 
         var nodes = new Dictionary<(End End, FlowSide Side), Node>();
         var steps = new Dictionary<End, int>();
         var last = paysOn.Select(StepOf).DefaultIfEmpty(0).Max() + 1;
         var ways = new List<(Flow Flow, List<Piece> Pieces)>();
         var sources = flows.Where(f => !f.IsBack && !paysOn.Contains(f.First)).Sum(f => f.Cents);
-        var most = Math.Max(flows.Where(f => !paysOn.Contains(f.First)).Sum(f => f.Cents), paysOn.GroupBy(StepOf).Select(g => g.Sum(e =>
+        var most = Math.Max(flows.Where(f => !paysOn.Contains(f.First)).Sum(f => f.Cents), paysOn.GroupBy(ColumnOf).Select(g => g.Sum(e =>
             Math.Max(flows.Where(f => f.Second == e).Sum(f => f.Cents) + Math.Max(0, -Change(e)), flows.Where(f => f.First == e).Sum(f => f.Cents) + Math.Max(0, Change(e))))).DefaultIfEmpty(1).Max());
+        // An end has both lanes on the one side: what went there, and what came back.
+        if (!narrow) most = Math.Max(most, flows.Where(f => !paysOn.Contains(f.Second)).Sum(f => f.Cents));
         // However its rows fall, no more passes between two of them than came in or was drawn from a balance. What came back passes twice more: there, and back.
         if (narrow) most = Math.Max(sources + paysOn.Sum(e => Math.Max(0, -Change(e))), both ? flows.Max(f => f.Cents) : 0) + (long)(thinner * 2 * flows.Where(f => f.IsBack).Sum(f => f.Cents));
         double Scale(long cents) => Math.Max(Thinnest, cents * (narrow ? NarrowThick : Tall) / most);
@@ -326,10 +331,13 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
             return steps[box] = 1 + flows.Where(f => f.Second == box && paysOn.Contains(f.First)).Select(f => StepOf(f.First)).DefaultIfEmpty(0).Max();
         }
 
+        // One that other accounts paid into, and that pays none itself, is the last of the accounts: only what was spent from it is further on. One that passes money on to another account stays where it is.
+        int ColumnOf(End box) => flows.Any(f => f.Second == box && paysOn.Contains(f.First)) && flows.All(f => f.First != box || IsOutside(f.Second)) ? last - 1 : StepOf(box);
+
         Node NodeOf(End end, bool isFirst)
         {
             var side = paysOn.Contains(end) ? FlowSide.Box : isFirst ? FlowSide.Source : FlowSide.Ending;
-            if (!nodes.TryGetValue((end, side), out var node)) nodes[(end, side)] = node = new(end, side, side switch { FlowSide.Box => StepOf(end), FlowSide.Source => 0, _ => last });
+            if (!nodes.TryGetValue((end, side), out var node)) nodes[(end, side)] = node = new(end, side, side switch { FlowSide.Box => ColumnOf(end), FlowSide.Source => 0, _ => last });
             return node;
         }
 
@@ -505,7 +513,7 @@ public sealed record FlowPicture(double Width, double Height, IReadOnlyList<Flow
                 FlowSide.Box => [$"In {MoneyText.Format(into)}", $"Out {MoneyText.Format(outOf)}", into == outOf ? planned is null ? "All of it went on" : "All of it goes on" : account?.Kind.IsDebt() == true ? $"Owing {MoneyText.Format(outOf - into, plus: true)}" : into > outOf ? $"{(planned is null ? "Left" : "Leaves")} {MoneyText.Format(into - outOf)}" : $"{(planned is null ? "Drew" : "Draws")} {MoneyText.Format(outOf - into)}"],
                 FlowSide.Source when back > 0 => [MoneyText.Format(there), $"{MoneyText.Format(back)} went back"],
                 FlowSide.Source => [MoneyText.Format(there)],
-                _ when back > 0 => [$"{MoneyText.Format(there)} there", $"{MoneyText.Format(back)} back"],
+                _ when back > 0 => [$"{MoneyText.Format(there)} there", $"{MoneyText.Format(back)} back", .. planned is null && node.End.Kind == FlowEndKind.Account && account is not null && there > back ? [$"{MoneyText.Format(there - back)}{(account.Kind.IsLoan() ? " repaid" : " left there")}"] : Array.Empty<string>()],
                 _ when planned is not null => [MoneyText.Format(there)],
                 _ => [MoneyText.Format(there) + (node.End.Kind switch { FlowEndKind.Spending => " spent", FlowEndKind.ValuedAccount => " put in", FlowEndKind.Account when account?.Kind.IsLoan() == true => " repaid", FlowEndKind.Account => " left there", _ => "" })],
             };
