@@ -18,7 +18,7 @@ internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvid
             {
                 await RoundAsync(services, stoppingToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 logger.LogError(ex, "Cleaning the assistants' call record failed.");
             }

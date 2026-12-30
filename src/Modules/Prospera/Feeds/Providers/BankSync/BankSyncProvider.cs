@@ -8,7 +8,7 @@ namespace Prospera.Server.Feeds.Providers.BankSync;
 /// <summary>
 /// BankSync, from its public documentation of December 2026 (banksync.io/docs/api). Nobody had an account when this was written, so whatever isn't as documented there is refused, not guessed at.
 /// </summary>
-internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeProvider clock) : IBankFeedProvider
+internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeProvider clock, ILogger<BankSyncProvider>? logger = null) : IBankFeedProvider
 {
     public const string Id = "banksync";
     private const string Key = "api_key";
@@ -105,7 +105,7 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
 
     private BankSyncClient Client(FeedAccess access) => new(clients.CreateClient(BankSyncClient.Name), access.Value(Key), access.Pace, clock);
 
-    private static async Task<ProviderRows> ReadPagesAsync(BankSyncClient client, string address, DateOnly from, DateOnly to, bool again, CancellationToken ct)
+    private async Task<ProviderRows> ReadPagesAsync(BankSyncClient client, string address, DateOnly from, DateOnly to, bool again, CancellationToken ct)
     {
         var (rows, cursor, asked) = (new BankSyncRows(from, to), (string?)null, new HashSet<string>(StringComparer.Ordinal));
         for (var page = 0; page < MostPages; page++)
@@ -128,7 +128,13 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
                 var meta = Object(answer.RootElement.TryGetProperty("meta", out var its) ? its : default);
                 cursor = Text(meta, "cursor");
                 var hasMore = meta.TryGetProperty("hasMore", out var more) ? more.ValueKind == JsonValueKind.True : !string.IsNullOrEmpty(cursor);
-                if (!hasMore) return rows;
+                if (!hasMore)
+                {
+                    // Numbers alone: neither what a category is called nor whose payments they are.
+                    if (logger is not null) LogSorted(logger, rows.Seen.Payments, rows.Seen.Sorted, rows.Seen.Categories, rows.Seen.Otherwise);
+                    return rows;
+                }
+
                 if (string.IsNullOrEmpty(cursor) || !asked.Add(cursor)) throw NotUnderstood();
             }
         }
@@ -146,6 +152,9 @@ internal sealed partial class BankSyncProvider(IHttpClientFactory clients, TimeP
     private static string Address(FeedAccountRef account) => $"banks/{Uri.EscapeDataString(account.Bank)}/accounts/{Uri.EscapeDataString(account.Account)}";
 
     private static JsonElement Data(JsonDocument answer) => answer.RootElement.TryGetProperty("data", out var data) ? data : throw NotUnderstood();
+
+    [LoggerMessage(LogLevel.Information, "BankSync gave {Payments} payments, {Sorted} of them in one of {Categories} categories of its own, and {Otherwise} with a category that isn't a word.")]
+    private static partial void LogSorted(ILogger logger, int payments, int sorted, int categories, int otherwise);
 
     [GeneratedRegex(@"\Absk_[A-Za-z0-9_\-]{8,200}\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyShape();

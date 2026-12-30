@@ -49,19 +49,26 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
     }
 
     /// <summary>Where a stop can come: before Foyer has the notice, or after.</summary>
-    private enum Stop { Never, Before, After, FailsForOne }
+    private enum Stop { Never, Before, After, FailsForOne, GivesUpForOne }
 
-    private sealed class Recorder(INotifier foyer, ConcurrentQueue<(string, Notice)> told, ConcurrentQueue<string> withdrawn, Stop stop, string one) : INotifier
+    private sealed class Recorder(INotifier foyer, ConcurrentQueue<(string, Notice)> told, ConcurrentQueue<string> withdrawn, Stop stop, string one, CancellationTokenSource stopping) : INotifier
     {
         public Task<IReadOnlyList<Listener>> ListenersAsync(string module, NotificationKind kind, CancellationToken ct) => foyer.ListenersAsync(module, kind, ct);
 
         public async Task<bool> SendOnceAsync(string module, NotificationKind kind, string subject, string about, DateTimeOffset due, Notice notice, CancellationToken ct)
         {
-            if (stop == Stop.Before) throw new OperationCanceledException();
+            if (stop == Stop.Before) throw await StoppedAsync();
             if (stop == Stop.FailsForOne && subject == one) throw new InvalidOperationException(notice.Title);
+            if (stop == Stop.GivesUpForOne && subject == one) throw new TaskCanceledException(notice.Title);
             var sent = await foyer.SendOnceAsync(module, kind, subject, about, due, notice, ct);
             if (sent) told.Enqueue((subject, notice));
-            return stop == Stop.After ? throw new OperationCanceledException() : sent;
+            return stop == Stop.After ? throw await StoppedAsync() : sent;
+        }
+
+        private async Task<Exception> StoppedAsync()
+        {
+            await stopping.CancelAsync();
+            return new OperationCanceledException();
         }
 
         public Task WithdrawAsync(string module, string about, string? occasion = null, CancellationToken ct = default)
@@ -73,9 +80,10 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
 
     private async Task<int> RoundAsync(Stop stop = Stop.Never)
     {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         await using var scope = host.Services.CreateAsyncScope();
-        var recorder = new Recorder(scope.ServiceProvider.GetRequiredService<INotifier>(), told, withdrawn, stop, subject);
-        return await ActivatorUtilities.CreateInstance<BillReminders>(scope.ServiceProvider, recorder, clock).RunOnceAsync(Ct);
+        var recorder = new Recorder(scope.ServiceProvider.GetRequiredService<INotifier>(), told, withdrawn, stop, subject, stopping);
+        return await ActivatorUtilities.CreateInstance<BillReminders>(scope.ServiceProvider, recorder, clock).RunOnceAsync(stopping.Token);
     }
 
     private void At(string utc) => clock.Now = DateTimeOffset.Parse(utc, System.Globalization.CultureInfo.InvariantCulture);
@@ -449,8 +457,10 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
         Assert.Equal(0, await RoundAsync());
     }
 
-    [Fact]
-    public async Task What_fails_for_one_person_keeps_nobody_else_from_being_told()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_fails_for_one_person_keeps_nobody_else_from_being_told(bool givesUp)
     {
         var other = ProsperaFixture.NewSubject("sam");
         using var sam = await fixture.ApiClientAsync(host, ProsperaRoles.Member, other);
@@ -458,9 +468,9 @@ public sealed class BillReminderTests(ProsperaFixture fixture) : IClassFixture<P
         await KnownToFoyerAsync(sam);
         await BillAsync("ZQINSURE", Day(2027, 1, 14), 1240_00);
 
-        Assert.Equal(1, await RoundAsync(Stop.FailsForOne));
+        Assert.Equal(1, await RoundAsync(givesUp ? Stop.GivesUpForOne : Stop.FailsForOne));
         Assert.Equal(other, Assert.Single(told).Subject);
-        Assert.Contains(host.Logs.Lines, l => l.Contains(nameof(InvalidOperationException), StringComparison.Ordinal));
+        Assert.Contains(host.Logs.Lines, l => l.Contains(givesUp ? nameof(TaskCanceledException) : nameof(InvalidOperationException), StringComparison.Ordinal));
         NothingLogged("ZQINSURE");
 
         Assert.Equal(1, await RoundAsync());
