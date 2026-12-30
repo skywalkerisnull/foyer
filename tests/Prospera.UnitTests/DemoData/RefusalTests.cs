@@ -40,19 +40,21 @@ public class RefusalTests
     public async Task In_Foyer_a_stranger_finds_no_Prospera_and_Foyer_says_whether_the_token_is_taken()
     {
         site.StrangerAnswer = (HttpStatusCode.NotFound, "");
-        site.Foyer = (HttpStatusCode.OK, HttpStatusCode.Unauthorized);
+        site.Foyer = (HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized);
         using var http = new HttpClient(site, disposeHandler: false) { BaseAddress = new Uri(Server) };
         Assert.Equal("Alex", (await Preflight.CheckAsync(Load("--yes"), http, http, TextWriter.Null, TestContext.Current.CancellationToken)).Me.DisplayName);
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized)] // a real sign-in: the token isn't taken
-    [InlineData(HttpStatusCode.OK, HttpStatusCode.OK)] // it answers anybody, so it proves nothing
-    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
-    public async Task No_Prospera_for_a_stranger_proves_nothing_by_itself(HttpStatusCode stranger, HttpStatusCode nobody)
+    [InlineData(HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized, HttpStatusCode.Unauthorized)] // a real sign-in: the token isn't taken
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.Unauthorized)] // it answers anybody, so it proves nothing
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.OK)] // something in front lets any token through
+    [InlineData(HttpStatusCode.OK, HttpStatusCode.Unauthorized, HttpStatusCode.NotFound)]
+    [InlineData(HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound)]
+    public async Task No_Prospera_for_a_stranger_proves_nothing_by_itself(HttpStatusCode stranger, HttpStatusCode nobody, HttpStatusCode nonsense)
     {
         site.StrangerAnswer = (HttpStatusCode.NotFound, "");
-        site.Foyer = (stranger, nobody);
+        site.Foyer = (stranger, nobody, nonsense);
         Assert.Contains("didn't accept", await RefusedAsync(Load("--yes")));
     }
 
@@ -187,8 +189,8 @@ public class RefusalTests
         public string Issuer { get; set; } = Authority;
         public string TokenEndpoint { get; set; } = Authority + "/token";
         public (HttpStatusCode Status, string Body) StrangerAnswer { get; set; } = (HttpStatusCode.OK, """{"suggestedDisplayName":"x"}""");
-        /// <summary>What Foyer's own list of people answers with, to the stranger's token and to none.</summary>
-        public (HttpStatusCode Stranger, HttpStatusCode Nobody) Foyer { get; set; } = (HttpStatusCode.NotFound, HttpStatusCode.NotFound);
+        /// <summary>What Foyer's own list of people answers with, to the stranger's token, to none, and to one that's nonsense.</summary>
+        public (HttpStatusCode Stranger, HttpStatusCode Nobody, HttpStatusCode Nonsense) Foyer { get; set; } = (HttpStatusCode.NotFound, HttpStatusCode.NotFound, HttpStatusCode.NotFound);
         public string Me { get; set; } = """{"person":{"id":"1","displayName":"Alex"}}""";
         public string Accounts { get; set; } = "{}";
         public string People { get; set; } = """{"people":[{"id":"1","displayName":"Alex"}]}""";
@@ -213,7 +215,7 @@ public class RefusalTests
             return request.RequestUri.AbsolutePath switch
             {
                 "/prospera/.well-known/openid-configuration" => Answer(HttpStatusCode.OK, $$"""{"issuer":"{{Issuer}}","token_endpoint":"{{TokenEndpoint}}"}"""),
-                "/v1/people" => Answer(stranger ? Foyer.Stranger : Foyer.Nobody, "{}"),
+                "/v1/people" => Answer(stranger ? Foyer.Stranger : request.Headers.Authorization is null ? Foyer.Nobody : Foyer.Nonsense, "{}"),
                 "/prospera/v1/me" => stranger ? Answer(StrangerAnswer.Status, StrangerAnswer.Body) : Answer(HttpStatusCode.OK, Me),
                 "/prospera/v1/accounts" => Answer(HttpStatusCode.OK, Accounts),
                 "/prospera/v1/people" => Answer(HttpStatusCode.OK, People),

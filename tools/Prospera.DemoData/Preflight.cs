@@ -102,7 +102,7 @@ internal static class Preflight
         }
     }
 
-    /// <summary>Whether Foyer itself takes the made-up sign-in's token, and answers nobody without one.</summary>
+    /// <summary>Whether Foyer itself takes the made-up sign-in's token, and answers nobody without one or with nonsense for one.</summary>
     private static async Task<bool> FoyerTrustsAsync(string token, Options options, HttpClient server, CancellationToken ct)
     {
         async Task<HttpStatusCode> AskAsync(string? bearer)
@@ -113,7 +113,10 @@ internal static class Preflight
             return response.StatusCode;
         }
 
-        return await AskAsync(token) == HttpStatusCode.OK && await AskAsync(null) == HttpStatusCode.Unauthorized;
+        return await AskAsync(token) == HttpStatusCode.OK
+            && await AskAsync(null) == HttpStatusCode.Unauthorized
+            // Something in front of it that lets any token through would pass the first two.
+            && await AskAsync($"nonsense-{Guid.NewGuid():N}") == HttpStatusCode.Unauthorized;
     }
 
     /// <summary>The token endpoint, from the provider's own description of itself.</summary>
