@@ -73,8 +73,12 @@ public sealed class Visit : IAsyncDisposable
         return visit;
     }
 
-    /// <summary>The live connection takes two requests, and a server that's closing between them no longer knows the one it began.</summary>
+    /// <summary>
+    /// The live connection takes two requests, and a server that's closing between them no longer knows the one it began. And the bell's number is asked for after the page is there: a server that's closing takes that,
+    /// but no longer the one it then makes to itself.
+    /// </summary>
     private static bool CutOff(string said) =>
+        said.StartsWith("Response Status Error Code 500 from /attention/count", StringComparison.Ordinal) ||
         said.StartsWith("WebSocket connection to 'ws://", StringComparison.Ordinal) && said.Contains("/feeding/hubs/live?", StringComparison.Ordinal) && said.EndsWith("Unexpected response code: 404", StringComparison.Ordinal);
 
     /// <summary>Waits until the page would hear of a change.</summary>

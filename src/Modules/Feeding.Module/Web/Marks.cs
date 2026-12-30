@@ -17,6 +17,8 @@ internal static class Marks
         EntryKind.Feed => "feeding", EntryKind.Nappy => "nappy", EntryKind.Sleep => "moon", EntryKind.Dose => "pill", EntryKind.Solids or EntryKind.Meal => "mise", EntryKind.Measurement => "scale", EntryKind.Reaction => "bell", _ => "star",
     };
 
+    public static string IconOf(string kind) => IconOf(System.Enum.Parse<EntryKind>(kind, ignoreCase: true));
+
     /// <summary>An event's own kind, and a temperature apart from what's weighed and measured.</summary>
     public static string IconOf(TimelineEntry e) => e.Kind == EntryKind.Event ? Of(e.EventCategory).Icon : e.MeasurementKind == MeasurementKind.Temperature ? "thermometer" : IconOf(e.Kind);
     public static string Colour(TimelineEntry e) => Colour(e.Kind == EntryKind.Event ? Of(e.EventCategory).Colour : Id(e));
@@ -53,6 +55,8 @@ internal static class Marks
     public static string ToLogOne(string kind) => kind switch { "dose" => "Give a medicine", "solids" => "Log solids", "measurement" => "Log a measurement", "event" => "Log an event", _ => $"Log a {NameOf(kind).ToLowerInvariant()}" };
 
     /// <summary>Each kind's own colour, as today's app has it (feeding.css). Never all that tells one from another.</summary>
+    /// <summary>Which of the timeline's kinds has its colour and its icon.</summary>
+    public static string LooksLike(string kind) => kind switch { "medicine" => "dose", "food" or "recipe" or "plan" or "meal" or Sittings.Kind => "solids", _ => kind };
     public static string Colour(string kind) => $"--k:var(--k-{(kind == "meal" ? "solids" : kind)})";
 
     public static string NameOf(string kind) => kind switch { "feed" => "Feed", "nappy" => "Nappy", "sleep" => "Sleep", "dose" => "Dose", "measurement" => "Measurement", "event" => "Event", "solids" => "Solid food", "meal" => "Meal", "reaction" => "Reaction", _ => "" };

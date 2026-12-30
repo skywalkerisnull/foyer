@@ -16,6 +16,10 @@
 {
     <p class="n">Meant to be given @Of.Often.</p>
 }
+else if (!Of.Reacted)
+{
+    <p class="n">No schedule.</p>
+}
 @if (Of.Reacted)
 {
     <p class="n">Ask your doctor before giving it@(Food.NamedReacted ? "" : " again"). <a href="@Api.To("/feeding/reactions")">Reactions</a></p>
@@ -27,7 +31,7 @@
     }
     @if (Rights.Food && LogFood.May(Of))
     {
-        <a class="btn" href="@Api.To($"/feeding/meals/new?from={Food.Id}")">Make a meal of it</a>
+        <a class="btn" href="@Api.To(List is null ? $"/feeding/meals/new?from={Food.Id}" : List.To($"/feeding/meals/new?from={Food.Id}"))">Make a meal of it</a>
     }
     <LogLink Kind="reaction" Class="btn" Food="Food.Id">Record a reaction</LogLink>
 </div>
@@ -36,6 +40,7 @@
 @Links("In these meals", Food.MealIds.Select(id => $"meal-{id}"))
 
 @code {
+    [CascadingParameter] private FoodsAt? List { get; set; }
     [Parameter, EditorRequired] public Food Food { get; set; } = null!;
     [Parameter, EditorRequired] public FoodItem Of { get; set; } = null!;
     /// <summary>All there are, by their keys.</summary>
@@ -44,7 +49,7 @@
     /// <summary>On its own page, which has its name at the top and the form to change it below.</summary>
     [Parameter] public bool Page { get; set; }
 
-    private string Edit => (Page ? "" : $"/feeding/foods/{Food.Id}") + (Rights.Food ? "#change" : "");
+    private string Edit => (Page ? "" : FoodName.At(List, "foods", Food.Id)) + (Rights.Food ? "#change" : "");
     private string Given => Food.TimesGiven switch
     {
         0 when Food.LastHad.Length > 0 => $"Not given by itself yet. Had in other foods, last {Home.Day(Food.LastHad)}.", 0 => "Not given yet.", 1 => $"Given once, {Home.Day(Food.LastGiven)}.",

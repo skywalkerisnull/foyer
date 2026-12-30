@@ -44,7 +44,7 @@
             if (!off) (feed, name) = (await Api.LastFeedAsync(limit.Token).WaitAsync(limit.Token), await Api.NameAsync().WaitAsync(limit.Token));
             version = asked;
         }
-        catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or ApiValidationException)
         {
             // The page asks again.
         }

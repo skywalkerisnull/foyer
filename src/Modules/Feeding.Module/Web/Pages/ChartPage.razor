@@ -11,6 +11,10 @@
 {
     <div class="wrap narrow fd" id="chart" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-whose="@(name.Length > 0 ? name : null)" data-left="@Left" data-picture="feeding-@at.Name-@(FileEndpoints.InAFile(name) + Iso(Home.Today))">
         <div class="head"><Up /><h1>@at.Title</h1><WhosePage /></div>
+        @if (at.Name is "nappies" or "nursery" or "temperature")
+        {
+            <Lead Says="@(ChartAt.All.First(c => c.Name == at.Name).About + ".")" />
+        }
         <nav class="seg tight" aria-label="How long">
             @foreach (var (id, name) in at.Ranges)
             {

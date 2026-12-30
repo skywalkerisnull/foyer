@@ -94,7 +94,12 @@ message ListFeedsRequest {
   int32 baby_id = 5;
 }
 message ListFeedsResponse { repeated Feed feeds = 1; }
-message GetFeedRequest { int32 id = 1; int32 baby_id = 2; }
+message GetFeedRequest {
+  int32 id = 1;
+  int32 baby_id = 2;
+  // One that's been deleted too, to be read before it's restored. Otherwise that's NOT_FOUND.
+  bool show_deleted = 3;
+}
 message GetFeedResponse { Feed feed = 1; }
 message CreateFeedRequest {
   Feed feed = 1;

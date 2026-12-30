@@ -24,7 +24,10 @@ public abstract class Journey(Containers containers, Browsers browsers)
         await (width < 800 ? page.Locator("main") : tabs).GetByRole(AriaRole.Link, new() { Name = "Charts" }).ClickAsync();
     }
 
-    protected static ILocator Button(IPage page, string name) => page.Locator("main").GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
+    /// <summary>"Save" is the button that saves, which goes on to say what: "Save feed".</summary>
+    protected static ILocator Button(IPage page, string name) => Button(page.Locator("main"), name);
+    protected static ILocator Button(ILocator within, string name) =>
+        name == "Save" ? within.GetByRole(AriaRole.Button, new() { NameRegex = new("^Save( [a-z]+)?$") }) : within.GetByRole(AriaRole.Button, new() { Name = name, Exact = true });
     /// <summary>A box that asks whether to save it anyway takes no press for the moment after it comes up.</summary>
     protected static async Task YesAsync(ILocator box)
     {

@@ -20,7 +20,7 @@ internal sealed class MeasurementGrpcService(Records records, Feeding.Services.M
     }
 
     public override async Task<GetMeasurementResponse> GetMeasurement(GetMeasurementRequest request, ServerCallContext context) =>
-        new() { Measurement = ToContract(await records.GetAsync<BaseMeasurement>(request.Id, What, IsOne, context.CancellationToken)) };
+        new() { Measurement = ToContract(await records.GetAsync<BaseMeasurement>(request.Id, What, IsOne, context.CancellationToken, request.ShowDeleted)) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateMeasurementResponse> CreateMeasurement(CreateMeasurementRequest request, ServerCallContext context)

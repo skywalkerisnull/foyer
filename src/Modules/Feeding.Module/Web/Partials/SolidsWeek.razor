@@ -81,14 +81,15 @@
                 @foreach (var day in Week)
                 {
                     var (date, given) = ($"{day:yyyy-MM-dd}", r.Days.Contains($"{day:yyyy-MM-dd}"));
-                    <td data-day="@date" data-given="@given" data-today="@(day == Home.Today)">
+                    var due = day == Home.Today && !given && !r.Reacted && r.Food.State == FoodState.Overdue;
+                    <td data-day="@date" data-given="@given" data-due="@due" data-today="@(day == Home.Today)">
                         @if (Rights.Log && !r.Reacted)
                         {
-                            <LogLink Kind="solids" Ate="(r.Food.Id, date)">@Mark(given)<span class="unseen">@r.Food.Name, @Said(day): @(given ? "had. Log it again" : "log it")</span></LogLink>
+                            <LogLink Kind="solids" Ate="(r.Food.Id, date)">@Mark(given, due)<span class="unseen">@r.Food.Name, @Said(day): @(given ? "had. Log it again" : due ? "overdue. Log it" : "log it")</span></LogLink>
                         }
                         else
                         {
-                            <span>@Mark(given)<span class="unseen">@(given ? "Had" : "Not had")</span></span>
+                            <span>@Mark(given, due)<span class="unseen">@(given ? "Had" : due ? "Not had, overdue" : "Not had")</span></span>
                         }
                     </td>
                 }
@@ -97,8 +98,12 @@
         </tbody>
     </table>;
 
-    private static RenderFragment Mark(bool given) => @<text>@if (given)
+    private static RenderFragment Mark(bool given, bool due) => @<text>@if (given)
     {
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
+    }
+    else if (due)
+    {
+        <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(FoodState.Overdue)" /></svg>
     }</text>;
 }

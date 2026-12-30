@@ -104,7 +104,7 @@
             }),
             Say("events", async () => await Api.EventsAsync(limit.Token) is { Count: > 0 } all ? $"{all.Count} recorded, the last {Home.When(all.MaxBy(e => e.Time.ToDateTime())!.Time)}" : "None yet"));
 
-        // The way to a page is never lost for want of its figure, nor long waited for.
+        // The way to a page is never lost for want of its figure, nor long waited for. It's refused when what it's of has been turned off since the page began, or the child has gone.
         async Task Say(string path, Func<Task<string>> figure)
         {
             if (!Offered(path)) return;
@@ -112,7 +112,7 @@
             {
                 said[path] = await figure();
             }
-            catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or ApiValidationException or ApiNotFoundException)
             {
             }
         }

@@ -36,7 +36,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         };
     }
 
-    public override async Task<GetServingResponse> GetServing(GetServingRequest request, ServerCallContext context) => new() { Serving = await OneAsync(request.Id, context.CancellationToken) };
+    public override async Task<GetServingResponse> GetServing(GetServingRequest request, ServerCallContext context) => new() { Serving = await OneAsync(request.Id, context.CancellationToken, request.ShowDeleted) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateServingsResponse> CreateServings(CreateServingsRequest request, ServerCallContext context)
@@ -294,11 +294,11 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
 
     private static bool Alone(SolidFoodLog row) => row.MealLogId is null;
 
-    private async Task<Serving> OneAsync(string id, CancellationToken ct)
+    private async Task<Serving> OneAsync(string id, CancellationToken ct, bool evenDeleted = false)
     {
         var (isMeal, row) = Parse(id);
         await using var db = await contexts.CreateDbContextAsync(ct);
-        return (await ReadAsync(db.SolidFoodLogs.Where(l => !isMeal && l.Id == row && !l.IsDeleted), db.MealLogs.Where(l => isMeal && l.Id == row && !l.IsDeleted), ct)).SingleOrDefault() ?? throw Problems.NotFound(What);
+        return (await ReadAsync(db.SolidFoodLogs.Where(l => !isMeal && l.Id == row && (evenDeleted || !l.IsDeleted)), db.MealLogs.Where(l => isMeal && l.Id == row && (evenDeleted || !l.IsDeleted)), ct)).SingleOrDefault() ?? throw Problems.NotFound(What);
     }
 
     private static (bool IsMeal, int Id) Parse(string id)
