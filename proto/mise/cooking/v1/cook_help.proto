@@ -148,6 +148,8 @@ enum CookDraftState {
 message CookHelpOffer {
   // On, allowed for the caller, and somebody has agreed to who receives it.
   bool available = 1;
+  // Who would receive it, for an adult when all that's missing is an adult's agreement to them. Empty otherwise.
+  string awaits_yes_to = 2;
 }
 
 // Something Lumen suggests.

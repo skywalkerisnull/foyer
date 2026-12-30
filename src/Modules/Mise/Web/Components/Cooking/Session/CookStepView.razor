@@ -98,16 +98,25 @@
         }
     }
 </div>
-<nav class="cook-nav only-phone" aria-label="Steps">
-    @if (Model.Step > 1)
+<nav class="@Css.Join("cook-nav", Model.OffersHelp ? "cook-nav--help" : null, "only-phone")" aria-label="Steps">
+    @if (Model.Step > 1 && Model.OffersHelp)
+    {
+        @* Its word makes way for Lumen on a phone. *@
+        <Button Href="@Model.StepUrl(Model.Step - 1)" Variant="ButtonVariant.Ghost" Icon="IconName.ChevronLeft" id="prev" aria-label="Previous" />
+    }
+    else if (Model.Step > 1)
     {
         <Button Href="@Model.StepUrl(Model.Step - 1)" Variant="ButtonVariant.Ghost" Icon="IconName.ChevronLeft" id="prev">Previous</Button>
     }
-    else
+    else if (!Model.OffersHelp)
     {
         <span></span>
     }
     <Button Href="@($"{Model.Base}/steps?step={Model.Step}")" Variant="ButtonVariant.Ghost" Icon="IconName.List" id="all-steps">All steps</Button>
+    @if (Model.OffersHelp)
+    {
+        <Button Href="@Model.HelpUrl" Variant="ButtonVariant.Ghost" Icon="IconName.Lumen" id="nav-help" aria-label="Ask Lumen" title="Ask Lumen" data-cook-help="" data-panel="" hx-get="@($"{Model.Base}/help/_sheet?step={Model.Step}")" hx-target="#panel-host" hx-swap="innerHTML" />
+    }
     <CookNext Model="Model" Text="@(Model.NextStep is null ? "Done" : "Next")" Id="next" />
 </nav>
 

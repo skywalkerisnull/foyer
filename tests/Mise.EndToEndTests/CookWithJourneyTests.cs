@@ -20,7 +20,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
     {
         var ct = TestContext.Current.CancellationToken;
         var tag = Guid.NewGuid().ToString("N")[..6];
-        var (roast, veg, gravy, side, dinner) = ($"Rib eye {tag}", $"Roast vegetables {tag}", $"Gravy {tag}", $"Yorkshire puddings {tag}", $"Roast rib eye dinner {tag}");
+        var (roast, veg, gravy, side, dinner) = ($"Rib eye {tag}", $"Roast vegetables {tag}", $"Gravy {tag}", $"Yorkshire puddings {tag}", $"Roast rib eye dinner, peppercorn sauce {tag}");
         string roastId;
         using var api = await fixture.ApiClientAsync("parent");
         async Task<JsonNode> PostAsync(string url, object body)
@@ -90,6 +90,10 @@ public class CookWithJourneyTests(E2eFixture fixture)
             }
             await HtmxIdleAsync(page, javaScript);
         }
+
+        // A long name and what's in it go onto more lines, never off the side of the phone.
+        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.start-sheet button, .start-sheet label')].every(e => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)"));
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } wide) await page.ScreenshotAsync(new() { Path = Path.Combine(wide, $"start-sheet-with-{javaScript}.png"), FullPage = true });
 
         await sheet.Locator("#kg").FillAsync("2");
         await ChangeAsync(() => sheet.Locator(".start-sheet__with-saved button", new() { HasTextString = dinner }).ClickAsync(), submits: true);

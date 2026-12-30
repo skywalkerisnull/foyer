@@ -160,7 +160,7 @@ internal sealed partial class ModelDesk(Gateway gateway, ModelChoices choices, M
         var use = modules.ModelUses.First(u => u.Id == id && !ModuleSet.IsChat(u));
         if (!settings.Get(LumenSettings.On) || !LumenOptions.IsSet(configuration) || !await parts.IsOnAsync(ModuleSet.PartOf(use), ct)) return (use, null, NoAnswer.Off);
         if (alone && !use.Background) return (use, null, NoAnswer.NobodyAsking);
-        if (choices.AgreedFor(ModuleSet.PartOf(use)).Count == 0) return (use, null, NoAnswer.Off);
+        if (choices.AgreedFor(ModuleSet.PartOf(use)).Count == 0) return (use, choices.For(use).Model, NoAnswer.Off);
         if (choices.For(use).Model is not { } model) return (use, null, NoAnswer.NoModel);
         return (use, model, choices.Agreed(use, model.SentTo) ? null : NoAnswer.NotAgreed);
     }

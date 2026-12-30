@@ -558,18 +558,18 @@ public sealed class MiseApiClient(HttpClient http)
         return warnings;
     }
 
-    /// <summary>Whether to offer Lumen in cook mode. False when that can't be told at once: cooking never waits for it.</summary>
-    public async Task<bool> OffersCookHelpAsync(CancellationToken ct = default)
+    /// <summary>Whether to offer Lumen in cook mode. Not when that can't be told at once: cooking never waits for it.</summary>
+    public async Task<CookHelpOffer> OffersCookHelpAsync(CancellationToken ct = default)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(TimeSpan.FromMilliseconds(500));
         try
         {
-            return (await SendAsync<CookHelpOffer>(HttpMethod.Get, "mise/v1/cook-help", null, limit.Token)).Available;
+            return await SendAsync<CookHelpOffer>(HttpMethod.Get, "mise/v1/cook-help", null, limit.Token);
         }
         catch (Exception e) when (!ct.IsCancellationRequested && e is (HttpRequestException or OperationCanceledException or ApiForbiddenException or ApiNotFoundException or ApiUnauthorizedException or ApiValidationException))
         {
-            return false;
+            return new();
         }
     }
 

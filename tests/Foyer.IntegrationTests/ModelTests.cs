@@ -52,7 +52,7 @@ public class ModelTests(Services services)
         await using var foyer = await StartAsync(split);
         using var parent = await foyer.ApiAsync("parent");
         foyer.Gateway.Does = (_, _) => new("""{"best":"alpha-child-1's peas","count":1}""");
-        Assert.Equal("\"Off, Off, \"", JsonSerializer.Serialize(await parent.GetStringAsync("/alpha/v1/tidied", Ct)));
+        Assert.Equal("\"Off, Off, Nobody Pty Ltd\"", JsonSerializer.Serialize(await parent.GetStringAsync("/alpha/v1/tidied", Ct)));
         Assert.Empty(foyer.Gateway.Asked);
 
         (await AgreeAsync(parent, "alpha", Near)).EnsureSuccessStatusCode();
