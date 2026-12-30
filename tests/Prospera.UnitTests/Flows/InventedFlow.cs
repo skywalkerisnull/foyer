@@ -107,6 +107,37 @@ internal sealed class InventedFlow
         return home;
     }
 
+    /// <summary>Two people with an account together. Their money ends in savings, in a loan that had a fee, on a card and in two pots, some of it after it came back.</summary>
+    public static InventedFlow Shared()
+    {
+        var home = new InventedFlow();
+        foreach (var (name, kind, before) in new[]
+        {
+            ("Alex everyday", AccountKind.Transaction, 1_400_00L), ("Joint everyday", AccountKind.Transaction, 2_100_00L), ("Bills holding", AccountKind.Savings, 300_00L), ("Car fund", AccountKind.Savings, 900_00L),
+            ("Alex savings", AccountKind.Savings, 6_000_00L), ("Emergency fund", AccountKind.Savings, 9_000_00L), ("Spare pot", AccountKind.Savings, 50_00L), ("Home loan", AccountKind.Mortgage, -385_000_00L), ("Rewards card", AccountKind.CreditCard, -640_00L),
+        }) home.Add(name, kind, before);
+        home.Line("Alex everyday", 7_400_00, "Salary", 2, income: true);
+        home.Line("Joint everyday", 3_900_00, "Sam’s pay", 3, income: true);
+        home.Move("Alex everyday", "Joint everyday", 2_600_00, 4);
+        home.Move("Joint everyday", "Alex everyday", 150_00, 17);
+        home.Move("Alex everyday", "Alex savings", 1_100_00, 4);
+        home.Move("Alex savings", "Alex everyday", 400_00, 19);
+        home.Move("Alex everyday", "Car fund", 650_00, 5);
+        home.Move("Alex everyday", "Bills holding", 900_00, 5);
+        home.Move("Bills holding", "Emergency fund", 850_00, 6);
+        home.Move("Joint everyday", "Home loan", 2_750_00, 7);
+        home.Line("Home loan", -8_00, "Bank fees", 28);
+        home.Move("Joint everyday", "Rewards card", 1_980_00, 20);
+        home.Move("Joint everyday", "Spare pot", 200_00, 8);
+        home.Move("Spare pot", "Joint everyday", 200_00, 21);
+        home.Line("Alex everyday", -720_00, "Personal", 12);
+        home.Line("Joint everyday", -610_00, "Utilities", 14);
+        home.Line("Rewards card", -1_120_00, "Food", 15);
+        home.Line("Rewards card", -380_00, "Transport", 16);
+        home.Line("Rewards card", -290_00, "Fun", 22);
+        return home;
+    }
+
     /// <summary>Twelve accounts, two pays, two circles, and four accounts that money went to and came back from.</summary>
     public static InventedFlow Busy()
     {

@@ -32,8 +32,8 @@ public sealed partial class FlowBothWaysTests
         Assert.All(back.Arrows, a => Assert.True(Math.Abs(a.Angle) > 135));
         // As the table has it. A refund is in both figures and in no band.
         Assert.Equal(["In $6,050.00", "Out $5,300.00", "Left $750.00"], Box("Everyday").Amounts);
-        Assert.Equal(["In $1,080.00", "Out $1,000.00", "Left $80.00"], Box("My savings").Amounts);
-        Assert.Equal(["In $400.00", "Out $400.00", "All of it went on"], Box("Rainy day").Amounts);
+        Assert.Equal(["$1,080.00 there", "$1,000.00 back", "$80.00 left there"], End("My savings").Amounts);
+        Assert.Equal(["$400.00 there", "$400.00 back"], End("Rainy day").Amounts);
         Assert.Equal(["In $1,170.00", "Out $1,170.00", "All of it went on", "$20.00 of both was refunds, drawn as less spent"], Box("Rewards card").Told);
         Assert.Equal("$760.00, $780.00 there and $20.00 back, 1 transaction, 8 Dec", Band("Rewards card to Food").Told);
 
@@ -44,6 +44,43 @@ public sealed partial class FlowBothWaysTests
 
         FlowBand Band(string name) => picture.Bands.Single(b => b.Name == name);
         FlowNode Box(string name) => picture.Nodes.Single(n => n.Side == FlowSide.Box && n.Name == name);
+        FlowNode End(string name) => picture.Nodes.Single(n => n.Side == FlowSide.Ending && n.Name == name);
+    }
+
+    /// <summary>Left to right, wherever money ended is at the far right, and an account it only went through is on the way.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_account_that_money_ended_in_is_at_the_far_right(bool both)
+    {
+        var home = InventedFlow.Shared();
+        var picture = FlowPicture.Of(home.Flow(), both: both)!;
+        double At(string name) => picture.Nodes.Single(n => n.Name == name && n.Side != FlowSide.Source).X;
+        var (edge, accounts) = (picture.Nodes.Max(n => n.X), picture.Nodes.Where(n => n.Side == FlowSide.Box).Max(n => n.X));
+
+        // Nothing came back from the one, some from the other, and all of it from the last.
+        Assert.All(both ? ["Car fund", "Alex savings", "Emergency fund", "Spare pot"] : (string[])["Car fund", "Alex savings", "Emergency fund"], name => Assert.Equal(edge, At(name)));
+        // A small fee was paid from the loan, and the card's purchases are further on: the last of the accounts.
+        Assert.All(["Home loan", "Rewards card"], name => Assert.Equal(accounts, At(name)));
+        // It only passed money on, to an account at the edge, and stays one after who paid it.
+        Assert.True(At("Alex everyday") < At("Bills holding") && At("Bills holding") < accounts);
+        // These paid each other: one is after the other, and neither is an end.
+        Assert.True(At("Alex everyday") < At("Joint everyday") && At("Joint everyday") < accounts);
+        if (both) Balances(home.Flow(), picture);
+        CanBeRead(picture, narrow: false);
+    }
+
+    /// <summary>At an end nothing would say that it came from the balance.</summary>
+    [Fact]
+    public void An_account_that_more_went_back_from_than_came_in_keeps_its_box()
+    {
+        var home = InventedFlow.Small();
+        home.Move("Joint account", "My savings", 200_00, 6);
+        home.Move("My savings", "Everyday", 900_00, 7);
+        var picture = FlowPicture.Of(home.Flow(), both: true)!;
+
+        Assert.Equal("Drew $620.00", picture.Nodes.Single(n => n.Name == "My savings").Amounts[^1]);
+        Balances(home.Flow(), picture);
     }
 
     /// <summary>What goes back is said by the box it leaves, and the way back that passes other rows is at the edge.</summary>
@@ -226,7 +263,7 @@ public sealed partial class FlowBothWaysTests
         home.Move("My savings", "Everyday", 5_000_000_00, 3);
 
         var flow = home.Flow();
-        Assert.InRange(FlowPicture.Of(flow, both: true)!.Height, 330, usual + 200);
+        Assert.InRange(FlowPicture.Of(flow, both: true)!.Height, 330, usual + 220);
         var narrow = FlowPicture.Narrow(flow, both: true)!;
         CanBeRead(narrow, narrow: true);
         Assert.Contains(narrow.Nodes, n => n.Name == "Salary");
@@ -263,9 +300,13 @@ public sealed partial class FlowBothWaysTests
         var around = FlowText.Around(InventedFlow.Small().Flow("Everyday"));
         var picture = FlowPicture.Of(around, both: true)!;
 
-        Assert.Equal(["Everyday", "Holding", "Joint account", "My savings", "Rewards card"], picture.Nodes.Where(n => n.Side == FlowSide.Box).Select(n => n.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["Everyday", "Holding", "Joint account", "Rewards card"], picture.Nodes.Where(n => n.Side == FlowSide.Box).Select(n => n.Name).Order(StringComparer.Ordinal));
         var rainy = picture.Nodes.Single(n => n.Name == "Rainy day");
         Assert.Equal((FlowSide.Ending, "$400.00 there", "$400.00 back"), (rainy.Side, rainy.Amounts[0], rainy.Amounts[1]));
+        // It is an end too, but one on the way, whose balance is known.
+        var savings = picture.Nodes.Single(n => n.Name == "My savings");
+        Assert.Equal((FlowSide.Ending, "$80.00 left there"), (savings.Side, savings.Amounts[^1]));
+        Assert.DoesNotContain(rainy.Amounts, a => a.Contains("left", StringComparison.Ordinal));
         Assert.Contains(picture.Bands, b => b is { IsBack: true, Name: "Rainy day to Everyday" });
 
         // Who paid it, and got some back.
@@ -358,11 +399,12 @@ public sealed partial class FlowBothWaysTests
 
     [Theory]
     [InlineData("small", "")]
+    [InlineData("shared", "")]
     [InlineData("busy", "")]
     [InlineData("busy", "Joint everyday")]
     public async Task Every_way_to_look_at_it_can_be_drawn_and_read(string which, string follow)
     {
-        var home = which == "small" ? InventedFlow.Small() : InventedFlow.Busy();
+        var home = which switch { "small" => InventedFlow.Small(), "shared" => InventedFlow.Shared(), _ => InventedFlow.Busy() };
         foreach (var isBoth in new[] { false, true })
         {
             var query = follow.Length == 0 ? "?period=28-days" : $"?period=28-days&account={home.Accounts.Single(a => a.Name == follow).Id}";
