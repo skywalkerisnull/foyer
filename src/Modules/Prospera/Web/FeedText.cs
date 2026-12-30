@@ -83,11 +83,33 @@ internal static class FeedText
     public static string Difference(BankFeedAccount account) => account.OffSince is null ? ""
         : $"The bank says {MoneyText.Format(account.BankBalanceCents)}. Prospera has {MoneyText.Format(account.HereCents)}.";
 
+    /// <summary>Why the next fetch begins further back than usual; empty when it doesn't.</summary>
+    public static string LooksBack(BankFeedAccount account) => account.LooksFrom is null ? ""
+        : $"Each fetch looks again from {DayText.Short(account.LooksFrom)} for now, {(account.OffSince is null ? "as some payments can come late after a long stop" : "in case a payment came late")}.";
+
+    /// <summary>What is said where the bank gives no balance.</summary>
+    public const string Unchecked = "The bank gives no balance for this account, so nothing here can check whether a payment is missing. Look at the bank’s own list now and then, above all after a long stop.";
+
     /// <summary>Whether that has gone on for long enough to be told.</summary>
     public static bool IsOff(BankFeedAccount account, DateOnly today) => account.OffSince is { } since && account.OffCount >= OffFetches && since.ToDay() <= today.AddDays(-OffFetches);
 
     /// <summary>The day a bank's approval ends, when that is soon.</summary>
     public static bool EndsSoon(BankFeedBank bank, DateOnly today) => bank.ApprovedUntil is { } until && until.ToDay() <= today.AddDays(EndsSoonDays);
+
+    /// <summary>The largest payments each way, which are the easiest to know again: up to two in and two out.</summary>
+    public static IReadOnlyList<ImportRow> Examples(IEnumerable<ImportRow> rows)
+    {
+        var known = rows.Where(r => r.State != ImportRowState.Problem && r is { AmountCents: not 0, IsDisputed: false }).OrderByDescending(r => Math.Abs(r.AmountCents)).ToList();
+        return [.. known.Where(r => r.AmountCents > 0).Take(2), .. known.Where(r => r.AmountCents < 0).Take(2)];
+    }
+
+    /// <summary>Which way the money of a payment went, in words: a plus or a minus is easily read over.</summary>
+    public static string WayRound(ImportRow row) =>
+        $"{MoneyText.Format(Math.Abs(row.AmountCents))} {(row.AmountCents > 0 ? "came in" : "went out")}: {(row.Description.Length > 0 ? row.Description : "no description")}, {DayText.Short(row.Date)}";
+
+    /// <summary>The same of the balance.</summary>
+    /// <param name="cents">As it is read here: what is owed is below nothing.</param>
+    public static string Balance(long cents) => cents == 0 ? "" : $"The balance is {MoneyText.Format(Math.Abs(cents))} that you {(cents > 0 ? "have" : "owe")}";
 
     /// <summary>Why a fetch waits, a sentence for each reason.</summary>
     public static string Of(FetchReason reason) => reason switch

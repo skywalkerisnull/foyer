@@ -263,6 +263,8 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         var old = await browser.ReadPageAsync(address);
         Assert.Contains("Look through what was fetched", old, StringComparison.Ordinal);
+        Assert.Contains("$45.00 went out: Grocer 12", old, StringComparison.Ordinal);
+        Assert.Contains("that you have", old, StringComparison.Ordinal);
         Assert.DoesNotContain("Discard file", old, StringComparison.Ordinal);
 
         Bank(3, 15, -7_25, "Bakery");
@@ -445,6 +447,36 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         var saved = await ConfirmAsync(await WaitingAsync(at.Id));
         await home.RemoveImportAsync(saved);
         Assert.Equal((null, null), await DatabaseAsync(async db => await db.FeedAccounts.Select(f => new { f.AmountsTurned, f.BalanceTurned }).SingleAsync(Ct) is var f ? (f.AmountsTurned, f.BalanceTurned) : default));
+    }
+
+    [Fact]
+    public async Task After_a_long_stop_a_late_payment_is_found_and_shown_and_the_page_says_how_far_back_it_looks()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        var at = await MatchedAsync();
+        await ConfirmAsync(await WaitingAsync(at.Id));
+        // Sixty days on the company still lacks one from four weeks ago, on the second day too.
+        clock.Now = clock.Now.AddDays(60);
+        for (var i = 0; i < 3; i++)
+        {
+            first.Settled["acc-1"].Add(new($"d-{i}", DateOnly.FromDateTime(clock.Now.UtcDateTime), 1_00, false, $"Kiosk {i}"));
+            await host.Services.FetchAgainAsync(Ct);
+            clock.Now = clock.Now.AddDays(1);
+        }
+
+        var now = await AccountAsync(at.Id);
+        Assert.Equal(("", 2027, 2), (now.WaitingImportId, now.CoveredTo.Year, now.CoveredTo.Month));
+        Assert.Equal(new() { Year = 2026, Month = 11, Day = 28 }, now.LooksFrom);
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        Assert.Contains("Each fetch looks again from 28 Nov", await browser.ReadPageAsync($"/prospera/bank-feeds/accounts/{at.Id}"), StringComparison.Ordinal);
+
+        first.Settled["acc-1"].Add(new("late", new(2027, 1, 21), 11_00, false, "Bus"));
+        await host.Services.FetchAgainAsync(Ct);
+        var shown = await WaitingAsync(at.Id);
+        Assert.Contains(FetchReason.Old, shown.Fetch.Reasons);
+        Assert.Equal("Bus", Assert.Single(shown.Rows, r => r.State == ImportRowState.New).Description);
+        await ConfirmAsync(shown);
+        Assert.Equal(5, (await home.TransactionsAsync(everyday)).Count);
     }
 
     [Fact]

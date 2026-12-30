@@ -37,7 +37,7 @@ public sealed class FeedStoriesTests
 
     private Task<TakenIn> ConfirmedAsync(StandInProvider? from = null) => FetchedAsync(AsTicked, from);
 
-    private async Task<TakenIn> FetchedAsync(Func<IReadOnlyList<PlannedRow>, (IEnumerable<int>, IEnumerable<int>)>? person = null, StandInProvider? from = null)
+    private async Task<TakenIn> FetchedAsync(Func<IReadOnlyList<PlannedRow>, (IEnumerable<int>, IEnumerable<int>)>? person = null, StandInProvider? from = null, bool isWithBalance = true)
     {
         var provider = from ?? first;
         if (!provider.Settled.ContainsKey(Account)) provider.Settled[Account] = [];
@@ -45,7 +45,7 @@ public sealed class FeedStoriesTests
         var account = new FeedAccountRef(provider.Consent, Account);
         var read = await provider.ReadAsync(access, account, ledger.From(today), today, Ct);
         var balances = await provider.BalancesAsync(access, [account], Ct);
-        return ledger.Fetch(prints.Of(read), today, balances.GetValueOrDefault(account), person, prints.Provider(provider.Info.Id));
+        return ledger.Fetch(prints.Of(read), today, isWithBalance ? balances.GetValueOrDefault(account) : null, person, prints.Provider(provider.Info.Id));
     }
 
     private void File(params (int Day, long Cents, string Words)[] rows) =>
@@ -134,6 +134,69 @@ public sealed class FeedStoriesTests
         if ((await FetchedAsync()).Waits) await ConfirmedAsync();
         Assert.Equal([-11_00, -45_00], Amounts);
         Assert.Equal(today.AddDays(-1), ledger.CoveredTo);
+    }
+
+    /// <summary>After a long stop the company still lacks more than the three weeks that a fetch looks back on, on the second day too, and for some days more.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task One_that_is_weeks_behind_after_a_long_stop_passes_nothing_over(bool givesBalance, bool hasNewIds)
+    {
+        Bank(1, 12, -45_00, "Grocer 12"); Bank(2, 14, -9_50, "Cafe");
+        await ConfirmedAsync();
+        today = today.AddDays(60);
+        var late = new StandInPayment("p-3", today.AddDays(-28), 11_00, false, "Bus");
+        if (givesBalance) first.Accounts[Account] = ("Everyday Example", "00114321", first.Accounts[Account].BalanceCents - 11_00);
+        for (var i = 0; i < 10; i++)
+        {
+            await FetchedAsync(isWithBalance: givesBalance);
+            // It moves on all the same, by another payment each day.
+            first.Settled[Account].Add(new($"d-{i}", today, 1_00, false, $"Kiosk {i}"));
+            if (givesBalance) first.Accounts[Account] = ("Everyday Example", "00114321", first.Accounts[Account].BalanceCents - 1_00);
+            today = today.AddDays(1);
+        }
+
+        Assert.True(late.Date < ledger.CoveredTo!.Value.AddDays(-FeedDays.LookBack));
+        first.Settled[Account].Add(late);
+        if (hasNewIds) first.Settled[Account] = [.. first.Settled[Account].Select(p => p with { Id = "new-" + p.Id })];
+        var shown = await FetchedAsync(isWithBalance: givesBalance);
+        // So late a one is never saved without a word.
+        Assert.Equal(["Kiosk 9", "Bus"], shown.Rows.Where(r => r.State == RowState.New).Select(r => r.Row.Description).Order().Reverse());
+        Assert.Contains(FeedDoubt.Old, shown.Plan!.Doubts);
+        await FetchedAsync(AsTicked, isWithBalance: givesBalance);
+        Assert.Equal(13, ledger.All.Count);
+        Assert.Single(ledger.All, k => k.Cents == -11_00);
+        Assert.Single(ledger.All, k => k.Cents == -45_00);
+    }
+
+    /// <summary>One that is weeks behind all the time, though its balance is fresh. No stop shows that; the balance does.</summary>
+    [Fact]
+    public async Task While_the_balance_differs_a_fetch_begins_before_the_day_it_last_agreed()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        await ConfirmedAsync();
+        today = today.AddDays(1);
+        await FetchedAsync();
+        var agreed = ledger.AgreedTo;
+        Assert.NotNull(agreed);
+        first.Accounts[Account] = ("Everyday Example", "00114321", first.Accounts[Account].BalanceCents - 11_00);
+        var late = new StandInPayment("p-2", today.AddDays(1), 11_00, false, "Bus");
+        for (var i = 0; i < 35; i++)
+        {
+            today = today.AddDays(1);
+            first.FreshAt = new(today.ToDateTime(new(5, 0)), TimeSpan.Zero);
+            await FetchedAsync();
+        }
+
+        Assert.Equal((agreed, agreed.Value.AddDays(-FeedDays.LookBack)), (ledger.AgreedTo, ledger.From(today)));
+        first.Settled[Account].Add(late);
+        await FetchedAsync();
+        await ConfirmedAsync();
+        Assert.Equal([-11_00, -45_00], Amounts);
+        Assert.False(ledger.IsOff);
+        Assert.Equal(ledger.CoveredTo!.Value.AddDays(-FeedDays.LookBack), ledger.From(today));
     }
 
     [Fact]

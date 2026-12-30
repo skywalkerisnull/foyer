@@ -106,6 +106,9 @@ public sealed class FeedAccountEntity
     public DateOnly? DoubtedOn { get; set; }
     /// <summary>When it first said that the account is here whole for many more days than before: not believed that day, since a provider can be behind. Null once it isn't so many.</summary>
     public DateOnly? LeapOn { get; set; }
+    /// <summary>Where the first fetch after a long stop began, and until when each one begins there again: the provider may still lack some of those days.</summary>
+    public DateOnly? StopFrom { get; set; }
+    public DateOnly? StopUntil { get; set; }
     /// <summary>Somebody was told that the next fetch with something new is shown before it is saved.</summary>
     public bool ShowNext { get; set; }
     public DateTimeOffset? FetchedAt { get; set; }
@@ -117,7 +120,15 @@ public sealed class FeedAccountEntity
     /// <summary>Since when, and for how many fetches running, that isn't what it comes to here.</summary>
     public DateOnly? OffSince { get; set; }
     public int OffCount { get; set; }
+    /// <summary>How far it was here whole when the two last agreed. While they differ, each fetch begins before that.</summary>
+    public DateOnly? AgreedTo { get; set; }
     public uint Version { get; set; }
+
+    /// <summary>Where its next fetch begins.</summary>
+    /// <param name="last">Its last payment here that came from a bank.</param>
+    /// <param name="today">The day at home.</param>
+    internal DateOnly NextFrom(DateOnly? last, DateOnly today) =>
+        FeedDays.From(State == FeedAccountState.First, FetchFrom, last, CoveredTo, today, new(LeapOn, StopFrom, StopUntil), OffSince is null ? null : AgreedTo);
 }
 
 /// <summary>
@@ -249,6 +260,9 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.Property(a => a.UnreadAccepted).HasColumnName("unread_accepted");
         e.Property(a => a.DoubtedOn).HasColumnName("doubted_on");
         e.Property(a => a.LeapOn).HasColumnName("leap_on");
+        e.Property(a => a.StopFrom).HasColumnName("stop_from");
+        e.Property(a => a.StopUntil).HasColumnName("stop_until");
+        e.Property(a => a.AgreedTo).HasColumnName("agreed_to");
         e.Property(a => a.ShowNext).HasColumnName("show_next");
         e.Property(a => a.FetchedAt).HasColumnName("fetched_at");
         e.Property(a => a.MovedOn).HasColumnName("moved_on");

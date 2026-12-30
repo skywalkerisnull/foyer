@@ -213,6 +213,14 @@ public class FeedPlanTests
         // Never before it began: what is older came some other way.
         Assert.Equal(today.AddDays(-5), FeedDays.From(false, today.AddDays(-5), today, today.AddDays(-1), today));
         Assert.Equal(today.AddDays(-1 - FeedDays.LookBack), FeedDays.From(false, Start, today, today.AddDays(-1), today));
+
+        // Further back for a while after a long stop, and while the balance differs; never without an end, nor before the first fetch began.
+        var (covered, early) = (today.AddDays(-1), today.AddDays(-200));
+        Assert.Equal(early, FeedDays.From(false, null, today, covered, today, new(null, early, today)));
+        Assert.Equal(covered.AddDays(-FeedDays.LookBack), FeedDays.From(false, null, today, covered, today, new(null, early, today.AddDays(-1))));
+        Assert.Equal(today.AddDays(-FeedDays.WhileOff), FeedDays.From(false, null, today, covered, today, agreedTo: early));
+        Assert.Equal(today.AddDays(-50 - FeedDays.LookBack), FeedDays.From(false, null, today, covered, today, agreedTo: today.AddDays(-50)));
+        Assert.Equal(today.AddDays(-30), FeedDays.From(false, today.AddDays(-30), today, covered, today, new(null, early, today), early));
     }
 
     [Fact]

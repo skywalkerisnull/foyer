@@ -171,7 +171,7 @@ internal sealed class FeedRounds(
                 && a.ClosedOn == null && a.Source == BalanceSource.Transactions && (f.FetchedAt == null || f.FetchedAt <= before)
             orderby b.Name, b.Id, f.Name, f.Id
             select new { Feed = f, BankRef = b.Ref, Last = db.Transactions.Where(t => t.AccountId == a.Id && t.ImportId != null && t.Date <= today).Max(t => (DateOnly?)t.Date) }).ToListAsync(ct);
-        return found.ConvertAll(f => new Due(f.Feed.Id, f.Feed.BankId, new(secrets.OpenRef(connection, f.BankRef), secrets.OpenRef(connection, f.Feed.Ref)), FeedDays.From(f.Feed.State == FeedAccountState.First, f.Feed.FetchFrom, f.Last, f.Feed.CoveredTo, today), today));
+        return found.ConvertAll(f => new Due(f.Feed.Id, f.Feed.BankId, new(secrets.OpenRef(connection, f.BankRef), secrets.OpenRef(connection, f.Feed.Ref)), f.Feed.NextFrom(f.Last, today), today));
     }
 
     /// <summary>None when the provider hasn't them: the payments are as good without.</summary>

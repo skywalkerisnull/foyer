@@ -106,7 +106,8 @@ public sealed partial class ImportGrpcService
         if (feed.MovedOn is null || fetched.Balance?.Cents != feed.BalanceCents || fetched.Read.Rows.Any(r => !known.ContainsKey(r.Id) && before?.Lines.Any(l => l.Id == r.Id) != true)) feed.MovedOn = today;
         var moved = await db.FeedAccounts.Where(f => f.BankId == feed.BankId && f.Id != feed.Id).MaxAsync(f => f.MovedOn, ct) is { } other && other > feed.MovedOn ? other : feed.MovedOn;
         DateOnly? balanceOn = fetched.Balance?.AsOf is { } at ? DateOnly.FromDateTime(household.Local(at)) : null;
-        (var covers, feed.LeapOn) = FeedDays.Settle(FeedDays.CoversTo(fetched.Read, feed.CoveredTo ?? last, today, balanceOn, moved), feed.CoveredTo ?? last, feed.LeapOn, today);
+        (var covers, (feed.LeapOn, feed.StopFrom, feed.StopUntil)) = FeedDays.Settle(FeedDays.CoversTo(fetched.Read, feed.CoveredTo ?? last, today, balanceOn, moved),
+            feed.CoveredTo ?? last, fetched.Read.From, new(feed.LeapOn, feed.StopFrom, feed.StopUntil), today);
         var content = FeedContent.Of(fetched.Read, covers, fetched.Balance?.Cents, balanceOn, before);
         (feed.FetchedAt, feed.Trouble, feed.BalanceCents, feed.BalanceAsOf) = (now, null, fetched.Balance?.Cents, fetched.Balance?.AsOf);
 
@@ -410,7 +411,7 @@ public sealed partial class ImportGrpcService
     {
         if (feed.BalanceTurned is not { } turned || bank is not { } cents) return;
         var ours = await ComesToAsync(account, on ?? today, ct);
-        if (ours == (turned ? -cents : cents)) (feed.OffSince, feed.OffCount) = (null, 0);
+        if (ours == (turned ? -cents : cents)) (feed.OffSince, feed.OffCount, feed.AgreedTo) = (null, 0, feed.CoveredTo);
         else if (ours is not null) (feed.OffSince, feed.OffCount) = (feed.OffSince ?? today, feed.OffCount + 1);
     }
 
@@ -446,7 +447,8 @@ public sealed partial class ImportGrpcService
     {
         if (import.Format != ImportFormat.Feed || await db.FeedAccounts.Where(f => f.AccountId == import.AccountId).Select(f => (Guid?)f.Id).SingleOrDefaultAsync(ct) is not { } id
             || await LockFeedAsync(id, ct) is not { } feed || feed.AccountId != import.AccountId) return;
-        (feed.State, feed.CoveredTo, feed.SettledAt, feed.OffSince, feed.OffCount) = (FeedAccountState.TakenOut, null, null, null, 0);
+        (feed.State, feed.CoveredTo, feed.SettledAt, feed.OffSince, feed.OffCount, feed.AgreedTo) = (FeedAccountState.TakenOut, null, null, null, 0, null);
+        (feed.LeapOn, feed.StopFrom, feed.StopUntil) = (null, null, null);
         // It may have saved nothing, and only found what was here: then the days it began with still count.
         feed.FetchFrom = FeedDays.Again(feed.FetchFrom, earliest);
         foreach (var draft in await db.Imports.Where(i => i.FeedAccountId == id && i.State == ImportState.Draft).ToListAsync(ct)) (draft.State, draft.Content) = (ImportState.Discarded, null);

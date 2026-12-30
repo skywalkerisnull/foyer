@@ -38,7 +38,7 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
         await page.GetByRole(AriaRole.Button, new() { Name = "Bills account" }).ClickAsync();
         await Assertions.Expect(page.Locator("[data-feed-account]")).ToContainTextAsync("Goes into Bills account");
         await FetchedAsync();
-        await SaveAsync();
+        await SaveAsync("$250.00 came in: Transfer in", "$50.00 went out: Corner Grocer", "The balance is $200.00 that you have");
         Assert.Equal([-50_00, 250_00], (await HereAsync()).Select(t => t.AmountCents));
 
         // The other company has the account by other ids and words, and a payment more.
@@ -74,10 +74,11 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
             await page.GotoAsync(feeds);
         }
 
-        async Task SaveAsync()
+        async Task SaveAsync(params string[] said)
         {
             await page.GetByRole(AriaRole.Link, new() { Name = "Look through" }).ClickAsync();
             await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Look through what was fetched");
+            foreach (var words in said) await Assertions.Expect(page.Locator("#main")).ToContainTextAsync(words);
             await page.ClickAsync("button:text-is('Save ticked rows')");
             await Assertions.Expect(page.Locator("h1")).ToHaveTextAsync("Imported");
         }

@@ -8,6 +8,8 @@
 <PanelPage Title="@FeedText.Name(account)" Subtitle="@($"{FeedText.Name(found.Bank)}, through {FeedText.Company(found.Feed)}")" Back="@BankFeedForms.Page">
     @if (ours is not null) { <p>Goes into <a href="@($"/prospera/accounts/{ours.Id}")">@ours.Name</a>.</p> }
     <p>@FeedText.Of(found.Feed, account, Clock)</p>
+    @if (account.LooksFrom is not null) { <p class="small soft">@FeedText.LooksBack(account)</p> }
+    @if (account.HasNoBalance) { <p>@FeedText.Unchecked</p> }
     @if (account.WaitingImportId.Length > 0 && State.MayChange) { <p><a class="btn btn--primary" href="@($"/prospera/import/{account.WaitingImportId}")">Look through it</a></p> }
     @if (account.State == BankFeedAccountState.TakenOut) { <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/restart")" Label="Start again" /> }
     @if (account.OffSince is { } since)

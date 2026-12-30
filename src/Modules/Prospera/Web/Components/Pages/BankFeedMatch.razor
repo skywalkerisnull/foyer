@@ -20,6 +20,7 @@
             <Field Name="fetch_from" Label="Begin on another day (optional)" Type="date" Hint="Two years back at most. For an account with payments it can only be earlier, so that no day is passed over." />
         </PostForm>
     }
+    <p class="small soft">A payment that you typed in with another amount, or more than 7 days from the bank’s date, isn’t matched. Both then stay, so look for those and delete yours.</p>
     <PanelLink Href="@($"{BankFeedForms.Account(found.Account.Id)}/new")" Query="false" Class="btn"><Icon Name="plus" />It’s a new account</PanelLink>
     @if (found.Account.State != BankFeedAccountState.LeftOut)
     {

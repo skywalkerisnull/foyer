@@ -410,6 +410,7 @@ public sealed class BankFeedGrpcService(
     {
         if (!await HasSavedAsync(feed.Id, ct)) (feed.AmountsTurned, feed.BalanceTurned) = (null, null);
         (feed.AccountId, feed.State, feed.FetchFrom, feed.CoveredTo, feed.SettledAt, feed.FetchedAt, feed.MovedOn) = (null, state, null, null, null, null, null);
+        (feed.StopFrom, feed.StopUntil, feed.AgreedTo) = (null, null, null);
         (feed.UnreadAccepted, feed.DoubtedOn, feed.LeapOn, feed.ShowNext, feed.OffSince, feed.OffCount, feed.BalanceCents, feed.BalanceAsOf) = ([], null, null, false, null, 0, null, null);
         if (feed.Trouble != FeedTrouble.AccountGone) feed.Trouble = null;
     }
@@ -427,11 +428,13 @@ public sealed class BankFeedGrpcService(
             .Select(a => new
             {
                 a.Id, Last = db.Transactions.Where(t => t.AccountId == a.Id && t.ImportId != null && t.Date <= today).Max(t => (DateOnly?)t.Date),
-                Feed = db.FeedAccounts.Where(f => f.AccountId == a.Id).Select(f => new { f.Id, f.State, f.CoveredTo, f.FetchFrom }).FirstOrDefault(),
+                Feed = db.FeedAccounts.Where(f => f.AccountId == a.Id).Select(f => new { f.Id, f.State, f.CoveredTo, f.FetchFrom, f.StopFrom, f.StopUntil }).FirstOrDefault(),
             }).ToListAsync(ct);
         return found.ConvertAll(a =>
         {
             var begins = a.Feed?.CoveredTo?.AddDays(-FeedDays.LookBack) ?? a.Feed?.FetchFrom;
+            // Soon after a long stop the one there is now may still lack some of those days.
+            if (a.Feed?.StopUntil >= today && a.Feed.StopFrom < begins) begins = a.Feed.StopFrom;
             return new Target(a.Id, FeedDays.From(true, begins, a.Last, null, today), a.Feed?.Id, begins is not null || a.Last is not null);
         });
     }
@@ -497,6 +500,13 @@ public sealed class BankFeedGrpcService(
             Trouble = ToMessage(a.Trouble), CoveredTo = a.CoveredTo.ToProto(), FetchedAt = a.FetchedAt?.ToTimestamp(), WaitingImportId = waiting.Select(w => w.ToString()).FirstOrDefault() ?? "", Version = a.Version,
         };
         if (a is { State: FeedAccountState.First, AccountId: not null, FetchFrom: { } begins }) message.FetchFrom = begins.ToProto();
+        if (a is { State: FeedAccountState.On, AccountId: not null, CoveredTo: { } covered })
+        {
+            var next = a.NextFrom(null, household.Today());
+            if (next < covered.AddDays(-FeedDays.LookBack)) message.LooksFrom = next.ToProto();
+        }
+
+        message.HasNoBalance = a is { State: FeedAccountState.On, FetchedAt: not null, BalanceCents: null };
         if (a is { OffSince: { } since, BalanceCents: { } bank, AccountId: { } ours })
         {
             var on = DateOnly.FromDateTime(household.Local(a.BalanceAsOf ?? a.FetchedAt ?? time.GetUtcNow()));

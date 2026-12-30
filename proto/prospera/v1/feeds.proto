@@ -291,6 +291,10 @@ message BankFeedAccount {
   optional int64 here_cents = 20;
   // Whether the suggested account is fetched another way now, and would go on from here instead.
   bool is_carried_on = 21;
+  // Where its next fetch begins, when that is further back than usual: after a long stop, or while its balance differs. Not set otherwise.
+  google.type.Date looks_from = 22;
+  // Whether it is fetched and the bank gave no balance the last time, so that nothing can check whether a payment is missing.
+  bool has_no_balance = 23;
 }
 
 // Why an account here is suggested.

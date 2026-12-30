@@ -53,7 +53,9 @@ internal sealed class InventedLedger(long opening = 0, bool isDebt = false)
     public IReadOnlyList<string> Unread { get; private set; } = [];
     public DateOnly? DoubtedOn { get; private set; }
     public bool ShowNext { get; private set; }
-    public DateOnly? LeapOn { get; private set; }
+    public FeedStop Stop { get; private set; }
+    public bool IsOff { get; private set; }
+    public DateOnly? AgreedTo { get; private set; }
     public IReadOnlyList<FeedLeft> LeftOut => leftOut;
     /// <summary>How the bank last wrote what goes by an id.</summary>
     private readonly Dictionary<string, (DateOnly Date, long Cents, string Words)> bank = new(StringComparer.Ordinal);
@@ -66,7 +68,7 @@ internal sealed class InventedLedger(long opening = 0, bool isDebt = false)
 
     public static FeedRow Row(string id, DateOnly date, long cents, string words) => new(FeedIds.Of(Provider, id)!, date, cents, words);
 
-    public DateOnly From(DateOnly today) => FeedDays.From(IsFirst, Begins, Last, CoveredTo, today);
+    public DateOnly From(DateOnly today) => FeedDays.From(IsFirst, Begins, Last, CoveredTo, today, Stop, IsOff ? AgreedTo : null);
 
     /// <summary>What a fetch would do. When it waits, it is saved only if somebody says which of its rows to include and which to leave out.</summary>
     public TakenIn Fetch(FeedRead read, DateOnly today, FeedBalance? balance = null, Func<IReadOnlyList<PlannedRow>, (IEnumerable<int> Include, IEnumerable<int> LeaveOut)>? person = null, string provider = Provider)
@@ -81,7 +83,7 @@ internal sealed class InventedLedger(long opening = 0, bool isDebt = false)
         var known = All.SelectMany(k => k.FeedIds).ToHashSet(StringComparer.Ordinal);
         if (MovedOn is null || read.Rows.Any(r => !known.Contains(r.Id))) MovedOn = today;
         DateOnly? on = balance?.AsOf is { } at ? DateOnly.FromDateTime(at.DateTime) : null;
-        (var covers, LeapOn) = FeedDays.Settle(FeedDays.CoversTo(read, CoveredTo ?? Last, today, on, MovedOn), CoveredTo ?? Last, LeapOn, today);
+        (var covers, Stop) = FeedDays.Settle(FeedDays.CoversTo(read, CoveredTo ?? Last, today, on, MovedOn), CoveredTo ?? Last, read.From, Stop, today);
         var content = FeedContent.Of(read, covers, balance?.Cents, on, waiting);
         var here = All.ConvertAll(k => new FeedExisting(k.Id, k.Date, k.Cents, MatchText.From(k.Words), k.Occurrence, k.FeedIds, k.WasPassedOver, k.FeedIds.Exists(i => i.StartsWith(provider + ":", StringComparison.Ordinal)) && !(k.GoneOn < today), k.IsFromFeed));
         var existing = FeedPlan.Existing(provider, content, here, answers);
@@ -131,6 +133,12 @@ internal sealed class InventedLedger(long opening = 0, bool isDebt = false)
         if (IsFirst) Begins = content.From;
         (IsFirst, waiting) = (false, null);
         if (content.CoversTo > (CoveredTo ?? DateOnly.MinValue)) CoveredTo = content.CoversTo;
+        if (BalanceTurned is { } turned && content.BalanceCents is { } says)
+        {
+            IsOff = ComesTo(content.BalanceOn ?? today) != (turned ? -says : says);
+            if (!IsOff) AgreedTo = CoveredTo;
+        }
+
         if (content is { IsWhole: true, IsBelieved: true }) foreach (var k in All.Where(k => k.IsFromFile)) k.WasPassedOver = k.FeedIds.Count == 0 && k.Date <= CoveredTo && k.Date >= Begins;
         return new(plan, plan.Rows, saved);
     }

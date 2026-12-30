@@ -27,20 +27,32 @@
     </section>
 }
 
-@if (Fetch.MayTurn && !Asks && (Fetch.HasAmountsTurned || Fetch.HasBalanceTurned))
+@if (Fetch.MayTurn && !Asks && (Examples.Count > 0 || Balance.Length > 0))
 {
-    <details class="fold">
-        <summary>Is money in shown as money out, or the balance the wrong way round?</summary>
+    <section class="panel" aria-labelledby="way-round">
+        <h2 id="way-round">Is this the right way round?</h2>
+        <ul>
+            @foreach (var row in Examples) { <li>@FeedText.WayRound(row)</li> }
+            @if (Balance.Length > 0) { <li>@Balance</li> }
+        </ul>
+        <p class="small soft">If not, turn it round now. Once anything is saved, every fetch has to be taken out first.</p>
         <div class="actions">
-            @if (Fetch.HasAmountsTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Turn the payments round"><input type="hidden" name="turned" value="@(Fetch.AmountsTurned ? "false" : "true")" /></PostButton> }
-            @if (Fetch.HasBalanceTurned) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-balance")" Label="Turn the balance round"><input type="hidden" name="turned" value="@(Fetch.BalanceTurned ? "false" : "true")" /></PostButton> }
+            @if (Examples.Count > 0) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-amounts")" Label="Turn the payments round"><input type="hidden" name="turned" value="@(Fetch.AmountsTurned ? "false" : "true")" /></PostButton> }
+            @if (Balance.Length > 0) { <PostButton Action="@($"/prospera/import/{ImportId}/turn-balance")" Label="Turn the balance round"><input type="hidden" name="turned" value="@(Fetch.BalanceTurned ? "false" : "true")" /></PostButton> }
         </div>
-    </details>
+    </section>
 }
 
 @code {
     [Parameter, EditorRequired] public string ImportId { get; set; } = "";
     [Parameter, EditorRequired] public ImportFetch Fetch { get; set; } = null!;
+
+    /// <summary>The fetch's rows, with money in positive.</summary>
+    [Parameter] public IReadOnlyList<ImportRow> Rows { get; set; } = [];
+
+    private IReadOnlyList<ImportRow> Examples => Fetch.HasAmountsTurned ? FeedText.Examples(Rows) : [];
+
+    private string Balance => Fetch is { HasBalanceTurned: true, HasBankBalanceCents: true } ? FeedText.Balance(Fetch.BalanceTurned ? -Fetch.BankBalanceCents : Fetch.BankBalanceCents) : "";
 
     private bool Asks => Fetch.AsksAmounts || Fetch.AsksBalance;
 

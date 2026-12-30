@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229235042_ZTemp";
+    public override string LastMigrationId => "20261230002734_ZTemp";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -926,6 +926,10 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<DateOnly?>("AgreedTo")
+                    .HasColumnType("date")
+                    .HasColumnName("agreed_to");
+
                 b.Property<bool?>("AmountsTurned")
                     .HasColumnType("boolean")
                     .HasColumnName("amounts_turned");
@@ -1035,6 +1039,14 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("state");
+
+                b.Property<DateOnly?>("StopFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("stop_from");
+
+                b.Property<DateOnly?>("StopUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("stop_until");
 
                 b.Property<string>("Trouble")
                     .HasMaxLength(20)

@@ -273,6 +273,12 @@ internal static class FeedSigns
         : isDebt ? null : false;
 }
 
+/// <summary>The last time that an answer said the account is here whole for many more days than before, as after a long stop.</summary>
+/// <param name="LeapOn">When it first did: not believed that day. Null once it isn't so many.</param>
+/// <param name="From">Where that fetch began.</param>
+/// <param name="Until">The last day on which a fetch still begins there.</param>
+internal readonly record struct FeedStop(DateOnly? LeapOn, DateOnly? From, DateOnly? Until);
+
 /// <summary>Which days to fetch, and how far an account is here whole.</summary>
 internal static class FeedDays
 {
@@ -287,6 +293,12 @@ internal static class FeedDays
 
     /// <summary>The most that can be chosen.</summary>
     public const int Most = 730;
+
+    /// <summary>For how many days after a long stop each fetch goes on beginning where the first one after it did: the company may still lack some of those days.</summary>
+    public const int AfterStop = 30;
+
+    /// <summary>How far back a fetch begins at most because the bank's balance differs. Some never agree, as the bank counts what is still on its way.</summary>
+    public const int WhileOff = 90;
 
     /// <summary>A bank that shows nothing new anywhere for longer than this may be giving old answers.</summary>
     public const int Still = 7;
@@ -308,27 +320,38 @@ internal static class FeedDays
     /// </summary>
     /// <param name="covers">How far the answer says.</param>
     /// <param name="here">How far it was, or the last payment here from a bank; null when there is neither.</param>
-    /// <param name="leapOn">When an answer first said so.</param>
-    public static (DateOnly? CoversTo, DateOnly? LeapOn) Settle(DateOnly? covers, DateOnly? here, DateOnly? leapOn, DateOnly today) =>
-        covers is null ? (null, leapOn) : !(covers > here?.AddDays(LookBack)) ? (covers, null) : (leapOn < today ? covers : null, leapOn ?? today);
+    /// <param name="began">Where the answer begins. After such a leap the fetches of the next days begin there too.</param>
+    /// <param name="stop">What is known of the last leap.</param>
+    public static (DateOnly? CoversTo, FeedStop Stop) Settle(DateOnly? covers, DateOnly? here, DateOnly began, FeedStop stop, DateOnly today) =>
+        covers is null ? (null, stop)
+        : !(covers > here?.AddDays(LookBack)) ? (covers, stop with { LeapOn = null })
+        : (stop.LeapOn < today ? covers : null, new(stop.LeapOn ?? today, began, today.AddDays(AfterStop)));
 
     /// <param name="isFirst">The fetch is shown before it is saved.</param>
     /// <param name="begins">Before the first fetch, where somebody chose that it begins, or what was taken out began. Afterwards where it did begin: what is before that came some other way, and isn't fetched.</param>
     /// <param name="last">The account's last payment here that came from a bank. One typed in by hand says nothing of the days before it.</param>
     /// <param name="coveredTo">How far it's here whole.</param>
     /// <param name="today">The day at home.</param>
-    public static DateOnly From(bool isFirst, DateOnly? begins, DateOnly? last, DateOnly? coveredTo, DateOnly today)
+    /// <param name="stop">The last long stop: for some days after it a fetch begins before it.</param>
+    /// <param name="agreedTo">Only while the bank's balance differs: how far it was here whole when it last agreed. What makes them differ is from after that, so a fetch begins before it.</param>
+    public static DateOnly From(bool isFirst, DateOnly? begins, DateOnly? last, DateOnly? coveredTo, DateOnly today, FeedStop stop = default, DateOnly? agreedTo = null)
     {
         DateOnly first;
         if (isFirst) first = new[] { begins, last?.AddDays(-FirstLookBack) }.Min() ?? today.AddDays(-NewLookBack);
         else
         {
             first = (coveredTo ?? last ?? today).AddDays(-LookBack);
+            if (agreedTo?.AddDays(-LookBack) is { } agreed && agreed < first) first = Min(first, Max(agreed, today.AddDays(-WhileOff)));
+            if (stop.Until >= today && stop.From < first) first = stop.From.Value;
             if (first < begins) first = begins.Value;
         }
 
         return first > today ? today : first < today.AddDays(-Most) ? today.AddDays(-Most) : first;
     }
+
+    private static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;
+
+    private static DateOnly Max(DateOnly a, DateOnly b) => a > b ? a : b;
 
     /// <summary>
     /// How far the account is here whole once a fetch is saved. Null when it says nothing of that: when it isn't all there was, or begins after days that nothing was fetched for. Never today, which isn't
@@ -345,8 +368,6 @@ internal static class FeedDays
         var end = Min(read.To, today.AddDays(-1));
         end = balanceOn is { } on ? Min(end, on.AddDays(-1)) : Min(end, movedOn!.Value.AddDays(Still));
         return end < read.From ? null : end;
-
-        static DateOnly Min(DateOnly a, DateOnly b) => a < b ? a : b;
     }
 }
 

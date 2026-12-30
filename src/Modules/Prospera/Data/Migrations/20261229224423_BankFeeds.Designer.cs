@@ -924,6 +924,10 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("uuid")
                     .HasColumnName("account_id");
 
+                b.Property<DateOnly?>("AgreedTo")
+                    .HasColumnType("date")
+                    .HasColumnName("agreed_to");
+
                 b.Property<bool?>("AmountsTurned")
                     .HasColumnType("boolean")
                     .HasColumnName("amounts_turned");
@@ -1033,6 +1037,14 @@ partial class _20261229224423_BankFeeds
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)")
                     .HasColumnName("state");
+
+                b.Property<DateOnly?>("StopFrom")
+                    .HasColumnType("date")
+                    .HasColumnName("stop_from");
+
+                b.Property<DateOnly?>("StopUntil")
+                    .HasColumnType("date")
+                    .HasColumnName("stop_until");
 
                 b.Property<string>("Trouble")
                     .HasMaxLength(20)
