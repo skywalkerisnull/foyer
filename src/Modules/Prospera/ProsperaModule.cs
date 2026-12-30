@@ -47,7 +47,8 @@ public sealed class ProsperaModule : IModule, IHasCard
             new("/prospera/goals", "Plan", "up", ["/prospera/forecast", "/prospera/whatif"]),
             new("/prospera/transactions", "Activity", "list", ["/prospera/transfers", "/prospera/flow", "/prospera/import", "/prospera/bank-feeds"]),
         ],
-        [],
+        // The bank feeds page, which Foyer's Connections page links to.
+        ["bank-feeds.v1"],
         AdultsOnly: true,
         StartsClosed: true,
         // Its own rules refuse a child, whatever is said here.

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Foyer.Host.Connections;
+using Foyer.StandIns;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Foyer.Tests;
@@ -103,6 +104,30 @@ public sealed partial class ConnectionTests(Services services)
         Assert.Equal(HttpStatusCode.Forbidden, (await ConnectHouseAsync(child)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await child.DeleteAsync("/v1/connections/home-assistant", Ct)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await child.PostAsJsonAsync("/v1/connections/home-assistant/test", new { }, Ct)).StatusCode);
+    }
+
+    /// <summary>Prospera's bank feeds are linked to for whoever may open it, and nobody else learns that there are any.</summary>
+    [Theory, MemberData(nameof(Both))]
+    public async Task Bank_feeds_are_linked_to_only_for_someone_who_can_open_prospera(bool split)
+    {
+        const string link = "href=\"/prospera/bank-feeds\"";
+        await using var foyer = await Money(split, "bank-feeds.v1");
+        var (alex, gran, robin) = (await foyer.SignInAsync("alex"), await foyer.SignInAsync("gran"), await foyer.SignInAsync("child-robin"));
+        using var api = await foyer.ApiAsync("parent");
+        var people = (await api.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray().ToDictionary(p => p.GetProperty("name").GetString()!, p => p.GetProperty("id").GetString()!);
+        Assert.Contains(link, await gran.GetStringAsync("/connections", Ct));
+        await api.PatchAsJsonAsync($"/v1/people/{people["gran"]}/access", new { changes = new Dictionary<string, bool> { ["prospera"] = false } }, Ct);
+        await Arrangement.SettleAsync();
+
+        Assert.Contains(link, await alex.GetStringAsync("/connections", Ct));
+        foreach (var other in new[] { gran, robin }) Assert.DoesNotContain("Bank feeds", await other.GetStringAsync("/connections", Ct));
+
+        // An older Prospera beside a newer Foyer has no such page.
+        await using var older = await Money(split, "something-else.v1");
+        Assert.DoesNotContain("Bank feeds", await (await older.SignInAsync("alex")).GetStringAsync("/connections", Ct));
+
+        Task<Arrangement> Money(bool apart, string publishes) => Arrangement.StartAsync(services, apart, ["alpha", "prospera"], () =>
+            [new Alpha(), new Beta { Info = new("prospera", "Prospera", "Money", "prospera", "green", [new("/prospera/week", "This week", "home")], [publishes], AdultsOnly: true) }], null);
     }
 
     /// <summary>Its odd answers, and its refusals of one thing, are nothing said; a page's pieces may all ask at once.</summary>
