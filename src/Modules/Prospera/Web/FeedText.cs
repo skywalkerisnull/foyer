@@ -31,7 +31,7 @@ internal static class FeedText
         BankFeedTrouble.Unspecified => "",
         BankFeedTrouble.KeyRefused => $"{Company(feed)} doesn’t accept the key any more. Nothing is fetched until you type another.",
         BankFeedTrouble.KeyTooWeak => $"The key isn’t allowed to read banks, or your plan there doesn’t have that any more.",
-        BankFeedTrouble.KeyLost => "The key can’t be read any more, as after putting back a copy. Type it again. Everything else is as it was.",
+        BankFeedTrouble.KeyLost => "The key can’t be read any more, as after putting back a copy. Type it again. Your payments are as they were. If its accounts are then listed as new, match them again: nothing is fetched before that.",
         BankFeedTrouble.ApprovalNeeded => "Your yes at the bank is needed again.",
         BankFeedTrouble.TryLater => $"{Company(feed)} isn’t answering. It’s tried again by itself, and nothing is passed over.",
         BankFeedTrouble.NotSupported => "This version of Prospera can’t ask this company.",
