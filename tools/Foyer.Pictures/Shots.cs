@@ -23,7 +23,7 @@ internal static class Shots
         new("lumen-phone", "lumen/{lumen}", "Asking Lumen what's for dinner, with a change it has drafted waiting for a yes"),
         new("mise-plan-desktop", "mise/plan", "The week's meals, with votes on Saturday's dinner", Phone: false, Tall: 1010),
         new("mise-cook-phone", "mise/cook/sessions/{cook}", "Cooking a meal of three dishes with two people, and timers running", Dark: true),
-        new("mise-shopping-phone", "mise/shopping/{next}", "The shopping list, made from the plan", Look: "#shopping-items", First: p => PressAsync(p, "Have (the rest|them all)", ".shopping-check--done")),
+        new("mise-shopping-phone", "mise/shopping", "The shopping list, made from the plan", Look: "#shopping-items", First: p => PressAsync(p, "Have (the rest|them all)", ".shopping-check--done")),
         new("mise-recipe-desktop", "mise/recipes/{recipe}", "A recipe, with its timed steps", Phone: false, Dark: true),
         new("prospera-overview-desktop", "prospera/overview", "What there is, and where the month is up to", Phone: false, Dark: true),
         new("prospera-budget-phone", "prospera/week", "This week's budget, envelope by envelope"),
@@ -44,6 +44,8 @@ internal static class Shots
     {
         await page.GetByRole(AriaRole.Button, new() { NameRegex = new(name) }).First.ClickAsync();
         await page.Locator(then).First.WaitForAsync();
+        // As it is from then on, with the numbers round it.
+        await page.ReloadAsync();
     }
 
     public static string FileOf(Shot shot) => shot.Name + ".webp";

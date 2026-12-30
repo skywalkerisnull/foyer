@@ -64,7 +64,7 @@ internal static class Garden
         {
             new("Long bed", "Tomatoes", "Red cherry", -62, "SEEDLING", 0, 0, 180, 120, Climbs: "stakes"), new("Long bed", "Basil", "Sweet", -34, "SEEDLING", 185, 0, 60, 60, "BLOCK"), new("Long bed", "Capsicums", "Long red", -30, "SEEDLING", 250, 0, 150, 120), new("Long bed", "Radishes", "Breakfast", -26, "DIRECT", 185, 65, 60, 55),
             new("Kitchen bed", "Lettuce", "Mixed leaves", -48, "SEEDLING", 0, 0, 100, 60), new("Kitchen bed", "Carrots", "Orange stump", -70, "DIRECT", 0, 62, 100, 58), new("Kitchen bed", "Silverbeet", "Rainbow", -80, "SEEDLING", 105, 0, 80, 120), new("Kitchen bed", "Beetroot", "", -40, "DIRECT", 190, 0, 60, 120),
-            new("Fence bed", "Snow peas", "", -75, "DIRECT", 0, 0, 130, 10, Climbs: "trellis"), new("Fence bed", "Cucumbers", "Lebanese", -20, "SEEDLING", 140, 0, 130, 80, Climbs: "trellis"),
+            new("Fence bed", "Snow peas", "", -75, "DIRECT", 0, 0, 130, 80, Climbs: "trellis"), new("Fence bed", "Cucumbers", "Lebanese", -20, "SEEDLING", 140, 0, 130, 80, Climbs: "trellis"),
             new("Wicking box", "Zucchini", "Green bush", -44, "SEEDLING", 0, 0, 100, 100, "BLOCK"), new("Wicking box", "Parsley", "", -110, "SEEDLING", 105, 0, 50, 100), new("Shade bed", "Mint", "", -200, "CUTTING", 0, 0, 90, 110, "BLOCK"),
             new("Mint pot", "Mint", "", -300, "CUTTING", 0, 0, 0, 0), new("Herb pot", "Basil", "", -28, "SEEDLING", 0, 0, 0, 0), new("Strawberry pot", "Strawberries", "", -150, "SEEDLING", 0, 0, 0, 0), new("Pumpkin patch", "Sweet corn", "Early gold", -12, "DIRECT", 0, 0, 160, 200, "BLOCK"),
         })

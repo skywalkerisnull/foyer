@@ -106,7 +106,7 @@ internal static class Program
             (string)(await home.GetAsync("Alex", path))[list]!.AsArray().First(i => (string?)i![name] == called)!["id"]!;
         var ids = new Dictionary<string, string>
         {
-            ["next"] = when.Day(3), ["cook"] = (string)(await home.GetAsync("Alex", "mise/v1/cook-sessions"))["sessions"]!.AsArray()[0]!["id"]!,
+            ["cook"] = (string)(await home.GetAsync("Alex", "mise/v1/cook-sessions"))["sessions"]!.AsArray()[0]!["id"]!,
             ["recipe"] = await IdAsync("mise/v1/recipes?pageSize=100", "recipes", "title", "Lemon and thyme chicken"), ["thing"] = await IdAsync("tablinum/v1/things", "things", "name", "Dishwasher"),
         };
 
