@@ -28,6 +28,11 @@
                     {
                         <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}")">@e.Title</a>
                     }
+                    else if (e.Deleted && Corrections.Kinds.Contains(Marks.Id(e)))
+                    {
+                        @* Its notes are read there before it's restored. *@
+                        <a class="over-row" href="@At.Url($"/feeding/timeline/{Marks.Id(e)}/{e.Id}/deleted")">@e.Title</a>
+                    }
                     else
                     {
                         <strong>@e.Title</strong>

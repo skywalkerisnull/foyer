@@ -26,7 +26,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
     }
 
     public override async Task<GetFeedResponse> GetFeed(GetFeedRequest request, ServerCallContext context) =>
-        new() { Feed = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken)) };
+        new() { Feed = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsFeed, context.CancellationToken, request.ShowDeleted)) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateFeedResponse> CreateFeed(CreateFeedRequest request, ServerCallContext context)

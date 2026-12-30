@@ -59,7 +59,7 @@
 .fd .tried{position:sticky;top:0;z-index:1;margin:-4px 0 8px;padding:4px 0;background:var(--surface)}.fd .tried strong{font-size:18px}.fd .tried small{display:block;color:var(--soft)}
 .fd .slides{display:flex;align-items:center;gap:12px}.fd .slides input{flex:1;min-width:0;height:44px;margin:0;accent-color:var(--ink);touch-action:pan-y}.fd .slides output{flex:none;width:4em;text-align:right;font-weight:700;font-variant-numeric:tabular-nums}.fd output:empty{display:none}
 .fd .seg a{display:flex;align-items:center;gap:6px;min-height:46px;padding:0 14px;border-radius:12px;border:1.5px solid var(--strong);background:var(--surface);text-decoration:none;font-weight:560}.fd .seg a[aria-current]{background:var(--ink);color:var(--on-ink);border-color:var(--ink)}.fd .seg a[aria-current] svg{display:block}
-.fd div.done form{margin:0}.fd div.done{justify-self:start;margin:0}.fd div.done .btn{border-color:currentColor;min-height:44px;color:inherit}
+.fd div.done form{margin:0}.fd div.done{justify-self:start;margin:0}.fd div.done.stays{position:sticky;top:8px;z-index:4;box-shadow:var(--shadow)}.fd div.done .btn{border-color:currentColor;min-height:44px;color:inherit}
 .fd .over{overflow-x:auto;overscroll-behavior-x:contain}.fd .strip{padding:0 8px;--name:0px}.fd .strip.lanes{--name:92px;padding-left:0}.fd #live-days{gap:8px}.fd #live-days section{padding:8px 14px}.fd #live-days .sh{align-items:center;margin:0;min-height:30px}.fd #live-days .sh a{display:flex;align-items:center;min-height:44px;margin:-7px 0;padding-right:12px}.fd #live-days>.key{margin:0 6px;gap:0 12px;font-size:13px}#tl-ends{margin-top:4px}
 .fd .lane{display:grid;grid-template-columns:var(--name) 1fr;align-items:center}.fd .lane-name{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--soft);min-height:28px}.fd .lane-name svg{width:16px;height:16px;flex:none}
 .fd .track{position:relative;grid-column:2;height:60px;border-radius:8px;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%),var(--ground)}.fd .lanes .track{height:24px;border-radius:5px}
@@ -212,3 +212,15 @@
 .fd .named{max-width:100%;padding-block:6px;overflow-wrap:anywhere}.fd .med>.stop.named{position:static;margin:6px 0 2px}.fd .switch:has(.named){flex-wrap:wrap}.fd fieldset.own>.n{margin:0 0 12px}
 /* Less than last time is said in words, and stands out as well. */
 .fd .says.lost{color:var(--bad);font-weight:640}
+/* A line under a title, and which record a form is about. */
+.fd .under{margin:-8px 6px 0}.fd#chart .under{margin:-14px 6px -8px}.fd-sheet .under{margin:0 0 10px}.fd .which{display:flex;align-items:center;gap:12px;margin:0 0 12px}.fd .which strong,.fd .which small{display:block;overflow-wrap:anywhere}.fd .which small{color:var(--soft)}
+.fd .read{margin:0}.fd .read .li{align-items:baseline;gap:16px}.fd .read dt{color:var(--soft)}.fd .read dd{margin:0;text-align:right;overflow-wrap:anywhere;max-width:70%}
+/* Save, in the colour of what it saves. It says what, too. */
+.fd .btn.p.saves[style]{background:var(--k);border-color:var(--k);color:light-dark(#fff,#13211b)}
+/* Blood, once chosen: a red edge and a triangle. */
+.fd .alarm .mark{display:none}.fd .alarm input:checked+span .mark{display:inline-block}.fd .alarm input:checked+span{border-color:var(--red);box-shadow:0 0 0 2px var(--surface),0 0 0 5px var(--red)}
+/* Today's, of a food that's overdue. */
+.fd .grid td[data-due]>*{background:color-mix(in srgb,var(--red) 14%,var(--surface));border:2px dashed var(--red);color:var(--red)}
+.fd .days li button{all:unset;box-sizing:border-box;display:grid;justify-items:center;align-content:center;width:100%;min-height:44px;cursor:pointer}.fd .days li button:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:10px}.fd .days li{padding:0}
+.fd .which-day{position:fixed;inset:auto;margin:6px;padding:8px 14px;border:0;border-radius:12px;background:var(--ink);color:var(--on-ink);font-weight:560;box-shadow:var(--shadow);position-area:bottom;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline}
+@supports not (position-area:bottom){.fd .which-day{inset:0;margin:auto;width:fit-content;height:fit-content}}

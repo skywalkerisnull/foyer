@@ -11,6 +11,7 @@ internal static class SamePage
     {
         "/feeding/timeline" => ["from", "day", "days", "view", "kind", "deleted"],
         "/feeding/foods" => ["view", "show", "type", "kind", "every", "sort", "deleted", "open"],
+        _ when path.StartsWith("/feeding/foods/", StringComparison.Ordinal) || path.StartsWith("/feeding/meals/", StringComparison.Ordinal) => ["list"],
         "/feeding/events" => ["category"],
         "/feeding/observations" => ["kind"],
         "/feeding/medicines" => ["deleted"],

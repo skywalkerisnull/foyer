@@ -523,7 +523,7 @@ public class OfflineJourneyTests(Containers containers, Browsers browsers) : Jou
         await app.GoAsync();
         var radio = page.Locator("#log input[name=medicine_id]");
         if (!await radio.IsCheckedAsync()) await page.Locator("#log label:has(input[name=medicine_id])").ClickAsync();
-        await page.Locator("#log").GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
+        await Button(page.Locator("#log"), "Save").ClickAsync();
         await Expect(page.Locator("#today .waits li")).ToHaveCountAsync(1, new() { Timeout = 20_000 });
         await BackAsync(app, visit);
         await Expect(page.Locator("#late-doses")).ToContainTextAsync("is recorded, but check it");

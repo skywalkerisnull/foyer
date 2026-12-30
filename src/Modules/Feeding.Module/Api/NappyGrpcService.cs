@@ -28,7 +28,7 @@ internal sealed class NappyGrpcService(Records records, FeedingService feeds, Tu
     }
 
     public override async Task<GetNappyResponse> GetNappy(GetNappyRequest request, ServerCallContext context) =>
-        new() { Nappy = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsNappy, context.CancellationToken)) };
+        new() { Nappy = ToContract(await records.GetAsync<FeedingEntry>(request.Id, What, IsNappy, context.CancellationToken, request.ShowDeleted)) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateNappyResponse> CreateNappy(CreateNappyRequest request, ServerCallContext context)

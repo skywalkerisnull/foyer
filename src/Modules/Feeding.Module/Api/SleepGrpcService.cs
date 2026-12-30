@@ -26,7 +26,7 @@ internal sealed class SleepGrpcService(Records records, Turns turns, SleepSessio
     }
 
     public override async Task<GetSleepResponse> GetSleep(GetSleepRequest request, ServerCallContext context) =>
-        new() { Sleep = ToContract(await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken)) };
+        new() { Sleep = ToContract(await records.GetAsync<SleepSession>(request.Id, What, Any, context.CancellationToken, request.ShowDeleted)) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateSleepResponse> CreateSleep(CreateSleepRequest request, ServerCallContext context)

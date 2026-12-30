@@ -20,7 +20,7 @@ internal sealed class ReactionGrpcService(Records records, IDbContextFactory<Fee
     public override async Task<ListReactionsResponse> ListReactions(ListReactionsRequest request, ServerCallContext context) =>
         new() { Reactions = { await ReadAsync(null, request.ShowDeleted, context.CancellationToken) } };
 
-    public override async Task<GetReactionResponse> GetReaction(GetReactionRequest request, ServerCallContext context) => new() { Reaction = await OneAsync(request.Id, context.CancellationToken) };
+    public override async Task<GetReactionResponse> GetReaction(GetReactionRequest request, ServerCallContext context) => new() { Reaction = await OneAsync(request.Id, context.CancellationToken, request.ShowDeleted) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateReactionResponse> CreateReaction(CreateReactionRequest request, ServerCallContext context)

@@ -82,9 +82,9 @@
             if (Of.On[Switches.Formula] && await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
                 (guide, suggested, expressed, suggestedExpressed) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed, $"The formula guide is {found.ExpressedMlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.ExpressedMlPerFeed);
         }
-        catch (HttpRequestException)
+        catch (Exception e) when (e is HttpRequestException or ApiValidationException)
         {
-            // Never in the way of logging a feed.
+            // Never in the way of logging a feed. One of them may have been turned off just then.
         }
     }
 }

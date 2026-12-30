@@ -249,7 +249,18 @@
         latest = [.. (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromDays(Back)).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Ways.Get(FeedingSettings.LatestShown))];
         (today, on) = (answer, used);
 
-        Task<IReadOnlyList<T>> If<T>(Func<Task<IReadOnlyList<T>>> ask) => solids ? ask() : Task.FromResult<IReadOnlyList<T>>([]);
+        async Task<IReadOnlyList<T>> If<T>(Func<Task<IReadOnlyList<T>>> ask)
+        {
+            try
+            {
+                return solids ? await ask() : [];
+            }
+            catch (ApiValidationException)
+            {
+                // Turned off just then, and so not shown.
+                return [];
+            }
+        }
     }
 
     /// <summary>"Lunch · Egg", as the timeline has it: which meal, and what of.</summary>

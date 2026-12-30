@@ -110,7 +110,8 @@ public class OfflineTests(Containers containers)
         using var answer = await other.SendAsync(new(HttpMethod.Post, action) { Content = new FormUrlEncodedContent(fields), Headers = { { "X-Foyer-Change", Guid.NewGuid().ToString() } } }, Ct);
         Assert.Equal(last, (await api.GetAsync<Sleep>($"sleeps/{sleep.Id}")).EndTime);
         var told = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(new Uri(new Uri("http://foyer"), answer.Headers.Location!).Query);
-        Assert.EndsWith($"{last.ToDateTime():HH:mm}. It said {was.ToDateTime():HH:mm} before.", told["said"].ToString(), StringComparison.Ordinal);
+        // Just past midnight, both were yesterday, and it says so.
+        Assert.EndsWith($"{last.ToDateTime():HH:mm}. It said {was.ToDateTime():HH:mm} before.", told["said"].ToString().Replace("yesterday ", "", StringComparison.Ordinal), StringComparison.Ordinal);
         // It was saved, so it isn't a refusal. And the way to put it back opens that sleep.
         Assert.False(told.ContainsKey("error"));
         Assert.Contains($"{last.ToDateTime():HH:mm}", await other.PageAsync(told["to"].ToString()), StringComparison.Ordinal);

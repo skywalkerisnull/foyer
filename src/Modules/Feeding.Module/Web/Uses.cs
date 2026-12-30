@@ -68,7 +68,36 @@ public abstract class FeedingPage : ComponentBase
         if (TurnedOff is not null && (!says.OfType<ByKindAttribute>().Any() || HttpMethods.IsGet(Http.Request.Method))) throw new ApiNotFoundException();
 
         On = await Asked.OfAsync();
-        await base.SetParametersAsync(ParameterView.Empty);
+        try
+        {
+            await base.SetParametersAsync(ParameterView.Empty);
+        }
+        catch (ApiValidationException) when (HttpMethods.IsGet(Http.Request.Method))
+        {
+            await AgainAsync(says);
+        }
+    }
+
+    /// <summary>
+    /// Something was turned off after the page had decided to ask for it, and the API refused. When that's all the page is about, it isn't there now. Otherwise it's drawn again without it: what's on is
+    /// asked for afresh each time. Not for ever, as it may have been refused for something else.
+    /// </summary>
+    private async Task AgainAsync(IReadOnlyCollection<object> says)
+    {
+        for (var left = 3; ; left--)
+        {
+            if (await Asked.OffInAsync(says, Http) is not null) throw new ApiNotFoundException();
+            try
+            {
+                await OnInitializedAsync();
+                StateHasChanged();
+                return;
+            }
+            catch (ApiValidationException) when (left > 1)
+            {
+                // Another, just then.
+            }
+        }
     }
 
     /// <summary>Sent by Foyer's queue, from a phone that had no connection.</summary>
