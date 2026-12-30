@@ -51,7 +51,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
         _ => throw new ApiNotFoundException(),
     };
 
-        /// <summary>What was deleted, for whoever may read that kind of record: the API says who. What hasn't been is read on its own page.</summary>
+    /// <summary>What was deleted, for whoever may read that kind of record: the API says who. What hasn't been is read on its own page.</summary>
     public async Task<Read> DeletedAsync(string kind, int id, CancellationToken ct)
     {
         if (kind == "reaction") names = await NamesAsync(ct);
@@ -73,7 +73,7 @@ public sealed class Corrections(FeedingClient api, Forms forms, Household home)
 
     private static string Slept(Sleep s) => s.EndTime is null ? "Still asleep" : $"Slept {Household.Span((int)(s.EndTime.ToDateTime() - s.StartTime.ToDateTime()).TotalMinutes)}";
 
-public Task<Corrected> SaveAsync(string kind, int id, Posted p, CancellationToken ct) => kind switch
+    public Task<Corrected> SaveAsync(string kind, int id, Posted p, CancellationToken ct) => kind switch
     {
         "feed" => SaveAsync<Feed>(kind, id, p, forms.Of, forms.Fill, (f, v) => f.UpdateTime = v, Lines, ct),
         "nappy" => SaveAsync<Nappy>(kind, id, p, forms.Of, forms.Fill, (n, v) => n.UpdateTime = v, Lines, ct),
