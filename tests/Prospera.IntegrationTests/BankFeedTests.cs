@@ -844,8 +844,9 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
 
         // Every fetch begins after its day by now.
         Assert.True(await DatabaseAsync(db => db.FeedAccounts.Select(f => f.CoveredTo).SingleAsync(Ct)) > new DateOnly(2027, 1, 10));
+        // The first fetch and six more, without the first answer that had nothing in it at all: that one isn't believed the first day.
         var off = await AccountAsync(at.Id);
-        Assert.Equal((935_00, 955_00, 7, 7, true, true), (off.BankBalanceCents, off.HereCents, off.OffCount, off.SameCount, off.HasUnread, off.CanTakeBalance));
+        Assert.Equal((935_00, 955_00, 6, 6, true, true), (off.BankBalanceCents, off.HereCents, off.OffCount, off.SameCount, off.HasUnread, off.CanTakeBalance));
         var page = $"/prospera/bank-feeds/accounts/{at.Id}";
         using var browser = await ProsperaFixture.PageClientAsync(host, subject);
         await RefusedAsync(browser, page, 935_00, 955_00);
