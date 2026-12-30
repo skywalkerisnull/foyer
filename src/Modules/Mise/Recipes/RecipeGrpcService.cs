@@ -70,6 +70,8 @@ public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer,
     public override async Task<UpdateRecipeResponse> UpdateRecipe(UpdateRecipeRequest request, ServerCallContext context)
     {
         var recipe = request.Recipe ?? throw Invalid(new() { ["recipe"] = "A recipe is required." });
+        // Read first for a steps-only client, whose steps are checked as they're written and not as it read them.
+        if (recipe.Method.Count == 0 && recipe.Steps.Count > 0) recipe.WithSteps((await LoadAsync(recipe.Id, tracking: false, context.CancellationToken)).ToContract());
         await ThrowIfInvalidAsync(recipe, context.CancellationToken);
 
         var entity = await LoadAsync(recipe.Id, tracking: true, context.CancellationToken);

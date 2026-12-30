@@ -39,7 +39,8 @@ internal static class WebEndpoints
                 : people.Count > 0 ? RecipeEatersQuery.Serves(people, eating, recipe.Servings) : recipe.Servings;
             var factor = recipe.Servings < 1 ? 1d : (double)shown / recipe.Servings;
             IReadOnlyList<FoodWarning> warnings = people.Count == 0 || eating.Count == 0 ? [] : await api.ListFoodWarningsAsync([recipe.Id], eating, ct);
-            return new RazorComponentResult<IngredientList>(new { Ingredients = recipe.Ingredients, Factor = factor, Warnings = warnings, Grouped = true });
+            var roast = recipe.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;
+            return new RazorComponentResult<ScaledRecipe>(new { Recipe = recipe, Factor = factor, Warnings = warnings, Profile = roast });
         });
 
         // htmx: the start sheet over the recipe page (the /recipes/{id}/prep page is its no-JS form), and its form,
@@ -58,20 +59,22 @@ internal static class WebEndpoints
         });
 
         // htmx: preview of how the ingredient lines parse. Antiforgery-checked: it carries form data.
-        app.MapPost("/recipes/_parse", async ([FromForm(Name = "Form.IngredientsText")] string? text, MiseApiClient api, CancellationToken ct) =>
-            new RazorComponentResult<IngredientPreview>(new
+        app.MapPost("/recipes/_parse", async ([FromForm(Name = "Form.IngredientsText")] string? text, [FromForm(Name = "Form.AmountStep")] string? step, HttpRequest request, MiseApiClient api, CancellationToken ct) =>
+            new RazorComponentResult<IngredientsRead>(new
             {
                 Ingredients = await api.ParseIngredientsAsync(RecipeForm.Lines(text ?? "").Take(400), ct), Choices = IngredientChoices.In(text ?? ""),
+                StepCount = StepsIn(request.Form),
+                Step = int.TryParse(step, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0,
             })).RequireAuthorization(MisePolicies.Recipes);
 
         // htmx: "Make this a choice" under the ingredients, which come back with that line rewritten. Nothing is saved.
-        app.MapPost("/recipes/_choice", async ([FromForm(Name = "Form.IngredientsText")] string? text, [FromForm(Name = "Form.Command")] string? command, MiseApiClient api, CancellationToken ct) =>
+        app.MapPost("/recipes/_choice", async ([FromForm(Name = "Form.IngredientsText")] string? text, [FromForm(Name = "Form.Command")] string? command, HttpRequest request, MiseApiClient api, CancellationToken ct) =>
         {
             var form = new RecipeForm { IngredientsText = text ?? "", Command = command };
             form.ApplyCommand();
             return new RazorComponentResult<IngredientsBox>(new
             {
-                Text = form.IngredientsText, Ingredients = await api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText).Take(400), ct),
+                Text = form.IngredientsText, Ingredients = await api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText).Take(400), ct), StepCount = StepsIn(request.Form),
             });
         }).RequireAuthorization(MisePolicies.Recipes);
 
@@ -1558,4 +1561,8 @@ internal static class WebEndpoints
         public string[]? Keys { get; set; }
         public bool Checked { get; set; }
     }
+
+    /// <summary>How many steps the recipe editor's form was sent with.</summary>
+    private static int StepsIn(IFormCollection form) =>
+        form.Keys.Count(k => k.StartsWith("Form.Steps[", StringComparison.Ordinal) && k.EndsWith("].Text", StringComparison.Ordinal));
 }

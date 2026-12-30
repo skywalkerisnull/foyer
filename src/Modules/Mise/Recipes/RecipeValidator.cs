@@ -21,12 +21,24 @@ public static class RecipeValidator
             errors["ingredients"] = "Every ingredient needs a name; keep each line under 200 characters.";
         else if (r.Ingredients.Any(i => i.HasQuantity && (double.IsNaN(i.Quantity) || i.Quantity <= 0 || i.Quantity > 100_000)))
             errors["ingredients"] = "Ingredient quantities must be positive.";
+        else if (r.Ingredients.Select(SecondError).FirstOrDefault(e => e is not null) is { } second)
+            errors["ingredients"] = second;
         else if (r.Ingredients.Any(i => i.PickGroup.Trim().Length > IngredientPicking.MaxGroupLength))
             errors["ingredients"] = $"Keep each “Pick from” group's name to {IngredientPicking.MaxGroupLength} characters.";
         if (!Enum.IsDefined(r.Course)) errors["course"] = "Choose entrée, main, sauce, side or dessert.";
         if (MethodError(r) is { } method) errors["method"] = method;
         if (r.Tags.Count > 30 || r.Tags.Any(t => t.Length > 50)) errors["tags"] = "Use at most 30 tags of up to 50 characters.";
         return errors;
+    }
+
+    /// <summary>What's wrong with a line's second amount: it's the first measured another way, so it needs that one, a number and a unit.</summary>
+    private static string? SecondError(Ingredient i)
+    {
+        var unit = i.SecondUnit.Trim();
+        if (!i.HasSecondQuantity) return unit.Length == 0 ? null : $"Say how many {unit} of {i.Name.Trim()}, or leave the second amount out.";
+        if (!i.HasQuantity) return $"Give {i.Name.Trim()} a first amount before a second.";
+        if (double.IsNaN(i.SecondQuantity) || i.SecondQuantity < 0.0001 || i.SecondQuantity > 100_000) return $"The second amount of {i.Name.Trim()} must be more than 0.";
+        return unit.Length is 0 or > 32 ? $"Give the second amount of {i.Name.Trim()} a unit, like cups." : null;
     }
 
     /// <summary>
@@ -39,6 +51,13 @@ public static class RecipeValidator
         if (texts.Count > 200 || texts.Any(t => t.Length > 4000)) return "Keep the method under 200 steps of 4000 characters.";
 
         var n = 0;
+        foreach (var text in texts.Where(t => !string.IsNullOrWhiteSpace(t)))
+        {
+            n++;
+            if (StepText.Problem(text, r.Ingredients) is { } problem) return $"Step {n}: {problem}";
+        }
+
+        n = 0;
         foreach (var step in r.Method.Where(s => !string.IsNullOrWhiteSpace(s.Text)))
         {
             n++;

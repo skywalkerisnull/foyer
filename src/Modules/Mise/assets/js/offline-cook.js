@@ -343,7 +343,7 @@
   }
   function needsList(lines) {
     return '<ul class="ingredient-list">' + lines.map(function (i) {
-      return '<li class="ing"><span class="ing__qty">' + esc(calc.amount(i)) + '</span><span class="ing__name">' + esc(i.name) + (i.note ? '<span class="muted">, ' + esc(i.note) + '</span>' : '') + '</span></li>';
+      return '<li class="ing"><span class="ing__qty">' + amounts(i) + '</span><span class="ing__name">' + esc(i.name) + (i.note ? '<span class="muted">, ' + esc(i.note) + '</span>' : '') + '</span></li>';
     }).join('') + '</ul>';
   }
   function timeline(rows, now) {
@@ -538,10 +538,12 @@
     return '<nav class="cook-nav" aria-label="Steps">' + (step > 1 ? act('step', step - 1, 'Previous', 'btn--ghost', { before: 'ChevronLeft' }) : '<span></span>')
       + act('view', 'steps', 'All steps', 'btn--ghost', { before: 'List' }) + act('next', step, canFinish() ? 'Finish' : step >= total ? 'Done' : 'Next', 'btn--primary', { after: step >= total ? 'Check' : 'ChevronRight' }) + '</nav>';
   }
+  // As Amounts.razor: "3 g · 1 tsp", the second lighter.
+  function amounts(line) { return esc(calc.amount(line)) + (calc.second(line) ? ' <span class="ing__second">· ' + esc(calc.second(line)) + '</span>' : ''); }
   function tick(index) {
-    var line = cook.plan.ingredients[index], on = !!cook.ticks[index], from = calc.scaledFrom(line, calc.scaleOf(cook.plan, index)), amount = calc.amount(line);
+    var line = cook.plan.ingredients[index], on = !!cook.ticks[index], from = calc.scaledFrom(line, calc.scaleOf(cook.plan, index)), amount = amounts(line);
     return '<button type="button" class="row cook-tick' + (on ? ' row--done' : '') + '" role="checkbox" aria-checked="' + on + '" data-act="tick" data-value="' + index + '" id="oc-tick-' + index + '"><span class="check' + (on ? ' check--on' : '') + '">' + (on ? icon('Check', 16) : '')
-      + '</span><span class="row__body"><span class="row__title">' + esc((amount ? amount + ' ' : '') + line.name + (line.note ? ', ' + line.note : '')) + '</span>' + (from ? '<span class="row__sub">' + esc(from) + '</span>' : '') + '</span></button>';
+      + '</span><span class="row__body"><span class="row__title">' + (amount ? amount + ' ' : '') + esc(line.name + (line.note ? ', ' + line.note : '')) + '</span>' + (from ? '<span class="row__sub">' + esc(from) + '</span>' : '') + '</span></button>';
   }
   function single() { return '<div class="cook-nav cook-nav--single">' + act('view', 'step', 'Back to step ' + step, 'btn--primary btn--lg btn--block') + '</div>'; }
   function stepsView() {

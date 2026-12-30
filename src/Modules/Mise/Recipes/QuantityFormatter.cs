@@ -25,9 +25,15 @@ public static class QuantityFormatter
             return Math.Round(q).ToString("0", CultureInfo.InvariantCulture);
         }
 
+        // A very little is still some: never "0".
+        if (q < 0.01m)
+        {
+            return (q < 0.0001m ? 0.0001m : Math.Round(q, q < 0.001m ? 4 : 3)).ToString("0.####", CultureInfo.InvariantCulture);
+        }
+
         var whole = decimal.Truncate(q);
         var frac = q - whole;
-        if (frac < 0.02m)
+        if (whole > 0 && frac < 0.02m)
         {
             return whole.ToString("0", CultureInfo.InvariantCulture);
         }

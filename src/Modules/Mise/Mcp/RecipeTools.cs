@@ -10,7 +10,7 @@ using ModelContextProtocol.Server;
 namespace Mise.Server.Mcp;
 
 /// <summary>One step of a recipe's method, as an assistant writes it.</summary>
-public sealed record StepInput([property: Description("What to do.")] string Text, [property: Description("How long it takes, for a timer. 0 for none.")] int Minutes = 0,
+public sealed record StepInput([property: Description("What to do. Write {flour} where the step says how much of an ingredient it takes: it becomes the amount and the name, \"500 g (4 cups) flour\", at whatever servings are cooked. The name must be one of the recipe's ingredients.")] string Text, [property: Description("How long it takes, for a timer. 0 for none.")] int Minutes = 0,
     [property: Description("For meat timed by weight: minutes per kilo. Minutes is then added on top.")] double MinutesPerKg = 0,
     [property: Description("For a recipe with a roasting guide: the stage of the roast this step is, timed by the guide.")] Stage? Roast = null,
     [property: Description("What the step cooks in, so the cook plan can say when to turn it on or change its temperature. Leave out to keep what an unchanged step had; None for the stove, the bench or anything else.")] CooksIn? CooksIn = null,
@@ -44,7 +44,7 @@ internal sealed class RecipeTools(MiseApiClient api)
 
     [Rpc("GetRecipe", "ListFoodWarnings")]
     [McpServerTool(Name = "get_recipe", Title = "A recipe", ReadOnly = true, OpenWorld = false)]
-    [Description("One recipe in full: ingredients, method with step times, servings. Also any allergy or dislike it hits in the household.")]
+    [Description("One recipe in full: ingredients, method with step times, servings. A step's text is as written, where {flour} stands for how much flour: read people its shownText, and give text back to update_recipe. An ingredient's second quantity is the same amount measured another way. Also any allergy or dislike it hits in the household.")]
     public async Task<string> Get(string recipeId, CancellationToken ct) =>
         McpJson.Of(("recipe", await FindAsync(recipeId, ct)), ("warnings", await api.ListFoodWarningsAsync([recipeId], null, ct)));
 
@@ -62,7 +62,7 @@ internal sealed class RecipeTools(MiseApiClient api)
         return ingredients.Length == 0 ? "The pantry is empty: say which ingredients to use." : McpJson.Of(("matches", await api.MatchRecipesAsync(ingredients, ct)));
     }
 
-    private const string IngredientLines = "One line each, e.g. \"2 cups flour, sifted\". For a choice the cook makes, a line \"Pick from Vegetables:\" starts a group; "
+    private const string IngredientLines = "One line each, e.g. \"2 cups flour, sifted\". The same amount measured another way goes in brackets, \"500 g flour (4 cups)\", and both grow with the servings. For a choice the cook makes, a line \"Pick from Vegetables:\" starts a group; "
         + "the lines after it, until an empty line or the next \"Pick from\" line, are its options, picked by default unless they start with \"?\" (e.g. \"? 2 carrots\"). "
         + "Only the picked options are bought and cooked. For one thing or another (\"chicken thighs or breast\"), \"Pick one from Chicken:\" with the usual first and \"?\" before the others.";
 
@@ -224,12 +224,14 @@ internal sealed class RecipeTools(MiseApiClient api)
 
     private static RecipeStep ToStep(StepInput step, List<RecipeStep> before)
     {
-        var same = before.FirstOrDefault(b => b.Text == step.Text.Trim());
-        var result = step is { Minutes: <= 0, MinutesPerKg: <= 0, Roast: null } && before.FirstOrDefault(b => b.Text == step.Text.Trim() && b.Timing?.Kind is StepTimingKind.PerKg or StepTimingKind.RoastGuide) is { } kept
+        // A step given back as it reads is the step as it was written, amounts by name and all.
+        bool Same(RecipeStep b) => b.Text == step.Text.Trim() || b.ShownText == step.Text.Trim();
+        var same = before.FirstOrDefault(Same);
+        var result = step is { Minutes: <= 0, MinutesPerKg: <= 0, Roast: null } && before.FirstOrDefault(b => Same(b) && b.Timing?.Kind is StepTimingKind.PerKg or StepTimingKind.RoastGuide) is { } kept
             ? new RecipeStep { Text = kept.Text, Timing = kept.Timing.Clone() }
             : new RecipeStep
             {
-                Text = step.Text,
+                Text = same?.Text ?? step.Text,
                 Timing = step.Roast is { } stage ? new StepTiming { Kind = StepTimingKind.RoastGuide, RoastStage = (RoastStage)stage }
                     : step.MinutesPerKg > 0 ? new StepTiming { Kind = StepTimingKind.PerKg, MinutesPerKg = step.MinutesPerKg, PlusMinutes = step.Minutes }
                     : step.Minutes > 0 ? new StepTiming { Kind = StepTimingKind.Fixed, Minutes = step.Minutes } : new StepTiming { Kind = StepTimingKind.None },
@@ -281,7 +283,7 @@ internal sealed class RecipeTools(MiseApiClient api)
             }
 
             var before = it.Method.ToList();
-            var lost = given.Where(s => s?.Text is not null).Count(s => ToStep(s, before).Timing.Kind == StepTimingKind.None && before.Any(b => b.Text == s.Text.Trim() && b.Timing is { Kind: not (StepTimingKind.None or StepTimingKind.Unspecified) }));
+            var lost = given.Where(s => s?.Text is not null).Count(s => ToStep(s, before).Timing.Kind == StepTimingKind.None && before.Any(b => (b.Text == s.Text.Trim() || b.ShownText == s.Text.Trim()) && b.Timing is { Kind: not (StepTimingKind.None or StepTimingKind.Unspecified) }));
             return lost == 0 ? "" : lost == 1 ? " 1 step with a time now has none after." : $" {lost} steps with a time now have none after.";
         }
     }

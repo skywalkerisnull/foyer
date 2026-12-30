@@ -85,6 +85,10 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(i => i.PickGroup).HasColumnName("pick_group").HasMaxLength(50).IsRequired().HasDefaultValue("");
             e.Property(i => i.PickedByDefault).HasColumnName("picked_by_default").HasDefaultValue(false);
             e.Property(i => i.PickOne).HasColumnName("pick_one").HasDefaultValue(false);
+            e.Property(i => i.SecondQuantity).HasColumnName("second_quantity").HasPrecision(12, 4);
+            e.Property(i => i.SecondUnit).HasColumnName("second_unit").HasMaxLength(32).IsRequired().HasDefaultValue("");
+            e.ToTable(t => t.HasCheckConstraint("ck_recipe_ingredients_second",
+                "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)"));
         });
 
         model.Entity<RecipeStepEntity>(e =>

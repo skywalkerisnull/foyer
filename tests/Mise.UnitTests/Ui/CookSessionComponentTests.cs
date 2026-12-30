@@ -50,7 +50,7 @@ public class CookSessionComponentTests
         Assert.Equal("For this step", ings.QuerySelector("h2")!.TextContent);
         var tick = ings.QuerySelector("form[action='/mise/cook/sessions/s1/ingredients/0/tick'] button.row[role=checkbox]")!;
         Assert.Equal("false", tick.GetAttribute("aria-checked"));
-        Assert.Equal("1.1 kg beef mince", tick.QuerySelector(".row__title")!.TextContent);
+        Assert.Equal("1.13 kg beef mince", tick.QuerySelector(".row__title")!.TextContent);
         Assert.Equal("×2.25 of 500 g", tick.QuerySelector(".row__sub")!.TextContent);
         Assert.Equal("true", tick.Closest("form")!.QuerySelector("input[name=ticked]")!.GetAttribute("value"));
 
@@ -164,7 +164,7 @@ public class CookSessionComponentTests
 
         var current = board.Children[1].QuerySelector("article.steplist__item--current")!;
         Assert.Equal("Step 4 of 9", current.QuerySelector(".step__count")!.TextContent);
-        Assert.Contains("Uses 1.1 kg beef mince", Text(current));
+        Assert.Contains("Uses 1.13 kg beef mince", Text(current));
         Assert.Equal("Next: stir in tomato paste", current.QuerySelector("#d-next")!.TextContent.Trim());
         Assert.Equal(3, board.Children[1].QuerySelectorAll(".steplist__item--done").Length);
         Assert.Equal("/mise/cook/sessions/s1?step=5", board.Children[1].QuerySelector("a#d-step-5")!.GetAttribute("href"));
