@@ -67,11 +67,7 @@ internal static class AccountForms
             typed.ThrowIfInvalid();
             // A transaction added since would be counted twice. Its account's version doesn't change with it.
             if (form["shown_cents"] != account.BalanceCents.ToString(CultureInfo.InvariantCulture)) throw new ApiStaleException("The balance changed.");
-            await api.UpdateAccountAsync(new()
-            {
-                Id = account.Id, Version = version, Name = account.Name, Institution = account.Institution, Kind = account.Kind, LastFour = account.LastFour, Source = account.Source,
-                OpeningDate = account.OpeningDate, OpeningBalanceCents = account.OpeningBalanceCents + now - account.BalanceCents, Owners = { account.Owners },
-            }, ct);
+            await CorrectAsync(account, version, now - account.BalanceCents, api, ct);
         });
 
         // Whether it is paid interest. Everything else about it stays, a rate that was entered included.
@@ -116,6 +112,13 @@ internal static class AccountForms
             return Results.Redirect(ListPage);
         });
     }
+
+    /// <summary>Corrects what an account opened with, and so every balance since, by an amount. No transaction changes, and the account's history has both openings.</summary>
+    internal static Task CorrectAsync(Account account, uint version, long byCents, ProsperaApiClient api, CancellationToken ct) => api.UpdateAccountAsync(new()
+    {
+        Id = account.Id, Version = version, Name = account.Name, Institution = account.Institution, Kind = account.Kind, LastFour = account.LastFour, Source = account.Source,
+        OpeningDate = account.OpeningDate, OpeningBalanceCents = account.OpeningBalanceCents + byCents, Owners = { account.Owners },
+    }, ct);
 
     private static async Task<IResult> SetSourceAsync(Guid id, uint version, BalanceSource source, string next, ProsperaApiClient api, CancellationToken ct)
     {

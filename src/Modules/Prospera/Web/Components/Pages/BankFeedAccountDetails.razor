@@ -15,8 +15,20 @@
     @if (account.OffSince is { } since)
     {
         <Notice Tone="Notice.NoticeTone.Warn">
-            <p><strong>@FeedText.Difference(account)</strong> They have differed since @DayText.Short(since). A payment may be missing, or here twice. Nothing is changed to make them agree.</p>
+            <p><strong>@FeedText.Difference(account)</strong> They have differed since @DayText.Short(since). A payment may be missing, or here twice. Nothing is changed to make them agree unless you say so.</p>
+            @if (FeedText.Explains(account, found.Gone, found.LeftOut) is { } same) { <p>Look at this one first, as it is just what they differ by: <strong>@Words(same)</strong>, <Money Cents="same.AmountCents" /> on @DayText.Short(same.Date).</p> }
             <a class="btn" href="@($"/prospera/transactions?account_id={account.AccountId}")">See its transactions</a>
+            @if (CanTake)
+            {
+                <p>If none is missing or here twice, what the account opened with is out. That happens when the first balance fetched had payments in it that weren’t here yet. @FeedText.Closing(account)</p>
+                <PostButton Action="@($"{BankFeedForms.Account(account.Id)}/take-balance")" Label="@($"Use the bank’s {MoneyText.Format(account.BankBalanceCents)}")" Said="Balance corrected">
+                    <input type="hidden" name="version" value="@ours!.Version" />
+                    <input type="hidden" name="bank_cents" value="@account.BankBalanceCents" />
+                    <input type="hidden" name="here_cents" value="@account.HereCents" />
+                </PostButton>
+                @if (agreeing > 0) { <p><strong>@(agreeing == 1 ? "1 finished reconciliation agrees now and won’t" : $"{agreeing} finished reconciliations agree now and won’t") once this changes the balance.</strong></p> }
+                <p class="small soft">No payment changes. Every earlier balance moves by @MoneyText.Format(Math.Abs(account.BankBalanceCents - account.HereCents)). <a class="tap tap--after" href="/prospera/changes?record_id=@account.AccountId">Changes to this account</a> keeps the old opening balance.</p>
+            }
         </Notice>
     }
     @if (found.Gone.Count > 0)
@@ -91,6 +103,9 @@
     private GetBankFeedAccountResponse? found;
     private Account? ours;
     private List<Import> fetches = [];
+    private int agreeing;
+
+    private bool CanTake => found!.Account.CanTakeBalance && State.MayChange && ours is { Source: BalanceSource.Transactions, ClosedOn: null };
 
     protected override async Task OnInitializedAsync()
     {
@@ -99,6 +114,7 @@
         {
             ours = await Api.GetAccountAsync(response.Account.AccountId);
             fetches = [.. (await Api.ListImportsAsync(ours.Id)).Where(i => i.FeedAccountId == response.Account.Id && (i.State is ImportState.Confirmed or ImportState.Undone))];
+            if (response.Account.CanTakeBalance) agreeing = (await Api.ListValuesAsync(ours.Id)).Count(v => v.Reconciled && v.HasCalculatedCents && v.CalculatedCents == v.AmountCents);
         }
 
         found = response;

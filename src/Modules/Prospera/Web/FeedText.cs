@@ -83,6 +83,17 @@ internal static class FeedText
     public static string Difference(BankFeedAccount account) => account.OffSince is null ? ""
         : $"The bank says {MoneyText.Format(account.BankBalanceCents)}. Prospera has {MoneyText.Format(account.HereCents)}.";
 
+    /// <summary>What the bank's figure is good for.</summary>
+    public static string Closing(BankFeedAccount account) => account.ClosingOn is { } on ? $"The bank’s figure is what {DayText.Short(on)} closed on."
+        : "The bank’s figure may have payments in it that are still on their way. It is surest after a day without any.";
+
+    /// <summary>A payment whose amount is just what the balances differ by, and that would make them agree: one the bank no longer shows, or one that was left out here. Null when there is none.</summary>
+    public static BankFeedPayment? Explains(BankFeedAccount account, IEnumerable<BankFeedPayment> gone, IEnumerable<BankFeedPayment> leftOut)
+    {
+        var over = account.HereCents - account.BankBalanceCents;
+        return account.OffSince is null ? null : gone.FirstOrDefault(p => p.AmountCents == over) ?? leftOut.FirstOrDefault(p => p.AmountCents == -over);
+    }
+
     /// <summary>Why the next fetch begins further back than usual; empty when it doesn't.</summary>
     public static string LooksBack(BankFeedAccount account) => account.LooksFrom is null ? ""
         : $"Each fetch looks again from {DayText.Short(account.LooksFrom)} for now, {(account.OffSince is null ? "as some payments can come late after a long stop" : "in case a payment came late")}.";

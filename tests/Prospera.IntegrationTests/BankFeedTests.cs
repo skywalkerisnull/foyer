@@ -756,6 +756,63 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
             await db.Imports.Where(i => i.FeedAccountId != null && i.State == ImportState.Confirmed).OrderByDescending(i => i.CreatedAt).Select(i => ValueTuple.Create(i.BankBalanceCents, i.BankBalanceOn)).FirstAsync(Ct));
     }
 
+    /// <summary>The first balance had a payment in it that was still on its way, so the opening worked back from it is out by that. A payment that the bank never listed looks the same, so nothing is put right by itself.</summary>
+    [Fact]
+    public async Task An_opening_that_is_out_by_a_payment_on_its_way_is_put_right_with_one_tap()
+    {
+        Bank(1, 12, -45_00, "Grocer 12");
+        // $20.00 is on its way.
+        first.Accounts["acc-1"] = ("Everyday Example", "00114321", 935_00);
+        first.FreshAt = clock.Now;
+        var at = await MatchedAsync();
+        var preview = await WaitingAsync(at.Id);
+        await ConfirmAsync(preview, new OpeningBalance { Date = Day(2026, 12, 12), BalanceCents = 980_00 });
+        Assert.Null((await AccountAsync(at.Id)).OffSince);
+
+        // Then it is in, on its own day, and the bank's balance is what it was.
+        Bank(2, 20, -20_00, "Pharmacy");
+        first.Accounts["acc-1"] = ("Everyday Example", "00114321", 935_00);
+        clock.Now = clock.Now.AddDays(1);
+        first.FreshAt = clock.Now;
+        await host.Services.FetchAgainAsync(Ct);
+        var off = await AccountAsync(at.Id);
+        Assert.Equal((935_00, 915_00, true, Day(2026, 12, 20)), (off.BankBalanceCents, off.HereCents, off.CanTakeBalance, off.ClosingOn));
+        Assert.Equal(980_00, (await OursAsync()).OpeningBalanceCents);
+
+        var page = $"/prospera/bank-feeds/accounts/{at.Id}";
+        using var browser = await ProsperaFixture.PageClientAsync(host, subject);
+        var old = await browser.ReadPageAsync(page);
+        using (var taken = await browser.SendAsync(Pages.FormRequest(old, page + "/take-balance"), Ct)) Assert.Equal(HttpStatusCode.Redirect, taken.StatusCode);
+
+        var ours = await OursAsync();
+        Assert.Equal((1_000_00, Day(2026, 12, 12), 935_00), (ours.OpeningBalanceCents, ours.OpeningDate, ours.BalanceCents));
+        Assert.Null((await AccountAsync(at.Id)).OffSince);
+        Assert.Equal(2, (await home.TransactionsAsync(everyday)).Count);
+        Assert.Contains("Opening balance", await browser.ReadPageAsync($"/prospera/changes?record_id={everyday.Id}"), StringComparison.Ordinal);
+        // A second tap on the same page changes nothing.
+        (await browser.SendAsync(Pages.FormRequest(old, page + "/take-balance"), Ct)).Dispose();
+        Assert.Equal(1_000_00, (await OursAsync()).OpeningBalanceCents);
+
+        clock.Now = clock.Now.AddDays(1);
+        first.FreshAt = clock.Now;
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Null((await AccountAsync(at.Id)).OffSince);
+
+        // One that the bank has in its balance and never lists stays in sight, however many fetches there are.
+        first.Accounts["acc-1"] = ("Everyday Example", "00114321", 930_00);
+        for (var i = 0; i < 4; i++)
+        {
+            clock.Now = clock.Now.AddDays(1);
+            first.FreshAt = clock.Now;
+            await host.Services.FetchAgainAsync(Ct);
+        }
+
+        Assert.Equal(4, (await AccountAsync(at.Id)).OffCount);
+        Assert.Equal(1_000_00, (await OursAsync()).OpeningBalanceCents);
+
+        Task<Account> OursAsync() => home.GetAsync<Account>($"/prospera/v1/accounts/{everyday.Id}");
+    }
+
     [Fact]
     public async Task An_account_moves_to_another_company_with_one_tap_and_nothing_twice_or_missed()
     {

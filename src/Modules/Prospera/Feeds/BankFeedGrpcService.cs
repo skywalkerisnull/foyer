@@ -513,7 +513,13 @@ public sealed class BankFeedGrpcService(
             var here = (await balances.DetailAsync(db.Accounts.Where(o => o.Id == ours), on, ct)).GetValueOrDefault(ours)?.Cents;
             var says = a.BalanceTurned == true ? -bank : bank;
             // Somebody may have put it right since.
-            if (here is { } cents && cents != says) (message.OffSince, message.OffCount, message.BankBalanceCents, message.HereCents) = (since.ToProto(), a.OffCount, says, cents);
+            if (here is { } cents && cents != says)
+            {
+                (message.OffSince, message.OffCount, message.BankBalanceCents, message.HereCents) = (since.ToProto(), a.OffCount, says, cents);
+                message.CanTakeBalance = a.State == FeedAccountState.On && a.FetchedAt is not null && a.SettledAt == a.FetchedAt && !waiting.Any();
+                // As FeedContent.Closing has it.
+                if (message.CanTakeBalance && a.BalanceAsOf is not null && a.UnreadAccepted.Length == 0 && !await db.Transactions.AnyAsync(t => t.AccountId == ours && t.Date >= on, ct)) message.ClosingOn = on.AddDays(-1).ToProto();
+            }
         }
 
         if (message.State == BankFeedAccountState.New && a is { IsOurCurrency: true, IsThere: true } && suggest?.For(a) is var (target, reason))

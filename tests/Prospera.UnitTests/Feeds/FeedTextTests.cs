@@ -76,6 +76,45 @@ public sealed class FeedTextTests
         static ImportRow Row(int line, long cents, string words) => new() { Line = line, State = ImportRowState.New, Date = Day(14), AmountCents = cents, Description = words };
     }
 
+    /// <summary>What the account opened with was worked back from a balance that had payments on their way in it. Nobody has to work out another.</summary>
+    [Fact]
+    public async Task A_difference_can_be_put_right_from_the_banks_figure_with_one_tap()
+    {
+        var id = Guid.NewGuid().ToString();
+        var ours = new Account { Id = Guid.NewGuid().ToString(), Name = "Everyday", Kind = AccountKind.Transaction, Source = BalanceSource.Transactions, OpeningDate = Day(1), OpeningBalanceCents = 480_00, Version = 7 };
+        var found = new GetBankFeedAccountResponse
+        {
+            Feed = new() { Name = "Stand-in" }, Bank = new() { Name = "Example Bank" },
+            Account = new() { Id = id, Name = "Everyday Example", AccountId = ours.Id, State = BankFeedAccountState.On, OffSince = Day(12), OffCount = 3, BankBalanceCents = 500_00, HereCents = 480_00, CanTakeBalance = true, ClosingOn = Day(14) },
+        };
+
+        var page = await DrawAsync("feed-differs");
+        foreach (var words in (string[])["Use the bank’s $500.00", "is what 14 Dec 2026 closed on", "/take-balance", "name=\"version\" value=\"7\"", "name=\"bank_cents\" value=\"50000\"", "name=\"here_cents\" value=\"48000\"", "Every earlier balance moves by $20.00"])
+        {
+            Assert.Contains(words, page, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("Look at this one first", page, StringComparison.Ordinal);
+
+        // A payment that is just the difference isn't hidden by it.
+        found.LeftOut.Add(new BankFeedPayment { FeedId = "a", Date = Day(9), AmountCents = 20_00, Description = "Refund" });
+        found.Account.ClosingOn = null;
+        page = await DrawAsync("feed-differs-explained");
+        Assert.Contains("Look at this one first", page, StringComparison.Ordinal);
+        Assert.Contains("still on their way", page, StringComparison.Ordinal);
+        found.LeftOut[0].AmountCents = -20_00;
+        Assert.DoesNotContain("Look at this one first", await DrawAsync("feed-differs-other-way"), StringComparison.Ordinal);
+
+        // Not while something waits, and not for somebody who may only look.
+        Assert.DoesNotContain("/take-balance", await DrawAsync("feed-differs-looking", mayChange: false), StringComparison.Ordinal);
+        found.Account.CanTakeBalance = false;
+        Assert.DoesNotContain("/take-balance", await DrawAsync("feed-differs-waits"), StringComparison.Ordinal);
+
+        Task<string> DrawAsync(string look, bool mayChange = true) => PageDrawing.DrawAsync<BankFeedAccountDetails>($"/prospera/bank-feeds/accounts/{id}", look,
+            new() { [$"bank-feed-accounts/{id}"] = found, [$"accounts/{ours.Id}"] = ours, ["imports"] = new ListImportsResponse(), [$"accounts/{ours.Id}/values"] = new ListValuesResponse() }, new() { ["Id"] = Guid.Parse(id) }, mayChange);
+        static Google.Type.Date Day(int day) => new() { Year = 2026, Month = 12, Day = day };
+    }
+
     [Fact]
     public void Looking_further_back_is_said_with_why()
     {

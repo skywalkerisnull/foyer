@@ -295,6 +295,11 @@ message BankFeedAccount {
   google.type.Date looks_from = 22;
   // Whether it is fetched and the bank gave no balance the last time, so that nothing can check whether a payment is missing.
   bool has_no_balance = 23;
+  // The day that the bank's balance closed, when what differs is a closing balance: nothing here is from after that day, and the last fetch was all there was. Set only with off_since. Without it the bank's figure may have payments in it that
+  // are still on their way.
+  google.type.Date closing_on = 24;
+  // Whether the account here can be made to agree with the bank's balance by correcting what it opened with. Set only with off_since: not while a fetch waits to be looked at, or after one that wasn't all there was.
+  bool can_take_balance = 25;
 }
 
 // Why an account here is suggested.

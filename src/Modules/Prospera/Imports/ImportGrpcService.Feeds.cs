@@ -421,7 +421,7 @@ public sealed partial class ImportGrpcService
         }
     }
 
-    /// <summary>Counts for how many fetches the bank's balance hasn't been what the account comes to. Nothing is ever changed to make them agree.</summary>
+    /// <summary>Counts for how many fetches the bank's balance hasn't been what the account comes to. Nothing is changed to make them agree: a wrong opening and a payment that the bank never listed look the same, so somebody says which it is.</summary>
     private async Task CompareAsync(FeedAccountEntity feed, AccountEntity account, long? bank, DateOnly? on, DateOnly today, CancellationToken ct)
     {
         if (feed.BalanceTurned is not { } turned || bank is not { } cents) return;
