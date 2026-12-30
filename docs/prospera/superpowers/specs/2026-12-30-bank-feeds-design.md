@@ -139,7 +139,7 @@ file's balance settles possible repeats when it fits only one way.
 
 1. **Six days, not three.** Between a file and a feed, either way round, a possible repeat is looked for six days apart (the household's setting, when that's more). Banks give the day of the purchase in one and of its posting in the
    other. One further off than the usual days is never settled by a balance: a person says. It was seven at first, and then each weekly
-   payment was taken for the week before's. Where the bank's balance proves that to the cent, `FeedRounds` puts those in by itself.
+   payment was taken for the week before's.
 2. **Ids of a feed are kept apart** from a file's, in `feed_ids`: `banksync.1:` and an HMAC with the key that account numbers are kept by, since some providers make their ids of an account number. The 1 is that key's number. A fetch goes by those only, and a file by its own only (`transactions.bank_id`). So to a fetch, what came from a file has no id yet, whatever the file gave it, and the
    other way round: the same day, amount and words are then the same payment, and only other words or another day leave a doubt.
 3. **A match gives the id.** When a fetched row is found to be a payment that's here, by the planner, by the balance or by a person, that payment takes the feed's id, beside its own if a file gave one. From then on it's certain, whatever the words and the day.
