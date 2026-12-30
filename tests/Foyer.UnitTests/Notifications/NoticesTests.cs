@@ -130,5 +130,5 @@ public class NoticesTests
         Assert.Equal((0, 0), await Telling(null!, ("Push:Enabled", "false")).SendAsync(Guid.NewGuid(), "house", new("due", "Due", "When it's due."), new("Title", "Body", "/house", "tag"), null, false, TestContext.Current.CancellationToken));
 
     private static Notifier Telling(HomeDbContext db, params (string Key, string Value)[] settings) =>
-        new(db, null!, null!, null!, null!, null!, null!, null!, TimeProvider.System, new ConfigurationBuilder().AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build(), NullLogger<Notifier>.Instance);
+        new(db, null!, null!, null!, null!, null!, null!, null!, null!, TimeProvider.System, new ConfigurationBuilder().AddInMemoryCollection(settings.ToDictionary(s => s.Key, s => (string?)s.Value)).Build(), NullLogger<Notifier>.Instance);
 }

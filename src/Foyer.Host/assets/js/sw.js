@@ -78,13 +78,13 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-// A notification (Web Push): { title, body, url, tag, key }. The key is which it is on the list under the bell, when it's there. One with the tag of one still showing replaces it. Every push must show
+// A notification (Web Push): { title, body, url, tag, key, icon }. The icon is the logo of the part it's from. The key is which it is on the list under the bell, when it's there. One with the tag of one still showing replaces it. Every push must show
 // something (iOS stops sending otherwise), so one that can't be read still says it's from Foyer.
 const ours = (path) => typeof path === 'string' && /^\/(?![/\\])/.test(path);
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data?.json() ?? {}; } catch { /* not JSON: shown plainly */ }
-  const options = { body: typeof data.body === 'string' ? data.body : '', icon: '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/icon-192.png', data: { url: ours(data.url) ? data.url : '/', key: typeof data.key === 'string' ? data.key : null } };
+  const options = { body: typeof data.body === 'string' ? data.body : '', icon: ours(data.icon) ? data.icon : '/_foyer/icons/icon-192.png', badge: '/_foyer/icons/badge.png', data: { url: ours(data.url) ? data.url : '/', key: typeof data.key === 'string' ? data.key : null } };
   if (typeof data.tag === 'string' && data.tag) { options.tag = data.tag; options.renotify = true; }
   event.waitUntil(self.registration.showNotification(typeof data.title === 'string' && data.title ? data.title : 'Foyer', options));
 });
