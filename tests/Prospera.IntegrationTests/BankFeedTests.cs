@@ -752,8 +752,11 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Assert.Equal((balance + 150_00, new DateOnly(2026, 12, 22)), await KeptAsync());
 
         Task<PaidRate> RateAsync() => home.GetAsync<PaidRate>($"/prospera/v1/accounts/{savings.Id}/paidRate");
-        async Task<(long?, DateOnly?)> KeptAsync() => await DatabaseAsync(async db =>
-            await db.Imports.Where(i => i.FeedAccountId != null && i.State == ImportState.Confirmed).OrderByDescending(i => i.CreatedAt).Select(i => ValueTuple.Create(i.BankBalanceCents, i.BankBalanceOn)).FirstAsync(Ct));
+        async Task<(long?, DateOnly?)> KeptAsync()
+        {
+            var last = await DatabaseAsync(db => db.Imports.AsNoTracking().Where(i => i.FeedAccountId != null && i.State == ImportState.Confirmed).OrderByDescending(i => i.CreatedAt).FirstAsync(Ct));
+            return (last.BankBalanceCents, last.BankBalanceOn);
+        }
     }
 
     /// <summary>The first balance had a payment in it that was still on its way, so the opening worked back from it is out by that. A payment that the bank never listed looks the same, so nothing is put right by itself.</summary>
