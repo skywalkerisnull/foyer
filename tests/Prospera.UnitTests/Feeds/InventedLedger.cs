@@ -121,7 +121,7 @@ internal sealed class InventedLedger(long opening = 0, bool isDebt = false)
 
         var saved = saving.Saved.Select(s => Add(s.Row.Row, s.FeedId, null)).ToList();
         foreach (var (id, transaction) in saving.Same.Where(s => !known.Contains(s.FeedId))) All.Single(k => k.Id == transaction).FeedIds.Add(id);
-        answers.AddRange(saving.SaidSame.Where(s => s.Row.SameBankId).Select(s => new ExistingRow(s.Row.SimilarTo!.Value, s.Row.Row.Date, s.Row.Row.AmountCents, MatchText.From(s.Row.Row.Description), s.FeedId, 0, true)));
+        answers.AddRange(saving.SaidSame.Select(s => new ExistingRow(s.Row.SimilarTo!.Value, s.Row.Row.Date, s.Row.Row.AmountCents, MatchText.From(s.Row.Row.Description), s.Row.SameBankId ? s.FeedId : null, 0, true)));
         var payments = leftOut.ToDictionary(l => l.FeedId, l => l.Payment);
         var letIn = saving.LetIn.Select(id => payments[id]).ToHashSet();
         leftOut.RemoveAll(l => letIn.Contains(l.Payment));
@@ -148,6 +148,7 @@ internal sealed class InventedLedger(long opening = 0, bool isDebt = false)
     public void Delete(Kept kept)
     {
         All.Remove(kept);
+        answers.RemoveAll(a => a.Id == kept.Id);
         foreach (var (id, _) in Said.Where(s => s.Value.For == kept.Id).ToList()) Said.Remove(id);
         var payment = Guid.NewGuid();
         leftOut.AddRange(kept.FeedIds.Select(i => new FeedLeft(i, bank[i].Date, bank[i].Cents, bank[i].Words, payment)));

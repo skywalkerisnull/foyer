@@ -234,9 +234,8 @@ public sealed class FeedStoriesTests
         Bank(2, 14, -9_50, "Cafe");
         await ConfirmedAsync();
         Rename("second-");
-        // Its words are other ones, so somebody is asked again.
-        Assert.True((await FetchedAsync()).Waits);
-        await ConfirmedAsync();
+        // Somebody said already that these words on that day are the payment here, so it isn't asked again, whatever the id.
+        Assert.False((await FetchedAsync()).Waits);
         var kept = Assert.Single(ledger.All);
         Assert.Equal(2, kept.FeedIds.Count);
         ledger.Delete(kept);
@@ -311,6 +310,7 @@ public sealed class FeedStoriesTests
         Assert.Equal(-9_50, Assert.Single(ledger.All).Cents);
     }
 
+    /// <summary>The same words on the same day are never asked about twice. Another company can write them in another way.</summary>
     [Fact]
     public async Task What_was_taken_for_the_same_and_let_in_under_another_id_cant_be_put_in_twice()
     {
@@ -319,7 +319,12 @@ public sealed class FeedStoriesTests
         await ConfirmedAsync();
         Assert.Single(ledger.Said);
         first.Settled[Account] = [.. first.Settled[Account].Select(p => p with { Id = "new-" + p.Id })];
-        await FetchedAsync(rows => (rows.Where(r => r.State == RowState.PossibleDuplicate).Select(r => r.Row.Line), []));
+        Assert.False((await FetchedAsync()).Waits);
+        Assert.Single(ledger.All);
+
+        second.Accounts[Account] = ("Example everyday", "00114321", 1_000_00);
+        second.Settled[Account] = [new("z-1", December(16), 9_50, false, "CAFE TWO CARD")];
+        await FetchedAsync(rows => (rows.Where(r => r.State == RowState.PossibleDuplicate).Select(r => r.Row.Line), []), second);
         Assert.Equal((2, 0), (ledger.All.Count, ledger.Said.Count));
     }
 

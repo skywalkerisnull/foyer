@@ -268,14 +268,19 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Bank(3, 15, -7_25, "Bakery");
         clock.Now = clock.Now.AddDays(1);
         await host.Services.FetchAgainAsync(Ct);
-        // The second row unticked.
-        using var answer = await browser.SendAsync(Pages.FormRequest(old, address + "/confirm", ("row", "0")), Ct);
+        // The cafe unticked. A bank's newest payment comes first, and a later fetch puts what is new after them all.
+        var (grocer, cafe) = (RowOf(waited, "Grocer 12"), RowOf(waited, "Cafe"));
+        using var answer = await browser.SendAsync(Pages.FormRequest(old, address + "/confirm", ("row", grocer)), Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, answer.StatusCode);
         var page = await answer.ReadHtmlAsync();
         Assert.Contains(ImportGrpcService.Newer, page, StringComparison.Ordinal);
         Assert.Empty(await home.TransactionsAsync(everyday));
-        using var saved = await browser.SendAsync(Pages.FormRequest(page, address + "/confirm", ("row", "0"), ("row", "2")), Ct);
+        waited = await WaitingAsync(at.Id);
+        var bakery = RowOf(waited, "Bakery");
+        Assert.Equal((grocer, cafe), (RowOf(waited, "Grocer 12"), RowOf(waited, "Cafe")));
+        Assert.Equal((true, false, true), (IsTicked(grocer), IsTicked(cafe), IsTicked(bakery)));
+        using var saved = await browser.SendAsync(Pages.FormRequest(page, address + "/confirm", ("row", grocer), ("row", bakery)), Ct);
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         Assert.Equal([-7_25, -45_00], (await home.TransactionsAsync(everyday)).Select(t => t.AmountCents));
 
@@ -289,6 +294,10 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         await host.Services.FetchDueAsync(Ct);
         await ConfirmAsync(await WaitingAsync(at.Id));
         Assert.Equal(3, (await home.TransactionsAsync(everyday)).Count);
+
+        static string RowOf(ImportPreview preview, string words) => preview.Rows.ToList().FindIndex(r => r.Description == words).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        bool IsTicked(string row) => page.Contains($"name=\"row\" value=\"{row}\" checked", StringComparison.Ordinal)
+            || (page.Contains($"name=\"row\" value=\"{row}\"", StringComparison.Ordinal) ? false : throw new InvalidOperationException($"There is no row {row}."));
     }
 
     [Fact]
@@ -496,8 +505,8 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         await ConfirmAsync(await WaitingAsync(at.Id));
         Rename("second-");
         await host.Services.FetchAgainAsync(Ct);
-        // Its words are other ones, so somebody is asked again.
-        await ConfirmAsync(await WaitingAsync(at.Id));
+        // Somebody said already that these words on that day are the payment here, so it isn't asked again, whatever the id.
+        Assert.Equal("", (await AccountAsync(at.Id)).WaitingImportId);
         Assert.Equal(2, await DatabaseAsync(db => db.FeedIds.CountAsync(Ct)));
 
         await DeleteAsync("By hand");
@@ -611,8 +620,8 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
             else
             {
                 await home.PostAsync<BankFeed>($"{Feeds}/{feed.Id}:setKey", new SetBankFeedKeyRequest { Values = { ["customer"] = "8", ["token"] = StandInProvider.Token } });
-                // With the new key it is due at once, and would be asked again in this same round: not what this is about.
-                var tomorrow = clock.Now.AddDays(1);
+                // With the new key it is due at once, and would be asked again in this same round: not what this is about. Rounds go by the real time here, and not by the test's own.
+                var tomorrow = DateTimeOffset.UtcNow.AddDays(1);
                 await DatabaseAsync(db => db.FeedTurns.ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, tomorrow), Ct));
             }
 
