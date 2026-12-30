@@ -102,6 +102,7 @@ A notice can name a medicine or an amount.
 
 ### 9. The phone's own notification
 
+- **It comes with its part's logo** (`assets/icons/part-<id>.png`, drawn by `scripts/part-logos.py`). iPhones, iPads and Safari show the Home Screen app's icon whatever is sent (WebKit bug 280162), so what goes to Apple's push service has the part's name before the title instead: "Mise · Pasta is done". The list under the bell has the plain title.
 - **Swiping one away doesn't clear it in Foyer.** `notificationclose` isn't supported on iPhone: browser-compat-data has `safari_ios: false`, and WebKit bug 247978 is open. Chrome on Android has it (since 50), but clearing that works on one phone and not another is worse than none. I found nothing that says whether "Clear all" on Android sends it.
 - **Clearing in Foyer closes it on a phone the next time Foyer is opened there**, and not before. The page asks the phone what it's showing (`getNotifications`), and closes those that are finished with. That needs no push. Closing it at once would need a silent one, and Safari revokes a subscription for those.
 - **A notice whose stale copy could do harm is worded so that it's still true after someone else has acted.** The phone can go on showing it long after, and withdrawing takes it off the list, not off the phone. "Check it hasn't been given", never "not given yet".

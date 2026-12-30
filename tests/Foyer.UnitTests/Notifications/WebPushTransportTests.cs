@@ -102,7 +102,7 @@ public class WebPushTransportTests
         using var browser = new Browser();
         var payload = new Notice("Time to start Lasagne", "Out of the fridge. Eat at 6:30 pm.", "/mise/cook", "start-1");
 
-        var outcome = await transport.SendAsync(browser.Subscription("https://fcm.googleapis.com/fcm/send/abc"), payload, "alpha.key", TimeSpan.FromMinutes(10), urgent: true, Ct);
+        var outcome = await transport.SendAsync(browser.Subscription("https://fcm.googleapis.com/fcm/send/abc"), payload, null, "alpha.key", TimeSpan.FromMinutes(10), urgent: true, Ct);
 
         Assert.Equal(PushOutcome.Delivered, outcome);
         var request = service.Request!;
@@ -144,7 +144,38 @@ public class WebPushTransportTests
         var (transport, _) = Transport(new PushService(status));
         using var browser = new Browser();
 
-        Assert.Equal(outcome, await transport.SendAsync(browser.Subscription("https://web.push.apple.com/abc"), new Notice("t", "b", "/", "x"), null, TimeSpan.FromMinutes(1), false, Ct));
+        Assert.Equal(outcome, await transport.SendAsync(browser.Subscription("https://web.push.apple.com/abc"), new Notice("t", "b", "/", "x"), null, null, TimeSpan.FromMinutes(1), false, Ct));
+    }
+
+    [Theory]
+    [InlineData("https://fcm.googleapis.com/fcm/send/abc", "mise", "Pasta is done", "/_foyer/icons/part-mise.png")]
+    [InlineData("https://web.push.apple.com/abc", "mise", "Mise · Pasta is done", "/_foyer/icons/part-mise.png")]
+    [InlineData("https://web.push.apple.com/abc", null, "Pasta is done", "/_foyer/icons/icon-192.png")]
+    [InlineData("https://web.push.apple.com.elsewhere.org/abc", "mise", "Pasta is done", "/_foyer/icons/part-mise.png")]
+    public async Task It_comes_with_the_parts_logo_and_with_its_name_where_the_logo_isnt_shown(string endpoint, string? part, string title, string logo)
+    {
+        var service = new PushService(HttpStatusCode.Created);
+        var (transport, _) = Transport(service);
+        using var browser = new Browser();
+
+        var from = part is null ? null : new ModuleInfo(part, "Mise", "Food", "mise", "#ffd34e", [], []);
+        await transport.SendAsync(browser.Subscription(endpoint), new Notice("Pasta is done", "Kitchen timer.", "/mise/cook", "timer-1"), from, null, TimeSpan.FromMinutes(1), false, Ct);
+
+        var json = JsonDocument.Parse(browser.Decrypt(service.Body)).RootElement;
+        Assert.Equal(title, json.GetProperty("title").GetString());
+        Assert.Equal(logo, json.GetProperty("icon").GetString());
+    }
+
+    [Fact]
+    public void Every_part_has_a_logo_to_send()
+    {
+        var src = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src"));
+        var parts = Directory.EnumerateFiles(Path.Combine(src, "Modules"), "*Module.cs", SearchOption.AllDirectories)
+            .Select(f => System.Text.RegularExpressions.Regex.Match(File.ReadAllText(f), "const string Id = \"([a-z]+)\"")).Where(m => m.Success).Select(m => m.Groups[1].Value).Order().ToList();
+
+        Assert.Equal(["feeding", "mise", "potager", "prospera", "tablinum"], parts);
+        // scripts/part-logos.py draws one.
+        Assert.All(parts, p => Assert.True(File.Exists(Path.Combine(src, "Foyer.Host/assets/icons", $"part-{p}.png")), $"{p} has no logo"));
     }
 
     [Fact]
