@@ -339,7 +339,7 @@
     parts.push({ from: from, to: recipe.method.length, wait: null, name: '' });
     return parts;
   }
-  function said(minutes) { return minutes > 0 && minutes <= 720 ? minutes : 0; }
+  function minutesSaid(minutes) { return minutes > 0 && minutes <= 720 ? minutes : 0; }
   function layOut(input, grams, parts, p, roastPart, end) {
     var recipe = input.recipe, part = parts[p], profile = recipe.roastProfileId ? input.profile : null;
     var meat = profile && p === roastPart ? roast(profile, grams, input.doneness, end) : null;
@@ -351,7 +351,7 @@
       if (steps[i].pinned !== null || steps[i].step.minutes > 0) { firstTimed = i; begins = Math.min(begins, starts[i]); }
     }
     if (meat) meat.steps.forEach(function (s) { begins = Math.min(begins, Date.parse(s.startTime)); });
-    var work = (p === 0 ? said(recipe.prepMinutes) : 0) + (p === parts.length - 1 ? said(recipe.cookMinutes) : 0);
+    var work = (p === 0 ? minutesSaid(recipe.prepMinutes) : 0) + (p === parts.length - 1 ? minutesSaid(recipe.cookMinutes) : 0);
     if (work * MINUTE > end - begins) begins = end - work * MINUTE;
     var handsOn = steps.length - (part.wait ? 1 : 0);
     for (i = 0; i < (firstTimed < 0 ? handsOn : firstTimed); i++) starts[i] = begins;

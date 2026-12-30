@@ -212,6 +212,13 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await ShotsAsync(page, "late");
         await page.GotoAsync(fixture.BaseUrl + "/mise/plan");
         await ShotsAsync(page, "today");
+
+        // Foyer's home and calendar have today's part too.
+        await page.GotoAsync(fixture.BaseUrl + "/");
+        await Expect(page.Locator("main")).ToContainTextAsync("Today, for later");
+        await ShotsAsync(page, "home");
+        await page.GotoAsync(fixture.BaseUrl + "/calendar");
+        await Expect(page.Locator("main")).ToContainTextAsync("Make the dough for tomorrow's pizza".Replace("tomorrow", DateOnly.Parse(tomorrow, System.Globalization.CultureInfo.InvariantCulture).ToString("dddd", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal));
     }
 
     [Fact]
@@ -287,7 +294,8 @@ public sealed class MultiDayJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await ShotsAsync(page, "offline-resting");
         await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
         await Expect(page.Locator("#offline-cook, main").First).ToContainTextAsync("Carry on later");
-        await Expect(page.Locator("main")).Not.ToContainTextAsync("Cooking now");
+        await Expect(page.Locator(".cook-view__section", new() { HasText = "Carry on later" })).ToContainTextAsync(title);
+        await Expect(page.Locator(".cook-view__section", new() { HasText = "Cooking now" }).Filter(new() { HasText = title })).ToHaveCountAsync(0);
         await ShotsAsync(page, "offline-cook-tab");
 
         await page.Context.ClearCookiesAsync(new() { Name = "test-away" });
