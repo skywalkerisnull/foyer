@@ -25,8 +25,19 @@ public sealed class CookHelpGrpcService(MiseDbContext db, CookSessionStore sessi
     private const int Longest = 4000;
 
     [Authorize(Policy = MisePolicies.CookHelp)]
-    public override async Task<GetCookHelpOfferResponse> GetCookHelpOffer(GetCookHelpOfferRequest request, ServerCallContext context) =>
-        new() { Offer = new CookHelpOffer { Available = store.On && await models.StateAsync(CookHelpUse.Id, context.CancellationToken) is { Why: null or NoAnswer.EnoughToday } } };
+    public override async Task<GetCookHelpOfferResponse> GetCookHelpOffer(GetCookHelpOfferRequest request, ServerCallContext context)
+    {
+        if (!store.On) return new() { Offer = new() };
+        var state = await models.StateAsync(CookHelpUse.Id, context.CancellationToken);
+        return new()
+        {
+            Offer = new CookHelpOffer
+            {
+                Available = state.Why is null or NoAnswer.EnoughToday,
+                AwaitsYesTo = state.AwaitsYes && context.GetHttpContext().User.IsAdult() ? state.SentTo ?? "" : "",
+            },
+        };
+    }
 
     [Authorize(Policy = MisePolicies.CookHelp)]
     public override async Task<GetCookHelpResponse> GetCookHelp(GetCookHelpRequest request, ServerCallContext context)

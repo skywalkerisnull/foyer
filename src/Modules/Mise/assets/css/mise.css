@@ -253,7 +253,7 @@ label.row--disabled { cursor: not-allowed; }
 .night:has(input:focus-visible), .segmented--radios label:has(input:focus-visible) { outline: 3px solid var(--outline); outline-offset: 2px; }
 .night input, .segmented--radios input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
 .segmented--radios label { position: relative; min-height: 44px; border-radius: var(--r-sm); color: var(--muted); font-weight: 680;
-  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 4px 8px; box-sizing: border-box; text-align: center; line-height: 1.25; }
 .segmented--radios label:has(input:checked) { background: var(--bg); color: var(--ink); }
 /* The didn't-happen and Move to… panels */
 .swap-card { padding: var(--s4); gap: 10px; }
@@ -887,6 +887,10 @@ details.shopping-check[open] .shopping-check__edit { display: none; }
 :where(:scope, *).cook-mode .cook-nav { position: sticky; bottom: 0; z-index: 10; padding-bottom: max(var(--s5), var(--safe-b)); }
 .cook-nav > :first-child { justify-self: start; } .cook-nav > :last-child { justify-self: end; }
 .cook-nav--single { grid-template-columns: minmax(0, 1fr); }
+/* With Lumen in it: back, all steps, Lumen, and Next at the far side. */
+.cook-nav--help { display: flex; align-items: center; }
+.cook-nav--help > .btn { flex: none; min-width: 48px; } .cook-nav--help > :last-child { margin-left: auto; flex: 0 1 auto; }
+@media (max-width: 22rem) { .cook-nav--help { gap: 4px; } .cook-nav--help .btn { padding: 0 6px; } .cook-nav--help > .btn { min-width: 44px; } }
 .cook-nav--single > :last-child { justify-self: stretch; }
 .cook-form { display: block; margin: 0; }
 .cook-minis { display: flex; flex-wrap: wrap; gap: var(--s2); }
@@ -1054,7 +1058,8 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .start-sheet__dish-picks[hidden] { display: none; }
 .start-sheet__with { display: flex; flex-direction: column; gap: var(--s3); }
 .start-sheet__with-saved { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.start-sheet__with-saved .chip { align-self: auto; text-align: left; }
+.start-sheet__with-saved { min-width: 0; }
+.start-sheet__with-saved .chip { display: block; align-self: auto; max-width: 100%; padding: 11px 14px; border-radius: var(--r-md); text-align: left; white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 .start-sheet__with-dish { display: flex; flex-direction: column; gap: var(--s3); padding: var(--s3); border-radius: var(--r-md); background: var(--tint); }
 .start-sheet__with-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .start-sheet__with-add { display: flex; align-items: flex-end; gap: var(--s3); flex-wrap: wrap; }

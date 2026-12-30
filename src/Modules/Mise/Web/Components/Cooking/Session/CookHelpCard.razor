@@ -11,6 +11,15 @@
         </div>
     </section>
 }
+else if (Model.HelpAwaitsYesTo is { Length: > 0 } to)
+{
+    @* Otherwise an adult would never learn it's there: nothing goes to anyone until one of them says so, on the settings page this leads to. *@
+    <section class="card cook-help-card" aria-labelledby="@($"{Prefix}help-h")">
+        <span class="mag"><Icon Name="IconName.Lumen" Size="20" /></span>
+        <div class="cook-help-card__text"><h2 class="t-h3" id="@($"{Prefix}help-h")">Does this look right?</h2><p class="t-small muted">Lumen can look at a photo and answer. It's off until an adult agrees that Mise may send to @to.</p></div>
+        <div class="cook-help-card__do"><Button Href="/settings/at/models-mise" Variant="ButtonVariant.Secondary" id="@($"{Prefix}help-turn-on")">Turn on Lumen for Mise</Button></div>
+    </section>
+}
 
 @code {
     [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;

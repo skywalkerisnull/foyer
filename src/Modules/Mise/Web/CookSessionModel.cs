@@ -40,6 +40,8 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
 
     /// <summary>Lumen can be asked about this step: it's on, and the viewer may.</summary>
     public bool OffersHelp { get; init; }
+    /// <summary>Who would receive what's asked, when all that keeps Lumen away is that no adult has agreed to them, and this is one. Empty otherwise.</summary>
+    public string HelpAwaitsYesTo { get; init; } = "";
 
     public string HelpUrl => $"{Base}/help?step={Step}";
 
@@ -207,7 +209,11 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
             model = model with { Recipe = recipe, Profile = profile };
         }
 
-        if (!model.Finished && view == CookView.Step && model.Current is not null && !model.Resting && mayAskLumen) model = model with { OffersHelp = await api.OffersCookHelpAsync(ct) };
+        if (!model.Finished && view == CookView.Step && model.Current is not null && !model.Resting && mayAskLumen)
+        {
+            var offer = await api.OffersCookHelpAsync(ct);
+            model = model with { OffersHelp = offer.Available, HelpAwaitsYesTo = offer.AwaitsYesTo };
+        }
 
         if (!model.Finished)
         {

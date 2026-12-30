@@ -320,7 +320,9 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
         Assert.Contains("turned off", await RefusedAsync(await AskAsync(parent, cook, "Too wet?")));
         await SetAsync("mise.cook_help", "true");
         await AgreeAsync(false);
-        Assert.NotEqual(true, (await OkAsync(await parent.GetAsync("/mise/v1/cook-help", Ct)))["available"]?.GetValue<bool>());
+        var offer = await OkAsync(await parent.GetAsync("/mise/v1/cook-help", Ct));
+        Assert.NotEqual(true, offer["available"]?.GetValue<bool>());
+        Assert.Equal(SentTo, offer["awaitsYesTo"]!.GetValue<string>());
         await RefusedAsync(await AskAsync(parent, cook, "Too wet?"));
         Assert.Empty(gateway.Asked);
     }
@@ -486,17 +488,20 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
     }
 
     [Fact]
-    public async Task Cook_mode_is_as_it_was_when_Lumen_is_not_on()
+    public async Task Cook_mode_says_where_an_adult_turns_Lumen_on_and_nothing_once_cook_help_is_off()
     {
         await AgreeAsync(false);
         var cook = await CookAsync();
         using var browser = await fixture.PageClientAsync("cook-help-parent", host);
         var step = await browser.GetStringAsync($"/mise/cook/sessions/{cook}?step=2", Ct);
         Assert.Contains("Rest the dough.", step);
-        Assert.DoesNotContain("Does this look right?", step);
+        Assert.Contains("agrees that Mise may send to " + SentTo, step);
+        Assert.Contains("href=\"/settings/at/models-mise\"", step);
         Assert.DoesNotContain("data-cook-help", step);
         await SetAsync("mise.cook_help", "false");
-        Assert.DoesNotContain("cook-help-camera\"", await browser.GetStringAsync($"/mise/cook/sessions/{cook}?step=2", Ct));
+        step = await browser.GetStringAsync($"/mise/cook/sessions/{cook}?step=2", Ct);
+        Assert.DoesNotContain("cook-help-camera\"", step);
+        Assert.DoesNotContain("Does this look right?", step);
     }
 
     [Theory]

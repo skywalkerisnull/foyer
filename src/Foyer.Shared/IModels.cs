@@ -64,12 +64,15 @@ public sealed record ModelQuestion(string Instructions, string Text, Hidden? Hid
     public IReadOnlyList<byte[]> Pictures { get; init; } = [];
 }
 
-/// <param name="SentTo">Who receives what's sent. Null when there's no model.</param>
-/// <param name="Why">Why there'd be no answer; null when it's ready.</param>
+/// <param name="SentTo">Who receives what's sent. Null when there's no model, or models are off.</param>
+/// <param name="Why">Why there'd be no answer; null when it's ready. <see cref="NoAnswer.Off"/> with a recipient is only waiting for an adult's first yes to them (<see cref="AwaitsYes"/>).</param>
 /// <param name="ReadsPictures">Whether its model can look at a picture, for a use that sends them. Null when nobody could say: it may be tried.</param>
 public sealed record ModelState(string? SentTo, NoAnswer? Why, bool? ReadsPictures = null)
 {
     public bool Ready => Why is null;
+
+    /// <summary>All that's missing is an adult agreeing, in Settings, that the part may send to <see cref="SentTo"/>.</summary>
+    public bool AwaitsYes => SentTo is not null && Why is (NoAnswer.Off or NoAnswer.NotAgreed);
 }
 
 /// <param name="Value">What it answered; null when it didn't. A stranger's words: see <see cref="IModels"/>.</param>

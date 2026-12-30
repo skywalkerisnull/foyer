@@ -91,6 +91,30 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
 
     private static async Task FitsAsync(IPage page) => Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#cook-help, .panel')].every(e => e.scrollWidth <= e.clientWidth)"), "It scrolls sideways");
 
+    [Fact]
+    public async Task An_adult_turns_Lumen_on_from_the_step_they_are_cooking()
+    {
+        using var api = await fixture.ApiClientAsync("parent");
+        await AgreeAsync(api, false);
+        var (step, _, _) = await StartAsync();
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844, colorScheme: ColorScheme.Dark);
+        await page.GotoAsync(step);
+        await Expect(page.Locator("#help-photo")).ToHaveCountAsync(0);
+        await page.Locator("#help-turn-on").ScrollIntoViewIfNeededAsync();
+        await FitsAsync(page);
+        await ShootAsync(page, "0-turn-on-phone-dark");
+        await page.ClickAsync("#help-turn-on");
+        await Expect(page.Locator("#models-mise")).ToBeInViewportAsync();
+        await ShootAsync(page, "0-settings-phone-dark");
+        var yes = page.Locator("[id^='agree-mise-'][id$='-on']").First;
+        await Expect(yes).Not.ToBeCheckedAsync();
+        await yes.ClickAsync();
+        await Expect(page.Locator("[id^='agree-mise-'][id$='-on']").First).ToBeCheckedAsync();
+        await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
+        await page.GotoAsync(step);
+        await Expect(page.Locator("#help-photo")).ToBeVisibleAsync();
+    }
+
     [Theory]
     [InlineData(ColorScheme.Light)]
     [InlineData(ColorScheme.Dark)]
@@ -101,6 +125,19 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         var page = await fixture.SignInAsync("aubrey", width: 390, height: 844, colorScheme: scheme);
         await page.GotoAsync(step);
         await WatchingAsync(page);
+        // From the bar at the bottom, wherever the step is scrolled to, even on a small phone.
+        foreach (var width in new[] { 320, 390 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            await FitsAsync(page);
+            await ShootAsync(page, $"1-bar-{width}-{shade}");
+            Assert.True(await page.EvaluateAsync<bool>("() => { const n = document.querySelector('.cook-nav'), r = [...n.querySelectorAll('.btn')].map(b => b.getBoundingClientRect()); return n.scrollWidth <= n.clientWidth && r.every((b, i) => i === 0 || b.left >= r[i - 1].right); }"));
+        }
+
+        await Expect(page.Locator(".cook-nav").GetByRole(AriaRole.Link, new() { Name = "Previous" })).ToBeVisibleAsync();
+        await page.Locator(".cook-nav").GetByRole(AriaRole.Link, new() { Name = "Ask Lumen" }).ClickAsync();
+        await Expect(page.Locator("#cook-help-panel")).ToBeVisibleAsync();
+        await page.Locator("#cook-help-panel").GetByRole(AriaRole.Button, new() { Name = "Close" }).ClickAsync();
         await page.Locator("#help-photo").ScrollIntoViewIfNeededAsync();
         await ShootAsync(page, $"1-card-phone-{shade}");
         await OpenSheetAsync(page);

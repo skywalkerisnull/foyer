@@ -185,6 +185,20 @@ public class ModelTests
     }
 
     [Fact]
+    public async Task A_page_can_say_that_all_thats_missing_is_a_first_yes_and_to_whom()
+    {
+        var house = new House();
+        var state = await house.Open().Models.StateAsync("beta.tidy", Ct);
+        Assert.Equal((Ours, NoAnswer.Off, true), (state.SentTo, state.Why, state.AwaitsYes));
+        house.Agree("beta", Ours);
+        Assert.False((await house.Open().Models.StateAsync("beta.tidy", Ct)).AwaitsYes);
+        // Off altogether: a yes wouldn't do.
+        house = new House();
+        house.Said["Lumen:On"] = "false";
+        Assert.False((await house.Open().Models.StateAsync("beta.tidy", Ct)).AwaitsYes);
+    }
+
+    [Fact]
     public async Task Nothing_is_sent_until_its_recipient_is_agreed_to_and_not_once_that_changes()
     {
         var house = new House();
