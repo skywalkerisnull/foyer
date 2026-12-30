@@ -169,6 +169,34 @@ public class RecipeJourneyTests(E2eFixture fixture)
         Assert.Equal($"/mise/recipes/{id}", new Uri(page.Url).AbsolutePath);
     }
 
+    [Theory]
+    [InlineData(390, 844)]
+    [InlineData(820, 1000)]
+    [InlineData(960, 900)]
+    public async Task The_buttons_sit_against_the_tabs_with_nothing_showing_below_them(int width, int height)
+    {
+        var page = await fixture.SignInAsync($"aubrey-recipe-bar-{width}", width: width, height: height);
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
+        await page.FillAsync("#title", Unique("Long method"));
+        await StepsUi.FillAsync(page, [.. Enumerable.Range(1, 14).Select(n => $"Step {n}: stir slowly, taste, and wait until it has thickened before going on to the next one.")]);
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await Expect(page.Locator("ol.method > li.method__step")).ToHaveCountAsync(14);
+
+        // Partway down and at the very end: what's below the bar is where the page ends, and the bar reaches both sides.
+        foreach (var part in new[] { 0.5, 1.0 })
+        {
+            var gaps = await page.EvaluateAsync<double[]>("""
+                part => {
+                    const main = document.querySelector('main'), bar = document.querySelector('.actionbar');
+                    main.scrollTop = (main.scrollHeight - main.clientHeight) * part;
+                    const m = main.getBoundingClientRect(), b = bar.getBoundingClientRect();
+                    return [m.top + main.clientHeight - b.bottom, b.left - m.left, m.left + main.clientWidth - b.right, main.scrollWidth - main.clientWidth];
+                }
+                """, part);
+            Assert.All(gaps, gap => Assert.InRange(gap, -1, 1));
+        }
+    }
+
     [Fact]
     public async Task Add_to_plan_from_the_recipe_works_without_javascript()
     {
