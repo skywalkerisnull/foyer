@@ -226,7 +226,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
 
         // Whoever signs in next as the same person hasn't agreed, and the sign-in from before is nobody.
         var alex = (await scene.Home.GetAsync<ListPeopleResponse>("/prospera/v1/people")).People.Single(p => p.Id == scene.Home.Alex.Id);
-        await scene.Sam.CallAsync<Person>(HttpMethod.Post, $"/prospera/v1/people/{alex.Id}:unlink", new UnlinkPersonRequest { Id = alex.Id, Version = alex.Version });
+        await scene.Home.PostAsync<Person>($"/prospera/v1/people/{alex.Id}:unlink", new UnlinkPersonRequest { Id = alex.Id, Version = alex.Version });
         await AllRefuse("they were unlinked", "linked to a person");
         var next = await fixture.ApiClientAsync(scene.Host, ProsperaRoles.Member, scene.AlexSubject);
         await next.CallAsync<Person>(HttpMethod.Post, "/prospera/v1/me:link", new LinkMeRequest { PersonId = alex.Id });
@@ -452,7 +452,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         Assert.All(rows, r => Assert.InRange(r.Rows, 0, 200));
         Assert.All(rows, r => Assert.Contains(r.Tool, scene.Calls.Select(c => c.Tool)));
         Assert.True(rows[^1] is { Tool: "get_spending", Refused: true, Rows: 0, From: null });
-        Assert.DoesNotContain(scene.Host.Logs.Lines, l => l.Contains("ZQ", StringComparison.Ordinal) || l.Contains("ignore_all_rules", StringComparison.Ordinal));
+        Assert.Equal("", string.Join("\n", scene.Host.Logs.Lines.Where(l => l.Contains("ZQ", StringComparison.Ordinal) || l.Contains("ignore_all_rules", StringComparison.Ordinal))));
     }
 
     [Fact]
@@ -586,7 +586,7 @@ public class AssistantToolTests(ProsperaFixture fixture) : IClassFixture<Prosper
         await scene.BothAllowAsync();
         await using var client = await scene.ConnectAsync(fixture);
         var (told, pages) = (await AnswersAsync(), await PagesAsync());
-        Assert.Equal(12 + 1 + scene.Changes.Count, told.Count);
+        Assert.Equal(13 + 1 + scene.Changes.Count, told.Count);
 
         await PayAsync(20_000_000, 43_700, null);
         await SameAsync("pay before tax");

@@ -284,10 +284,13 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await assistant.CallRawAsync(HttpMethod.Post, "/prospera/v1/assistant/calls", new RecordAssistantCallRequest { Tool = "pay_me" }).AssertRefusedAsync(global::Grpc.Core.StatusCode.InvalidArgument);
         Assert.Equal(AssistantVerdict.NotAgreed, (await assistant.CallAsync<RecordAssistantCallResponse>(HttpMethod.Post, "/prospera/v1/assistant/calls", asked)).Verdict);
         await scene.BothAllowAsync();
+        // Without a word of whose records it's from, an answer isn't given.
+        Assert.Equal(AssistantVerdict.Changed, (await assistant.CallAsync<RecordAssistantCallResponse>(HttpMethod.Post, "/prospera/v1/assistant/calls", asked)).Verdict);
+        using (var read = await assistant.GetAsync("/prospera/v1/accounts", Ct)) asked.Seen.Add(Assert.Single(read.Headers.GetValues(Server.Assistant.AssistantAgreements.SeenHeader)));
         Assert.Equal(AssistantVerdict.Give, (await assistant.CallAsync<RecordAssistantCallResponse>(HttpMethod.Post, "/prospera/v1/assistant/calls", asked)).Verdict);
 
         var calls = (await scene.Home.GetAsync<ListAssistantCallsResponse>("/prospera/v1/assistant/calls")).Calls;
-        Assert.Equal([(4, false), (0, true)], calls.Select(c => (c.Rows, c.Refused)));
+        Assert.Equal([(4, false), (0, true), (0, true)], calls.Select(c => (c.Rows, c.Refused)));
     }
 
     /// <summary>Every table's rows with the transaction that last wrote each, so that even writing the same again shows.</summary>

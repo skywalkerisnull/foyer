@@ -49,6 +49,8 @@ public class AssistantSightTests(ProsperaFixture fixture) : IClassFixture<Prospe
         return request;
     }
 
+    private static async Task<string> IncomeAsync(Household home) => (await home.GetAsync<ListCategoriesResponse>("/prospera/v1/categories")).Categories.First(c => c.Kind == CategoryKind.Income).Id;
+
     /// <summary>Everything that can be Sam's alone, one thing after another, with what each is.</summary>
     private static IEnumerable<(string What, Func<Task> Do)> Steps(AssistantScene scene, Theirs theirs, Account joint, Category food)
     {
@@ -70,7 +72,9 @@ public class AssistantSightTests(ProsperaFixture fixture) : IClassFixture<Prospe
         });
         yield return ("a loan", async () =>
         {
-            theirs.Loan = await home.AddAsync(OfSam(scene, "loan", AccountKind.OtherLoan, -1_919_191));
+            var owed = OfSam(scene, "loan", AccountKind.OtherLoan, -1_919_191);
+            owed.Source = BalanceSource.Transactions;
+            theirs.Loan = await home.AddAsync(owed);
             await home.PutAsync<AccountTerms>($"/prospera/v1/accounts/{theirs.Loan.Id}/terms", new SetAccountTermsRequest
             {
                 Loan = new()
@@ -82,11 +86,11 @@ public class AssistantSightTests(ProsperaFixture fixture) : IClassFixture<Prospe
         });
         yield return ("pay", async () => theirs.Pay = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = $"{Mark} pay", Kind = RecurringKind.Income, AccountId = theirs.Card.Id, PersonId = sam, AmountCents = 313_137, Frequency = Frequency.Fortnightly, FirstDue = Day(2026, 12, 11), MatchText = $"{Mark} PAY",
+            Name = $"{Mark} pay", Kind = RecurringKind.Income, AccountId = theirs.Card.Id, PersonId = sam, CategoryId = await IncomeAsync(home), AmountCents = 313_137, Frequency = Frequency.Fortnightly, FirstDue = Day(2026, 12, 11), MatchText = $"{Mark} PAY",
         }));
-        yield return ("pay into the joint account", () => home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
+        yield return ("pay into the joint account", async () => await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
         {
-            Name = $"{Mark} side job", Kind = RecurringKind.Income, AccountId = joint.Id, PersonId = sam, AmountCents = 41_417, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 11), MatchText = $"{Mark} SIDE",
+            Name = $"{Mark} side job", Kind = RecurringKind.Income, AccountId = joint.Id, PersonId = sam, CategoryId = await IncomeAsync(home), AmountCents = 41_417, Frequency = Frequency.Weekly, FirstDue = Day(2026, 12, 11), MatchText = $"{Mark} SIDE",
         }));
         yield return ("tax", () => home.PutAsync<PersonTax>($"/prospera/v1/people/{sam}/tax", new SetPersonTaxRequest { OtherDeductionsYearlyCents = 313_100 }));
         yield return ("a bill", async () => theirs.Bill = await home.PostAsync<RecurringItem>("/prospera/v1/recurring", new CreateRecurringItemRequest
@@ -396,8 +400,8 @@ public class AssistantSightTests(ProsperaFixture fixture) : IClassFixture<Prospe
         using var assistant = await scene.AssistantAsync(fixture);
         using var read = await assistant.GetAsync("/prospera/v1/accounts", Ct);
         read.EnsureSuccessStatusCode();
-        var seen = Assert.Single(read.Headers.GetValues(Server.Assistant.AssistantAgreements.SeenHeader)).Split(',');
-        Assert.Equal(new[] { scene.Home.Alex.Id, scene.Home.Sam.Id }.Order(StringComparer.Ordinal), seen.Order(StringComparer.Ordinal));
+        var seen = Assert.Single(read.Headers.GetValues(Server.Assistant.AssistantAgreements.SeenHeader));
+        Assert.Equal(new[] { scene.Home.Alex.Id, scene.Home.Sam.Id }.Order(StringComparer.Ordinal), seen.Split(',').Order(StringComparer.Ordinal));
 
         Assert.Equal(AssistantVerdict.Give, (await RecordAsync()).Verdict);
         await scene.StopAsync(scene.Sam);
