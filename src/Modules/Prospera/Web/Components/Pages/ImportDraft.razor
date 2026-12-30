@@ -181,7 +181,7 @@ else
     <section class="sheet imp-into">
         <div class="part-head"><p><strong>Into @accountName.</strong> <span class="soft">@Why</span></p>@if (!IsFetch) { <PanelLink Href="@(action + "/account")" Query="false">Change account</PanelLink> }</div>
     </section>
-    @if (preview.Fetch is { } fetch) { <FetchNotes ImportId="@preview.Import.Id" Fetch="fetch" Rows="preview.Rows" /> }
+    @if (preview.Fetch is { } fetch) { <FetchNotes ImportId="@preview.Import.Id" Fetch="fetch" Rows="preview.Rows" ComesToCents="@(UsesOpening ? null : preview.BalanceCheck?.BalanceAfterCents)" /> }
     @if (fetchedTo is not null) { <Notice Icon="import"><p>@accountName is fetched from the bank, and is here already up to @DayText.Short(fetchedTo). You may not need this file.</p></Notice> }
     @SameFile
     @AskMismatch
@@ -232,7 +232,7 @@ else
         @if (OpensAsFileSays) { <p>@accountName opens with <Money Cents="account!.OpeningBalanceCents" /> on @ImportWords.Day(account.OpeningDate), as the file says.</p> }
         @if (CanImport && BalanceAfter is { } check)
         {
-            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" FromBank="IsFetch" HasBankBalance="@(preview.Fetch is { HasBankBalanceCents: true })" Form="@FormId" CurrentPage="page" />
+            <BalanceCheck Check="check" Opened="UsesOpening" Selection="selection" Counts="preview.Counts" UpdateAddress="@RowsAddress" FromBank="IsFetch" HasBankBalance="@(preview.Fetch is { HasBankBalanceCents: true })" BankNowCents="@(preview.Fetch is { HasBankBalanceCents: true, HasBalanceTurned: true } has ? (has.BalanceTurned ? -has.BankBalanceCents : has.BankBalanceCents) : null)" Form="@FormId" CurrentPage="page" />
         }
         @if ((CanImport || IsFetch) && preview.Mismatch.Length == 0)
         {

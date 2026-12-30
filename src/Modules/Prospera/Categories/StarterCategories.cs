@@ -13,11 +13,11 @@ internal static class StarterCategories
         (CategoryKind.Spending, "Home", ["Rent", "Rates", "Insurance", "Repairs"]),
         (CategoryKind.Spending, "Utilities", ["Electricity and gas", "Water", "Internet and phone"]),
         (CategoryKind.Spending, "Food", ["Groceries", "Eating out"]),
-        (CategoryKind.Spending, "Transport", ["Fuel", "Public transport", "Registration and servicing"]),
+        (CategoryKind.Spending, "Transport", ["Fuel", "Public transport", "Tolls", "Registration and servicing"]),
         (CategoryKind.Spending, "Health", ["Medical", "Health insurance", "Fitness"]),
-        (CategoryKind.Spending, "Personal", ["Clothing", "Hobbies", "Gifts"]),
+        (CategoryKind.Spending, "Personal", ["Clothing", "Personal grooming", "Hobbies", "Gifts"]),
         (CategoryKind.Spending, "Children", ["Childcare and school", "Activities"]),
-        (CategoryKind.Spending, "Other", ["Subscriptions", "Holidays", "Fees", "Loan interest", "Other spending"]),
+        (CategoryKind.Spending, "Other", ["Subscriptions", "Holidays", "Professional memberships and events", "Fees", "Loan interest", "Other spending"]),
     ];
 
     /// <summary>Adds them when there are no categories at all. Safe when two servers start at once.</summary>

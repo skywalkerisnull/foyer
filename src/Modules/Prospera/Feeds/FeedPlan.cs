@@ -56,9 +56,9 @@ internal sealed record FeedPlan(IReadOnlyList<PlannedRow> Rows, ImportRepeats Re
 {
     /// <summary>
     /// How far apart a payment may be in a file and in a feed: a bank gives the day of the purchase in one and that of its posting in the other. The household's own choice counts when that is more.
-    /// A protection, not a setting.
+    /// Less than a week, or what is paid every week would look like the week before's. A protection, not a setting.
     /// </summary>
-    public const int ApartDays = 7;
+    public const int ApartDays = 6;
 
     /// <summary>How late a payment may turn up in days that were here whole already.</summary>
     public const int LateDays = 7;
