@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Google.Protobuf;
@@ -83,6 +84,8 @@ internal static class Preflight
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         using var response = await SendAsync(server, request, options.Server, ct);
         var text = await response.Content.ReadAsStringAsync(ct);
+        // In Foyer, Prospera isn't there for anyone who hasn't been let in, and a stranger hasn't.
+        if (response.StatusCode == HttpStatusCode.NotFound && await FoyerTrustsAsync(token, options, server, ct)) return;
         if (!response.IsSuccessStatusCode)
         {
             throw new RefusedException($"That server didn't accept the mock sign-in's token (it answered {(int)response.StatusCode}), so it may hold real data.");
@@ -97,6 +100,20 @@ internal static class Preflight
         {
             throw new RefusedException("What answered at that server's address isn't Prospera's API.");
         }
+    }
+
+    /// <summary>Whether Foyer itself takes the made-up sign-in's token, and answers nobody without one.</summary>
+    private static async Task<bool> FoyerTrustsAsync(string token, Options options, HttpClient server, CancellationToken ct)
+    {
+        async Task<HttpStatusCode> AskAsync(string? bearer)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/v1/people");
+            if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            using var response = await SendAsync(server, request, options.Server, ct);
+            return response.StatusCode;
+        }
+
+        return await AskAsync(token) == HttpStatusCode.OK && await AskAsync(null) == HttpStatusCode.Unauthorized;
     }
 
     /// <summary>The token endpoint, from the provider's own description of itself.</summary>

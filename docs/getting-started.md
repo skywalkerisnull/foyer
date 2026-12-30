@@ -1,0 +1,397 @@
+# Getting started
+
+Two ways in. [Look round](#look-round-with-a-made-up-family) takes one computer and half an hour, most of it waiting. [Set it up for your home](#set-it-up-for-your-home) takes an evening.
+
+You should be comfortable typing commands in a terminal. You don't need to know .NET, PostgreSQL or OpenID Connect.
+
+**What has been tried.** Every command here was run on Linux, unless a line says **Not tried**. The installation for a home was rehearsed on one computer: in another folder than `/srv/foyer`, with a certificate of Caddy's own, with a stand-in for the sign-in provider, from a local copy of the repository rather than GitHub's, and with the proxy's ports open to that computer alone. The one `sudo` line wasn't run. So whatever needs a real domain, a real provider or a phone is marked.
+
+- [What you need](#what-you-need)
+- [Look round with a made-up family](#look-round-with-a-made-up-family)
+- [Set it up for your home](#set-it-up-for-your-home)
+- [The first person in](#the-first-person-in)
+- [Turn on the parts you want](#turn-on-the-parts-you-want)
+- [On your phone](#on-your-phone)
+- [Back it up, and prove it](#back-it-up-and-prove-it)
+- [Update, and go back](#update-and-go-back)
+- [Open it to the internet](#open-it-to-the-internet)
+- [When something's wrong](#when-somethings-wrong)
+
+## What you need
+
+To look round:
+
+- A computer with [Docker](https://docs.docker.com/get-docker/) and its Compose plugin (`docker compose version` answers), and git
+- About 5 GB of disk and 3 GB of free memory
+- Chrome, Edge or Firefox. Safari won't stay signed in, because it doesn't keep a secure cookie from a plain `http` address
+
+For your home, also:
+
+- A computer that stays on. A small server or a NAS that runs Docker will do
+- A domain name you control. A phone needs `https` for notifications and for the app, and signing in needs an address that doesn't change
+- An account with a sign-in provider that speaks OpenID Connect. This guide uses Microsoft Entra ID
+
+## Look round with a made-up family
+
+```bash
+git clone https://github.com/skywalkerisnull/foyer.git
+cd foyer/deploy/try
+docker compose up -d --build
+```
+
+The first time, this downloads and builds for some minutes. Then make up a household, with two weeks of meals, eighteen months of money, a baby, a garden and a house:
+
+```bash
+docker compose run --rm fill
+```
+
+It takes a minute or two, and refuses if there's anything in this Foyer already.
+
+Open <http://localhost:5620>. The sign-in page is the stand-in's own and rather bare. Type `Alex` as the user and leave the rest empty. To see it as a child does, sign out and type `Ella`. Alex and Sam are the adults, Ella and Robin the children, and Pip is the baby.
+
+Some things to try:
+
+- **Mise**, Plan: tonight's dinner, under "Start cooking"
+- **Prospera**, Activity, then Money flow: where the money went
+- **Potager**, Garden: press a bed
+- **Tablinum**, Things: the dishwasher and its papers
+
+The weather needs a place: choose one in Settings, under Shared, and it's asked of Open-Meteo from then on.
+
+To start again, or when you've finished, this removes it with everything in it:
+
+```bash
+docker compose down -v
+```
+
+> **Never put this one on the internet, and never put real records in it.** Its sign-in is a stand-in made for testing. It has no passwords: whoever types `Alex` is Alex. That's why it listens on `127.0.0.1`, which only your own computer can reach. Don't change that, and don't point a proxy or a tunnel at it.
+
+## Set it up for your home
+
+The examples use `foyer.home.example` for the address, and `/srv/foyer` for the folder on the server. Put your own in place of them.
+
+### 1. Get it and build it
+
+On the server:
+
+```bash
+sudo mkdir -p /srv/foyer && sudo chown "$USER" /srv/foyer
+git clone https://github.com/skywalkerisnull/foyer.git /srv/foyer/source
+cd /srv/foyer/source
+docker build -t foyer:$(git rev-parse --short HEAD) .
+git rev-parse --short HEAD
+```
+
+The last line is this version's name. You'll need it in `.env`.
+
+Copy what the server needs, so that an update of the source never touches your settings:
+
+```bash
+cp -r deploy/docker-compose.yml deploy/feeding /srv/foyer/
+cp deploy/example.env /srv/foyer/.env
+chmod 600 /srv/foyer/.env
+```
+
+### 2. A network
+
+Foyer, its database and the proxy share a Docker network, `shared`. Giving it a range of its own lets the proxy keep one address, which Foyer needs to know:
+
+```bash
+docker network create --subnet 172.30.0.0/24 --ip-range 172.30.0.128/25 shared
+```
+
+Docker gives out the upper half by itself, which leaves `172.30.0.2` for the proxy. If your home already uses `172.30.0.x`, choose another range and use it below too.
+
+### 3. PostgreSQL
+
+If you have a PostgreSQL 17 container already, put it on `shared` with the name `postgres`, and skip to the database. Otherwise:
+
+```bash
+openssl rand -hex 24 > /srv/foyer/postgres-password && chmod 600 /srv/foyer/postgres-password
+docker run -d --name postgres --restart unless-stopped --network shared \
+  -e POSTGRES_PASSWORD="$(cat /srv/foyer/postgres-password)" -v postgres-data:/var/lib/postgresql/data postgres:17-alpine
+```
+
+It publishes no port, so only containers on `shared` can reach it. Now a user and a database for Foyer. Make a password first, and keep it for `.env`:
+
+```bash
+FOYER_DB_PASSWORD=$(openssl rand -hex 24); echo "$FOYER_DB_PASSWORD"
+docker exec -i postgres psql -U postgres -v ON_ERROR_STOP=1 <<SQL
+CREATE USER foyer PASSWORD '$FOYER_DB_PASSWORD';
+CREATE DATABASE foyer OWNER foyer;
+SQL
+```
+
+Foyer makes its own tables when it starts. Prospera also needs PostgreSQL's extension `btree_gist`, which Foyer adds by itself when it owns the database, as here.
+
+### 4. Signing in
+
+Foyer keeps no passwords. A sign-in provider checks who someone is, and Foyer trusts its answer. **Not tried:** the steps below are how the one long-running installation was set up, but they weren't followed again for this guide, and Microsoft moves its pages about.
+
+#### With Entra ID
+
+In the [Entra admin centre](https://entra.microsoft.com), signed in as somebody who may register applications:
+
+1. **App registrations, New registration.** Name it Foyer. Choose accounts in this organisation only. Under redirect address choose **Web**, and give `https://foyer.home.example/signin-oidc`. From its overview, note the **Application (client) ID** and the **Directory (tenant) ID**.
+2. **Authentication.** Add a second redirect address, `https://foyer.home.example/signout-callback-oidc`. As the front-channel logout address give `https://foyer.home.example/signout-oidc`. Leave both boxes for implicit grant empty.
+3. **A certificate**, by which Foyer proves it's Foyer. Unlike a secret, it's never typed or sent. On the server:
+
+   ```bash
+   mkdir -p /srv/foyer/certs && cd /srv/foyer/certs
+   (umask 077; openssl req -x509 -newkey rsa:3072 -sha256 -days 730 -nodes -subj "/CN=foyer" -keyout foyer.key -out foyer.crt
+    openssl pkcs12 -export -inkey foyer.key -in foyer.crt -out entra.pfx -passout pass:)
+   docker run --rm -v "$PWD":/certs postgres:17-alpine sh -c 'chown 1654 /certs/entra.pfx && chmod 400 /certs/entra.pfx'
+   rm foyer.key
+   ```
+
+   1654 is the user Foyer runs as in its container. Upload `foyer.crt`, and only that, under **Certificates & secrets, Certificates**. It lasts two years: put a reminder in your calendar, because nobody can sign in once it's over.
+4. **Expose an API.** Accept the address it offers (`api://<client ID>`), and add a scope called `access` that admins and users can agree to.
+5. **API permissions.** Add that scope from **My APIs**, then press **Grant admin consent**.
+6. **Manifest.** Set `requestedAccessTokenVersion` (in older manifests `accessTokenAcceptedVersion`) to `2`.
+7. **App roles.** Add two, for users and groups, with the values `parent` and `child`. Those exact words are what Foyer looks for. A `parent` is what Foyer calls an adult.
+8. **Enterprise applications, Foyer.** Under **Properties**, set **Assignment required** to yes. Under **Users and groups**, add each person with their role. Nobody else can sign in.
+
+#### With another provider
+
+**Not tried** with a real one. Foyer uses the ordinary code flow with PKCE, so any provider should do that gives it:
+
+- its settings at `<authority>/.well-known/openid-configuration`, over `https`
+- a client that may come back to `/signin-oidc` and `/signout-callback-oidc`
+- an ID token with `sub`, `name` and `preferred_username`
+- an access token that is a JWT, with Foyer's audience (`FOYER_AUTH_AUDIENCE`), the scope you ask for (`FOYER_AUTH_SCOPE`) in `scp` or `scope`, and Foyer's client ID in `azp`, `appid` or `client_id`
+- in both, a claim `roles` with `parent` or `child` in it
+
+If your provider calls that claim something else, set `Auth__RoleClaimType` to its name. If its words for the roles are different, set `Auth__RoleMap__adult__0` and `Auth__RoleMap__child__0` to them.
+
+Many providers give a client secret and don't take a certificate. Then put a file `docker-compose.override.yml` beside `docker-compose.yml`, which Compose reads by itself:
+
+```yaml
+services:
+  foyer:
+    environment:
+      Auth__ClientCertificatePath: ""
+      Auth__ClientSecret: ${FOYER_CLIENT_SECRET:?set FOYER_CLIENT_SECRET}
+```
+
+Add `FOYER_CLIENT_SECRET=…` to `.env`, and set `FOYER_CERTIFICATE=/dev/null`, as Compose asks for one all the same.
+
+### 5. Fill in `.env`
+
+Open `/srv/foyer/.env`. It says what each line is. For this guide:
+
+| Line | Value |
+|---|---|
+| `FOYER_TAG` | The version's name, from step 1 |
+| `FOYER_DB_PASSWORD` | From step 3 |
+| `FOYER_URL` | `https://foyer.home.example` |
+| `FOYER_PROXY` | `172.30.0.2`, which step 6 gives the proxy |
+| `FEEDING_CAMERA_HOST` | This server's address at home. Any value will do without a camera |
+| `FOYER_AUTH_AUTHORITY` | `https://login.microsoftonline.com/<tenant ID>/v2.0` |
+| `FOYER_AUTH_CLIENT_ID`, `FOYER_AUTH_AUDIENCE` | The client ID, in both |
+| `FOYER_AUTH_SCOPE` | `api://<client ID>/access` |
+| `FOYER_CERTIFICATE` | `/srv/foyer/certs/entra.pfx` |
+| `FOYER_FIRST_IN` | The name you sign in with, such as `alex@home.example`. You need it to open Prospera |
+| `FOYER_RUN_BY` | The same, if you want to change the server's own limits from its pages |
+
+Product search and trolley links for Coles are on in `docker-compose.yml`. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
+
+Start it:
+
+```bash
+cd /srv/foyer
+docker compose up -d
+docker logs foyer
+docker exec postgres psql -U postgres -d foyer -c '\dn'
+```
+
+The last line lists a schema for `home` and one for each part. If Foyer stops at once, its log says which setting is wrong.
+
+### 6. The proxy and its certificate
+
+The proxy takes `https` from browsers and passes it on. This uses [Caddy](https://caddyserver.com), which gets and renews certificates by itself. If you have another proxy, point it at port 5620 of this server, have it send `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host`, and put its address in `FOYER_PROXY`.
+
+Make `/srv/foyer/Caddyfile`:
+
+```
+foyer.home.example {
+	reverse_proxy foyer:8080
+}
+```
+
+```bash
+docker run -d --name caddy --restart unless-stopped --network shared --ip 172.30.0.2 -p 80:80 -p 443:443 \
+  -v /srv/foyer/Caddyfile:/etc/caddy/Caddyfile:ro -v caddy-data:/data caddy:2
+```
+
+For a certificate, the name has to lead to this server and Let's Encrypt has to be able to reach it on port 80 or 443. If Foyer is to stay inside your home, you need a [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge) instead, for which Caddy needs a plugin for your DNS company. **Not tried:** a real certificate. This was tried with `tls internal` in the Caddyfile, which is a certificate that only Caddy vouches for.
+
+Check it from another computer:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://foyer.home.example/health/ready
+```
+
+`200` means Foyer and its database are up.
+
+Port 5620 opens on the server itself alone. If your proxy is on another computer, set `FOYER_LISTEN` in `.env` to this server's address at home, and let only the proxy reach that port.
+
+## The first person in
+
+Open `https://foyer.home.example` and sign in. Foyer makes you one of the household, from the first name your provider gave.
+
+1. **Settings, Shared:** say where home is, for the weather, and check the time zone, which starts as Brisbane's. The emergency number and the currency sign are there too.
+2. **People:** add the others, or let each sign in. Someone who signs in takes the place of a person already there with the same first name. Somebody who never signs in, such as a baby, is added here.
+3. Everybody opens **Notifications** on their own phone.
+
+Whether someone is an adult or a child comes from the sign-in provider, never from Foyer's pages.
+
+## Turn on the parts you want
+
+All five parts are on, except that Prospera is closed until someone is let in.
+
+- **For the whole home:** Settings, Apps, then the part's switch. Turned off, it's hidden, and nothing is deleted. Smaller pieces can be turned off the same way, such as the seed bank or medicines.
+- **Left out of the server:** `FOYER_MODULES` in `.env`.
+- **For one person:** People, Edit beside their name, then what they can do.
+
+What each needs to begin:
+
+| Part | First |
+|---|---|
+| Mise | Add a recipe, or paste a recipe's address. Then plan a dinner |
+| Prospera | Whoever is in `FOYER_FIRST_IN` lets themselves in on their own page under People, then lets in the other adults. Each opens Prospera and says who they are there. Then import a bank file |
+| Feeding | The baby's name and birthday. Foyer starts with no foods and no medicines: add them as you need them |
+| Potager | Your climate, where home is, and a bed or two |
+| Tablinum | One appliance, with a photo or PDF of its receipt |
+
+If you add these later, each has its own page:
+
+- Lumen and its language model: [deploy/lumen.md](../deploy/lumen.md). It costs money if a company runs the model, and it sends that company what's looked up to answer you
+- The camera and the baby's room: [deploy/feeding/README.md](../deploy/feeding/README.md)
+- Microsoft 365 calendars and Home Assistant: **Connections**, in Foyer. For Microsoft 365, the registration also needs the redirect address `https://foyer.home.example/connections/microsoft-365/callback` and the delegated Graph permission `Calendars.Read`. **Not tried** for this guide
+
+## On your phone
+
+**Not tried** for this guide, as it needs a real address.
+
+- **iPhone or iPad** (iOS 16.4 or later): open Foyer in Safari, tap Share, then **Add to Home Screen**. Open it from there. Notifications work only in that one.
+- **Android:** open it in Chrome, then **Install app** or **Add to Home screen** in the menu.
+
+Then open **Notifications** in Foyer, press **Turn on notifications on this phone**, and **Send a test**. Each person chooses their own kinds and times.
+
+The message goes through Apple, Google or Mozilla, encrypted so that they can't read it. The server has to be able to reach the internet, but the internet needn't reach the server.
+
+Without a connection, pages you've opened lately still open, and much of what you'd log or tick waits on the phone until it's back. A bar at the top says so.
+
+## Back it up, and prove it
+
+Two things hold everything, and each is little use without the other:
+
+- the database `foyer`
+- the volume `foyer-keys`, which opens what's encrypted in the database, such as the tokens of your connections
+
+Keep `.env` and the certificate too. This copies all of it into one folder:
+
+```bash
+cd /srv/foyer
+(umask 077; d=backup-$(date +%F); mkdir -p $d
+ docker exec postgres pg_dump -U postgres -Fc foyer > $d/foyer.dump
+ docker run --rm -v foyer_foyer-keys:/keys:ro postgres:17-alpine tar -c -C /keys . > $d/foyer-keys.tar
+ docker run --rm -v "$PWD/certs":/certs:ro postgres:17-alpine cat /certs/entra.pfx > $d/entra.pfx
+ cp .env docker-compose*.yml Caddyfile $d/)
+```
+
+Run it every night, from cron or whatever your server has, and get the folder off the server: a copy on the same disk goes with the disk. **Guard it.** Whoever has it has everything in Foyer.
+
+**A backup you haven't restored is a guess.** This puts one into a database beside the real one, and touches nothing else:
+
+```bash
+docker exec postgres createdb -U postgres -O foyer foyer_check
+docker exec -i postgres pg_restore -U postgres -d foyer_check --exit-on-error < backup-$(date +%F)/foyer.dump
+for db in foyer foyer_check; do
+  docker exec postgres psql -U postgres -d $db -Atc 'SELECT (SELECT count(*) FROM home.people), (SELECT count(*) FROM mise.recipes)'
+done
+docker exec postgres dropdb -U postgres foyer_check
+```
+
+The two lines of figures should match. Do it now, and then a few times a year.
+
+To restore for real, onto a new server: follow the guide to the end of step 3, put `.env`, the compose files, `feeding/` and the certificate back (`chown` it again, as in step 4), then
+
+```bash
+docker exec -i postgres pg_restore -U postgres -d foyer --exit-on-error < foyer.dump
+docker volume create foyer_foyer-keys
+docker run --rm -i -v foyer_foyer-keys:/keys postgres:17-alpine tar -x -C /keys < foyer-keys.tar
+docker compose up -d
+```
+
+Compose warns that it didn't make the volume itself. That's harmless.
+
+## Update, and go back
+
+Back up first, always. Then:
+
+```bash
+cd /srv/foyer/source
+git pull
+docker build -t foyer:$(git rev-parse --short HEAD) .
+git rev-parse --short HEAD
+diff deploy/docker-compose.yml ../docker-compose.yml
+comm -23 <(grep -oE '^#?[A-Z_]+=' deploy/example.env | tr -d '#' | sort) <(grep -oE '^#?[A-Z_]+=' ../.env | tr -d '#' | sort)
+```
+
+The last two lines show what has changed in `docker-compose.yml`, and which settings your `.env` doesn't have yet. Copy the first across when it has changed, and add what you want of the second. Set `FOYER_TAG` to the new name, then `docker compose up -d`. Foyer brings its tables up to date as it starts, which can take a minute.
+
+**To go back,** set `FOYER_TAG` to the version before and run `docker compose up -d` again. Tables aren't changed back. Neighbouring versions are meant to run on the same ones, and that's rehearsed before each release here. Further back than that, or if Foyer won't start, restore the backup you took:
+
+```bash
+docker compose stop foyer
+docker exec postgres dropdb -U postgres foyer
+docker exec postgres createdb -U postgres -O foyer foyer
+docker exec -i postgres pg_restore -U postgres -d foyer --exit-on-error < backup-2026-01-01/foyer.dump
+docker compose up -d
+```
+
+What was added since that backup is lost.
+
+`docker image prune -a` clears old images, but keep the version before.
+
+## Open it to the internet
+
+You may not need to. A VPN into your home, such as WireGuard, gives your own phones all of Foyer and strangers nothing. **Not tried** for this guide.
+
+If you open it:
+
+- [ ] The sign-in is a real provider, never the one in `deploy/try`
+- [ ] Two-step sign-in is on for every adult at that provider. Foyer is as safe as those accounts
+- [ ] Only people you've assigned can sign in (**Assignment required**, in Entra)
+- [ ] Only ports 80 and 443 go from the router to this server. Never 5620, 5432, or the camera's 8889
+- [ ] `FOYER_PROXY` is the proxy's own address, so nobody can pretend to be asking from elsewhere
+- [ ] A backup is kept somewhere else, and you've restored one
+- [ ] You'll update it: Foyer, PostgreSQL, the proxy, Docker and the server
+
+From a phone with its Wi-Fi off, open the address. It should send you to your provider, and somebody you haven't assigned shouldn't get past it. Then see that nothing answers without signing in:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://foyer.home.example/v1/people
+```
+
+`401` is right.
+
+## When something's wrong
+
+`docker logs foyer` is the first place to look. It never holds names, amounts or what somebody wrote, so it's safe to share after a glance.
+
+| What you see | Why, and what to do |
+|---|---|
+| Compose says `set FOYER_…` | That line is missing from `.env`, or you're not in `/srv/foyer` |
+| `network shared declared as external, but could not be found` | Step 2 |
+| Foyer keeps restarting, and the log has `password authentication failed` | `FOYER_DB_PASSWORD` isn't the one the user was made with. `docker exec -it postgres psql -U postgres -c '\password foyer'` sets it again |
+| Every page says "Something went wrong", and the log names `X509CertificateLoader` | Foyer can't read the certificate. It must be a `.pfx` with its key, and belong to uid 1654 |
+| The provider says the redirect address doesn't match | It must be the same to the letter, with `https`. If Foyer sent `http`, `FOYER_PROXY` is wrong: see the next line |
+| Signing in goes round in circles, or addresses begin with `http` | Foyer doesn't believe the proxy. `docker inspect caddy` shows its address: put it in `FOYER_PROXY` |
+| "That isn't open to you" after signing in | The provider sent no role Foyer knows. The log says which it did send. Check the app roles and who has them |
+| Signed out every so often | The session lasts as long as the provider's ID token, and 12 hours at most |
+| Prospera isn't there | It shows only to those let in. Check `FOYER_FIRST_IN` is exactly the name you sign in with |
+| Something chosen in Settings keeps Foyer from working | `FOYER_SETTINGS_IGNORE=true` in `.env`, start it, put the setting right, and take the line out again |
+| No notifications | Press **Send a test**. On an iPhone, Foyer must be opened from the Home Screen. The server must reach the internet |
+| Somebody lost their account for good | In Prospera, [free their place](prospera/lost-sign-in.md) |

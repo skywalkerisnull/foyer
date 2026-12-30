@@ -1,0 +1,32 @@
+{
+  "interactiveLogin": true,
+  "httpServer": "NettyWrapper",
+  "tokenCallbacks": [
+    {
+      "issuerId": "foyer",
+      "tokenExpiry": 43200,
+      "requestMappings": [
+        {
+          "requestParam": "subject",
+          "match": "(?i)^(ella|robin|child)\\b.*",
+          "claims": { "aud": ["foyer-web", "foyer-api"], "roles": ["child"], "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "subject",
+          "match": ".+",
+          "claims": { "aud": ["foyer-web", "foyer-api"], "roles": ["parent"], "name": "${subject}", "preferred_username": "${subject}" }
+        },
+        {
+          "requestParam": "client_id",
+          "match": "(?i)^(ella|robin|child)\\b.*",
+          "claims": { "aud": ["foyer-api"], "roles": ["child"], "sub": "${clientId}", "name": "${clientId}" }
+        },
+        {
+          "requestParam": "client_id",
+          "match": ".+",
+          "claims": { "aud": ["foyer-api"], "roles": ["parent"], "sub": "${clientId}", "name": "${clientId}" }
+        }
+      ]
+    }
+  ]
+}

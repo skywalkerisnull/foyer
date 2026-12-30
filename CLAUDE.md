@@ -18,6 +18,7 @@ Foyer is one application for running a family's home, made of modules: Mise (foo
 ```bash
 dotnet build Foyer.slnx                      # warnings are errors
 scripts/test.sh [unit|integration|e2e|all]   # local run; needs Docker (PostgreSQL, a mock sign-in provider, a browser)
+scripts/screenshots.sh [name...]              # the README's pictures again, of an invented household (tools/Foyer.MadeUp, also behind deploy/try). Look at each
 scripts/smoke.sh                             # one image, started whole and split, a part stopped and started again
 scripts/rehearse-deploy.sh [version before]   # a deploy over that version on a made-up household: forward, back, forward
 buf lint

@@ -10,5 +10,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Prospera.UnitTests" />
     <InternalsVisibleTo Include="Prospera.IntegrationTests" />
+    <InternalsVisibleTo Include="Foyer.MadeUp" />
+    <InternalsVisibleTo Include="Foyer.UnitTests" />
   </ItemGroup>
 </Project>

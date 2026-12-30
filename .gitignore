@@ -9,4 +9,5 @@ artifacts/
 deploy/.env
 deploy/assistants.env
 deploy/feeding.env
+deploy/lumen.env
 .claude-offload/
