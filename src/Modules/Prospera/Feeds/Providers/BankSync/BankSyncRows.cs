@@ -13,6 +13,11 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
     /// <summary>In the same answer, for the connections that have them.</summary>
     protected override bool GivesPending => true;
 
+    private readonly HashSet<string> categories = new(StringComparer.Ordinal);
+
+    /// <summary>How many payments the pages had, and how many of them BankSync put in a category of its own. Its documentation says that it can, and not for which banks.</summary>
+    public (int Payments, int Sorted, int Categories) Seen { get; private set; }
+
     public override void Add(JsonElement page)
     {
         foreach (var row in List(page, "data")) Add(row, instead: false);
@@ -41,6 +46,9 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
     private void Add(JsonElement row, bool instead)
     {
         Given();
+        var category = Text(row, "category");
+        if (!string.IsNullOrWhiteSpace(category)) categories.Add(category);
+        Seen = (Seen.Payments + 1, Seen.Sorted + (string.IsNullOrWhiteSpace(category) ? 0 : 1), categories.Count);
         var id = Text(row, "id");
         if (instead) Replace(id);
         // A payment that is on its way comes again once it is settled, under an id of its own. One that doesn't say may be either.
