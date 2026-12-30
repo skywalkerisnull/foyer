@@ -35,10 +35,14 @@ internal static class GoalText
     {
         var by = goal.Goal.TargetDate is { } date ? DayText.Short(date) : "";
         if (goal.Status == GoalStatus.Reached) return "";
-        if (goal.ExtraWeeklyCents > 0) return $"{MoneyText.Dollars(Up(goal.ExtraWeeklyCents))} more a week makes it{(by.Length > 0 ? $" by {by}" : "")}";
+        if (goal.ExtraWeeklyCents > 0) return More(goal);
         var there = Expected(goal, today) is { } on ? $"{(IsEnvelope(goal) ? "Your plan" : "Forecast")}: {Month(on)}" : "";
         return there.Length > 0 && by.Length > 0 ? $"{there}, wanted by {by}" : there.Length > 0 ? there : by.Length > 0 ? $"Wanted by {by}" : "";
     }
+
+    /// <summary>What more a week would make it, and on top of what: beside "$0 of $9,000", "$6 more a week" alone reads as if it made all of that.</summary>
+    public static string More(GoalProgress goal) =>
+        $"On top of {(IsEnvelope(goal) ? "your plan" : "what's forecast")}, {MoneyText.Dollars(Up(goal.ExtraWeeklyCents))} more a week makes it{(goal.Goal.TargetDate is { } by ? $" by {DayText.Short(by)}" : "")}";
 
     /// <summary>Whether it is on an envelope, and so held against the envelope's plan instead of the forecast.</summary>
     public static bool IsEnvelope(GoalProgress goal) => goal.Goal.EnvelopeId.Length > 0;
