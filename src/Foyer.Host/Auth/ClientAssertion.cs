@@ -14,6 +14,9 @@ internal static class ClientAssertion
 {
     public const string Type = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
 
+    /// <summary>ERROR_INVALID_PASSWORD, on Linux too.</summary>
+    private const int WrongPassword = unchecked((int)0x80070056);
+
     /// <summary>The certificate (with its private key) at <paramref name="path"/>, a PKCS#12 / .pfx file.</summary>
     public static X509Certificate2 Load(string path, string? password) =>
         X509CertificateLoader.LoadPkcs12FromFile(path, string.IsNullOrEmpty(password) ? null : password);
@@ -32,12 +35,14 @@ internal static class ClientAssertion
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException)
         {
-            var why = e switch
+            // What the disk said comes wrapped, as a failure to read a certificate.
+            var why = (e.InnerException ?? e) switch
             {
-                FileNotFoundException or DirectoryNotFoundException => "there's no such file",
                 _ when Directory.Exists(options.ClientCertificatePath) => "that's a folder, which Docker makes when the file it was told of isn't there",
+                FileNotFoundException or DirectoryNotFoundException => "there's no such file",
                 UnauthorizedAccessException => "Foyer isn't allowed to read it",
-                CryptographicException => "it isn't a .pfx, or Auth:ClientCertificatePassword isn't its password",
+                CryptographicException { HResult: WrongPassword } => "Auth:ClientCertificatePassword isn't its password",
+                CryptographicException or EndOfStreamException => "it isn't a .pfx",
                 _ => "it can't be read",
             };
             throw new InvalidOperationException($"Foyer can't sign in with the certificate that Auth:ClientCertificatePath names, {options.ClientCertificatePath}: {why}.");
