@@ -114,6 +114,7 @@ public sealed class ProsperaModule : IModule, IHasCard
         services.AddSingleton<IBankFeedProvider, RedbarkProvider>();
         services.AddSingleton<FeedProviders>();
         services.AddSingleton<FeedSecrets>();
+        services.AddScoped<PendingPayments>();
         services.AddSingleton<FeedRounds>();
         services.AddScoped<ImportGrpcService>(); // what a round fetched is saved through it
         services.AddSingleton<FeedWorker>(); // the page wakes it

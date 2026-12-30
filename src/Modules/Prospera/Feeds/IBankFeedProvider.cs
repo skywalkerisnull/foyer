@@ -28,6 +28,13 @@ public interface IBankFeedProvider
     /// </summary>
     Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct);
 
+    /// <summary>
+    /// The payments that are still on their way, for a provider whose answer to <see cref="ReadAsync"/> hasn't got them (<see cref="FeedRead.Pending"/>). It is asked once every settled payment of the
+    /// connection is read, and what comes of it changes nothing of those. Null when the provider has none to give.
+    /// </summary>
+    /// <param name="to">The last day to ask for.</param>
+    Task<FeedPending?> PendingAsync(FeedAccess access, FeedAccountRef account, DateOnly to, CancellationToken ct) => Task.FromResult<FeedPending?>(null);
+
     /// <summary>What the bank says some accounts come to. One that nobody gives a balance for is left out.</summary>
     Task<IReadOnlyDictionary<FeedAccountRef, FeedBalance>> BalancesAsync(FeedAccess access, IReadOnlyCollection<FeedAccountRef> accounts, CancellationToken ct);
 }
@@ -101,7 +108,18 @@ public sealed record FeedBankAccount(FeedAccountRef Ref, FileAccount About, bool
 public sealed record FeedRead(IReadOnlyList<FeedRow> Rows, DateOnly From, DateOnly To, bool IsWhole = true, IReadOnlyList<string>? Unread = null)
 {
     public int Unreadable => Unread?.Count ?? 0;
+
+    /// <summary>What the same answer had of payments on their way; null when it doesn't tell of any.</summary>
+    public FeedPending? Pending { get; init; }
 }
+
+/// <summary>The payments of an account that are still on their way.</summary>
+/// <param name="IsWhole">Whether that is all of them, and each could be read. Only then does it take the place of the list before.</param>
+public sealed record FeedPending(IReadOnlyList<FeedPendingRow> Rows, bool IsWhole);
+
+/// <summary>A payment on its way. Its id, amount and words can all be others once it is settled.</summary>
+/// <param name="Id">The provider's id as <see cref="FeedIds"/> writes it; null when it gave none.</param>
+public sealed record FeedPendingRow(string? Id, DateOnly Date, long AmountCents, string Description);
 
 /// <summary>A settled payment. Money in is positive, as far as the provider says which way it went.</summary>
 /// <param name="Id">The provider's id as <see cref="FeedIds"/> writes it. A row without one can't be read: nothing could tell it from the next.</param>

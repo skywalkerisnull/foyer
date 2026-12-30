@@ -17,16 +17,35 @@ internal sealed class FeedRounds(
     /// <summary>What is wrong with a whole connection until somebody has typed another key.</summary>
     private static readonly string[] NeedKey = [nameof(FeedTrouble.KeyRefused), nameof(FeedTrouble.KeyTooWeak), nameof(FeedTrouble.KeyLost)];
 
+    /// <summary>When the last round looked at the home's time of day.</summary>
+    private DateTimeOffset? lookedAt;
+
     /// <summary>Everything that is due, one connection after another.</summary>
     /// <returns>How many were asked.</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
+        if (!FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home)) await MoveAsync(ct);
         for (var asked = 0; ; asked++)
         {
             var claim = Guid.CreateVersion7();
             if (FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home) || await ClaimAsync(claim, ct) is not { } connection) return asked;
             await AskAsync(connection, claim, ct);
         }
+    }
+
+    /// <summary>Books the ordinary turns anew when the home has chosen another time of day.</summary>
+    private async Task MoveAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var (db, now, at) = (Db(scope), clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt));
+        foreach (var turn in await db.FeedTurns.AsNoTracking().Where(t => !db.FeedConnections.Any(c => c.Id == t.ConnectionId && c.IsPaused)).ToListAsync(ct))
+        {
+            var due = FeedTimes.Due(turn, isPaused: false, now, zones.Home, at, lookedAt);
+            // Unless it became another turn meanwhile, such as when somebody asked for it.
+            if (due != turn.DueAt) await db.FeedTurns.Where(t => t.ConnectionId == turn.ConnectionId && t.DueAt == turn.DueAt && t.ClaimedBy == turn.ClaimedBy && t.Failures == 0).ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, due), ct);
+        }
+
+        lookedAt = now;
     }
 
     private async Task<Guid?> ClaimAsync(Guid claim, CancellationToken ct)
@@ -112,7 +131,7 @@ internal sealed class FeedRounds(
         var due = await DueAsync(id, ct);
         if (due.Count == 0) return !isLate;
         var balances = await BalancesAsync(provider, access, due, ct);
-        var (allSaved, skipped) = (!isLate, new HashSet<Guid>());
+        var (allSaved, skipped, apart, showsPending) = (!isLate, new HashSet<Guid>(), new List<Due>(), settings.Get(ProsperaSettings.ShowPending));
         foreach (var account in due)
         {
             if (skipped.Contains(account.BankId)) continue;
@@ -140,17 +159,65 @@ internal sealed class FeedRounds(
             {
                 await using var scope = scopes.CreateAsyncScope();
                 scope.ServiceProvider.GetRequiredService<CurrentPerson>().GoesOnFor(null, PaymentLinker.Name);
-                await scope.ServiceProvider.GetRequiredService<ImportGrpcService>().TakeInAsync(new(account.Id, claim, read, balances.GetValueOrDefault(account.Ref)), ct);
+                if (await scope.ServiceProvider.GetRequiredService<ImportGrpcService>().TakeInAsync(new(account.Id, claim, read, balances.GetValueOrDefault(account.Ref)), ct) == FetchedState.Dropped) continue;
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Nothing of this account was saved, and it keeps none of the others waiting.
                 logger.LogWarning("Saving what was fetched for bank feed account {Account} failed ({Failure}). It is read again later.", account.Id, ex.GetType().Name);
                 allSaved = false;
+                continue;
             }
+
+            if (!showsPending) await ForgetPendingAsync(account.Id, ct);
+            else if (read.Pending is { } pending) await SavePendingAsync(account.Id, claim, pending, ct);
+            else apart.Add(account);
+        }
+
+        foreach (var account in apart)
+        {
+            if (!await ReadPendingAsync(provider, access, account, claim, ct)) break;
         }
 
         return allSaved;
+    }
+
+    /// <summary>
+    /// Asks for one account's payments on their way. Whatever comes of it, the settled ones are saved, the connection has no trouble for it and its next turn is when it was. The list there was stays, with its own time.
+    /// </summary>
+    /// <returns>Whether to ask for the next account's.</returns>
+    private async Task<bool> ReadPendingAsync(IBankFeedProvider provider, FeedAccess access, Due account, Guid claim, CancellationToken ct)
+    {
+        try
+        {
+            if (await provider.PendingAsync(access, account.Ref, account.To, ct) is { } pending) await SavePendingAsync(account.Id, claim, pending, ct);
+            return true;
+        }
+        catch (FeedException ex)
+        {
+            logger.LogInformation("The pending payments of bank feed account {Account} weren't read ({Trouble}).", account.Id, ex.Trouble);
+            return ex.Trouble is FeedTrouble.AccountGone or FeedTrouble.NotSupported or FeedTrouble.NotUnderstood or FeedTrouble.ApprovalNeeded;
+        }
+    }
+
+    private async Task SavePendingAsync(Guid account, Guid claim, FeedPending pending, CancellationToken ct)
+    {
+        if (!pending.IsWhole) return;
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<PendingPayments>().WriteAsync(account, claim, pending.Rows, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogWarning("Saving the pending payments of bank feed account {Account} failed ({Failure}).", account, ex.GetType().Name);
+        }
+    }
+
+    private async Task ForgetPendingAsync(Guid account, CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        await PendingPayments.ForgetAsync(Db(scope), [account], ct);
     }
 
     /// <summary>An account to read, and the days to ask for.</summary>

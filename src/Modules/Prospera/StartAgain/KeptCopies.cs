@@ -118,6 +118,10 @@ public sealed class KeptCopies(ProsperaDbContext db, HouseholdClock clock)
         // Nor does a bank feed begin again by itself: a copy has none of the keys, so putting it back asks for them.
         await RunAsync("UPDATE feed_connections SET secret = NULL, trouble = 'KeyLost' WHERE secret IS NOT NULL", ct);
 
+        // What was on its way then has long settled once a copy is put back.
+        await RunAsync("DELETE FROM feed_pending", ct);
+        await RunAsync("UPDATE feed_accounts SET pending_read_at = NULL WHERE pending_read_at IS NOT NULL", ct);
+
         await RunAsync($"CREATE SCHEMA {Quoted(SchemaOf(copy))}", ct);
         await RunAsync($"CREATE TABLE {Quoted(SchemaOf(copy))}.{Quoted(Migrations)} AS SELECT * FROM {Quoted(Migrations)}", ct);
         var rows = new Dictionary<string, long>();

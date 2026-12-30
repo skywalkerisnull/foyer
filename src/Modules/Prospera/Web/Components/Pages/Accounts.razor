@@ -30,6 +30,7 @@
     <div class="lead-what">
         <p class="soft">@Heading</p>
         <p class="big"><Money Cents="Sum(who)" Debt="@(Sign == "debts")" /></p>
+        @if (open.Any(HasAfter)) { <p class="small soft">Settled payments only.</p> }
         @if (who is null) { <WorthSplit People="split" /> }
         @if (who is not null) { <p class="small soft">Joint accounts count @(who.DisplayName)'s share only.</p> }
         <p class="acc-sides">
@@ -79,7 +80,7 @@
             @foreach (var group in column)
             {
                 <section class="part">
-                    <div class="part-head"><h2>@group.Name</h2>@if (group.Rows.Any(r => r.Account.IsLoan())) { <a href="/prospera/loans">Loans</a> }<strong><Money Cents="group.TotalCents" /></strong></div>
+                    <div class="part-head"><h2>@group.Name</h2>@if (group.Rows.Any(r => r.Account.IsLoan())) { <a href="/prospera/loans">Loans</a> }<strong><Money Cents="group.TotalCents" />@if (group.Rows.Any(HasAfter)) { <span class="row-meta"> settled</span> }</strong></div>
                     <ul class="rows">
                         @foreach (var row in group.Rows)
                         {
@@ -91,6 +92,11 @@
                                 </span>
                                 <span class="row-end">
                                     @if (row.Account.OnlyAName) { <span class="soft">No transactions yet</span> } else if (row.Cents is { } cents) { <span class="amount"><Money Cents="cents" /></span> } else { <span class="soft">No value yet</span> }
+                                    @if (pending.GetValueOrDefault(row.Account.Id) is { } its)
+                                    {
+                                        @if (After(row.Account, its) is { } after) { <span class="row-meta" data-after-pending>@PendingText.After(after)</span> } else { <span class="row-meta">@PendingText.Short(its)</span> }
+                                        @if (its.TwiceCents != 0) { <span class="row-meta">@PendingText.Twice(its)</span> }
+                                    }
                                     @if (row.Cents is not null && row.Cents != row.Account.BalanceCents) { <span class="row-meta">Share of <Money Cents="row.Account.BalanceCents" /></span> }
                                     @if (row.Surprise.Length > 0) { <span class="badge @(row.Cents < 0 ? "badge--debt" : "")">@row.Surprise</span> }
                                     @if (row.Account.ValueDate?.ToDay() is { } valued)
@@ -140,6 +146,8 @@ else if (closed.Count > 0)
     private IReadOnlyList<AccountGroup> groups = [];
     /// <summary>Each person's part of it all, for the bar.</summary>
     private List<PersonWorth> split = [];
+    /// <summary>What banks haven't settled, by the account's id.</summary>
+    private Dictionary<string, PendingAccount> pending = [];
     private bool onEnvelopes;
     private string refused = "";
     private AccountsAddress at = null!;
@@ -148,6 +156,12 @@ else if (closed.Count > 0)
     private DateOnly today;
     /// <summary>Every open account that the address shows, whoever's.</summary>
     private List<Account> shown = [];
+
+    private bool HasAfter(AccountRow row) => pending.GetValueOrDefault(row.Account.Id) is { HasAfterPendingCents: true };
+
+    /// <summary>What an account comes to after its pending payments, or the part of it that its row shows.</summary>
+    private long? After(Account account, PendingAccount its) =>
+        !its.HasAfterPendingCents ? null : who is null ? its.AfterPendingCents : AccountText.Parts(account, its.AfterPendingCents).GetValueOrDefault(who.Id);
 
     /// <summary>What they come to for one person, or for everyone.</summary>
     private long Sum(Person? person) => shown.Sum(a => PartOf(a, person) ?? 0);
@@ -174,6 +188,7 @@ else if (closed.Count > 0)
         var progress = at.By == AccountGrouping.Goals ? Api.ListGoalProgressAsync() : null;
         people = await Api.ListPeopleAsync();
         var every = await Api.ListAccountsAsync(includeClosed: true);
+        pending = (await Api.ListPendingPaymentsAsync()).ToDictionary(p => p.AccountId);
         who = people.FirstOrDefault(p => p.Id == at.Person);
         at = at with { Person = who?.Id };
         var theirs = every.Where(a => who is null || a.Owners.Any(o => o.PersonId == who.Id)).ToList();

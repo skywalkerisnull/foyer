@@ -28,6 +28,12 @@ service BankFeedService {
     option (google.api.http) = {get: "/v1/bank-feeds"};
   }
 
+  // Lists the payments that banks have and haven't settled, for the accounts here that have any, as they were when last read. They are
+  // no transactions: no balance, budget, forecast or other method counts them. Empty while the home doesn't show them. Asks nobody.
+  rpc ListPendingPayments(ListPendingPaymentsRequest) returns (ListPendingPaymentsResponse) {
+    option (google.api.http) = {get: "/v1/pending-payments"};
+  }
+
   // Connects to a company. What was typed is tried there first, and kept, protected, only if it can read banks. Its banks are
   // listed within minutes. INVALID_ARGUMENT names the field that was refused. FAILED_PRECONDITION when the company doesn't answer, or
   // it is connected already.
@@ -305,6 +311,65 @@ message BankFeedAccount {
   google.type.Date same_since = 27;
   // For how many fetches running. Set only with same_since.
   int32 same_count = 28;
+  // What is pending, when that is exactly what the bank's balance is over ours by: the bank most likely counts it already. Not set
+  // otherwise. While it is, can_take_balance is false.
+  optional int64 pending_cents = 29;
+}
+
+// Asks for what is pending.
+message ListPendingPaymentsRequest {
+  // Only this account's. Empty for every account's.
+  string account_id = 1;
+}
+
+// What is pending.
+message ListPendingPaymentsResponse {
+  // The accounts that have any, by name.
+  repeated PendingAccount accounts = 1;
+}
+
+// Why an account has no balance with its pending payments.
+enum PendingDoubt {
+  // Nothing is in the way: it has one.
+  PENDING_DOUBT_UNSPECIFIED = 0;
+  // The list was read before yesterday, and isn't given.
+  PENDING_DOUBT_OLD = 1;
+  // A fetch waits to be looked through, so its settled payments aren't in our balance yet.
+  PENDING_DOUBT_WAITS = 2;
+  // The settled payments were read since, and the pending ones couldn't be.
+  PENDING_DOUBT_BEHIND = 3;
+  // It isn't known yet which way round the bank writes its amounts.
+  PENDING_DOUBT_WAY_UNKNOWN = 4;
+  // The settled payments aren't known to be here whole up to lately.
+  PENDING_DOUBT_NOT_WHOLE = 5;
+}
+
+// An account's pending payments. One that is plainly settled here already is left out.
+message PendingAccount {
+  // The account here, a UUID.
+  string account_id = 1;
+  // When the bank's list was read.
+  google.protobuf.Timestamp read_at = 2;
+  // The payments, newest first. None when the list is old.
+  repeated PendingPayment payments = 3;
+  // Our settled balance with these payments, never the bank's own figure. Not set when doubt is.
+  optional int64 after_pending_cents = 4;
+  // How much of the payments may be here already, as a settled payment or one typed in by hand, and so counts twice in after_pending_cents.
+  int64 twice_cents = 5;
+  // Why there is no after_pending_cents.
+  PendingDoubt doubt = 6;
+  // Whether it is known which way the money goes. While it isn't, no amount below has a sign.
+  bool is_way_known = 7;
+}
+
+// A payment that a bank hasn't settled. Its amount and words can change, and it can vanish.
+message PendingPayment {
+  // The bank's day.
+  google.type.Date date = 1;
+  // Whole cents, money in positive as on a transaction; without a sign while is_way_known is false.
+  int64 amount_cents = 2;
+  // The bank's words, without account numbers.
+  string description = 3;
 }
 
 // Why an account here is suggested.

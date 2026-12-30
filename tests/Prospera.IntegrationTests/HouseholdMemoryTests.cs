@@ -48,6 +48,7 @@ public sealed class HouseholdMemoryTests(ProsperaFixture fixture) : IClassFixtur
         "INSERT INTO feed_accounts (id, bank_id, ref_print, ref, is_our_currency, is_there, state, unread_accepted, show_next, off_count, same_count) SELECT gen_random_uuid(), id, 'example', '\\x01'::bytea, true, true, 'New', ARRAY[]::text[], false, 0, 0 FROM feed_banks LIMIT 1",
         "INSERT INTO feed_ids (account_id, feed_id, transaction_id, import_id) SELECT t.account_id, 'example:1', t.id, i.id FROM imports i, transactions t LIMIT 1",
         "INSERT INTO feed_left_out (account_id, feed_id, payment, date, amount_cents, description) SELECT id, 'example:2', gen_random_uuid(), '2026-12-01', -100, 'EXAMPLE' FROM accounts LIMIT 1",
+        "INSERT INTO feed_pending (feed_account_id, place, date, amount_cents, description) SELECT id, 0, '2026-12-24', -100, 'EXAMPLE' FROM feed_accounts LIMIT 1",
         "INSERT INTO feed_paces (limited_by, next_call_at) VALUES ('example', now())",
         "INSERT INTO feed_turns (connection_id, due_at, failures) SELECT id, now(), 0 FROM feed_connections LIMIT 1",
         "INSERT INTO recurring_dismissals (account_id, key) SELECT id, 'example' FROM accounts LIMIT 1",

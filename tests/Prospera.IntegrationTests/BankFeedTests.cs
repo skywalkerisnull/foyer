@@ -1053,14 +1053,37 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
     [Fact, Setting("prospera.feeds_at")]
     public async Task The_next_fetch_is_at_the_time_the_home_chose()
     {
-        await using var early = fixture.OnNewDatabase(feeds: [first], chosen: ("Prospera:FeedsAt", "05:30"));
+        await using var early = fixture.OnNewDatabase(now: clock, feeds: [first], chosen: ("Prospera:FeedsAt", "05:30"), feedsGoByIt: true);
         using var other = await CreateAsync(fixture, early);
         await other.PostAsync<BankFeed>(Feeds, Connect(first));
-        await early.Services.FetchDueAsync(Ct);
+        await RoundAsync();
 
         var next = (await other.GetAsync<ListBankFeedsResponse>(Feeds)).Feeds[0].NextAt.ToDateTimeOffset();
         var there = TimeZoneInfo.ConvertTime(next, TimeZoneInfo.FindSystemTimeZoneById("Australia/Brisbane")).TimeOfDay;
         Assert.InRange(there, new(5, 30, 0), new(5, 51, 0));
+
+        // Booked by the time there was before: the page has the new one at once, and the next round books it.
+        await BookAsync(next.AddHours(3), 0);
+        Assert.Equal(next, await SaidAsync());
+        await RoundAsync();
+        Assert.Equal(next, await StoredAsync());
+
+        // Not one that waits after a round without an answer.
+        await BookAsync(next.AddHours(3), 1);
+        await RoundAsync();
+        Assert.Equal((next.AddHours(3), next.AddHours(3)), (await SaidAsync(), await StoredAsync()));
+
+        // Nor a paused one.
+        await BookAsync(next.AddHours(3), 0);
+        await other.PostAsync<BankFeed>($"{Feeds}/{(await other.GetAsync<ListBankFeedsResponse>(Feeds)).Feeds[0].Id}:pause", new PauseBankFeedRequest { IsPaused = true });
+        await RoundAsync();
+        Assert.Equal(next.AddHours(3), await StoredAsync());
+
+        // By the test's clock, as the page is.
+        Task<int> RoundAsync() => FeedWorker.RoundAsync(early.Services.GetRequiredService<IServiceScopeFactory>(), ActivatorUtilities.CreateInstance<FeedRounds>(early.Services, (TimeProvider)clock), Ct);
+        async Task<DateTimeOffset> SaidAsync() => (await other.GetAsync<ListBankFeedsResponse>(Feeds)).Feeds[0].NextAt.ToDateTimeOffset();
+        Task<DateTimeOffset> StoredAsync() => fixture.WithDatabaseAsync(db => db.FeedTurns.Select(t => t.DueAt).SingleAsync(Ct), early);
+        Task<int> BookAsync(DateTimeOffset due, int failures) => fixture.WithDatabaseAsync(db => db.FeedTurns.ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, due).SetProperty(t => t.Failures, failures), Ct), early);
     }
 
     [Fact]

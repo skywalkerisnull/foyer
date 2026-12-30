@@ -112,6 +112,8 @@ public sealed class FeedAccountEntity
     /// <summary>Somebody was told that the next fetch with something new is shown before it is saved.</summary>
     public bool ShowNext { get; set; }
     public DateTimeOffset? FetchedAt { get; set; }
+    /// <summary>When its list of pending payments (<see cref="FeedPendingEntity"/>) was read whole; null when there is none.</summary>
+    public DateTimeOffset? PendingReadAt { get; set; }
     /// <summary>When a fetch last found something else than the one before: a provider can go on giving old answers.</summary>
     public DateOnly? MovedOn { get; set; }
     /// <summary>What the bank said last that it comes to, as it was signed there.</summary>
@@ -200,6 +202,23 @@ public sealed class FeedLeftOutEntity
     public required string Description { get; set; }
     /// <summary>A print of the bank's words.</summary>
     public string? BankWords { get; set; }
+}
+
+/// <summary>
+/// A payment on its way, as the bank said it last. It is no transaction and never becomes one: the whole list is replaced each time, and the payment comes by itself once it is settled. Only
+/// <see cref="PendingPayments"/> reads it.
+/// </summary>
+public sealed class FeedPendingEntity
+{
+    public Guid FeedAccountId { get; set; }
+    /// <summary>Its place in the answer: the bank may give two that look the same.</summary>
+    public int Place { get; set; }
+    /// <summary>As <see cref="FeedIds"/> writes it; null when the provider gave none.</summary>
+    public string? FeedId { get; set; }
+    public DateOnly Date { get; set; }
+    /// <summary>As the provider signs it.</summary>
+    public long AmountCents { get; set; }
+    public required string Description { get; set; }
 }
 
 /// <summary>When a connection is next asked, and which server is at it.</summary>
@@ -296,6 +315,7 @@ internal sealed class FeedAccountConfiguration : IEntityTypeConfiguration<FeedAc
         e.Property(a => a.AgreedTo).HasColumnName("agreed_to");
         e.Property(a => a.ShowNext).HasColumnName("show_next");
         e.Property(a => a.FetchedAt).HasColumnName("fetched_at");
+        e.Property(a => a.PendingReadAt).HasColumnName("pending_read_at");
         e.Property(a => a.MovedOn).HasColumnName("moved_on");
         e.Property(a => a.BalanceCents).HasColumnName("balance_cents");
         e.Property(a => a.BalanceAsOf).HasColumnName("balance_as_of");
@@ -350,6 +370,22 @@ internal sealed class FeedLeftOutConfiguration : IEntityTypeConfiguration<FeedLe
         e.Property(l => l.AmountCents).HasColumnName("amount_cents");
         e.Property(l => l.Description).HasColumnName("description").HasMaxLength(TransactionEntity.DescriptionMax);
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(l => l.AccountId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+internal sealed class FeedPendingConfiguration : IEntityTypeConfiguration<FeedPendingEntity>
+{
+    public void Configure(EntityTypeBuilder<FeedPendingEntity> e)
+    {
+        e.ToTable("feed_pending");
+        e.HasKey(p => new { p.FeedAccountId, p.Place });
+        e.Property(p => p.FeedAccountId).HasColumnName("feed_account_id");
+        e.Property(p => p.Place).HasColumnName("place");
+        e.Property(p => p.FeedId).HasColumnName("feed_id").HasMaxLength(FeedIds.Max);
+        e.Property(p => p.Date).HasColumnName("date");
+        e.Property(p => p.AmountCents).HasColumnName("amount_cents");
+        e.Property(p => p.Description).HasColumnName("description").HasMaxLength(TransactionEntity.DescriptionMax);
+        e.HasOne<FeedAccountEntity>().WithMany().HasForeignKey(p => p.FeedAccountId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 

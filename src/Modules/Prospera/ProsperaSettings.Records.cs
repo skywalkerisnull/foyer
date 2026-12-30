@@ -21,6 +21,9 @@ internal static partial class ProsperaSettings
     public static readonly Setting<TimeOnly> FeedsAt = Homes(Setting.TimeOfDay("prospera.feeds_at", "Prospera:FeedsAt", "Fetch from banks at",
         "Once a day, for the accounts that a bank feed reads. It can start up to twenty minutes later.", new(6, 0), new(4, 0), new(22, 0))) with { Group = Importing };
 
+    public static readonly Setting<bool> ShowPending = Homes(Setting.Flag("prospera.show_pending", "Prospera:ShowPending", "Show pending payments",
+        "What your bank has and hasn’t settled yet, on Transactions and on the account, with what the account comes to after them. Nothing else counts them.", true)) with { Group = Importing };
+
     // Accounts and shares
 
     public static readonly Setting<int> OldValuation = Homes(Setting.Number("prospera.old_valuation", "Prospera:OldValuation", "Values you set yourself are old after",
@@ -146,7 +149,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Records =>
     [
-        DuplicateDays, FeedsAt, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, PaidRateFits, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
+        DuplicateDays, FeedsAt, ShowPending, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, PaidRateFits, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
         ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];

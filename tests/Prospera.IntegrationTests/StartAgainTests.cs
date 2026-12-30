@@ -23,7 +23,7 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
     [
         "account_csv_mappings", "account_number_keys", "account_numbers", "account_offsets", "account_rate_steps", "account_shares", "account_terms", "accounts",
         "assistant_agreements", "assistant_calls", "assumptions", "bank_categories", "bill_reminders", "budget_accounts", "budgets", "categories", "category_rules", "changed_fields", "changes",
-        "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_turns", "goals", "holding_entries", "import_answers", "import_files",
+        "envelope_accounts", "envelope_amounts", "envelope_categories", "envelope_moves", "envelopes", "feed_accounts", "feed_banks", "feed_connections", "feed_ids", "feed_left_out", "feed_paces", "feed_pending", "feed_turns", "goals", "holding_entries", "import_answers", "import_files",
         "import_given_ids", "import_recognised", "imports", "link_lots", "movement_words", "owed_openings", "pay_details", "payment_answers", "people", "person_tax", "reconciliation_ticks", "reconciliations",
         "recorded_values", "recurring_amounts", "recurring_dismissals", "recurring_exceptions", "recurring_items", "rental_details", "rental_flows",
         "scenario_change_owners", "scenario_changes", "scenarios", "securities", "security_past_codes", "security_prices", "security_splits", "sent_forms", "share_report_numbers", "share_report_recognised", "share_reports",
@@ -69,12 +69,12 @@ public sealed class StartAgainTests(ProsperaFixture fixture) : IClassFixture<Pro
             Assert.Equal(1, await fixture.WithDatabaseAsync(d => d.Database.ExecuteSqlRawAsync(row, Ct), host));
         }
 
-        // An uploaded file doesn't come back, which has a test of its own.
-        await RunAsync("UPDATE prospera.imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'; DELETE FROM prospera.import_files");
+        // An uploaded file doesn't come back, which has a test of its own, nor what was pending.
+        await RunAsync("UPDATE prospera.imports SET state = 'Discarded', content = NULL WHERE state = 'Draft'; DELETE FROM prospera.import_files; DELETE FROM prospera.feed_pending");
         var before = await AnswersAsync();
         var rows = await RowsAsync();
-        // Nobody has sent a form or asked as an assistant, and the files were just taken away.
-        Assert.Equal(["assistant_calls", "import_files", "sent_forms"], Gone.Where(t => rows[t].Count == 0));
+        // Nobody has sent a form or asked as an assistant, and the files and what was pending were just taken away.
+        Assert.Equal(["assistant_calls", "feed_pending", "import_files", "sent_forms"], Gone.Where(t => rows[t].Count == 0));
         var version = await VersionAsync();
 
         var status = await ClearAsync();

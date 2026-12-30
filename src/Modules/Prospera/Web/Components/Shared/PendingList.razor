@@ -1,0 +1,44 @@
+@* The payments that banks haven't settled, above the settled ones. Nothing at all when there are none. *@
+@inject Prospera.Server.Infrastructure.HouseholdClock Clock
+@{ var shown = Lists.Where(l => l.Payments.Count > 0).ToList(); }
+@if (shown.Count > 0)
+{
+    var rows = shown.SelectMany(l => l.Payments.Select(p => (List: l, Payment: p))).OrderByDescending(r => r.Payment.Date.ToDay()).ToList();
+    <section class="@Class" aria-labelledby="pending" data-pending>
+        <div class="part-head"><h2 id="pending">Pending</h2></div>
+        <p class="small soft">@PendingText.AsOf(shown, Clock)</p>
+        @Rows(rows.Take(AtFirst))
+        @if (rows.Count > AtFirst) { <details class="acc-group"><summary>@(rows.Count - AtFirst) more pending<Icon Name="down" /></summary>@Rows(rows.Skip(AtFirst))</details> }
+    </section>
+}
+@foreach (var old in SaysOld ? Lists.Where(l => l.Doubt == PendingDoubt.Old) : [])
+{
+    <p class="small soft">@Names.AccountName(old.AccountId): @PendingText.WhyNot(old, Clock)</p>
+}
+
+@code {
+    /// <summary>So that the settled ones are never pushed far down.</summary>
+    private const int AtFirst = 5;
+
+    [Parameter, EditorRequired] public IReadOnlyList<PendingAccount> Lists { get; set; } = [];
+    [Parameter, EditorRequired] public HouseholdNames Names { get; set; } = null!;
+    [Parameter] public string Class { get; set; } = "sheet";
+    /// <summary>Whether each says which account it is on.</summary>
+    [Parameter] public bool SaysAccount { get; set; }
+    /// <summary>Whether to say here that a list is too old to show.</summary>
+    [Parameter] public bool SaysOld { get; set; }
+
+    private RenderFragment Rows(IEnumerable<(PendingAccount List, PendingPayment Payment)> rows) =>
+        @<ul class="rows">
+            @foreach (var (list, payment) in rows)
+            {
+                <li>
+                    <span class="row-main">
+                        <span class="row-name">@payment.Description</span>
+                        <span class="row-meta">@DayText.Short(payment.Date), pending@(SaysAccount ? $" · {Names.AccountName(list.AccountId)}" : "")@(list.IsWayKnown ? "" : " · the bank doesn’t say yet if it came in or went out")</span>
+                    </span>
+                    <span class="row-end"><span class="amount"><Money Cents="payment.AmountCents" Flow="list.IsWayKnown" /></span></span>
+                </li>
+            }
+        </ul>;
+}

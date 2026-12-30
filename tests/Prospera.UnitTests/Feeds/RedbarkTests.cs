@@ -41,6 +41,43 @@ public class RedbarkTests
         Assert.Equal($"transactions?account={OneAccount}&from=2026-11-01&to=2026-11-30&limit=100", Assert.Single(bank.Paths));
     }
 
+    [Fact]
+    public async Task What_is_on_its_way_is_a_question_of_its_own()
+    {
+        var bank = new InventedRedbark(_ => Page(string.Join(',', Row("t1", "2026-11-29", -500, "EXAMPLE CAFE", status: "pending"), Row("t2", "2026-11-28", -600))));
+        var pending = await PendingAsync(bank);
+
+        Assert.Equal($"transactions?account={OneAccount}&from=2026-10-31&to=2026-11-30&include_pending=true&limit=100", Assert.Single(bank.Paths));
+        Assert.Equal(new(FeedIds.Of("redbark", "t1"), new(2026, 11, 29), -5_00, "EXAMPLE CAFE"), Assert.Single(pending.Rows));
+        Assert.True(pending.IsWhole);
+        Assert.Null((await ReadAsync(Row("t1", "2026-11-29", -500, status: "pending"))).Pending);
+    }
+
+    [Fact]
+    public async Task When_the_two_cannot_be_put_together_fewer_days_are_asked_for()
+    {
+        var bank = new InventedRedbark(r => HttpUtility.ParseQueryString(r.RequestUri!.Query)["from"] == "2026-10-31" && HttpUtility.ParseQueryString(r.RequestUri!.Query)["to"] == "2026-11-30"
+            ? Refused(400, "transaction_search_incomplete") : Page(Row("t" + r.RequestUri!.Query.GetHashCode(StringComparison.Ordinal), HttpUtility.ParseQueryString(r.RequestUri!.Query)["to"]!, -500, status: "pending")));
+
+        Assert.Equal((2, true), (await PendingAsync(bank) is var all ? all.Rows.Count : 0, all.IsWhole));
+        await Assert.ThrowsAsync<FeedException>(() => PendingAsync(new(_ => Refused(400, "transaction_search_incomplete"))));
+    }
+
+    [Fact]
+    public async Task One_that_cannot_be_read_makes_it_less_than_whole()
+    {
+        foreach (var row in (string[])[Row("t1", "2026-11-29", -500, status: "authorised"), Row("t1", "2026-11-29", -500, status: "pending", currency: "usd"), Row("t1", "2026-11-29", 500, direction: "debit", status: "pending")])
+        {
+            Assert.False((await PendingAsync(new(_ => Page(row)))).IsWhole);
+        }
+    }
+
+    private async Task<FeedPending> PendingAsync(InventedRedbark bank)
+    {
+        var (provider, access) = With(bank);
+        return (await provider.PendingAsync(access, Ref, To, Ct))!;
+    }
+
     [Theory]
     [InlineData("[\"connections:read\",\"data:read\"]", "true", null, false)]
     [InlineData("[\"connections:read\",\"data:read\",\"account:read\"]", "true", null, true)]

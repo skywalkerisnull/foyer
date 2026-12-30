@@ -12,6 +12,11 @@ public sealed partial class ProsperaApiClient
     public async Task<IReadOnlyList<BankFeed>> ListBankFeedsAsync(CancellationToken ct = default) =>
         (await SendAsync<ListBankFeedsResponse>(HttpMethod.Get, "v1/bank-feeds", null, ct)).Feeds;
 
+    /// <summary>What banks have and haven't settled, for the accounts that have any.</summary>
+    /// <param name="accountId">Only this account's; empty for every account's.</param>
+    public async Task<IReadOnlyList<PendingAccount>> ListPendingPaymentsAsync(string accountId = "", CancellationToken ct = default) =>
+        (await SendAsync<ListPendingPaymentsResponse>(HttpMethod.Get, "v1/pending-payments" + (accountId.Length == 0 ? "" : "?account_id=" + Uri.EscapeDataString(accountId)), null, ct)).Accounts;
+
     /// <summary>What was typed goes in the body only, and none of it comes back.</summary>
     public Task<BankFeed> CreateBankFeedAsync(CreateBankFeedRequest request, CancellationToken ct = default) =>
         SendAsync<BankFeed>(HttpMethod.Post, "v1/bank-feeds", request, ct);
