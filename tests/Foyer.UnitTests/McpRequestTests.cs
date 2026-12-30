@@ -31,6 +31,9 @@ public sealed class McpRequestTests : IAsyncLifetime
         [McpServerTool(Name = "count"), Description("How long the text is.")]
         public static string Count(string text, int times = 1) => $"{text.Length * times} letters";
 
+        [McpServerTool(Name = "unreadable"), Description("Gets an answer it can't read.")]
+        public static string Unreadable(string text) => throw new JsonException($"'{text}' is no number");
+
         [McpServerTool(Name = "mistaken"), Description("Has a mistake in it.")]
         public static string Mistaken(string text) => throw new ArgumentException($"{text} was no good", nameof(text));
     }
@@ -106,6 +109,18 @@ public sealed class McpRequestTests : IAsyncLifetime
         Assert.Equal(McpSetup.CantRead, McpSetup.Explain(new JsonException($"'{Word}' is no number")));
         Assert.Null(McpSetup.Explain(new ArgumentException(Word)));
         Assert.Null(McpSetup.Explain(new KeyNotFoundException(Word)));
+    }
+
+    /// <summary>It may be ours to mend, which nobody would know if it were only said to the assistant.</summary>
+    [Fact]
+    public async Task Something_a_tool_couldnt_read_is_logged_once_by_its_kind_alone()
+    {
+        var (_, said) = await SendAsync(Call("unreadable", $$"""{"text":"{{Word}}"}"""));
+
+        Assert.Contains("be read", said, StringComparison.Ordinal);
+        Assert.DoesNotContain(Word, said, StringComparison.Ordinal);
+        Assert.Equal("Warning The tool unreadable met something it couldn't read (JsonException).\n", Assert.Single(heard.All, l => l.Contains(nameof(JsonException), StringComparison.Ordinal)));
+        Assert.DoesNotContain(heard.All, l => l.Contains(Word, StringComparison.Ordinal));
     }
 
     /// <summary>It's ours to mend, so it mustn't look like something the assistant sent.</summary>

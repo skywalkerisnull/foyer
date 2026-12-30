@@ -75,6 +75,8 @@ internal static class McpSetup
         }
         catch (Exception e) when (Explain(e) is { } message)
         {
+            // It may be a fault of a tool's own, such as an answer it couldn't read. Only the kind is written down: the words can hold what was sent.
+            if (e is System.Text.Json.JsonException) context.Services!.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(McpSetup)).LogWarning("The tool {Tool} met something it couldn't read ({Failure}).", context.Params?.Name, e.GetType().Name);
             return new CallToolResult { IsError = true, Content = [new TextContentBlock { Text = message }] };
         }
     };
