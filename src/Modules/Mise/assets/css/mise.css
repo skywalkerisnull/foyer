@@ -601,6 +601,10 @@ dialog.panel-dialog { overflow: hidden; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
 .method__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding-top: 4px; }
 .roast-guide__stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: var(--s2); }
+/* Over the page's own padding (:scope), which a sticky bar otherwise stops short of, letting the method show below it. */
+.actionbar.only-phone { bottom: calc(-1 * var(--s6)); margin: 0 calc(-1 * var(--s4)) calc(-1 * var(--s6)); }
+/* Where the sheets open, over everything: no gap for it below the bar. */
+.recipe-page + #panel-host { position: absolute; }
 .actionbar > .btn { flex: 1; }
 .actionbar > .btn--primary { flex: 1.4; }
 .add-to-plan__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
