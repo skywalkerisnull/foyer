@@ -79,23 +79,23 @@ internal static class FeedingEndpoints
     /// <summary>What's already recorded, changed in the sheet over the list it's in. Deleting is by its page, which has the way to undo it.</summary>
     private static void MapChanging(IEndpointRouteBuilder routes)
     {
-        routes.MapGet("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, bool? alone, HttpRequest request, Corrections corrections, Sittings sittings, Rights rights, Ways ways, CancellationToken ct) =>
+        routes.MapGet("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, bool? alone, HttpRequest request, Corrections corrections, Sittings sittings, Household home, Rights rights, Ways ways, CancellationToken ct) =>
         {
             if (!Corrections.Kinds.Contains(kind)) throw new ApiNotFoundException();
             rights.Need(kind);
             var at = TimelineAt.Of(request.Query, ways);
             if (alone != true && await sittings.TogetherAsync(kind, id, ct) is { } all) return Whole(all.Id, at, all, sittings.Of(all));
             var open = await corrections.OpenAsync(kind, id, ct);
-            return One(kind, id, at, open, new(false, open.Fields, Logbook.NoErrors));
+            return One(kind, id, at, home.Today, open, new(false, open.Fields, Logbook.NoErrors));
         }).WithMetadata(new ByKindAttribute());
-        routes.MapPost("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, [FromForm] IFormCollection form, HttpContext http, Corrections corrections, Rights rights, Ways ways, CancellationToken ct) =>
+        routes.MapPost("/timeline/{kind}/{id:int}/panel", async Task<IResult> (string kind, int id, [FromForm] IFormCollection form, HttpContext http, Corrections corrections, Household home, Rights rights, Ways ways, CancellationToken ct) =>
         {
             if (!Corrections.Kinds.Contains(kind)) throw new ApiNotFoundException();
             var posted = Posted.From(form);
             var outcome = rights.Change(kind) ? await corrections.SaveAsync(kind, id, posted, ct) : new(false, posted, NotYours);
             if (outcome.Saved) return Saved(http);
             Again(http);
-            return One(kind, id, TimelineAt.Of(http.Request.Query, ways), await OrGoneAsync(corrections.OpenAsync(kind, id, ct)), outcome);
+            return One(kind, id, TimelineAt.Of(http.Request.Query, ways), home.Today, await OrGoneAsync(corrections.OpenAsync(kind, id, ct)), outcome);
         }).WithMetadata(new ByKindAttribute());
         routes.MapGet("/solids/sitting/{id}/panel", async (string id, HttpRequest request, FeedingClient api, Sittings sittings, Rights rights, Ways ways, CancellationToken ct) =>
         {
@@ -145,8 +145,8 @@ internal static class FeedingEndpoints
         return Results.Text("");
     }
 
-    private static RazorComponentResult<EntryForm> One(string kind, int id, TimelineAt at, Open? open, Corrected now) =>
-        new(new { Kind = kind, Id = id, At = at.Day is null && open is not null ? at with { Day = open.Day } : at, Fields = now.Fields, now.Errors, now.Clash, Open = open, Panel = true });
+    private static RazorComponentResult<EntryForm> One(string kind, int id, TimelineAt at, DateOnly today, Open? open, Corrected now) =>
+        new(new { Kind = kind, Id = id, At = open is null ? at : at.With(open.Day, today), Fields = now.Fields, now.Errors, now.Clash, Open = open, Panel = true });
     private static RazorComponentResult<SittingForm> Whole(string id, TimelineAt at, Sitting? all, Posted fields, SittingSaved? now = null) =>
         new(new { Id = id, At = at, Sitting = all, Fields = fields, Errors = now?.Errors ?? Logbook.NoErrors, now?.Clash, Panel = true });
 
@@ -200,7 +200,7 @@ internal static class FeedingEndpoints
                 return Results.Text("");
             }
         }).WithMetadata(new NeedsFeatureAttribute(Switches.Medicines));
-        routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, CancellationToken ct) =>
+        routes.MapPost("/foods/{kind:regex(^(food|recipe)$)}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, Ways ways, HttpRequest request, CancellationToken ct) =>
         {
             _ = form; // Taking a form is what has its token checked.
             try
@@ -210,10 +210,10 @@ internal static class FeedingEndpoints
             catch (ApiValidationException)
             {
                 // Its name has been given to another since.
-                return Results.LocalRedirect(await api.ToAsync("/feeding/foods?deleted=true&done=taken"));
+                return Results.LocalRedirect(await api.ToAsync((FoodsAt.Of(request.Query, ways) with { Deleted = true }).Url("taken")));
             }
 
-            return Results.LocalRedirect(await api.ToAsync("/feeding/foods?done=restored"));
+            return Results.LocalRedirect(await api.ToAsync(FoodsAt.Of(request.Query, ways).Url("restored")));
         }).WithMetadata(new NeedsFeatureAttribute(Switches.Solids));
         routes.MapPost("/timeline/{kind}/{id:int}/restore", async (string kind, int id, [FromForm] IFormCollection form, FeedingClient api, HttpRequest request, Ways ways, CancellationToken ct) =>
         {

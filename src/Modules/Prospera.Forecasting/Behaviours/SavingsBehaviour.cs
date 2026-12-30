@@ -5,7 +5,11 @@ namespace Prospera.Forecasting
     public enum BonusRule { Never, Always, WhenBalanceGrew }
 
     /// <summary>A savings account. The bonus rate is on top of the base rate, for the months its rule allows.</summary>
-    public sealed record SavingsTerms(IReadOnlyList<RateStep> BaseRates, int BonusBp = 0, BonusRule Bonus = BonusRule.Never) : AccountTerms;
+    /// <param name="Unpaid">The times whose nights it is paid nothing for, such as while it is a loan's offset. Null for none.</param>
+    public sealed record SavingsTerms(IReadOnlyList<RateStep> BaseRates, int BonusBp = 0, BonusRule Bonus = BonusRule.Never, IReadOnlyList<DaySpan>? Unpaid = null) : AccountTerms
+    {
+        public bool IsPaidFor(DateOnly night) => Unpaid?.Any(u => u.Has(night)) != true;
+    }
 }
 
 namespace Prospera.Forecasting.Behaviours
@@ -25,10 +29,11 @@ namespace Prospera.Forecasting.Behaviours
             else if (state.Opened is null)
             {
                 // Interest was last paid at the close of the month before, that day's included. What has accrued since is still to come.
-                var (balance, days) = (day.Balance(account.Id), Math.Max(0, day.DaysSinceLast(31) - 1));
+                var (balance, terms) = (day.Balance(account.Id), (SavingsTerms)account.Terms!);
+                var days = Enumerable.Range(1, Math.Max(0, day.DaysSinceLast(31) - 1)).Count(before => terms.IsPaidFor(day.Date.AddDays(-before)));
                 state.Opened = balance;
                 state.Base = Rates.Accrue(Math.Max(0, balance), RateOn(day.Records, day.Recorded(account), day.Date).RateBp) * days;
-                state.Bonus = Rates.Accrue(Math.Max(0, balance), ((SavingsTerms)account.Terms!).BonusBp) * days;
+                state.Bonus = Rates.Accrue(Math.Max(0, balance), terms.BonusBp) * days;
             }
 
             state.ChangeId = step?.ChangeId is not null && !(step.From < shift.From) ? step.ChangeId : shift.ChangeId ?? account.ChangeId;
@@ -45,7 +50,7 @@ namespace Prospera.Forecasting.Behaviours
                 paid.Add(Interest(terms, Rates.Accrue(saved, RateOn(day.Records, recorded, on).RateBp), Rates.Accrue(saved, terms.BonusBp), balance + more, state.Opened.Value));
                 state.Opened = balance + more + paid[^1];
                 return paid[^1];
-            });
+            }, terms.IsPaidFor);
             state.Base = Rates.Accrue(nights, RateOn(day.Records, recorded, day.Date).RateBp);
             state.Bonus = Rates.Accrue(nights, terms.BonusBp);
             foreach (var cents in paid) day.Post(EventKind.InterestEarned, recorded.Id, cents, SourceKind.Account, recorded.Id, recorded.ChangeId, recorded.Name);
@@ -61,8 +66,12 @@ namespace Prospera.Forecasting.Behaviours
         public void Close(DayContext day, PlanAccount account)
         {
             var (terms, state, balance) = ((SavingsTerms)account.Terms!, day.State<SavingsState>(account), day.Balance(account.Id));
-            state.Base += Rates.Accrue(Math.Max(0, balance), state.RateBp);
-            state.Bonus += Rates.Accrue(Math.Max(0, balance), terms.BonusBp);
+            if (terms.IsPaidFor(day.Date))
+            {
+                state.Base += Rates.Accrue(Math.Max(0, balance), state.RateBp);
+                state.Bonus += Rates.Accrue(Math.Max(0, balance), terms.BonusBp);
+            }
+
             if (!day.IsMonthEnd) return;
 
             day.Post(EventKind.InterestEarned, account.Id, Interest(terms, state.Base, state.Bonus, balance, state.Opened!.Value),

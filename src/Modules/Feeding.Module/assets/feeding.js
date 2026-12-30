@@ -346,7 +346,8 @@
     for (const first of document.querySelectorAll('.fd form [name=breast]')) {
       const on = ['breast', 'ebm', 'formula'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
       legend.textContent = on ? `What \u00b7 ${on} selected` : 'What';
-      if (save) save.textContent = on > 1 ? 'Save combo feed' : 'Save';
+      // One that's changed still says so.
+      if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes/.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
     }
   };
   document.addEventListener('change', event => { if (['breast', 'ebm', 'formula'].includes(event.target.name)) kinds(); });
@@ -359,6 +360,9 @@
       for (const each of one.querySelectorAll('input')) each.disabled = !is;
       form.querySelector(`[data-pick="${box.name}"]`).setAttribute('aria-pressed', String(is));
     }
+    // What Save saves.
+    const save = form.querySelector('.saves');
+    if (save) save.textContent = on.length > 1 ? 'Save measurements' : { weight_kg: 'Save weight', length_cm: 'Save length', head_cm: 'Save head', temperature_c: 'Save temperature' }[on[0]];
   };
   // A figure in any box of it, such as the room's beside a temperature.
   const holds = one => [...one.querySelectorAll('input[inputmode]')].some(box => box.value.trim());
@@ -454,9 +458,39 @@
     if (event.key === ' ' && asks(event.target) && pressed !== event.target) event.preventDefault();
   }, true);
 
+  // Where someone was in a list, for when what they opened from it has been saved or deleted, or that undone: the address then says what was done.
+  // What was typed to find one is as it was, too. Without this script it's the same list, from its top.
+  const LISTS = /^\/feeding\/(foods|timeline|today|solids|sleep|observations|events|medicines)$/;
+  const range = () => { const says = new URLSearchParams(location.search); return `${says.get('from') ?? ''} ${says.get('day') ?? ''}`; };
+  document.addEventListener('click', () => {
+    if (!LISTS.test(location.pathname)) return;
+    const place = { path: location.pathname, range: range(), top: window.feedingScrolls()?.scrollTop ?? 0, find: document.querySelector('.fd.finds > .sift input')?.value ?? '' };
+    try { sessionStorage.setItem('feeding-place', JSON.stringify(place)); } catch { /* Then it begins at the top. */ }
+  }, true);
+  const back = () => {
+    if (!LISTS.test(location.pathname) || !new URLSearchParams(location.search).has('done') || document.querySelector('#main [data-land]')) return;
+    let was = null;
+    try { was = JSON.parse(sessionStorage.getItem('feeding-place')); } catch { /* As above. */ }
+    if (was?.path !== location.pathname || was.range !== range()) return;
+    // After the shell has gone to the top.
+    requestAnimationFrame(() => {
+      const find = document.querySelector('.fd.finds > .sift input');
+      if (find && was.find) { find.value = was.find; find.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (!was.top) return;
+      window.feedingScrolls().scrollTop = was.top;
+      // What was done, and its Undo, are at the top of the page: they come along until someone reads on.
+      const done = document.querySelector('.wrap.fd > div.done'), box = window.feedingScrolls(), from = box.scrollTop;
+      if (!done) return;
+      done.classList.add('stays');
+      const on = () => { if (Math.abs(box.scrollTop - from) < 300) return; done.classList.remove('stays'); box.removeEventListener('scroll', on); };
+      box.addEventListener('scroll', on, { passive: true });
+    });
+  };
+
   const came = () => { asked(); ready(); measures(); steps(); moves(); shifts(); suggests(); mealtime(); kinds(); arrived(); };
   came();
-  document.addEventListener('foyer:page', came);
+  back();
+  document.addEventListener('foyer:page', () => { came(); back(); });
   document.addEventListener('feeding:fresh', () => changes(document));
   // Kept with the page it was in, where it can't be open as it was.
   document.addEventListener('htmx:historyRestore', () => { sheet()?.remove(); came(); });

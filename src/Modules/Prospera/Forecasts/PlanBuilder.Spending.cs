@@ -431,10 +431,11 @@ public sealed partial class PlanBuilder
     /// transfers are that here before anyone links them, as many as there can be: they are neither spending nor income. What
     /// comes seldom counts for as often as it comes, and a one-off isn't repeated (<see cref="RecentPayments"/>).
     /// </summary>
+    /// <param name="paidNone">The accounts that are paid no interest now, so what they were paid before isn't income to come.</param>
     /// <param name="taxed">Whether the run works tax out, and so pays its refunds itself.</param>
     /// <param name="balances">How far the opening balances go. What is averaged here is filled in for the days that an old one lacks.</param>
     private async Task<(List<Flow> Flows, List<SpendingLine> Spending, Dictionary<(Guid Budget, Guid Account), long> Covered, HashSet<Guid> Spends, Judged? Judged, IReadOnlyList<AnsweredPayment> Answered, Dictionary<Guid, IReadOnlyList<(Guid Account, DateOnly On, long Cents, bool ForAll)>> Went, FilledIn Filled, LikelyRange? Likely)> HistoryAsync(IReadOnlyList<SpendingBudget> budgets, Dictionary<Guid, AccountEntity> open, Dictionary<Guid, string> outside,
-        IReadOnlyList<PlanAccount> accounts, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, Records balances, DateOnly start, List<Gap> gaps, CancellationToken ct)
+        IReadOnlyList<PlanAccount> accounts, HashSet<Guid> paidNone, List<RecurringItemEntity> items, IReadOnlyList<RecurringItemEntity> every, HashSet<Guid> repaid, HashSet<Guid> still, Dictionary<Guid, PaidDown> paidDown, Dictionary<Guid, LoanRepaid> byLoan, bool taxed, Records balances, DateOnly start, List<Gap> gaps, CancellationToken ct)
     {
         var match = occurrences.Match;
         var (flows, spending) = (new List<Flow>(), new List<SpendingLine>());
@@ -483,8 +484,8 @@ public sealed partial class PlanBuilder
         var pairs = TransferMatcher.Most([.. likely.Keys.Select(k => new Transactions.Suggestion(k.Item1, k.Item2, false))]).Select(s => likely[(s.OutId, s.InId)]).ToList();
         var paired = pairs.SelectMany(s => new[] { s.Out.Id, s.In.Id }).ToHashSet();
         lines.RemoveAll(l => paired.Contains(l.TransactionId));
-        // Interest, dividends and tax refunds that the run pays by itself.
-        var earning = accounts.Where(a => a.Terms is SavingsTerms terms && (terms.BonusBp > 0 || terms.BaseRates.Any(r => r.RateBp > 0))).Select(a => a.Id).ToHashSet();
+        // Interest, dividends and tax refunds that the run pays by itself, and interest that has stopped.
+        var earning = accounts.Where(a => a.Terms is SavingsTerms terms && (terms.BonusBp > 0 || terms.BaseRates.Any(r => r.RateBp > 0))).Select(a => a.Id).Concat(paidNone).ToHashSet();
         var dividends = accounts.Select(a => a.Terms is GrowthTerms { IncomeYieldBp: > 0, IncomePaidTo: { } into } ? into : (Guid?)null).OfType<Guid>().ToHashSet();
         lines.RemoveAll(PaysItself);
         var records = await RecordsAsync(matched, paired, start, ct);

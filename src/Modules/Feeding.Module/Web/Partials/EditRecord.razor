@@ -11,6 +11,10 @@
     @* What's said above the form keeps up with what's logged. The form is left alone. *@
     <div class="wrap narrow fd" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@(ChildContent is null ? null : version)" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><Up /><h1>@(Name ?? Title)</h1><WhosePage /></div>
+        @if (Id is null)
+        {
+            <Lead Says="@LogForm.LeadOf(Kind)" />
+        }
         @if (Kind == "medicine")
         {
             <EveryChilds />
@@ -26,6 +30,10 @@
         <section id="change">@if (Name is not null)
         {
             <h2>@Title</h2>
+        }
+        else
+        {
+            <Which Kind="@Kind" Open="open" />
         }<LogForm Kind="@Kind" Posted="fields" Errors="errors" OnSave="SaveAsync" Action="@Here" Back="@List" /></section>
         }
         @if (open is not null && Rights.Change(Kind))
@@ -49,6 +57,8 @@
     /// <summary>Where one of these is, and where they're all listed.</summary>
     [Parameter, EditorRequired] public string At { get; set; } = "";
     [Parameter, EditorRequired] public string List { get; set; } = "";
+    /// <summary>What the list showed, for a page whose address keeps it.</summary>
+    [Parameter] public FoodsAt? Keep { get; set; }
     [Parameter] public string? Instead { get; set; }
     /// <summary>What a new one starts with.</summary>
     [Parameter] public IReadOnlyDictionary<string, string> Fresh { get; set; } = Logbook.NoErrors;
@@ -63,7 +73,8 @@
     private string version = "";
 
     private string Title => !Rights.Change(Kind) ? char.ToUpperInvariant(One[2]) + One[3..] : Id is null ? $"Add {One}" : $"Change {One}";
-    private string Here => $"{At}/{(Id is { } id ? id : "new")}";
+    private string Here => $"{At}/{(Id is { } id ? id : "new")}" is var path && Keep is not null ? Keep.To(path) : path;
+    private string Back(string done) => $"{List}{(List.Contains('?', StringComparison.Ordinal) ? '&' : '?')}done={done}";
 
     protected override async Task OnInitializedAsync()
     {
@@ -88,7 +99,7 @@
     {
         var outcome = Id is { } id ? await Corrections.SaveAsync(Kind, id, fields!, Context.RequestAborted) : await Corrections.AddAsync(Kind, fields!, Context.RequestAborted);
         (fields, errors, clash) = (outcome.Fields, outcome.Errors, outcome.Clash);
-        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync(List + "?done=saved"));
+        if (outcome.Saved) Nav.NavigateTo(await Api.ToAsync(Back("saved")));
     }
 
     private async Task DeleteAsync()
@@ -102,6 +113,6 @@
             // Already deleted, which is what was asked for.
         }
 
-        Nav.NavigateTo(await Api.ToAsync($"{List}?done=deleted-{Kind}-{Id}"));
+        Nav.NavigateTo(await Api.ToAsync(Back($"deleted-{Kind}-{Id}")));
     }
 }

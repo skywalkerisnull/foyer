@@ -7,7 +7,7 @@
         <input type="hidden" name="seen" value="@Of.Posted["seen"]" />
         <input type="hidden" name="opened" value="@Of.Posted["opened"]" />
     }
-    @if (!Of.Editing || Of.Action!.EndsWith("/new", StringComparison.Ordinal))
+    @if (!Of.Editing || Of.Adding)
     {
         <input type="hidden" name="client_id" value="@(Of.Posted.Form == Name ? Of.Posted["client_id"] : Guid.NewGuid().ToString())" />
     }
@@ -22,7 +22,7 @@
     }
     @ChildContent
     <div class="btns">
-        <button class="btn p">@Save@if (Since is not null)
+        <button class="btn p saves" style="@(Of.Kind is "baby" or "formula" ? null : Marks.Colour(Marks.LooksLike(Of.Kind)))">@(Save ?? Of.Saves)@if (Since is not null)
         {
             <text>, save <Since At="Since" /></text>
         }</button>
@@ -38,7 +38,7 @@
 @code {
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     [Parameter, EditorRequired] public string Name { get; set; } = "";
-    [Parameter] public string Save { get; set; } = "Save";
+    [Parameter] public string? Save { get; set; }
     /// <summary>When what this ends began: the button says how long it was.</summary>
     [Parameter] public Timestamp? Since { get; set; }
     /// <summary>Another way to save. Never before the plain one, which is what Enter presses.</summary>

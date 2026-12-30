@@ -7,11 +7,13 @@
 <PageTitle>Foods and meals</PageTitle>
 @if (items is not null)
 {
+    <CascadingValue Value="at" IsFixed="true">
     <div class="wrap fd finds" data-now="@Home.ServerTime" data-zone="@Home.Zone.Id" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="head"><Up /><h1>Foods and meals</h1><WhosePage />
             @if (Rights.Food)
             {
-                <div class="btns"><a class="btn p" href="@Api.To("/feeding/foods/new")"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="@Api.To("/feeding/foods/new?tier=2")"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="@Api.To("/feeding/meals/new")"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
+                @* Fresh, as they lead back to what's shown, and that can be changed where it is. *@
+                <div class="btns" id="live-add" data-fresh><a class="btn p" href="@Api.To(at.To("/feeding/foods/new"))"><Icon Name="plus" />Food<span class="unseen">: add one</span></a><a class="btn" href="@Api.To(at.To("/feeding/foods/new?tier=2"))"><Icon Name="plus" />Ingredient<span class="unseen">: add one</span></a><a class="btn" href="@Api.To(at.To("/feeding/meals/new"))"><Icon Name="plus" />Meal<span class="unseen">: add one</span></a></div>
             }
         </div>
         <LogNow At="@at.Query()" Done="@Done" />
@@ -112,7 +114,7 @@
                         <a class="ib shut" href="@Api.To((at with { Open = "" }).Url())" data-panel aria-label="Close @opened.Name"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></a>
                         @if (opened.Meal is { } meal)
                         {
-                            <MealAbout Meal="meal" Of="opened" Items="byKey" />
+                            <MealAbout Meal="meal" Of="opened" Items="byKey" Kinds="names" />
                         }
                         else
                         {
@@ -133,7 +135,7 @@
             }
             else if (at.View == "list")
             {
-                <FoodTable Items="shown" Kinds="kinds" At="at" />
+                <FoodTable Items="shown" Every="byKey" Kinds="kinds" At="at" />
             }
             else
             {
@@ -159,6 +161,7 @@
         }
         <div class="btns" id="live-deleted" data-fresh><a class="btn" href="@Api.To((at with { Deleted = !at.Deleted }).Url())">@(at.Deleted ? "Hide" : "Show") what's been deleted</a></div>
     </div>
+    </CascadingValue>
 }
 
 @code {
@@ -194,5 +197,5 @@
         opened = byKey.GetValueOrDefault(at.Open);
     }
 
-    private static RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore")"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
+    private RenderFragment Restore(string kind, int id, string name) => @<form method="post" action="@($"/feeding/foods/{kind}/{id}/restore{at.Query()}")"><AntiforgeryToken /><Whose /><input type="hidden" name="_handler" value="undo" /><button class="btn">@name</button></form>;
 }

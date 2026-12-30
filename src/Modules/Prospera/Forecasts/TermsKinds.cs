@@ -11,7 +11,8 @@ internal static class TermsKinds
     public static TermsKind? Terms(this AccountKind kind) => kind switch
     {
         AccountKind.Mortgage or AccountKind.CarLoan or AccountKind.OtherLoan => TermsKind.Loan,
-        AccountKind.Savings => TermsKind.Savings,
+        // An offset account is paid interest on the days it isn't linked to a loan, if it has a rate. Nobody is asked for one.
+        AccountKind.Savings or AccountKind.Offset => TermsKind.Savings,
         AccountKind.CreditCard => TermsKind.Card,
         AccountKind.Super or AccountKind.Shares or AccountKind.Property or AccountKind.Vehicle or AccountKind.OtherAsset => TermsKind.Growth,
         _ => null,

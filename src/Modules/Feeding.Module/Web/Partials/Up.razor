@@ -1,8 +1,9 @@
 @inject FeedingClient Api
+@inject Ways Ways
 @* The way back at the top of a page: an app opened from a phone's own screen may have no other. *@
 @if (Parent is var (at, name) && at.Length > 0)
 {
-    <a class="ib up" href="@Api.To($"/feeding/{at}")" aria-label="Back to @name"><Icon Name="right" /></a>
+    <a class="ib up" href="@Api.To(at == "foods" ? FoodsAt.From(Context.Request.Query, Ways).Url() : $"/feeding/{at}")" aria-label="Back to @name"><Icon Name="right" /></a>
 }
 
 @code {

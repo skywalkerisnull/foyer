@@ -97,7 +97,12 @@ message ListSleepsRequest {
   int32 baby_id = 4;
 }
 message ListSleepsResponse { repeated Sleep sleeps = 1; }
-message GetSleepRequest { int32 id = 1; int32 baby_id = 2; }
+message GetSleepRequest {
+  int32 id = 1;
+  int32 baby_id = 2;
+  // One that's been deleted too, to be read before it's restored. Otherwise that's NOT_FOUND.
+  bool show_deleted = 3;
+}
 message GetSleepResponse { Sleep sleep = 1; }
 message CreateSleepRequest { Sleep sleep = 1; int32 baby_id = 2; }
 message CreateSleepResponse { Sleep sleep = 1; }

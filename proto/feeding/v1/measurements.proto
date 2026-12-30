@@ -133,7 +133,12 @@ message ListMeasurementsRequest {
   int32 baby_id = 4;
 }
 message ListMeasurementsResponse { repeated Measurement measurements = 1; }
-message GetMeasurementRequest { int32 id = 1; int32 baby_id = 2; }
+message GetMeasurementRequest {
+  int32 id = 1;
+  int32 baby_id = 2;
+  // One that's been deleted too, to be read before it's restored. Otherwise that's NOT_FOUND.
+  bool show_deleted = 3;
+}
 message GetMeasurementResponse { Measurement measurement = 1; }
 message CreateMeasurementRequest { Measurement measurement = 1; int32 baby_id = 2; }
 message CreateMeasurementResponse { Measurement measurement = 1; }

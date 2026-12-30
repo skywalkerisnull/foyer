@@ -3,7 +3,6 @@ using Prospera.Contracts.V1;
 using Prospera.Forecasting.Checks;
 using Prospera.Server.Data;
 using Prospera.Server.Forecasts;
-using Prospera.Server.Reconciliations;
 using Prospera.Server.Transactions;
 using DaySpan = Prospera.Forecasting.DaySpan;
 using RateStep = Prospera.Forecasting.RateStep;
@@ -32,23 +31,7 @@ internal sealed class InterestRun(ProsperaDbContext db, DateOnly today)
         var offsets = await db.Accounts.AsNoTracking().Where(a => named.Contains(a.Id) && (a.Kind == AccountKind.Transaction || a.Kind == AccountKind.Savings || a.Kind == AccountKind.Offset || ended.Contains(a.Id)) && a.Source == BalanceSource.Transactions).OrderBy(a => a.Id).ToListAsync(ct);
         var elsewhere = (await db.AccountOffsets.AsNoTracking().Where(o => named.Contains(o.OffsetId) && o.LoanId != id).ToListAsync(ct)).ToLookup(o => o.OffsetId, o => o.Days);
         var ids = offsets.Select(o => o.Id).Append(id).ToList();
-        var entries = (await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.AccountId) && t.Date <= today).OrderBy(t => t.Date).ThenBy(t => t.Id)
-            .Select(t => new { t.AccountId, t.Date, t.AmountCents }).ToListAsync(ct)).ToLookup(t => t.AccountId, t => new Entry(t.Date, t.AmountCents));
-
-        var stated = (await db.RecordedValues.AsNoTracking().Where(v => ids.Contains(v.AccountId) && v.Date <= today).OrderBy(v => v.Date).Select(v => new { v.AccountId, v.Date, v.AmountCents }).ToListAsync(ct))
-            .ToLookup(v => v.AccountId, v => new Entry(v.Date, v.AmountCents));
-        // The check holds a statement against the end of its day. What a reconciliation left for the next statement, though
-        // dated by then, is added back, or the two would look apart when they aren't.
-        var carried = new Dictionary<(Guid, DateOnly), long>();
-        foreach (var statement in (await db.StatementsAsync(ids, ct)).SelectMany(s => s))
-        {
-            var from = DateOnly.FromDayNumber(Math.Max(0, statement.Date.DayNumber - DifferenceFinder.RepeatDays));
-            carried[(statement.AccountId, statement.Date)] = await db.Transactions
-                .Where(t => t.AccountId == statement.AccountId && t.Date >= from && t.Date <= statement.Date
-                    && db.ReconciliationTicks.Any(k => k.TransactionId == t.Id && db.Reconciliations.Any(r => r.Id == k.ReconciliationId && r.IsFinished && r.StatementDate > statement.Date && t.Date <= r.StatementDate)))
-                .SumAsync(t => (long?)t.AmountCents, ct) ?? 0;
-        }
-
+        var ledgers = await AccountLedgers.ReadAsync(db, ids, today, ct);
         var lines = await (from l in CategoryLines.Query(db, db.Transactions.AsNoTracking().Where(t => t.AccountId == id && t.Date <= today && t.TransferId == null && t.TransferAccountId == null))
                            join t in db.Transactions on l.TransactionId equals t.Id
                            join c in db.Categories on l.CategoryId equals c.Id into sorted
@@ -59,18 +42,11 @@ internal sealed class InterestRun(ProsperaDbContext db, DateOnly today)
         if (charges.Count == 0) return new(InterestCheckBlock.NoCharges, null, [], []);
 
         var check = InterestChecker.Check(new(Ledger(loan), [.. offsets.Select(o => Ledger(o) with { Linked = [.. DaysOf(o)], Elsewhere = [.. elsewhere[o.Id]] })], [.. terms.Rates.OrderBy(s => s.From).Select(s => new RateStep(s.From, s.RateBp))],
-            terms.ChargeDay, charges, corrections, entries[id].Max(e => e.On), terms.FixedUntil));
+            terms.ChargeDay, charges, corrections, ledgers.LastEntry(id), terms.FixedUntil));
         return new(default, check, offsets, [.. terms.Offsets.Where(o => named.Contains(o.OffsetId))]);
 
         IEnumerable<DaySpan> DaysOf(AccountEntity account) => terms.Offsets.Where(o => o.OffsetId == account.Id && (account.Kind.HoldsCash() || o.To is not null)).Select(o => o.Days);
 
-        Ledger Ledger(AccountEntity account)
-        {
-            var own = entries[account.Id].ToList();
-            // Even a few days after an open account's last transaction, its next file may have something.
-            return new(account.Id, account.OpeningDate, account.OpeningBalanceCents, own,
-                account.ClosedOn is null ? own.Select(e => e.On).Concat(stated[account.Id].Select(s => s.On)).Append(account.OpeningDate).Max() : null,
-                [.. stated[account.Id].Select(s => s with { Cents = s.Cents + carried.GetValueOrDefault((account.Id, s.On)) })]);
-        }
+        Ledger Ledger(AccountEntity account) => ledgers.Of(account);
     }
 }

@@ -10,8 +10,9 @@ internal static class InterestCatchUp
     /// <param name="atClose">Whether that is at the day's close, for its own night too, as savings are paid. A debt is charged before.</param>
     /// <param name="bearing">What earns or is charged interest, when the balance was this much more than at the opening.</param>
     /// <param name="post">Posts what is due on a day for the nights added up, given how much more the balance was, and says what it came to.</param>
+    /// <param name="counts">Whether a night bears interest at all. All do when it is left out.</param>
     /// <returns>The nights since the last interest, added up.</returns>
-    public static long Of(DateOnly start, Known known, int interestDay, bool atClose, Func<long, long> bearing, Func<DateOnly, long, long, long> post)
+    public static long Of(DateOnly start, Known known, int interestDay, bool atClose, Func<long, long> bearing, Func<DateOnly, long, long, long> post, Func<DateOnly, bool>? counts = null)
     {
         var through = known.Through < start ? known.Through : start;
         var last = DayContext.LastOnOrBefore(through, interestDay);
@@ -20,7 +21,7 @@ internal static class InterestCatchUp
         {
             var isDue = night > through && DayContext.LastOnOrBefore(night, interestDay) == night;
             if (isDue && !atClose) Post(night);
-            nights += bearing(known.Since(night) + posted);
+            if (counts?.Invoke(night) != false) nights += bearing(known.Since(night) + posted);
             if (isDue && atClose) Post(night);
         }
 

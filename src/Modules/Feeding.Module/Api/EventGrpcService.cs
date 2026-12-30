@@ -30,7 +30,7 @@ internal sealed class EventGrpcService(Records records, Feeding.Services.EventSe
     }
 
     public override async Task<GetEventResponse> GetEvent(GetEventRequest request, ServerCallContext context) =>
-        new() { Event = ToContract(await records.GetAsync<BabyEvent>(request.Id, What, IsOne, context.CancellationToken)) };
+        new() { Event = ToContract(await records.GetAsync<BabyEvent>(request.Id, What, IsOne, context.CancellationToken, request.ShowDeleted)) };
 
     [Authorize(Policy = FeedingPolicies.Log)]
     public override async Task<CreateEventResponse> CreateEvent(CreateEventRequest request, ServerCallContext context)

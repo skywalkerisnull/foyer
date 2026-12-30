@@ -16,7 +16,7 @@ namespace Feeding.Module.Web;
 internal static class FoodEndpoints
 {
     /// <summary>The page something was pressed on, for the way back: "?on=food-12" for its own page, or else what the foods page shows.</summary>
-    public static string On(FoodItem item) => $"?on={item.Key}";
+    public static string On(FoodItem item, FoodsAt list) => list.To($"?on={item.Key}");
     public static string LogAt(string on) => "/feeding/foods/log" + on;
     public static string UndoAt(string serving, string on) => $"/feeding/foods/log/{serving}/undo{on}";
 
@@ -70,5 +70,5 @@ internal static class FoodEndpoints
     }
 
     private static async Task<IResult> BackAsync(FeedingClient api, HttpRequest request, string done) => Results.LocalRedirect(await api.ToAsync(
-        request.Query["on"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && int.TryParse(id, out var number) && number > 0 ? $"/feeding/{kind}s/{number}?done={done}" : FoodsAt.Of(request.Query, request.HttpContext.RequestServices.GetRequiredService<Ways>()).Url(done)));
+        request.Query["on"].ToString().Split('-') is [("food" or "meal") and var kind, var id] && int.TryParse(id, out var number) && number > 0 ? FoodsAt.From(request.Query, request.HttpContext.RequestServices.GetRequiredService<Ways>()).To($"/feeding/{kind}s/{number}?done={done}") : FoodsAt.Of(request.Query, request.HttpContext.RequestServices.GetRequiredService<Ways>()).Url(done)));
 }

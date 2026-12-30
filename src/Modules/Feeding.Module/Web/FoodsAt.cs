@@ -1,6 +1,7 @@
 using System.Globalization;
 using Feeding.Contracts.V1;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace Feeding.Module.Web;
 
@@ -27,6 +28,12 @@ public sealed record FoodsAt(string View, string Show, string Type, IReadOnlyLis
 
     /// <summary>Anything may be missing or nonsense: then it's as if it weren't said.</summary>
     public static FoodsAt Of(IQueryCollection query, Ways ways) => Of(query, (ways.Mine(FeedingSettings.FoodsView), ways.Mine(FeedingSettings.FoodsSort)));
+
+    /// <summary>The list a food's or a meal's own page was opened from, which its address says: read as the list's own address is, so it can only lead there.</summary>
+    public static FoodsAt From(IQueryCollection query, Ways ways) => Of(new QueryCollection(QueryHelpers.ParseQuery(query["list"])), ways);
+
+    /// <summary>To a food's or a meal's page, or what's pressed on it, with the way back to what's shown here.</summary>
+    public string To(string path) => Query() is { Length: > 0 } shown ? QueryHelpers.AddQueryString(path, "list", shown[1..]) : path;
 
     private static FoodsAt Of(IQueryCollection query, (string View, string Sort) opens) => new(
         Views.Any(v => v.Id == query["view"]) ? query["view"].ToString() : opens.View,

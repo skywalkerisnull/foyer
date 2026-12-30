@@ -288,8 +288,8 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
         if (growth.Points.Count == 0) return Chart.Nothing("No weight, length or head measured yet.");
         var about = growth.State switch
         {
-            GrowthState.NoBirthDate => "Put the date of birth on the baby's Profile to see these by age, beside the WHO's standards.",
-            GrowthState.NoSex => "Boys and girls have different standards. Say which on the baby's Profile to see them.",
+            GrowthState.NoBirthDate => "Put the date of birth in Baby's details to see these by age, beside the WHO's standards.",
+            GrowthState.NoSex => "Boys and girls have different standards. Say which in Baby's details to see them.",
             _ => $"{(at.View == "outer" ? "The lines are the WHO's 3rd, 15th, 50th, 85th and 97th percentiles" : "The 3rd, 50th and 97th percentiles are the WHO's. The 25th and 75th are worked out from its figures")}. A percentile is, of 100 healthy babies, how many are smaller. How a baby follows a line over time says more than which one it is. For one born early, ask a nurse about a corrected age.",
         };
         var aged = growth.State != GrowthState.NoBirthDate;

@@ -123,7 +123,8 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
     private static string Iso(DateTime utc) => Uri.EscapeDataString(utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>Every kind that's logged here is read, changed, deleted and restored the same way.</summary>
-    public Task<T> GetAsync<T>(string kind, int id, CancellationToken ct) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, One(kind, id), null, ct);
+    /// <param name="deleted">One that's been deleted too, of what's logged.</param>
+    public Task<T> GetAsync<T>(string kind, int id, CancellationToken ct, bool deleted = false) where T : IMessage, new() => SendAsync<T>(HttpMethod.Get, One(kind, id) + (deleted ? "?show_deleted=true" : ""), null, ct);
     public Task DeleteAsync(string kind, int id, CancellationToken ct) => SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Delete, One(kind, id), null, ct);
     public Task RestoreAsync(string kind, int id, CancellationToken ct) => SendAsync<Google.Protobuf.WellKnownTypes.Empty>(HttpMethod.Post, One(kind, id) + ":restore", null, ct);
     /// <summary>The zone decides which day a changed time falls on.</summary>

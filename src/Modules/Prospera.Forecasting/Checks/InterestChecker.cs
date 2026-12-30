@@ -553,6 +553,23 @@ public static partial class InterestChecker
             return bearing > 0 && charge.Net >= 0 && Rates.Portion(charge.Net, Rates.UnitsPerCent * 366, bearing) is var rate and <= int.MaxValue ? (int)rate : null;
         }
 
+        /// <summary>
+        /// The rates between which an amount of interest is, for what rounding can do to it, in hundredths of a basis point, and what was held on a night on
+        /// average. Null when nothing was. The amount is what an account was paid when it is entered as what is owed to its holder.
+        /// </summary>
+        public (long Low, long High, long HeldCents)? Bounds(DateOnly from, DateOnly to, Charge charge)
+        {
+            var (bearing, nights) = (Units(from, to, charge, rates: [new(from, 1)]), to.DayNumber - from.DayNumber);
+            if (bearing <= 0) return null;
+            var least = Math.Max(0, charge.Net - Tolerance(nights));
+            return (Rate(least), Rate(charge.Net + Tolerance(nights)), bearing / 366 / nights);
+
+            long Rate(long cents) => Rates.Portion(cents * PartsOfBp, Rates.UnitsPerCent * 366, bearing);
+        }
+
+        /// <summary>Whether what was held on some nights would have been paid something at the least rate that is told of.</summary>
+        public bool IsWorthPaying(DateOnly from, DateOnly to) => Cents(Units(from, to, null, rates: [new(from, LeastPaidBp)])) > 0;
+
         public IReadOnlyList<Stretch> Stretches(DateOnly from, DateOnly to, Charge charge)
         {
             var stretches = new List<Stretch>();

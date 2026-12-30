@@ -1,6 +1,7 @@
 using System.Globalization;
 using Prospera.Contracts.V1;
 using Prospera.Server.Loans;
+using Prospera.Server.Savings;
 
 namespace Prospera.Server.Web;
 
@@ -104,12 +105,22 @@ internal static class ChangeText
                 return new($"put back the rates and offset accounts {name} had before the bank's notes were used", NotedLines(change));
             case LoanNotesGrpcService.Dismissed:
                 return new($"chose not to be offered the rates in the bank's notes for {name}", []);
+            case PaidRatesGrpcService.Used:
+                return new($"took the rate {name} has paid for the forecast", PaidLines(change));
+            case PaidRatesGrpcService.Undone:
+                return new($"put back the rate the forecast had for {name}", PaidLines(change));
+            case PaidRatesGrpcService.Dismissed when fields.ContainsKey(PaidRatesGrpcService.StillPaid):
+                return new($"said that the interest {name} is still paid is right", []);
+            case PaidRatesGrpcService.Dismissed:
+                return new($"chose to keep the forecast's rate for {name} as it is", []);
             case "terms_removed":
                 return new($"removed the forecast terms of {name}", Lines(change));
             case "rental_changed":
                 return new($"changed the rental details of {name}", Lines(change));
             case "rental_removed":
                 return new($"removed the rental details of {name}", Lines(change));
+            case "changed" when fields.Count == 1 && fields.TryGetValue(PaidRatesGrpcService.NoInterest, out var none):
+                return new(none.HasNewValue ? $"said that {name} is paid no interest" : $"said that {name} is paid interest", []);
             case "changed" when fields.Count == 1 && fields.TryGetValue("in_budget", out var inBudget):
                 return new(inBudget.NewValue == "Yes" ? $"put {name} in its owners' budget" : $"took {name} out of the budgets", []);
             default:
@@ -344,6 +355,9 @@ internal static class ChangeText
     private static IReadOnlyList<ChangeLine> NotedLines(Change change) =>
         [.. change.Fields.Where(f => f.Field is not (RecordedRates.BankField or RecordedOffsets.BankField or RecordedOffsets.Field or RecordedOffsets.KindsField or RecordedOffsets.TakenField)).Select(Line)];
 
+    /// <summary>Without the rate that was shown, which is only kept to know what somebody has answered.</summary>
+    private static IReadOnlyList<ChangeLine> PaidLines(Change change) => [.. change.Fields.Where(f => f.Field != PaidRatesGrpcService.Field).Select(Line)];
+
     private static ChangeLine Line(ChangedField field) =>
         new(Label(field.Field), field.HasOldValue ? Show(field.Field, field.OldValue) : null, field.HasNewValue ? Show(field.Field, field.NewValue) : null);
 
@@ -355,6 +369,7 @@ internal static class ChangeText
         "source" => "Balance source",
         "opening_date" => "Opening date",
         "opening_balance_cents" => "Opening balance",
+        PaidRatesGrpcService.NoInterest => "Paid no interest",
         "closed_on" => "Closing date",
         "sign_in" => "Sign-in",
         "amount_cents" => "Amount",

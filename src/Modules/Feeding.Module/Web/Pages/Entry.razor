@@ -39,7 +39,7 @@
             // Any one of several foods eaten together opens them all. Its own page is a press further, and says so in its address.
             if (sent is null && !Alone && await Sittings.TogetherAsync(Kind, Id, Context.RequestAborted) is { } all)
             {
-                Nav.NavigateTo((at.Day is null ? at with { Day = DateOnly.ParseExact(all.Date, "yyyy-MM-dd") } : at).Url(Sittings.Address(all.Id)));
+                Nav.NavigateTo(at.With(DateOnly.ParseExact(all.Date, "yyyy-MM-dd"), Home.Today).Url(Sittings.Address(all.Id)));
                 return;
             }
 
@@ -52,7 +52,7 @@
 
         // Delete pressed twice: the first did it, so this one ends in the same place, with its undo.
         if (open is null && sent is { Form: "delete" }) open = new(new(new Dictionary<string, string>()), at.Day ?? Home.Today, null);
-        if (at.Day is null && open is not null) at = at with { Day = open.Day };
+        if (open is not null) at = at.With(open.Day, Home.Today);
         fields = sent is { Form: not "delete" } ? sent : open?.Fields ?? throw new ApiNotFoundException();
     }
 

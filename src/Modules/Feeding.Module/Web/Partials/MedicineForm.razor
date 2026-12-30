@@ -55,7 +55,7 @@
     /// <summary>Limits of a child's own still count once there's nobody else, so they're still here to be seen and changed.</summary>
     private bool Apart => Several || !IsNew && (Of.Posted.Ticked("asks_own") || new[] { "own_interval_hours", "own_max_doses", "own_period_hours", "own_notes" }.Any(f => Of.Posted[f].Length > 0));
     private string Them => Several ? name : "this child";
-    private bool IsNew => Of.Action?.EndsWith("/new", StringComparison.Ordinal) == true;
+    private bool IsNew => Of.Adding;
     private RenderFragment Given => @<label class="pick"><input type="checkbox" name="active" value="true" checked="@Of.Posted.Ticked("active")" />@(Several ? $"Given to {name} now" : "Given now")</label>;
 
     protected override async Task OnInitializedAsync()

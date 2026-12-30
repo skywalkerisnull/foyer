@@ -1,3 +1,5 @@
+using Prospera.Server.Infrastructure;
+
 namespace Prospera.Server.Imports.Parsing;
 
 /// <summary>What a bank file holds, in the file's order.</summary>
@@ -10,6 +12,13 @@ public sealed record ParsedFile(IReadOnlyList<ParsedRow> Rows, IReadOnlyList<Pro
     /// single row has nothing to be checked against. They are then good enough to check an account by, which only says something.
     /// </summary>
     public bool Settles { get; init; } = true;
+
+    /// <summary>
+    /// What the bank says that the account held after the last row, and that row's day. Null when it says nothing, when a row couldn't be read, as its balances may then join up wrongly, or when
+    /// no account can hold as much.
+    /// </summary>
+    public (long Cents, DateOnly On)? LastBalance =>
+        Problems.Count == 0 && Rows.Count > 0 && ClosingBalanceCents is { } cents and >= -Fields.MaxCents and <= Fields.MaxCents ? (cents, Rows.Max(r => r.Date)) : null;
 
     /// <summary>What the file says about the account these rows are from.</summary>
     public FileAccount Account { get; init; } = FileAccount.Unknown;

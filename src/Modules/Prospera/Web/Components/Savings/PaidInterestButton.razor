@@ -1,0 +1,9 @@
+@* Says that an account is paid no interest, or takes that back. *@
+<PostButton Action="@($"/prospera/accounts/{Account.Id}/interest")" Label="@(Account.NoInterest ? "It's paid interest" : "It's paid no interest")" Quiet="true">
+    <input type="hidden" name="version" value="@Account.Version" />
+    <input type="hidden" name="paid" value="@(Account.NoInterest ? "true" : "false")" />
+</PostButton>
+
+@code {
+    [Parameter, EditorRequired] public Account Account { get; set; } = null!;
+}

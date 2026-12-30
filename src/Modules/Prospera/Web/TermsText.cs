@@ -34,6 +34,7 @@ internal static class TermsText
     public static string Without(Account account, Assumptions assumed) => account.Kind.Terms() switch
     {
         TermsKind.Loan => "Without its rate and term, the forecast can only make a rough guess at when this loan is paid off and what it costs. This is the most useful detail to add.",
+        TermsKind.Savings when account.Kind == AccountKind.Offset => "The forecast counts no interest on it. Add a rate if it is paid some on the days it isn't linked to a loan.",
         TermsKind.Savings => "Without its rate, the forecast can't work out the interest it earns.",
         TermsKind.Card => "Without how it is paid, the forecast can't follow what is owed on this card.",
         _ => Assumed(account.Kind, assumed) is { } rate

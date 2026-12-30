@@ -68,6 +68,9 @@ public sealed partial record TimelineAt(DateOnly? From, DateOnly? Day, int Days,
         return (last.DayNumber - first.DayNumber < Most ? first : last.AddDays(1 - Most), last);
     }
 
+    /// <summary>With a day in it, for the way back from an entry: as it is when it's shown already, so that what was being looked at stays. A day that isn't shown is gone to.</summary>
+    public TimelineAt With(DateOnly day, DateOnly today) => Day is null && Shown(today) is var (first, last) && (day < first || day > last) ? this with { Day = day } : this;
+
     public bool Has(EntryKind kind) => Kinds.Count == 0 || Kinds.Contains((int)kind);
 
     /// <summary>To the timeline, or to one entry of it that leads back.</summary>

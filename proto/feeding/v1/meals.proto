@@ -92,6 +92,8 @@ message Meal {
   bool named_reacted = 12;
   // Read only. As Food's, of any food in it.
   bool within_reacted = 13;
+  // Read only. As last_given: the first day it was given, YYYY-MM-DD.
+  string first_given = 15;
 }
 
 message ListMealsRequest { bool show_deleted = 1; int32 baby_id = 2; }

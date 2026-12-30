@@ -28,7 +28,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GetByText("Rules and doses").ClickAsync();
         await visit.LooksRightAsync($"glance-medicines-{width}");
         await page.GetByRole(AriaRole.Link, new() { Name = "Give Panadol" }).ClickAsync();
-        await page.Locator("#log").GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
+        await Button(page.Locator("#log"), "Save").ClickAsync();
         await Expect(page.Locator("#medicines [data-medicine]")).ToContainTextAsync("Wait until");
         await Expect(page.Locator("#medicines .dosed")).ToContainTextAsync("2 of 4 in 24h, next in");
         // Still open after it was redrawn.
