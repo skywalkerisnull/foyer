@@ -12,6 +12,8 @@
 
   function fmt(ms) {
     var s = Math.max(0, Math.ceil(ms / 1000));
+    // Over days a clock to the second is no use, and nor is the screen staying on.
+    if (s >= 36 * 3600) return "about " + Math.round(s / 86400) + " days";
     var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
     var mm = (h > 0 && m < 10 ? "0" : "") + m, ss = (sec < 10 ? "0" : "") + sec;
     return (h > 0 ? h + ":" : "") + mm + ":" + ss;
@@ -51,7 +53,7 @@
       var time = li.querySelector(".cook-timeline__time"), title = li.querySelector(".row__title"), sub = li.querySelector(".row__sub");
       return {
         li: li, start: start, end: start + Number(li.getAttribute("data-minutes") || 0) * 60000,
-        time: time ? time.textContent.trim() : "", title: title ? title.textContent.trim() : "", sub: sub ? sub.textContent.trim() : ""
+        day: li.getAttribute("data-day") || "", time: time ? time.textContent.trim() : "", title: title ? title.textContent.trim() : "", sub: sub ? sub.textContent.trim() : ""
       };
     });
     if (rows.length === 0) return;
@@ -80,11 +82,11 @@
       if (next >= 0) {
         var row = rows[next];
         timer.classList.add("timer--running"); timer.classList.remove("timer--done");
-        text(timer.querySelector("[data-next-label]"), "Next, at " + row.time);
+        text(timer.querySelector("[data-next-label]"), "Next, " + (row.day ? row.day + ", " : "at ") + row.time);
         text(timer.querySelector("[data-next-title]"), row.title);
         text(timer.querySelector("[data-next-left]"), fmt(row.start - now));
         text(timer.querySelector("[data-next-sub]"), row.sub);
-        keepAwake();
+        if (row.start - now < 36 * 3600000) keepAwake();
       } else {
         timer.classList.remove("timer--running"); timer.classList.add("timer--done");
         ["[data-next-label]", "[data-next-left]", "[data-next-sub]"].forEach(function (s) { var el = timer.querySelector(s); if (el) el.remove(); });

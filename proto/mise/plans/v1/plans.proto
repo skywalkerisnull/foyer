@@ -393,6 +393,8 @@ message MealPart {
   string meal_date = 15;
   MealSlot meal_slot = 16;
   string meal_title = 17;
+  // The recipe cooked: the meal's own, or the one that finishes a freezer meal.
+  string recipe_id = 18;
 }
 
 // A meal placed on a day's slot: a recipe, a freezer meal, leftovers or takeaway.

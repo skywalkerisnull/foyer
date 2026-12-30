@@ -11,7 +11,7 @@ else if (Model.CanFinishNow)
 }
 else if (Model.Step > 0 && Model.CanComplete(Model.Step))
 {
-    <CookForm Action="@($"{Model.Base}/steps/{Model.Step}/complete")" Back="@Model.BackUrl" Class="cook-next-form"><input type="hidden" name="next" value="1" /><Button Size="Size" id="@Id">@Text<Icon Name="Icon" Size="18" /></Button></CookForm>
+    <CookForm Action="@($"{Model.Base}/steps/{Model.Step}/complete")" Back="@Model.BackUrl" Class="cook-next-form"><input type="hidden" name="next" value="1" /><Button Size="Size" id="@Id">@(Model.StopsHere ? "Done for now" : Text)<Icon Name="@(Model.StopsHere ? IconName.Check : Icon)" Size="18" /></Button></CookForm>
 }
 else
 {

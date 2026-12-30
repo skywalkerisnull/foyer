@@ -32,6 +32,12 @@ public sealed class StartCookingQuery
     [FromQuery(Name = "serve")] public string? Serve { get; set; }
     /// <summary>When "now" was pressed (ISO UTC), pinned so a reload keeps the same timeline.</summary>
     [FromQuery(Name = "started")] public string? Started { get; set; }
+    /// <summary>The day to eat (yyyy-MM-dd), for what's cooked over days.</summary>
+    [FromQuery(Name = "on")] public string? On { get; set; }
+    /// <summary>"Where are you up to?": the part to start at (<see cref="CookPlanPart.Number"/>); missing: the first not done.</summary>
+    [FromQuery(Name = "part")] public string? Part { get; set; }
+    /// <summary>The planned meal's own early part (<see cref="MealPart.Number"/>) the plan was tapped on: which of the sheet's that is, <see cref="Part"/> says from then on.</summary>
+    [FromQuery(Name = "early")] public string? Early { get; set; }
     /// <summary>1 = the sheet's "Start cooking" without JavaScript: the "Ready to start" confirmation.</summary>
     [FromQuery(Name = "start")] public int? Start { get; set; }
     /// <summary>Who's ticked under "Who's cooking" (person ids).</summary>
@@ -91,7 +97,7 @@ public sealed class StartCookingQuery
         {
             Eater = Many(form, "eater"), EatersPosted = One(form, "eaters_posted"), Servings = One(form, "servings"), Makes = One(form, "makes"), Pick = Many(form, "pick"), PicksPosted = One(form, "picks_posted"), Kg = One(form, "kg"),
             DishPick = Many(form, "dpick"), DishPicksPosted = Many(form, "dpicks_posted"),
-            Doneness = One(form, "doneness"), When = One(form, "when"), Serve = One(form, "serve"), Started = One(form, "started"),
+            Doneness = One(form, "doneness"), When = One(form, "when"), Serve = One(form, "serve"), Started = One(form, "started"), On = One(form, "on"), Part = One(form, "part"), Early = One(form, "early"),
             Cook = Many(form, "cook"), CooksPosted = One(form, "cooks_posted"), Extra = One(form, "extra"), Entry = One(form, "entry"),
             Week = One(form, "week"), DishesPosted = One(form, "dishes_posted"), Dishes = One(form, "dishes"),
             With = Many(form, "with"), Saved = One(form, "saved"), Add = One(form, "add"), Drop = One(form, "drop"), WithPick = Many(form, "wpick"),
@@ -132,6 +138,12 @@ public sealed record StartCookingChoices(IReadOnlyList<string> Eating, bool Eate
     public IngredientPicks? Picks { get; init; }
     /// <summary>The sheet showed the pick groups.</summary>
     public bool PicksPosted { get; init; }
+    /// <summary>It's cooked over days (ADR-0010): the sheet asks which day to eat, and where you're up to.</summary>
+    public bool OverDays { get; init; }
+    /// <summary>The day to eat, when <see cref="OverDays"/>.</summary>
+    public DateOnly On { get; init; }
+    /// <summary>The part to start at; 0 when nobody has said.</summary>
+    public int Part { get; init; }
 
     /// <summary>Whether the sheet's checkbox for <paramref name="line"/> is ticked.</summary>
     public bool Picked(Ingredient line, IReadOnlyList<Ingredient> group) => IngredientPicking.Uses(line, group, Picks);
@@ -229,6 +241,16 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>Every "Cook with…" roast has a weight that is one, so the plan can be worked out.</summary>
     public bool WithReady => With.All(d => !d.NeedsWeight || d.Grams > 0);
 
+    /// <summary>The parts it's cooked in, when that's over days: "Where are you up to?".</summary>
+    public IReadOnlyList<CookPlanPart> Parts => Plan?.Parts.Count > 1 ? Plan.Parts : [];
+
+    /// <summary>The part it starts at: the one chosen, else the first the plan has left to do.</summary>
+    public int StartsAt => Parts.Count == 0 ? 0 : Choices.Part > 0 ? Choices.Part
+        : (Parts.LastOrDefault(p => p.StartTime.ToDateTimeOffset() <= Plan!.StartTime.ToDateTimeOffset()) ?? Parts[0]).Number;
+
+    /// <summary>"Make the dough", "Thick crust: Make the dough", "The last part".</summary>
+    public static string PartLabel(CookPlanPart part) => (part.Dish.Length > 0 ? part.Dish + ": " : "") + WaitText.PartName(part);
+
     /// <summary>The planned meal being cooked, when the sheet cooks one (<see cref="StartCookingChoices.EntryId"/>).</summary>
     public MealEntry? Entry { get; init; }
 
@@ -265,7 +287,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var request = new StartCookSessionRequest
         {
             RecipeId = Recipe.Id, MealEntryId = Choices.EntryId ?? "", Servings = r.Servings, ExtraToFreeze = r.Extra, WeightGrams = r.WeightGrams,
-            Doneness = r.Doneness, OnlyThisRecipe = Choices.OnlyThis, Picks = Choices.Picks,
+            Doneness = r.Doneness, OnlyThisRecipe = Choices.OnlyThis, Picks = Choices.Picks, StartPart = StartsAt,
         };
         if (r.ServeTime is { } serve) request.ServeTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(serve);
         if (r.StartTime is { } start) request.StartTime = Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(start);
@@ -373,6 +395,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             }
         }
 
+        if (c.OverDays) Add("on", Weeks.ToText(c.On));
+        if (c.Part > 0) Add("part", c.Part.ToString(CultureInfo.InvariantCulture));
         var w = when ?? c.When;
         Add("when", w);
         if (w == "at") Add("serve", c.Serve);
@@ -387,6 +411,10 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var week = Weeks.TryParse(entry.Date, out var date) ? $"&week={Weeks.ToText(date)}" : "";
         return $"/mise/recipes/{Uri.EscapeDataString(CookRecipeId(entry))}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(entry.Id)}{week}";
     }
+
+    /// <summary>The start sheet for one early part of a planned meal.</summary>
+    public static string PrepUrl(MealPart part, bool fragment = false) =>
+        $"/mise/recipes/{Uri.EscapeDataString(part.RecipeId)}/{(fragment ? "_prep" : "prep")}?entry={Uri.EscapeDataString(part.EntryId)}&week={part.MealDate}&early={part.Number}";
 
     /// <summary>
     /// The recipe cooking a meal cooks (the client side of <c>MealCooking.RecipeToCook</c>): a recipe meal's own, a freezer
@@ -418,7 +446,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>Reads the sheet's choices (pure). Nobody ticked is nobody; a serve time already gone is tomorrow;
     /// "now" without a pinned start pins one only when starting.</summary>
     public static StartCookingChoices Resolve(StartCookingQuery q, Recipe recipe, RoastProfile? profile, IReadOnlyList<Person> people,
-        DateTimeOffset now, TimeZoneInfo zone, MealEntry? entry = null, CookWays? ways = null)
+        DateTimeOffset now, TimeZoneInfo zone, MealEntry? entry = null, CookWays? ways = null, bool overDays = false)
     {
         ways ??= CookWays.Usual;
         var errors = new Dictionary<string, string>();
@@ -481,26 +509,36 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var localToday = DateOnly.FromDateTime(local.DateTime);
         // A meal with a serve time, on a day not yet gone, is served then: that day is the sheet's, and (until it's
         // past) "Eat at a set time" at its time is the default, even after the evening's cut-off. The address still wins.
-        var mealDay = entry is not null && ServeTimes.TryParse(entry.ServeTime, out var entryTime) && entryTime is { } mealTime
+        // Over days the day matters too, whether or not the meal has a time of its own, and the sheet asks for it.
+        var usual = entry is null ? ways.EatAt : MealParts.Usually(entry.Slot, ways.EatAt);
+        var mealDay = overDays && entry is not null && Weeks.TryParse(entry.Date, out var longDate) && longDate >= localToday
+            ? (Date: longDate, Time: ServeTimes.TryParse(entry.ServeTime, out var longTime) && longTime is { } lt ? lt : usual)
+            : entry is not null && ServeTimes.TryParse(entry.ServeTime, out var entryTime) && entryTime is { } mealTime
             && Weeks.TryParse(entry.Date, out var entryDate) && entryDate >= localToday ? (Date: entryDate, Time: mealTime) : ((DateOnly Date, TimeOnly Time)?)null;
         var mealAhead = mealDay is { } m && AtLocal(m.Date, m.Time, zone) > now;
         var when = q.When is "now" or "at" ? q.When
             : mealAhead ? "at"
+            : overDays ? "now"
             : local.TimeOfDay < ways.EatAt.ToTimeSpan() ? "at" : "now";
         var serveText = !string.IsNullOrWhiteSpace(q.Serve) ? q.Serve.Trim()
             : mealDay is { } md ? ServeTimes.ToText(md.Time)
             : ServeTimes.ToText(ways.EatAt);
         DateTimeOffset? serveTime = null, startTime = null;
         var tomorrow = false;
+        var on = overDays && Weeks.TryParse(q.On, out var chosen) ? chosen : mealDay?.Date ?? localToday;
         string? pin = null, started = null;
         if (when == "at")
         {
             if (TimeOnly.TryParseExact(serveText, ["HH:mm", "H:mm", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var at))
             {
                 serveText = at.ToString("HH:mm", CultureInfo.InvariantCulture);
-                var day = mealDay?.Date ?? localToday;
+                var day = overDays ? on : mealDay?.Date ?? localToday;
                 var serve = AtLocal(day, at, zone);
-                if (serve <= now)
+                if (overDays && serve <= now)
+                {
+                    errors["serve"] = "That's gone by: choose a day and time to come.";
+                }
+                else if (serve <= now)
                 {
                     serve = AtLocal(day.AddDays(1), at, zone);
                     tomorrow = true;
@@ -531,6 +569,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             Cooking = cooking, CooksPosted = cooksPosted, Extra = extra, EntryId = entry?.Id, Week = entry is null ? null : q.Week,
             OnlyThis = entry is not null && q.DishesPosted == "1" && q.Dishes != "1",
             AsWritten = asWritten, EatersServings = eatersAuto,
+            OverDays = overDays, On = on, Part = overDays && int.TryParse(q.Part, NumberStyles.None, CultureInfo.InvariantCulture, out var part) && part is >= 1 and <= 100 ? part : 0,
             Picks = PicksOf(q, recipe, entry), PicksPosted = q.PicksPosted is "1" or "true" && IngredientPicking.HasGroups(recipe.Ingredients),
         };
     }
@@ -664,10 +703,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var profile = recipe.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;
         var people = await api.ListPeopleAsync(ct);
         var entry = await FindEntryAsync(api, q, recipe.Id, now, zone, ct);
-        var choices = Resolve(q, recipe, profile, people, now, zone, entry, ways);
-        var errors = new Dictionary<string, string>(choices.Errors);
-        if (q.Error is { Length: > 0 } error) errors[""] = error.Length > 300 ? error[..300] : error;
-        IReadOnlyList<MealEntry> dishEntries = entry is null || choices.EntryId is null ? []
+        IReadOnlyList<MealEntry> dishEntries = entry is null ? []
             : [.. DishText.Order((await api.GetWeekAsync(entry.Date, ct)).Entries.Where(e => e.WithEntryId == entry.Id && e.Kind == MealKind.Recipe && e.RecipeId.Length > 0 && !e.Cooked))];
         IReadOnlyList<string> dishes = [.. dishEntries.Select(e => e.RecipeTitle)];
         var dishRecipes = new List<(MealEntry, Recipe)>();
@@ -683,7 +719,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         IReadOnlyList<WithDish> with = [];
         IReadOnlyList<SavedWithChoice> savedWith = [];
         IReadOnlyList<SelectOption> sides = [];
-        if (choices.EntryId is null)
+        if (entry is null)
         {
             var saved = await api.ListSavedMealsAsync(ct);
             var withRecipes = new List<(Recipe, RoastProfile?)>();
@@ -694,17 +730,23 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             }
 
             with = ResolveWith(q, withRecipes, ways.Liked);
-            foreach (var dish in with)
-            {
-                if (dish.WeightError is { } wrong) errors[$"with:{dish.Recipe.Id}"] = wrong;
-            }
-
             var withIds = with.Select(d => d.Recipe.Id).ToList();
             savedWith = SavedWithChoices(recipe.Id, saved, withIds);
             var chosen = withIds.Append(recipe.Id).ToHashSet(StringComparer.Ordinal);
             sides = [new SelectOption("", "Choose a recipe"), .. (await api.ListRecipesAsync(null, ct)).Recipes.Where(r => !chosen.Contains(r.Id))
                 .OrderBy(r => r.Title, StringComparer.CurrentCultureIgnoreCase).Select(r => new SelectOption(r.Id, r.Title))];
         }
+
+        var overDays = LongWait.Splits(recipe) || with.Any(d => LongWait.Splits(d.Recipe))
+            || (!(q.DishesPosted == "1" && q.Dishes != "1") && dishRecipes.Any(d => LongWait.Splits(d.Item2)));
+        var choices = Resolve(q, recipe, profile, people, now, zone, entry, ways, overDays);
+        var errors = new Dictionary<string, string>(choices.Errors);
+        if (q.Error is { Length: > 0 } error) errors[""] = error.Length > 300 ? error[..300] : error;
+        foreach (var dish in with)
+        {
+            if (dish.WeightError is { } wrong) errors[$"with:{dish.Recipe.Id}"] = wrong;
+        }
+
         CookSession? running = null;
         if (choices.EntryId is { } entryId)
         {
@@ -717,15 +759,23 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             try
             {
                 // Extra to freeze scales the whole recipe (the plan is for servings + extra).
-                plan = await api.GetCookPlanAsync(recipe.Id, r.Servings + r.Extra, r.WeightGrams, r.Doneness, r.ServeTime, r.StartTime, ct,
+                Task<CookPlan> PlanAsync(int part) => api.GetCookPlanAsync(recipe.Id, r.Servings + r.Extra, r.WeightGrams, r.Doneness, r.ServeTime, r.StartTime, ct,
                     choices.OnlyThis ? null : choices.EntryId, r.Servings, choices.Picks, choices.OnlyThis ? null : PicksFor(dishPicks),
-                    [.. with.Select(d => d.Request())]);
+                    [.. with.Select(d => d.Request())], part);
+                plan = await PlanAsync(choices.Part);
+                // Tapped on the plan: its own number there is its place among this recipe's parts in the whole meal's.
+                if (choices.Part == 0 && int.TryParse(q.Early, NumberStyles.None, CultureInfo.InvariantCulture, out var early) && early > 0
+                    && plan.Parts.Where(p => p.WaitEndTime is not null && (p.Dish.Length == 0 || p.Dish == recipe.Title)).ElementAtOrDefault(early - 1) is { } tapped)
+                {
+                    choices = choices with { Part = tapped.Number };
+                    plan = await PlanAsync(tapped.Number);
+                }
             }
             catch (ApiValidationException e)
             {
                 foreach (var (field, message) in e.Fields)
                 {
-                    errors[field switch { "weight_grams" => "kg", "serve_time" or "start_time" => "serve", "extra_dishes" => "", _ => field }] = message;
+                    errors[field switch { "weight_grams" => "kg", "serve_time" or "start_time" => "serve", "extra_dishes" or "start_part" => "", _ => field }] = message;
                 }
 
                 if (e.Fields.Count == 0) errors[""] = e.Message;

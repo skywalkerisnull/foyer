@@ -11,7 +11,7 @@
         <Button Href="/mise/cook" Variant="ButtonVariant.Secondary" Icon="IconName.ChevronLeft" id="d-leave">Leave cook mode</Button>
         <div class="cook-toolbar__title">
             <h1 class="t-h1">@Model.Session.Title</h1>
-            <span class="meta"><span>@CookText.Portions(Model.Session)</span>@if (Model.Plan.ServeTime is { } serve){<span>Eat @CookPlanText.Clock(serve.ToDateTimeOffset(), Model.Zone)</span>}</span>
+            <span class="meta"><span>@CookText.Portions(Model.Session)</span>@if (Model.Plan.ServeTime is { } serve){<span>Eat @WaitText.When(serve.ToDateTimeOffset(), Model.Zone, Model.Plan)</span>}</span>
         </div>
         <LiveChip Cooks="Model.Cooks" />
     </header>
@@ -39,6 +39,10 @@
                         <CookClaim Model="Model" Step="step" Prefix="d-" />
                     </div>
                     <p class="step__text cook-current__text">@step.Text</p>
+                    @if (Model.StopsHere)
+                    {
+                        <p class="muted"><span class="rule"><Icon Name="IconName.Timer" Size="14" />@WaitText.Length(step.Timing)</span>@if (step.WaitEndTime is { } until){<text> Then stop here. The next part is @WaitText.When(until.ToDateTimeOffset(), Model.Zone, Model.Plan).</text>}</p>
+                    }
                     @if (step.Minutes > 0 || uses.Length > 0)
                     {
                         <div class="cook-current__meta">

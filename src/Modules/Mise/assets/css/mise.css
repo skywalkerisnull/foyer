@@ -625,6 +625,8 @@ dialog.panel-dialog { overflow: hidden; }
 .steps-editor__row > .rule-picker { grid-area: rule; }
 .steps-editor__actions { grid-area: actions; display: flex; gap: var(--s1); justify-content: flex-end; }
 .steps-editor__add { align-self: flex-start; }
+/* "Sounds like it waits 2 to 3 days in the fridge": offered under a step, never done by itself. */
+.steps-editor__offer { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .rule-picker > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
 .rule-picker > summary::-webkit-details-marker { display: none; }
 .rule-picker > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-pill); }
@@ -632,9 +634,10 @@ dialog.panel-dialog { overflow: hidden; }
 .rule-picker__head { display: flex; flex-direction: column; gap: 2px; }
 .rule-picker__head > .t-h3 { margin: 0; }
 .rule-picker .segmented--radios label { font-size: 14px; white-space: nowrap; padding: 0 4px; }
-.rule-picker__fixed, .rule-picker__perkg, .rule-picker__guide { display: none; }
+.rule-picker__fixed, .rule-picker__perkg, .rule-picker__guide, .rule-picker__wait { display: none; }
 .rule-picker:has(input[value="Fixed"]:checked) .rule-picker__fixed,
 .rule-picker:has(input[value="PerKg"]:checked) .rule-picker__perkg,
+.rule-picker:has(input[value="LongWait"]:checked) .rule-picker__wait,
 .rule-picker:has(input[value="RoastGuide"]:checked) .rule-picker__guide { display: flex; flex-direction: column; gap: var(--s3); }
 .rule-picker:has(input[value="PerKg"]:checked) .rule-picker__perkg { display: grid; }
 .rule-picker__perkg > .field__hint { grid-column: 1 / -1; margin: 0; }
@@ -703,6 +706,23 @@ ul.list { list-style: none; margin: 0; padding: 0; }
 /* "Serve at" on a planned meal: the time box and its buttons on one line. */
 .serve-time { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .serve-time__input { width: auto; min-width: 7.5em; }
+.cook-timeline__day { padding: var(--s3) 0 0; border-bottom: 0; }
+.start-sheet__parts { border: 0; margin: 0; padding: 0; min-width: 0; }
+.cook-resting { display: flex; flex-direction: column; gap: var(--s4); }
+.cook-steplist__part { list-style: none; padding: var(--s3) 0 0; }
+.cook-resting-card .cook-now__end { flex-basis: 100%; }
+/* What's done ahead for a meal on a later day (ADR-0010). */
+.ahead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); padding: var(--s4); background: var(--card); border: 1.5px solid var(--border); border-radius: var(--r-md); }
+.ahead__what { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.tile__ahead { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; }
+.tile__ahead > .icon, .tile__ahead > svg, .part__late > svg, .meal-parts svg { flex: none; margin-top: 2px; }
+.tile__ahead--late, .part__late { color: var(--danger); }
+.part__late { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-weight: 600; }
+.part__when > summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+.part__on { width: auto; min-width: 10em; }
+.meal-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.meal-parts > li { display: flex; align-items: center; gap: 6px; }
+.meal-parts a { display: inline-flex; align-items: center; min-height: 44px; }
 .meal-serve { display: inline-flex; align-items: center; gap: 6px; }
 /* "Meat weight" on a planned roast: the kg box, the doneness and the buttons on one line; "2.9 kg · medium" in its meta. */
 .roast-weight { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -934,7 +954,12 @@ button.ing.cook-ing:focus-visible { outline: 3px solid var(--outline); outline-o
 /* The shelf sits under the board, so the days get the whole width; beside it only from 100rem, where both fit. */
 .plan-desk { display: flex; flex-direction: column; gap: var(--s6); }
 .board-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s4); }
-.board { grid-template-rows: 52px minmax(60px, auto) minmax(60px, auto) var(--snacks,) minmax(180px, auto) var(--supper,); }
+.board { grid-template-rows: 52px var(--ahead,) minmax(60px, auto) minmax(60px, auto) var(--snacks,) minmax(180px, auto) var(--supper,); }
+.board--ahead { --ahead: auto; }
+.board__ahead { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.board__part { display: flex; align-items: flex-start; gap: 4px; min-height: 44px; padding: 6px; border-radius: var(--r-sm); background: var(--tint); color: inherit; font-size: 14px; line-height: 1.3; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.board__part > svg { flex: none; margin-top: 1px; }
+.board__part--done { background: transparent; color: var(--muted); font-weight: 500; }
 .board--snacks { --snacks: minmax(60px, auto); }
 .board--supper { --supper: minmax(60px, auto); }
 .board__with, .tile__with { font-size: 14px; line-height: 1.35; overflow-wrap: break-word; }

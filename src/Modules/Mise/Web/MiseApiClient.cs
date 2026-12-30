@@ -401,9 +401,9 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<CookSession> ReleaseCookStepAsync(string id, int number, CancellationToken ct = default) =>
         SendAsync<CookSession>(HttpMethod.Post, $"{Session(id)}/steps/{number}:release", new ReleaseCookStepRequest { SessionId = id, Number = number }, ct);
 
-    public Task<CookSession> CompleteCookStepAsync(string id, int number, bool reopen, CancellationToken ct = default) =>
+    public Task<CookSession> CompleteCookStepAsync(string id, int number, bool reopen, CancellationToken ct = default, DateTimeOffset? at = null) =>
         SendAsync<CookSession>(HttpMethod.Post, $"{Session(id)}/steps/{number}:complete",
-            new CompleteCookStepRequest { SessionId = id, Number = number, Reopen = reopen }, ct);
+            new CompleteCookStepRequest { SessionId = id, Number = number, Reopen = reopen, DoneTime = at is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null }, ct);
 
     public Task<CookSession> TickCookIngredientAsync(string id, int index, bool ticked, CancellationToken ct = default) =>
         SendAsync<CookSession>(HttpMethod.Post, $"{Session(id)}/ingredients/{index}:tick",

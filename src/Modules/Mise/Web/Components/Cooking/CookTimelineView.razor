@@ -12,9 +12,9 @@
     @if (next is not null)
     {
         <section class="timer timer--running cook-view__timer" role="timer" aria-labelledby="next-heading" data-cook-timeline>
-            <span class="timer__label" data-next-label>Next, at @next.Time</span>
+            <span class="timer__label" data-next-label>Next, @(next.Day.Length > 0 ? next.Day + ", " : "at ")@next.Time</span>
             <h2 class="t-h1" id="next-heading" data-next-title>@next.Title</h2>
-            <span class="timer__time" data-next-left>in @Time.Format(MinutesUntil(next.Start))</span>
+            <span class="timer__time" data-next-left>in @(MinutesUntil(next.Start) is var left && left >= 36 * 60 ? WaitText.About(left) : Time.Format(left))</span>
             <span class="muted" data-next-sub>@next.Sub</span>
         </section>
     }
@@ -44,7 +44,7 @@
     </div>
 
     <section class="cook-view__section" aria-labelledby="timeline-heading">
-        <h2 class="section-title" id="timeline-heading">Timeline · serve @CookPlanText.Clock(plan.ServeTime.ToDateTimeOffset(), Zone)</h2>
+        <h2 class="section-title" id="timeline-heading">Timeline · serve @WaitText.When(plan.ServeTime.ToDateTimeOffset(), Zone, plan)</h2>
         <CookTimeline Rows="rows" Now="Now" Live="true" />
     </section>
 
@@ -78,5 +78,5 @@
 
     // Each method step's start, by position (the plan's steps follow the recipe's method).
     private IReadOnlyList<string> StepTimes(CookPlan plan) =>
-        plan.Steps.OrderBy(s => s.Number).Select(s => CookPlanText.Clock(s.StartTime.ToDateTimeOffset(), Zone)).ToList();
+        plan.Steps.OrderBy(s => s.Number).Select(s => WaitText.When(s.StartTime.ToDateTimeOffset(), Zone, plan)).ToList();
 }

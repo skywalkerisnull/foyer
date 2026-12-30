@@ -267,6 +267,7 @@ public sealed class CookSessionGrpcService(MiseDbContext db, CookSessionStore st
             {
                 var step = await StepAsync(id, StepNumber(plan, request.Number), ct);
                 var now = clock.GetUtcNow();
+                if (request.DoneTime?.ToDateTimeOffset() is { } was && was < now && was > now.AddDays(-LongWait.DaysAhead)) now = was;
                 var planned = plan.Steps[request.Number - 1];
                 var over = planned.Timing.Kind == Contracts.Recipes.V1.StepTimingKind.LongWait;
                 if (over) await PartDoneAsync(id, plan, planned.Part, request.Reopen ? null : now, me, ct);

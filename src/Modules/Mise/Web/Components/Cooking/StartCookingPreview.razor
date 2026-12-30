@@ -17,6 +17,11 @@
             <Alert><b>@CookPlanText.Scale(plan)</b>@(Model.Choices.Extra > 0 ? $" ({Model.ServesText})" : "")<br />@CookPlanText.Summary(plan, Model.Zone, Model.Today)</Alert>
         }
 
+        @if (WaitText.TooLong(plan) is { } tooLong)
+        {
+            <Alert Tone="AlertTone.Warn">@tooLong</Alert>
+        }
+
         @if (plan.LeftOut.Count > 0)
         {
             <Alert Tone="AlertTone.Warn">@HomeText.JoinAnd(plan.LeftOut) @(plan.LeftOut.Count == 1 ? "needs its" : "need their") own weight, so start @(plan.LeftOut.Count == 1 ? "it" : "them") separately.</Alert>
@@ -30,7 +35,7 @@
         <CookNeeds Plan="plan" />
 
         var profile = plan.Roast is not null ? Model.Profile : null;
-        @if (profile is not null || plan.Dishes.Count > 0 || plan.Heat.Count > 0)
+        @if (profile is not null || plan.Dishes.Count > 0 || plan.Heat.Count > 0 || plan.Parts.Count > 0)
         {
             <Card Variant="CardVariant.Plain" class="start-sheet__timeline" aria-labelledby="prep-timeline-title">
                 <div class="section-head">

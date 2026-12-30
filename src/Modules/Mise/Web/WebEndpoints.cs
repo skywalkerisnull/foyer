@@ -450,6 +450,24 @@ internal static class WebEndpoints
                 () => api.SetMealEntryServeTimeAsync(id, form.Clear == "1" ? "" : form.Serve ?? "", ct), ct);
         });
 
+        // An early part of a meal over several days ("Make the dough"): when it's done, and that it is (or, with undo, isn't). Anyone in the
+        // household may (the API checks), so these need only the fallback policy.
+        app.MapPost("/plan/entries/{id}/parts/{number:int}/move", async (string id, int number, [FromForm] PartForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, () => api.MoveMealPartAsync(id, number, form.Usual == "1" ? "" : form.On ?? "", form.At ?? "", ct), ct));
+        app.MapPost("/plan/entries/{id}/parts/{number:int}/done", async (string id, int number, [FromForm] PartForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, () => 
+            {
+                var at = CookEndpoints.Made(http);
+                if (form.On is { Length: > 0 } || form.At is { Length: > 0 })
+                {
+                    if (!Weeks.TryParse(form.On, out var day) || !ServeTimes.TryParse(form.At ?? "", out var time) || time is not { } clock)
+                        throw new ApiValidationException("Say which day it was done, and about when.", new Dictionary<string, string>());
+                    at = ServeTimes.At(day, clock, http.RequestServices.GetRequiredService<IZones>().Home);
+                }
+
+                return api.SetMealPartDoneAsync(id, number, form.Undo != "1", at, ct);
+            }, ct));
+
         // "Meat weight" on a planned roast (kg as typed: "2.9", "2,9", "2.9 kg"; doneness a Doneness name, e.g. "MediumRare");
         // clear takes both away. Anyone in the household may (the API checks), so it needs only the fallback policy.
         app.MapPost("/plan/entries/{id}/roast", async (string id, [FromForm] RoastWeightForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
@@ -1488,6 +1506,18 @@ internal static class WebEndpoints
         /// <summary>Typed servings; blank (or what who's eating works out to) follows who's eating. Text, as a blank box
         /// posts "servings=".</summary>
         public string? Servings { get; set; }
+    }
+
+    internal sealed class PartForm
+    {
+        public string? Date { get; set; }
+        /// <summary>The day it's done (yyyy-MM-dd) and the time ("HH:mm"); with "done", when it was, if not just now.</summary>
+        public string? On { get; set; }
+        public string? At { get; set; }
+        /// <summary>"1": back to where the plan would have it.</summary>
+        public string? Usual { get; set; }
+        /// <summary>"1": it isn't done after all.</summary>
+        public string? Undo { get; set; }
     }
 
     internal sealed class ServeTimeForm

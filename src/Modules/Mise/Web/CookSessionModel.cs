@@ -46,6 +46,21 @@ public sealed record CookSessionModel(CookSession Session, IReadOnlyList<Person>
     /// <summary>The next oven or air fryer change still to come, if the plan has one.</summary>
     public HeatChange? NextHeat => Plan.Heat.FirstOrDefault(h => h.Time.ToDateTimeOffset() > Now);
 
+    /// <summary>Between parts (ADR-0010): the step view says when the next one is instead of a step.</summary>
+    public bool Resting => Session.Resting && !Finished;
+
+    /// <summary>The part after the wait it's in; null for a recipe that ends in one.</summary>
+    public CookPlanPart? NextPart => Resting ? WaitText.NextPart(Plan) : null;
+
+    /// <summary>The step the next part starts at.</summary>
+    public CookStep? Resumes => NextPart is { } part ? Steps.FirstOrDefault(s => s.Part == part.Number && s.DoneByPersonId.Length == 0 && s.DoneTime is null) : null;
+
+    /// <summary>The wait it's in: the last one done.</summary>
+    public CookStep? Wait => Steps.LastOrDefault(s => s.WaitEndTime is not null && s.DoneTime is not null);
+
+    /// <summary>The viewer's step is a long wait: ticking it off is stopping there for now.</summary>
+    public bool StopsHere => Current?.Timing?.Kind == StepTimingKind.LongWait;
+
     public string TimelineUrl => $"{Base}/timeline";
 
     public CookPlan Plan => Session.Plan ?? new CookPlan();

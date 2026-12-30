@@ -156,7 +156,7 @@
                 <details class="shopping-meal__more" id="@($"dish-{entry.Id}")" data-keep-open>
                     <summary class="t-small">@(canChange ? "Change serves or freezer" : "Details")<span class="sr-only">: @entry.RecipeTitle</span></summary>
                     @foreach (var meal in dish.Meals) { @Day(meal, one) }
-                    @if (dish.ToCook.Count > 0)
+                    @if (dish.ToCook.Count > 0 && !dish.Meals.All(m => m.EarlyPartOnly))
                     {
                         // One for the dish, whatever days it's on.
                         var onlyFreezer = dish.ToCook.All(e => e.FreezerCook);
@@ -178,7 +178,7 @@
         </li>
     };
 
-    private static bool CanChange(ShoppingMeal meal) => meal.Entry.Kind == MealKind.Recipe && !meal.Entry.Cooked;
+    private static bool CanChange(ShoppingMeal meal) => meal.Entry.Kind == MealKind.Recipe && !meal.Entry.Cooked && !meal.EarlyPartOnly;
 
     private string FeedsText(MealEntry entry) =>
         entry.Kind == MealKind.Recipe ? ShoppingMealText.Feeds(entry, People) : ShoppingMealText.Eating(entry, People);
@@ -314,7 +314,7 @@
                 <li class="@(item.Answered ? "shopping-check__item shopping-check__item--answered" : "shopping-check__item")" data-check-key="@item.Key">
                     <div class="shopping-check__what">
                         <span class="row__title">@item.Name</span>
-                        <span class="row__sub shopping-check__where">@ShoppingCheckText.Where(item)</span>
+                        <span class="row__sub shopping-check__where">@ShoppingCheckText.Where(item)@(ShoppingMealText.NeededBy(item) is { Length: > 0 } by ? $" · {by.ToLowerInvariant()}" : "")</span>
                     </div>
                     <span class="item-amount t-num">@PlanView.FormatAmounts(item)</span>
                     <div class="shopping-check__answers" role="group" aria-label="@($"Do we have {item.Name}?")">
@@ -376,7 +376,7 @@
                 <CheckRow Dense="true" Checked="item.Checked" Auto="@(item.OnHand.Length > 0)" Title="@item.Name"
                           Sub="@(sub is null ? Sources(item) : sub.Length > 0 ? sub : null)" SubClass="item-sources"
                           CheckedLabel="@($"Need {item.Name} after all")" UncheckedLabel="@($"Already have {item.Name}")">
-                    <Trail><span class="item-amount t-num">@(amount ?? PlanView.FormatAmounts(item))</span></Trail>
+                    <Trail>@if (!item.Checked && ShoppingMealText.NeededBy(item) is { Length: > 0 } by) { <span class="chip chip--warn shopping-item__by">@by</span> }<span class="item-amount t-num">@(amount ?? PlanView.FormatAmounts(item))</span></Trail>
                 </CheckRow>
             </form>
             @if (item.Product is { } product)

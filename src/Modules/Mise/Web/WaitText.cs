@@ -1,7 +1,9 @@
 using System.Globalization;
 using Mise.Contracts.Cooking.V1;
+using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Cooking;
+using Mise.Server.Plans;
 
 namespace Mise.Server.Web;
 
@@ -40,6 +42,32 @@ public static class WaitText
         var name = Notifications.NotificationRules.InSentence(meal);
         return date == today ? $"today's {name}" : date > today && date <= today.AddDays(6) ? $"{date.ToString("dddd", Au)}'s {name}" : $"the {name} on {date.ToString("ddd d MMM", Au)}";
     }
+
+    /// <summary>"6:00 pm · 1 h 40 min, then about 3 days in the fridge".</summary>
+    public static string PartLine(MealPart part, TimeZoneInfo zone) =>
+        $"{CookPlanText.Clock(part.StartTime.ToDateTimeOffset(), zone)}{(part.Minutes > 0 ? $" · {Time.Format(part.Minutes)}" : "")}, then {About(part.WaitMinutes)}{Place(part.WaitPlace)}";
+
+    /// <summary>"about 3 days", or in hours under a day and a half.</summary>
+    public static string About(int minutes) => minutes < 36 * 60 ? $"about {One(Math.Max(1, (int)Math.Round(minutes / 60.0)) * 60)}" : $"about {One((int)Math.Round(minutes / 1440.0) * 1440)}";
+
+    /// <summary>When a part can start with its meal still on time: "Any time from Tue 5, 6:00 pm to Wed 6, 6:00 pm".</summary>
+    public static string Between(MealPart part, TimeZoneInfo zone)
+    {
+        string At(DateTimeOffset t) => $"{TimeZoneInfo.ConvertTime(t, zone).ToString("ddd d", Au)}, {CookPlanText.Clock(t, zone)}";
+        return $"Any time from {At(part.EarliestTime.ToDateTimeOffset())} to {At(part.LatestTime.ToDateTimeOffset())}.";
+    }
+
+    /// <summary>"Not ready by Saturday: Monday 11 at the soonest" when a meal was planned too late for its waits; null when it's in time.</summary>
+    public static string? TooLate(MealEntry meal) =>
+        Weeks.TryParse(meal.ReadyFrom, out var ready) && Weeks.TryParse(meal.Date, out var date) ? $"Not ready by {date.ToString("dddd", Au)}: {ready.ToString("dddd d", Au)} at the soonest" : null;
+
+    /// <summary>"Saturday 9, 4:12 pm" over days, else just the time.</summary>
+    public static string When(DateTimeOffset at, TimeZoneInfo zone, CookPlan plan) =>
+        plan.Parts.Count > 0 ? $"{CookPlanText.Dated(at, zone)}, {CookPlanText.Clock(at, zone)}" : CookPlanText.Clock(at, zone);
+
+    /// <summary>"Make the dough", or by itself "The first part", for the end of it: "Make the dough: done".</summary>
+    public static CookPlanPart? NextPart(CookPlan plan) =>
+        plan.Parts.FirstOrDefault(p => p.DoneTime is null && plan.Steps.Any(s => s.Part == p.Number && s.DoneByPersonId.Length == 0 && s.DoneTime is null));
 
     /// <summary>A part's own words: its name, else what its place says.</summary>
     public static string PartName(CookPlanPart part) => part.Name.Length > 0 ? part.Name : part.WaitEndTime is null ? "The last part" : part.Number == 1 ? "Start" : "Next part";

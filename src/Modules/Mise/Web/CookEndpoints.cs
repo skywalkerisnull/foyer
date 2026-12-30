@@ -96,7 +96,7 @@ internal static class CookEndpoints
             var finish = next && form["finish"].FirstOrDefault() == "1";
             return ActAsync(http, id, form, async (api, ct) =>
                 {
-                    var session = await api.CompleteCookStepAsync(id, n, reopen, ct);
+                    var session = await api.CompleteCookStepAsync(id, n, reopen, ct, Made(http));
                     // "Finish" on the last step: checked again here, as another cook may have started a timer or undone a step since.
                     if (!finish || !CookSessionModel.ReadyToFinish(session, n, http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow())) return session;
                     return await api.FinishCookSessionAsync(id, http.User.May(MisePolicies.Freezer) && session.MealEntryId.Length > 0, 0, 0, "", "", ct);
@@ -169,6 +169,11 @@ internal static class CookEndpoints
             return model is null ? Results.NotFound() : new RazorComponentResult<CookLive>(new { Model = model });
         }).RequireAuthorization(MisePolicies.Member);
     }
+
+    /// <summary>When something sent later was pressed (js/offline.js keeps it with the change); null for one pressed just now.</summary>
+    internal static DateTimeOffset? Made(HttpContext http) =>
+        http.Request.Headers.ContainsKey("X-Foyer-Change") && long.TryParse(http.Request.Headers["X-Foyer-Made"], out var ms) && ms is > 0 and < 253402300799999 && DateTimeOffset.FromUnixTimeMilliseconds(ms) is var at
+            && at < http.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow() ? at : null;
 
     private static RouteHandlerBuilder CookAction(this RouteHandlerBuilder builder) =>
         builder.RequireAuthorization(MisePolicies.Member).WithMetadata(new RequireAntiforgeryTokenAttribute());

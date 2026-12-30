@@ -49,7 +49,7 @@
 }
 else if (dinners.Count == 0 && options.Count == 0)
 {
-    var hasOthers = homeLine is not null || Day.Entries.Any(e => e.Status != MealEntryStatus.Candidate);
+    var hasOthers = homeLine is not null || Day.Parts.Count > 0 || Day.Entries.Any(e => e.Status != MealEntryStatus.Candidate);
     if (Model.CanPlan)
     {
         var href = hasOthers ? Model.DayUrl(Day.Date) : Model.AddUrl(Day.Date);
@@ -108,6 +108,14 @@ else if (dinners.Count == 0 && options.Count == 0)
 
     private RenderFragment Lines => __builder =>
     {
+        foreach (var part in Day.Parts)
+        {
+            <span class="@(part.DoneTime is null ? "t-small tile__ahead" : "t-small tile__ahead muted")"><Icon Name="@(part.DoneTime is null ? IconName.Timer : IconName.Check)" Size="16" /><span>@part.Title@(part.DoneTime is null ? "" : " · done")</span></span>
+        }
+        foreach (var late in dinners.Select(WaitText.TooLate).OfType<string>())
+        {
+            <span class="t-small tile__ahead tile__ahead--late"><Icon Name="IconName.Warning" Size="16" /><span>@late</span></span>
+        }
         foreach (var (slot, name) in PlanView.Slots.Where(s => s.Slot != MealSlot.Dinner))
         {
             foreach (var e in Day.Planned(slot))

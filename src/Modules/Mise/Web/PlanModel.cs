@@ -12,6 +12,9 @@ namespace Mise.Server.Web;
 /// <summary>One day of the plan: its entries (planned, options and skipped), ordered by slot, status and when they were added.</summary>
 public sealed record DayPlan(DateOnly Date, IReadOnlyList<MealEntry> Entries)
 {
+    /// <summary>What's done on this day for a meal on a later one (ADR-0010): "Make the dough for Saturday's pizza".</summary>
+    public IReadOnlyList<MealPart> Parts { get; init; } = [];
+
     public string Id => "d-" + DateText;
 
     public string DateText => Weeks.ToText(Date);
@@ -176,6 +179,10 @@ public sealed record PlanModel(
 /// <summary>Links into the plan's panels.</summary>
 public static class PlanLinks
 {
+    public static string Day(string weekStart, DateOnly date) => $"/mise/plan/{weekStart}/day/{Weeks.ToText(date)}";
+
+    public static string DayFragment(string weekStart, DateOnly date) => $"/mise/plan/{weekStart}/_day/{Weeks.ToText(date)}";
+
     public static string Add(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/add?date={Weeks.ToText(date)}&slot={(int)slot}";
 
     public static string AddFragment(string weekStart, DateOnly date, MealSlot slot) => $"/mise/plan/{weekStart}/_add?date={Weeks.ToText(date)}&slot={(int)slot}";
@@ -254,9 +261,16 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, 
         {
             var n = PlanView.Slots.Sum(s => Day.Planned(s.Slot).Count);
             var month = Day.Date.ToString("d MMMM", CultureInfo.GetCultureInfo("en-AU"));
-            return n == 0 ? $"{month} · nothing planned yet" : $"{month} · {(n == 1 ? "1 meal" : $"{n} meals")} planned";
+            return n == 0 && Day.Parts.Count > 0 ? month : n == 0 ? $"{month} · nothing planned yet" : $"{month} · {(n == 1 ? "1 meal" : $"{n} meals")} planned";
         }
     }
+
+    /// <summary>The cook under way (or resting) of each meal with parts on this day, by the meal's id.</summary>
+    public IReadOnlyDictionary<string, CookSession> Cooking { get; init; } = new Dictionary<string, CookSession>();
+
+    /// <summary>The cook under way of the meal a part is of (a dish's is its meal's).</summary>
+    public CookSession? CookingOf(MealPart part) => Cooking.GetValueOrDefault(part.EntryId)
+        ?? (Plan.Find(part.EntryId) is { WithEntryId.Length: > 0 } dish ? Cooking.GetValueOrDefault(dish.WithEntryId) : null);
 
     public static DayPanelModel From(PlanModel plan, DateOnly date, IReadOnlyDictionary<string, string> roastGuides) =>
         new(plan.WeekStart, plan.Days.Single(d => d.Date == date), plan.CanPlan, plan.MyName, plan, roastGuides);
@@ -283,7 +297,10 @@ public sealed record DayPanelModel(string WeekStart, DayPlan Day, bool CanPlan, 
             if (weighed) roasts[entry.Id] = new MealRoastChoice(profile);
         }
 
-        return From(plan, date, guides) with { PickLines = picks, Roasts = roasts };
+        var day = plan.Days.Single(d => d.Date == date);
+        var cooking = day.Parts.Count == 0 && day.Entries.All(e => e.Parts.Count == 0) ? []
+            : (await api.ListCookSessionsAsync(ct)).Where(s => s.MealEntryId.Length > 0).DistinctBy(s => s.MealEntryId).ToDictionary(s => s.MealEntryId);
+        return From(plan, date, guides) with { PickLines = picks, Roasts = roasts, Cooking = cooking };
     }
 }
 

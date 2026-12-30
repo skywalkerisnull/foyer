@@ -31,6 +31,10 @@
         <span class="board__with">@served</span>
     }
     <span class="board__sub">@MealText.Detail(Entry, Model.People.Count)@(MealText.ServeClock(Entry) is { } serveAt ? " · serve " + serveAt : "")</span>
+    @if (WaitText.TooLate(Entry) is { } late)
+    {
+        <Chip Variant="ChipVariant.Warn" Icon="IconName.Warning" class="board__late">@late</Chip>
+    }
     <StillNeeds RecipeId="@Entry.FinishRecipeId" Title="@Entry.FinishRecipeTitle" />
     @if (Entry.LeftoversPastFridge)
     {

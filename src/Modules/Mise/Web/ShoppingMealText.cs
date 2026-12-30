@@ -60,8 +60,12 @@ public static class ShoppingMealText
         MealKind.Takeaway => "Nothing to buy: takeaway",
         MealKind.Note => "Nothing to buy: no recipe",
         MealKind.Leftovers => Weeks.TryParse(meal.Entry.LeftoversSourceDate, out var source) ? $"Bought with {MealText.DayName(source)}'s meal" : "Nothing to buy",
+        _ when meal.EarlyPartOnly => "Only what's needed to start it",
         _ => meal.ServingsToBuy == 0 ? "Nothing to buy" : "",
     };
+
+    /// <summary>"Needed by Wed 16", for what an early part of a meal uses; empty otherwise.</summary>
+    public static string NeededBy(ShoppingItem item) => Weeks.TryParse(item.NeededBy, out var day) ? $"Needed by {day.ToString("ddd d", Au)}" : "";
 
     private static string Serves(int n) => n == 1 ? "1 serve" : $"{n} serves";
 

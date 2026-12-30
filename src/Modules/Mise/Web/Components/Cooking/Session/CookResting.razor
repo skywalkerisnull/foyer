@@ -1,0 +1,39 @@
+@* Between the parts of something cooked over days (ADR-0010): what it's waiting in, when the next part is and a way on. "Carry on" takes the next part's first
+   step, which wakes it; until then nothing rings and it's out of "Cooking now". *@
+<div class="cook-body cook-resting">
+    <section class="cook-finish__head" aria-labelledby="resting-h">
+        <h2 class="t-display" id="resting-h">@(Model.NextPart is null ? "All done but the wait" : "That's it for now")</h2>
+        @if (Model.Wait is { } wait)
+        {
+            <p class="muted">@wait.Text</p>
+            <p class="t-h3">@(Model.NextPart is null ? "Ready" : "Next"): @WaitText.When(wait.WaitEndTime.ToDateTimeOffset(), Model.Zone, Model.Plan)</p>
+        }
+        @if (Model.Resumes is { } next)
+        {
+            <p>@next.Text</p>
+        }
+        @if (WaitText.TooLong(Model.Plan) is { } tooLong)
+        {
+            <Alert Tone="AlertTone.Warn">@tooLong</Alert>
+        }
+    </section>
+    <p class="t-small muted">Your ticks are kept, and Mise reminds you when it's time.</p>
+    @if (Model.Resumes is { } step)
+    {
+        <CookForm Action="@($"{Model.Base}/steps/{step.Number}/claim")" Back="@Model.StepUrl(step.Number)" Block="true"><Button Size="UiSize.Lg" Block="true" Icon="IconName.Flame" id="carry-on">Carry on now</Button></CookForm>
+    }
+    else
+    {
+        <Button Href="@($"{Model.Base}/finish")" Size="UiSize.Lg" Block="true" id="carry-on">Finish</Button>
+    }
+    <Button Href="/mise/cook" Variant="ButtonVariant.Secondary" Size="UiSize.Lg" Block="true" id="back-to-cook">Back to Cook</Button>
+    @if (Model.Wait is { } last)
+    {
+        <CookForm Action="@($"{Model.Base}/steps/{last.Number}/complete")" Back="@Model.StepUrl(last.Number)" Block="true"><input type="hidden" name="reopen" value="true" /><Button Variant="ButtonVariant.Ghost" Block="true" id="not-yet">Not done with that part yet</Button></CookForm>
+    }
+    <Button Href="@($"{Model.Base}/steps?step={Model.Step}")" Variant="ButtonVariant.Ghost" Block="true" Icon="IconName.List" id="all-steps">All steps</Button>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
+}

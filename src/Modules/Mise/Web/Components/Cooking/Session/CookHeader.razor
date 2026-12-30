@@ -16,7 +16,7 @@
 @code {
     [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
 
-    private bool PhoneOnly => Model.View == CookView.Step && !Model.Finished;
+    private bool PhoneOnly => Model.View == CookView.Step && !Model.Finished && !Model.Resting;
 
     private string Title => Model.Finished ? Model.Session.Title : Model.View switch
     {

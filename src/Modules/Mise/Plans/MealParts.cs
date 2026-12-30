@@ -45,13 +45,15 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
     private const int UnweighedGrams = 2000;
 
     /// <summary>When a meal with no time of its own is taken to be served. Dinner is the home's usual time to eat.</summary>
-    public static TimeOnly ServedAt(MealEntryEntity entry, ISettings settings) => (entry.WithEntryId is null ? entry.ServeTime : entry.With?.ServeTime) ?? (MealSlot)entry.Slot switch
+    public static TimeOnly ServedAt(MealEntryEntity entry, ISettings settings) => (entry.WithEntryId is null ? entry.ServeTime : entry.With?.ServeTime) ?? Usually((MealSlot)entry.Slot, settings.Get(MiseSettings.EatAt));
+
+    public static TimeOnly Usually(MealSlot slot, TimeOnly eatAt) => slot switch
     {
         MealSlot.Breakfast => new TimeOnly(7, 30),
         MealSlot.Lunch => new TimeOnly(12, 30),
         MealSlot.Snacks => new TimeOnly(15, 0),
         MealSlot.Supper => new TimeOnly(20, 30),
-        _ => settings.Get(MiseSettings.EatAt),
+        _ => eatAt,
     };
 
     /// <summary>Planned meals dated from <paramref name="from"/> to <paramref name="to"/> with parts on earlier days, dishes too, in date order.</summary>
@@ -135,7 +137,7 @@ public sealed class MealParts(MiseDbContext db, TimeProvider clock, IZones zones
                 DoneTime = time.DoneAt is { } done ? Timestamp.FromDateTimeOffset(done) : null,
                 WaitMinutes = (int)Math.Round((meal.Times.Parts[i + 1].Start - time.End).TotalMinutes), WaitPlace = meal.Recipe.Method.Where(s => s.Timing?.Kind == StepTimingKind.LongWait).ElementAt(i).Timing.WaitPlace,
                 Late = meal.Times.ReadyAt is not null && meal.Next == i,
-                MealDate = Weeks.ToText(meal.Entry.Date), MealSlot = (MealSlot)meal.Entry.Slot, MealTitle = title,
+                MealDate = Weeks.ToText(meal.Entry.Date), MealSlot = (MealSlot)meal.Entry.Slot, MealTitle = title, RecipeId = meal.Recipe.Id,
             };
         }
     }

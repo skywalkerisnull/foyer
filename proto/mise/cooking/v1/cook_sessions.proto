@@ -378,6 +378,8 @@ message CompleteCookStepRequest {
   int32 number = 2;
   // True undoes the tick: the step is no longer done.
   bool reopen = 3;
+  // When it was done, if not now: one ticked off with no connection and sent later. Taken as now when it's to come.
+  google.protobuf.Timestamp done_time = 4;
 }
 
 message CompleteCookStepResponse {
