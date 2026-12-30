@@ -7,7 +7,7 @@ using Prospera.Server.Web;
 
 namespace Prospera.Server.Mcp;
 
-internal sealed record Overview(string Today, IReadOnlyList<PersonNamed> People, IReadOnlyList<BudgetNamed> Budgets, IReadOnlyList<string> YouCanRead, IReadOnlyList<string> YouCannot);
+internal sealed record Overview(string Today, IReadOnlyList<PersonNamed> People, IReadOnlyList<BudgetNamed> Budgets, IReadOnlyList<string> YouCanRead, IReadOnlyList<string> YouCanChange, IReadOnlyList<string> YouCannot);
 internal sealed record PersonNamed(string Id, string Name);
 internal sealed record BudgetNamed(string Id, string Name);
 
@@ -35,7 +35,7 @@ internal sealed record GoalAhead(bool Estimate, string? ReachedOn, Money ShortBy
 internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, HouseholdClock clock, HomeChoices home)
 {
     [McpServerTool(Name = "get_overview", Title = "Overview", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
-    [Description("Start here. Today's date where the household lives, the people and the budgets with their ids, and what you can and can't see.")]
+    [Description("Start here. Today's date where the household lives, the people and the budgets with their ids, and what you can and can't see and change.")]
     public async Task<Overview> OverviewAsync(CancellationToken ct)
     {
         var people = (await api.ListPeopleAsync(ct)).Select(p => new PersonNamed(p.Id, Said.Name(p.DisplayName))).ToList();
@@ -43,7 +43,8 @@ internal sealed class BudgetTools(ProsperaApiClient api, AssistantNote note, Hou
         note.Rows = people.Count + budgets.Count;
         return new(DayText.ForInput(clock.Today()), people, budgets,
             ["budgets and what is safe to spend", $"bills, income and whether they are paid: up to {SpanText.Days(home.Get(ProsperaSettings.LateFor))} after the date one is late, then missed", "goals", "accounts and balances", "net worth", "spending by category", $"the forecast and what-ifs, {Horizons.Words(Horizons.Offered(home))} ahead"],
-            ["single transactions and their descriptions", "notes", "account numbers and banks", "which shares are held, trades, what they cost and gains", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "changing, saving or deleting anything"]);
+            ["add a category", "rename a category or move it to another group", "add a rule that puts new payments with some text in a category"],
+            ["single transactions and their descriptions", "notes", "account numbers and banks", "which shares are held, trades, what they cost and gains", "imported files", "pay before tax, salary packaging, what employers pay into super, and tax worked out", "who changed what", "changing anything else, or deleting or archiving anything"]);
     }
 
     [McpServerTool(Name = "get_budget", Title = "Budget", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]

@@ -21,7 +21,7 @@ public class PermissionTests(Services services)
 
     /// <summary>These change nothing, or only what is the person's own: who they are, and what they say about assistants.</summary>
     private const string Free = """
-        CheckLoanInterest GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPlan GetImportPreview
+        CheckLoanInterest CountRuleMatches GetAccount GetAccountTerms GetAssistantAccess GetAssumptions GetBudgetPeriod GetCardPayment GetEnvelope GetFlow GetHolding GetHoldingHistory GetImport GetImportPlan GetImportPreview
         GetMe GetMoneyInOut GetNetWorth GetNetWorthHistory GetNotedTerms GetPaidRate GetPayDetail GetPaymentAnswer GetPersonTax GetReconciliation GetRentalDetail GetSafeToSpend GetScenario GetShareReport GetSharing GetStartAgain GetTransaction GetUnlinkedPayments GetWeekStart PreviewWeekStart
         ListAccountShortfalls ListAccounts ListAssistantCalls ListBudgetLines ListBudgets ListCardPayments ListCategories ListChanges ListEntries ListEnvelopes ListForecastEvents ListGoalProgress
         ListGoals ListHoldings ListImports ListJoinedPayments ListLearntTransfers ListStraightThrough ListMissingSides ListMoves ListNotedTerms ListOccurrences ListOtherHalves ListPaidRates ListPeople ListPrices ListReconcileAccounts ListRecurringItems

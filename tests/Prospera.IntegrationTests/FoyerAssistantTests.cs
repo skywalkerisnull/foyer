@@ -14,7 +14,7 @@ namespace Prospera.IntegrationTests;
 
 /// <summary>
 /// Foyer's own assistants (ADR-0006) and Prospera. They have no tools of it yet, and search and "Needs a look" tell them nothing. What a tool could
-/// call is held in Prospera's own API: a marked method, while everyone in the household agrees, and nothing else.
+/// call is held in Prospera's own API: a marked method, while everyone in the household agrees, and nothing else. The few that change something need their person's permission too.
 /// </summary>
 [Collection(ArrangementCollection.Name)]
 public class FoyerAssistantTests(Services services)
@@ -24,23 +24,23 @@ public class FoyerAssistantTests(Services services)
 
     /// <summary>Marked, so a tool may call them.</summary>
     private static readonly (HttpMethod Verb, string Path, string Rpc)[] Marked =
-        [(HttpMethod.Get, "people", "ListPeople"), (HttpMethod.Get, "accounts", "ListAccounts"), (HttpMethod.Get, "net-worth", "GetNetWorth"), (HttpMethod.Get, "scenarios", "ListScenarios")];
+        [(HttpMethod.Get, "people", "ListPeople"), (HttpMethod.Get, "accounts", "ListAccounts"), (HttpMethod.Get, "net-worth", "GetNetWorth"), (HttpMethod.Get, "scenarios", "ListScenarios"),
+            (HttpMethod.Get, "categories", "ListCategories")];
 
     /// <summary>Never for an assistant, whatever its tool names.</summary>
     private static readonly (HttpMethod Verb, string Path, string Rpc)[] Unmarked =
     [
         (HttpMethod.Get, "me", "GetMe"), (HttpMethod.Post, "me:link", "LinkMe"), (HttpMethod.Post, "people", "CreatePerson"), (HttpMethod.Get, "assistant", "GetAssistantAccess"),
         (HttpMethod.Post, "assistant:allow", "AllowAssistant"), (HttpMethod.Post, "assistant:stop", "StopAssistant"), (HttpMethod.Get, "transactions", "ListTransactions"),
-        (HttpMethod.Post, "search", "Search"), (HttpMethod.Get, "changes", "ListChanges"), (HttpMethod.Get, "imports", "ListImports"),
+        (HttpMethod.Post, "search", "Search"), (HttpMethod.Get, "rules", "ListRules"), (HttpMethod.Post, "rules:apply", "ApplyRules"), (HttpMethod.Get, "changes", "ListChanges"), (HttpMethod.Get, "imports", "ListImports"),
     ];
 
     [Fact]
-    public void It_gives_them_no_tools_no_right_to_change_and_nothing_to_find()
+    public void It_gives_them_no_tools_yet_and_nothing_to_find()
     {
         Foyer.IModule module = new ProsperaModule();
         Assert.Empty(module.Tools);
         Assert.Null(module.ToolsGuide);
-        Assert.All(module.Info.Permissions!, p => Assert.False(p.Assistants));
         Assert.DoesNotContain(typeof(ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods()), m => m.GetCustomAttribute<Foyer.RpcAttribute>() is not null);
     }
 
@@ -104,6 +104,39 @@ public class FoyerAssistantTests(Services services)
             }
 
             Assert.Empty(wrong);
+        }
+    }
+
+    /// <summary>The smaller of two (ADR-0007): an assistant changes a category only while its person may change records.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_changes_only_what_its_person_may(bool split)
+    {
+        await using var foyer = await StartAsync(split);
+        using var person = await SetUpAsync(foyer);
+        await using (var helper = await ConnectAsync(foyer)) await LetAsync(helper, person);
+        using var token = await foyer.AssistantAsync("parent");
+
+        Assert.Equal(HttpStatusCode.Forbidden, await AddAsync()); // nobody has agreed
+        await AgreeAsync(person);
+        Assert.Equal(HttpStatusCode.BadRequest, await AddAsync()); // let in, and it has no name
+
+        await MayChangeAsync(false);
+        Assert.Equal(HttpStatusCode.Forbidden, await AddAsync());
+        Assert.Equal(HttpStatusCode.OK, await CallAsync(foyer, token, HttpMethod.Get, "categories", "ListCategories"));
+        await MayChangeAsync(true);
+        Assert.Equal(HttpStatusCode.BadRequest, await AddAsync());
+        // Nor one its tool didn't name.
+        Assert.Equal(HttpStatusCode.Unauthorized, await CallAsync(foyer, token, HttpMethod.Post, "categories", "ListCategories"));
+
+        Task<HttpStatusCode> AddAsync() => CallAsync(foyer, token, HttpMethod.Post, "categories", "CreateCategory");
+
+        async Task MayChangeAsync(bool may)
+        {
+            var id = Assert.Single((await person.GetFromJsonAsync<JsonElement>("/v1/people", Ct)).GetProperty("people").EnumerateArray()).GetProperty("id").GetString();
+            (await person.PatchAsJsonAsync($"/v1/people/{id}/access", new { changes = new Dictionary<string, bool> { [ProsperaPolicies.Change] = may } }, Ct)).EnsureSuccessStatusCode();
+            await Arrangement.SettleAsync();
         }
     }
 

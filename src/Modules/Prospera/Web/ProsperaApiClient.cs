@@ -294,6 +294,10 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
     public async Task<IReadOnlyList<CategoryRule>> ListRulesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListRulesResponse>(HttpMethod.Get, "v1/rules", null, ct)).Rules;
 
+    /// <summary>How many transactions here have this text in their description.</summary>
+    public async Task<int> CountRuleMatchesAsync(string text, CancellationToken ct = default) =>
+        (await SendAsync<CountRuleMatchesResponse>(HttpMethod.Post, "v1/rules:count", new CountRuleMatchesRequest { Text = text }, ct)).Count;
+
     public Task<CategoryRule> CreateRuleAsync(CreateRuleRequest request, CancellationToken ct = default) =>
         SendAsync<CategoryRule>(HttpMethod.Post, "v1/rules", request, ct);
 

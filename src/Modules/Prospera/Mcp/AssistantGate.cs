@@ -49,13 +49,15 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
 {
     private const string NotLinked = "This sign-in isn't linked to a person in Prospera. Open Prospera, sign in and choose who you are.";
     private const string NotAgreed =
-        "Not everyone in the household lets AI assistants read its figures, or the time someone allowed it for is over. Each person turns it on for themselves in Prospera, on their profile page.";
+        "Not everyone in the household lets AI assistants in, or the time someone allowed it for is over. Each person turns it on for themselves in Prospera, on their profile page.";
     private const string Unexpected = "Something went wrong in Prospera, and there is no answer.";
+    private const string MayBeDone = " It may have been done all the same: look at how things are before you try again.";
 
     /// <param name="tool">The tool's name; null when there is no such tool.</param>
+    /// <param name="changes">Whether it changes something.</param>
     /// <param name="run">Runs it.</param>
     /// <param name="ct">Stops it.</param>
-    public async ValueTask<CallToolResult> RunAsync(string? tool, Func<ValueTask<CallToolResult>> run, CancellationToken ct)
+    public async ValueTask<CallToolResult> RunAsync(string? tool, bool changes, Func<ValueTask<CallToolResult>> run, CancellationToken ct)
     {
         try
         {
@@ -64,8 +66,8 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
                 : !(await db.AgreementsAsync(ct)).Allow(clock.GetUtcNow()) ? Refuse(NotAgreed)
                 : tool is null ? Refuse("There is no such tool.")
                 : await InTurnAsync(tool, person.Id, run);
-            // Someone may have stopped it while the tool was working.
-            if (result.IsError != true && !(await db.AgreementsAsync(ct)).Allow(clock.GetUtcNow())) result = Refuse(NotAgreed);
+            // Someone may have stopped it while the tool was working. What was changed by then was changed, and is recorded so.
+            if (result.IsError != true && !changes && !(await db.AgreementsAsync(ct)).Allow(clock.GetUtcNow())) result = Refuse(NotAgreed);
             var refused = result.IsError == true;
             db.AssistantCalls.Add(new()
             {
@@ -79,7 +81,7 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
         catch (Exception ex)
         {
             Log(ex);
-            return Refuse(Unexpected);
+            return Refuse(changes ? Unexpected + MayBeDone : Unexpected);
         }
     }
 
@@ -112,6 +114,8 @@ internal sealed class AssistantGate(ProsperaDbContext db, CurrentPerson current,
     {
         AssistantRefusal or ApiPreconditionException => e.Message,
         ApiNotFoundException => "Not found. Take ids from the other tools; don't make them up.",
+        ApiStaleException => "Someone changed it a moment ago. Look at how it is now, then try again if it is still wanted.",
+        ApiForbiddenException => "That isn't allowed: this person may not change records in Prospera, or someone in the household has just stopped assistants.",
         ApiUnauthorizedException => "The sign-in has run out. Connect to Prospera again.",
         ApiValidationException v => v.Fields.Count == 0 ? v.Message : string.Join("\n", v.Fields.Select(f => $"{f.Key}: {f.Value}")),
         // The SDK's, about arguments. Its message can quote them.

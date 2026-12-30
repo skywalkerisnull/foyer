@@ -15,6 +15,7 @@ namespace Prospera.Server.Categories;
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes) : CategoryService.CategoryServiceBase
 {
+    [AssistantMayRead]
     public override async Task<ListCategoriesResponse> ListCategories(ListCategoriesRequest request, ServerCallContext context)
     {
         var categories = await db.Categories.AsNoTracking().Where(c => request.IncludeArchived || !c.Archived)
@@ -31,7 +32,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         };
     }
 
-    [Authorize(Policy = ProsperaPolicies.Change)]
+    [Authorize(Policy = ProsperaPolicies.Change), AssistantMayChange]
     public override async Task<CreateCategoryResponse> CreateCategory(CreateCategoryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -40,19 +41,22 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await ApplyAsync(category, request.Name, request.Group, request.Kind, ct);
         db.Categories.Add(category);
+        RecordForAssistant(category, "created", []);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Category = ToMessage(category, inUse: false) };
     }
 
-    [Authorize(Policy = ProsperaPolicies.Change)]
+    [Authorize(Policy = ProsperaPolicies.Change), AssistantMayChange]
     public override async Task<UpdateCategoryResponse> UpdateCategory(UpdateCategoryRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
         await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var category = await FindAsync(request.Id, request.Version, ct);
+        var before = Describe(category);
         await ApplyAsync(category, request.Name, request.Group, request.Kind, ct);
+        RecordForAssistant(category, "changed", before);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Category = await ToMessageAsync(category, ct) };
@@ -88,7 +92,17 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     public override async Task<ListRulesResponse> ListRules(ListRulesRequest request, ServerCallContext context) =>
         new() { Rules = { (await OrderedRulesAsync(context.CancellationToken)).Select(ToMessage) } };
 
-    [Authorize(Policy = ProsperaPolicies.Change)]
+    [AssistantMayRead]
+    public override async Task<CountRuleMatchesResponse> CountRuleMatches(CountRuleMatchesRequest request, ServerCallContext context)
+    {
+        var read = new Fields();
+        var text = MatchText.From(read.Line("text", request.Text, CategoryRuleEntity.TextMax, "Enter the text to look for."));
+        read.ThrowIfInvalid();
+        // As RuleMatcher finds it, and as ApplyRules leaves transfers out.
+        return new() { Count = await db.Transactions.CountAsync(t => t.TransferId == null && t.TransferAccountId == null && t.MatchText.Contains(text), context.CancellationToken) };
+    }
+
+    [Authorize(Policy = ProsperaPolicies.Change), AssistantMayChange]
     public override async Task<CreateRuleResponse> CreateRule(CreateRuleRequest request, ServerCallContext context)
     {
         var ct = context.CancellationToken;
@@ -270,6 +284,18 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         (rule.Text, rule.MatchText, rule.ForBudgetId) = (text, MatchText.From(text), forId);
         (rule.AccountId, rule.Account, rule.CategoryId, rule.Category) = (accountId, account, category!.Id, category);
     }
+
+    /// <summary>
+    /// Writes an assistant's change to a category in the change record, so that people can see it. What people themselves do to categories has never been kept there.
+    /// </summary>
+    private void RecordForAssistant(CategoryEntity category, string action, RecordedField[] before)
+    {
+        if (!current.IsAssistant) return;
+        var fields = FieldChange.Between(before, Describe(category));
+        if (fields.Count > 0) changes.Record(RecordTypes.Category, category.Id, action, fields);
+    }
+
+    private static RecordedField[] Describe(CategoryEntity category) => [new("name", category.Name), new("group", category.Group), new("kind", category.Kind.ToString())];
 
     /// <summary>What the change record keeps about a rule.</summary>
     private static RecordedField[] Describe(CategoryRuleEntity rule, Dictionary<Guid, string> budgets) =>

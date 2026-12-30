@@ -12,12 +12,14 @@ using AssistantCall = Prospera.Contracts.V1.AssistantCall;
 
 namespace Prospera.Server.Assistant;
 
-/// <summary>Whether AI assistants may read, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
+/// <summary>Whether AI assistants are let in, and what they asked for (ADR-0004). For people only: no method here is open to an assistant.</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class AssistantGrpcService(
     ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, TimeProvider clock, HouseholdClock household, IOptions<AssistantOptions> options, ISettings settings) : AssistantService.AssistantServiceBase
 {
     private const int PageSize = 50;
+    /// <summary>In the change record: what they agreed that assistants may change. Not there in agreements from when they only read.</summary>
+    public const string MayChange = "may_change";
 
     public override async Task<GetAssistantAccessResponse> GetAssistantAccess(GetAssistantAccessRequest request, ServerCallContext context) =>
         new() { Access = await ReadAsync(context.CancellationToken) };
@@ -39,7 +41,7 @@ public sealed class AssistantGrpcService(
         var before = agreement?.EndsAt;
         if (agreement is null) db.AssistantAgreements.Add(agreement = new() { PersonId = me.Id });
         (agreement.AgreedAt, agreement.EndsAt) = (now, now.AddDays(days));
-        changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt))]);
+        changes.Record(RecordTypes.Assistant, me.Id, "allowed", [new("until_date", before is { } was ? Day(was) : null, Day(agreement.EndsAt)), new(MayChange, null, "Categories and rules")]);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Access = await ReadAsync(ct) };

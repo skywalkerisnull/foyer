@@ -23,10 +23,13 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
     /// <summary>Everything an assistant's tools may call. Adding one is a decision about what leaves the house: see ADR-0004.</summary>
     private static readonly string[] Marked =
     [
-        "AccountService/ListAccounts", "BudgetService/GetBudgetPeriod", "BudgetService/ListBudgets", "GoalService/ListGoalProgress", "NetWorthService/GetMoneyInOut",
+        "AccountService/ListAccounts", "BudgetService/GetBudgetPeriod", "BudgetService/ListBudgets", "CategoryService/CountRuleMatches", "CategoryService/ListCategories", "GoalService/ListGoalProgress", "NetWorthService/GetMoneyInOut",
         "NetWorthService/GetNetWorth", "NetWorthService/GetNetWorthHistory", "PeopleService/ListPeople", "RecurringService/ListOccurrences", "ScenarioService/CompareScenarios",
         "ScenarioService/ListScenarios", "ScenarioService/TryChanges",
     ];
+
+    /// <summary>Everything by which an assistant may change something. Adding one is a decision for the household: see Prospera's ADR-0006.</summary>
+    private static readonly string[] Changing = ["CategoryService/CreateCategory", "CategoryService/CreateRule", "CategoryService/UpdateCategory"];
 
     private static readonly IReadOnlyList<MethodDescriptor> Methods =
     [
@@ -93,7 +96,7 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         {
             Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Forbidden));
             await scene.BothAllowAsync();
-            Assert.Equal(Marked, await AnswersAsync(client, make, HttpStatusCode.Forbidden));
+            Assert.Equal(Marked.Concat(Changing).Order(StringComparer.Ordinal), await AnswersAsync(client, make, HttpStatusCode.Forbidden));
             await scene.Sam.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
             Assert.Empty(await AnswersAsync(client, make, HttpStatusCode.Forbidden));
         }
@@ -116,11 +119,31 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
     [Fact]
     public void The_marked_methods_are_these_and_no_others()
     {
-        var marked = typeof(Server.ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
-            .Where(m => m.GetCustomAttribute<AssistantMayReadAttribute>() is not null)
-            .Select(m => $"{m.DeclaringType!.BaseType!.DeclaringType!.Name}/{m.Name}").Order(StringComparer.Ordinal);
+        Assert.Equal(Marked, With<AssistantMayReadAttribute>());
+        Assert.Equal(Changing, With<AssistantMayChangeAttribute>());
 
-        Assert.Equal(Marked, marked);
+        static IEnumerable<string> With<T>() where T : Attribute => typeof(Server.ProsperaModule).Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            .Where(m => m.GetCustomAttribute<T>() is not null)
+            .Select(m => $"{m.DeclaringType!.BaseType!.DeclaringType!.Name}/{m.Name}").Order(StringComparer.Ordinal);
+    }
+
+    /// <summary>What an assistant changes by them is a category or a rule, with its line in the change record, and nothing else in the whole database.</summary>
+    [Fact]
+    public async Task The_changing_methods_change_categories_rules_and_the_record_and_nothing_else()
+    {
+        await using var scene = await AssistantScene.CreateAsync(fixture);
+        await scene.BothAllowAsync();
+        using var assistant = await scene.AssistantAsync(fixture);
+        // The version is what tells remembered answers that something changed.
+        string[] theirs = ["categories", "category_rules", "changes", "changed_fields", "household_version"];
+        var before = await RowsAsync(scene, theirs);
+
+        var pets = await assistant.CallAsync<Category>(HttpMethod.Post, "/prospera/v1/categories", new CreateCategoryRequest { Name = "Pets", Group = "Animals", Kind = CategoryKind.Spending });
+        await assistant.CallAsync<Category>(HttpMethod.Put, $"/prospera/v1/categories/{pets.Id}", new UpdateCategoryRequest { Id = pets.Id, Version = pets.Version, Name = "Dog", Group = "Animals", Kind = CategoryKind.Spending });
+        // All three purchases have this in their description.
+        await assistant.CallAsync<CategoryRule>(HttpMethod.Post, "/prospera/v1/rules", new CreateRuleRequest { Text = "zqdescription", CategoryId = pets.Id });
+
+        Assert.Equal(before, await RowsAsync(scene, theirs));
     }
 
     [Fact]
@@ -147,6 +170,8 @@ public class AssistantAccessTests(ProsperaFixture fixture) : IClassFixture<Prosp
         await Ask("AccountService/ListAccounts", HttpMethod.Get, "/prospera/v1/accounts?include_closed=true");
         await Ask("BudgetService/ListBudgets", HttpMethod.Get, "/prospera/v1/budgets");
         foreach (var budget in budgets) await Ask("BudgetService/GetBudgetPeriod", HttpMethod.Get, $"/prospera/v1/budgets/{budget.Id}/period?view=1");
+        await Ask("CategoryService/CountRuleMatches", HttpMethod.Post, "/prospera/v1/rules:count", new CountRuleMatchesRequest { Text = "shop" });
+        await Ask("CategoryService/ListCategories", HttpMethod.Get, "/prospera/v1/categories?include_archived=true");
         await Ask("GoalService/ListGoalProgress", HttpMethod.Get, "/prospera/v1/goals:progress");
         await Ask("NetWorthService/GetMoneyInOut", HttpMethod.Get, "/prospera/v1/money-in-out?year=2026&month=12");
         await Ask("NetWorthService/GetNetWorth", HttpMethod.Get, "/prospera/v1/net-worth");

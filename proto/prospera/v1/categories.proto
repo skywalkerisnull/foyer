@@ -74,6 +74,15 @@ service CategoryService {
     };
   }
 
+  // Counts the transactions already here whose description has some text, leaving out transfers, so that someone
+  // can be told before a rule is added. It adds nothing, and says only how many.
+  rpc CountRuleMatches(CountRuleMatchesRequest) returns (CountRuleMatchesResponse) {
+    option (google.api.http) = {
+      post: "/v1/rules:count"
+      body: "*"
+    };
+  }
+
   // Changes a rule, which keeps its place. ABORTED when it changed since the version given; moving any rule
   // may change the version of the others.
   rpc UpdateRule(UpdateRuleRequest) returns (UpdateRuleResponse) {
@@ -261,6 +270,18 @@ message CreateRuleRequest {
 message CreateRuleResponse {
   // The new rule.
   CategoryRule rule = 1;
+}
+
+// Asks how many transactions have some text in their description.
+message CountRuleMatchesRequest {
+  // The text to look for, 1 to 200 characters, ignoring case and repeated spaces.
+  string text = 1;
+}
+
+// How many there are.
+message CountRuleMatchesResponse {
+  // How many transactions that aren't transfers have the text.
+  int32 count = 1;
 }
 
 // Changes a rule.

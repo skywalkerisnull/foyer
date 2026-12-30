@@ -90,7 +90,7 @@ internal sealed class AssistantScene : IAsyncDisposable
             cancellationToken: TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Every tool with arguments it answers to.</summary>
+    /// <summary>Every tool that only looks, with arguments it answers to.</summary>
     public IReadOnlyList<(string Tool, Dictionary<string, object?> Arguments)> Calls =>
     [
         ("get_overview", []),
@@ -99,6 +99,7 @@ internal sealed class AssistantScene : IAsyncDisposable
         ("list_bills", new() { ["from"] = "2026-12-01", ["to"] = "2027-02-28" }),
         ("list_goals", []),
         ("list_accounts", []),
+        ("list_categories", []),
         ("get_net_worth", []),
         ("get_spending", new() { ["from"] = "2026-10", ["to"] = "2026-11" }),
         ("get_forecast", new() { ["years"] = 5 }),
@@ -106,6 +107,9 @@ internal sealed class AssistantScene : IAsyncDisposable
         ("compare_what_ifs", new() { ["ids"] = new[] { Rates.Id }, ["years"] = 5 }),
         ("try_what_if", new() { ["years"] = 5, ["changes"] = new object[] { new { kind = "set_repayment", account_id = Loan.Id, from = "2027-02-01", amount_cents = 260_000 } } }),
     ];
+
+    /// <summary>The tools that change something.</summary>
+    public static readonly IReadOnlyList<string> Changers = ["add_category", "add_rule", "change_category"];
 
     /// <summary>One change of every kind that can be tried, by its kind.</summary>
     public IReadOnlyDictionary<string, object> Changes

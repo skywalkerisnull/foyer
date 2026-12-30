@@ -1,6 +1,6 @@
 # ADR-0004: AI assistants may read, through a server of their own
 
-**Status:** Accepted, 2026-12-26
+**Status:** Accepted, 2026-12-26. Amended 2026-12-30 by [ADR-0006](0006-assistants-change-categories-and-rules.md): they may also add and rename categories, and add rules.
 
 ## Context
 

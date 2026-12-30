@@ -12,6 +12,8 @@ internal static class RecordTypes
     /// <summary>A transaction added by hand.</summary>
     public const string Transaction = "transaction";
     public const string Rule = "rule";
+    /// <summary>A category an assistant added or changed.</summary>
+    public const string Category = "category";
     /// <summary>
     /// Two linked transactions, by the id they share. Marking one transaction as a transfer is a change to a "transaction".
     /// </summary>
@@ -29,7 +31,7 @@ internal static class RecordTypes
     /// <summary>Money moved between envelopes.</summary>
     public const string Move = "envelope_move";
     public const string Goal = "goal";
-    /// <summary>A person's agreement that AI assistants may read, by the person's id.</summary>
+    /// <summary>A person's agreement to AI assistants, by the person's id.</summary>
     public const string Assistant = "assistant";
     /// <summary>A security, including the prices entered for it and its splits.</summary>
     public const string Security = "security";
@@ -74,13 +76,19 @@ public sealed record FieldChange(string Field, string? Old, string? New)
 
 /// <summary>
 /// Writes the change record. A change is added to the request's <see cref="ProsperaDbContext"/>, so it is saved with what it
-/// describes or not at all. The caller must be known first, from <see cref="CurrentPerson"/>.
+/// describes or not at all. The caller must be known first, from <see cref="CurrentPerson"/>. A change by someone's assistant is
+/// that person's, and names the assistant in a last field of its own.
 /// </summary>
-public sealed class ChangeRecorder(ProsperaDbContext db, CurrentPerson current, TimeProvider clock)
+public sealed class ChangeRecorder(ProsperaDbContext db, CurrentPerson current, TimeProvider clock, IConfiguration configuration)
 {
+    /// <summary>The field with the name people know the assistant by.</summary>
+    public const string AssistantField = "assistant";
+
     public void Record(string recordType, Guid recordId, string action, IEnumerable<FieldChange> fields)
     {
         var (personId, name) = current.Author ?? throw new InvalidOperationException("Ask CurrentPerson who is calling before recording a change.");
+        // Its name is Foyer's setting, the one people were shown when they let it in.
+        if (current.Assistant is { } assistant) fields = [.. fields, new(AssistantField, null, configuration[$"Auth:Assistants:{assistant}"] ?? assistant)];
         db.Changes.Add(new ChangeEntity
         {
             At = clock.GetUtcNow(),
