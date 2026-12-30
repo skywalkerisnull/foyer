@@ -12,11 +12,21 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
     private static ILocator Link(IPage page, string name) => page.Locator("main").GetByRole(AriaRole.Link, new() { Name = name, Exact = true });
     private static Task<int> PlaceAsync(IPage page) => page.EvaluateAsync<int>("() => Math.round(window.feedingScrolls().scrollTop)");
 
-    /// <summary>To the middle of what there is to scroll, so the place isn't an end that anything would be at.</summary>
-    private static async Task<int> DownAsync(IPage page, ILocator to)
+    /// <summary>
+    /// Pressed from the middle of what there is to scroll, so the place isn't an end that anything would be at. The place is what it was as it was pressed: a press that has to be tried again, as while one page
+    /// changes into the next, is scrolled for by Playwright itself.
+    /// </summary>
+    private static async Task<int> PressAsync(IPage page, bool script, ILocator row, ILocator link)
     {
-        await to.EvaluateAsync("el => el.scrollIntoView({ block: 'center' })");
-        var at = await PlaceAsync(page);
+        if (script)
+        {
+            await page.EvaluateAsync("() => window.addEventListener('click', () => { window.pressedAt = Math.round(window.feedingScrolls().scrollTop); }, { capture: true, once: true })");
+            await row.EvaluateAsync("el => el.scrollIntoView({ block: 'center' })");
+        }
+
+        await link.ClickAsync();
+        if (!script) return 0;
+        var at = await page.EvaluateAsync<int>("() => window.pressedAt");
         Assert.True(at > 200, $"{at}: too short to tell.");
         return at;
     }
@@ -45,8 +55,7 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
         var page = visit.Page;
         await page.GotoAsync(app.Address + "feeding/foods?view=list&show=allergens");
         if (script) await page.Locator(".finds > .sift input").FillAsync("food");
-        var place = script ? await DownAsync(page, Link(page, "Food 36")) : 0;
-        await Link(page, "Food 36").ClickAsync();
+        var place = await PressAsync(page, script, Link(page, "Food 36"), Link(page, "Food 36"));
         await page.GetByLabel("Name", new() { Exact = true }).FillAsync("Food 36 b");
         await Button(page, "Save").ClickAsync();
         await Expect(page.Locator("div.done")).ToContainTextAsync("Saved");
@@ -58,8 +67,7 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
             await Expect(page.Locator(".finds > .sift input")).ToHaveValueAsync("food");
         }
 
-        place = script ? await DownAsync(page, Link(page, "Food 41")) : 0;
-        await Link(page, "Food 41").ClickAsync();
+        place = await PressAsync(page, script, Link(page, "Food 41"), Link(page, "Food 41"));
         await Button(page, "Delete").ClickAsync();
         await Expect(page.Locator("div.done")).ToContainTextAsync("Food deleted");
         await Expect(Link(page, "Food 41")).ToHaveCountAsync(0);
@@ -82,8 +90,7 @@ public class ParityJourneyTests(Containers containers, Browsers browsers) : Jour
         await page.GotoAsync(app.Address + "feeding/timeline?view=list&days=7");
         var row = page.Locator(".li", new() { HasText = "95 mL" });
         var days = await page.Locator("#live-days section[data-day]").CountAsync();
-        var place = script ? await DownAsync(page, row) : 0;
-        await row.GetByRole(AriaRole.Link).ClickAsync();
+        var place = await PressAsync(page, script, row, row.GetByRole(AriaRole.Link));
         await Expect(page.Locator(".which")).ToContainTextAsync("95 mL");
         await Expect(page.Locator("button.saves")).ToHaveTextAsync("Save changes");
         await visit.LooksRightAsync(Named("parity-which", script, width));
