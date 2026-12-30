@@ -7,7 +7,9 @@ namespace Prospera.Server.Assistant;
 /// <summary>Removes the record of what assistants asked for after <see cref="ProsperaSettings.CallsKept"/> days. Runs at start-up and every hour.</summary>
 internal sealed class AssistantCallCleaner(IServiceProvider services, TimeProvider clock, ILogger<AssistantCallCleaner> logger) : BackgroundService
 {
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(1), clock);
         do

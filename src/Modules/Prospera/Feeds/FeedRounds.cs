@@ -381,7 +381,9 @@ internal sealed class FeedWorker(IServiceScopeFactory scopes, FeedRounds rounds,
         }
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) => BackgroundWork.UntilStoppedAsync(WorkAsync(stoppingToken), stoppingToken);
+
+    private async Task WorkAsync(CancellationToken stoppingToken)
     {
         while (true)
         {

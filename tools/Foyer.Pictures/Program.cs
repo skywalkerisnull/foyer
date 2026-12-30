@@ -70,6 +70,7 @@ internal static class Program
             await foyer.WaitForShutdownAsync();
         }
 
+        await foyer.StopAsync();
         return fine ? 0 : 1;
     }
 
