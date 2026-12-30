@@ -2,7 +2,7 @@ using Prospera.Server.Budgets;
 
 namespace Prospera.UnitTests.Budgets;
 
-/// <summary>Expected values are printed by docs/superpowers/plans/2026-12-26-budget-figures.py or worked out by hand.</summary>
+/// <summary>Expected values are printed by docs/prospera/superpowers/plans/2026-12-26-budget-figures.py or worked out by hand.</summary>
 public class BudgetCalendarTests
 {
     private static readonly DateOnly Monday = new(2026, 12, 21);

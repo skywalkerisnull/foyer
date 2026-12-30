@@ -18,7 +18,7 @@ public class ServingsLeftAsWorkedOutTests(MiseFixture fixture)
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
     private static int weekOffset;
 
-    private static DateOnly FreshSaturday() => new DateOnly(2043, 1, 3).AddDays(7 * Interlocked.Increment(ref weekOffset));
+    private static DateOnly FreshSaturday() => new DateOnly(2067, 1, 1).AddDays(7 * Interlocked.Increment(ref weekOffset));
 
     private static string D(DateOnly date) => date.ToString("yyyy-MM-dd");
 

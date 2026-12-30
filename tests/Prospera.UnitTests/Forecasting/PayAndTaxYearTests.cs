@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Letters are the sections of docs/superpowers/plans/2026-12-26-forecast-figures.py, where the expected values come from. Those
+// Letters are the sections of docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py, where the expected values come from. Those
 // without a letter were worked out with that script's functions.
 public class PayAndTaxYearTests
 {

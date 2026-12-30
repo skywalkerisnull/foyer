@@ -1,0 +1,20 @@
+# What mise.home.example shows once Mise has moved into Foyer. It takes the older Mise's place on the same
+# port, so the proxy needs no change on the day, and going back is stopping this and starting that.
+name: mise-moved
+services:
+  moved:
+    image: nginx:1.29-alpine
+    container_name: mise-moved
+    restart: unless-stopped
+    # Its own user, and nothing to write but /tmp, which is memory.
+    user: "101:101"
+    read_only: true
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 64m
+    # IPv4 only: a [::] publish can go round a firewall that has rules for IPv4 alone.
+    ports: ["0.0.0.0:5600:8080"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./site:/site:ro

@@ -32,7 +32,7 @@ public sealed class GetGrowthPercentilesTool : LumenToolBase
     public override string Name => "get_growth_percentiles";
     public override string Description =>
         "Latest weight, height and head circumference with their WHO centiles for the baby's age. Use for "
-        + "'what centile / percentile', 'how is they growing', or any growth question.";
+        + "'what centile / percentile', 'how is the baby growing', or any growth question.";
 
     public override string ParametersSchemaJson => """{"type":"object","properties":{}}""";
 

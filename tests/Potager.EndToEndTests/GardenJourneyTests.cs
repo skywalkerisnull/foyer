@@ -75,7 +75,8 @@ public partial class GardenJourneyTests(Services services, Browser browser)
         await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         for (var loaded = 0; loaded < 2; loaded++)
         {
-            await page.LandsOnAsync("#main .note.wrong");
+            await page.LandsOnAsync("[id='potager.sow_soon-value']");
+            await Expect(page.Locator("[id='potager.sow_soon-wrong']")).ToContainTextAsync("has to be from 7 to 90 days");
             await Expect(row).ToBeVisibleAsync();
             if (loaded == 0) await page.ReloadAsync();
         }

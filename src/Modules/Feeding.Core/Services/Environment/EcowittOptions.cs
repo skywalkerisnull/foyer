@@ -9,8 +9,8 @@ public sealed class EcowittOptions
 {
     public const string SectionName = "Ecowitt";
 
-    /// <summary>Gateway base URL, e.g. <c>http://192.0.2.13</c>.</summary>
-    public string BaseUrl { get; set; } = "http://192.0.2.13";
+    /// <summary>Gateway base URL, e.g. <c>http://192.0.2.13</c>. Empty: nothing is read, and the log says so.</summary>
+    public string BaseUrl { get; set; } = "";
 
     /// <summary>When false, the capture service does nothing (e.g. where the device is unreachable).</summary>
     public bool Enabled { get; set; }

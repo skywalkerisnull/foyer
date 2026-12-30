@@ -14,8 +14,8 @@ public sealed class GetCatalogTool : LumenToolBase
     public override string Name => "get_catalog";
     public override string Description =>
         "The defined food catalog: meals (with their component foods) and foods/ingredients (with allergen "
-        + "classifications and when each was last eaten). Use for meal ideas / 'what can I make / what does they like' "
-        + "— suggest existing meals they hasn't had lately or recombine foods they're tolerated.";
+        + "classifications and when each was last eaten). Use for meal ideas / 'what can I make / what does the baby like' "
+        + "— suggest existing meals the baby hasn't had lately or recombine foods they've tolerated.";
 
     public override string ParametersSchemaJson => """{"type":"object","properties":{}}""";
 
@@ -29,9 +29,9 @@ public sealed class GetFoodIntroductionsTool : LumenToolBase
 
     public override string Name => "get_food_introductions";
     public override string Description =>
-        "What's been introduced: allergen-group coverage (which groups they're had vs NOT, and which are due again), "
+        "What's been introduced: allergen-group coverage (which groups the baby has had vs NOT, and which are due again), "
         + "recent first-tries, foods not yet tried, and reactions to avoid. Use for 'what new foods should we try' / "
-        + "'what allergens has they had' — the not-yet-introduced groups + untried foods are the things worth suggesting.";
+        + "'what allergens has the baby had' — the not-yet-introduced groups + untried foods are the things worth suggesting.";
 
     public override string ParametersSchemaJson => """{"type":"object","properties":{}}""";
 

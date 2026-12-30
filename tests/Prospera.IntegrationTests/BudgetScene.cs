@@ -73,7 +73,7 @@ internal sealed class BudgetScene : IAsyncDisposable
 
     /// <summary>
     /// The four envelopes of the worked example, with their spending and the money moved. The amounts are the inputs of
-    /// docs/superpowers/plans/2026-12-26-budget-figures.py.
+    /// docs/prospera/superpowers/plans/2026-12-26-budget-figures.py.
     /// </summary>
     public async Task<(Envelope Envelope, Category Category)[]> WorkedExampleAsync()
     {

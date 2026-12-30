@@ -18,7 +18,7 @@ public class CookSessionFinishApiTests(MiseFixture fixture)
 
     // Each test plans in its own far-future week, away from the other test classes' weeks.
     private static string FreshSaturday() =>
-        new DateOnly(2034, 1, 7).AddDays(7 * Interlocked.Increment(ref weekOffset)).ToString("yyyy-MM-dd");
+        new DateOnly(2065, 1, 3).AddDays(7 * Interlocked.Increment(ref weekOffset)).ToString("yyyy-MM-dd");
 
     private static async Task<JsonNode> ReadAsync(HttpResponseMessage response)
     {

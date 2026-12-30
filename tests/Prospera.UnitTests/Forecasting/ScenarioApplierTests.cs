@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Letters are the sections of docs/superpowers/plans/2026-12-26-forecast-figures.py, where the expected values come from.
+// Letters are the sections of docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py, where the expected values come from.
 public class ScenarioApplierTests
 {
     private static readonly DateOnly Start = D(2027, 1, 1);

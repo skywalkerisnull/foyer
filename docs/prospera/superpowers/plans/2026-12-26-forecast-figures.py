@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Independent check of the figures quoted in the forecast design and plan.
 
-Run: python3 docs/superpowers/plans/2026-12-26-forecast-figures.py
+Run: python3 docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py
 It follows the rules in docs/superpowers/specs/2026-12-26-forecast-design.md and shares no code with
 Prospera.Forecasting. Money is whole cents; rates are basis points (hundredths of a percent).
 """

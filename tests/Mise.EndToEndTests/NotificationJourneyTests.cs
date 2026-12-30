@@ -181,7 +181,7 @@ public class NotificationJourneyTests(E2eFixture fixture)
         var cooks = meal.Locator("details.meal-cooks");
         await Expect(cooks.Locator("summary")).ToHaveTextAsync("Who's cooking?");
         await cooks.Locator("summary").ClickAsync();
-        // Aubrey ticks herself.
+        // Aubrey ticks their own name.
         await cooks.Locator("label.check-label", new() { HasText = "Aubrey" }).First.ClickAsync();
         await cooks.GetByRole(AriaRole.Button, new() { Name = $"Save who's cooking {title}" }).ClickAsync();
 

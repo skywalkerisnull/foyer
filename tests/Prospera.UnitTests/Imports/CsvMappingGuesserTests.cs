@@ -23,7 +23,7 @@ public class CsvMappingGuesserTests
         new CsvMapping(true, 0, 5, 1, null, null, 6, "dd MMM yy", false),
         Guess("Date,Amount,Account Number,,Transaction Type,Transaction Details,Balance,Category,Merchant Name\n25 Dec 26,-4.50,123456789,,DEBIT CARD,COFFEE,95.50,Food,Cafe\n"));
 
-    /// <summary>As NAB's file was in December 2026, with a second date at the end.</summary>
+    /// <summary>With a second date at the end.</summary>
     [Theory]
     [InlineData("25 Dec 26", "123456789", "dd MMM yy")]
     [InlineData("25-Dec-26", "1.23E+08", "dd-MMM-yy")] // opened in Excel and saved again

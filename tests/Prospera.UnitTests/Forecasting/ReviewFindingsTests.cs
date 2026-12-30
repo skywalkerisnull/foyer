@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Expected values come from sections AA to EE of docs/superpowers/plans/2026-12-26-forecast-figures.py, unless a test says otherwise.
+// Expected values come from sections AA to EE of docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py, unless a test says otherwise.
 public class ReviewFindingsTests
 {
     private static readonly Guid Card = Id(5);

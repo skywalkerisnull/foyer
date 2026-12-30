@@ -1,5 +1,5 @@
-# Foyer on the server at ~/foyer: every part in one container. PostgreSQL is the shared one on the external `shared` network.
-# Secrets come from .env beside this file, never from the repository.
+# Foyer on a home server: every part in one container. PostgreSQL runs already, as `postgres` on the external network `shared`.
+# What differs from home to home, and every secret, comes from .env beside this file: copy example.env and fill it in. Never commit it.
 name: foyer
 
 services:
@@ -27,7 +27,7 @@ services:
     mem_limit: 1536m
     memswap_limit: 1536m
     ports:
-      # IPv4 only: a [::] publish goes round the firewall on the server.
+      # IPv4 only: a [::] publish can go round a firewall that has rules for IPv4 alone.
       - "0.0.0.0:5620:8080"
     environment:
       DOTNET_GCHeapHardLimitPercent: "3C"
@@ -49,12 +49,13 @@ services:
       Coles__Enabled: "true"
       Coles__SearchPartner: ""
       # Who push services contact: the site, never a person.
-      Push__Subject: https://foyer.home.example
-      ForwardedHeaders__KnownProxies__0: 192.168.1.10
+      Push__Subject: ${FOYER_URL:?the address people open Foyer at, with https}
+      # The one machine whose word is taken for who is asking and over what.
+      ForwardedHeaders__KnownProxies__0: ${FOYER_PROXY:?the IP address of the reverse proxy in front of Foyer}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${FOYER_OTLP_ENDPOINT:-}
     volumes:
       - foyer-keys:/var/lib/foyer/keys
-      # Readable by the container's user (uid 1654). Made on the server, never copied off it.
+      # Readable by the container's user (uid 1654). Make it on the server and never copy it off.
       - ${FOYER_CERTIFICATE:?set FOYER_CERTIFICATE}:/etc/foyer/certs/entra.pfx:ro
     networks:
       - shared
@@ -74,7 +75,7 @@ services:
       MTX_AUTHINTERNALUSERS_0_PASS: ${FEEDING_CAMERA_PASSWORD:-sha256:unset}
       # What a browser is told to ask for the picture: a container's own address is no use to it. Home's own first, then after a comma
       # the one it has from outside, where the router lets the port below through.
-      MTX_WEBRTCADDITIONALHOSTS: ${FEEDING_CAMERA_HOST:-192.168.1.10}
+      MTX_WEBRTCADDITIONALHOSTS: ${FEEDING_CAMERA_HOST:?this server's address at home, needed even without the camera}
       MTX_WEBRTCLOCALUDPADDRESS: ":${FEEDING_CAMERA_PORT:-3478}"
     volumes:
       - ./feeding/mediamtx.yml:/mediamtx.yml:ro

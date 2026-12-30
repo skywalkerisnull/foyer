@@ -3,7 +3,7 @@ using static Prospera.UnitTests.Forecasting.Sample;
 
 namespace Prospera.UnitTests.Forecasting;
 
-// Expected values come from sections H, I, Q and "Growth" of docs/superpowers/plans/2026-12-26-forecast-figures.py, or were
+// Expected values come from sections H, I, Q and "Growth" of docs/prospera/superpowers/plans/2026-12-26-forecast-figures.py, or were
 // worked out with that script's functions.
 public class SavingsCardGrowthTests
 {
