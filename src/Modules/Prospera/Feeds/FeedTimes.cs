@@ -1,3 +1,5 @@
+using Prospera.Server.Data;
+
 namespace Prospera.Server.Feeds;
 
 /// <summary>When a connection is next asked.</summary>
@@ -28,6 +30,17 @@ internal static class FeedTimes
         return today > now ? today : On(day.AddDays(1));
 
         DateTimeOffset On(DateOnly date) => new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(date.ToDateTime(at), home)).AddMinutes(own);
+    }
+
+    /// <summary>
+    /// When a turn is, by the time of day the home has now: it was booked by the one there was then, and nobody says when that is changed. Only the ordinary turn moves. One that is due or being asked
+    /// stays, and so does one after a round without an answer, which waits for the provider.
+    /// </summary>
+    /// <param name="since">When the time of day was last looked at: a new time that has come since then has come, and isn't tomorrow's. The present when that isn't known.</param>
+    public static DateTimeOffset Due(FeedTurnEntity turn, bool isPaused, DateTimeOffset now, TimeZoneInfo home, TimeOnly at, DateTimeOffset? since = null)
+    {
+        if (isPaused || turn.Failures > 0 || turn.DueAt <= now || turn.ClaimedUntil > now || Next(now, home, at, turn.ConnectionId) == turn.DueAt) return turn.DueAt;
+        return Next(since ?? now, home, at, turn.ConnectionId);
     }
 
     /// <summary>When to try again after so many rounds running without an answer: soon, then later, then the next day. Never before the provider said.</summary>

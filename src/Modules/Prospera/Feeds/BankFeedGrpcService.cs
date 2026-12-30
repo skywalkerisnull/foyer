@@ -14,7 +14,7 @@ namespace Prospera.Server.Feeds;
 /// <summary>The connections to companies that read banks, and which account is which. It asks a provider only to try what was typed: everything else is the rounds' (<see cref="FeedRounds"/>).</summary>
 [Authorize(Policy = ProsperaPolicies.Member)]
 public sealed class BankFeedGrpcService(
-    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock household, AccountBalances balances, FeedProviders providers, FeedSecrets secrets, IServiceProvider services, TimeProvider time)
+    ProsperaDbContext db, CurrentPerson current, ChangeRecorder changes, HouseholdClock household, AccountBalances balances, FeedProviders providers, FeedSecrets secrets, IServiceProvider services, TimeProvider time, ISettings settings, IZones zones)
     : BankFeedService.BankFeedServiceBase
 {
     /// <summary>More than two adults need, and few enough for one page.</summary>
@@ -466,7 +466,7 @@ public sealed class BankFeedGrpcService(
             {
                 Id = c.Id.ToString(), Provider = c.Provider, ProviderName = info?.Name ?? "", Name = c.Name, AddedBy = c.AddedBy?.ToString() ?? "", AddedAt = c.AddedAt.ToTimestamp(),
                 IsPaused = c.IsPaused, Trouble = ToMessage(info is null ? FeedTrouble.NotSupported : c.Trouble), CanDoMore = c.CanDoMore, AnsweredAt = c.AnsweredAt?.ToTimestamp(), Site = info?.Site.AbsoluteUri ?? "",
-                IsBusy = turn is not null && !c.IsPaused && c.Trouble?.NeedsKey() != true && (turn.ClaimedUntil > now || turn.DueAt <= now), NextAt = turn?.DueAt.ToTimestamp(),
+                IsBusy = turn is not null && !c.IsPaused && c.Trouble?.NeedsKey() != true && (turn.ClaimedUntil > now || turn.DueAt <= now), NextAt = turn is null ? null : FeedTimes.Due(turn, c.IsPaused, now, zones.Home, settings.Get(ProsperaSettings.FeedsAt)).ToTimestamp(),
             };
             foreach (var b in banks[c.Id])
             {

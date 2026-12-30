@@ -17,16 +17,35 @@ internal sealed class FeedRounds(
     /// <summary>What is wrong with a whole connection until somebody has typed another key.</summary>
     private static readonly string[] NeedKey = [nameof(FeedTrouble.KeyRefused), nameof(FeedTrouble.KeyTooWeak), nameof(FeedTrouble.KeyLost)];
 
+    /// <summary>When the last round looked at the home's time of day.</summary>
+    private DateTimeOffset? lookedAt;
+
     /// <summary>Everything that is due, one connection after another.</summary>
     /// <returns>How many were asked.</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
+        if (!FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home)) await MoveAsync(ct);
         for (var asked = 0; ; asked++)
         {
             var claim = Guid.CreateVersion7();
             if (FeedTimes.IsQuiet(clock.GetUtcNow(), zones.Home) || await ClaimAsync(claim, ct) is not { } connection) return asked;
             await AskAsync(connection, claim, ct);
         }
+    }
+
+    /// <summary>Books the ordinary turns anew when the home has chosen another time of day.</summary>
+    private async Task MoveAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var (db, now, at) = (Db(scope), clock.GetUtcNow(), settings.Get(ProsperaSettings.FeedsAt));
+        foreach (var turn in await db.FeedTurns.AsNoTracking().Where(t => !db.FeedConnections.Any(c => c.Id == t.ConnectionId && c.IsPaused)).ToListAsync(ct))
+        {
+            var due = FeedTimes.Due(turn, isPaused: false, now, zones.Home, at, lookedAt);
+            // Unless it became another turn meanwhile, such as when somebody asked for it.
+            if (due != turn.DueAt) await db.FeedTurns.Where(t => t.ConnectionId == turn.ConnectionId && t.DueAt == turn.DueAt && t.ClaimedBy == turn.ClaimedBy && t.Failures == 0).ExecuteUpdateAsync(set => set.SetProperty(t => t.DueAt, due), ct);
+        }
+
+        lookedAt = now;
     }
 
     private async Task<Guid?> ClaimAsync(Guid claim, CancellationToken ct)

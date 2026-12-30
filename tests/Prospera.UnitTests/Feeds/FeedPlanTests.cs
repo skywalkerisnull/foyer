@@ -464,6 +464,31 @@ public class FeedTimesTests
         Assert.Equal(new DateTimeOffset(2026, 4, 5, 6, 0, 0, TimeSpan.FromHours(10)), FeedTimes.Next(new(2026, 4, 4, 7, 0, 0, TimeSpan.FromHours(11)), Home, new(6, 0), Connection));
     }
 
+    /// <summary>Booked at six for the 3rd, and it is noon on the 2nd: the home chooses another time.</summary>
+    [Fact]
+    public void Another_time_of_day_moves_the_ordinary_turn_and_no_other()
+    {
+        Prospera.Server.Data.FeedTurnEntity Turn(DateTimeOffset due, int failures = 0, DateTimeOffset? claimed = null) => new() { ConnectionId = Connection, DueAt = due, Failures = failures, ClaimedUntil = claimed };
+        DateTimeOffset Due(Prospera.Server.Data.FeedTurnEntity turn, int hour, bool isPaused = false, DateTimeOffset? now = null, DateTimeOffset? since = null) => FeedTimes.Due(turn, isPaused, now ?? At(2, 12), Home, new(hour, 0), since);
+        var booked = Turn(At(3, 6));
+        Assert.Equal((At(3, 9), At(2, 18), At(3, 6)), (Due(booked, 9), Due(booked, 18), Due(booked, 6)));
+        // Back to the usual time.
+        Assert.Equal(At(3, 6), Due(Turn(At(2, 18)), 6));
+
+        // Waiting after a round without an answer, paused, being asked, and due.
+        Assert.Equal(At(3, 6), Due(Turn(At(3, 6), failures: 1), 9));
+        Assert.Equal(At(3, 6), Due(booked, 9, isPaused: true));
+        Assert.Equal(At(3, 6), Due(Turn(At(3, 6), claimed: At(2, 12, 5)), 9));
+        Assert.Equal(At(2, 11), Due(Turn(At(2, 11)), 18));
+        // One that a round left behind long ago is an ordinary one.
+        Assert.Equal(At(3, 9), Due(Turn(At(3, 6), claimed: At(2, 6, 5)), 9));
+
+        // The new time came between two looks: it is now, and not a day later.
+        Assert.Equal(At(2, 11, 0), Due(booked, 11, now: At(2, 11, 3), since: At(2, 10, 58)));
+        // What was booked since the last look stays.
+        Assert.Equal(At(3, 6), Due(booked, 6, now: At(2, 6, 4), since: At(2, 5, 59)));
+    }
+
     [Fact]
     public void Again_soon_then_later_then_the_next_day_and_never_before_the_provider_said()
     {
