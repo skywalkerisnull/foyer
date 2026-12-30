@@ -229,6 +229,19 @@ public sealed class PaidRatesTests(ProsperaFixture fixture) : IClassFixture<Pros
         Assert.Equal(PaidRateState.Unproven, (await ReadAsync(savings)).State);
     }
 
+    /// <summary>A file is rarely fetched on the day interest is paid.</summary>
+    [Fact]
+    public async Task A_files_balance_from_weeks_after_the_last_interest_bears_the_rate_out_too()
+    {
+        var savings = await AddAsync();
+        var text = InterestFile(balance: 0);
+        var held = decimal.Parse(text.TrimEnd().Split(',')[^1], System.Globalization.CultureInfo.InvariantCulture);
+
+        await ImportAsync(savings, text + FormattableString.Invariant($"20/12/2026,100.00,Deposit,{held + 100:0.00}\n"), "later.csv");
+
+        Assert.Equal((PaidRateState.Offered, 475), ((await ReadAsync(savings)).State, (await ReadAsync(savings)).RateBp));
+    }
+
     [Fact]
     public async Task A_files_balance_that_differs_bears_nothing_out()
     {

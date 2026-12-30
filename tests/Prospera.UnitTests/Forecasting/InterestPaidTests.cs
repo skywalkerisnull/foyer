@@ -164,6 +164,22 @@ public sealed class InterestPaidTests
     }
 
     [Fact]
+    public void A_balance_from_weeks_after_the_last_interest_proves_it_just_as_well()
+    {
+        var account = Savings(At(475)).Run();
+        var (last, records) = (account.Paid[^1].On, account.Records());
+        var (deposit, bank) = (new Entry(last.AddDays(12), 100_00), account.BankOn(last.AddDays(20)));
+        records = records with { Today = last.AddDays(25), Account = records.Account with { Entries = [.. records.Account.Entries, deposit] } };
+        bool IsProven(Entry balance) => InterestChecker.Paid(records with { Banks = [balance] })!.IsProven;
+        var held = records.Account.OpeningCents + records.Account.Entries.Sum(e => e.Cents);
+
+        Assert.True(IsProven(bank with { Cents = held }));
+        Assert.False(IsProven(bank with { Cents = held - deposit.Cents }));
+        // A day that hasn't been says nothing.
+        Assert.False(IsProven(new(records.Today.AddDays(1), held)));
+    }
+
+    [Fact]
     public void While_it_moves_nearly_every_month_the_last_one_is_told_with_those_before()
     {
         var rate = InterestChecker.Paid(Savings(At(450, (D(2026, 6, 1), 465), (D(2026, 7, 12), 485), (D(2026, 8, 1), 490))).Run().Records())!;
