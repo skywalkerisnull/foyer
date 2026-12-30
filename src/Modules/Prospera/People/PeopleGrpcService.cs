@@ -147,11 +147,11 @@ public sealed class PeopleGrpcService(ProsperaDbContext db, CurrentPerson curren
         if ((await current.GetAsync(ct))?.Id != person.Id) throw RpcErrors.Precondition("Only they can unlink their own sign-in.");
         var before = Describe(person);
         (person.Issuer, person.Subject) = (null, null);
-        // Everyone's agreement, not only theirs: otherwise unlinking whoever said no would be a way to a yes.
-        var agreements = await db.AssistantAgreements.ToListAsync(ct);
-        db.AssistantAgreements.RemoveRange(agreements);
+        // Nobody can speak for them now. What is theirs is left out of what others' assistants see, as for anyone who hasn't agreed.
+        var agreement = await db.AssistantAgreements.SingleOrDefaultAsync(a => a.PersonId == person.Id, ct);
+        if (agreement is not null) db.AssistantAgreements.Remove(agreement);
         changes.Record(RecordTypes.Person, person.Id, "unlinked", FieldChange.Between(before, Describe(person)));
-        if (agreements.Count > 0) changes.Record(RecordTypes.Assistant, person.Id, "stopped_by_unlinking", [new("person", person.DisplayName, null)]);
+        if (agreement is not null) changes.Record(RecordTypes.Assistant, person.Id, "stopped_by_unlinking", [new("person", person.DisplayName, null)]);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return new() { Person = ToMessage(person) };

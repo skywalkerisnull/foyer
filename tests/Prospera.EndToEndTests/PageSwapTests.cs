@@ -237,7 +237,6 @@ public class PageSwapTests(E2eFixture fixture)
     [InlineData("/prospera/accounts/00000000-0000-0000-0000-000000000001")]
     [InlineData("/prospera/accounts/00000000-0000-0000-0000-000000000001/edit")]
     [InlineData("/prospera/week?budget=00000000-0000-0000-0000-000000000001")]
-    [InlineData("/prospera/profile/assistant")] // Foyer has no way in for one
     public async Task What_isnt_there_is_a_page_that_says_so(string address)
     {
         var page = await PhoneAsync("/prospera/people");

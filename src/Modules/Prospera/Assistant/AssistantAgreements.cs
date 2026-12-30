@@ -14,10 +14,16 @@ internal sealed record Agreement(Guid PersonId, string Name, DateTimeOffset? End
 
 internal static class AssistantAgreements
 {
-    /// <summary>Everyone there is a person for, in the order they were added: an assistant sees the figures of all of them, whether they sign in or not.</summary>
+    /// <summary>
+    /// Since when the page has said that assistants may change categories and rules. Before, it said that they only read, so what was agreed to then counts for
+    /// nothing now. Move it whenever the page comes to say that assistants may do more.
+    /// </summary>
+    public static readonly DateTimeOffset SaidSince = new(2026, 12, 30, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Everyone there is a person for, in the order they were added, whether they sign in or not.</summary>
     public static async Task<IReadOnlyList<Agreement>> AgreementsAsync(this ProsperaDbContext db, CancellationToken ct) =>
         await db.People.OrderBy(p => p.CreatedAt).ThenBy(p => p.Id)
-            .Select(p => new Agreement(p.Id, p.DisplayName, db.AssistantAgreements.Where(a => a.PersonId == p.Id).Select(a => (DateTimeOffset?)a.EndsAt).SingleOrDefault(), p.Subject != null))
+            .Select(p => new Agreement(p.Id, p.DisplayName, db.AssistantAgreements.Where(a => a.PersonId == p.Id && a.AgreedAt >= SaidSince).Select(a => (DateTimeOffset?)a.EndsAt).SingleOrDefault(), p.Subject != null))
             .ToListAsync(ct);
 
     /// <summary>
@@ -27,12 +33,36 @@ internal static class AssistantAgreements
     public static Task LockPeopleAsync(this ProsperaDbContext db, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"SELECT 1 FROM people ORDER BY id FOR UPDATE", ct);
 
-    /// <summary>Whether assistants may read: everyone agrees now. Joint figures can't be divided, so one missing stops it for all, and so does
-    /// one with no sign-in: unlinking someone must not take away their say.</summary>
-    public static bool Allow(this IReadOnlyList<Agreement> agreements, DateTimeOffset now) => agreements.Count > 0 && agreements.All(a => a.Holds(now));
+    /// <summary>Whose records a person's assistant is answered from now; null when it isn't let in, because that person doesn't agree themselves. Whether anyone else does changes only what it sees.</summary>
+    public static Sight? SightOf(this IReadOnlyList<Agreement> agreements, Guid? personId, DateTimeOffset now) =>
+        agreements.Any(a => a.PersonId == personId && a.Holds(now)) ? new(personId!.Value, agreements.Where(a => a.Holds(now)).Select(a => a.PersonId)) : null;
 
-    /// <summary>Whether assistants may read in the household this request is for. Read again each time, so it counts from the next call. Never while people have nowhere to agree or stop (<see cref="AssistantOptions"/>).</summary>
-    public static async Task<bool> AssistantsMayReadAsync(this HttpContext context) =>
-        context.RequestServices.GetRequiredService<IOptions<AssistantOptions>>().Value.Offered
-        && (await context.RequestServices.GetRequiredService<ProsperaDbContext>().AgreementsAsync(context.RequestAborted)).Allow(context.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow());
+    /// <summary>
+    /// Lets an assistant's request in, by narrowing what it can read to what its person's agreement and the others' cover. False when that person doesn't agree now, or people have nowhere to agree or stop
+    /// (<see cref="AssistantOptions"/>). Read again for each request, so what someone allows or stops counts from the next one.
+    /// </summary>
+    public static async Task<bool> NarrowForAssistantAsync(this HttpContext context)
+    {
+        var (services, ct) = (context.RequestServices, context.RequestAborted);
+        var db = services.GetRequiredService<ProsperaDbContext>();
+        if (db.IsNarrowed) return true;
+        if (!services.GetRequiredService<IOptions<AssistantOptions>>().Value.Offered || SignIn.From(context.User) is not { } caller) return false;
+        Sight? sight;
+        // Apart from the request's own, which can only be narrowed before anything has used it.
+        await using (var scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope())
+        {
+            var all = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+            var me = await all.People.Where(p => p.Issuer == caller.Issuer && p.Subject == caller.Subject).Select(p => (Guid?)p.Id).SingleOrDefaultAsync(ct);
+            sight = (await all.AgreementsAsync(ct)).SightOf(me, services.GetRequiredService<TimeProvider>().GetUtcNow());
+        }
+
+        if (sight is null) return false;
+        db.Narrow(sight);
+        await db.ReadSeenAsync(ct);
+        context.Response.Headers[SeenHeader] = $"{sight}";
+        return true;
+    }
+
+    /// <summary>On every answer to an assistant: whose records it is from. The tool hands it back when it has the call written down.</summary>
+    public const string SeenHeader = "X-Prospera-Seen";
 }

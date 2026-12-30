@@ -113,7 +113,7 @@ public partial class ChangePageTests(ProsperaFixture fixture) : IClassFixture<Pr
 
         var rules = await browser.ReadPageAsync($"/prospera/changes?what=rules&who={home.Alex.Id}");
         Assert.Contains(rule.Text, rules);
-        Assert.Contains($"Showing only: Rules, by {home.Alex.DisplayName}", rules);
+        Assert.Contains($"Showing only: Categories and rules, by {home.Alex.DisplayName}", rules);
         Assert.DoesNotContain("added the account", rules);
         Assert.DoesNotContain(rule.Text, await browser.ReadPageAsync($"/prospera/changes?what=rules&who={home.Sam.Id}"));
 

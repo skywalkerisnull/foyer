@@ -65,7 +65,7 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
     internal async Task<T> AskAsync<T>(ProsperaDbContext db, object question, Func<IServiceProvider, CancellationToken, Task<Func<Task<T>>>> read, Func<T, long> bytes, CancellationToken ct, bool waits = true) where T : class
     {
         // Read here, in the request: the work goes on after it may have ended.
-        var key = new Key(IsAssistant(http), question);
+        var key = new Key(SightOf(db), question);
         if (db.Database.CurrentTransaction is not null) throw new InvalidOperationException("Ask before a transaction, not in one.");
         var now = await NowAsync(db, ct);
         Answer answer;
@@ -113,9 +113,11 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
             await using (var scope = scopes.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
+                if (question.Sight is { } sight) db.Narrow(sight);
                 await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
                 seen = await NowAsync(db, ct);
-                scope.ServiceProvider.GetRequiredService<HouseholdReading>().Begin(this, seen, question.ForAssistant);
+                if (question.Sight is not null) await db.ReadSeenAsync(ct);
+                scope.ServiceProvider.GetRequiredService<HouseholdReading>().Begin(this, seen, question.Sight);
                 finish = await read(scope.ServiceProvider, ct);
             }
 
@@ -210,8 +212,14 @@ public sealed class HouseholdMemory(IServiceScopeFactory scopes, HouseholdClock 
 
     internal static bool IsAssistant(IHttpContextAccessor http) => http.HttpContext?.User.IsAssistant() == true;
 
-    /// <summary>What is asked, and whether for an assistant.</summary>
-    internal sealed record Key(bool ForAssistant, object Question);
+    /// <summary>What the asker sees. An assistant's request is narrowed before it gets here; one that isn't gets nothing.</summary>
+    private Sight? SightOf(ProsperaDbContext db) => IsAssistant(http) == db.IsNarrowed ? db.Sight : throw new InvalidOperationException("Only an assistant's request is narrowed, and every one of them is.");
+
+    /// <summary>What is asked, and whose records it is answered from: null for a person, who sees everyone's. Two assistants share an answer only when they see the same.</summary>
+    internal sealed record Key(Sight? Sight, object Question)
+    {
+        public bool ForAssistant => Sight is not null;
+    }
 
     /// <summary>The records, the date and the settings in force that an answer goes by.</summary>
     internal sealed record Moment(string Version, DateOnly Today, string Choices);
@@ -234,16 +242,16 @@ public sealed class HouseholdReading(IHttpContextAccessor http)
     private HouseholdMemory? memory;
     private HouseholdMemory.Moment? seen;
 
-    private bool? forAssistant;
+    private (Sight? Of, bool IsSet) sight;
 
     /// <summary>
     /// Whether this is read for an assistant, which is shown less. It is who asked first that counts: by the time the work is done, their
     /// request may be over.
     /// </summary>
-    internal bool ForAssistant => forAssistant ?? HouseholdMemory.IsAssistant(http);
+    internal bool ForAssistant => sight.IsSet ? sight.Of is not null : HouseholdMemory.IsAssistant(http);
 
-    internal void Begin(HouseholdMemory from, HouseholdMemory.Moment moment, bool assistant) => (memory, seen, forAssistant) = (from, moment, assistant);
+    internal void Begin(HouseholdMemory from, HouseholdMemory.Moment moment, Sight? to) => (memory, seen, sight) = (from, moment, (to, true));
 
     /// <param name="bytes">About how much memory it takes.</param>
-    internal Task<T> ShareAsync<T>(object question, Func<Task<T>> read, long bytes) where T : class => memory is null ? read() : memory.ShareAsync(seen!, new(ForAssistant, question), read, bytes);
+    internal Task<T> ShareAsync<T>(object question, Func<Task<T>> read, long bytes) where T : class => memory is null ? read() : memory.ShareAsync(seen!, new(sight.Of, question), read, bytes);
 }

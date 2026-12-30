@@ -30,6 +30,11 @@ public sealed class CurrentPerson(IHttpContextAccessor accessor, ProsperaDbConte
             ? signIn
             : throw RpcErrors.PermissionDenied("The access token does not say who it is for.");
 
+    /// <summary>The client id of the assistant that asks for them; null when they ask themselves.</summary>
+    public string? Assistant => accessor.HttpContext?.User.FindFirst(Foyer.Roles.AssistantClaim)?.Value;
+
+    public bool IsAssistant => Assistant is not null;
+
     /// <summary>
     /// Who <see cref="ChangeRecorder"/> says made a change: the person's id, null when the sign-in is linked to nobody, and
     /// what they are called. Null until <see cref="GetAsync"/> has asked.

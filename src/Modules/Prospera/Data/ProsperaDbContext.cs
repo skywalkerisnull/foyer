@@ -2,7 +2,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Prospera.Server.Data;
 
-public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
+public sealed partial class ProsperaDbContext(DbContextOptions<ProsperaDbContext> options) : DbContext(options)
 {
     public DbSet<PersonEntity> People => Set<PersonEntity>();
     public DbSet<AccountEntity> Accounts => Set<AccountEntity>();
@@ -63,6 +63,7 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     public DbSet<FeedPendingEntity> FeedPending => Set<FeedPendingEntity>();
     public DbSet<FeedTurnEntity> FeedTurns => Set<FeedTurnEntity>();
     public DbSet<FeedPaceEntity> FeedPaces => Set<FeedPaceEntity>();
+    public DbSet<RuleCountEntity> RuleCounts => Set<RuleCountEntity>();
     public DbSet<SentFormEntity> SentForms => Set<SentFormEntity>();
     public DbSet<StartAgainEntity> StartAgains => Set<StartAgainEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
@@ -73,5 +74,6 @@ public sealed class ProsperaDbContext(DbContextOptions<ProsperaDbContext> option
     {
         model.ApplyConfigurationsFromAssembly(typeof(ProsperaDbContext).Assembly);
         model.HasDbFunction(() => Prospera.Server.Budgets.BudgetLines.WidthBucket(default, default!)).HasName("width_bucket").IsBuiltIn();
+        if (IsNarrowed) Narrow(model);
     }
 }

@@ -64,6 +64,8 @@ internal sealed class AssistantScene : IAsyncDisposable
 
     public Task<AssistantAccess> AllowAsync(HttpClient who) => who.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:allow", new AllowAssistantRequest());
 
+    public Task<AssistantAccess> StopAsync(HttpClient who) => who.CallAsync<AssistantAccess>(HttpMethod.Post, "/prospera/v1/assistant:stop", new StopAssistantRequest());
+
     public async Task BothAllowAsync()
     {
         await AllowAsync(Home.Client);
@@ -80,17 +82,18 @@ internal sealed class AssistantScene : IAsyncDisposable
         return client;
     }
 
-    /// <summary>A real MCP client, connected as this person's assistant.</summary>
+    /// <summary>A real MCP client at Foyer's own server, connected as this person's assistant, whom they have let look and change in Prospera.</summary>
     public async Task<McpClient> ConnectAsync(ProsperaFixture fixture, string? subject = null)
     {
         var client = Host.CreateClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", await fixture.AssistantTokenAsync(subject ?? AlexSubject));
+        using (var person = await fixture.ApiClientAsync(Host, ProsperaRoles.Member, subject ?? AlexSubject)) await AssistantDoor.LetInAsync(client, person);
         return await McpClient.CreateAsync(
-            new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/prospera/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, client, ownsHttpClient: true),
+            new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri("http://localhost/mcp"), TransportMode = HttpTransportMode.StreamableHttp }, client, ownsHttpClient: true),
             cancellationToken: TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Every tool with arguments it answers to.</summary>
+    /// <summary>Every tool that only looks, with arguments it answers to.</summary>
     public IReadOnlyList<(string Tool, Dictionary<string, object?> Arguments)> Calls =>
     [
         ("get_overview", []),
@@ -99,6 +102,7 @@ internal sealed class AssistantScene : IAsyncDisposable
         ("list_bills", new() { ["from"] = "2026-12-01", ["to"] = "2027-02-28" }),
         ("list_goals", []),
         ("list_accounts", []),
+        ("list_categories", []),
         ("get_net_worth", []),
         ("get_spending", new() { ["from"] = "2026-10", ["to"] = "2026-11" }),
         ("get_forecast", new() { ["years"] = 5 }),
@@ -106,6 +110,9 @@ internal sealed class AssistantScene : IAsyncDisposable
         ("compare_what_ifs", new() { ["ids"] = new[] { Rates.Id }, ["years"] = 5 }),
         ("try_what_if", new() { ["years"] = 5, ["changes"] = new object[] { new { kind = "set_repayment", account_id = Loan.Id, from = "2027-02-01", amount_cents = 260_000 } } }),
     ];
+
+    /// <summary>The tools that change something.</summary>
+    public static readonly IReadOnlyList<string> Changers = ["add_category", "add_rule", "change_category"];
 
     /// <summary>One change of every kind that can be tried, by its kind.</summary>
     public IReadOnlyDictionary<string, object> Changes

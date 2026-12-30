@@ -108,7 +108,7 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
     /// <summary>A setting that the class's own server has other than usual. Before anything asks for the server.</summary>
     public (string Key, string Value)? Chosen { get; set; }
 
-    /// <summary>The same household, with a way in for AI assistants that Foyer doesn't have (<see cref="AssistantDoor"/>).</summary>
+    /// <summary>The same household, where AI assistants may ask as often as a test does (<see cref="AssistantDoor"/>).</summary>
     public ProsperaFactory WithAssistants => withAssistants ??= new(shared, Issuer, assistants: true);
     public string Issuer => containers.Issuer;
 
@@ -127,7 +127,7 @@ public sealed class ProsperaFixture(ProsperaContainers containers) : IAsyncDispo
 
     /// <summary>The server on a new database of its own, for what depends on everything that is in it. Dispose it.</summary>
     /// <param name="today">The household's date there; the real one when left out.</param>
-    /// <param name="assistants">Whether AI assistants get in, which Foyer has no way for.</param>
+    /// <param name="assistants">Whether AI assistants may ask as often as a test does.</param>
     /// <param name="now">The moment it is there, for what depends on where people are, in place of <paramref name="today"/>.</param>
     /// <param name="chosen">A setting that it has other than usual.</param>
     /// <param name="feedsGoByIt">Whether what is fetched is timed by <paramref name="now"/> as well.</param>
@@ -294,7 +294,8 @@ public sealed class ProsperaFactory(string connectionString, string issuer, Date
             services.AddHttpClient<ProsperaApiClient>(c => c.BaseAddress = new Uri("http://localhost/prospera/"))
                 .ConfigurePrimaryHttpMessageHandler(sp => ((TestServer)sp.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>()).CreateHandler());
             services.AddSingleton<IStartupFilter, FailingRouteFilter>();
-            if (assistants) services.AddAssistantDoor();
+            // Tests ask more in a minute than an assistant may. One of them puts the limit back.
+            if (assistants) services.AddSingleton(new Server.Mcp.AssistantLimit(100_000));
             if (Feeds is not null) services.UseInventedFeeds(Feeds);
             if (FeedsGoByIt && now is not null) services.UseFeedClock(now);
             if (now is not null) services.AddSingleton(sp => new Server.Infrastructure.HouseholdClock(now, sp.GetRequiredService<Foyer.IZones>()));

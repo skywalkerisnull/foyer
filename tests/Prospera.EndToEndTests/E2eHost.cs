@@ -50,7 +50,7 @@ public sealed class E2eHost : IAsyncDisposable
             b.ConfigureTestServices(s =>
             {
                 s.AddSingleton(sp => new HouseholdClock(noon, sp.GetRequiredService<Foyer.IZones>()));
-                s.AddAssistantDoor();
+                s.AddSingleton(new Prospera.Server.Mcp.AssistantLimit(100_000));
                 if (feeds is not null) s.UseInventedFeeds(feeds);
             });
         });
@@ -100,17 +100,13 @@ public sealed class E2eHost : IAsyncDisposable
     /// <summary>A client of the API for the same sign-in, to set a scene without a browser.</summary>
     public Task<HttpClient> ApiAsync(string username) => ClientAsync(username, "person");
 
-    /// <summary>Asks the MCP server as this person's assistant, by <see cref="AssistantDoor"/>.</summary>
+    /// <summary>Asks Foyer's server for assistants as this person's, whom they let in first.</summary>
     public async Task AskAsAssistantAsync(string username, string tool, string arguments = "{}")
     {
-        using var client = await ClientAsync(username, AssistantDoor.TokenScope);
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/prospera/mcp")
-        {
-            Content = new StringContent($$"""{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{ "name":"{{tool}}","arguments":{{arguments}} } }""", System.Text.Encoding.UTF8, "application/json"),
-            Headers = { Accept = { new("application/json"), new("text/event-stream") } },
-        };
-        using var answer = await client.SendAsync(request);
-        answer.EnsureSuccessStatusCode();
+        using var assistant = await AssistantAsync(username);
+        using var person = await ApiAsync(username);
+        await AssistantDoor.LetInAsync(assistant, person);
+        await AssistantDoor.AskAsync(assistant, tool, arguments);
     }
 
     /// <summary>A client with the token of this person's assistant.</summary>
