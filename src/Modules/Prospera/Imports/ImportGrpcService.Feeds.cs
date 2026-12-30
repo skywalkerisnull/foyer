@@ -141,6 +141,7 @@ public sealed partial class ImportGrpcService
             if (draft is not null) (draft.State, draft.Content) = (ImportState.Discarded, null);
             await AfterFetchAsync(reading, account, isAnswered: false, ct);
             await db.SaveChangesAsync(ct);
+            await CloseAsync(feed, account.Id, content, ct);
             return (FetchedState.NothingNew, null);
         }
 
@@ -149,6 +150,18 @@ public sealed partial class ImportGrpcService
         import.CreatedAt = now;
         await SaveFetchedAsync(import, account, reading, saving, null, isAnswered: false, ct);
         return (FetchedState.Saved, import.Id);
+    }
+
+    /// <summary>
+    /// Gives the latest import from here the bank's closing balance, when it had none: it was read on the day of its last payment, and a day without news makes no import of its own.
+    /// </summary>
+    private async Task CloseAsync(FeedAccountEntity feed, Guid accountId, FeedContent content, CancellationToken ct)
+    {
+        if (content.Closing(feed.BalanceTurned) is not { } closing) return;
+        var latest = await db.Imports.Where(i => i.FeedAccountId == feed.Id && i.AccountId == accountId && i.State == ImportState.Confirmed).OrderByDescending(i => i.CreatedAt).ThenByDescending(i => i.Id)
+            .Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
+        await db.Imports.Where(i => i.Id == latest && i.State == ImportState.Confirmed && i.BankBalanceOn == null)
+            .ExecuteUpdateAsync(set => set.SetProperty(i => i.BankBalanceCents, closing.Cents).SetProperty(i => i.BankBalanceOn, closing.On), ct);
     }
 
     private static ImportEntity NewFetch(FeedAccountEntity feed, Guid accountId, FeedConnectionEntity connection, DateTimeOffset now) => new()
@@ -313,6 +326,8 @@ public sealed partial class ImportGrpcService
         import.DuplicatesLeftOutCount = saving.SaidSame.Count;
         import.LeftOutCount = saving.LeftOut.Count;
         import.ProblemCount = reading.Content.Unread.Count;
+        var closing = reading.Content.Closing(reading.Feed.BalanceTurned);
+        (import.BankBalanceCents, import.BankBalanceOn) = (closing?.Cents, closing?.On);
         changes.Record(RecordTypes.Import, import.Id, "confirmed", FieldChange.Between([], Describe(import, account)));
         await db.SaveChangesAsync(ct);
         await AfterFetchAsync(reading, account, isAnswered, ct);

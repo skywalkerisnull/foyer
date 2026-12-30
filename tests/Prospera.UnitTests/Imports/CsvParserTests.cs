@@ -25,6 +25,17 @@ public class CsvParserTests
     }
 
     [Fact]
+    public void The_banks_balance_is_kept_with_its_last_rows_day_when_every_row_could_be_read()
+    {
+        Assert.Equal((95_50, new DateOnly(2026, 12, 25)), Parse("25/12/2026,-4.50,COFFEE,95.50\n24/12/2026,100.00,PAY,100.00\n").LastBalance);
+        // One row alone can't set an opening, but what the bank says after it can be held against the account.
+        Assert.Equal((95_50, new DateOnly(2026, 12, 25)), Parse("25/12/2026,-4.50,COFFEE,95.50\n").LastBalance);
+        Assert.Null(Parse("25/12/2026,-4.50,COFFEE,95.50\nnonsense,1.00,PAY,100.00\n").LastBalance);
+        Assert.Null(Parse("25/12/2026,-4.50,COFFEE,\n24/12/2026,100.00,PAY,\n").LastBalance);
+        Assert.Null(Parse("25/12/2026,-4.50,COFFEE,99999999999999.00\n").LastBalance);
+    }
+
+    [Fact]
     public void Every_row_has_a_number_of_its_own_problems_included()
     {
         var file = Parse("25/12/2026,-1.00,\"ONE\nTWO\",\nnonsense,-2.00,THREE,\n24/12/2026,-3.00,FOUR,\n");

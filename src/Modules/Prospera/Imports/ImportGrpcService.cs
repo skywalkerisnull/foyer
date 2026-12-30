@@ -300,6 +300,7 @@ public sealed partial class ImportGrpcService(
         import.DuplicatesLeftOutCount = reading.Plan.Count - import.AlreadyImportedCount - excluded.Count - saved.Count;
         import.LeftOutCount = excluded.Count;
         import.ProblemCount = file.Problems.Count;
+        (import.BankBalanceCents, import.BankBalanceOn) = (file.LastBalance?.Cents, file.LastBalance?.On);
         if (import.Mapping is not null) await RememberMappingAsync(accountId, import, ct);
         changes.Record(RecordTypes.Import, import.Id, "confirmed", FieldChange.Between([], Describe(import, account)));
         await db.SaveChangesAsync(ct);

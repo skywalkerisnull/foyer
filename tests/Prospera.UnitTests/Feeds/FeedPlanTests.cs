@@ -223,6 +223,27 @@ public class FeedPlanTests
         Assert.Equal(today.AddDays(-30), FeedDays.From(false, today.AddDays(-30), today, covered, today, new(null, early, today), early));
     }
 
+    /// <summary>A balance is as of a moment. It is what a day closed on only when that day is over and nothing here was made since.</summary>
+    [Fact]
+    public void Only_a_balance_from_a_day_without_payments_is_the_closing_one_of_the_day_before()
+    {
+        var read = Read(0, 10, ("a", 1, -5_00, "BAKER"), ("b", 9, -6_00, "GROCER"));
+        FeedContent At(int? day, FeedRead? of = null, FeedContent? waiting = null) => FeedContent.Of(of ?? read, null, 412_00, day is { } on ? Start.AddDays(on) : null, waiting);
+
+        Assert.Equal((412_00, Start.AddDays(9)), At(10).Closing(false));
+        // The same way round as the account's payments: what is owed is below nothing.
+        Assert.Equal((-412_00, Start.AddDays(9)), At(10).Closing(true));
+        Assert.Null(At(10).Closing(null));
+        // In the middle of the day of the last payment, from a day after what was asked for, and when nobody says when.
+        Assert.Null(At(9).Closing(false));
+        Assert.Null(At(11).Closing(false));
+        Assert.Null(At(null).Closing(false));
+        // Not all there was.
+        Assert.Null(At(10, read with { IsWhole = false }).Closing(false));
+        Assert.Null(At(10, read with { Unread = ["x"] }).Closing(false));
+        Assert.Null(At(10, Read(0, 10, ("a", 1, -5_00, "BAKER")), At(10)).Closing(false));
+    }
+
     [Fact]
     public void A_waiting_fetch_that_is_replaced_keeps_its_lines_and_says_what_is_gone()
     {

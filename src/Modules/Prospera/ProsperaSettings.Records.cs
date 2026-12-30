@@ -42,6 +42,12 @@ internal static partial class ProsperaSettings
     public static readonly Setting<int> RecordsUnknown = Homes(Setting.Number("prospera.records_unknown", "Prospera:RecordsUnknown", "An account with hardly any transactions may be quiet for",
         "Longer than this without one, and Prospera says that some may be missing.", 35, 17, 70)) with { Measure = "days", Group = Accounts };
 
+    /// <summary>
+    /// In hundredths of a percent, as the engine has rates. Never under 0.05%: what the interest shows can be out by that much itself.
+    /// </summary>
+    public static readonly Setting<int> PaidRateFits = Homes(Setting.Number("prospera.paid_rate_fits", "Prospera:PaidRateFits", "A savings rate no longer fits when it's out by",
+        "Prospera works out what a savings account has paid from its interest. When that is this far from the rate you entered, the account and Needs a look say so. While a rate keeps moving, Needs a look says it again each time it has moved five times this. 10 is 0.10% a year.", 10, 5, 100)) with { Measure = "hundredths of a percent", Group = Accounts };
+
     public static readonly Setting<string> WorthRange = Screens(Setting.Choice("prospera.worth_range", "Prospera:WorthRange", "Net worth over time opens on", "The other periods are still a tap away.",
         "1-year", [.. WorthPeriods.All.Select(p => (p.Slug, p.Name))])) with { Cookie = "prospera.worth-range", Group = Accounts, Everyday = true };
 
@@ -140,7 +146,7 @@ internal static partial class ProsperaSettings
 
     private static IReadOnlyList<Setting> Records =>
     [
-        DuplicateDays, FeedsAt, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
+        DuplicateDays, FeedsAt, OldValuation, PriceFresh, RecordsQuiet, RecordsLookBack, RecordsFewest, RecordsUnknown, PaidRateFits, WorthRange, FlowOpens, FlowWays, SharesPeriod, AccountsBy, CopiesKeptFor, CopiesKept,
         TransactionsShown, ChangesShown, RulesShown, ImportRowsShown, TransactionsOrder, AgreementLasts,
         ImportSize, ImportRows, ImportAccounts, DraftsKept, DraftsLook, CallsKept, SentFormsKept, SentAnswers, SentAnswersFor, ExportsAtOnce, ExportsWait, OwnApiTries, PageMost, ChangesPage,
     ];

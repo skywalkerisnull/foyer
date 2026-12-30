@@ -61,7 +61,7 @@
         noted = [.. (await Api.ListNotedTermsAsync()).Where(n => Accounts.ContainsKey(n.AccountId) && Batch.Any(i => i.State == ImportState.Confirmed && i.AccountId == n.AccountId))];
         foreach (var id in Batch.Where(i => i.State == ImportState.Confirmed).Select(i => i.AccountId).Distinct())
         {
-            if (!Accounts.TryGetValue(id, out var account) || (account.Kind != AccountKind.Savings && !account.Kind.IsLoan())) continue;
+            if (!Accounts.TryGetValue(id, out var account) || account.IsPaidNone() || (account.Kind != AccountKind.Savings && !account.Kind.IsLoan())) continue;
             if (noted.Exists(n => n.AccountId == id)) continue;
             if ((await Api.GetAccountTermsAsync(id)).TermsCase == AccountTerms.TermsOneofCase.None) needRates.Add(account);
         }

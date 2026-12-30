@@ -113,8 +113,8 @@ internal sealed class OffsetsReader(ProsperaDbContext db, DateOnly today)
 internal static class OffsetPeriodsOf
 {
     /// <summary>
-    /// The savings accounts among these that are linked for a day that isn't over, so they become offset accounts: they earn no interest from
-    /// then on, and a bank file doesn't say that an account is an offset. An everyday account stays one, whatever loan it is linked to, since bills and spending
+    /// The savings accounts among these that are linked for a day that isn't over, so they become offset accounts: they earn no interest on
+    /// those days, and a bank file doesn't say that an account is an offset. An everyday account stays one, whatever loan it is linked to, since bills and spending
     /// go through it all the same. So whether an account is a loan's offset is only ever told by its row, never by its kind.
     /// </summary>
     public static IEnumerable<AccountEntity> BecomingOffset(this IEnumerable<AccountOffsetEntity> wanted, IEnumerable<AccountEntity> accounts, DateOnly today)

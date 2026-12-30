@@ -8,7 +8,7 @@ namespace Prospera.Server.Data.Migrations;
 
 /// <inheritdoc />
 [CopiesFit(true, because: "an older copy has no bank feeds, and an import without one is a file's")]
-public partial class _20261229224423_BankFeeds : Migration
+public partial class _20261230003259_BankFeeds : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
@@ -57,12 +57,12 @@ public partial class _20261229224423_BankFeeds : Migration
                 transaction_id = table.Column<Guid>(type: "uuid", nullable: false),
                 import_id = table.Column<Guid>(type: "uuid", nullable: false),
                 gone_on = table.Column<DateOnly>(type: "date", nullable: true),
-                    said_date = table.Column<DateOnly>(type: "date", nullable: true),
-                    said_cents = table.Column<long>(type: "bigint", nullable: true),
-                    said_words = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
-                    bank_date = table.Column<DateOnly>(type: "date", nullable: true),
-                    bank_cents = table.Column<long>(type: "bigint", nullable: true),
-                    bank_words = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true)
+                said_date = table.Column<DateOnly>(type: "date", nullable: true),
+                said_cents = table.Column<long>(type: "bigint", nullable: true),
+                said_words = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
+                bank_date = table.Column<DateOnly>(type: "date", nullable: true),
+                bank_cents = table.Column<long>(type: "bigint", nullable: true),
+                bank_words = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true)
             },
             constraints: table =>
             {
@@ -94,10 +94,10 @@ public partial class _20261229224423_BankFeeds : Migration
                 account_id = table.Column<Guid>(type: "uuid", nullable: false),
                 feed_id = table.Column<string>(type: "character varying(96)", maxLength: 96, nullable: false),
                 payment = table.Column<Guid>(type: "uuid", nullable: false),
-                bank_words = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true),
                 date = table.Column<DateOnly>(type: "date", nullable: false),
                 amount_cents = table.Column<long>(type: "bigint", nullable: false),
-                description = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false)
+                description = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: false),
+                bank_words = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: true)
             },
             constraints: table =>
             {
@@ -129,7 +129,7 @@ public partial class _20261229224423_BankFeeds : Migration
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 connection_id = table.Column<Guid>(type: "uuid", nullable: false),
                 ref_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    @ref = table.Column<byte[]>(name: "ref", type: "bytea", nullable: false),
+                @ref = table.Column<byte[]>(name: "ref", type: "bytea", nullable: false),
                 name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                 trouble = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
                 fix_at = table.Column<string>(type: "character varying(500)", maxLength: 500, nullable: true),
@@ -174,7 +174,7 @@ public partial class _20261229224423_BankFeeds : Migration
                 id = table.Column<Guid>(type: "uuid", nullable: false),
                 bank_id = table.Column<Guid>(type: "uuid", nullable: false),
                 ref_print = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    @ref = table.Column<byte[]>(name: "ref", type: "bytea", nullable: false),
+                @ref = table.Column<byte[]>(name: "ref", type: "bytea", nullable: false),
                 name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
                 last_four = table.Column<string>(type: "character varying(4)", maxLength: 4, nullable: true),
                 kind = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: true),
@@ -191,18 +191,18 @@ public partial class _20261229224423_BankFeeds : Migration
                 covered_to = table.Column<DateOnly>(type: "date", nullable: true),
                 settled_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 unread_accepted = table.Column<string[]>(type: "text[]", nullable: false),
-                    doubted_on = table.Column<DateOnly>(type: "date", nullable: true),
-                    leap_on = table.Column<DateOnly>(type: "date", nullable: true),
-                    stop_from = table.Column<DateOnly>(type: "date", nullable: true),
-                    stop_until = table.Column<DateOnly>(type: "date", nullable: true),
-                    agreed_to = table.Column<DateOnly>(type: "date", nullable: true),
-                    show_next = table.Column<bool>(type: "boolean", nullable: false),
+                doubted_on = table.Column<DateOnly>(type: "date", nullable: true),
+                leap_on = table.Column<DateOnly>(type: "date", nullable: true),
+                stop_from = table.Column<DateOnly>(type: "date", nullable: true),
+                stop_until = table.Column<DateOnly>(type: "date", nullable: true),
+                show_next = table.Column<bool>(type: "boolean", nullable: false),
                 fetched_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 moved_on = table.Column<DateOnly>(type: "date", nullable: true),
                 balance_cents = table.Column<long>(type: "bigint", nullable: true),
                 balance_as_of = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                 off_since = table.Column<DateOnly>(type: "date", nullable: true),
                 off_count = table.Column<int>(type: "integer", nullable: false),
+                agreed_to = table.Column<DateOnly>(type: "date", nullable: true),
                 xmin = table.Column<uint>(type: "xid", rowVersion: true, nullable: false)
             },
             constraints: table =>

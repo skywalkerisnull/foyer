@@ -91,6 +91,9 @@ public sealed class ImportEntity
     public short LinkTries { get; set; }
     /// <summary>The account at a bank that it was fetched from, for one that a feed made. Null for a file, and once the connection is gone.</summary>
     public Guid? FeedAccountId { get; set; }
+    /// <summary>What the bank's file said the account held after its last row, and that row's day. Null when it said none that could be read, and for imports from before it was kept. Whether the account agrees is worked out.</summary>
+    public long? BankBalanceCents { get; set; }
+    public DateOnly? BankBalanceOn { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
 }
@@ -112,6 +115,7 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
             t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");
             t.HasCheckConstraint("ck_imports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
             t.HasCheckConstraint("ck_imports_opening_whole", "num_nulls(previous_opening_date, previous_opening_balance_cents, new_opening_date, new_opening_balance_cents) IN (0, 4)");
+            t.HasCheckConstraint("ck_imports_bank_balance_whole", "num_nulls(bank_balance_cents, bank_balance_on) IN (0, 2)");
         });
         e.HasKey(i => i.Id);
         e.Property(i => i.Id).HasColumnName("id").ValueGeneratedNever();
@@ -156,6 +160,8 @@ internal sealed class ImportConfiguration : IEntityTypeConfiguration<ImportEntit
         e.Property(i => i.LinkTries).HasColumnName("link_tries").HasDefaultValue((short)0);
         e.Property(i => i.FeedAccountId).HasColumnName("feed_account_id");
         e.HasOne<FeedAccountEntity>().WithMany().HasForeignKey(i => i.FeedAccountId).OnDelete(DeleteBehavior.SetNull);
+        e.Property(i => i.BankBalanceCents).HasColumnName("bank_balance_cents");
+        e.Property(i => i.BankBalanceOn).HasColumnName("bank_balance_on");
         e.Property(i => i.Version).IsRowVersion();
         // Transactions keep their import, so only an account without any can go, and its old imports with it.
         e.HasOne<AccountEntity>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);

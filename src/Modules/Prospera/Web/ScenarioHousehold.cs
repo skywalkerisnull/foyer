@@ -59,7 +59,7 @@ public sealed class ScenarioHousehold
     /// <param name="run">The forecast with it.</param>
     public static async Task<ScenarioHousehold> LoadAsync(ProsperaApiClient api, HouseholdNames names, DateOnly today, RunForecastResponse baseline, Scenario? scenario = null, RunForecastResponse? run = null, CancellationToken ct = default)
     {
-        var rated = names.Accounts.Where(a => a.ClosedOn is null && a.Kind.Terms() is TermsKind.Loan or TermsKind.Savings).ToList();
+        var rated = names.Accounts.Where(a => a.ClosedOn is null && a.Kind.Terms() is TermsKind.Loan or TermsKind.Savings && !a.IsPaidNone()).ToList();
         var terms = EachAsync(rated, a => api.GetAccountTermsAsync(a.Id, ct));
         var repayments = api.ListForecastEventsAsync(new() { Years = 1, Kind = ForecastEventKind.Repayment }, ct);
         var items = ItemsAsync(api, ct);
@@ -79,7 +79,7 @@ public sealed class ScenarioHousehold
         }).OfType<ScenarioItem>();
         return new()
         {
-            Names = names, Today = today, Assumptions = baseline.Assumptions, Loans = [.. Of(TermsKind.Loan), .. bought], Savings = [.. Of(TermsKind.Savings)],
+            Names = names, Today = today, Assumptions = baseline.Assumptions, Loans = [.. Of(TermsKind.Loan), .. bought], Savings = [.. Of(TermsKind.Savings).Where(s => s.Terms?.Savings is not null || names.Account(s.Id)?.Kind == AccountKind.Savings)],
             Items = [.. await items, .. added], Spending = await spending, Changes = scenario?.Changes ?? [],
         };
     }

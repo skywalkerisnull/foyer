@@ -179,6 +179,10 @@ message Account {
   // Whether it is only a name so far: one person's everyday account with no bank, number, opening balance or transactions. Its balance
   // of zero then says nothing.
   bool only_a_name = 15;
+  // Somebody said that it is paid no interest, though no loan here has it as an offset. Only for one that holds cash.
+  bool no_interest = 16;
+  // The id of the loan that has it as an offset today. It is paid no interest then: it takes it off that loan instead. Empty when none has.
+  string offset_loan_id = 17;
 }
 
 // A value or statement balance recorded for an account.
@@ -268,6 +272,9 @@ message UpdateAccountRequest {
   int64 opening_balance_cents = 9;
   // Who owns it: at least one person, with shares that total 10000.
   repeated AccountOwner owners = 10;
+  // Whether it is paid no interest. Left out, that stays as it is. A rate that was entered is kept, and is used again once this is taken back.
+  // Refused as true for an account that doesn't hold cash.
+  optional bool no_interest = 11;
 }
 
 // The account after the change.

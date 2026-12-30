@@ -699,6 +699,63 @@ public sealed class BankFeedTests : IClassFixture<ProsperaFixture>, IAsyncLifeti
         Assert.Equal(NotedTermsState.Offered, (await home.GetAsync<NotedTerms>($"/prospera/v1/accounts/{loan.Id}/notedTerms")).State);
     }
 
+    /// <summary>What a savings account pays is told from its interest, once a balance of the bank's own bears it out. One from the middle of a day is none of a day's end.</summary>
+    [Fact]
+    public async Task Interest_from_a_feed_shows_the_rate_once_the_bank_gives_a_closing_balance()
+    {
+        var request = home.NewAccount(AccountKind.Savings, 20_000_00);
+        (request.Name, request.Source) = ("Rainy day", BalanceSource.Transactions);
+        var savings = await home.AddAsync(request);
+        // 4.75% on each 1st for the month before, and a note of no money.
+        var balance = 20_000_00L;
+        first.Settled["acc-1"] = [new("n-1", new(2026, 12, 1), 0, false, "YOUR INTEREST RATE IS 4.75%")];
+        for (var on = new DateOnly(2026, 7, 1); on <= new DateOnly(2026, 12, 1); on = on.AddMonths(1))
+        {
+            var cents = (long)decimal.Round((decimal)balance * 475 * DateTime.DaysInMonth(on.AddDays(-1).Year, on.AddDays(-1).Month) / 3_650_000, MidpointRounding.AwayFromZero);
+            first.Settled["acc-1"].Add(new($"i-{on.Month}", on, cents, true, "Interest paid"));
+            balance += cents;
+        }
+
+        first.Settled["acc-1"].Add(new("d-1", new(2026, 12, 20), 100_00, true, "Deposit"));
+        first.Accounts["acc-1"] = ("Rainy day Example", "00114321", balance + 100_00);
+        // Noon on the day of the deposit.
+        first.FreshAt = clock.Now;
+
+        await home.PostAsync<BankFeed>(Feeds, Connect(first));
+        await host.Services.FetchDueAsync(Ct);
+        var at = (await ListAsync()).Feeds[0].Banks[0].Accounts[0];
+        await home.PostAsync<BankFeedAccount>($"{Accounts}/{at.Id}:match", new MatchBankFeedAccountRequest { Version = at.Version, AccountId = savings.Id, FetchFrom = Day(2026, 6, 15) });
+        await host.Services.FetchDueAsync(Ct);
+        await ConfirmAsync(await WaitingAsync(at.Id));
+
+        var rows = await home.TransactionsAsync(savings);
+        Assert.Equal((8, 6), (rows.Count, rows.Count(t => t.Description == "Interest paid")));
+        Assert.Contains(rows, t => t.AmountCents == 0 && t.Description.Contains("4.75%", StringComparison.Ordinal));
+        Assert.Equal((null, null), await KeptAsync());
+        Assert.Equal(PaidRateState.Unproven, (await RateAsync()).State);
+
+        // The next day has nothing new, and says what the 20th closed on.
+        clock.Now = clock.Now.AddDays(1);
+        first.FreshAt = clock.Now;
+        await host.Services.FetchAgainAsync(Ct);
+
+        Assert.Equal((balance + 100_00, new DateOnly(2026, 12, 20)), await KeptAsync());
+        var rate = await RateAsync();
+        Assert.Equal((PaidRateState.Offered, 475), (rate.State, rate.RateBp));
+
+        // A later one that brings something keeps its own.
+        first.Settled["acc-1"].Add(new("d-2", new(2026, 12, 22), 50_00, true, "Deposit two"));
+        first.Accounts["acc-1"] = ("Rainy day Example", "00114321", balance + 150_00);
+        clock.Now = clock.Now.AddDays(2);
+        first.FreshAt = clock.Now;
+        await host.Services.FetchAgainAsync(Ct);
+        Assert.Equal((balance + 150_00, new DateOnly(2026, 12, 22)), await KeptAsync());
+
+        Task<PaidRate> RateAsync() => home.GetAsync<PaidRate>($"/prospera/v1/accounts/{savings.Id}/paidRate");
+        async Task<(long?, DateOnly?)> KeptAsync() => await DatabaseAsync(async db =>
+            await db.Imports.Where(i => i.FeedAccountId != null && i.State == ImportState.Confirmed).OrderByDescending(i => i.CreatedAt).Select(i => ValueTuple.Create(i.BankBalanceCents, i.BankBalanceOn)).FirstAsync(Ct));
+    }
+
     [Fact]
     public async Task An_account_moves_to_another_company_with_one_tap_and_nothing_twice_or_missed()
     {

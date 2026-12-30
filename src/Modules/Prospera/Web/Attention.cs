@@ -93,9 +93,10 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         var worth = api.GetNetWorthAsync(ct);
         var statements = api.ListReconcileAccountsAsync(ct);
         var noted = api.ListNotedTermsAsync(ct);
+        var paid = api.ListPaidRatesAsync(ct);
         var recurring = api.ListRecurringSuggestionsAsync(ct);
         var cleared = api.GetStartAgainAsync(ct);
-        await Task.WhenAll(noted, cleared, recurring, periods, occurrences, shortfalls, unlinked, straight, missing, uncategorised, payments, imports, reports, feeds, worth, statements);
+        await Task.WhenAll(noted, paid, cleared, recurring, periods, occurrences, shortfalls, unlinked, straight, missing, uncategorised, payments, imports, reports, feeds, worth, statements);
 
         var found = new List<AttentionItem>();
         foreach (var each in await shortfalls)
@@ -163,6 +164,9 @@ internal sealed class Attention(ProsperaApiClient api, AttentionMemory memory, H
         found.AddRange((await noted).Where(n => NotedText.HasAdded(n))
             .Select(n => new AttentionItem(AttentionAbout.Accounts, false, "loan", $"{names.AccountName(n.AccountId)}: its bank's notes give {NotedText.Missing(n)}",
                 null, $"/prospera/accounts/{n.AccountId}#bank-notes", "Look", n.Offer)));
+
+        found.AddRange((await paid).Select(p => new AttentionItem(AttentionAbout.Accounts, false, "history", PaidRateText.NoLongerFits(names.AccountName(p.AccountId)), PaidRateText.Both(p),
+            $"/prospera/accounts/{p.AccountId}#paid-rate", "Look", PaidRateText.Occasion(p))));
 
         found.AddRange((await worth).Accounts.Where(a => a.ValueIsOld)
             .Select(a => new AttentionItem(AttentionAbout.Accounts, false, "history", $"{names.AccountName(a.AccountId)} has an old value", "Net worth goes by the last one recorded.", $"/prospera/accounts/{a.AccountId}", "Record", a.ValueDate is { } valued ? DayText.ForInput(valued.ToDay()) : null)));

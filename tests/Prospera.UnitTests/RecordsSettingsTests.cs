@@ -30,6 +30,7 @@ public class RecordsSettingsTests
     [InlineData("prospera.records_look_back", "91")]
     [InlineData("prospera.records_fewest", "3")]
     [InlineData("prospera.records_unknown", "35")]
+    [InlineData("prospera.paid_rate_fits", "10")]
     [InlineData("prospera.worth_range", "1-year")]
     [InlineData("prospera.shares_period", "all")]
     [InlineData("prospera.accounts_by", "kind")]

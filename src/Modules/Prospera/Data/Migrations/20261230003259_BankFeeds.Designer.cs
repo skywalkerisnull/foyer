@@ -12,8 +12,8 @@ using Prospera.Server.Data;
 namespace Prospera.Server.Data.Migrations;
 
 [DbContext(typeof(ProsperaDbContext))]
-[Migration("20261229224423_BankFeeds")]
-partial class _20261229224423_BankFeeds
+[Migration("20261230003259_BankFeeds")]
+partial class _20261230003259_BankFeeds
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -72,6 +72,12 @@ partial class _20261229224423_BankFeeds
                     .HasMaxLength(100)
                     .HasColumnType("character varying(100)")
                     .HasColumnName("name");
+
+                b.Property<bool>("NoInterest")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false)
+                    .HasColumnName("no_interest");
 
                 b.Property<long>("OpeningBalanceCents")
                     .HasColumnType("bigint")
@@ -1544,6 +1550,14 @@ partial class _20261229224423_BankFeeds
                     .HasColumnType("integer")
                     .HasColumnName("already_imported_count");
 
+                b.Property<long?>("BankBalanceCents")
+                    .HasColumnType("bigint")
+                    .HasColumnName("bank_balance_cents");
+
+                b.Property<DateOnly?>("BankBalanceOn")
+                    .HasColumnType("date")
+                    .HasColumnName("bank_balance_on");
+
                 b.Property<Guid?>("BatchId")
                     .HasColumnType("uuid")
                     .HasColumnName("batch_id");
@@ -1727,6 +1741,8 @@ partial class _20261229224423_BankFeeds
 
                 b.ToTable("imports", t =>
                     {
+                        t.HasCheckConstraint("ck_imports_bank_balance_whole", "num_nulls(bank_balance_cents, bank_balance_on) IN (0, 2)");
+
                         t.HasCheckConstraint("ck_imports_kept_ones_have_an_account", "account_id IS NOT NULL OR state IN ('Draft', 'Discarded')");
 
                         t.HasCheckConstraint("ck_imports_only_drafts_have_content", "(content IS NULL OR state = 'Draft') AND (state <> 'Draft' OR content IS NOT NULL OR group_id IS NOT NULL)");

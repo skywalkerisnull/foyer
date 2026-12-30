@@ -60,6 +60,14 @@ internal sealed record FeedContent(DateOnly From, DateOnly To, bool IsWhole, IRe
     /// <summary>Whether there is any money in it, whose way round has to be known.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool HasAmounts => Lines.Any(l => !l.IsGone && l.Cents != 0);
 
+    /// <summary>
+    /// What the bank says the account held when a day was over, with money it holds above nothing, for the last such day it speaks for: the one before the balance's own. A balance is as of a moment, and is
+    /// that day's closing one only when nothing here was made on the day it is from. Null otherwise, when nobody says when it is from, and when the fetch isn't all there was.
+    /// </summary>
+    public (long Cents, DateOnly On)? Closing(bool? balanceTurned) =>
+        IsWhole && IsBelieved && Unread.Count == 0 && BalanceOn is { } at && To >= at && Lines.All(l => !l.IsGone && l.Date < at)
+        && BalanceCents is { } cents and >= -Fields.MaxCents and <= Fields.MaxCents && (balanceTurned is not null || cents == 0) ? (balanceTurned == true ? -cents : cents, at.AddDays(-1)) : null;
+
     public byte[] ToBytes() => JsonSerializer.SerializeToUtf8Bytes(this);
 
     public static FeedContent Read(byte[] bytes) => JsonSerializer.Deserialize<FeedContent>(bytes)!;

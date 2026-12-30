@@ -53,6 +53,19 @@ public class SavingsCardGrowthTests
     }
 
     [Fact]
+    public void An_account_is_paid_nothing_for_the_nights_it_is_an_offset()
+    {
+        long[] Paid(DateOnly start, params DaySpan[] unpaid) => [.. Run(start, D(2027, 3, 31), AccountType.Savings, 2000000, new SavingsTerms([new(D(2027, 1, 1), 475)], Unpaid: unpaid)).Events.Select(e => e.AmountCents)];
+
+        // $20,000 at 4.75% is $2.6027 a night: 14 nights of January are $36.44, then 28 at $2.6075 and 31 at $2.6170 with what was paid before.
+        Assert.Equal([3644, 7301, 8113], Paid(D(2027, 1, 1), new DaySpan(null, D(2027, 1, 17))));
+        // From a start part way through, the nights before it are counted the same way.
+        Assert.Equal(3644, Paid(D(2027, 1, 25), new DaySpan(null, D(2027, 1, 17)))[0]);
+        // One that begins later stops it, and the nights before are still paid.
+        Assert.Equal([3644], Paid(D(2027, 1, 1), new DaySpan(D(2027, 1, 15), null)));
+    }
+
+    [Fact]
     public void Offset_overdrawn_and_empty_accounts_earn_nothing()
     {
         var terms = new SavingsTerms([new(D(2027, 1, 1), 475)]);
