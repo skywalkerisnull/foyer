@@ -13,7 +13,7 @@ public class FetchedPageTests(ProsperaFixture fixture) : IClassFixture<ProsperaF
     public async Task A_page_fetched_after_the_session_ended_is_told_so_and_not_sent_to_another_site()
     {
         var clock = new SessionTests.ShiftedClock();
-        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
+        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Home:SignedInIdle", "0").ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
         var username = ProsperaFixture.NewSubject();
         await fixture.LinkAsync(username);
         using var client = await ProsperaFixture.PageClientAsync(factory, username);

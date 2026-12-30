@@ -9,7 +9,7 @@ using Prospera.Server.Web;
 
 namespace Prospera.IntegrationTests;
 
-/// <summary>How long a browser session lasts, and what happens when it ends.</summary>
+/// <summary>What happens when a browser session ends. They end here with the provider's token: how they are kept beyond it is Foyer's (ADR-0020).</summary>
 public class SessionTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixture>
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
@@ -18,7 +18,7 @@ public class SessionTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixtu
     public async Task Expired_token_on_a_page_get_signs_in_again_and_returns()
     {
         var clock = new ShiftedClock();
-        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
+        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Home:SignedInIdle", "0").ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
         var username = ProsperaFixture.NewSubject();
         await fixture.LinkAsync(username);
         using var client = await ProsperaFixture.PageClientAsync(factory, username);
@@ -46,7 +46,7 @@ public class SessionTests(ProsperaFixture fixture) : IClassFixture<ProsperaFixtu
     public async Task Post_after_expiry_saves_nothing(bool htmx)
     {
         var clock = new ShiftedClock();
-        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
+        await using var factory = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("Home:SignedInIdle", "0").ConfigureTestServices(s => s.AddSingleton<TimeProvider>(clock)));
         var username = ProsperaFixture.NewSubject();
         await fixture.LinkAsync(username);
         using var client = await ProsperaFixture.PageClientAsync(factory, username);
