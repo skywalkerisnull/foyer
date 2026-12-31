@@ -20,6 +20,12 @@ public sealed record CookPlanInput(Recipe Recipe, RoastProfile? Profile, int Ser
     public OverDays Days { get; init; } = new();
     /// <summary>The line of <see cref="Recipe"/> that is what was weighed, once <see cref="WeighedMeat"/> has put the weight there.</summary>
     public Ingredient? Weighed { get; init; }
+    /// <summary>Whether the home says pizza sizes in inches.</summary>
+    public bool Inches { get; init; }
+    /// <summary>For a pizza dough, how big each pizza is, as the home says it; null for any other recipe.</summary>
+    public string? Size => (Pizza?.SizeMm ?? Recipe.BaseMm) is > 0 and var mm ? Plans.PizzaSize.Text(mm, Inches) : null;
+    /// <summary>For a pizza meal, its pizzas (<see cref="PizzaCook.Of"/> puts them here, and their step in <see cref="Recipe"/>); null for the recipe by itself.</summary>
+    public PizzaCook? Pizza { get; init; }
 }
 
 /// <summary>What a meal cooked over days has had done, by the whole plan's own numbers.</summary>
@@ -74,7 +80,8 @@ public static partial class CookPlanner
     {
         var recipe = input.Recipe;
         var servings = input.Servings > 0 ? input.Servings : recipe.Servings;
-        var scale = recipe.Servings > 0 && servings > 0 ? (double)servings / recipe.Servings : 1;
+        var scale = input.Pizza is { } pizza ? Plans.PizzaAmounts.DoughScale(pizza.Made, pizza.SizeMm, recipe.Bases, recipe.BaseMm)
+            : recipe.Servings > 0 && servings > 0 ? (double)servings / recipe.Servings : 1;
         var grams = NeedsWeight(recipe) ? input.WeightGrams : 0;
         input = WeighedMeat.In(input, scale, grams);
 
@@ -294,7 +301,7 @@ public static partial class CookPlanner
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
         var roast = profile is null ? null : RoastCalculator.Plan(profile, grams, input.Doneness, serve, input.Heats);
 
-        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks), profile, roast, grams)).ToList();
+        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks, input.Size), profile, roast, grams)).ToList();
 
         // Walk back from the serve time, last step first.
         var cursor = serve;
@@ -356,7 +363,7 @@ public static partial class CookPlanner
         plan.Ingredients.AddRange(lines.Select(i => AmountText.Scaled(i, scale)));
         if (input.Weighed is not null && lines.FindIndex(l => ReferenceEquals(l, input.Weighed)) is >= 0 and var weighed) plan.WeighedIngredients.Add(weighed);
         // By the words written: an amount's "2 cloves" isn't the spice.
-        var ingredientsByStep = StepIngredients.Assign(lines, recipe.Method.Select(s => StepText.Plain(s.Text)).ToList());
+        var ingredientsByStep = StepIngredients.Assign(lines, recipe.Method.Select((s, i) => i == input.Pizza?.ReadyStep ? "" : StepText.Plain(s.Text)).ToList());
         for (var i = 0; i < steps.Count; i++)
         {
             steps[i].Step.StartTime = Timestamp.FromDateTimeOffset(starts[i]);
@@ -364,6 +371,7 @@ public static partial class CookPlanner
             plan.Steps.Add(steps[i].Step);
         }
 
+        input.Pizza?.AddTo(plan, input.Inches);
         return plan;
     }
 

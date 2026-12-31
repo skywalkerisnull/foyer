@@ -215,6 +215,10 @@ message Recipe {
   RecipeAmounts amounts = 23;
   // Output only: what amounts comes to for this recipe.
   RecipeAmounts shown_amounts = 24;
+  // For a pizza dough: how many bases it makes as written, 1 to 50, and how big each is across in millimetres, 100 to 600.
+  // Saying so is what lets a pizza meal be planned with it (MealEntry.pizza). Both or neither; 0 for any other recipe.
+  int32 bases = 60;
+  int32 base_mm = 61;
 }
 
 // One step of a recipe's method.
@@ -375,6 +379,8 @@ message ListRecipesRequest {
   int32 page_size = 2;
   // Token from a previous response's next_page_token.
   string page_token = 3;
+  // Only pizza doughs: recipes that say what bases they make (Recipe.bases).
+  bool doughs = 60;
 }
 
 message ListRecipesResponse {

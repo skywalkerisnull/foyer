@@ -120,8 +120,12 @@ public static class CookText
         return null;
     }
 
+    /// <summary>The pizza an ingredient is a topping of; null for the dough's own, and for any other recipe.</summary>
+    public static CookPlanPizza? PizzaOf(CookPlan plan, int ingredient) =>
+        plan.Pizzas.FirstOrDefault(p => ingredient >= p.FirstIngredient && ingredient < p.FirstIngredient + p.IngredientCount);
+
     /// <summary>What an ingredient's quantity was multiplied by: its dish's, else the recipe's.</summary>
-    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
+    public static double ScaleOf(CookPlan plan, int ingredient) => plan.WeighedIngredients.Contains(ingredient) || PizzaOf(plan, ingredient) is not null ? 1 : DishOf(plan, ingredient)?.Scale ?? plan.Scale;
 
     /// <summary>The progress bar read out: "Steps 1 to 3 done, step 4 in progress, step 8 claimed by Ella"; "All 9 steps
     /// done".</summary>

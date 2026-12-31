@@ -50,6 +50,10 @@ public sealed class CookSessionEntity
     public List<CookSessionStepEntity> Steps { get; set; } = [];
     public List<CookSessionTickEntity> Ticks { get; set; } = [];
     public List<CookSessionTimerEntity> Timers { get; set; } = [];
+    /// <summary>For a pizza meal, how big each pizza is, in millimetres; null for any other cook.</summary>
+    public int? PizzaMm { get; set; }
+    /// <summary>Its pizzas, as the meal had them when it started or was last changed.</summary>
+    public List<PizzaEntity> Pizzas { get; set; } = [];
 }
 
 public sealed class CookSessionDishEntity

@@ -60,6 +60,46 @@ public sealed class MealEntryEntity
     public List<MealEntryCookEntity> Cooks { get; set; } = [];
     /// <summary>What's been said of its early parts, when its recipe goes over days; the rest is worked out.</summary>
     public List<MealEntryPartEntity> Parts { get; set; } = [];
+    /// <summary>For a pizza meal (its recipe is the dough), how big each pizza is, in millimetres; null for any other meal.</summary>
+    public int? PizzaMm { get; set; }
+    /// <summary>How many of its pizzas are for that night, when someone has said; null works it out from who's eating.</summary>
+    public int? PizzasTonight { get; set; }
+    /// <summary>A pizza meal's pizzas; for its leftovers, which of them they are (a blank name is any).</summary>
+    public List<PizzaEntity> Pizzas { get; set; } = [];
+}
+
+/// <summary>
+/// A pizza and what goes on it: one kind on a planned meal (<see cref="EntryId"/>), the same as it was when a cook was started
+/// (<see cref="SessionId"/>), or, with neither, one kept by name to use again.
+/// </summary>
+public sealed class PizzaEntity
+{
+    public Guid Id { get; set; }
+    public Guid? EntryId { get; set; }
+    public Guid? SessionId { get; set; }
+    public short Position { get; set; }
+    public required string Name { get; set; }
+    /// <summary>The name trimmed, lower-cased and single-spaced: unique among those kept.</summary>
+    public required string NameKey { get; set; }
+    public int Count { get; set; } = 1;
+    /// <summary>The size its toppings are written for, in millimetres; 0 on leftovers, which have none.</summary>
+    public int WrittenMm { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public List<PizzaToppingEntity> Toppings { get; set; } = [];
+}
+
+/// <summary>One topping of a pizza, for one of them at the size it's written for.</summary>
+public sealed class PizzaToppingEntity
+{
+    public Guid PizzaId { get; set; }
+    public int Position { get; set; }
+    public decimal? Quantity { get; set; }
+    public string Unit { get; set; } = "";
+    public required string Name { get; set; }
+    public string Note { get; set; } = "";
+    public string OriginalText { get; set; } = "";
+    public decimal? SecondQuantity { get; set; }
+    public string SecondUnit { get; set; } = "";
 }
 
 /// <summary>What somebody said to cooking two meals of one recipe at once (ADR-0013). A pair nobody has answered has no row.</summary>

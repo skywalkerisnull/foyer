@@ -84,11 +84,12 @@ public sealed class CookingGrpcService(MiseDbContext db, TimeProvider clock, ISe
         if (request.MealEntryId.Length > 0 && !Guid.TryParse(request.MealEntryId, out entryId)) throw RpcErrors.NotFound("Meal");
         // Picks given win; else the meal's; else the recipe's defaults.
         var picks = request.Picks ?? (request.MealEntryId.Length > 0 ? await CookPlanSource.EntryPicksAsync(db, entryId, ct) : null);
-        var entry = entryId == Guid.Empty ? null : await db.MealEntries.AsNoTracking().FirstOrDefaultAsync(m => m.Id == entryId && m.RecipeId == recipeId, ct);
+        var entry = entryId == Guid.Empty ? null : await db.MealEntries.AsNoTracking().Include(m => m.Pizzas).ThenInclude(p => p.Toppings).FirstOrDefaultAsync(m => m.Id == entryId && m.RecipeId == recipeId, ct);
         var liked = await RoastsLiked.ForAsync(db, settings, entryId == Guid.Empty ? null : entryId, context.GetHttpContext(), ct);
         var (grams, doneness) = CookPlanSource.RoastOr(request.WeightGrams, request.Doneness, entry, recipe, profile, liked);
         var input = new CookPlanInput(recipe, profile, request.Servings, grams, doneness,
-            request.ServeTime?.ToDateTimeOffset(), request.StartTime?.ToDateTimeOffset(), clock.GetUtcNow(), picks) { Heats = HeatingUp.Of(settings) };
+            request.ServeTime?.ToDateTimeOffset(), request.StartTime?.ToDateTimeOffset(), clock.GetUtcNow(), picks) { Heats = HeatingUp.Of(settings), Inches = settings.Inches() };
+        if (entry is not null) input = PizzaCook.Of(input, entry.PizzaMm, entry.Pizzas);
         input = input with { Days = MealParts.Days(settings, zones.Home, await CookOverDays.CookAsync(db, entryId == Guid.Empty ? null : entryId, PersonDirectory.SubjectOf(context.GetHttpContext().User), ct)) };
         var errors = CookPlanner.Validate(input);
         if (CookPlanSource.DishPicksProblem(request.DishPicks) is { } dishPicksProblem) errors["dish_picks"] = dishPicksProblem;

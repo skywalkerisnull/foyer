@@ -33,6 +33,12 @@ public static class RecipeValidator
             errors["makes_quantity"] = "Say how many it makes, up to 10,000, and what of.";
         if (!Enum.IsDefined(r.Equipment)) errors["equipment"] = "Choose what it's made with from the list.";
         if (!Enum.IsDefined(r.Amounts)) errors["amounts"] = "Choose for who's eating, or whole batches.";
+        if (r.Bases != 0 || r.BaseMm != 0)
+        {
+            if (r.Bases is < 1 or > 50) errors["bases"] = "Say how many pizza bases it makes, 1 to 50, or leave both blank.";
+            else if (!Plans.PizzaSize.IsSize(r.BaseMm)) errors["bases"] = Plans.PizzaRules.SizeProblem;
+        }
+
         if (!Enum.IsDefined(r.SidesOffer)) errors["sides_offer"] = "Choose yes, no or by what it's served as.";
         if (MethodError(r) is { } method) errors["method"] = method;
         if (r.Tags.Count > 30 || r.Tags.Any(t => t.Length > 50)) errors["tags"] = "Use at most 30 tags of up to 50 characters.";
@@ -62,7 +68,7 @@ public static class RecipeValidator
         foreach (var text in texts.Where(t => !string.IsNullOrWhiteSpace(t)))
         {
             n++;
-            if (StepText.Problem(text, r.Ingredients) is { } problem) return $"Step {n}: {problem}";
+            if (StepText.Problem(text, r.Ingredients, r.Bases > 0) is { } problem) return $"Step {n}: {problem}";
         }
 
         n = 0;

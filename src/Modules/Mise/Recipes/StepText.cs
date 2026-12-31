@@ -16,9 +16,11 @@ public static partial class StepText
     /// <param name="lines">All the recipe's lines, at its own servings.</param>
     /// <param name="scale">What the amounts are multiplied by.</param>
     /// <param name="picks">What's picked from its pick groups (null: the defaults). A line that isn't used has no amount to give.</param>
-    public static string Show(string text, IReadOnlyList<Ingredient> lines, double scale = 1, IngredientPicks? picks = null) => Replace(text, name =>
+    /// <param name="size">For a pizza dough, how big each pizza is: what <c>{size}</c> is read as.</param>
+    public static string Show(string text, IReadOnlyList<Ingredient> lines, double scale = 1, IngredientPicks? picks = null, string? size = null) => Replace(text, name =>
     {
         var said = Said(name);
+        if (size is not null && IsSize(said)) return size;
         if (Find(name, lines, picks).Line is not { HasQuantity: true } line || !IngredientPicking.Uses(line, lines, picks)) return said;
         return $"{AmountText.InWords(AmountText.Scaled(line, scale))} {said}";
     });
@@ -27,7 +29,8 @@ public static partial class StepText
     public static string Plain(string text) => Replace(text, Said);
 
     /// <summary>What to tell someone saving it, or null when every name is one of the recipe's ingredients.</summary>
-    public static string? Problem(string text, IReadOnlyList<Ingredient> lines)
+    /// <param name="sized">Whether the recipe says how big its bases are, so <c>{size}</c> may be written.</param>
+    public static string? Problem(string text, IReadOnlyList<Ingredient> lines, bool sized = false)
     {
         if (!Bracketed(text)) return null;
         foreach (Match m in Named().Matches(text))
@@ -35,7 +38,8 @@ public static partial class StepText
             var name = m.Groups["name"].Value.Trim();
             if (IngredientMatch.Words(name).Length == 0) return "write an ingredient's name between the { and }, like {flour}.";
             var (line, could) = Find(name, lines, null);
-            if (line is not null) continue;
+            if (line is not null || (sized && IsSize(name))) continue;
+            if (IsSize(name) && could.Count == 0) return "“{size}” is how big a pizza is: say what bases the recipe makes, under Advanced, to write it.";
             if (could.Count == 0) return $"“{{{name}}}” isn't one of the ingredients. Write it as the ingredients do, or take off the {{ and }}.";
             var names = could.Select(l => NameOf(l, lines)).OfType<string>().Distinct().Take(3).ToList();
             return names.Count < 2
@@ -112,6 +116,9 @@ public static partial class StepText
 
         return (null, []);
     }
+
+    /// <summary>What a dough's step writes for how big the pizza is that night: "Stretch each ball to {size}."</summary>
+    private static bool IsSize(string name) => name.Trim().Equals("size", StringComparison.OrdinalIgnoreCase);
 
     private static bool Within(string[] words, string[] all) =>
         Enumerable.Range(0, Math.Max(0, all.Length - words.Length + 1)).Any(at => all.AsSpan(at, words.Length).SequenceEqual(words));
