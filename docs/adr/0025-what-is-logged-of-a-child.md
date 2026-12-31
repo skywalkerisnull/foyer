@@ -1,4 +1,4 @@
-# 24. What is offered and logged of a child's feeds and nappies
+# 25. What is offered and logged of a child's feeds and nappies
 
 Status: accepted
 
