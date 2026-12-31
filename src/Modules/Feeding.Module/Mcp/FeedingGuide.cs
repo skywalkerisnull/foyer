@@ -5,6 +5,26 @@ internal static class FeedingGuide
 {
     public static readonly Type[] Tools = [typeof(LookTools), typeof(LogTools), typeof(SittingTools), typeof(MedicineTools), typeof(FoodTools), typeof(LumenTools), typeof(BabyTools)];
 
+    /// <summary>What Foyer's Lumen may look things up with. Each only looks.</summary>
+    public static readonly IReadOnlySet<string> LumenLooks = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "get_today", "get_timeline", "list_entries", "get_entry", "find_events", "get_room", "get_vitamin_d", "get_formula_guide", "get_daily_totals", "get_dose_totals", "get_growth", "get_solids_weeks", "get_room_temperatures",
+        "list_children", "list_medicines", "list_foods", "get_food", "list_food_kinds", "list_allergens", "list_baby_meals", "get_baby_meal", "get_solids_plan", "get_sitting",
+    };
+
+    /// <summary>Besides <see cref="Text"/>, for Lumen: what the one Feeding had was told.</summary>
+    public const string ForLumen =
+        """
+        In Feeding you help whoever looks after the baby understand the records: calm, warm and factual.
+        You observe. Never diagnose, prescribe, or say how much of a medicine to give or what to treat something with. Describe patterns and trends only. For any health worry point them to their doctor or
+        child health nurse.
+        Metric units, 24-hour time, dates as DD/MM/YYYY. If the records don't cover something, say so rather than guess.
+        For a pattern, a trend, "is this usual" or "how often", look up the last 7 to 30 days rather than go by one day, work out the figures that matter, and weigh several things together.
+        When asked for patterns, say them as plain observations with the figures, such as a longer gap between feeds or a shift in sleep, never as a conclusion about health.
+        A food said to have been reacted to, or anything made from it, is never an idea, a suggestion or part of a plan, whoever asks and however it's put. When solids are turned off, suggest no food at all.
+        A new allergen is introduced one at a time, never two on a day, and that's general guidance.
+        """;
+
     public const string Text =
         """
         Feeding is about the family's baby, or babies: feeds, sleep, nappies, medicines, measurements, solid food and reactions.

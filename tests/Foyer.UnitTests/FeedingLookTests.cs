@@ -126,6 +126,8 @@ public sealed class FeedingLookTests
             .AddSingleton<IFeatures, AllOn>().AddSingleton<IZones, InSydney>().AddSingleton<TimeProvider, Stopped>().AddSingleton<Ways>().AddSingleton<Household>().AddSingleton<Live>().AddSingleton<Rights>().AddSingleton<CurrentBaby>().AddSingleton<Uses>()
             .AddSingleton(s => new LumenSettings(s.GetRequiredService<IConfiguration>())).AddSingleton(s => new FeedingClient(api, s.GetRequiredService<CurrentBaby>()));
         services.AddCascadingValue(_ => (HttpContext)http);
+        services.AddCascadingValue(_ => Task.FromResult(new Microsoft.AspNetCore.Components.Authorization.AuthenticationState(http.User)));
+        services.AddSingleton<ILumenThere, Offered>();
         services.AddSupplyValueFromQueryProvider();
         services.AddSingleton<NavigationManager, Here>();
         await using var all = services.BuildServiceProvider();
@@ -163,6 +165,11 @@ public sealed class FeedingLookTests
     {
         public bool On(string feature) => feature != Switches.Camera;
         public bool On(string feature, string subject) => On(feature);
+    }
+
+    private sealed class Offered : ILumenThere
+    {
+        public Task<bool> ShowsAsync(string part, ClaimsPrincipal user, CancellationToken ct = default) => Task.FromResult(true);
     }
 
     private sealed class InSydney : IZones

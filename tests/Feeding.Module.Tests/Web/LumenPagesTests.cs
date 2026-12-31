@@ -39,8 +39,7 @@ public partial class LumenPagesTests(Containers containers)
         using var api = await app.ApiAsync();
         await api.PostAsync<Feed>("feeds", new Feed { Formula = true, FormulaMl = 90, Time = Rest.Ago(0.01) });
         var browser = await app.SignInAsync("sam");
-        // From a page, with the question written and not sent.
-        var link = WebUtility.HtmlDecode(Regex.Match(await browser.PageAsync("/feeding/charts/feeds"), "href=\"(/feeding/lumen/new[^\"]*)\"").Groups[1].Value);
+        const string link = "/feeding/lumen/new?text=What%20about%20feeds%3F&label=Feeds%20chart&range=Month";
         var page = await browser.PageAsync(link);
         Assert.Contains("feeds", Browsing.Form(page, "ask").Fields["text"], StringComparison.OrdinalIgnoreCase);
         Assert.Empty(model.Asked);
@@ -134,7 +133,7 @@ public partial class LumenPagesTests(Containers containers)
         Assert.Contains("Log these", read);
         Assert.DoesNotContain("method=\"post\"", read[read.IndexOf("id=\"main\"", StringComparison.Ordinal)..]);
         using (var refused = await browser.GetAsync("/feeding/lumen/new", Ct)) Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-        Assert.DoesNotContain("/feeding/lumen/new", await browser.PageAsync("/feeding/today"));
+        
 
         await AccessTests.LeaveAsync(app, browser, "feeding.log", "feeding.lumen");
         using var saved = await browser.SubmitAsync(await browser.PageAsync(address), "draft");

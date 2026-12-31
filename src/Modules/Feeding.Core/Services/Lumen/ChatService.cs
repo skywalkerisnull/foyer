@@ -205,8 +205,8 @@ public sealed class ChatService
     }
 
     /// <summary>The "Lumen will see" preview/stats for a conversation's source + range.</summary>
-    public Task<LumenContext> BuildContextAsync(LumenSourceKind kind, string? rangeKey, CancellationToken ct = default)
-        => _context.BuildAsync(kind, rangeKey, ct);
+    public Task<LumenContext> BuildContextAsync(LumenSourceKind kind, string? rangeKey, CancellationToken ct = default, LumenKinds? of = null)
+        => _context.BuildAsync(kind, rangeKey, ct, of);
 
     // ── Send a turn (streamed) ─────────────────────────────────────────────
 

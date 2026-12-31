@@ -1,3 +1,4 @@
+using Foyer.Contracts.Home.V1;
 using Foyer.Host.Home;
 using Foyer.Host.Models;
 using Foyer.Host.Parts;
@@ -66,7 +67,7 @@ internal static class LumenSettings
         Setting.Choice("home.lumen_talks_kept", null, "Lumen: conversations kept", "How long after the last question. Then they're deleted, everyone's, but none until a week after this is changed. Each person can delete their own at any time.", Forever,
             [(Forever, "Until they're deleted"), ("730", "2 years"), ("365", "A year"), ("180", "6 months"), ("90", "3 months"), ("30", "30 days")]) with { Takes = Takes.NextRound, Group = "Lumen", AsksFirst = true };
 
-    public static Setting<bool> On { get; } = Setting.Flag("home.lumen", OnKey, "AI models", "Off, nothing is sent to any model, whatever is on in the parts, and Lumen answers nobody. Conversations are kept.", on: false) with { Group = "Lumen" };
+    public static Setting<bool> On { get; } = Setting.Flag("home.lumen", OnKey, "AI, for every app", "Off, nothing is sent to any model, whatever is on in the apps, and Lumen answers nobody. Conversations are kept.", on: false) with { Group = "Lumen" };
     public static Setting<int> Rounds { get; } = Setting.Number("home.lumen_rounds", "Lumen:Rounds", "Lumen: looking things up", "How many times it may look things up for one answer.", 6, 1, 12) with { Measure = "times", Highest = SettingLevel.Platform, Group = "Lumen" };
     public static Setting<int> Length { get; } = Setting.Number("home.lumen_length", "Lumen:Length", "Lumen: longest answer", "In tokens, about four letters each. Models that think first use it for that too.", 8000, 500, 16000) with { Measure = "tokens", Highest = SettingLevel.Platform, Group = "Lumen" };
     public static Setting<int> Daily { get; } = Setting.Number("home.lumen_daily", "Lumen:AnswersADay", "Lumen: questions a day", "For each person. One that was sent and not answered counts too.", 30, 1, 500) with { Measure = "a day", Highest = SettingLevel.Platform, Group = "Lumen" };
@@ -88,13 +89,31 @@ internal static class LumenSettings
 }
 
 /// <summary>Where Lumen may look for someone: the parts that may send to whoever would receive it, that they can open. Asked again before everything it does.</summary>
-internal sealed class LumenParts(ModuleSet modules, PartsStore parts, ModelChoices choices, ISettings settings)
+internal sealed class LumenParts(ModuleSet modules, PartsStore parts, ModelChoices choices, ISettings settings) : ILumenThere
 {
     public bool On => settings.Get(LumenSettings.On);
 
     /// <param name="sentTo">Who receives this conversation. Null for the parts there are whoever that is.</param>
     public async Task<IReadOnlyList<ModuleInfo>> ForAsync(ClaimsPrincipal user, string? sentTo, CancellationToken ct) =>
         [.. (await TheirsAsync(user, ct)).Where(p => sentTo is null || choices.Agreed(modules.ChatOf(p.Id)!, sentTo))];
+
+    public async Task<bool> ShowsAsync(string part, ClaimsPrincipal user, CancellationToken ct = default) =>
+        On && user.IsMember() && !user.IsAssistant() && modules.ChatOf(part) is not null && (user.IsAdult() || choices.AgreedFor(part).Count > 0)
+        && await parts.StateAsync(part, user, ct: ct) != PartState.Hidden && await MayAskAsync(modules.Known.First(m => m.Id == part), user, ct);
+
+    /// <summary>How it is in the part a question is asked from, and who receives that. Null from Home, or from a part they can't open: that there's such a part isn't said.</summary>
+    public async Task<(ModuleInfo Part, LumenHereState State, string SentTo)?> HereAsync(ClaimsPrincipal user, string part, CancellationToken ct)
+    {
+        if (!On || !user.IsMember() || user.IsAssistant() || modules.Known.FirstOrDefault(m => m.Id == part) is not { } here || await parts.StateAsync(part, user, ct: ct) == PartState.Hidden) return null;
+        if (modules.ChatOf(part) is not { } chat) return (here, LumenHereState.Nothing, "");
+        if (!await MayAskAsync(here, user, ct)) return (here, LumenHereState.NotAllowed, "");
+        if (choices.For(chat).Model?.SentTo is not { } to) return (here, LumenHereState.NoModel, "");
+        return (here, choices.Agreed(chat, to) ? LumenHereState.On : LumenHereState.Off, to);
+    }
+
+    /// <summary>A part may have a permission of its own for it.</summary>
+    private async Task<bool> MayAskAsync(ModuleInfo part, ClaimsPrincipal user, CancellationToken ct) =>
+        part.Id + ".lumen" is var asks && part.Permissions?.Any(p => p.Id == asks) != true || (await parts.PermissionsAsync(part.Id, user, ct)).Contains(asks);
 
     /// <summary>Those that are on for them, but only for others to receive.</summary>
     public async Task<IReadOnlyList<(ModuleInfo Part, IReadOnlyList<string> Only)>> LeftOutAsync(ClaimsPrincipal user, string sentTo, CancellationToken ct) =>
@@ -108,9 +127,7 @@ internal sealed class LumenParts(ModuleSet modules, PartsStore parts, ModelChoic
         foreach (var part in modules.Known.Where(m => modules.ChatOf(m.Id) is not null && choices.AgreedFor(m.Id).Count > 0))
         {
             if (await parts.StateAsync(part.Id, user, ct: ct) == PartState.Hidden) continue;
-            var asks = part.Id + ".lumen";
-            if (part.Permissions?.Any(p => p.Id == asks) == true && !(await parts.PermissionsAsync(part.Id, user, ct)).Contains(asks)) continue;
-            theirs.Add(part);
+            if (await MayAskAsync(part, user, ct)) theirs.Add(part);
         }
 
         return theirs;

@@ -74,6 +74,10 @@
                     {
                         <LumenLink Class="asks" Label="Timeline" Range="@(at.Days switch { 7 => LumenRange.Week, 30 => LumenRange.Month, _ => LumenRange.ThreeMonths })" Text="@($"Summarise the last {at.Days} days.")"><Icon Name="lumen" /><span>Summarise<span class="unseen"> the last</span> @at.Days<span class="unseen"> days</span><span aria-hidden="true">d</span></span></LumenLink>
                     }
+                    else
+                    {
+                        <LumenLink Class="asks" Label="Timeline" Day="first" Until="last" Text="Summarise these days."><Icon Name="lumen" /><span>Summarise<span class="unseen"> these days</span></span></LumenLink>
+                    }
                 </div>
             </div>
             @if (at.From is not null)

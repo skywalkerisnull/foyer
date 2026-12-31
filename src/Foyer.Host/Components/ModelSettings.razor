@@ -45,7 +45,7 @@
         @foreach (var (to, i) in part.Recipients.Select((r, i) => (r, i)))
         {
             <form class="li part now" id="@($"agree-{part.Id}-{i}")" method="post" action="/settings/agree">
-                @Named(part, to)<input type="hidden" name="agreed" value="false" />
+                @Named(part, to.SentTo)<input type="hidden" name="agreed" value="false" />
                 <span class="grow"><strong id="@($"agree-{part.Id}-{i}-title")">@part.Name may send to @to.SentTo</strong><small id="@($"agree-{part.Id}-{i}-about")">@Covers(part) @Goes(part, to)</small></span>
                 <label class="onoff"><input class="sw2" id="@($"agree-{part.Id}-{i}-on")" type="checkbox" role="switch" name="agreed" value="true" checked="@to.Agreed" aria-labelledby="@($"agree-{part.Id}-{i}-title")" aria-describedby="@($"agree-{part.Id}-{i}-about")" /></label>
                 <button class="btn save" aria-label="@($"Save whether {part.Name} may send to {to.SentTo}")">Save</button>
@@ -53,7 +53,7 @@
             @if (to.Added.Count > 0)
             {
                 <form class="li part" id="@($"again-{part.Id}-{i}")" method="post" action="/settings/agree">
-                    @Named(part, to)<input type="hidden" name="agreed" value="true" />
+                    @Named(part, to.SentTo)<input type="hidden" name="agreed" value="true" />
                     <span class="grow"><strong>New in @part.Name</strong><small>@New(part, to)</small></span>
                     <button class="btn" aria-label="@($"Agree again that {part.Name} may send to {to.SentTo}, with what's new")">Agree again</button>
                 </form>
@@ -82,8 +82,9 @@
         ? model.Gone ? $"Nothing answers: the gateway no longer has “{model.Title}”. Choose another." : $"Answered by: {model.Title}."
         : alias.Length == 0 ? "Nothing answers: no model is chosen." : $"Nothing answers: “{alias}” isn't there any more. Choose another.";
 
-    private RenderFragment Named(PartModels part, ModelRecipient to) =>
-        @<text><AntiforgeryToken /><input type="hidden" name="part" value="@part.Id" /><input type="hidden" name="to" value="@to.SentTo" />@foreach (var use in part.Uses) { <input type="hidden" name="uses" value="@use.Id" /> }</text>;
+    /// <summary>What a yes is to: the part, who receives it, and every use they were told of.</summary>
+    internal static RenderFragment Named(PartModels part, string to) =>
+        @<text><AntiforgeryToken /><input type="hidden" name="part" value="@part.Id" /><input type="hidden" name="to" value="@to" />@foreach (var use in part.Uses) { <input type="hidden" name="uses" value="@use.Id" /> }</text>;
 
     /// <summary>All that a yes is to.</summary>
     internal static string Covers(PartModels part) => $"For everything {part.Name} uses models for: {Listed([.. part.Uses.Select(u => u.Title + (u.Background ? " (by itself, with nobody asking)" : ""))])}.";

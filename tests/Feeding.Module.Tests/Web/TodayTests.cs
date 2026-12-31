@@ -57,7 +57,7 @@ public class TodayTests(Containers containers)
         var porridge = await api.PostAsync<Meal>("meals", new Meal { Name = "Porridge", Foods = { new MealFood { FoodId = oats.Id } } });
         await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", MealOfDay = MealOfDay.Breakfast, FoodIds = { pear.Id }, MealIds = { porridge.Id }, Time = Rest.Ago(0.5) });
         var page = await browser.PageAsync("/feeding/today");
-        var row = System.Text.RegularExpressions.Regex.Match(page, "<a class=\"over-row\" href=\"(/feeding/solids/sitting/meal-\\d+\\?back=today)\">Breakfast · Porridge, Pear</a>");
+        var row = System.Text.RegularExpressions.Regex.Match(System.Net.WebUtility.HtmlDecode(page), "<a class=\"over-row\" href=\"(/feeding/solids/sitting/meal-\\d+\\?back=today)\">Breakfast · Porridge, Pear</a>");
         Assert.True(row.Success, page);
         var all = await browser.PageAsync(row.Groups[1].Value);
         using var saved = await browser.SubmitAsync(all, "sitting", ("notes", "Half"));

@@ -66,6 +66,7 @@ public static class FoyerApp
         services.AddSingleton<ModelChoices>();
         services.AddSingleton<ModelProof>();
         services.AddSingleton<LumenParts>();
+        services.AddSingleton<ILumenThere>(sp => sp.GetRequiredService<LumenParts>());
         services.AddScoped<ShellData>();
         // Every container sends its own parts' notifications; the devices, choices and key are home's.
         services.AddSingleton<VapidKeys>();

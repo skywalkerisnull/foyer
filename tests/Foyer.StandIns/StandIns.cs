@@ -51,6 +51,11 @@ public sealed class Alpha : IModule, IHasCard, IHasAround, ILumen
         return new("child", ["Robin", "Zoë"]);
     }
 
+    public string Note => "Not a chef's advice.";
+
+    public async Task<LumenSeen?> SeenAsync(IServiceProvider services, string about, CancellationToken ct) =>
+        about == "notes" && await services.GetRequiredService<AlphaClient>().NotesAsync() is var notes ? new("Notes", "all of them", "What do the notes say?", [("notes", notes.Count), ("none", 0)], notes, ["Written by hand."]) : null;
+
     public Type? Above => typeof(AlphaAbove);
     public Type? Beside => typeof(AlphaBeside);
     public Type Card => typeof(AlphaCard);

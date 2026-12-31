@@ -1,21 +1,18 @@
 @inject FeedingClient Api
-@inject LumenSettings Lumen
-@inject Rights Rights
-@* Asks Lumen about what's on the page: the question is written there, to be changed or sent. Nothing for someone who can't ask. *@
-@if (Lumen.On && Rights.Lumen)
-{
-    <a class="@Class" href="@($"/feeding/lumen/new?label={Uri.EscapeDataString(Label)}&range={Range}&day={Day?.ToString("yyyy-MM-dd")}&text={Uri.EscapeDataString(Text)}{whose}")">@(ChildContent ?? Usual)</a>
-}
+@* Asks Foyer's Lumen about what's on the page (Foyer's ADR-0022): what would go, and the question, are shown first, to be changed or sent. *@
+<AskLumen Part="@FeedingModule.Id" About="@(LumenAbout.Of(Label, Range, Day, Until, baby).ToString())" Text="@Text" Class="@Class" ChildContent="ChildContent" />
 
 @code {
-    private string whose = "";
-    protected override async Task OnInitializedAsync() => whose = await Api.AddressAsync() is { Length: > 0 } address ? "&" + address : "";
-    /// <summary>Where it's asked from, in a few words. Lumen is told.</summary>
+    private int? baby;
+    protected override async Task OnInitializedAsync() => baby = await Api.OneOfSeveralAsync();
+    /// <summary>Where it's asked from: "Today", "Timeline", or a chart's title and "chart" (<see cref="LumenAbout"/>).</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";
     [Parameter, EditorRequired] public string Text { get; set; } = "";
     [Parameter] public LumenRange Range { get; set; }
+    /// <summary>That day, whatever the range, or the first of several.</summary>
     [Parameter] public DateOnly? Day { get; set; }
+    /// <summary>The last of them.</summary>
+    [Parameter] public DateOnly? Until { get; set; }
     [Parameter] public string Class { get; set; } = "btn";
     [Parameter] public RenderFragment? ChildContent { get; set; }
-    private static readonly RenderFragment Usual = @<text>Ask Lumen</text>;
 }

@@ -222,7 +222,7 @@ public sealed class FeedingClient(HttpClient http, CurrentBaby whose) : ApiClien
 
     public Task<GetLumenResponse> LumenAsync(CancellationToken ct) => SendAsync<GetLumenResponse>(HttpMethod.Get, At + "lumen", null, ct);
     public Task<GetLumenPreviewResponse> LumenPreviewAsync(LumenSubject about, string zone, CancellationToken ct) =>
-        SendAsync<GetLumenPreviewResponse>(HttpMethod.Get, $"{At}lumen/preview?time_zone={Uri.EscapeDataString(zone)}&subject.range={(int)about.Range}&subject.day={Uri.EscapeDataString(about.Day)}&subject.label={Uri.EscapeDataString(about.Label)}", null, ct);
+        SendAsync<GetLumenPreviewResponse>(HttpMethod.Get, $"{At}lumen/preview?time_zone={Uri.EscapeDataString(zone)}&subject.range={(int)about.Range}&subject.day={Uri.EscapeDataString(about.Day)}&subject.label={Uri.EscapeDataString(about.Label)}&subject.until={Uri.EscapeDataString(about.Until)}&subject.chart={Uri.EscapeDataString(about.Chart)}", null, ct);
     public Task<ListConversationsResponse> ConversationsAsync(string words, CancellationToken ct) => SendAsync<ListConversationsResponse>(HttpMethod.Get, $"{At}lumen/conversations?query={Uri.EscapeDataString(words)}", null, ct);
     public Task<Conversation> ConversationAsync(int id, string zone, CancellationToken ct) => SendAsync<Conversation>(HttpMethod.Get, $"{One("lumen", id)}?time_zone={Uri.EscapeDataString(zone)}", null, ct);
     public Task<Conversation> AskAsync(AskRequest question, CancellationToken ct) => SendAsync<Conversation>(HttpMethod.Post, At + "lumen:ask", question, ct);

@@ -415,14 +415,14 @@ public class ModelTests
         Assert.Contains(("mock", "Lumen:Models"), ModelList.InDoubt(Said()));
     }
 
-    /// <summary>Until it moves to Foyer's, which has a switch over all of it and asks who may receive things.</summary>
+    /// <summary>Foyer's answers in Feeding now, which has a switch over all of it and asks who may receive things.</summary>
     [Fact]
     public async Task Feedings_own_Lumen_doesnt_start_whatever_is_set()
     {
         var all = new[] { "Enabled", "Patterns", "Foods", "Events", "Catalog", "Plan" }.Select(f => KeyValuePair.Create("Feeding:Lumen:" + f, (string?)"true")).Append(new("Lumen:LiteLlm:BaseUrl", "http://gateway.example:4000"));
         var its = new Feeding.Module.LumenSettings(new ConfigurationBuilder().AddInMemoryCollection(all).Build());
         Assert.False(its.On);
-        Assert.StartsWith("Lumen is turned off", its.Off);
+        Assert.Contains("Lumen is Foyer's now", its.Off);
         Assert.False(its.Events || its.Food);
         Feeding.Services.FeatureFlags.IChatbotCapabilities may = its;
         foreach (var may1 in new[] { may.IsEnabledAsync(), may.CanChatAsync(), may.CanProactiveFlagsAsync(), may.CanSuggestAsync(), may.CanCreateCatalogAsync(), may.CanCreateEventsAsync(), may.CanCreatePlanAsync() }) Assert.False(await may1);

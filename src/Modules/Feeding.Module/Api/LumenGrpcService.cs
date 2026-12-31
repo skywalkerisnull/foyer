@@ -19,7 +19,7 @@ namespace Feeding.Module.Api;
 
 [Authorize(Policy = Policies.Member), NoFeature("It has settings of its own.")]
 internal sealed class LumenGrpcService(
-    IDbContextFactory<FeedingContext> contexts, ChatService chat, LumenProposalService proposals, Answers answers, LumenSettings settings, ZonedSession session, IRealTimeService changes, TimeProvider clock)
+    IDbContextFactory<FeedingContext> contexts, ChatService chat, LumenProposalService proposals, Answers answers, LumenSettings settings, ZonedSession session, IRealTimeService changes, TimeProvider clock, IFeatures features, FoodBook foods)
     : LumenService.LumenServiceBase
 {
     private const int Page = 50;
@@ -45,13 +45,34 @@ internal sealed class LumenGrpcService(
         var problems = new Problems();
         Zone(request.TimeZone, problems);
         var about = About(request.Subject, problems);
+        var chart = request.Subject?.Chart ?? "";
+        problems.Unless(chart.Length == 0 || Switches.Charts.ContainsKey(chart), "subject.chart", "Choose from the charts there are.");
         problems.ThrowIfAny();
-        var seen = await chat.BuildContextAsync(about.SourceKind, about.RangeKey, context.CancellationToken);
+        var (ct, used) = (context.CancellationToken, features.Here());
+        // What's turned off is left out, and it's said that it is: nothing of a kind isn't the same as not being told.
+        bool Has(string feature) => used[feature] && (chart.Length == 0 || Switches.OfChart(chart) == feature);
+        var kinds = new LumenKinds(Has(Switches.Feeds), Has(Switches.Nappies), Has(Switches.Sleep), Has(Switches.Medicines), used[Switches.VitaminD] && Has(Switches.Feeds), Has(Switches.Measurements), Has(Switches.Solids), Has(Switches.Events));
+        var seen = await chat.BuildContextAsync(about.SourceKind, about.RangeKey, ct, kinds);
+        string[] off = [.. used.Off(chart.Length > 0 ? [Switches.OfChart(chart)] : [Switches.Feeds, Switches.Nappies, Switches.Sleep, Switches.Medicines, Switches.VitaminD, Switches.Measurements, Switches.Solids, Switches.Events]).Select(Switches.TitleOf)];
         return new()
         {
-            Range = seen.Label, Lines = { seen.PreviewLines },
+            Notes =
+            {
+                off.Length == 0 ? [] : [$"Turned off, and so not here: {string.Join(", ", off)}."],
+                kinds.Solids ? await ReactedAsync(ct) : [],
+                chart == "nursery" ? ["The room's temperatures aren't in these records. Lumen can look them up."] : [],
+            },
+            Range = seen.Label, Lines = { seen.PreviewLines }, More = seen.More,
             Totals = { seen.Stats.Where(s => s.Value != 0).Select(s => new GetLumenPreviewResponse.Types.Total { Name = s.Key, Amount = s.Value }) },
         };
+    }
+
+    /// <summary>The foods nothing may suggest, however long ago the reaction was. Said with the records, so no answer from them can miss it. Some names to a line: one that was cut short would hide the rest.</summary>
+    private async Task<IEnumerable<string>> ReactedAsync(CancellationToken ct)
+    {
+        var book = await foods.OpenAsync(DateOnly.FromDateTime(session.ConvertUtcToUserLocal(Now)), ct);
+        var names = book.All.Where(f => book.Reacted.Contains(f.Id) && !f.IsDeleted).Select(f => f.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        return names.Chunk(8).Select(some => $"Never suggest, after a reaction on record: {string.Join(", ", some)}.");
     }
 
     public override async Task<ListConversationsResponse> ListConversations(ListConversationsRequest request, ServerCallContext context)
@@ -298,11 +319,14 @@ internal sealed class LumenGrpcService(
         problems.Unless(label.Length <= 120, "subject.label", "Use 120 characters or fewer.");
         problems.Unless(Enum.IsDefined(subject.Range), "subject.range", "Choose from the ranges there are.");
         problems.Unless(subject.Day.Length == 0 || DateOnly.TryParseExact(subject.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _), "subject.day", "Send a date, such as 2026-12-27.");
+        problems.Unless(subject.Until.Length == 0 || subject.Day.Length > 0 && DateOnly.TryParseExact(subject.Until, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var until)
+            && DateOnly.TryParseExact(subject.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var from) && until >= from, "subject.until", "Send a date that isn't before the first.");
+        var days = subject.Until.Length > 0 && subject.Until != subject.Day ? $"{subject.Day}..{subject.Until}" : subject.Day;
         return new()
         {
             SourceLabel = label.Length == 0 ? null : label,
             SourceKind = subject.Day.Length > 0 ? LumenSourceKind.TimelineDay : subject.Range == LumenRange.Today ? LumenSourceKind.Today : label.Length > 0 ? LumenSourceKind.Chart : LumenSourceKind.General,
-            RangeKey = subject.Day.Length > 0 ? subject.Day : subject.Range switch { LumenRange.Week => "Last7Days", LumenRange.Month => "Last30Days", LumenRange.ThreeMonths => "Last90Days", LumenRange.All => "AllTime", LumenRange.Today => "Today", _ => "Last24h" },
+            RangeKey = days.Length > 0 ? days : subject.Range switch { LumenRange.Week => "Last7Days", LumenRange.Month => "Last30Days", LumenRange.ThreeMonths => "Last90Days", LumenRange.All => "AllTime", LumenRange.Today => "Today", _ => "Last24h" },
         };
     }
 

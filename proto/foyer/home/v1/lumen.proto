@@ -16,6 +16,15 @@ service LumenService {
     option (google.api.http) = {get: "/v1/lumen"};
   }
 
+  // What would go with a question about something on a part's page: read from the part as the caller, and all of it. Nothing is sent to a model by asking. While Lumen is off in the part it's what would go, for whoever
+  // is asked to turn it on. NOT_FOUND when they mayn't ask there, or there's no such thing.
+  rpc GetLumenSubject(GetLumenSubjectRequest) returns (GetLumenSubjectResponse) {
+    option (google.api.http) = {
+      get: "/v1/lumen/subjects/{part}"
+      response_body: "subject"
+    };
+  }
+
   // Lists the caller's conversations, the latest first.
   rpc ListLumenConversations(ListLumenConversationsRequest) returns (ListLumenConversationsResponse) {
     option (google.api.http) = {get: "/v1/lumen/conversations"};
@@ -59,8 +68,16 @@ message LumenPart {
   // The part's id: "mise".
   string id = 1;
   string name = 2;
-  // Things to ask, in the part's words.
+  // Things to ask, in the part's words, that can be sent as they are.
   repeated string questions = 3;
+  // Things to begin with that aren't: each is put in the box, to finish or to send.
+  repeated LumenStarter starters = 4;
+}
+
+message LumenStarter {
+  string text = 1;
+  // What it's about, for GetLumenSubject. Mostly empty.
+  string about = 2;
 }
 
 // A part that's on for Lumen and can't be looked in here: who receives this conversation isn't who was agreed to for it.
@@ -117,6 +134,59 @@ message LumenMessage {
   repeated LumenDraft drafts = 6;
   // It stopped at the longest an answer may be.
   bool cut_short = 7;
+  // For a question about something on a part's page: what that was, "Timeline, last 30 days".
+  string about = 8;
+  // The records that went with it, a line each, just as they were sent but for the names kept back.
+  string seen = 9;
+}
+
+// How Lumen is in the part it's asked from.
+enum LumenHereState {
+  LUMEN_HERE_STATE_UNSPECIFIED = 0;
+  LUMEN_HERE_STATE_ON = 1;
+  // Nobody has agreed that the part may send to who would receive this. An adult can (ModelsService.AgreeToRecipient).
+  LUMEN_HERE_STATE_OFF = 2;
+  // The caller hasn't the part's own permission to ask.
+  LUMEN_HERE_STATE_NOT_ALLOWED = 3;
+  // The part gives Lumen nothing to look with yet.
+  LUMEN_HERE_STATE_NOTHING = 4;
+  // No model has been chosen that can answer there.
+  LUMEN_HERE_STATE_NO_MODEL = 5;
+}
+
+message LumenHere {
+  // The part's id: "mise".
+  string id = 1;
+  string name = 2;
+  LumenHereState state = 3;
+  // Who receives what's asked there, or would.
+  string sent_to = 4;
+  // What the part says under the box.
+  string note = 5;
+}
+
+message LumenTotal {
+  string name = 1;
+  int32 amount = 2;
+}
+
+// What goes with a question, as it's shown and as it's sent.
+message LumenSubject {
+  string part = 1;
+  // "Timeline".
+  string label = 2;
+  // "last 30 days".
+  string range = 3;
+  // What someone would mostly ask of it, to change or send.
+  string question = 4;
+  repeated LumenTotal totals = 5;
+  // What has to be known of it whatever is asked.
+  repeated string notes = 6;
+  repeated string lines = 7;
+  // The words of all that, as they'd go to the model, but for the names kept back.
+  string text = 8;
+  // To send with the question (AskLumenRequest.about). It's these words and no others, for the caller alone, for an hour.
+  string seal = 9;
 }
 
 // Something Lumen would change, if the caller says so.
@@ -155,6 +225,17 @@ message GetLumenRequest {
   string conversation_id = 2;
 }
 
+message GetLumenSubjectRequest {
+  // The part's id.
+  string part = 1;
+  // The part's own code for what it's about.
+  string about = 2;
+}
+
+message GetLumenSubjectResponse {
+  LumenSubject subject = 1;
+}
+
 message GetLumenResponse {
   // None: no part the caller can open is turned on for Lumen and whoever would receive this.
   repeated LumenPart parts = 1;
@@ -167,6 +248,8 @@ message GetLumenResponse {
   int64 tokens_sent = 5;
   int64 tokens_written = 6;
   repeated LumenLeftOut left_out = 7;
+  // The part asked from. Left out for Home, and for one the caller can't open.
+  LumenHere here = 8;
 }
 
 message ListLumenConversationsRequest {
@@ -199,6 +282,8 @@ message AskLumenRequest {
   string part = 3;
   // Asks the conversation's last question again, when it has no answer.
   bool again = 4;
+  // The seal of a LumenSubject, for its records to go with the question. Only for a new conversation, in its own part. FAILED_PRECONDITION when it's too old, or who would receive it has changed: get it again.
+  string about = 5;
 }
 
 message AskLumenResponse {
