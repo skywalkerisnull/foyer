@@ -20,13 +20,9 @@ public class CookTabletJourneyTests(E2eFixture fixture)
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", "2 onions\n2 tbsp olive oil\n700 g passata\n1 cup beef stock\n400 g spaghetti");
         await StepsUi.FillAsync(page, "Soften the onions in the olive oil.", "Stir in the passata and the beef stock.", "Simmer the sauce.", "Cook the spaghetti.");
-        foreach (var (step, minutes) in new[] { (1, "8"), (3, "45") })
-        {
-            await StepsUi.Timer(page, step).ClickAsync();
-            await page.Locator($"#steps-editor li.steps-editor__row:nth-child({step}) .segmented--radios label", new() { HasTextString = "Fixed" }).ClickAsync();
-            await page.FillAsync($"#step-{step}-minutes", minutes);
-        }
-
+        // Each sheet is shut again: open, it lies over the steps below it.
+        await StepsUi.SetMinutesAsync(page, 1, 8);
+        await StepsUi.SetMinutesAsync(page, 3, 45);
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);
         var id = new Uri(page.Url).AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries)[2];
@@ -51,7 +47,17 @@ public class CookTabletJourneyTests(E2eFixture fixture)
     private static Task<bool> SidewaysAsync(IPage page) => page.EvaluateAsync<bool>(
         "() => [document.documentElement, ...document.querySelectorAll('#main, .cook-board, .cook-board__col, .cook-board__ticks')].some(e => e.scrollWidth > e.clientWidth + 1)");
 
-    private static async Task<LocatorBoundingBoxResult> BoxAsync(ILocator at) => await at.BoundingBoxAsync() ?? throw new InvalidOperationException($"{at} isn't shown.");
+    /// <summary>Where it is. Asked again when there's nothing: the board may be swapped in just then.</summary>
+    private static async Task<LocatorBoundingBoxResult> BoxAsync(ILocator at)
+    {
+        for (var tries = 0; tries < 20; tries++)
+        {
+            await Expect(at).ToBeVisibleAsync();
+            if (await at.BoundingBoxAsync() is { } box) return box;
+        }
+
+        throw new InvalidOperationException($"{at} isn't shown.");
+    }
 
     /// <summary>All of it inside the screen, and what's at its middle is it, not something over it.</summary>
     private static async Task AssertInViewAsync(ILocator at)
