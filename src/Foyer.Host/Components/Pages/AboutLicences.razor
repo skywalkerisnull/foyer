@@ -1,0 +1,20 @@
+@page "/about/licences"
+@attribute [Authorize(Policy = Policies.Member)]
+@using Foyer.Host.About
+<PageTitle>Licences</PageTitle>
+<div class="wrap narrow about">
+    <div class="head"><h1>Licences</h1><p class="n"><a href="/about">About Foyer</a></p></div>
+    <section>
+        <p class="n">What Foyer is built with, and the words it's shared under.</p>
+        @foreach (var name in Libraries.Texts)
+        {
+            <details><summary>@(name == "Skia" ? "What's inside Skia" : name)</summary>
+                @if (Libraries.Server.Concat(Libraries.Pages).Where(l => l.Licence == name).ToList() is { Count: > 0 } under)
+                {
+                    <ul>@foreach (var l in under) { <li>@l.Name: @l.Holder</li> }</ul>
+                }
+                <pre tabindex="0">@Libraries.Text(name)</pre>
+            </details>
+        }
+    </section>
+</div>

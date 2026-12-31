@@ -116,7 +116,6 @@ Everything in these pictures is made up.
 - English only.
 - Signing in is used every day with Entra ID, and has been tried with Keycloak. Other OpenID Connect providers should work, but nobody has tried them.
 - Bank feeds, from two companies in Australia, are new. Files from the bank are the surer way.
-- There's no ready-made image to download: you build it, with one command.
 - Nobody promises support.
 
 ## How it's hosted

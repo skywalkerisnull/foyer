@@ -129,6 +129,10 @@ a.ib[href^="/lumen"]{color:var(--lumen)}.lumen .btn.p{background:var(--lumen);co
 /* Why a change was refused, over its box. A browser without JavaScript goes to it, and the row's name is above it. */
 .part>.wrong{flex:1 0 100%;margin:0;scroll-margin-top:180px;overflow-wrap:anywhere}.part :is(select,.box)[aria-invalid]{border-color:var(--bad)}
 }
+/* About Foyer */
+@scope (main:not([data-own]) .about){
+summary{padding:10px 0;cursor:pointer}ul{margin:0 0 12px;padding-left:20px}.its{display:grid;justify-items:end;text-align:right;flex:none}.maker small{display:block}p+p{margin-top:10px}.files{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:12px 0 16px}.files dt{color:var(--soft)}.files dd{margin:0}.maker img{flex:none;object-fit:contain}h3{font-size:17px;font-weight:700;margin-top:26px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:14px;max-height:60vh;overflow:auto}
+}
 /* The calendar (docs/adr/0010). Only inside its page (#cal): these names are too plain for anywhere else. An entry's colours come with it: --k, and --on for words over it. */
 @scope (main:not([data-own]) #cal){
 .ways{display:grid;gap:12px}.ways .btns{margin:0;flex-wrap:nowrap}.ways .btn{flex:1;padding:0 12px}

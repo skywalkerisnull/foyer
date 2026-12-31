@@ -70,7 +70,7 @@ docker compose down -v
 
 The examples use `foyer.home.example` for the address, and `/srv/foyer` for the folder on the server. Put your own in place of them.
 
-### 1. Get it and build it
+### 1. Get it
 
 On the server:
 
@@ -78,11 +78,12 @@ On the server:
 sudo mkdir -p /srv/foyer && sudo chown "$USER" /srv/foyer
 git clone https://github.com/skywalkerisnull/foyer.git /srv/foyer/source
 cd /srv/foyer/source
-docker build -t foyer:$(git rev-parse --short HEAD) .
-git rev-parse --short HEAD
+git checkout "$(git tag --sort=-v:refname | grep -v -- - | head -1)"
 ```
 
-The last line is this version's name. You'll need it in `.env`.
+That's the newest [release](https://github.com/skywalkerisnull/foyer/releases), such as `v0.1.0`. Its image is downloaded when Foyer starts, for x86-64 or arm64 (a Raspberry Pi, say), whichever your server is. Put its number, without the `v`, in `.env` as `FOYER_TAG`.
+
+To build it yourself instead, run `docker build -t foyer:mine .` and set `FOYER_IMAGE=foyer` and `FOYER_TAG=mine`.
 
 Copy what the server needs, so that an update of the source never touches your settings:
 
@@ -209,7 +210,7 @@ Open `/srv/foyer/.env`. It says what each line is. For this guide:
 
 | Line | Value |
 |---|---|
-| `FOYER_TAG` | The version's name, from step 1 |
+| `FOYER_TAG` | The release's number, from step 1 |
 | `FOYER_DB_PASSWORD` | From step 3 |
 | `FOYER_URL` | `https://foyer.home.example` |
 | `FOYER_PROXY` | `172.30.0.2`, which step 6 gives the proxy |
@@ -361,14 +362,13 @@ Back up first, always. Then:
 
 ```bash
 cd /srv/foyer/source
-git pull
-docker build -t foyer:$(git rev-parse --short HEAD) .
-git rev-parse --short HEAD
+git fetch --tags
+git checkout "$(git tag --sort=-v:refname | grep -v -- - | head -1)"
 diff deploy/docker-compose.yml ../docker-compose.yml
 comm -23 <(grep -oE '^#?[A-Z_]+=' deploy/example.env | tr -d '#' | sort) <(grep -oE '^#?[A-Z_]+=' ../.env | tr -d '#' | sort)
 ```
 
-The last two lines show what has changed in `docker-compose.yml`, and which settings your `.env` doesn't have yet. Copy the first across when it has changed, and add what you want of the second. Set `FOYER_TAG` to the new name, then `docker compose up -d`. Foyer brings its tables up to date as it starts, which can take a minute.
+The last two lines show what has changed in `docker-compose.yml`, and which settings your `.env` doesn't have yet. Copy the first across when it has changed, and add what you want of the second. Set `FOYER_TAG` to the new number, then `docker compose up -d`. Foyer brings its tables up to date as it starts, which can take a minute.
 
 **To go back,** set `FOYER_TAG` to the version before and run `docker compose up -d` again. Tables aren't changed back. Neighbouring versions are meant to run on the same ones, and that's rehearsed before each release here. Further back than that, or if Foyer won't start, restore the backup you took:
 
