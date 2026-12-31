@@ -64,6 +64,18 @@ public class ToolTests(Containers containers)
         new HttpClientTransport(new HttpClientTransportOptions { Endpoint = new Uri(app.Address, "mcp"), TransportMode = HttpTransportMode.StreamableHttp }, await app.AssistantAsync(changes), ownsHttpClient: true), cancellationToken: Ct));
 
     [Fact]
+    public async Task A_nappy_with_no_size_said_and_none_once_theyre_not_logged()
+    {
+        await using var app = await FeedingApp.StartAsync(containers);
+        await using var helper = await ConnectAsync(app);
+        Assert.Equal("NAPPY_SIZE_NOT_SAID", (string)(await helper.ReadAsync("log_nappy", new { wet = "NotSaid" }))["wet"]!);
+        await app.SetAsync("feeding.nappy_logging", "none");
+        var (failed, text) = await helper.TryAsync("log_nappy", new { wet = "NotSaid" });
+        Assert.True(failed, text);
+        Assert.Contains("aren't logged any more", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_formula_guide_can_be_changed_with_medicines_off()
     {
         await using var app = await FeedingApp.StartAsync(containers);
