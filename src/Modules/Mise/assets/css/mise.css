@@ -1219,7 +1219,7 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .pizza-card__on[open] > summary { margin-bottom: var(--s2); } .pizza-card__on .btn { margin-top: var(--s2); }
 .pizza-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
 .pizza-later { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); align-items: end; }
-.pizza-later > .field--stepper { grid-column: 1; flex-direction: column; align-items: flex-start; gap: 6px; } .pizza-later > .btn, .pizza-later > .icon-btn { justify-self: end; }
+.pizza-later > .field--stepper { grid-column: 1; flex-direction: column; align-items: flex-start; gap: 6px; } .pizza-later > .btn-icon { justify-self: end; }
 .kind-picker__pizza { margin: 0; }
 .cook-pizza__title { margin: var(--s2) 0 0; font-size: 15px; font-weight: 680; }
 .cook-pizzas { display: flex; flex-direction: column; gap: var(--s2); }
