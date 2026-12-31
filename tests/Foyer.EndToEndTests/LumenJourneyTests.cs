@@ -55,7 +55,9 @@ public class LumenJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "lumen?from=alpha");
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true })).ToHaveCSSAsync("background-color", Violet);
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "What's for dinner?" })).ToBeVisibleAsync();
-        await Expect(page.Locator("main")).ToContainTextAsync("is sent to Nobody Pty Ltd");
+        await Expect(page.Locator("main")).ToContainTextAsync("Only you can read your conversations.");
+        await page.GetByText("About Lumen").ClickAsync();
+        await Expect(page.GetByText("is sent to Nobody Pty Ltd")).ToBeVisibleAsync();
         // Nothing said, nothing asked.
         await page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
         await Expect(page.Locator("#lumen-wrong")).ToHaveTextAsync("Ask something.");
@@ -183,7 +185,7 @@ public class LumenJourneyTests(Services services, Browser browser)
         await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/plan");
         Assert.False(await page.EvaluateAsync<bool>("document.getElementById('lumen-over').scrollWidth > document.getElementById('lumen-over').clientWidth"));
         // One of theirs is opened there too, and a page of a part's closes it.
-        await over.GetByRole(AriaRole.Link, new() { Name = "Conversations" }).ClickAsync();
+        await over.GetByRole(AriaRole.Link, new() { Name = "Conversations", Exact = true }).ClickAsync();
         await over.GetByRole(AriaRole.Link, new() { Name = "What's on?" }).ClickAsync();
         await over.GetByRole(AriaRole.Link, new() { Name = "the notes" }).ClickAsync();
         await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/notes");

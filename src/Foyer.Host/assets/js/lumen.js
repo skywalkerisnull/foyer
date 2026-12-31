@@ -106,6 +106,15 @@
     show(url.pathname + url.search, a);
   }, true);
 
+  // The box is a line that grows. Most browsers do it by the stylesheet.
+  if (!CSS.supports('field-sizing', 'content')) {
+    const grow = t => { t.style.height = 'auto'; t.style.height = t.scrollHeight + t.offsetHeight - t.clientHeight + 'px'; };
+    const all = () => document.querySelectorAll('.lumen .line textarea').forEach(grow);
+    document.addEventListener('input', e => { if (e.target.matches?.('.lumen .line textarea')) grow(e.target); });
+    document.addEventListener('htmx:afterSettle', all);
+    document.addEventListener('DOMContentLoaded', all);
+  }
+
   const its = e => open && e.detail.target?.id === 'lumen-in';
   // An answer without Lumen in it isn't put there: an error, or a sign-in page.
   document.addEventListener('htmx:beforeSwap', e => {
@@ -121,6 +130,6 @@
     if (!to) return;
     if (to.tabIndex < 0) to.tabIndex = -1;
     to.focus({ preventScroll: true });
-    if (to.id === 'lumen-title') box.scrollTop = 0; else to.scrollIntoView({ block: 'center' });
+    if (to.id === 'lumen-title') inside().scrollTop = 0; else to.scrollIntoView({ block: 'center' });
   });
 })();

@@ -80,6 +80,9 @@ public sealed class ModelGateway : IAsyncDisposable
             else foreach (var piece in said["content"]!.AsArray()) await SendAsync(new { content = (string)piece! });
         }
 
+        // As a real one does: an answer that never says it finished was cut off, and Foyer doesn't show it as whole.
+        if (next is ValueTuple<string, Task, string> || next.GetType().GetProperty("content") is not null) await SendAsync(new { }, "stop");
+
         await http.Response.WriteAsync("data: [DONE]\n\n");
 
         async Task SendAsync(object delta, string? finish = null)
