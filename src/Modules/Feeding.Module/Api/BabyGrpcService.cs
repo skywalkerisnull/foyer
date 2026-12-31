@@ -71,6 +71,7 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
             await NotAnothersAsync(db, sent.Name, 0, ct);
             var row = new BabyRow { ClientId = clientId, CreatedAt = records.Now, SortOrder = sent.HasSortOrder ? sent.SortOrder : (await db.Babies.MaxAsync(b => (int?)b.SortOrder, ct) ?? 0) + 10 };
             Apply(row, sent);
+            row.UsualMilkFoodId = sent.UsualMilkFoodId > 0 ? sent.UsualMilkFoodId : null;
             db.Add(row);
             await db.SaveChangesAsync(ct);
             await changes.NotifyDataChanged();
@@ -191,6 +192,7 @@ internal sealed class BabyGrpcService(Records records, Turns turns, IDbContextFa
         };
         if (row.BirthWeightGrams is { } grams) baby.BirthWeightKg = (double)(grams / 1000);
         if (row.BirthLengthCm is { } length) baby.BirthLengthCm = (double)length;
+        if (row.UsualMilkFoodId is { } milk) baby.UsualMilkFoodId = milk;
         return baby;
     }
 }
