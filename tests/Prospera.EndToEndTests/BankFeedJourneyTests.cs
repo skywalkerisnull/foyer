@@ -19,7 +19,7 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
         await using var scene = await Scene.StartAsync(fixture, [first, second]);
         var ours = await scene.AddAccountAsync("Bills account", AccountKind.Transaction, 0, "4321");
         first.Accounts["acc-1"] = ("Everyday Example", "00114321", 200_00);
-        first.Settled["acc-1"] = [new("p-1", new(2026, 12, 20), 250_00, true, "Transfer in"), new("p-2", new(2026, 12, 21), 50_00, false, "Corner Grocer")];
+        first.Settled["acc-1"] = [new("p-1", new(2026, 12, 20), 250_00, true, "Transfer in"), new("p-2", new(2026, 12, 21), 50_00, false, "Corner Grocer", "FOOD_AND_DRINK_GROCERIES")];
         var page = await scene.SignInAsync(javaScript, phone: true);
         var feeds = scene.Host.BaseUrl + "/prospera/bank-feeds";
 
@@ -43,7 +43,7 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
 
         // The other company has the account by other ids and words, and a payment more.
         second.Accounts["other-9"] = ("Everyday", "00114321", 190_00);
-        second.Settled["other-9"] = [new("z-1", new(2026, 12, 20), 250_00, true, "TRANSFER IN"), new("z-2", new(2026, 12, 21), 50_00, false, "CORNER GROCER"), new("z-3", new(2026, 12, 23), 10_00, false, "Bus")];
+        second.Settled["other-9"] = [new("z-1", new(2026, 12, 20), 250_00, true, "TRANSFER IN"), new("z-2", new(2026, 12, 21), 50_00, false, "CORNER GROCER"), new("z-3", new(2026, 12, 23), 10_00, false, "Bus", "Public transit")];
         await page.GotoAsync(feeds);
         await ConnectAsync("Other company", StandInProvider.Token);
         await Assertions.Expect(page.GetByRole(AriaRole.Heading, new() { Name = "Other company", Exact = true })).ToBeVisibleAsync();
@@ -56,6 +56,16 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
         await FetchedAsync();
         await SaveAsync();
         Assert.Equal([-10_00, -50_00, 250_00], (await HereAsync()).Select(t => t.AmountCents));
+
+        // What the bank feed calls the fare is offered, and one tap takes it. A rule sorts the shop, so nothing is said of that.
+        await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transactions");
+        await Assertions.Expect(page.Locator(".tx-may")).ToHaveCountAsync(1);
+        if (Environment.GetEnvironmentVariable("PROSPERA_SHOT") is { } shot) await page.ScreenshotAsync(new() { Path = $"{shot}-{javaScript}.png" });
+        Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > document.documentElement.clientWidth"));
+        Assert.True((await page.Locator(".tx-may button").BoundingBoxAsync())!.Height >= 44);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Put Bus in Public transport" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".tx-may")).ToHaveCountAsync(0);
+        await Assertions.Expect(page.Locator("li.tx", new() { HasText = "Bus" }).Locator(".tx-cat")).ToContainTextAsync("Public transport");
 
         async Task ConnectAsync(string company, string token)
         {
