@@ -57,6 +57,23 @@ service RecipeService {
     };
   }
 
+  // The recipes that come with Mise, to start a kitchen with or to see what a recipe can do.
+  // They aren't the household's until they're added.
+  rpc ListStarterRecipes(ListStarterRecipesRequest) returns (ListStarterRecipesResponse) {
+    option (google.api.http) = {get: "/v1/starter-recipes"};
+  }
+
+  // Copies starter recipes into the household's own, to change like any other. One whose title
+  // the household already has is left alone. Needs the recipes permission; a caller who may also
+  // plan gets a saved meal once all its recipes are there, and one who may shop gets the products
+  // their ingredients are bought as, for ingredients with none yet.
+  rpc AddStarterRecipes(AddStarterRecipesRequest) returns (AddStarterRecipesResponse) {
+    option (google.api.http) = {
+      post: "/v1/starter-recipes:add"
+      body: "*"
+    };
+  }
+
   // "What can we make": ranks recipes by how many of the given ingredients they use,
   // then by how few other ingredients we'd need that aren't on hand (see PantryService).
   // An ingredient matches when all its words appear in a recipe ingredient's name,
@@ -454,4 +471,49 @@ message RecipeMatch {
   repeated string missing = 4;
   // How many ingredient lines the recipe has.
   int32 ingredient_count = 5;
+}
+
+// A recipe that comes with Mise.
+message StarterRecipe {
+  // What add_starter_recipes calls it: "chocolate-gelato".
+  string starter_id = 1;
+  // The recipe as it would be added. It has no id of its own yet.
+  Recipe recipe = 2;
+  // What it's a good example of, in a sentence.
+  string shows = 3;
+  // Whether the household has a recipe of this title.
+  bool added = 4;
+}
+
+// A meal some of the starter recipes make together.
+message StarterMeal {
+  // The saved meal's name.
+  string name = 1;
+  // The starter recipes in it, the main first.
+  repeated string starter_ids = 2;
+}
+
+message ListStarterRecipesRequest {}
+
+message ListStarterRecipesResponse {
+  // The starter recipes, in the order they're best shown.
+  repeated StarterRecipe starters = 1;
+  // The meals they make.
+  repeated StarterMeal meals = 2;
+}
+
+message AddStarterRecipesRequest {
+  // The starter recipes to add, by starter_id. At least one.
+  repeated string starter_ids = 1;
+  // Leave the products out: only the recipes and their meals.
+  bool without_products = 2;
+}
+
+message AddStarterRecipesResponse {
+  // The household's new recipes, without their lines. Those it already had aren't here.
+  repeated Recipe recipes = 1;
+  // How many ingredients were given a product.
+  int32 products_added = 2;
+  // The saved meals made.
+  repeated string meals_added = 3;
 }

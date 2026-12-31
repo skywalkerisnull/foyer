@@ -22,6 +22,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Recipes/starter-recipes.json" LogicalName="Mise.Server.Recipes.starter-recipes.json" />
     <EmbeddedResource Include="Pantry/pantry-staples.json" LogicalName="Mise.Server.Pantry.pantry-staples.json" />
     <EmbeddedResource Include="assets/**" />
   </ItemGroup>

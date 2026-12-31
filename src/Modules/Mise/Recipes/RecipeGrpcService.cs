@@ -12,7 +12,7 @@ namespace Mise.Server.Recipes;
 
 /// <summary>Hand-written handlers behind the generated <c>RecipeService</c> base.</summary>
 [Authorize(Policy = MisePolicies.Member)]
-public sealed class RecipeGrpcService(MiseDbContext db, RecipeImporter importer, TimeProvider clock, ISettings settings) : RecipeService.RecipeServiceBase
+public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter importer, TimeProvider clock, ISettings settings, IAuthorizationService authorization) : RecipeService.RecipeServiceBase
 {
     public override async Task<ListRecipesResponse> ListRecipes(ListRecipesRequest request, ServerCallContext context)
     {

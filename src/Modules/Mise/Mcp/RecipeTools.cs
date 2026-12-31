@@ -57,6 +57,17 @@ internal sealed class RecipeTools(MiseApiClient api)
     public async Task<string> Get(string recipeId, CancellationToken ct) =>
         McpJson.Of(("recipe", await FindAsync(recipeId, ct)), ("warnings", await api.ListFoodWarningsAsync([recipeId], null, ct)));
 
+    [Rpc("ListStarterRecipes")]
+    [McpServerTool(Name = "list_starter_recipes", Title = "Starter recipes", ReadOnly = true, OpenWorld = false)]
+    [Description("The recipes that come with Mise, what each is an example of, and whether the household already has it.")]
+    public async Task<string> Starters(CancellationToken ct) => McpJson.Of(await api.ListStarterRecipesAsync(ct));
+
+    [Rpc("AddStarterRecipes")]
+    [McpServerTool(Name = "add_starter_recipes", Title = "Add starter recipes", Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description("Copies starter recipes into the household's own, with the products their ingredients are bought as where there are none yet.")]
+    public async Task<string> AddStarters([Description("From list_starter_recipes.")] string[] starterIds, bool withProducts = true, CancellationToken ct = default) =>
+        McpJson.Of(await api.AddStarterRecipesAsync(new AddStarterRecipesRequest { StarterIds = { starterIds }, WithoutProducts = !withProducts }, ct));
+
     [Rpc("MatchRecipes", "ListPantryItems")]
     [McpServerTool(Name = "find_recipes_for_ingredients", Title = "What can we make?", ReadOnly = true, OpenWorld = false)]
     [Description("Recipes that use the given ingredients, best match first, with what's missing from each.")]

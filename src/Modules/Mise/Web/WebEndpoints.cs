@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
+using Mise.Contracts.Recipes.V1;
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Household.V1;
 using Mise.Contracts.Pantry.V1;
@@ -75,6 +76,13 @@ internal static class WebEndpoints
             {
                 Text = form.IngredientsText, Ingredients = await api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText).Take(400), ct), StepCount = StepsIn(request.Form),
             });
+        }).RequireAuthorization(MisePolicies.Recipes);
+
+        app.MapPost("/recipes/starters", async ([FromForm] string[]? starter, [FromForm] string? products, MiseApiClient api, CancellationToken ct) =>
+        {
+            if (starter is not { Length: > 0 }) return Results.Redirect("/mise/recipes/starters");
+            await api.AddStarterRecipesAsync(new AddStarterRecipesRequest { StarterIds = { starter }, WithoutProducts = products is null }, ct);
+            return Results.Redirect("/mise/recipes");
         }).RequireAuthorization(MisePolicies.Recipes);
 
         app.MapPost("/recipes/{id}/delete", async (string id, [FromForm] string? confirm, MiseApiClient api, CancellationToken ct) =>

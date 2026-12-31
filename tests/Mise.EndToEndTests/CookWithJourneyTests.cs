@@ -92,7 +92,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
         }
 
         // A long name and what's in it go onto more lines, never off the side of the phone.
-        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.start-sheet button, .start-sheet label')].every(e => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)"));
+        Assert.Equal("", await page.EvaluateAsync<string>("() => [...document.querySelectorAll('.start-sheet button, .start-sheet label')].filter(e => !(e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)).map(e => e.outerHTML.slice(0, 200)).slice(0, 3).join(' ')"));
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } wide) await page.ScreenshotAsync(new() { Path = Path.Combine(wide, $"start-sheet-with-{javaScript}.png"), FullPage = true });
 
         await sheet.Locator("#kg").FillAsync("2");
@@ -245,5 +245,23 @@ public class CookWithJourneyTests(E2eFixture fixture)
 
         await page.Locator(".start-sheet__left a", new() { HasTextString = $"Meringue {tag}" }).ClickAsync();
         await page.WaitForURLAsync($"**/mise/recipes/{meringue}");
+    }
+
+    [Fact]
+    public async Task Starter_recipes_are_ticked_and_become_our_own()
+    {
+        var page = await fixture.SignInAsync("aubrey-starters", width: 390, height: 844);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/new");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Or start with some of ours" }).ClickAsync();
+        await page.WaitForURLAsync("**/mise/recipes/starters");
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "starters.png"), FullPage = true });
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+        await page.Locator("label[for=starter-strawberry-sorbet]").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add to our recipes" }).ClickAsync();
+        await page.WaitForURLAsync("**/mise/recipes");
+        await page.GetByRole(AriaRole.Link, new() { NameString = "Strawberry sorbet" }).First.ClickAsync();
+        await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Ice cream maker");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/starters");
+        await Expect(page.Locator("#starter-strawberry-sorbet")).ToBeDisabledAsync();
     }
 }
