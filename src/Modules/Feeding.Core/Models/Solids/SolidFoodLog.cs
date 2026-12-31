@@ -28,6 +28,10 @@ public class SolidFoodLog : IMadeOnce, IOfABaby
     /// </summary>
     public int? MealLogId { get; set; }
 
+    /// <summary>The feed of other milk this is: it's counted as the food, and listed as the feed. Null for food that was logged.</summary>
+    public int? OfFeedId { get; set; }
+    public FeedingEntry? OfFeed { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedAt { get; set; }
     public bool IsDeleted { get; set; } = false;

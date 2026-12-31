@@ -15,6 +15,14 @@ public class FeedingEntry : IMadeOnce, IOfABaby
     public bool IsEBM { get; set; } = false; // Expressed Breast Milk
     public bool IsIF { get; set; } = false; // Infant Formula
     
+    /// <summary>A milk that isn't breast milk or formula: the food it is. Having it is having that food, so it has a <see cref="Solids.SolidFoodLog"/> of its own, kept by <see cref="Data.FeedingContext"/>.</summary>
+    public int? OtherMilkFoodId { get; set; }
+
+    public int? OtherMilkMl { get; set; }
+
+    /// <summary>The day it was where the family is, for the food's record. Not stored.</summary>
+    public DateOnly? MilkDay { get; set; }
+
     public string? SuckingCode { get; set; }
     
     // Breast feeding duration in minutes

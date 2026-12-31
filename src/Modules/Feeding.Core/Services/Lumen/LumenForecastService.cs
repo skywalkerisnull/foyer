@@ -44,7 +44,7 @@ public sealed class LumenForecastService
     private async Task<object> NextFeedAsync(int? ageMonths)
     {
         var feeds = (await _feeds.GetEntriesInRangeAsync(Now.AddDays(-RecencyDays), Now))
-            .Where(f => f.IsBF || f.IsEBM || f.IsIF).OrderBy(f => f.DateTime).ToList();
+            .Where(f => f.IsBF || f.IsEBM || f.IsIF || f.OtherMilkFoodId != null).OrderBy(f => f.DateTime).ToList();
         var intervals = Gaps(feeds.Select(f => f.DateTime), capMinutes: 720);
         if (feeds.Count == 0 || intervals.Count < MinSamples)
             return Insufficient("next_feed", intervals.Count, AgeNorm("next_feed", ageMonths));
@@ -174,7 +174,7 @@ public sealed class LumenForecastService
     public async Task<object> GetRhythmAsync()
     {
         var feeds = (await _feeds.GetEntriesInRangeAsync(Now.AddDays(-RecencyDays), Now))
-            .Where(f => f.IsBF || f.IsEBM || f.IsIF).OrderBy(f => f.DateTime).Select(f => f.DateTime);
+            .Where(f => f.IsBF || f.IsEBM || f.IsIF || f.OtherMilkFoodId != null).OrderBy(f => f.DateTime).Select(f => f.DateTime);
         var sleeps = (await _sleep.GetSleepSessionsInRangeAsync(Now.AddDays(-RecencyDays), Now))
             .OrderBy(s => s.StartTime).ToList();
         var naps = sleeps.Where(s => s.EndTime.HasValue && Minutes(s) <= 240).Select(Minutes).ToList();

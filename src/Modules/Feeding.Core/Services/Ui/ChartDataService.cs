@@ -153,7 +153,7 @@ public class ChartDataService
         using var ctx = _contextFactory.CreateDbContext();
         var entries = await ctx.FeedingEntries
             .Where(e => e.DateTime >= fromUtc && e.DateTime <= toUtc)
-            .Where(e => e.IsBF || e.IsEBM || e.IsIF)
+            .Where(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)
             .Select(e => new { e.DateTime, e.IsBF, e.IsEBM, e.IsIF })
             .ToListAsync();
 
@@ -173,7 +173,7 @@ public class ChartDataService
         using var ctx = _contextFactory.CreateDbContext();
         var entries = await ctx.FeedingEntries
             .Where(e => e.DateTime >= fromUtc && e.DateTime <= toUtc)
-            .Where(e => e.IsBF || e.IsEBM || e.IsIF)
+            .Where(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)
             .Select(e => new { e.DateTime, e.IsBF, e.IsEBM, e.IsIF })
             .ToListAsync();
 
@@ -193,7 +193,7 @@ public class ChartDataService
         using var ctx = _contextFactory.CreateDbContext();
         var times = await ctx.FeedingEntries
             .Where(e => e.DateTime >= fromUtc && e.DateTime <= toUtc)
-            .Where(e => e.IsBF || e.IsEBM || e.IsIF)
+            .Where(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)
             .OrderBy(e => e.DateTime)
             .Select(e => e.DateTime)
             .ToListAsync();

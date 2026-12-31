@@ -61,7 +61,7 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
         var used = features.Here();
         var (feeds, nappies) = (used[Switches.Feeds], used[Switches.Nappies]);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).OrderBy(e => e.DateTime).ThenBy(e => e.Id).ToListAsync(ct);
-        var before = await db.FeedingEntries.Where(e => e.DateTime < from && e.DateTime >= from.AddDays(-1) && (e.IsBF || e.IsEBM || e.IsIF)).MaxAsync(e => (DateTime?)e.DateTime, ct);
+        var before = await db.FeedingEntries.Where(e => e.DateTime < from && e.DateTime >= from.AddDays(-1) && (e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)).MaxAsync(e => (DateTime?)e.DateTime, ct);
         var recent = now - SleepGrpcService.Longest;
         var slept = !used[Switches.Sleep] ? [] : await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null ? s.StartTime >= recent && s.StartTime < to : s.EndTime >= from && s.EndTime < to).ToListAsync(ct);
 

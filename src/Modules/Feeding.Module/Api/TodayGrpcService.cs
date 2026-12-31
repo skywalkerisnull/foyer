@@ -25,7 +25,7 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
         await using var db = await contexts.CreateDbContextAsync(ct);
         var entries = await db.FeedingEntries.AsNoTracking().Where(e => e.DateTime >= from && e.DateTime < to).ToListAsync(ct);
         var newest = db.FeedingEntries.AsNoTracking().OrderByDescending(e => e.DateTime).ThenByDescending(e => e.Id);
-        var lastFeed = await newest.FirstOrDefaultAsync(e => e.IsBF || e.IsEBM || e.IsIF, ct);
+        var lastFeed = await newest.FirstOrDefaultAsync(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null, ct);
         var lastNappy = await newest.FirstOrDefaultAsync(e => e.WetNappies != null || e.DirtyNappies != null, ct);
         var recent = now - SleepGrpcService.Longest;
         var asleep = await db.SleepSessions.AsNoTracking().Where(s => s.EndTime == null && s.StartTime >= recent).OrderByDescending(s => s.StartTime).FirstOrDefaultAsync(ct);

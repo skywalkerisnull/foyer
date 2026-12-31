@@ -21,7 +21,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
         problems.Unless(request.Latest >= 0, "latest", "Use 1 or more, or 0 for all.");
         problems.ThrowIfAny();
         var (from, to) = request.Latest > 0 ? (request.From?.ToDateTime() ?? DateTime.UnixEpoch, request.To?.ToDateTime() ?? DateTime.MaxValue.ToUniversalTime()) : problems.Range(request.From, request.To, records.Now);
-        var rows = await records.ListAsync<FeedingEntry>(e => (e.IsBF || e.IsEBM || e.IsIF) && e.DateTime >= from && e.DateTime < to, e => e.DateTime, request.ShowDeleted, context.CancellationToken, request.Latest > 0 ? request.Latest : int.MaxValue);
+        var rows = await records.ListAsync<FeedingEntry>(e => (e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null) && e.DateTime >= from && e.DateTime < to, e => e.DateTime, request.ShowDeleted, context.CancellationToken, request.Latest > 0 ? request.Latest : int.MaxValue);
         return new() { Feeds = { rows.Select(ToContract) } };
     }
 
@@ -101,7 +101,7 @@ internal sealed class FeedGrpcService(Records records, FeedingService feeds, Tur
         problems.Unless(used[Switches.Formula] || !feed.Formula || was.IsIF, "breast", Switches.Says(Switches.Formula));
     }
 
-    public static bool IsFeed(FeedingEntry e) => e.IsBF || e.IsEBM || e.IsIF;
+    public static bool IsFeed(FeedingEntry e) => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null;
 
     /// <summary>Checks and copies a feed's side of an entry. Something already on record is let through as it is.</summary>
     private static void Apply(FeedingEntry entry, Feed feed, Problems problems)

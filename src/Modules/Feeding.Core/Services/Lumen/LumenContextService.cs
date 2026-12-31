@@ -233,7 +233,7 @@ public sealed class LumenContextService
         try
         {
             var lastFeed = (await _feeds.GetEntriesInRangeAsync(DateTime.UtcNow.AddDays(-1), DateTime.UtcNow))
-                .Where(f => f.IsBF || f.IsEBM || f.IsIF).OrderByDescending(f => f.DateTime).FirstOrDefault();
+                .Where(f => f.IsBF || f.IsEBM || f.IsIF || f.OtherMilkFoodId != null).OrderByDescending(f => f.DateTime).FirstOrDefault();
             if (lastFeed is not null)
                 nowParts.Add($"last fed {FmtDuration((int)Math.Round((DateTime.UtcNow - lastFeed.DateTime).TotalMinutes))} ago (at {LocalTime(lastFeed.DateTime)})");
         }

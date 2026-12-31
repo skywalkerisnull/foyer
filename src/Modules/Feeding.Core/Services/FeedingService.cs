@@ -787,7 +787,7 @@ public class FeedingService
         using var context = _contextFactory.CreateDbContext();
         
         var lastFeedEntry = await context.FeedingEntries
-            .Where(e => e.IsBF || e.IsEBM || e.IsIF)
+            .Where(e => e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null)
             .OrderByDescending(e => e.DateTime)
             .FirstOrDefaultAsync();
 
@@ -848,7 +848,7 @@ public class FeedingService
         using var context = _contextFactory.CreateDbContext();
         return await context.FeedingEntries
             .AsNoTracking()
-            .Where(e => !e.IsDeleted && (e.IsBF || e.IsEBM || e.IsIF))
+            .Where(e => !e.IsDeleted && (e.IsBF || e.IsEBM || e.IsIF || e.OtherMilkFoodId != null))
             .OrderByDescending(e => e.DateTime)
             .FirstOrDefaultAsync();
     }

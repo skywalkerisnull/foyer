@@ -65,7 +65,7 @@ public sealed class TimelineDataService
         var feeds = await _feeding.GetEntriesInRangeAsync(fromUtc, toUtc, includeDeleted);
         foreach (var fe in feeds)
         {
-            if (fe.IsBF || fe.IsEBM || fe.IsIF)
+            if (fe.IsBF || fe.IsEBM || fe.IsIF || fe.OtherMilkFoodId != null)
             {
                 entries.Add(new TimelineEntry(
                     TimelineEntryType.Feed, fe.Id, fe.DateTime, fe,
