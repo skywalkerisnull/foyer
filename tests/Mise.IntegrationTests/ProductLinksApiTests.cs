@@ -167,6 +167,14 @@ public class ProductLinksApiTests(MiseFixture fixture)
         var beef = $"beef {Tag()}";
         var link = await ReadAsync(await LinkAsync(parent, beef, Coles("beef-500g")));
         Assert.Equal(("STORE_COLES", "7654321"), (Text(link, "store"), Text(link, "stockcode")));
+        // A small photo for each, only while Coles is on.
+        Assert.Equal("", Text(link, "imageUrl"));
+        using (var on = await fixture.ColesEnabledApiClientAsync("parent"))
+        {
+            var said = await on.GetStringAsync("/mise/v1/product-links", TestContext.Current.CancellationToken);
+            Assert.Contains("https://productimages.coles.com.au/productimages/7/7654321.jpg", said);
+        }
+
         Assert.Single(await LinksAsync(parent, beef));
         Assert.Equal(HttpStatusCode.OK, (await parent.DeleteAsync($"/mise/v1/product-links/{Text(link, "id")}", Ct)).StatusCode);
     }

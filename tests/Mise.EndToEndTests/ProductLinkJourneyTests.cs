@@ -73,6 +73,47 @@ public class ProductLinkJourneyTests(E2eFixture fixture)
         Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
     }
 
+    [Fact]
+    public async Task What_a_recipe_buys_is_shown_with_a_small_photo_and_a_missing_one_leaves_a_gap()
+    {
+        var page = await fixture.SignInAsync("aubrey", width: 390, height: 844, colorScheme: ColorScheme.Dark);
+        await page.Context.RouteAsync("https://productimages.coles.com.au/**", route => route.Request.Url.EndsWith("/7/7000001.jpg", StringComparison.Ordinal)
+            ? route.FulfillAsync(new() { ContentType = "image/svg+xml", Body = "<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><rect x='150' y='60' width='300' height='480' fill='#7a3b1d'/></svg>" })
+            : route.FulfillAsync(new() { Status = 404 }));
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        using (var api = await fixture.ApiClientAsync("parent"))
+        {
+            foreach (var (name, url) in new[] { ("cocoa", "https://www.coles.com.au/product/baking-cocoa-powder-180g-7000001"), ("cream", "https://www.coles.com.au/product/thickened-cream-600ml-7000002"), ("milk", "https://www.aldi.com.au/product/milk-1l-00001") })
+                (await System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(api, "mise/v1/product-links", new { ingredient = $"{name} {tag}", url }, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        }
+
+        await page.GotoAsync(fixture.BaseUrl + "/mise/recipes/new");
+        await page.FillAsync("#title", $"Gelato {tag}");
+        await page.FillAsync("#servings", "4");
+        await page.FillAsync("#ingredients", $"50 g cocoa {tag}\n300 ml cream {tag}\n500 ml milk {tag}\n1 tsp salt {tag}");
+        await page.ClickAsync("button:has-text('Save recipe')");
+        await Expect(page.Locator("h1")).ToHaveTextAsync($"Gelato {tag}");
+        var recipe = page.Url;
+
+        foreach (var address in new[] { recipe + "/products", fixture.BaseUrl + "/mise/products?view=linked" })
+        {
+            await page.GotoAsync(address);
+            var photo = page.Locator(".product-row", new() { HasTextString = $"ocoa {tag}" }).Locator("img");
+            await photo.ScrollIntoViewIfNeededAsync();
+            await Expect(photo).ToHaveJSPropertyAsync("naturalWidth", 600);
+            Assert.Equal(56, (await photo.BoundingBoxAsync())!.Width);
+            await Expect(page.Locator(".product-row", new() { HasTextString = $"ream {tag}" }).Locator("img")).ToHaveCSSAsync("visibility", "hidden");
+            await Expect(page.Locator(".product-row", new() { HasTextString = $"ilk {tag}" }).Locator("img")).ToHaveCountAsync(0);
+            Assert.True(await page.EvaluateAsync<bool>("Math.max(document.documentElement.scrollWidth, document.querySelector('main').scrollWidth) <= 390"));
+            if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, address.Contains("recipes") ? "photos-recipe.png" : "photos-products.png") });
+        }
+
+        // The page has the focus once it's changed, but no box around it.
+        await page.EvaluateAsync("() => { const main = document.getElementById('main'); main.focus({ focusVisible: true }); }");
+        await Expect(page.Locator("#main")).ToBeFocusedAsync();
+        await Expect(page.Locator("#main")).ToHaveCSSAsync("outline-style", "none");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

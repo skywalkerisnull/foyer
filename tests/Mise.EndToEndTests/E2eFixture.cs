@@ -139,6 +139,8 @@ public class E2eFixture : IAsyncLifetime
             ColorScheme = colorScheme,
         });
         if (test is not null) open.Add(context);
+        // Never Coles' own picture server; a test that's about the photos answers for it.
+        await context.RouteAsync("https://productimages.coles.com.au/**", route => route.FulfillAsync(new() { Status = 404 }));
         // On this week, tests that plan a day of it find it whatever today is; null is a device that has never chosen.
         if (planRange is not null) await context.AddCookiesAsync([new() { Name = "mise-plan-range", Value = planRange, Url = BaseUrl }]);
         var page = await context.NewPageAsync();

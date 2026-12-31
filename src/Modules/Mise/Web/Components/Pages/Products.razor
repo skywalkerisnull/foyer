@@ -74,6 +74,7 @@
                 {
                     var covers = coverage.Linked.FirstOrDefault(c => c.LinkId == link.Id);
                     <li class="row product-row" data-link-id="@link.Id">
+                        @if (link.ImageUrl.Length > 0) { <img class="product-row__photo product-row__photo--sm" src="@link.ImageUrl" alt="" width="56" height="56" loading="lazy" decoding="async" referrerpolicy="no-referrer" /> }
                         <div class="row__body">
                             <span class="row__title">@ProductText.Sentence(link.Ingredient)</span>
                             @if (link.RecipeTitle.Length > 0) { <span class="row__sub">Only in @link.RecipeTitle</span> }
