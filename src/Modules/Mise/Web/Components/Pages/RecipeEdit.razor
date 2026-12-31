@@ -1,7 +1,10 @@
 @page "/mise/recipes/new"
 @page "/mise/recipes/{Id}/edit"
 @attribute [Authorize(Policy = MisePolicies.Recipes)]
+@* A photo in it stays in memory on its way in: a container's disk is read-only. *@
+@attribute [Microsoft.AspNetCore.Mvc.RequestFormLimits(MemoryBufferThreshold = RecipePhotoEndpoints.MostForm, MultipartBodyLengthLimit = RecipePhotoEndpoints.MostForm)]
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject ISettings Settings
 @inject NavigationManager Nav
 
@@ -39,7 +42,7 @@ else
     }
 
     <Card Variant="CardVariant.Plain">
-        <EditForm Model="Form" FormName="recipe" OnSubmit="SubmitAsync" class="recipe-form form-stack" Enhance="false">
+        <EditForm Model="Form" FormName="recipe" OnSubmit="SubmitAsync" class="recipe-form form-stack" enctype="multipart/form-data" Enhance="false">
             <DataAnnotationsValidator />
             @* The form's default button, first in tree order: Enter in a field saves, rather than "clicking" the first
                step's move or delete button (they are submit buttons too, and come before "Save recipe"). *@
@@ -71,7 +74,8 @@ else
             <IngredientsBox Text="@Form!.IngredientsText" Error="@ErrorFor("ingredients")" />
 
             <StepsEditor Form="Form!" Profile="@roastProfiles.FirstOrDefault(p => p.Id == Form!.RoastProfileId)"
-                         HasGuide="@(!string.IsNullOrWhiteSpace(Form!.RoastProfileId))" Error="@(ErrorFor("method") ?? ErrorFor("steps"))" />
+                         HasGuide="@(!string.IsNullOrWhiteSpace(Form!.RoastProfileId))" Error="@(ErrorFor("method") ?? ErrorFor("steps"))"
+                         TakesPhotos="!IsNew && Photos.Anywhere" PhotosKept="Photos.Anywhere" Photos="photos" PhotoError="@photoError" />
 
             <div class="field-row">
                 <TextField Id="tags" Label="Tags" Hint="Comma separated." Error="@ErrorFor("tags")">
@@ -173,11 +177,17 @@ else
     [SupplyParameterFromForm(FormName = "recipe")] public RecipeForm? Form { get; set; }
     [SupplyParameterFromForm(FormName = "import")] public ImportForm? Import { get; set; }
 
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+
     private bool IsNew => string.IsNullOrEmpty(Id);
     private bool notFound;
     private bool imported;
     private string? importError;
     private string? saveError;
+    private string? photoError;
+    /// <summary>The recipe as it's saved now; null for a new one.</summary>
+    private Recipe? existing;
+    private IReadOnlyList<RecipePhoto> photos = [];
     private IReadOnlyDictionary<string, string> fieldErrors = new Dictionary<string, string>();
     private IReadOnlyList<RoastProfile> roastProfiles = [];
 
@@ -190,13 +200,15 @@ else
     {
         Import ??= new();
         roastProfiles = await Api.ListRoastProfilesAsync();
+        existing = IsNew ? null : await Api.GetRecipeAsync(Id!);
+        photos = existing?.Photos ?? [];
         if (Form is null)
         {
             if (IsNew)
             {
                 Form = RecipeForm.New(Settings.Get(MiseSettings.NewRecipeServes));
             }
-            else if (await Api.GetRecipeAsync(Id!) is { } existing)
+            else if (existing is not null)
             {
                 Form = RecipeForm.From(existing, Settings.Inches());
             }
@@ -224,9 +236,40 @@ else
     /// <summary>A step command (add, move, delete) or "Make this a choice" re-renders the posted form; anything else is Save.</summary>
     private async Task SubmitAsync(EditContext editContext)
     {
-        if (Form!.ApplyCommand()) return;
+        var kept = await KeepPhotosAsync();
+        if (Form!.ApplyCommand() || !kept) return;
         if (Form.Steps.Count == 0) Form.Steps.Add(new StepRow());
         if (await editContext.ValidateAsync()) await SaveAsync();
+    }
+
+    /// <summary>
+    /// Keeps the photos chosen for steps, whatever was pressed, so none is lost to moving a step or to a save that's refused. Each is of its step as the recipe is saved now, and goes with its row when the form is.
+    /// </summary>
+    private async Task<bool> KeepPhotosAsync()
+    {
+        if (existing is null || !HttpContext.Request.HasFormContentType) return true;
+        var posted = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
+        for (var i = 0; i < Form!.Steps.Count; i++)
+        {
+            var row = Form.Steps[i];
+            foreach (var (file, n) in posted.Files.Where(f => f.Name == StepsEditor.NewPhoto(i) && f.Length > 0).Select((f, n) => (f, n)))
+            {
+                // The one id is for the one photo there usually is.
+                var id = n == 0 ? posted[StepsEditor.NewPhotoId(i)].FirstOrDefault() ?? "" : "";
+                photoError = await RecipePhotoEndpoints.TryAsync(async () =>
+                {
+                    var content = await RecipePhotoEndpoints.ReadAsync(file, HttpContext.RequestAborted);
+                    // Of the step whose row it was chosen in, wherever that row is by now, or of none: never of another.
+                    var step = row.In(existing) ?? throw new ApiValidationException(row.Was == 0 ? StepsEditor.SaveFirst
+                        : "Somebody else has changed this recipe, so its photo wasn't added. Open the recipe again and add it there.", new Dictionary<string, string>());
+                    var photo = await Api.AddRecipePhotoAsync(Id!, step, "", id, content);
+                    if (!row.PhotoIds.Contains(photo.Id)) row.PhotoIds.Add(photo.Id);
+                    photos = [.. photos.Where(p => p.Id != photo.Id), photo];
+                }) is { } why ? $"Step {i + 1}: {why}" : photoError;
+            }
+        }
+
+        return photoError is null;
     }
 
     private async Task SaveAsync()
@@ -237,7 +280,8 @@ else
             var ingredients = await Api.ParseIngredientsAsync(RecipeForm.Lines(form.IngredientsText));
             var recipe = form.ToRecipe(Id ?? "", ingredients, Settings.Inches(), Settings.Get(MiseSettings.PizzaSize));
             var saved = IsNew ? await Api.CreateRecipeAsync(recipe) : await Api.UpdateRecipeAsync(recipe);
-            Nav.NavigateTo($"/mise/recipes/{saved.Id}");
+            var loose = saved.Photos.Count(p => p.StepNumber == 0 && photos.Any(was => was.Id == p.Id && was.StepNumber > 0));
+            Nav.NavigateTo($"/mise/recipes/{saved.Id}{(loose > 0 ? $"?loose={loose}" : "")}");
         }
         catch (ApiValidationException ex)
         {

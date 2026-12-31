@@ -78,6 +78,11 @@ public static class MiseSettings
 
     public static readonly Setting<int> NewGuideOven = Homes(Setting.Number("mise.new_guide_oven", "Mise:NewGuideOven", "Oven for a new roasting guide", "What the oven starts at when you add a guide.", 180, 100, 250)) with { Measure = "°C", Group = Recipes };
 
+    /// <summary>For those added from now on. The small one, for lists, is always the same (<see cref="Recipes.RecipePhotos.SmallSide"/>).</summary>
+    public static readonly Setting<int> RecipePhotoSide = Homes(Setting.Number("mise.recipe_photo_side", "Mise:RecipePhotoSide", "Longest side of a recipe's photos", "They're made this size as they're added. Larger shows more and takes more room. Photos already here stay as they are.", 1600, 800, 2400)) with { Measure = "pixels", Group = Recipes };
+
+    public static readonly Setting<int> RecipePhotosEach = Homes(Setting.Number("mise.recipe_photos_each", "Mise:RecipePhotosEach", "Photos a recipe can have", "Those of the dish and of its steps together. One that has more keeps them.", 20, 1, 50)) with { Measure = "photos", Group = Recipes };
+
     // Shopping
 
     /// <summary>The shopping list's sums alone: recipes stay as they're written.</summary>
@@ -160,7 +165,7 @@ public static class MiseSettings
 
     // Whoever runs Foyer's
 
-    public static readonly Setting<int> CookPhotoFile = Runs(Setting.Size("mise.cook_photo_file", "Mise:CookPhotoFile", "Largest cooking photo taken in", "As it comes from the phone, before it's made smaller.", 15 << 20, 2 << 20, 20 << 20));
+    public static readonly Setting<int> CookPhotoFile = Runs(Setting.Size("mise.cook_photo_file", "Mise:CookPhotoFile", "Largest photo taken in", "Of a recipe, or while cooking: as it comes from the phone, before it's made smaller.", 15 << 20, 2 << 20, 20 << 20));
 
     public static readonly Setting<TimeSpan> StartByWorth = Runs(Setting.Duration("mise.start_by_worth", "Mise:StartByWorth", "“Time to start cooking” is still worth sending for", "One that's later than this isn't sent.", TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(20))) with { Takes = Takes.NextRound };
 
@@ -199,7 +204,7 @@ public static class MiseSettings
     public static IReadOnlyList<Setting> All { get; } =
     [
         Coles, WeekStarts, PlanRange, DaysBack, DaysShown, WeeksToJump, WeeksAhead, SnacksAlways, SupperAlways, NewMealSlot, WhichDaysSlots, MostDaysAtOnce, FreeNightReach, ShelfResults, ShelfGarden,
-        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, ServesWhenUnknown, NewRecipeServes, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
+        FridgeDays, LeftoversLatest, OfferCookOnce, FreezerStale, FreezerOnlyPortions, PizzaSize, PizzaCount, PizzaSizesIn, ServesWhenUnknown, NewRecipeServes, RecipePhotoSide, RecipePhotosEach, ChildPortion, NewGuideOven, Measures, ShoppingView, ProductsFirst, ColesStore,
         EatAt, OvenHeats, AirFryerHeats, Doneness, KeptOffline, StartByAhead, EarlyStepsAt, EarlyStepsAhead, TimerPresets, TimerStartsAt, TimersListed, CooksListed, ChimeLoud, AlarmEvery, AlarmFor, ScreenOn, CookTabTurns, CookHelp, CookPhotosKept, CookPhotoSide, CookQuestions,
         MostPacks, RecipesPage, RecipesPageMost, ImportSize, ImportTags, ImportWait, SearchPage, SearchPages, SearchTries, SearchWait, ProductsKept, NothingKept,
         StartByWorth, EarlyStepsWorth, TimersWorth, ThawWorth, NoticesLook, CookPhotoFile,

@@ -8,6 +8,7 @@ import "mise/cooking/v1/cooking.proto";
 import "mise/plans/v1/food_warning.proto";
 import "mise/plans/v1/pizza.proto";
 import "mise/products/v1/products.proto";
+import "mise/recipes/v1/recipe_photos.proto";
 import "mise/recipes/v1/recipes.proto";
 
 option csharp_namespace = "Mise.Contracts.Plans.V1";
@@ -558,6 +559,8 @@ message MealEntry {
   string ready_from = 47;
   // What the recipe is mainly made in or with; the one that finishes it, for a freezer meal. Output only.
   mise.recipes.v1.Equipment equipment = 48;
+  // The main photo of the recipe that recipe_title names, without the picture (RecipePhotoService). Unset when it has none. Output only.
+  mise.recipes.v1.RecipePhoto photo = 49;
   // For a RECIPE meal of a dough (Recipe.bases): the pizzas it makes. recipe_title is then "Pizza", dough and toppings are
   // bought and cooked for the number made, and it has no extra_to_freeze and isn't a dish. Set on create (a recipe that
   // doesn't say what bases it makes is refused) or with :pizza.

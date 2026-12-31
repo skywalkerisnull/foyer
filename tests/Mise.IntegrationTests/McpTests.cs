@@ -102,7 +102,8 @@ public class McpTests(MiseFixture fixture)
             .Where(a => a.GetType().Name == "RpcAttribute").SelectMany(a => (IReadOnlyList<string>)a.GetType().GetProperty("Names")!.GetValue(a)!).Distinct().Order().ToList();
         // Changing the day weeks start on is a setting, and no assistant changes those.
         // And what's asked of a model while cooking is asked by a person, about food they can see: a model asking a model would go round, and IModels refuses it (ADR-0012).
-        Assert.Equal(new[] { "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion" }.Order(), rpcs.Except(covered));
+        // A photo of a recipe is taken by a person, and no picture is ever given to a model (ADR-0015).
+        Assert.Equal(new[] { "AddRecipePhoto", "GetRecipePhotoFile", "ChangeWeekStart", "PreviewWeekStart", "AddCookPhoto", "AnswerCookDraft", "AskCookHelp", "DeleteCookPhoto", "GetCookHelp", "GetCookHelpOffer", "GetCookPhotoFile", "PreviewCookQuestion" }.Order(), rpcs.Except(covered));
         Assert.Empty(covered.Except(rpcs));
     }
 

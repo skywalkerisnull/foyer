@@ -32,7 +32,7 @@ services:
       # Who may be first into Prospera, and who may change the server's own limits.
       Home__FirstIn: Alex
       Foyer__RunBy: Alex
-    volumes: [keys:/var/lib/foyer/keys]
+    volumes: ["keys:/var/lib/foyer/keys", "files:/var/lib/foyer/files"]
 
   # Run once, by name, to make up the household: docker compose run --rm fill
   fill:
@@ -47,3 +47,4 @@ services:
 volumes:
   db:
   keys:
+  files:

@@ -111,6 +111,8 @@ public class MiseSettingsTests
     [InlineData("mise.cook_photo_side", "1280")]
     [InlineData("mise.cook_questions", "30")]
     [InlineData("mise.cook_photo_file", "15728640")]
+    [InlineData("mise.recipe_photo_side", "1600")]
+    [InlineData("mise.recipe_photos_each", "20")]
     public void Until_its_set_Mise_does_as_it_always_has(string id, string usual) => Assert.Equal(usual, MiseSettings.All.Single(s => s.Id == id).Usual);
 
     [Fact]

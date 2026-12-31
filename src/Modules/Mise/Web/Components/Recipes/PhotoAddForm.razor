@@ -1,0 +1,31 @@
+@inject ISettings Settings
+@* Taking or choosing a photo. It goes as soon as it's chosen (js/photos.js makes it smaller first); without JavaScript there's a button. The id is the form's own, so one sent twice is kept once. *@
+@if (Error is { Length: > 0 }) { <Alert Tone="AlertTone.Error">@Error</Alert> }
+<form class="photo-form form-stack" method="post" action="@Action" enctype="multipart/form-data" hx-post="@Action" hx-encoding="multipart/form-data" hx-target="#panel-host" hx-swap="innerHTML"
+      data-photo-form data-photo-side="@Settings.Get(MiseSettings.RecipePhotoSide)">
+    <AntiforgeryToken />
+    <input type="hidden" name="back" value="@Back" />
+    <input type="hidden" name="step" value="@Step" />
+    <input type="hidden" name="photoId" value="@Guid.CreateVersion7()" />
+    <TextField Id="photo-caption" Name="caption" Label="What it shows" Hint="Optional." Value="@Caption" maxlength="@RecipePhotos.MostCaption" autocomplete="off" />
+    <div class="photo-form__from">
+        <PhotoFile Name="photo" Id="photo-take" Text="Take a photo" Camera="true" />
+        <PhotoFile Name="photo" Id="photo-choose" Text="Choose a photo" />
+    </div>
+    <noscript><Button Block="true">Add the photo</Button></noscript>
+    <p class="photo-busy" role="status">Sending your photo…</p>
+    <p class="t-small muted">Where and when it was taken is left out. Everyone at home who sees the recipe sees it.</p>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter] public int Step { get; set; }
+    [Parameter, EditorRequired] public string Back { get; set; } = "";
+    [Parameter] public string? Caption { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    private string Action => $"/mise/recipes/{Uri.EscapeDataString(Recipe.Id)}/photos";
+
+    /// <summary>What it will be of.</summary>
+    public static string Of(Recipe recipe, int step) => step > 0 ? $"Step {step}: {recipe.Method[step - 1].ShownText}" : recipe.Title;
+}

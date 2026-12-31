@@ -87,6 +87,8 @@
                 <label class="field__label" for="note">How was it? <span class="muted">Optional</span></label>
                 <textarea class="textarea cook-finish__textarea" id="note" name="note" maxlength="500" rows="3" placeholder="Sam asked for seconds"></textarea>
             </div>
+            @* Never needed to finish. It opens over this form, whose ticks and note stay as they are. *@
+            @if (Model.CanAddPhotos) { <PhotoAdd RecipeId="@Model.Session.RecipeId" Back="@Model.BackUrl" Text="Take a photo of how it turned out" Id="photo-of-it" /> }
             <Button Size="UiSize.Lg" Block="true" id="finish">Finish</Button>
         </CookForm>
     }

@@ -4,6 +4,7 @@ package mise.cooking.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
+import "mise/recipes/v1/recipe_photos.proto";
 import "mise/recipes/v1/recipes.proto";
 
 option csharp_namespace = "Mise.Contracts.Cooking.V1";
@@ -499,6 +500,11 @@ message CookStep {
   google.protobuf.Timestamp wait_end_time = 15;
   // For a pizza meal: what the step has to do with its toppings.
   PizzaStep pizza_step = 16;
+  // The recipe the step is from, and which of its steps it is, counted from 1. Unset for a step Mise adds.
+  string recipe_id = 17;
+  int32 recipe_step_number = 18;
+  // The recipe's photos of the step, without the pictures (RecipePhotoService).
+  repeated mise.recipes.v1.RecipePhoto photos = 19;
 }
 
 // What a pizza meal's step does with its toppings.

@@ -638,11 +638,12 @@ dialog.panel-dialog { overflow: hidden; }
 .steps-editor__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
 .steps-editor__head > .t-h2 { margin: 0; }
 .steps-editor__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.steps-editor__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "num text text" ". rule actions";
+.steps-editor__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "num text text" "rule rule rule" "photos photos actions";
   align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
 .steps-editor__row > .method__num { grid-area: num; }
 .steps-editor__text { grid-area: text; }
-.steps-editor__row > .rule-picker { grid-area: rule; }
+.steps-editor__rules { grid-area: rule; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); min-width: 0; }
+.steps-editor__add-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); min-width: 0; }
 .steps-editor__actions { grid-area: actions; display: flex; gap: var(--s1); justify-content: flex-end; }
 .steps-editor__add { align-self: flex-start; }
 /* "Sounds like it waits 2 to 3 days in the fridge": offered under a step, never done by itself. */
@@ -686,6 +687,7 @@ dialog.panel-dialog { overflow: hidden; }
 }
 @media (min-width: 64rem) {
   .steps-editor__row { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "num text rule actions"; }
+  .steps-editor__row > .steps-editor__photos { grid-area: auto / 2 / auto / -1; }
   .rule-picker { position: relative; }
   .rule-picker[open] > .rule-picker__body { position: absolute; top: 100%; right: 0; width: 24rem; margin-top: var(--s1); padding: var(--s4);
     border: 1.5px solid var(--border); border-radius: var(--r-md); }
@@ -1337,6 +1339,53 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .found__wait { display: none; }
 #found.htmx-request > * { display: none; }
 #found.htmx-request > .found__wait { display: block; }
+/* Photos of a recipe and its steps (ADR-0015). js/photos.js hides the box of one that can't be loaded. */
+.photo-thumb { flex: none; width: 56px; height: 56px; border-radius: var(--r-md); overflow: hidden; }
+.photo-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+:is(.photo-thumb, .photo-link, .recipe-photos__main, .photo-large)[hidden] { display: none; }
+/* The photo says which dish it is better than the drawing does. */
+.mag:has(+ .photo-thumb:not([hidden])) { display: none; }
+.recipe-photos { display: flex; flex-direction: column; gap: var(--s2); }
+.recipe-photos__main { display: block; }
+.recipe-photos__main img { display: block; width: 100%; height: auto; max-height: 46dvh; object-fit: cover; border-radius: var(--r-lg); }
+.photo-row { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.photo-link { display: block; flex: none; max-width: 100%; border-radius: var(--r-md); }
+.photo-link img { display: block; width: auto; height: 96px; max-width: 100%; object-fit: cover; border-radius: var(--r-md); }
+:is(.photo-link, .recipe-photos__main):focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; }
+.photo-add { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.cook-photos { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.cook-phone .cook-photos .photo-link img { height: 132px; }
+.photo-large { margin: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.photo-large img { display: block; width: 100%; height: auto; max-height: 72dvh; object-fit: contain; border-radius: var(--r-lg); }
+.photo-large__more { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s3); margin-top: var(--s3); }
+.photo-large__more form { margin: 0; }
+.photo-remove[open] { flex: 1 1 16rem; }
+.photo-remove > summary { list-style: none; width: fit-content; }
+.photo-remove > summary::-webkit-details-marker { display: none; }
+.photo-remove > form { padding-top: var(--s2); }
+.photo-remove p { margin: 0; }
+.photo-page { display: flex; flex-direction: column; gap: var(--s4); max-width: 56rem; }
+.photo-form { margin: 0; }
+.photo-form__from { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.photo-form__from > .btn { flex: 1 1 11rem; }
+.photo-file { position: relative; }
+.photo-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.photo-file:has(input:focus-visible) { outline: 3px solid var(--outline); outline-offset: 2px; }
+.photo-file--quiet { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; border-radius: var(--r-pill); }
+.photo-busy { display: none; margin: 0; font-weight: 680; }
+:is(.is-busy, .htmx-request) > .photo-busy { display: block; }
+.is-busy .photo-file { opacity: .55; pointer-events: none; }
+.steps-editor__photos { grid-area: photos; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.steps-editor__photos .photo-link img { height: 56px; }
+/* A camera to take one with is on a phone or a tablet. */
+@media not (pointer: coarse) { .photo-file--camera { display: none; } }
+@media (scripting: enabled) { .photo-send { display: none; } }
+/* Without JavaScript a chosen photo has to show that it's there until it's sent. */
+@media (scripting: none) {
+  .photo-file { height: auto; flex-wrap: wrap; justify-content: flex-start; white-space: normal; }
+  .photo-file input { position: static; width: auto; height: auto; max-width: 100%; opacity: 1; font-size: 14px; }
+}
+@media (min-width: 64rem) { dialog.panel-dialog.photo-dialog, dialog.panel-dialog.photo-dialog[open]:not(:modal) { width: min(56rem, 100vw); } }
 }
 
 /* A saved page can't switch its view: only the one last shown is kept (js/offline.js). */

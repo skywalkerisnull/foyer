@@ -4,6 +4,7 @@ package mise.recipes.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
+import "mise/recipes/v1/recipe_photos.proto";
 
 option csharp_namespace = "Mise.Contracts.Recipes.V1";
 
@@ -215,6 +216,8 @@ message Recipe {
   RecipeAmounts amounts = 23;
   // Output only: what amounts comes to for this recipe.
   RecipeAmounts shown_amounts = 24;
+  // Output only: its photos in order, without the pictures (RecipePhotoService). The main one is the first whose step_number is 0.
+  repeated RecipePhoto photos = 25;
   // For a pizza dough: how many bases it makes as written, 1 to 50, and how big each is across in millimetres, 100 to 600.
   // Saying so is what lets a pizza meal be planned with it (MealEntry.pizza). Both or neither; 0 for any other recipe.
   int32 bases = 60;
@@ -244,6 +247,10 @@ message RecipeStep {
   // flour." A name whose ingredient has no amount, or isn't used, is just the name. A cook
   // plan's steps read so at the servings being cooked.
   string shown_text = 5;
+  // The recipe's photos of this step (Recipe.photos), in order. On update they stay with the step they're given on, wherever it
+  // has moved to and whatever it now says. One of a step that isn't given here stays with a step of the same words; if there's
+  // none it's kept as a photo of the dish. Ids of anything else are ignored, as is all of it on create.
+  repeated string photo_ids = 6;
 }
 
 // What a step cooks in, when the cook plan should keep track of its temperature.

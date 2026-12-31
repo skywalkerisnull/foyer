@@ -50,6 +50,18 @@ public class PizzaCookTests
         Assert.Equal((1.5, 1), (CookText.ScaleOf(plan, 1), CookText.ScaleOf(plan, 4)));
     }
 
+    /// <summary>The added step isn't the recipe's: a photo of the bake stays with the bake, and none can be put on the toppings' step.</summary>
+    [Fact]
+    public void Each_steps_photos_are_the_recipes_own_for_it()
+    {
+        foreach (var wait in new[] { false, true })
+        {
+            var dough = wait ? Dough(Step("Mix.", 10), Wait(), Step("Top them.", 5), Step("Bake.", 10, 250)) : Dough(Step("Mix.", 10), Step("Roll."), Step("Top them.", 5), Step("Bake.", 10, 250));
+            dough.Photos.Add([new RecipePhoto { Id = "main" }, .. Enumerable.Range(1, 4).Select(n => new RecipePhoto { Id = $"p{n}", StepNumber = n })]);
+            Assert.Equal(["d 1 p1", "d 2 p2", " 0 ", "d 3 p3", "d 4 p4"], Plan(dough).Steps.Select(s => $"{s.RecipeId} {s.RecipeStepNumber} {string.Join(",", s.Photos.Select(p => p.Id))}"));
+        }
+    }
+
     [Fact]
     public void With_no_step_that_tops_them_its_before_the_last_bake()
     {

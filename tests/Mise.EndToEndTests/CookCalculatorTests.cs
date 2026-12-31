@@ -395,6 +395,9 @@ public class CookCalculatorTests(E2eFixture fixture)
             Dough(0, 0, Step("Mix."), Step("Finish.")),
             Dough(6, 230, Step("Mix and divide into {count}.", StepTimingKind.Fixed, 5), Wait("Leave it.", day, 0, 0, "Dough")),
         };
+        // Photos go by the recipe's own steps, whatever is put in between.
+        doughs[0].Id = "dough";
+        doughs[0].Photos.Add([new RecipePhoto { Id = "main" }, .. Enumerable.Range(1, 5).Select(n => new RecipePhoto { Id = $"p{n}", StepNumber = n })]);
         // An ingredient of just that name keeps it.
         doughs[2].Method.Insert(0, Step("Add {count}, then roll to {size}."));
         doughs[2].Ingredients.Add(Line(2, "cup", "count"));

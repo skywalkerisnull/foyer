@@ -78,7 +78,7 @@ internal static class Program
     {
         var app = FoyerApp.Create(
         [
-            "--environment=Testing", "--urls=" + Here.TrimEnd('/'), "--Self:BaseUrl=" + Here, "--Self:FrontUrl=" + Here, "--Modules=foyer,mise,prospera,potager,tablinum,feeding", "--ConnectionStrings:foyer=" + Database, "--DataProtection:KeysPath=" + keys,
+            "--environment=Testing", "--urls=" + Here.TrimEnd('/'), "--Self:BaseUrl=" + Here, "--Self:FrontUrl=" + Here, "--Modules=foyer,mise,prospera,potager,tablinum,feeding", "--ConnectionStrings:foyer=" + Database, "--DataProtection:KeysPath=" + keys, "--Files:Folder=" + Path.Combine(keys, "files"),
             "--Auth:Authority=" + SignIn, "--Auth:RequireHttpsMetadata=false", "--Home:FirstIn=Alex,Sam", "--Home:RateRequests=12000", "--Coles:Enabled=false", "--Logging:LogLevel:Default=Warning",
             "--Lumen:LiteLlm:BaseUrl=http://gateway.example:4000", "--Lumen:LiteLlm:ApiKey=" + MockGateway.Key, "--Lumen:LiteLlm:DefaultModel=made-up", "--Lumen:SentTo=A model on your own computer",
         ], [new global::Mise.Server.MiseModule(), new global::Prospera.Server.ProsperaModule(), new global::Feeding.Module.FeedingModule(), new global::Potager.PotagerModule(), new global::Tablinum.TablinumModule()],

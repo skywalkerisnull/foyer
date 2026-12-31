@@ -16,7 +16,7 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231220754_PizzaMeals";
+    public override string LastMigrationId => "20261231225215_RecipePhotos";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,24 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.Entity("Foyer.FileToRemoveEntity", b =>
+            {
+                b.Property<string>("Name")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("name");
+
+                b.Property<DateTimeOffset>("Since")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("since");
+
+                b.HasKey("Name");
+
+                b.HasIndex("Since");
+
+                b.ToTable("files_to_remove");
+            });
 
         modelBuilder.Entity("Mise.Server.Data.AbsenceEntity", b =>
             {
@@ -1680,6 +1698,61 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Mise.Server.Data.RecipePhotoEntity", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<DateTimeOffset>("AddedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("added_at");
+
+                b.Property<string>("Caption")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)")
+                    .HasColumnName("caption");
+
+                b.Property<int>("Height")
+                    .HasColumnType("integer")
+                    .HasColumnName("height");
+
+                b.Property<int>("Position")
+                    .HasColumnType("integer")
+                    .HasColumnName("position");
+
+                b.Property<Guid>("RecipeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("recipe_id");
+
+                b.Property<int>("SizeBytes")
+                    .HasColumnType("integer")
+                    .HasColumnName("size_bytes");
+
+                b.Property<int>("SmallHeight")
+                    .HasColumnType("integer")
+                    .HasColumnName("small_height");
+
+                b.Property<int>("SmallWidth")
+                    .HasColumnType("integer")
+                    .HasColumnName("small_width");
+
+                b.Property<int?>("StepPosition")
+                    .HasColumnType("integer")
+                    .HasColumnName("step_position");
+
+                b.Property<int>("Width")
+                    .HasColumnType("integer")
+                    .HasColumnName("width");
+
+                b.HasKey("Id");
+
+                b.HasIndex("RecipeId", "Position");
+
+                b.ToTable("recipe_photos");
+            });
+
         modelBuilder.Entity("Mise.Server.Data.RecipeStepEntity", b =>
             {
                 b.Property<Guid>("RecipeId")
@@ -2554,6 +2627,15 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
                     .IsRequired();
             });
 
+        modelBuilder.Entity("Mise.Server.Data.RecipePhotoEntity", b =>
+            {
+                b.HasOne("Mise.Server.Data.RecipeEntity", null)
+                    .WithMany("Photos")
+                    .HasForeignKey("RecipeId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
         modelBuilder.Entity("Mise.Server.Data.RecipeStepEntity", b =>
             {
                 b.HasOne("Mise.Server.Data.RecipeEntity", null)
@@ -2643,6 +2725,8 @@ partial class MiseDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("Mise.Server.Data.RecipeEntity", b =>
             {
                 b.Navigation("Ingredients");
+
+                b.Navigation("Photos");
 
                 b.Navigation("Steps");
             });

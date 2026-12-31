@@ -36,6 +36,10 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<HeardBackEntity> HeardBack => Set<HeardBackEntity>();
     public DbSet<ClearedAttentionEntity> ClearedAttention => Set<ClearedAttentionEntity>();
 
+    public DbSet<FileEntity> Files => Set<FileEntity>();
+    public DbSet<FilesLookedAtEntity> FilesLookedAt => Set<FilesLookedAtEntity>();
+    public DbSet<FilesMarkEntity> FilesMark => Set<FilesMarkEntity>();
+
     public DbSet<WeatherPlaceEntity> WeatherPlace => Set<WeatherPlaceEntity>();
     public DbSet<WeatherHourEntity> WeatherHours => Set<WeatherHourEntity>();
     public DbSet<WeatherDayEntity> WeatherDays => Set<WeatherDayEntity>();
@@ -559,6 +563,33 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.HasIndex(n => new { n.Part, n.About });
             e.HasIndex(n => n.Until);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(n => n.PersonId).OnDelete(DeleteBehavior.Cascade);
+        });
+        model.Entity<FileEntity>(e =>
+        {
+            e.ToTable("files");
+            e.HasKey(f => f.Name);
+            e.Property(f => f.Name).HasColumnName("name").HasMaxLength(FileNames.Longest);
+            e.Property(f => f.Type).HasColumnName("type").HasMaxLength(200);
+            e.Property(f => f.Size).HasColumnName("size");
+            e.Property(f => f.Bytes).HasColumnName("bytes");
+            e.Property(f => f.KeptAt).HasColumnName("kept_at");
+        });
+        model.Entity<FilesLookedAtEntity>(e =>
+        {
+            e.ToTable("files_looked_at");
+            e.HasKey(f => f.Part);
+            e.Property(f => f.Part).HasColumnName("part").HasMaxLength(40);
+            e.Property(f => f.Store).HasColumnName("store").HasMaxLength(20);
+            e.Property(f => f.Wrong).HasColumnName("wrong").HasMaxLength(400);
+            e.Property(f => f.Missing).HasColumnName("missing");
+            e.Property(f => f.Others).HasColumnName("others");
+        });
+        model.Entity<FilesMarkEntity>(e =>
+        {
+            e.ToTable("files_mark", t => t.HasCheckConstraint("ck_files_mark_one", "id = 1"));
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.Mark).HasColumnName("mark");
         });
         model.Entity<HeardBackEntity>(e =>
         {

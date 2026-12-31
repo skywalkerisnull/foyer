@@ -1,5 +1,6 @@
 @page "/mise/cook"
 @inject MiseApiClient Api
+@inject PhotosOffered Photos
 @inject IAssets Files
 @inject TimeProvider Clock
 @inject IZones Zones
@@ -25,6 +26,7 @@
     @if (finished is not null)
     {
         <Alert Tone="AlertTone.Success" id="cook-finished">@CookText.FinishedNotice(finished, CanMarkCooked)</Alert>
+        @if (Photos.Anywhere) { <AuthorizeView Policy="@MisePolicies.Recipes"><p><PhotoAdd RecipeId="@finished.RecipeId" Back="@($"/mise/cook?finished={finished.Id}")" Text="Take a photo of how it turned out" Id="photo-of-it" /></p></AuthorizeView> }
         @if (askedLumen)
         {
             <p><a class="text-link" id="cook-asked" href="@($"/mise/cook/sessions/{finished.Id}/help")">What you asked Lumen</a></p>

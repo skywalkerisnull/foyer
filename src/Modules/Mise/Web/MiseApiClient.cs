@@ -71,6 +71,64 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
+    /// <param name="step">The step it's of, from 1; 0 for the dish.</param>
+    /// <param name="id">A UUID of the form's own, so one sent twice is kept once.</param>
+    public async Task<RecipePhoto> AddRecipePhotoAsync(string recipeId, int step, string caption, string id, byte[] content, CancellationToken ct = default)
+    {
+        try
+        {
+            return await SendAsync<RecipePhoto>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos",
+                new AddRecipePhotoRequest { RecipeId = recipeId, StepNumber = step, Caption = caption, Id = id, Content = UnsafeByteOperations.UnsafeWrap(content) }, ct);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            throw new ApiValidationException("Photos can't be kept just now. Try again in a while.", new Dictionary<string, string>());
+        }
+    }
+
+    /// <summary>The JPEG as it comes, to dispose of; or none, and 404 when it isn't there or 503 when it can't be reached just now.</summary>
+    public async Task<(KeptFile? File, HttpStatusCode Answer)> OpenRecipePhotoFileAsync(string id, RecipePhotoSize size, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(size == RecipePhotoSize.Small ? "RECIPE_PHOTO_SIZE_SMALL" : "RECIPE_PHOTO_SIZE_LARGE")}");
+        var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (response.IsSuccessStatusCode) return (new(await response.Content.ReadAsStreamAsync(ct), "image/jpeg", response.Content.Headers.ContentLength ?? 0, response), response.StatusCode);
+        using (response)
+        {
+            return response.StatusCode switch
+            {
+                HttpStatusCode.NotFound or HttpStatusCode.ServiceUnavailable => (null, response.StatusCode),
+                HttpStatusCode.Unauthorized => throw new ApiUnauthorizedException(),
+                HttpStatusCode.Forbidden => throw new ApiForbiddenException(),
+                _ => throw new HttpRequestException("The API didn't give the photo.", null, response.StatusCode),
+            };
+        }
+    }
+
+    /// <summary>What's null stays as it is.</summary>
+    public Task<RecipePhoto> UpdateRecipePhotoAsync(string id, int? step, string? caption, CancellationToken ct = default)
+    {
+        var request = new UpdateRecipePhotoRequest { Id = id };
+        if (step is { } n) request.StepNumber = n;
+        if (caption is not null) request.Caption = caption;
+        return SendAsync<RecipePhoto>(HttpMethod.Patch, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}", request, ct);
+    }
+
+    /// <summary>Those named come first, in that order; the rest follow as they were.</summary>
+    public async Task<IReadOnlyList<RecipePhoto>> OrderRecipePhotosAsync(string recipeId, IEnumerable<string> photoIds, CancellationToken ct = default) =>
+        (await SendAsync<OrderRecipePhotosResponse>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos:order", new OrderRecipePhotosRequest { RecipeId = recipeId, PhotoIds = { photoIds } }, ct)).Photos;
+
+    public async Task DeleteRecipePhotoAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<DeleteRecipePhotoResponse>(HttpMethod.Delete, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already gone: the outcome the caller wanted.
+        }
+    }
+
     public async Task<Recipe> ImportRecipeAsync(string url, CancellationToken ct = default) =>
         (await SendAsync<ImportRecipeResponse>(HttpMethod.Post, "mise/v1/recipes:import", new ImportRecipeRequest { Url = url }, ct)).Draft;
 

@@ -304,7 +304,7 @@ public static partial class CookPlanner
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
         var roast = profile is null ? null : RoastCalculator.Plan(profile, grams, input.Doneness, serve, input.Heats);
 
-        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks, input.Size, input.Bases(scale)), profile, roast, grams)).ToList();
+        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks, input.Size, input.Bases(scale)), input, profile, roast, grams)).ToList();
 
         // Walk back from the serve time, last step first.
         var cursor = serve;
@@ -380,10 +380,16 @@ public static partial class CookPlanner
 
     private sealed record Timed(CookStep Step, DateTimeOffset? Pinned);
 
-    private static Timed Time(int number, RecipeStep source, string text, RoastProfile? profile, RoastPlan? roast, int grams)
+    private static Timed Time(int number, RecipeStep source, string text, CookPlanInput input, RoastProfile? profile, RoastPlan? roast, int grams)
     {
+        // The recipe's own number for it, which its photos go by: none for the step a pizza meal puts in, and one less after that.
+        var own = input.Pizza is not { } pizza || number <= pizza.ReadyStep ? number : number == pizza.ReadyStep + 1 ? 0 : number - 1;
         var timing = source.Timing ?? new StepTiming { Kind = StepTimingKind.None };
-        var step = new CookStep { Number = number, Text = text, Timing = timing, Appliance = source.Appliance, Celsius = source.Celsius };
+        var step = new CookStep
+        {
+            Number = number, Text = text, Timing = timing, Appliance = source.Appliance, Celsius = source.Celsius, RecipeId = own > 0 ? input.Recipe.Id : "", RecipeStepNumber = own,
+            Photos = { input.Recipe.Photos.Where(p => own > 0 && p.StepNumber == own) },
+        };
         switch (timing.Kind)
         {
             case StepTimingKind.Fixed:

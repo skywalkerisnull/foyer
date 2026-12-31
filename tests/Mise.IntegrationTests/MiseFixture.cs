@@ -168,6 +168,7 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
         builder.UseSetting("Auth:RequireHttpsMetadata", "false");
         builder.UseSetting("Auth:AssistantScope", "assistant");
         builder.UseSetting("Auth:Assistants:helper", "Helper");
+        builder.UseSetting("Files:Folder", Files);
         builder.ConfigureTestServices(services =>
         {
             // The web front end reaches the API over HTTP; in-process, that's the test server.
@@ -178,6 +179,15 @@ public sealed class MiseFactory(string connectionString, string issuer) : WebApp
             // Never a real push service from a test: pushes are recorded (NotificationApiTests reads them).
             services.AddSingleton<Foyer.Host.Notifications.IPushTransport>(Pushes);
         });
+    }
+
+    /// <summary>Where photos are kept.</summary>
+    public string Files { get; } = Directory.CreateTempSubdirectory("mise-files-").FullName;
+
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+        if (disposing && Directory.Exists(Files)) Directory.Delete(Files, recursive: true);
     }
 
     /// <summary>Every push the server sent, instead of a push service.</summary>
