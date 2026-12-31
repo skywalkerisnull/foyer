@@ -38,14 +38,14 @@ public class StarterRecipesApiTests(MiseFixture fixture)
         await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/product-links", new { ingredient = "semolina", url = "https://www.coles.com.au/product/our-semolina-500g-7700001" }, Ct));
         var pizza = await ReadAsync(await AddAsync(parent, "slow-ferment-pizza-dough"));
         Assert.Single(pizza["recipes"]!.AsArray());
-        Assert.Null(pizza["mealsAdded"]);
+        Assert.Empty(pizza["mealsAdded"]!.AsArray());
         var links = (await ReadAsync(await parent.GetAsync("/mise/v1/product-links", Ct)))["links"]!.AsArray().Select(l => (Ingredient: l!["ingredient"]!.GetValue<string>(), Code: l["stockcode"]?.GetValue<string>())).ToList();
         Assert.Equal("7700001", Assert.Single(links, l => l.Ingredient == "semolina").Code);
         Assert.Single(links, l => l.Ingredient == "00 flour");
 
         // The roast dinner's dishes, a few at a time: the saved meal comes with the last of them.
         var first = await ReadAsync(await AddAsync(parent, "rib-eye-roast", "peppercorn-sauce", "roast-vegetables"));
-        Assert.Null(first["mealsAdded"]);
+        Assert.Empty(first["mealsAdded"]!.AsArray());
         var rest = await ReadAsync(await AddAsync(parent, "rib-eye-roast", "mashed-potatoes", "roasted-bread"));
         Assert.Equal(2, rest["recipes"]!.AsArray().Count); // the roast was already here
         Assert.Equal("Rib eye roast dinner", Assert.Single(rest["mealsAdded"]!.AsArray())!.GetValue<string>());

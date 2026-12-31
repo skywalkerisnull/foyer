@@ -254,6 +254,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/new");
         await page.GetByRole(AriaRole.Link, new() { Name = "Or start with some of ours" }).ClickAsync();
         await page.WaitForURLAsync("**/mise/recipes/starters");
+        await Expect(page.Locator("#starter-chocolate-gelato")).ToBeVisibleAsync();
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "starters.png"), FullPage = true });
         Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
         await page.Locator("label[for=starter-strawberry-sorbet]").ClickAsync();
