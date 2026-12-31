@@ -27,6 +27,7 @@ public class FeedingSettingsTests(Containers containers)
     /// <summary>These are what Feeding had fixed before any of them could be set: one that changes here changes it for a home that never chose.</summary>
     [Theory]
     [InlineData("feeding.nappy_logging", "full")]
+    [InlineData("feeding.feeds_logged", "full")]
     [InlineData("feeding.quick_tiles", "feed,nappy,sleep,solids,dose,measurement,event,reaction")]
     [InlineData("feeding.card_button", "feed")]
     [InlineData("feeding.still_feeding", "180")]
@@ -111,6 +112,26 @@ public class FeedingSettingsTests(Containers containers)
         // Nothing else goes by it.
         Assert.All(Marks.ToLog.Where(k => k.Kind != "nappy"), k => Assert.True(ways.Logs(k.Kind, 1)));
         Assert.Equal((true, false), (With(new()).Logs("nappy", 1), With(new()).Nappies(1) == Ways.Basic));
+    }
+
+    [Theory, Setting("feeding.feeds_logged")]
+    [InlineData("full", true, "full", true)]
+    [InlineData("basic", true, "basic", true)]
+    [InlineData("food", true, "food", false)]
+    [InlineData("food", false, "basic", true)]
+    public void Feeds_are_logged_in_full_basic_or_with_the_food(string chosen, bool solids, string goesAs, bool button)
+    {
+        var ways = With(new Chosen().With(FeedingSettings.FeedsLogged, chosen));
+        var on = new Used(new Only(solids ? [] : [Switches.Solids]), 1);
+        Assert.Equal((goesAs, button), (ways.Feeds(1, solids), ways.Offers("feed", 1, on)));
+        Assert.True(ways.Offers("solids", 1, on));
+    }
+
+    /// <summary>Everything on but these.</summary>
+    private sealed class Only(IReadOnlyList<string> off) : IFeatures
+    {
+        public bool On(string feature) => !off.Contains(feature);
+        public bool On(string feature, string subject) => On(feature);
     }
 
     [Theory, Setting("feeding.breakfast_ends"), Setting("feeding.lunch_ends"), Setting("feeding.snack_ends")]
