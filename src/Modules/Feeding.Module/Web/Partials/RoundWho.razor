@@ -28,7 +28,7 @@
             <nav class="kid-tabs kid-go" aria-label="Which child">
                 @foreach (var (id, name, colour, _) in kid.Among)
                 {
-                    <a href="@To(id)" data-child="@id" data-colour="@colour" aria-current="@(id == kid.Id ? "page" : null)"><span class="kid-av" aria-hidden="true">@Letter(name)</span><b>@name</b></a>
+                    <a href="@To(id)" title="@name" data-child="@id" data-colour="@colour" aria-current="@(id == kid.Id ? "page" : null)"><span class="kid-av" aria-hidden="true">@Letter(name)</span><b>@name</b></a>
                 }
             </nav>
         }

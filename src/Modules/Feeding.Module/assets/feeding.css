@@ -273,7 +273,9 @@
 /* The wash: the page a little, the bars more, cards hardly. */
 .app:has(>header>.kid-who[data-colour=blue]){--kid:light-dark(#1271e3,#8eb9fe)}.app:has(>header>.kid-who[data-colour=pink]){--kid:light-dark(#cc359b,#fb8bbe)}.app:has(>header>.kid-who[data-colour=green]){--kid:light-dark(#128107,#0d9317)}.app:has(>header>.kid-who[data-colour=plum]){--kid:light-dark(#86248f,#c74dce)}
 .app:has(>header>.kid-who[data-colour=teal]){--kid:light-dark(#004c57,#62fae1)}.app:has(>header>.kid-who[data-colour=olive]){--kid:light-dark(#4d4300,#a9b42a)}.app:has(>header>.kid-who[data-colour=navy]){--kid:light-dark(#0f3cc6,#048cff)}.app:has(>header>.kid-who[data-colour=slate]){--kid:light-dark(#626970,#7e8288)}
-.app:has(>header>.kid-who[data-colour]){--ground:color-mix(in srgb,var(--kid) 12%,light-dark(#f3f5f4,#0f1211));--surface:color-mix(in srgb,var(--kid) 4%,light-dark(#fff,#191d1b));--kid-bar:color-mix(in srgb,var(--kid) 22%,light-dark(#f3f5f4,#0f1211))}
+.app:has(>header>.kid-who[data-colour]){--ground:color-mix(in srgb,var(--kid) 12%,light-dark(#efeae0,#0e1115));--surface:color-mix(in srgb,var(--kid) 4%,light-dark(#faf6ec,#181c23));--kid-bar:color-mix(in srgb,var(--kid) 22%,light-dark(#efeae0,#0e1115))}
+/* On a wash the amber is a shade deeper, to stand out as it does without one. */
+.app:has(>header>.kid-who[data-colour]) .fd{--amber:light-dark(#744000,#ffb770);--k-dose:light-dark(#744000,#ffb770)}
 .app:has(>header>.kid-who[data-colour])::before{content:"";grid-area:1/1/2/-1;background:var(--kid-bar)}
 .app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current]){color:var(--ink)}
 /* The name stands where the part's did; its picture still opens the other parts. */
@@ -285,18 +287,23 @@ header>.kid-who .kid-menu{position:static;min-width:0;margin:0}
 .kid-now>svg.i{flex:none;width:18px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
 .kid-av{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink));font-weight:750;font-size:15px}
 .kid-menu .row strong{overflow-wrap:anywhere}
-.kid-tabs{display:none}
 @container app (max-width:379px){header>.kid-who .kid-now>.kid-av{display:none}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}header>.kid-who{margin-left:60px;max-width:calc(100% - 60px)}}
-@container app (min-width:800px){header>.kid-who{margin-left:84px;max-width:150px}.app:has(>header>.kid-who .kid-now){--after-switcher:242px}}
-/* Every child a tab, where there's room for them beside the pages' links; four or more stay a list. */
-@container app (min-width:1100px){header>.kid-who[data-kids="2"]{max-width:none}header>.kid-who[data-kids="2"] .kid-menu{display:none}header>.kid-who[data-kids="2"] .kid-tabs{display:flex}.app:has(>header>.kid-who[data-kids="2"]){--after-switcher:348px}}
-@container app (min-width:1240px){header>.kid-who[data-kids="3"]{max-width:none}header>.kid-who[data-kids="3"] .kid-menu{display:none}header>.kid-who[data-kids="3"] .kid-tabs{display:flex}.app:has(>header>.kid-who[data-kids="3"]){--after-switcher:474px}}
-.kid-tabs{gap:6px}.kid-tabs a{display:flex;align-items:center;gap:6px;width:120px;min-height:44px;padding:0 10px 0 7px;border-radius:99px;text-decoration:none;color:var(--ink);background:color-mix(in srgb,var(--kid,var(--ink)) 12%,var(--surface))}
-.kid-tabs b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:640}.kid-tabs a[aria-current]{background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink))}.kid-tabs a[aria-current] .kid-av{background:var(--surface);color:var(--ink)}
+/* Every child a tab: two from a small tablet, three from a larger one, four or more stay a list. Names are cut at about eight letters; all of one is still there to be read out. */
+.kid-tabs{display:none;gap:4px}.kid-tabs a{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 10px 0 6px;border-radius:99px;text-decoration:none;color:var(--ink);background:color-mix(in srgb,var(--kid,var(--ink)) 12%,var(--surface))}
+.kid-tabs .kid-av{width:28px;height:28px}.kid-tabs b{max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px;font-weight:640}.kid-tabs a[aria-current]{background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink))}.kid-tabs a[aria-current] .kid-av{background:var(--surface);color:var(--ink)}
+@container app (min-width:768px){header>.kid-who[data-kids="2"]{max-width:none}header>.kid-who[data-kids="2"] .kid-menu{display:none}header>.kid-who[data-kids="2"] .kid-tabs{display:flex}}
+/* Where the pages' links share the top bar: they, and the tools, close up. What still doesn't fit is under More, which lists it: the camera first, then the charts.
+   The widths are by the letters' own, at the sizes here (two tabs of the longest names and six links need 931). */
+@container app (min-width:800px){header>.kid-who{margin-left:74px;max-width:150px}.app:has(>header>.kid-who .kid-now) .tools{gap:4px;padding-right:12px}.app:has(>header>.kid-who .kid-now) nav.tabs{margin-left:0;justify-self:end;gap:2px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab{padding:0 7px}.app[data-area=feeding]:has(>header>.kid-who .kid-now) .tab[aria-current]::after{inset:auto 7px -12px}}
+@container app (min-width:800px) and (max-width:839px){.app:has(>header>.kid-who .kid-now) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+@container app (min-width:800px) and (max-width:859px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .gives-way{display:none}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .stands-in{display:flex}.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+@container app (min-width:860px) and (max-width:939px){.app:has(>header>.kid-who[data-kids="2"] .kid-tabs) nav.tabs .tab[href="/feeding/camera"]{display:none}}
+@container app (min-width:1000px){header>.kid-who[data-kids="3"]{max-width:none}header>.kid-who[data-kids="3"] .kid-menu{display:none}header>.kid-who[data-kids="3"] .kid-tabs{display:flex}}
+@container app (min-width:1000px) and (max-width:1059px){.app:has(>header>.kid-who[data-kids="3"]) nav.tabs .tab[href="/feeding/camera"]{display:none}}
 /* The page's own row of children is in the top bar now. It stays for the swipe between them (children.js). */
 .app:has(>header>.kid-who .kid-go) .fd nav.kids{display:none}
 /* A form's or sheet's heading, and its button. */
 .fd .kid-band,p.kid-band{display:flex;align-items:center;gap:10px;font-weight:720}
-p.kid-band[data-colour]{padding:8px 12px;border-radius:14px;background:color-mix(in srgb,var(--kid) 22%,light-dark(#fff,#191d1b));color:var(--ink)}
+p.kid-band[data-colour]{padding:8px 12px;border-radius:14px;background:color-mix(in srgb,var(--kid) 22%,light-dark(#faf6ec,#181c23));color:var(--ink)}
 .fd form[data-colour] .btn.p.saves{background:var(--kid);border-color:var(--kid);color:var(--on-kid)}
 .fd .kid-colours{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}.fd .kid-colours label{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 8px;border-radius:12px;border:1.5px solid var(--line)}.fd .kid-colours label:has(:checked){border-color:var(--ink)}.fd .kid-colours .kid-av{width:22px;height:22px}

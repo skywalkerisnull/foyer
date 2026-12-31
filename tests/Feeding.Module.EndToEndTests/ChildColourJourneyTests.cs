@@ -21,6 +21,7 @@ public class ChildColourJourneyTests(Containers containers, Browsers browsers) :
 
     [Theory]
     [InlineData(1, 320, false), InlineData(1, 1280, true), InlineData(2, 390, false), InlineData(2, 820, true), InlineData(2, 1280, false)]
+    [InlineData(2, 768, false), InlineData(2, 800, true), InlineData(2, 1024, false), InlineData(3, 1024, true), InlineData(4, 1024, false)]
     [InlineData(3, 320, true), InlineData(3, 1280, false), InlineData(5, 320, false), InlineData(5, 390, true), InlineData(5, 1280, true)]
     public async Task The_top_bar_says_whose_it_is_and_keeps_its_tools_on_the_screen(int children, int width, bool dark)
     {
@@ -41,6 +42,25 @@ public class ChildColourJourneyTests(Containers containers, Browsers browsers) :
         }
 
         await visit.LooksRightAsync("today-" + look);
+        // Two are tabs from a small tablet and three from a larger one, with nothing over anything else.
+        if (children == 2 && width >= 768 || children == 3 && width >= 1000)
+        {
+            foreach (var name in Names[..children]) await Expect(page.Locator($"header .kid-tabs a[title='{name}']")).ToBeVisibleAsync();
+        }
+
+        var over = await page.EvaluateAsync<string>("""
+            () => {
+              const seen = [...document.querySelectorAll('header .menu > summary, header > a.sw, header .kid-tabs a, header .kid-now, nav.tabs a, header .tools > *')]
+                .map(e => [e.textContent.trim() || e.getAttribute('aria-label'), e.getBoundingClientRect()]).filter(([, r]) => r.width > 0 && r.height > 0);
+              const bad = seen.filter(([, r]) => r.left < -1 || r.right > innerWidth + 1).map(([n]) => `${n} is off the screen`);
+              for (let i = 0; i < seen.length; i++) for (let j = i + 1; j < seen.length; j++) {
+                const [a, p] = seen[i], [b, q] = seen[j];
+                if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) bad.push(`${a} is over ${b}`);
+              }
+              return bad.join('; ');
+            }
+            """);
+        Assert.Equal("", over);
         if (children > 1)
         {
             // Tabs where there's room, or else the list.

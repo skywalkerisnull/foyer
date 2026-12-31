@@ -11,9 +11,9 @@ public sealed class FeedingColourTests
     private static readonly string Css = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../src/Modules/Feeding.Module/assets/feeding.css"));
 
     private const int Light = 0, Dark = 1;
-    private static readonly string[] Ground = ["#f3f5f4", "#0f1211"], Surface = ["#ffffff", "#191d1b"], Ink = ["#13211b", "#eef2f0"], Soft = ["#4b5852", "#abb5b0"], On = ["#ffffff", "#101318"];
+    private static readonly string[] Ground = ["#efeae0", "#0e1115"], Surface = ["#faf6ec", "#181c23"], Ink = ["#1a1612", "#eceef2"], Soft = ["#5f5546", "#a3aab6"], On = ["#ffffff", "#101318"];
     // Amber, red, Foyer's bad and warn; then Lumen's violet.
-    private static readonly string[][] Warnings = [["#8f5410", "#8e2e2e", "#a8261b", "#6f5200"], ["#ffb770", "#ff8080", "#ff9c8f", "#f0cb5c"]];
+    private static readonly string[][] Warnings = [["#744000", "#8e2e2e", "#a8261b", "#6f5200"], ["#ffb770", "#ff8080", "#ff9c8f", "#f0cb5c"]];
     private static readonly string[] Lumen = ["#6d3fd1", "#9b75ff"];
 
     private static string Of(string colour, int mode)
