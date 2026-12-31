@@ -9,7 +9,7 @@ else
 }
 
 @code {
-    private IReadOnlyDictionary<string, object> RootAttributes => Css.Attrs("icon", Attributes);
+    private IReadOnlyDictionary<string, object> RootAttributes => Css.Attrs(Name == IconName.Lumen ? "icon icon--lumen" : "icon", Attributes);
 
     [Parameter, EditorRequired] public IconName Name { get; set; }
     [Parameter] public int Size { get; set; } = 20;

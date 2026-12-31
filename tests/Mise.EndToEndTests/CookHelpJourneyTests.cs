@@ -139,6 +139,10 @@ public sealed class CookHelpJourneyTests(CookHelpFixture fixture) : IClassFixtur
         await page.GotoAsync(step.Replace("step=2", "step=1", StringComparison.Ordinal));
         Assert.InRange(await page.EvaluateAsync<double>(OffCentre), 0, 3);
         await ShootAsync(page, $"1-bar-first-{shade}");
+        // Lumen's colour is on its mark alone: Next is still the brightest thing there.
+        var violet = scheme == ColorScheme.Dark ? "rgb(185, 160, 255)" : "rgb(109, 63, 209)";
+        await Expect(page.Locator("#nav-help svg")).ToHaveCSSAsync("color", violet);
+        await Expect(page.Locator("#all-steps svg")).Not.ToHaveCSSAsync("color", violet);
         await page.GotoAsync(step);
         await WatchingAsync(page);
         await Expect(page.Locator(".cook-nav").GetByRole(AriaRole.Link, new() { Name = "Previous" })).ToBeVisibleAsync();

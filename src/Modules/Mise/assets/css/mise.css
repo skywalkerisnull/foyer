@@ -955,6 +955,10 @@ button.ing.cook-ing:focus-visible { outline: 3px solid var(--outline); outline-o
   background: var(--btn); color: var(--btn-ink); font-weight: 680; text-align: center; }
 .cook-help { display: flex; flex-direction: column; gap: var(--s4); overflow-wrap: anywhere; }
 .cook-help:focus { outline: none; }
+/* Lumen's colour, the same in every part (foyer.css): its mark, what it said, and the button that asks it. */
+.icon--lumen { color: var(--lumen); }
+.cook-help { --btn: var(--lumen); --btn-ink: var(--on-lumen); }
+.cook-help__answer--lumen { border-left: 3px solid var(--lumen); padding-left: 14px; }
 .cook-help h3, .cook-help h4 { margin: 0; }
 .cook-help__talk { display: flex; flex-direction: column; gap: var(--s3); }
 .cook-help__asked { align-self: flex-end; max-width: 88%; display: flex; align-items: center; gap: var(--s3); padding: 8px 14px; border-radius: 18px 18px 6px 18px; background: var(--raised); scroll-margin-top: var(--s4); }
@@ -964,6 +968,7 @@ button.ing.cook-ing:focus-visible { outline: 3px solid var(--outline); outline-o
 .cook-help__verdict { align-self: flex-start; padding: 5px 12px; border-radius: var(--r-md); background: var(--tint); font-size: 17px; font-weight: 680; }
 .cook-help__verdict--care { background: var(--warn-bg); }
 .cook-help__drafts { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s3); border-radius: var(--r-lg); background: var(--card); border: 1.5px solid var(--border); }
+.cook-help__drafts--lumen { border-color: var(--lumen); }
 .cook-help__draft { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .cook-help__draft > span:first-child { flex: 1; min-width: 0; }
 .cook-help__draft .chip { align-self: center; }
