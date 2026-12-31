@@ -80,6 +80,8 @@ public class SidesAndLeftoversApiTests(MiseFixture fixture)
         async Task<JsonNode> PlanAsync(string recipeId, string date) =>
             await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_SUPPER", recipeId, status = "MEAL_ENTRY_STATUS_PLANNED" }, Ct));
 
+        // With nobody in the household a meal serves what its recipe does.
+        await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/people", new { name = $"Eve{Guid.NewGuid():N}", role = "HOUSEHOLD_ROLE_PARENT", portion = 1.0 }, Ct));
         var whole = await PlanAsync(await MakeAsync("RECIPE_AMOUNTS_UNSPECIFIED", 2), "2031-03-04");
         Assert.Equal(40, whole["servings"]!.GetValue<int>());
         Assert.False(whole["servingsFixed"]?.GetValue<bool>() ?? false);

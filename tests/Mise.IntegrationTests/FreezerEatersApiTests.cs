@@ -157,6 +157,23 @@ public class FreezerEatersApiTests(MiseFixture fixture)
     }
 
     [Fact]
+    public async Task Two_away_at_once_from_one_meal_put_back_only_their_own()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        var people = await PeopleAsync(parent, 3);
+        var (batch, _) = await BatchAsync(parent, 10);
+        var day = FreshWeek().AddDays(1);
+        var id = Text(await FreezerDinnerAsync(parent, day, batch, people), "id");
+        for (var i = 0; i < 8; i++)
+        {
+            await Task.WhenAll(OutAsync(parent, people[0], day), OutAsync(parent, people[1], day));
+            Assert.Equal((1, 9), (Int(await EntryAsync(parent, day, id), "servings"), await LeftAsync(parent, batch)));
+            await Task.WhenAll(HomeAsync(parent, people[0], day), HomeAsync(parent, people[1], day));
+            Assert.Equal((3, 7), (Int(await EntryAsync(parent, day, id), "servings"), await LeftAsync(parent, batch)));
+        }
+    }
+
+    [Fact]
     public async Task Explicit_eaters_are_refused_when_the_freezer_is_short()
     {
         var parent = await fixture.ApiClientAsync("parent");
