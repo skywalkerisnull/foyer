@@ -1,0 +1,103 @@
+@page "/mise/pizzas"
+@inject MiseApiClient Api
+@inject NavigationManager Nav
+
+@* The pizzas kept by name (ADR-0016), and the ones that come with Mise until they've been added. *@
+<PageTitle>Pizzas · Mise</PageTitle>
+
+<PageHeader Title="Pizzas" BackHref="/mise/more" BackLabel="Back to Kitchen">
+    <Actions>
+        @if (canPlan) { <Button Href="/mise/pizzas/new" Icon="IconName.Plus">Add a pizza</Button> }
+    </Actions>
+</PageHeader>
+<p class="muted">What's on each one. They're there to pick when you plan pizza.</p>
+
+@if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
+@if (pizzas is null)
+{
+    @* Still loading: static SSR renders once more when OnInitializedAsync completes. *@
+}
+else
+{
+    @if (pizzas.Count == 0)
+    {
+        <EmptyState Title="No pizzas saved yet" Icon="IconName.PizzaOven">@(canPlan ? "Add your own, or start with some of ours." : "Nobody has saved one.")</EmptyState>
+    }
+    else
+    {
+        <ul class="list" aria-label="Pizzas">
+            @foreach (var p in pizzas)
+            {
+                <li class="row">
+                    <Magnet Kind="KindTone.Recipe" Icon="IconName.PizzaOven" />
+                    <div class="row__body">
+                        <span class="row__title">@if (canPlan) { <a href="/mise/pizzas/@p.Id/edit">@p.Name</a> } else { @p.Name }</span>
+                        <span class="row__sub">@(p.Toppings.Count == 0 ? "Nothing on it" : string.Join(", ", p.Toppings.Select(t => t.Name)))</span>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+    @if (canPlan && starters.Any(s => !s.Added))
+    {
+        <section class="list" aria-labelledby="pizza-starters">
+            <h2 id="pizza-starters" class="t-h2">Start with some of ours</h2>
+            <EditForm Model="this" FormName="pizza-starters" OnSubmit="AddAsync" class="form-stack">
+                <ul class="list list--divided">
+                    @foreach (var s in starters.Where(s => !s.Added))
+                    {
+                        <li>
+                            <label class="row check-line" for="@($"starter-{s.StarterId}")">
+                                <input type="checkbox" id="@($"starter-{s.StarterId}")" name="Starter" value="@s.StarterId" />
+                                <span class="row__body">
+                                    <span class="row__title">@s.Pizza.Name</span>
+                                    <span class="row__sub">@string.Join(", ", s.Pizza.Toppings.Select(t => t.Name))</span>
+                                </span>
+                            </label>
+                        </li>
+                    }
+                </ul>
+                <div class="form-actions"><Button Variant="ButtonVariant.Secondary">Add these</Button></div>
+            </EditForm>
+        </section>
+    }
+}
+
+@code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    [SupplyParameterFromForm(FormName = "pizza-starters", Name = "Starter")] public string[]? Starter { get; set; }
+
+    private IReadOnlyList<SavedPizza>? pizzas;
+    private IReadOnlyList<StarterPizza> starters = [];
+    private bool canPlan;
+    private string? error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        canPlan = HttpContext.User.May(MisePolicies.Plan);
+        var kept = await Api.ListSavedPizzasAsync();
+        if (canPlan) starters = await Api.ListStarterPizzasAsync();
+        pizzas = kept;
+    }
+
+    private async Task AddAsync()
+    {
+        if (Starter is not { Length: > 0 })
+        {
+            error = "Tick the ones you want first.";
+            return;
+        }
+
+        try
+        {
+            await Api.AddStarterPizzasAsync(Starter);
+        }
+        catch (ApiValidationException e)
+        {
+            error = e.Message;
+            return;
+        }
+
+        Nav.NavigateTo("/mise/pizzas");
+    }
+}

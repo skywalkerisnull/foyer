@@ -53,6 +53,14 @@ public class PizzaTests
     [InlineData("", false, null)]
     public void A_typed_size_is_in_the_homes_own_measure(string typed, bool inches, int? mm) => Assert.Equal(mm, PizzaSize.Parse(typed, inches));
 
+    [Fact]
+    public void A_typed_size_that_reads_as_one_in_use_is_that_one()
+    {
+        Assert.Equal(300, PizzaSize.Parse("12", true, 300));
+        Assert.Equal(230, PizzaSize.Parse("9", true, 230, 300));
+        Assert.Equal(279, PizzaSize.Parse("11", true, 0, 300));
+    }
+
     private static MealEntryEntity Meal(int? tonight, params (string Name, int Count, string[] Toppings)[] pizzas) => new()
     {
         Id = Guid.CreateVersion7(), Date = Saturday, Title = "Pizza", CreatedBy = "x", PizzaMm = 300, PizzasTonight = tonight, Recipe = new RecipeEntity { Title = "Slow dough", Bases = 4, BaseMm = 300 },

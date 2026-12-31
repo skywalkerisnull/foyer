@@ -394,6 +394,9 @@ public sealed record AddMealModel(
     string? Note,
     string? Error)
 {
+    /// <summary>Whether a recipe says what pizza bases it makes, so pizza can be planned.</summary>
+    public bool HasDough { get; init; }
+
     /// <summary>Whether to offer adding a takeaway place.</summary>
     public bool CanAddPlaces { get; init; } = true;
 
@@ -677,6 +680,7 @@ public sealed record AddMealModel(
         {
             Ways = ways,
             With = with,
+            HasDough = with is null && (await api.ListDoughsAsync(ct)).Count > 0,
             Course = request.Course,
             Separate = request.Separate,
             Picks = picks,

@@ -241,6 +241,41 @@ public sealed class MiseApiClient(HttpClient http)
     public Task<PlanSavedMealResponse> PlanSavedMealAsync(PlanSavedMealRequest request, CancellationToken ct = default) =>
         SendAsync<PlanSavedMealResponse>(HttpMethod.Post, "mise/v1/meal-entries:planSaved", request, ct);
 
+    /// <summary>The recipes that say what pizza bases they make, by title.</summary>
+    public async Task<IReadOnlyList<Recipe>> ListDoughsAsync(CancellationToken ct = default) =>
+        [.. (await SendAsync<ListRecipesResponse>(HttpMethod.Get, "mise/v1/recipes?pageSize=200&doughs=true", null, ct)).Recipes.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Changes a pizza meal; <paramref name="recipeId"/> empty keeps its dough.</summary>
+    public Task<MealEntry> SetMealEntryPizzaAsync(string id, MealPizza pizza, string recipeId = "", CancellationToken ct = default) =>
+        SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:pizza", new SetMealEntryPizzaRequest { Pizza = pizza, RecipeId = recipeId }, ct);
+
+    public async Task<IReadOnlyList<SavedPizza>> ListSavedPizzasAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListSavedPizzasResponse>(HttpMethod.Get, "mise/v1/saved-pizzas", null, ct)).SavedPizzas;
+
+    public Task<SavedPizza> CreateSavedPizzaAsync(SavedPizza pizza, CancellationToken ct = default) =>
+        SendAsync<SavedPizza>(HttpMethod.Post, "mise/v1/saved-pizzas", pizza, ct);
+
+    public Task<SavedPizza> UpdateSavedPizzaAsync(SavedPizza pizza, CancellationToken ct = default) =>
+        SendAsync<SavedPizza>(HttpMethod.Put, $"mise/v1/saved-pizzas/{Uri.EscapeDataString(pizza.Id)}", pizza, ct);
+
+    public async Task DeleteSavedPizzaAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<DeleteSavedPizzaResponse>(HttpMethod.Delete, $"mise/v1/saved-pizzas/{Uri.EscapeDataString(id)}", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already gone.
+        }
+    }
+
+    public async Task<IReadOnlyList<StarterPizza>> ListStarterPizzasAsync(CancellationToken ct = default) =>
+        (await SendAsync<ListStarterPizzasResponse>(HttpMethod.Get, "mise/v1/starter-pizzas", null, ct)).Starters;
+
+    public Task<AddStarterPizzasResponse> AddStarterPizzasAsync(IEnumerable<string> ids, CancellationToken ct = default) =>
+        SendAsync<AddStarterPizzasResponse>(HttpMethod.Post, "mise/v1/starter-pizzas:add", new AddStarterPizzasRequest { StarterIds = { ids } }, ct);
+
     public async Task<IReadOnlyList<TakeawayPlace>> ListTakeawayPlacesAsync(CancellationToken ct = default) =>
         (await SendAsync<ListTakeawayPlacesResponse>(HttpMethod.Get, "mise/v1/takeaway-places", null, ct)).Places;
 

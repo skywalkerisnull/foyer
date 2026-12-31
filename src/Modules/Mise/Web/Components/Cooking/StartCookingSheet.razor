@@ -184,7 +184,9 @@
             <div class="field pizza-made">
                 <span class="field__label">@PizzaText.Made(pizza)</span>
                 <PizzaList Meal="pizza" />
-                <Button Href="@PizzaText.EditUrl(Model.Entry!)" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Change the pizzas</Button>
+                <AuthorizeView Policy="@MisePolicies.Plan">
+                    <Button Href="@PizzaText.EditUrl(Model.Entry!)" Variant="ButtonVariant.Secondary" Size="UiSize.Sm" Icon="IconName.Edit">Change the pizzas</Button>
+                </AuthorizeView>
             </div>
         }
         else

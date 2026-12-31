@@ -24,8 +24,8 @@ public sealed record ShoppingDish(IReadOnlyList<ShoppingMeal> Meals)
     /// <summary>Extra for the freezer over every time it's cooked.</summary>
     public int ToFreeze => Meals.Where(m => m.Entry.Kind == MealKind.Recipe).Sum(m => m.Entry.ExtraToFreeze);
 
-    /// <summary>The meals still to be cooked from the recipe: the ones whose serves and freezer extra can change.</summary>
-    public IReadOnlyList<MealEntry> ToCook => Meals.Select(m => m.Entry).Where(e => e.Kind == MealKind.Recipe && !e.Cooked).ToList();
+    /// <summary>The meals still to be cooked from the recipe: the ones whose serves and freezer extra can change (a pizza meal goes by its pizzas).</summary>
+    public IReadOnlyList<MealEntry> ToCook => Meals.Select(m => m.Entry).Where(e => e.Kind == MealKind.Recipe && !e.Cooked && e.Pizza is null).ToList();
 
     /// <summary>Extra for the freezer over the meals still to be cooked: the dish's one stepper.</summary>
     public int ExtraToFreeze => ToCook.Sum(e => e.ExtraToFreeze);
@@ -81,6 +81,8 @@ public sealed record ShoppingDish(IReadOnlyList<ShoppingMeal> Meals)
     {
         // Leftovers go with the meal they're made from; made from another week's, they're a row of their own.
         MealKind.Leftovers => byId.TryGetValue(entry.LeftoversOfEntryId, out var source) && source.Kind != MealKind.Leftovers ? Key(source, byId) : "e:" + entry.Id,
+        // Its own toppings, whatever dough it shares with another night.
+        MealKind.Recipe when entry.Pizza is not null => "e:" + entry.Id,
         MealKind.Freezer when entry.FreezerBatchId.Length > 0 => "f:" + entry.FreezerBatchId,
         MealKind.Takeaway when entry.TakeawayPlaceId.Length > 0 => "t:" + entry.TakeawayPlaceId,
         MealKind.Recipe when entry.RecipeId.Length > 0 => "r:" + entry.RecipeId,

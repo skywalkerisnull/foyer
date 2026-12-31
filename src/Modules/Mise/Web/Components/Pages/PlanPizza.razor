@@ -1,0 +1,353 @@
+@page "/mise/plan/{Week}/pizza"
+@attribute [Authorize(Policy = MisePolicies.Plan)]
+@inject MiseApiClient Api
+@inject ISettings Settings
+@inject NavigationManager Nav
+
+@* A pizza night (ADR-0016): the dough, how big and how many, then a card for each kind; with ?entry= it changes a planned one.
+   Every button posts the whole form, so it works without script; htmx swaps the form in place, where it was. *@
+<PageTitle>@Heading · Mise</PageTitle>
+
+@if (!loaded || Form is null)
+{
+    @* Still loading: static SSR renders once more when OnInitializedAsync completes. *@
+}
+else if (gone)
+{
+    <EmptyState Title="That pizza meal is no longer planned" Icon="IconName.Calendar" IsPageTitle="true">
+        <Actions><Button Href="@Back" Variant="ButtonVariant.Secondary">Back to the plan</Button></Actions>
+    </EmptyState>
+}
+else if (doughs.Count == 0 && entry is null)
+{
+    <EmptyState Title="No pizza dough yet" Icon="IconName.PizzaOven" IsPageTitle="true">
+        <ChildContent>A dough is a recipe that says what bases it makes. Edit yours, and under Advanced say how many pizzas it makes and how big.</ChildContent>
+        <Actions><Button Href="/mise/recipes">Choose a recipe</Button><Button Href="@Back" Variant="ButtonVariant.Secondary">Back to the plan</Button></Actions>
+    </EmptyState>
+}
+else
+{
+    <PageHeader Title="@Heading" BackHref="@Back" BackLabel="Back to the plan" />
+    <EditForm Model="Form" FormName="pizza" OnSubmit="SubmitAsync" id="pizza-form" class="form-stack pizza-form" Enhance="false">
+        @* First, so Enter in a field plans it rather than pressing a card's button. *@
+        <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">@SaveText</button>
+        @if (error is not null) { <Alert Tone="AlertTone.Error">@error</Alert> }
+        @if (kept is not null) { <Alert Tone="AlertTone.Success">@kept</Alert> }
+        @if (entry?.Pizza is { } now && PizzaText.Short(now) is { } tooFew && error is null) { <Alert Tone="AlertTone.Warn">@tooFew</Alert> }
+
+        <div class="pizza-first">
+            @if (entry is null)
+            {
+                <div class="field-row">
+                    <TextField Id="pizza-date" Name="Form.Date" Label="Day" Type="date" Value="@Form.Date" required />
+                    <SelectField Id="pizza-slot" Name="Form.Slot" Label="Meal" Value="@Number(Form.Slot)" Options="Slots" />
+                </div>
+            }
+            @if (doughs.Count > 1)
+            {
+                <SelectField Id="pizza-dough" Name="Form.DoughId" Label="Dough" Value="@Form.DoughId" Options="DoughOptions" Hint="@DoughSays" />
+            }
+            else
+            {
+                <input type="hidden" name="Form.DoughId" value="@Form.DoughId" />
+                <p class="pizza-dough"><span class="field__label">Dough</span><span>@(DoughOf?.Title ?? entry?.Pizza?.DoughTitle)</span>@if (DoughSays is not null) { <span class="field__hint">@DoughSays</span> }</p>
+            }
+            <div class="field-row pizza-much">
+                <TextField Id="pizza-size" Name="Form.Size" Label="Size across" Value="@Form.Size" Unit="@(inches ? "inches" : "cm")" Hint="@SizeSays" inputmode="decimal" autocomplete="off" required />
+                <InputStepper Id="pizza-total" Name="Form.Total" Label="How many" Value="Form.Total" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One pizza fewer" IncreaseLabel="One pizza more" @attributes="Recount" />
+            </div>
+        </div>
+
+        <section class="list pizza-kinds" aria-labelledby="pizza-kinds">
+            <div class="pizza-kinds__head">
+                <h2 id="pizza-kinds" class="t-h2">Pizzas</h2>
+                <strong id="pizza-chosen" class="@Css.Join("pizza-chosen", Form.NotAll is null ? null : "pizza-chosen--not")" role="status">@Form.ChosenText</strong>
+            </div>
+            @if (saved.Count > 0)
+            {
+                <div class="tags" role="group" aria-label="Add a saved pizza">
+                    @foreach (var s in saved)
+                    {
+                        <Chip Element="ChipElement.Button" name="Form.Command" value="@(PizzaForm.Saved + s.Id)" formnovalidate aria-label="@($"Add {s.Name}")" id="@($"pizza-saved-{s.Id}")" @attributes="Again"><Icon Name="IconName.Plus" Size="14" />@s.Name</Chip>
+                    }
+                </div>
+            }
+            else
+            {
+                <p class="t-small muted">Pizzas you save are here to add in one press. <a class="product-link" href="/mise/pizzas">Start with some of ours</a></p>
+            }
+            @for (var i = 0; i < Form.Kinds.Count; i++)
+            {
+                var (n, row) = (i, Form.Kinds[i]);
+                var called = string.IsNullOrWhiteSpace(row.Name) ? $"pizza {n + 1}" : row.Name;
+                <div class="card card--plain pizza-card" role="group" aria-label="@called">
+                    <input type="hidden" name="@Field(n, "WrittenMm")" value="@row.WrittenMm" />
+                    <div class="pizza-card__head">
+                        <TextField Id="@($"pizza-{n}-name")" Name="@Field(n, "Name")" Label="Name" HideLabel="true" Value="@row.Name" maxlength="80" autocomplete="off" placeholder="Margherita" />
+                        <IconButton Icon="IconName.Trash" Small="true" Label="@($"Take {called} off")" name="Form.Command" value="@(PizzaForm.Remove + n)" formnovalidate @attributes="Again" />
+                    </div>
+                    <InputStepper Id="@($"pizza-{n}-count")" Name="@Field(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="@($"One {called} fewer")" IncreaseLabel="@($"One {called} more")" @attributes="Recount" />
+                    <details class="pizza-card__on" open="@(string.IsNullOrWhiteSpace(row.Toppings))">
+                        <summary><span class="t-small">@(row.ToppingsLine is { Length: > 0 } on ? on : "What's on it")</span></summary>
+                        <TextField Id="@($"pizza-{n}-toppings")" Name="@Field(n, "Toppings")" Label="Toppings for one" Value="@row.Toppings" Multiline="true" Rows="5" maxlength="4000"
+                                   Hint="@($"One on each line, with how much one {PizzaSize.Text(row.WrittenMm > 0 ? row.WrittenMm : usualMm, inches)} pizza has. Another size has more or less, by its area.")" placeholder="80 g tomato passata" />
+                        <Button Variant="ButtonVariant.Ghost" Size="UiSize.Sm" Icon="IconName.Book" name="Form.Command" value="@(PizzaForm.Keep + n)" formnovalidate @attributes="Again">@(KeptAs(row) is null ? "Save this one" : "Change the saved one")</Button>
+                    </details>
+                </div>
+            }
+            @if (Form.Kinds.Count < PizzaRules.KindsMax)
+            {
+                <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="@PizzaForm.Add" formnovalidate id="pizza-another" @attributes="Again">@(Form.Kinds.Count == 0 ? "Add a pizza" : "Add another kind")</Button>
+            }
+        </section>
+
+        <section class="list pizza-shares" id="pizza-shares" aria-labelledby="pizza-shares-title">
+            <h2 id="pizza-shares-title" class="t-h2">Who gets them</h2>
+            <InputStepper Id="pizza-tonight" Name="Form.Tonight" Label="@($"For {Night}")" Hint="@(Form.Tonight is null ? TonightSays : null)" Value="Form.Tonight" Min="0" Max="PizzaRules.MadeMax" placeholder="@Number(Tonight)"
+                          DecreaseLabel="One fewer that night" IncreaseLabel="One more that night" @attributes="Recount" />
+            @if (entry is not null)
+            {
+                foreach (var use in entry.Leftovers)
+                {
+                    if (Weeks.TryParse(use.Date, out var on))
+                    {
+                        <p class="t-small"><a href="@PlanLinks.Day(use.Date, on)">@MealText.DayName(on)</a>: @PizzaRules.Pizzas(use.Pizzas.Sum(p => p.Count))@(PizzaText.Which(use.Pizzas) is { Length: > 0 } which ? ", " + which : ""), reheated</p>
+                    }
+                }
+            }
+            @for (var i = 0; i < Form.Later.Count; i++)
+            {
+                var (n, row) = (i, Form.Later[i]);
+                <div class="card card--plain pizza-later" role="group" aria-label="@($"Leftovers {n + 1}")">
+                    <SelectField Id="@($"later-{n}-date")" Name="@Later(n, "Date")" Label="Day" Value="@row.Date" Options="Days" />
+                    <SelectField Id="@($"later-{n}-slot")" Name="@Later(n, "Slot")" Label="Meal" Value="@Number(row.Slot)" Options="Slots" />
+                    <SelectField Id="@($"later-{n}-which")" Name="@Later(n, "Which")" Label="Which" Value="@row.Which" Options="WhichOptions" />
+                    <InputStepper Id="@($"later-{n}-count")" Name="@Later(n, "Count")" Label="How many" Value="row.Count" Min="1" Max="PizzaRules.MadeMax" DecreaseLabel="One fewer to reheat" IncreaseLabel="One more to reheat" @attributes="Recount" />
+                    <IconButton Icon="IconName.Trash" Small="true" Label="@($"Don't plan leftovers {n + 1}")" name="Form.Command" value="@(PizzaForm.NotLater + n)" formnovalidate @attributes="Again" />
+                </div>
+            }
+            <div id="pizza-left" class="pizza-left" role="status">
+                @if (Spare > 0)
+                {
+                    <span class="t-small">@PizzaRules.Pizzas(Spare) left over, to reheat another day.</span>
+                }
+                else if (Spare < 0)
+                {
+                    <span class="t-small pizza-chosen--not">That's @(-Spare) more than you're making. Make more, or plan fewer.</span>
+                }
+                else if (Form.Chosen > 0)
+                {
+                    <span class="t-small muted">None left over. Making more leaves some to reheat.</span>
+                }
+                @* Always there: without script nobody has counted again since the numbers were typed. *@
+                <Button Variant="@(Spare > 0 ? ButtonVariant.Secondary : ButtonVariant.Ghost)" Size="UiSize.Sm" Icon="IconName.Leftovers" name="Form.Command" value="@PizzaForm.PlanLater" formnovalidate id="pizza-plan-later" @attributes="Again">@(Spare > 0 ? $"Plan the other {Spare}" : "Plan some for another day")</Button>
+            </div>
+        </section>
+
+        <div class="form-actions pizza-do" id="pizza-do">
+            <Button Size="UiSize.Lg">@SaveText</Button>
+            @if (Form.NotAll is not null)
+            {
+                <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.MakeChosen" formnovalidate id="pizza-make-chosen" @attributes="Again">Make @Form.Chosen</Button>
+            }
+            else if (entry is null)
+            {
+                <Button Variant="ButtonVariant.Secondary" Size="UiSize.Lg" name="Form.Command" value="@PizzaForm.Vote">Add as an option to vote on</Button>
+            }
+            <Button Href="@Back" Variant="ButtonVariant.Ghost" Size="UiSize.Lg">Cancel</Button>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [CascadingParameter] public HttpContext HttpContext { get; set; } = null!;
+    [Parameter] public string? Week { get; set; }
+    [SupplyParameterFromQuery] public string? Entry { get; set; }
+    [SupplyParameterFromQuery] public string? Date { get; set; }
+    [SupplyParameterFromQuery] public int? Slot { get; set; }
+    /// <summary>What went wrong with a later day, once the meal itself was planned.</summary>
+    [SupplyParameterFromQuery] public string? Error { get; set; }
+    [SupplyParameterFromForm(FormName = "pizza")] public PizzaForm? Form { get; set; }
+
+    private bool loaded, gone, inches;
+    private int usualMm;
+    private int serves;
+    private string? error, kept;
+    private MealEntry? entry;
+    private PlanWays ways = PlanWays.Usual;
+    private IReadOnlyList<Recipe> doughs = [];
+    private IReadOnlyList<SavedPizza> saved = [];
+
+    /// <summary>The whole form again, swapped in where it was.</summary>
+    private static readonly Dictionary<string, object> Again = new()
+    {
+        ["hx-post"] = "", ["hx-include"] = "closest form", ["hx-select"] = "#pizza-form", ["hx-target"] = "#pizza-form", ["hx-swap"] = "outerHTML show:none",
+    };
+
+    /// <summary>A number changed: only what's said of them is swapped, so the box being typed in is left alone.</summary>
+    private static readonly Dictionary<string, object> Recount = new()
+    {
+        ["hx-post"] = "", ["hx-trigger"] = "change", ["hx-include"] = "closest form", ["hx-vals"] = $$"""{"Form.Command":"{{PizzaForm.Look}}"}""",
+        ["hx-select"] = "#pizza-chosen", ["hx-target"] = "#pizza-chosen", ["hx-swap"] = "outerHTML show:none", ["hx-select-oob"] = "#pizza-left,#pizza-do",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        ways = PlanWays.For(HttpContext);
+        inches = Settings.Inches();
+        usualMm = Settings.Get(MiseSettings.PizzaSize);
+        error = string.IsNullOrEmpty(Error) ? null : Error;
+        doughs = await Api.ListDoughsAsync();
+        saved = await Api.ListSavedPizzasAsync();
+        if (!string.IsNullOrEmpty(Entry))
+        {
+            entry = await FindAsync();
+            gone = entry?.Pizza is null;
+            if (gone)
+            {
+                Form = new();
+                loaded = true;
+                return;
+            }
+        }
+
+        Form ??= entry is not null ? PizzaForm.From(entry, inches)
+            : PizzaForm.New(Settings.Get(MiseSettings.PizzaCount), PizzaSize.Number(usualMm, inches), doughs, Weeks.TryParse(Date, out _) ? Date : null, MealSlots.Parse(Slot) ?? ways.NewMeal, saved.Count > 0);
+        serves = await ServesAsync();
+        loaded = true;
+    }
+
+    private async Task<MealEntry?> FindAsync()
+    {
+        try
+        {
+            return (await Api.ListMealEntriesAsync(Entry!)).FirstOrDefault(e => e.Id == Entry);
+        }
+        catch (ApiNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What who's home, and not on another meal, works out to. The meal's own once it's planned.</summary>
+    private async Task<int> ServesAsync()
+    {
+        if (entry is not null) return entry.Servings;
+        if (!Weeks.TryParse(Form!.Date, out _)) return ways.Serves;
+        var people = await Api.ListPeopleAsync();
+        if (people.Count == 0) return ways.Serves;
+        Weeks.TryParse(Form.Date, out var day);
+        var slot = MealSlots.Parse(Form.Slot) ?? ways.NewMeal;
+        var others = (await Api.GetWeekAsync(Form.Date)).Entries.Where(e => e.Date == Form.Date && e.Slot == slot);
+        var eating = Eaters.Defaults(people, await Api.ListAbsencesAsync(Form.Date, Form.Date), others, day, slot);
+        return HomeText.Serves(people.Where(p => eating.Contains(p.Id)));
+    }
+
+    private async Task SubmitAsync()
+    {
+        var form = Form!;
+        if (form.Apply(saved, ways.LeftoversLatest, Tonight)) return;
+        if (PizzaForm.At(form.Command, PizzaForm.Keep) is { } keep)
+        {
+            form.Command = null;
+            if (keep < form.Kinds.Count) error = await TryAsync(() => KeepAsync(form.Kinds[keep]));
+            return;
+        }
+
+        var vote = form.Command == PizzaForm.Vote;
+        form.Command = null;
+        if (SizeMm is not { } size)
+        {
+            error = PizzaRules.SizeProblem;
+            return;
+        }
+
+        if (form.NotAll is { } not)
+        {
+            error = not;
+            return;
+        }
+
+        var meal = await form.ToMealAsync(size, async text => await Api.ParseIngredientsAsync(RecipeForm.Lines(text)));
+        MealEntry? planned = null;
+        error = await TryAsync(async () => planned = entry is not null
+            ? await Api.SetMealEntryPizzaAsync(entry.Id, meal, form.DoughId == entry.RecipeId ? "" : form.DoughId)
+            : await Api.CreateMealEntryAsync(new MealEntry
+            {
+                Kind = MealKind.Recipe, RecipeId = form.DoughId, Pizza = meal, Date = form.Date, Slot = MealSlots.Parse(form.Slot) ?? ways.NewMeal,
+                Status = vote ? MealEntryStatus.Candidate : MealEntryStatus.Planned,
+            }));
+        if (planned is null) return;
+        if (!vote)
+        {
+            foreach (var later in form.LaterMeals(planned.Id))
+            {
+                // The meal is planned by now, so a day that can't be is said on its own page, not by planning it twice.
+                if (await TryAsync(() => Api.CreateMealEntryAsync(later)) is not { } problem) continue;
+                var day = Weeks.TryParse(later.Date, out var on) ? MealText.DayName(on) : "That day";
+                Nav.NavigateTo($"{PizzaText.EditUrl(planned)}&error={Uri.EscapeDataString($"The pizza is planned, but {day}'s leftovers aren't: {problem}")}");
+                return;
+            }
+        }
+
+        // Short still, after a change: said here rather than left for someone to notice.
+        Nav.NavigateTo(planned.Pizza is { Short: > 0 } ? PizzaText.EditUrl(planned) : BackTo(planned.Date));
+    }
+
+    /// <summary>Saves a card's pizza by its name, over the one there is.</summary>
+    private async Task KeepAsync(PizzaRow row)
+    {
+        var there = KeptAs(row);
+        var pizza = new SavedPizza { Id = there?.Id ?? "", Name = (row.Name ?? "").Trim(), WrittenMm = row.WrittenMm };
+        pizza.Toppings.AddRange(await Api.ParseIngredientsAsync(RecipeForm.Lines(row.Toppings ?? "")));
+        pizza = there is null ? await Api.CreateSavedPizzaAsync(pizza) : await Api.UpdateSavedPizzaAsync(pizza);
+        saved = await Api.ListSavedPizzasAsync();
+        kept = there is null ? $"Saved {pizza.Name}." : $"Changed the saved {pizza.Name}. Meals already planned keep theirs.";
+    }
+
+    private static async Task<string?> TryAsync(Func<Task> action)
+    {
+        try
+        {
+            await action();
+            return null;
+        }
+        catch (ApiValidationException e)
+        {
+            return e.Fields.Count > 0 ? string.Join(" ", e.Fields.Values.Distinct()) : e.Message;
+        }
+        catch (ApiNotFoundException)
+        {
+            return "That's no longer there: someone else may have changed it.";
+        }
+    }
+
+    private SavedPizza? KeptAs(PizzaRow row) => string.IsNullOrWhiteSpace(row.Name) ? null : saved.FirstOrDefault(s => PizzaRules.Key(s.Name) == PizzaRules.Key(row.Name));
+
+    private int? SizeMm => PizzaSize.Parse(Form!.Size, inches, entry?.Pizza?.SizeMm ?? 0, usualMm, DoughOf?.BaseMm ?? 0);
+
+    /// <summary>How many are for that night when nobody says.</summary>
+    private int Tonight => PizzaAmounts.Tonight(serves, Form!.Chosen, SizeMm ?? usualMm, usualMm);
+    private int Spare => Form!.Spare(Tonight) - (entry?.Pizza?.PlannedLater ?? 0);
+    private string TonightSays => $"Left blank, it's {Tonight}: who's eating comes to {(serves == 1 ? "1 portion" : $"{serves} portions")}.";
+    private string Night => Weeks.TryParse(Form!.Date, out var day) ? MealText.DayName(day) : "that night";
+
+    private Recipe? DoughOf => doughs.FirstOrDefault(d => d.Id == Form!.DoughId);
+    private string? DoughSays => DoughOf is not { } dough ? (entry is null ? null : "It no longer says what bases it makes, so it's made once, as it's written.")
+        : $"Makes {(dough.Bases == 1 ? "1 base" : $"{dough.Bases} bases")} of {PizzaSize.Text(dough.BaseMm, inches)}{(Waits(dough) is { } wait ? $". Waits {wait}: the plan says when to make it." : ".")}";
+    private static string? Waits(Recipe dough) => dough.Method.FirstOrDefault(s => s.Timing?.Kind == StepTimingKind.LongWait) is { } step ? WaitText.Length(step.Timing) : null;
+    private string? SizeSays => SizeMm is { } mm ? $"That's {PizzaSize.Text(mm, !inches)}." : null;
+    private string Heading => entry is not null ? $"Change {Night}'s pizza" : Weeks.TryParse(Form?.Date, out var day) ? $"Pizza for {MealText.DayName(day)}" : "Plan pizza";
+    private string SaveText => entry is not null ? "Save changes" : "Plan pizza";
+    private string Back => BackTo(Form?.Date);
+    private string BackTo(string? date) => $"/mise/plan/{(Weeks.TryParse(date, out var day) || Weeks.TryParse(Week, out day) ? Weeks.ToText(Weeks.StartOf(day, ways.WeekStarts)) : "")}";
+
+    private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string Field(int n, string name) => $"Form.Kinds[{n}].{name}";
+    private static string Later(int n, string name) => $"Form.Later[{n}].{name}";
+
+    private static readonly IReadOnlyList<SelectOption> Slots = [.. PlanView.Slots.Select(s => new SelectOption(Number((int)s.Slot), s.Name))];
+    private IReadOnlyList<SelectOption> DoughOptions => [.. (DoughOf is null && entry is not null ? [new SelectOption(Form!.DoughId, entry.Pizza.DoughTitle)] : Array.Empty<SelectOption>()), .. doughs.Select(d => new SelectOption(d.Id, d.Title))];
+    private IReadOnlyList<SelectOption> Days => [.. Form!.DaysLater(ways.LeftoversLatest).Select(d => Weeks.TryParse(d, out var day) ? new SelectOption(d, MealText.DayAndDate(day)) : new SelectOption(d, d))];
+    private IReadOnlyList<SelectOption> WhichOptions => [new("", "Any of them"), .. Form!.Filled.Where(k => !string.IsNullOrWhiteSpace(k.Name)).Select(k => new SelectOption(k.Name!.Trim(), k.Name.Trim()))];
+}

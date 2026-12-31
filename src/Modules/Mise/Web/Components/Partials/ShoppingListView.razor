@@ -148,7 +148,7 @@
                 @if (adds.Length > 0) { <span class="row__sub">@adds</span> }
                 @if (dish.Buys)
                 {
-                    <span class="t-small t-num shopping-meal__buying"><strong>@ShoppingMealText.BuyingFor(dish.ServingsToBuy)</strong>@(toFreeze > 0 ? $", {toFreeze} for the freezer" : "") · @ShoppingMealText.ToBuy(dish.EntryIds, Items)</span>
+                    <span class="t-small t-num shopping-meal__buying"><strong>@(entry.Pizza is { } pizza ? $"Buying for {PizzaText.Made(pizza)}" : ShoppingMealText.BuyingFor(dish.ServingsToBuy))</strong>@(toFreeze > 0 ? $", {toFreeze} for the freezer" : "") · @ShoppingMealText.ToBuy(dish.EntryIds, Items)</span>
                 }
             </div>
             @if (canChange || !one || FeedsText(entry).Length > 0)
@@ -178,7 +178,7 @@
         </li>
     };
 
-    private static bool CanChange(ShoppingMeal meal) => meal.Entry.Kind == MealKind.Recipe && !meal.Entry.Cooked && !meal.EarlyPartOnly;
+    private static bool CanChange(ShoppingMeal meal) => meal.Entry.Kind == MealKind.Recipe && meal.Entry.Pizza is null && !meal.Entry.Cooked && !meal.EarlyPartOnly;
 
     private string FeedsText(MealEntry entry) =>
         entry.Kind == MealKind.Recipe ? ShoppingMealText.Feeds(entry, People) : ShoppingMealText.Eating(entry, People);

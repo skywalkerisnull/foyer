@@ -88,7 +88,7 @@ public static class MealText
     {
         if (entry.FreezerCook) return $"Freezer cook · {(entry.ExtraToFreeze == 1 ? "1 portion" : $"{entry.ExtraToFreeze} portions")}";
         // Made for its pizzas, whoever's home.
-        if (entry.Pizza is { } pizza) return $"Recipe · {PizzaText.Made(pizza)}";
+        if (entry.Pizza is { } pizza) return $"Recipe · {PizzaText.Names(pizza)}";
         if (people > 0 && entry.Servings == 0) return $"{Word(entry.Kind)} · nobody's home";
         if (PizzaText.Reheated(entry) is { } reheated)
         {

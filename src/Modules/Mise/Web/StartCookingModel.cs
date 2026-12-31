@@ -292,7 +292,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     public string Title => Pizza is null ? Recipe.Title : Plans.PizzaRules.Title;
 
     /// <summary>"5 + 4 to freeze", "5 + 4 for later", or "5".</summary>
-    public string ServesText => CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
+    public string ServesText => Pizza is { } pizza ? PizzaText.Made(pizza) : CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
 
     /// <summary>"Plus 4 for Thursday and 2 for Friday": the leftovers this cook is for too; null for none.</summary>
     public string? LaterText => Choices.Later == 0 || Entry is null ? null

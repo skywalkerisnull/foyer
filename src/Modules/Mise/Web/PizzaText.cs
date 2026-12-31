@@ -1,5 +1,6 @@
 using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
+using Mise.Contracts.Recipes.V1;
 using Mise.Server.Plans;
 
 namespace Mise.Server.Web;
@@ -9,6 +10,14 @@ public static class PizzaText
 {
     /// <summary>"6 pizzas, 30 cm (12")".</summary>
     public static string Made(MealPizza meal) => $"{PizzaRules.Pizzas(meal.Made)}, {meal.SizeShown}";
+
+    /// <summary>"Makes 4 pizza bases of 30 cm (12")", at the amounts shown; null for a recipe that isn't a dough.</summary>
+    public static string? Bases(Recipe recipe, double factor, bool inches)
+    {
+        if (recipe.Bases <= 0) return null;
+        var many = recipe.Bases * (factor > 0 ? factor : 1);
+        return $"Makes {Recipes.QuantityFormatter.Format(many)} pizza {(many > 1.02 ? "bases" : "base")} of {PizzaSize.Both(recipe.BaseMm, inches)}";
+    }
 
     /// <summary>"Margherita × 2, Ham".</summary>
     public static string Names(MealPizza meal) => string.Join(", ", meal.Pizzas.Select(p => p.Count > 1 ? $"{p.Name} × {p.Count}" : p.Name));
@@ -36,11 +45,10 @@ public static class PizzaText
         string.Join(", ", pizzas.Where(p => p.Name.Length > 0).Select(p => p.Count > 1 ? $"{p.Name} × {p.Count}" : p.Name));
 
     /// <summary>The page that changes a pizza meal.</summary>
-    public static string EditUrl(MealEntry entry) => $"/mise/plan/{entry.Date}/pizza?entry={entry.Id}";
+    public static string EditUrl(MealEntry entry) => $"/mise/plan/{entry.Date}/pizza?entry={Uri.EscapeDataString(entry.Id)}";
 
     /// <summary>The page that plans one.</summary>
-    public static string NewUrl(string date, MealSlot slot, MealEntryStatus status = MealEntryStatus.Planned) =>
-        $"/mise/plan/{date}/pizza?slot={PlanView.SlotName(slot).ToLowerInvariant()}{(status == MealEntryStatus.Candidate ? "&suggest=1" : "")}";
+    public static string NewUrl(string weekStart, DateOnly? date, MealSlot slot) => $"/mise/plan/{weekStart}/pizza?slot={(int)slot}{(date is { } day ? "&date=" + Weeks.ToText(day) : "")}";
 
     /// <summary>"Started by Sam · 6 pizzas, 30 cm (12")", for a cook.</summary>
     public static string Made(CookPlan plan) => CookPlanText.Scale(plan);

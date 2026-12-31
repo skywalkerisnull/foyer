@@ -47,10 +47,13 @@ public static class PizzaSize
     public static string Both(int mm, bool inches) => $"{Text(mm, inches)} ({Text(mm, !inches)})";
 
     /// <summary>What was typed, in the home's own measure, in millimetres; null when it isn't a size of <see cref="Least"/> to <see cref="Most"/>.</summary>
-    public static int? Parse(string? typed, bool inches)
+    /// <param name="like">Sizes in use already: one that reads the same as what was typed is what was meant, so 12" is the home's 300 mm and not 305.</param>
+    public static int? Parse(string? typed, bool inches, params int[] like)
     {
         var text = (typed ?? "").Trim().TrimEnd('"', '″').Replace("cm", "", StringComparison.OrdinalIgnoreCase).Trim().Replace(',', '.');
         if (!decimal.TryParse(text, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) || number > 1000) return null;
+        foreach (var size in like)
+            if (IsSize(size) && Number(size, inches) == number.ToString("0.#", CultureInfo.InvariantCulture)) return size;
         var mm = (int)Math.Round(number * (inches ? 25.4m : 10m), MidpointRounding.AwayFromZero);
         return IsSize(mm) ? mm : null;
     }
