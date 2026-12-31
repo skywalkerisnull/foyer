@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Prospera.Server.Categories;
 using Prospera.Server.Imports.Parsing;
 
 namespace Prospera.Server.Feeds.Providers;
@@ -90,7 +91,8 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     /// <param name="id">The provider's own.</param>
     /// <param name="words">What it says of the payment, the usual first.</param>
     /// <param name="isDisputed">It says two things about which way the money went.</param>
-    protected void Take(string? id, DateOnly? date, long? cents, IReadOnlyList<string?> words, bool isDisputed = false)
+    /// <param name="category">Its own word for the kind of payment.</param>
+    protected void Take(string? id, DateOnly? date, long? cents, IReadOnlyList<string?> words, bool isDisputed = false, string? category = null)
     {
         if (date is not { } day || cents is not { } amount || ImportText.Description(FeedWords.Of(amount, words)) is not { } description
             || (FeedIds.Of(provider, id) ?? (amount == 0 ? FeedIds.OfNote(provider, day, description) : null)) is not { } its)
@@ -99,7 +101,7 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
             return;
         }
 
-        Take(new(its, day, amount, description, isDisputed));
+        Take(new(its, day, amount, description, isDisputed) { Category = ProviderCategories.Read(category) });
     }
 
     /// <summary>Takes one that is on its way. When it can't be read, the list isn't whole; the settled ones are as good as before.</summary>
@@ -139,7 +141,7 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
         if (!places.Remove(its, out var at)) return;
         foreach (var place in at)
         {
-            taken.Remove(rows[place]!);
+            taken.Remove(rows[place]! with { Category = null });
             rows[place] = null;
         }
     }
@@ -152,7 +154,7 @@ internal abstract class ProviderRows(string provider, DateOnly from, DateOnly to
     /// <summary>Pages can overlap when something came in between them. The same id with something else in it is kept, for whoever plans them to see.</summary>
     private void Take(FeedRow row)
     {
-        if (!taken.Add(row)) return;
+        if (!taken.Add(row with { Category = null })) return;
         if (!places.TryGetValue(row.Id, out var at)) places[row.Id] = at = [];
         at.Add(rows.Count);
         rows.Add(row);

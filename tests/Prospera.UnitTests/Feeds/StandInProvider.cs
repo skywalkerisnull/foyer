@@ -5,7 +5,7 @@ using Prospera.Server.Imports.Parsing;
 namespace Prospera.UnitTests.Feeds;
 
 /// <summary>A payment as the stand-in's company keeps it: whole cents, and which way they went in a word.</summary>
-public sealed record StandInPayment(string Id, DateOnly Date, long Cents, bool IsCredit, string Words);
+public sealed record StandInPayment(string Id, DateOnly Date, long Cents, bool IsCredit, string Words, string? Category = null);
 
 /// <summary>
 /// Another company than BankSync, with other habits, to keep <see cref="IBankFeedProvider"/> from fitting only the one: it has a second thing to type, tells which way money went in a word, gives the newest first
@@ -73,7 +73,7 @@ public sealed class StandInProvider(string id = StandInProvider.Id, string name 
     public async Task<FeedRead> ReadAsync(FeedAccess access, FeedAccountRef account, DateOnly from, DateOnly to, CancellationToken ct)
     {
         var first = from < Goes ? Goes : from;
-        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!))], first, to, Unread: [.. Unreadable.Where(d => d >= first && d <= to).Select(d => $"unread {d:yyyyMMdd}")]) { Pending = PendingComesAlong ? PendingOf(account) : null };
+        return new([.. (await DaysAsync(access, account, first, to, ct)).Select(p => new FeedRow(FeedIds.Of(id, p.Id)!, p.Date, p.IsCredit ? p.Cents : -p.Cents, ImportText.Description(p.Words)!) { Category = p.Category })], first, to, Unread: [.. Unreadable.Where(d => d >= first && d <= to).Select(d => $"unread {d:yyyyMMdd}")]) { Pending = PendingComesAlong ? PendingOf(account) : null };
     }
 
     public async Task<FeedPending?> PendingAsync(FeedAccess access, FeedAccountRef account, DateOnly to, CancellationToken ct)

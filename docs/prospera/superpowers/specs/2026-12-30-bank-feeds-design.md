@@ -339,3 +339,13 @@ and saving; losing a claim; a wrong match; a card and a loan with either sign; a
 - How each bank's words differ from its files, and whether `date` is the day of the purchase or of posting.
 - Whether each date is always just a day. If not, nothing is saved and the page says so.
 - What a key on a plan without the API gets: a 403 is taken as "this key can't read banks".
+
+## The kind a feed says a payment is
+
+A provider may give its own word for the kind of payment. It is kept as it last gave it, beside the feed's id for the payment (`feed_ids.bank_category`), so it goes when the import is undone and when Prospera is started again.
+`ProviderCategories` has the words that mean one of the starting categories, and finds the household's by its name. A payment with no category that no rule sorts then shows it, with one tap to accept.
+
+- It is only a suggestion. Nothing counts it, and accepting it is a person's choice of category like any other.
+- A word that fits two categories, that isn't known, or whose category was renamed or archived suggests nothing. Money in is only ever suggested as income: a refund could be of anything.
+- The setting `prospera.suggest_categories` turns it off for the home.
+- An assistant isn't told of it.

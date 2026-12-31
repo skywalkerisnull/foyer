@@ -127,7 +127,11 @@ public sealed record FeedPendingRow(string? Id, DateOnly Date, long AmountCents,
 /// <param name="AmountCents">Whole cents.</param>
 /// <param name="Description">The bank's words, without account numbers.</param>
 /// <param name="IsDisputed">It says two things about which way its money went.</param>
-public sealed record FeedRow(string Id, DateOnly Date, long AmountCents, string Description, bool IsDisputed = false);
+public sealed record FeedRow(string Id, DateOnly Date, long AmountCents, string Description, bool IsDisputed = false)
+{
+    /// <summary>What the provider calls the kind of payment, in its own word; null when it doesn't say. It may be sorted anew at any time, so it's no part of what tells one payment from another.</summary>
+    public string? Category { get; init; }
+}
 
 /// <param name="Cents">As the provider signs it: on a card or a loan that may be the other way round.</param>
 /// <param name="AsOf">When the bank gave it; null when that isn't known, which is not to say that it is new.</param>

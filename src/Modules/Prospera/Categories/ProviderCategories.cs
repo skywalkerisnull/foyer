@@ -43,6 +43,9 @@ internal static class ProviderCategories
     /// <summary>The names above, each once: every one is a starting category (<see cref="StarterCategories"/>).</summary>
     public static IReadOnlySet<string> Names { get; } = Ours.Values.ToFrozenSet(StringComparer.Ordinal);
 
+    /// <summary>A provider's word as it is kept: null when it says nothing, or can't be a category.</summary>
+    public static string? Read(string? word) => word?.Trim() is { Length: > 0 and <= WordMax } its && !its.Any(char.IsControl) ? its : null;
+
     /// <summary>
     /// The household's category for a provider's word, or null when there is none to suggest. By name, so one that was renamed or archived isn't suggested. Income is only for money in and spending
     /// for money out: a refund could be of anything.

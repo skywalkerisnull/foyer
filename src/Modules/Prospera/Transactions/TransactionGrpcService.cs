@@ -340,6 +340,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var importIds = rows.Select(r => r.ImportId).OfType<Guid>().Distinct().ToList();
         var fetched = importIds.Count == 0 ? [] : (await db.Imports.Where(i => importIds.Contains(i.Id) && i.Format == ImportFormat.Feed).Select(i => i.Id).ToListAsync(ct)).ToHashSet();
         var reconciled = await db.ReconciledOnAsync([.. rows.Select(r => r.Id)], ct);
+        var suggested = await SuggestedAsync([.. rows.Where(r => !asked.ContainsKey(r.Id))], ct);
         return [.. rows.Select(row =>
         {
             var other = row.TransferId is null ? null : sides.Find(s => s.TransferId == row.TransferId && s.Id != row.Id);
@@ -351,6 +352,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 AmountCents = row.AmountCents,
                 Description = row.Description,
                 CategoryId = row.CategoryId?.ToString() ?? "",
+                SuggestedCategoryId = suggested.TryGetValue(row.Id, out var may) ? may.ToString() : "",
                 CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
                 CategorisedByBank = row.CategorisedBy == CategorySource.Bank,
                 Note = row.Note,

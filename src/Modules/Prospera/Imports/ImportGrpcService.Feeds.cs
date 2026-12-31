@@ -407,6 +407,7 @@ public sealed partial class ImportGrpcService
             {
                 var line = there[one.FeedId];
                 (one.BankDate, one.BankCents, one.BankWords) = (line.Date, turned ? -line.Cents : line.Cents, prints.Words(MatchText.From(line.Words)));
+                one.BankCategory = line.Category;
             }
         }
 
