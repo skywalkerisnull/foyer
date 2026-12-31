@@ -5,6 +5,7 @@ using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Recipes;
 using Mise.Server.Data;
+using Mise.Server.Plans;
 using Mise.Server.Household;
 using Mise.Server.Infrastructure;
 
@@ -14,7 +15,7 @@ namespace Mise.Server.Cooking;
 /// Reads and guards cook sessions. Every change to a session runs in one transaction that starts with
 /// <see cref="BumpAsync"/>, whose row lock serialises concurrent cooks; reads re-plan through <see cref="CookPlanner"/>.
 /// </summary>
-public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, TimeProvider clock, ISettings settings, IZones zones)
+public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, TimeProvider clock, ISettings settings, IZones zones, MealServings servings)
 {
     public const string FinishedMessage = "This cook session has finished.";
 
@@ -110,12 +111,41 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
         var now = at ?? clock.GetUtcNow();
         var frozen = await WithFreezerAsync(sessions, ct);
         var days = await DaysAsync(sessions, sources, ct);
+        var freeze = await FreezeNowAsync(sessions, ct);
         return sessions.Select(s =>
         {
             var contract = ToContract(s, sources, days.GetValueOrDefault(s.Id), now);
             if (s.MealEntryId is { } entryId && frozen.TryGetValue(entryId, out var with) && with.FinishRecipeId == s.RecipeId) contract.WithFreezer = with.Text;
+            contract.FreezeNow.AddRange(freeze(s, contract.Title));
             return contract;
         }).ToList();
+    }
+
+    /// <summary>What each cook under way has to freeze as it's plated up (<see cref="FreezeNow"/>), as the plan is now: marking its meal cooked freezes the same.</summary>
+    private async Task<Func<CookSessionEntity, string, IEnumerable<FreezeNow>>> FreezeNowAsync(IReadOnlyList<CookSessionEntity> sessions, CancellationToken ct)
+    {
+        List<Guid> meals = [.. sessions.Where(s => s.State == CookSessionEntity.Active && s.MealEntryId is not null).Select(s => s.MealEntryId!.Value)];
+        // Its dishes are had with it, whether or not they were cooked in this cook.
+        var made = meals.Count == 0 ? [] : await db.MealEntries.AsNoTracking()
+            .Where(m => (meals.Contains(m.Id) || (m.WithEntryId != null && meals.Contains(m.WithEntryId.Value))) && m.Status == (short)MealEntryStatus.Planned && !m.Cooked && m.Kind == (short)MealKind.Recipe)
+            .OrderBy(m => m.Course).ThenBy(m => m.PlacedAt).ThenBy(m => m.Id)
+            .Select(m => new { m.Id, m.WithEntryId, m.ExtraToFreeze, Title = m.Recipe != null ? m.Recipe.Title : m.Title }).ToListAsync(ct);
+        var later = await servings.LaterAsync([.. made.Select(m => m.Id)], ct);
+        return (session, title) =>
+        {
+            if (session.State != CookSessionEntity.Active) return [];
+            // How much extra was said when it started.
+            List<FreezeNow> all = session.ExtraToFreeze > 0 ? [new() { Title = title, Portions = session.ExtraToFreeze }] : [];
+            if (session.MealEntryId is not { } meal) return all;
+            foreach (var m in made.Where(m => m.Id == meal || m.WithEntryId == meal).OrderBy(m => m.Id != meal))
+            {
+                if (m.Id != meal && m.ExtraToFreeze > 0) all.Add(new() { Title = m.Title, Portions = m.ExtraToFreeze });
+                all.AddRange(later[m.Id].Where(l => l is { PastFridge: true, Had: false, Servings: > 0 })
+                    .Select(l => new FreezeNow { Title = m.Title, Portions = l.Servings, Date = Weeks.ToText(l.Date), MealEntryId = l.EntryId.ToString() }));
+            }
+
+            return all;
+        };
     }
 
     /// <summary>For each session's planned meal that is a freezer meal, what comes out of the freezer and the recipe that finishes it.</summary>
@@ -245,7 +275,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
     private static CookPlan Plan(CookSessionEntity s, IReadOnlyDictionary<Guid, (Mise.Contracts.Recipes.V1.Recipe Recipe, RoastProfile? Profile)> sources, SessionDays? days, DateTimeOffset now)
     {
         var (recipe, profile) = sources[s.RecipeId];
-        var main = new CookPlanInput(recipe, profile, s.Servings + s.ExtraToFreeze, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
+        var main = new CookPlanInput(recipe, profile, s.Servings + s.ExtraToFreeze + s.LaterServings, s.WeightGrams, (Doneness)s.Doneness, s.ServeTime, s.StartTime, now,
             IngredientPicking.Load(s.Picks)) { Heats = new(s.OvenHeats ?? HeatingUp.Usual.Oven, s.AirFryerHeats ?? HeatingUp.Usual.AirFryer) };
         if (days is not null) main = main with { Days = days.For(s.RecipeId) };
         IReadOnlyList<CookPlanInput> dishes = [.. s.Dishes.OrderBy(d => d.Position).Select(d => main with
@@ -294,6 +324,7 @@ public sealed class CookSessionStore(MiseDbContext db, PersonDirectory people, T
             FinishTime = s.FinishedAt is { } finished ? Timestamp.FromDateTimeOffset(finished) : null,
             Servings = s.Servings,
             ExtraToFreeze = s.ExtraToFreeze,
+            LaterServings = s.LaterServings,
             MarkedCooked = s.MarkedCooked,
             FrozenBatchId = s.FrozenBatchId?.ToString() ?? "",
             Note = s.Note,

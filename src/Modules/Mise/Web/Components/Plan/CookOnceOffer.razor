@@ -1,0 +1,24 @@
+@* One offer to cook once for two meals, and its two answers. Its etag says what was read: once either meal has changed, it's refused. *@
+<div class="cook-once__offer">
+    <div class="cook-once__text">
+        <b>@CookOnceText.Offer(Pair, Today)</b>
+        <span class="t-small muted">@CookOnceText.Saves(Pair, Today)</span>
+    </div>
+    <div class="cook-once__actions">
+        <PlanForm Action="/mise/plan/cook-once" Date="Date">
+            <input type="hidden" name="first" value="@Pair.First.EntryId" /><input type="hidden" name="later" value="@Pair.Later.EntryId" /><input type="hidden" name="etag" value="@Pair.Etag" />
+            <Button Size="UiSize.Sm" Icon="IconName.Check" aria-label="@($"Cook once: {CookOnceText.Offer(Pair, Today)}")">Cook once</Button>
+        </PlanForm>
+        <PlanForm Action="/mise/plan/cook-once/decline" Date="Date">
+            <input type="hidden" name="first" value="@Pair.First.EntryId" /><input type="hidden" name="later" value="@Pair.Later.EntryId" />
+            <Button Size="UiSize.Sm" Variant="ButtonVariant.Ghost" aria-label="@($"No thanks: {CookOnceText.Offer(Pair, Today)}")">No thanks</Button>
+        </PlanForm>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CookOncePair Pair { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    /// <summary>The day to come back to.</summary>
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+}

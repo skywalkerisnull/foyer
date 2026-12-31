@@ -132,7 +132,7 @@ internal static class CookEndpoints
             var perContainer = int.TryParse(form["perContainer"].FirstOrDefault(), out var each) ? each : 0;
             var part = form["part"].FirstOrDefault() ?? "";
             var note = form["note"].FirstOrDefault() ?? "";
-            return ActAsync(http, id, form, (api, ct) => api.FinishCookSessionAsync(id, cooked, freeze, perContainer, part, note, ct));
+            return ActAsync(http, id, form, (api, ct) => api.FinishCookSessionAsync(id, cooked, freeze, perContainer, part, note, ct, form["later_posted"].FirstOrDefault() == "1" && form["freezeLater"].FirstOrDefault() != "on"));
         }).CookAction();
 
         // "Done with this?" on the Cook tab: ends a cook finished another way (or given up) without its steps; with cooked,

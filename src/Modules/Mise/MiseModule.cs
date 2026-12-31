@@ -98,6 +98,7 @@ public sealed class MiseModule : IModule, IHasCard, ILumen
         routes.MapGrpcService<RecipeGrpcService>();
         routes.MapGrpcService<MealPlanGrpcService>();
         routes.MapGrpcService<WeekStartGrpcService>();
+        routes.MapGrpcService<CookOnceGrpcService>();
         routes.MapGrpcService<FreezerGrpcService>();
         routes.MapGrpcService<TakeawayGrpcService>();
         routes.MapGrpcService<SavedMealGrpcService>();

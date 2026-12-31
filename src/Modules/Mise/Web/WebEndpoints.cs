@@ -315,6 +315,14 @@ internal static class WebEndpoints
             return await AddPanelAgainAsync(http, api, week, rest, error ?? "Choose a day first.", ct);
         }).RequireAuthorization(MisePolicies.Plan);
 
+        // Cooking once for two nights (ADR-0013): yes, no thanks, and putting it back.
+        app.MapPost("/plan/cook-once", async ([FromForm] CookOnceForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, () => api.AcceptCookOnceAsync(form.First ?? "", form.Later ?? "", form.Etag ?? "", ct), ct)).RequireAuthorization(MisePolicies.Plan);
+        app.MapPost("/plan/cook-once/decline", async ([FromForm] CookOnceForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, () => api.DeclineCookOnceAsync(form.First ?? "", form.Later ?? "", ct), ct)).RequireAuthorization(MisePolicies.Plan);
+        app.MapPost("/plan/cook-once/undo", async ([FromForm] CookOnceForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
+            await PlanActionAsync(http, api, form.Date, () => api.UndoCookOnceAsync(form.Later ?? "", ct), ct)).RequireAuthorization(MisePolicies.Plan);
+
         app.MapPost("/plan/entries/{id}/delete", async (string id, [FromForm] DayForm form, HttpContext http, MiseApiClient api, CancellationToken ct) =>
         {
             return await PlanActionAsync(http, api, form.Date, () => api.DeleteMealEntryAsync(id, ct), ct);
@@ -1572,6 +1580,14 @@ internal static class WebEndpoints
     {
         public int? Extra { get; set; }
         public string? Date { get; set; }
+    }
+
+    internal sealed class CookOnceForm
+    {
+        public string? Date { get; set; }
+        public string? First { get; set; }
+        public string? Later { get; set; }
+        public string? Etag { get; set; }
     }
 
     internal sealed class MoveForm

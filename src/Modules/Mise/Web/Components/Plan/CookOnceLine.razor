@@ -1,0 +1,26 @@
+@* On a day's sheet, for one of its meals or dishes: what it could be cooked once with, or was, with Undo. *@
+@if (Model.CanPlan)
+{
+    foreach (var offer in Model.CookOnce.Offers.Where(Has))
+    {
+        <div class="cook-once cook-once--line"><CookOnceOffer Pair="offer" Today="Model.Today" Date="Date" /></div>
+    }
+    foreach (var pair in Model.CookOnce.Accepted.Where(Has))
+    {
+        <div class="cook-once cook-once--line cook-once__offer">
+            <span class="t-small">@CookOnceText.Accepted(pair, Entry.Id, Model.Today)</span>
+            <PlanForm Action="/mise/plan/cook-once/undo" Date="Date">
+                <input type="hidden" name="later" value="@pair.Later.EntryId" />
+                <Button Size="UiSize.Sm" Variant="ButtonVariant.Ghost" aria-label="@($"Undo: {CookOnceText.Accepted(pair, Entry.Id, Model.Today)}")">Undo</Button>
+            </PlanForm>
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public PlanModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public MealEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+
+    private bool Has(CookOncePair pair) => pair.First.EntryId == Entry.Id || pair.Later.EntryId == Entry.Id;
+}

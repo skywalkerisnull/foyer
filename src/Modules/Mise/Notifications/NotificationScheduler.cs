@@ -198,11 +198,12 @@ public sealed class NotificationScheduler(MiseDbContext db, Listeners listeners,
             (grams, doneness) = (roast.Grams, roast.Doneness);
         }
 
-        var input = new CookPlanInput(recipe, profile, mealServings + meal.ExtraToFreeze, grams, doneness, serve, null, now, IngredientPicking.Load(meal.Picks)) { Heats = HeatingUp.Of(settings) };
+        var later = (await servings.LaterAsync([meal.Id], ct))[meal.Id].Sum(m => m.Servings);
+        var input = new CookPlanInput(recipe, profile, Math.Min(100, mealServings + meal.ExtraToFreeze + later), grams, doneness, serve, null, now, IngredientPicking.Load(meal.Picks)) { Heats = HeatingUp.Of(settings) };
         if (CookPlanner.Validate(input).Count > 0) return null;
         try
         {
-            var (dishes, _) = await CookPlanSource.DishesAsync(db, meal.Id, liked, ct);
+            var (dishes, _) = await CookPlanSource.DishesAsync(db, servings, meal.Id, liked, ct);
             var each = mealServings > 0 ? mealServings : recipe.Servings;
             input = input with { Days = MealParts.Days(settings, zone, null) };
             List<CookPlanInput> others = [.. dishes.Select(d => CookPlanSource.Input(input, d, each))];

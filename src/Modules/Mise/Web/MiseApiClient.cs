@@ -183,6 +183,19 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<MealEntry>(HttpMethod.Post, $"mise/v1/meal-entries/{Uri.EscapeDataString(id)}:extraToFreeze",
             new SetMealEntryExtraToFreezeRequest { ExtraToFreeze = extraToFreeze }, ct);
 
+    /// <summary>What could be cooked once for two of these days, and what was accepted (ADR-0013).</summary>
+    public Task<ListCookOnceResponse> ListCookOnceAsync(string startDate, string endDate, CancellationToken ct = default) =>
+        SendAsync<ListCookOnceResponse>(HttpMethod.Get, $"mise/v1/cook-once?startDate={Uri.EscapeDataString(startDate)}&endDate={Uri.EscapeDataString(endDate)}", null, ct);
+
+    public async Task<CookOncePair> AcceptCookOnceAsync(string firstId, string laterId, string etag, CancellationToken ct = default) =>
+        (await SendAsync<AcceptCookOnceResponse>(HttpMethod.Post, "mise/v1/cook-once:accept", new AcceptCookOnceRequest { FirstEntryId = firstId, LaterEntryId = laterId, Etag = etag }, ct)).Pair;
+
+    public Task UndoCookOnceAsync(string laterId, CancellationToken ct = default) =>
+        SendAsync<UndoCookOnceResponse>(HttpMethod.Post, "mise/v1/cook-once:undo", new UndoCookOnceRequest { LaterEntryId = laterId }, ct);
+
+    public Task DeclineCookOnceAsync(string firstId, string laterId, CancellationToken ct = default) =>
+        SendAsync<DeclineCookOnceResponse>(HttpMethod.Post, "mise/v1/cook-once:decline", new DeclineCookOnceRequest { FirstEntryId = firstId, LaterEntryId = laterId }, ct);
+
     public async Task<IReadOnlyList<FreezerBatch>> ListFreezerBatchesAsync(bool includeEmpty = false, CancellationToken ct = default) =>
         (await SendAsync<ListFreezerBatchesResponse>(HttpMethod.Get, "mise/v1/freezer-batches" + (includeEmpty ? "?includeEmpty=true" : ""), null, ct)).Batches;
 
@@ -435,9 +448,9 @@ public sealed class MiseApiClient(HttpClient http)
         SendAsync<CookSession>(HttpMethod.Post, $"{Session(id)}/timers/{Uri.EscapeDataString(timerId)}:stop",
             new StopCookTimerRequest { SessionId = id, TimerId = timerId }, ct);
 
-    public Task<CookSession> FinishCookSessionAsync(string id, bool markCooked, int freeze, int perContainer, string part, string note, CancellationToken ct = default) =>
+    public Task<CookSession> FinishCookSessionAsync(string id, bool markCooked, int freeze, int perContainer, string part, string note, CancellationToken ct = default, bool laterNotFrozen = false) =>
         SendAsync<CookSession>(HttpMethod.Post, $"mise/v1/cook-sessions/{Uri.EscapeDataString(id)}:finish",
-            new FinishCookSessionRequest { Id = id, MarkCooked = markCooked, FreezePortions = freeze, FreezePortionsPerContainer = perContainer, FreezePart = part, Note = note }, ct);
+            new FinishCookSessionRequest { Id = id, MarkCooked = markCooked, FreezePortions = freeze, FreezePortionsPerContainer = perContainer, FreezePart = part, Note = note, LaterNotFrozen = laterNotFrozen }, ct);
 
     private static string Session(string id) => $"mise/v1/cook-sessions/{Uri.EscapeDataString(id)}";
 

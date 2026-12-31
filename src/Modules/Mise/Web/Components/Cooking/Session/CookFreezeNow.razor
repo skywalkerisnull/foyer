@@ -1,0 +1,16 @@
+@* What to freeze the moment the food is plated up (ADR-0013): said here, on the last step, as there's no reminder later. *@
+@if (Model.FreezeNow.Count > 0)
+{
+    <div class="cook-freeze-now" id="@Id">
+        <Icon Name="IconName.Freezer" Size="20" />
+        <div>
+            <b>Freeze now, as you plate up</b>
+            <ul>@foreach (var what in Model.FreezeNow){<li>@CookText.ToFreeze(what)</li>}</ul>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
+    [Parameter] public string Id { get; set; } = "freeze-now";
+}

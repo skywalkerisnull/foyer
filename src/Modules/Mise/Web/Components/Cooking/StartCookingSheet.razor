@@ -234,6 +234,7 @@
                               DecreaseLabel="One fewer to freeze" IncreaseLabel="One more to freeze" />
                 @if (Model.Errors.TryGetValue("extra", out var extraError)) { <p class="field__error" role="alert">@extraError</p> }
             }
+            @if (Model.LaterText is { } later) { <p class="field__hint" id="start-later">@later, cooked with it.</p> }
         </div>
 
         @if (Model.Profile is { } profile && profile.Timings.Count > 0)

@@ -1,0 +1,107 @@
+syntax = "proto3";
+
+package mise.plans.v1;
+
+import "google/api/annotations.proto";
+import "mise/plans/v1/plans.proto";
+
+option csharp_namespace = "Mise.Contracts.Plans.V1";
+
+// Cooking one recipe once when it's on the plan twice within reach: the later meal becomes leftovers of the first, so it's bought for and
+// cooked together. Offers are worked out by fixed rules on each read. Any member may read them; changing the plan needs its permission.
+service CookOnceService {
+  // What could be cooked once, and what has been and can still be undone, where either meal is from start_date to end_date.
+  // Days before today have none.
+  rpc ListCookOnce(ListCookOnceRequest) returns (ListCookOnceResponse) {
+    option (google.api.http) = {get: "/v1/cook-once"};
+  }
+
+  // Makes the later meal leftovers of the first, or nothing: FAILED_PRECONDITION when either meal has changed since the offer was read.
+  rpc AcceptCookOnce(AcceptCookOnceRequest) returns (AcceptCookOnceResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-once:accept"
+      body: "*"
+    };
+  }
+
+  // Puts the later meal back as it was before it was accepted. FAILED_PRECONDITION once either is cooked or being cooked.
+  rpc UndoCookOnce(UndoCookOnceRequest) returns (UndoCookOnceResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-once:undo"
+      body: "*"
+    };
+  }
+
+  // Doesn't offer this pair again. The plan stays as it is.
+  rpc DeclineCookOnce(DeclineCookOnceRequest) returns (DeclineCookOnceResponse) {
+    option (google.api.http) = {
+      post: "/v1/cook-once:decline"
+      body: "*"
+    };
+  }
+}
+
+// One of the two meals.
+message CookOnceMeal {
+  string entry_id = 1;
+  // Its day, as YYYY-MM-DD.
+  string date = 2;
+  MealSlot slot = 3;
+  // How many it serves by itself.
+  int32 servings = 4;
+  // The meal it's served with, when it's a dish; else empty.
+  string with_title = 5;
+}
+
+// The same recipe on two days, cooked once.
+message CookOncePair {
+  string recipe_id = 1;
+  string recipe_title = 2;
+  // The meal it's cooked for.
+  CookOnceMeal first = 3;
+  // The meal that's leftovers of it, or would be.
+  CookOnceMeal later = 4;
+  // Whether the later is past the days leftovers keep in the fridge (mise.fridge_days), so it's frozen as the first is plated up.
+  bool freeze = 5;
+  // What AcceptCookOnce is given back, so that it's only accepted as it was read. Empty for one already accepted.
+  string etag = 6;
+}
+
+message ListCookOnceRequest {
+  // The first day, as YYYY-MM-DD.
+  string start_date = 1;
+  // The last day, as YYYY-MM-DD: at most 62 days on.
+  string end_date = 2;
+}
+
+message ListCookOnceResponse {
+  // By the first meal's date. None while mise.offer_cook_once is off.
+  repeated CookOncePair offers = 1;
+  // What was accepted and can still be undone.
+  repeated CookOncePair accepted = 2;
+}
+
+message AcceptCookOnceRequest {
+  string first_entry_id = 1;
+  string later_entry_id = 2;
+  // The offer's etag.
+  string etag = 3;
+}
+
+message AcceptCookOnceResponse {
+  // As it is now.
+  CookOncePair pair = 1;
+}
+
+message UndoCookOnceRequest {
+  string later_entry_id = 1;
+}
+
+message UndoCookOnceResponse {}
+
+message DeclineCookOnceRequest {
+  string first_entry_id = 1;
+  string later_entry_id = 2;
+}
+
+message DeclineCookOnceResponse {}

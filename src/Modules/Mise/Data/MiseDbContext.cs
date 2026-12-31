@@ -6,6 +6,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
 {
     public DbSet<RecipeEntity> Recipes => Set<RecipeEntity>();
     public DbSet<MealEntryEntity> MealEntries => Set<MealEntryEntity>();
+    public DbSet<CookOnceEntity> CookOnce => Set<CookOnceEntity>();
     public DbSet<MealVoteEntity> MealVotes => Set<MealVoteEntity>();
     public DbSet<ShoppingCheckEntity> ShoppingChecks => Set<ShoppingCheckEntity>();
     public DbSet<ShoppedWeekEntity> ShoppedWeeks => Set<ShoppedWeekEntity>();
@@ -486,7 +487,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
         model.Entity<CookSessionEntity>(e =>
         {
             e.ToTable("cook_sessions", t => t.HasCheckConstraint("ck_cook_sessions_inputs",
-                "servings BETWEEN 1 AND 100 AND extra_to_freeze BETWEEN 0 AND 100 AND state IN (1, 2)"
+                "servings BETWEEN 1 AND 100 AND extra_to_freeze BETWEEN 0 AND 100 AND later_servings BETWEEN 0 AND 100 AND state IN (1, 2)"
                 + " AND NOT (serve_time IS NOT NULL AND start_time IS NOT NULL)"));
             e.HasKey(s => s.Id);
             e.Property(s => s.Id).HasColumnName("id");
@@ -495,6 +496,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.MealEntryId).HasColumnName("meal_entry_id");
             e.Property(s => s.Servings).HasColumnName("servings");
             e.Property(s => s.ExtraToFreeze).HasColumnName("extra_to_freeze");
+            e.Property(s => s.LaterServings).HasColumnName("later_servings").HasDefaultValue(0);
             e.Property(s => s.WeightGrams).HasColumnName("weight_grams");
             e.Property(s => s.Doneness).HasColumnName("doneness");
             e.Property(s => s.ServeTime).HasColumnName("serve_time");
@@ -685,6 +687,21 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(x => x.DoneBy).HasColumnName("done_by");
             e.HasOne<MealEntryEntity>().WithMany(m => m.Parts).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<PersonEntity>().WithMany().HasForeignKey(x => x.DoneBy).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        model.Entity<CookOnceEntity>(e =>
+        {
+            e.ToTable("cook_once", t => t.HasCheckConstraint("ck_cook_once_state", "state IN (1, 2)"));
+            e.HasKey(c => new { c.LaterEntryId, c.FirstEntryId });
+            e.Property(c => c.LaterEntryId).HasColumnName("later_entry_id");
+            e.Property(c => c.FirstEntryId).HasColumnName("first_entry_id");
+            e.Property(c => c.State).HasColumnName("state");
+            e.PrimitiveCollection(c => c.Picks).HasColumnName("picks").HasColumnType("text[]");
+            e.Property(c => c.SaidBy).HasColumnName("said_by").HasMaxLength(200).IsRequired();
+            e.Property(c => c.SaidAt).HasColumnName("said_at");
+            // What was said goes with either meal.
+            e.HasOne<MealEntryEntity>().WithMany().HasForeignKey(c => c.LaterEntryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<MealEntryEntity>().WithMany().HasForeignKey(c => c.FirstEntryId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<WeekChangeEntity>(e =>

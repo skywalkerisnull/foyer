@@ -3,6 +3,7 @@ using Mise.Contracts.Cooking.V1;
 using Mise.Contracts.Plans.V1;
 using Mise.Contracts.Recipes.V1;
 using Mise.Server.Data;
+using Mise.Server.Plans;
 using Mise.Server.Recipes;
 
 namespace Mise.Server.Cooking;
@@ -48,7 +49,7 @@ public static class CookPlanSource
     /// cooked with that weight, its doneness and its guide; the rest come back as <c>LeftOut</c> (their titles). Each dish's picks
     /// are its own, unless <paramref name="overrides"/> names it (<c>dish_picks</c>: one naming no dish of the meal is ignored).
     /// </summary>
-    public static async Task<(IReadOnlyList<PlanDish> Dishes, IReadOnlyList<string> LeftOut)> DishesAsync(MiseDbContext db, Guid mealEntryId, Doneness liked, CancellationToken ct,
+    public static async Task<(IReadOnlyList<PlanDish> Dishes, IReadOnlyList<string> LeftOut)> DishesAsync(MiseDbContext db, MealServings servings, Guid mealEntryId, Doneness liked, CancellationToken ct,
         IEnumerable<DishPicks>? overrides = null)
     {
         var given = new Dictionary<Guid, IngredientPicks?>();
@@ -56,16 +57,19 @@ public static class CookPlanSource
         var rows = await db.MealEntries.AsNoTracking()
             .Where(m => m.WithEntryId == mealEntryId && m.RecipeId != null && !m.Cooked && m.Kind == (short)MealKind.Recipe && m.Status == (short)MealEntryStatus.Planned)
             .OrderBy(m => m.Course).ThenBy(m => m.PlacedAt).ThenBy(m => m.CreatedAt).ThenBy(m => m.Id)
-            .Select(m => new { m.Id, m.RecipeId, m.ServingsOverride, m.Picks, m.WeightGrams, m.Doneness }).ToListAsync(ct);
+            .Select(m => new { m.Id, m.RecipeId, m.ServingsOverride, m.Picks, m.WeightGrams, m.Doneness, m.ExtraToFreeze }).ToListAsync(ct);
+        var later = await servings.LaterAsync([.. rows.Select(r => r.Id)], ct);
         var dishes = new List<PlanDish>();
         var leftOut = new List<string>();
         foreach (var row in rows)
         {
             if (await LoadAsync(db, row.RecipeId!.Value, ct) is not { } source) continue;
+            // Cooked on top of what's eaten with this meal: what's frozen, and its leftovers on later days.
+            var more = row.ExtraToFreeze + later[row.Id].Sum(m => m.Servings);
             var picks = given.TryGetValue(row.Id, out var p) ? p : IngredientPicking.Load(row.Picks);
-            if (!CookPlanner.NeedsWeight(source.Recipe)) dishes.Add(new PlanDish(row.Id, source.Recipe, null, row.ServingsOverride, picks, 0, Doneness.Unspecified));
+            if (!CookPlanner.NeedsWeight(source.Recipe)) dishes.Add(new PlanDish(row.Id, source.Recipe, null, row.ServingsOverride, picks, 0, Doneness.Unspecified, more));
             else if (Plans.MealRoasts.Stored(row.WeightGrams, row.Doneness, source.Profile, liked) is { } roast)
-                dishes.Add(new PlanDish(row.Id, source.Recipe, source.Profile, row.ServingsOverride, picks, roast.Grams, roast.Doneness));
+                dishes.Add(new PlanDish(row.Id, source.Recipe, source.Profile, row.ServingsOverride, picks, roast.Grams, roast.Doneness, more));
             else leftOut.Add(source.Recipe.Title);
         }
 
@@ -76,7 +80,7 @@ public static class CookPlanSource
     /// <paramref name="each"/>), picks, and (a roast dish) its own guide, weight and doneness.</summary>
     public static CookPlanInput Input(CookPlanInput main, PlanDish dish, int each) => main with
     {
-        Recipe = dish.Recipe, Profile = dish.Profile, Servings = dish.Servings ?? Batches.Servings(dish.Recipe, each), WeightGrams = dish.WeightGrams, Doneness = dish.Doneness, Picks = dish.Picks,
+        Recipe = dish.Recipe, Profile = dish.Profile, Servings = dish.Cooked(Batches.Servings(dish.Recipe, each)), WeightGrams = dish.WeightGrams, Doneness = dish.Doneness, Picks = dish.Picks,
     };
 
     /// <summary>The most <c>extra_dishes</c> one cook takes.</summary>
@@ -131,5 +135,10 @@ public static class CookPlanSource
 /// <param name="Profile">Its roast guide, when it is a roast cooked with its stored weight; null otherwise.</param>
 /// <param name="Servings">Typed for the dish; null: the meal's.</param>
 /// <param name="WeightGrams">Its stored weight when its recipe asks for one; 0 otherwise.</param>
+/// <param name="More">Cooked on top of those eating: its extra to freeze, and its leftovers on later days.</param>
 /// <param name="EntryId">Its planned meal; empty for one of a request's <c>extra_dishes</c>.</param>
-public sealed record PlanDish(Guid EntryId, Recipe Recipe, RoastProfile? Profile, int? Servings, IngredientPicks? Picks, int WeightGrams, Doneness Doneness);
+public sealed record PlanDish(Guid EntryId, Recipe Recipe, RoastProfile? Profile, int? Servings, IngredientPicks? Picks, int WeightGrams, Doneness Doneness, int More = 0)
+{
+    /// <summary>How many it's cooked for, <paramref name="each"/> eating with the meal unless some were typed.</summary>
+    public int Cooked(int each) => Math.Min(100, (Servings ?? each) + More);
+}
