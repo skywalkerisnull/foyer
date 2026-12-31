@@ -47,7 +47,8 @@ services:
       Foyer__Settings__Ignore: ${FOYER_SETTINGS_IGNORE:-}
       Auth__ClientCertificatePath: /etc/foyer/certs/entra.pfx
       Coles__Enabled: "true"
-      Coles__SearchPartner: ""
+      # Whose name Mise's product search asks under. Empty, there's none, and "Find on Coles" opens Coles' own site.
+      Coles__SearchPartner: ${COLES_SEARCH_PARTNER:-}
       # Who push services contact: the site, never a person.
       Push__Subject: ${FOYER_URL:?the address people open Foyer at, with https}
       # The one machine whose word is taken for who is asking and over what.

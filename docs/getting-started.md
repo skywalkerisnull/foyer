@@ -29,7 +29,7 @@ For your home, also:
 
 - A computer that stays on. A small server or a NAS that runs Docker will do
 - A domain name you control. A phone needs `https` for notifications and for the app, and signing in needs an address that doesn't change
-- An account with a sign-in provider that speaks OpenID Connect. This guide uses Microsoft Entra ID
+- An account with a sign-in provider that speaks OpenID Connect. This guide has steps for Microsoft Entra ID, and for Keycloak, which you can run yourself
 
 ## Look round with a made-up family
 
@@ -151,9 +151,37 @@ In the [Entra admin centre](https://entra.microsoft.com), signed in as somebody 
 7. **App roles.** Add two, for users and groups, with the values `parent` and `child`. Those exact words are what Foyer looks for. A `parent` is what Foyer calls an adult.
 8. **Enterprise applications, Foyer.** Under **Properties**, set **Assignment required** to yes. Under **Users and groups**, add each person with their role. Nobody else can sign in.
 
+#### With Keycloak
+
+[Keycloak](https://www.keycloak.org) is free and runs on your own server, so nobody outside your home knows who signs in. Tried with version 26.4 and made-up people on one computer, without `https`: signing in, an adult, a child, somebody with no role, staying signed in, a role taken away, and signing out.
+
+You need a Keycloak that your phones and Foyer's container can both open at the same `https` address, such as `https://auth.home.example`.
+
+1. Put your own address in the ready-made settings, from the folder with Foyer's code:
+
+   ```bash
+   sed 's#https://foyer.home.example#https://foyer.your-domain.example#g' deploy/keycloak/foyer-realm.json > foyer-realm.json
+   ```
+
+2. In Keycloak's admin pages, choose **Create realm** and give it that file. It makes a realm called `foyer` with one client, `foyer`, and the roles `parent` and `child`. A `parent` is what Foyer calls an adult.
+3. **Users.** Add each person with a first name and a password, and give them one of the two roles under **Role mapping**. Nobody without one gets past the door.
+4. **Clients, foyer, Credentials.** Copy the client secret into `.env`, never into the code.
+
+In `.env`, step 5's lines are then:
+
+| Line | Value |
+|---|---|
+| `FOYER_AUTH_AUTHORITY` | `https://auth.home.example/realms/foyer` |
+| `FOYER_AUTH_CLIENT_ID` | `foyer` |
+| `FOYER_AUTH_AUDIENCE` | `foyer-api` |
+| `FOYER_AUTH_SCOPE` | `profile` |
+| `FOYER_FIRST_IN`, `FOYER_RUN_BY` | The user name in Keycloak, such as `alex` |
+
+It uses a client secret, so it also needs the `docker-compose.override.yml` and the two lines in `.env` at the end of the next section.
+
 #### With another provider
 
-**Not tried** with a real one. Foyer uses the ordinary code flow with PKCE, so any provider should do that gives it:
+**Not tried** with any but the two above. Foyer uses the ordinary code flow with PKCE, so any OpenID Connect provider should do that gives it:
 
 - its settings at `<authority>/.well-known/openid-configuration`, over `https`
 - a client that may come back to `/signin-oidc` and `/signout-callback-oidc`
@@ -193,7 +221,7 @@ Open `/srv/foyer/.env`. It says what each line is. For this guide:
 | `FOYER_FIRST_IN` | The name you sign in with, such as `alex@home.example`. You need it to open Prospera |
 | `FOYER_RUN_BY` | The same, if you want to change the server's own limits from its pages |
 
-Product search and trolley links for Coles are on in `docker-compose.yml`. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
+Links that fill a trolley at Coles are on in `docker-compose.yml`. Mise's own product search is off: it asks under a partner's name, `COLES_SEARCH_PARTNER`, and needs that partner to have agreed. Outside Australia, set `Coles__Enabled: "false"` in `docker-compose.override.yml`.
 
 Start it:
 
@@ -265,7 +293,7 @@ What each needs to begin:
 
 If you add these later, each has its own page:
 
-- Lumen and its language model: [deploy/lumen.md](../deploy/lumen.md). It costs money if a company runs the model, and it sends that company what's looked up to answer you
+- Lumen, the assistant, and its language model: [deploy/lumen.md](../deploy/lumen.md). Foyer talks to every model through a [LiteLLM](https://docs.litellm.ai) gateway: the one you have already, or the one in `docker-compose.yml`. Which company or model is behind it is your choice, one on your own computer included. It costs money if a company runs the model, and it sends that company what's looked up to answer you
 - The camera and the baby's room: [deploy/feeding/README.md](../deploy/feeding/README.md)
 - An AI assistant of your own, such as Claude: [assistants.md](assistants.md). It gets only what each person allows. Not yet tried with a real Entra ID
 - Microsoft 365 calendars and Home Assistant: **Connections**, in Foyer. For Microsoft 365, the registration also needs the redirect address `https://foyer.home.example/connections/microsoft-365/callback` and the delegated Graph permission `Calendars.Read`. **Not tried** for this guide

@@ -10,7 +10,7 @@ In French, *foyer* is the hearth, the home and the household. In English it's th
 
 ## Who it's for
 
-One household, of adults and children, with somebody in it who doesn't mind a terminal. You need a computer that stays on, Docker, and a sign-in provider such as Entra ID. There's no hosted version, and nothing to buy.
+One household, of adults and children, with somebody in it who doesn't mind a terminal. You need a computer that stays on, Docker, and a sign-in provider such as Entra ID or Keycloak. There's no hosted version, and nothing to buy.
 
 It was made for a family in Australia, and shows it: tax in the forecast is Australia's, seasons are the southern ones, and shopping links go to Coles. The rest works elsewhere, but nobody has tried it there.
 
@@ -114,7 +114,7 @@ Everything in these pictures is made up.
 - It was made in 2026 and is used by very few homes. Keep backups, and expect rough edges.
 - One household for each installation.
 - English only.
-- Signing in has been used with Entra ID. Other OpenID Connect providers should work, but only a stand-in for one has been tried.
+- Signing in is used every day with Entra ID, and has been tried with Keycloak. Other OpenID Connect providers should work, but nobody has tried them.
 - Bank feeds, from two companies in Australia, are new. Files from the bank are the surer way.
 - There's no ready-made image to download: you build it, with one command.
 - Nobody promises support.

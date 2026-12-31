@@ -11,13 +11,16 @@ public sealed record FiguresOf(Span Days, Span Apart, string Source);
 /// <summary>What a starting plant came with, looked up again. Only what the family left as it was is ever offered another.</summary>
 public static class PlantFigures
 {
-    /// <summary>What would change, each null when it wouldn't. Null when nothing would.</summary>
+    /// <summary>What the source says when there's none.</summary>
+    public const string None = "none found";
+
+    /// <summary>What would change, each null when it wouldn't. Null when nothing would. Nobody is offered an empty distance for one they can plan with.</summary>
     /// <param name="oldDays">It still has the days it first came with.</param>
     /// <param name="oldApart">The same of its spacing.</param>
     public static (Span? Days, Span? Apart)? Instead(Span days, bool oldDays, Span apart, bool oldApart, FiguresOf? known)
     {
         if (known is null) return null;
-        Span? d = oldDays && days != known.Days ? known.Days : null, a = oldApart && apart != known.Apart ? known.Apart : null;
+        Span? d = oldDays && days != known.Days ? known.Days : null, a = oldApart && known.Apart.From is not null && apart != known.Apart ? known.Apart : null;
         return d is null && a is null ? null : (d, a);
     }
 

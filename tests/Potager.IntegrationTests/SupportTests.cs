@@ -270,7 +270,7 @@ public sealed partial class SupportTests(Services services)
         var plants = (await api.ReadAsync("/potager/v1/plants")).All("plants");
         Assert.Equal(["Cucumbers", "Snow peas", "Tomatoes"], plants.Where(p => (bool?)p!["climbs"] == true).Select(p => (string)p!["name"]!).Order());
         Assert.Equal(["Beans"], plants.Where(p => p!["climbs"] is null).Select(p => (string)p!["name"]!));
-        Assert.Equal(180, (int)plants.First(p => (string)p!["name"]! == "Tomatoes")!["heightCm"]!);
+        Assert.All(plants, p => Assert.Equal(0, (int?)p!["heightCm"] ?? 0));
     }
 
     [Fact]

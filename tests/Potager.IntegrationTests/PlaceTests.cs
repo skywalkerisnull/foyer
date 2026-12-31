@@ -141,7 +141,7 @@ public sealed partial class PlaceTests(Services services)
         // Asked about one spot, that comes first, with how many go there.
         guide = await api.ReadAsync($"/potager/v1/planting-guide?bed_id={bed}&x_cm=200&y_cm=50");
         Assert.Equal("160 0 80 120", Words(guide.All("free")[0]!["patch"]));
-        Assert.All(guide.All("plants").Where(p => p!["plant"]!["spacingFromCm"] is not null), p =>
+        Assert.All(guide.All("plants").Where(p => (int?)p!["plant"]!["spacingFromCm"] > 0), p =>
         {
             var apart = (int)p!["plant"]!["spacingFromCm"]!;
             Assert.Equal(Math.Max(1, 80 / apart) * Math.Max(1, 120 / apart), (int)p["fits"]!);

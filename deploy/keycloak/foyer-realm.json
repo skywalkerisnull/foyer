@@ -1,0 +1,50 @@
+{
+  "realm": "foyer",
+  "displayName": "Foyer",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "ssoSessionIdleTimeout": 2592000,
+  "ssoSessionMaxLifespan": 15552000,
+  "roles": {
+    "realm": [
+      { "name": "parent", "description": "An adult in Foyer" },
+      { "name": "child", "description": "A child in Foyer" }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "foyer",
+      "name": "Foyer",
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "rootUrl": "https://foyer.home.example",
+      "redirectUris": ["https://foyer.home.example/signin-oidc"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://foyer.home.example/signout-callback-oidc",
+        "frontchannel.logout.url": "https://foyer.home.example/signout-oidc"
+      },
+      "frontchannelLogout": true,
+      "protocolMappers": [
+        {
+          "name": "roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "config": { "claim.name": "roles", "jsonType.label": "String", "multivalued": "true", "id.token.claim": "true", "access.token.claim": "true" }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": { "included.custom.audience": "foyer-api", "id.token.claim": "false", "access.token.claim": "true" }
+        }
+      ]
+    }
+  ]
+}
