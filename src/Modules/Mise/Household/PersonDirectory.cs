@@ -13,9 +13,6 @@ namespace Mise.Server.Household;
 /// </summary>
 public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISettings settings)
 {
-    // Serialises claiming across requests and instances, so two first sign-ins can't take the same person.
-    private const long ClaimLock = 0x4d697365_50656f70; // "MisePeop"
-
     /// <summary>The OIDC subject of a sign-in, or null when it carries none.</summary>
     public static string? SubjectOf(ClaimsPrincipal user) => PersonClaims.Read(user)?.Subject;
 
@@ -44,7 +41,8 @@ public sealed class PersonDirectory(MiseDbContext db, TimeProvider clock, ISetti
     private async Task<PersonEntity> ClaimAsync(SignIn signIn, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({ClaimLock})", ct);
+        // One at a time across requests and instances, so two first sign-ins can't take the same person.
+        await db.TakeTurnAsync("mise.claim-person", ct);
 
         var people = await db.People.ToListAsync(ct);
         if (people.FirstOrDefault(p => p.Subject == signIn.Subject) is { } linked)

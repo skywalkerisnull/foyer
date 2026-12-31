@@ -127,6 +127,7 @@ public class ProductLinksApiTests(MiseFixture fixture)
         // Needing more sends only the difference; asked to, it sends the lot.
         await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date = saturday, slot = "MEAL_SLOT_LUNCH", recipeId = recipe, servings = 4 }, Ct));
         Assert.EndsWith("=7654321_2", Text(await ReadAsync(await SendAsync(parent)), "url"));
+        Assert.Equal(("7654321", 4), Line(Assert.Single((await TrolleyAsync(parent))!["sent"]!.AsArray())!));
         Assert.EndsWith("=7654321_4", Text(await ReadAsync(await SendAsync(parent, again: true)), "url"));
 
         // Children only look, and the flag off means nothing about it.

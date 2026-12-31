@@ -98,9 +98,13 @@ public sealed class CookHelpStore(MiseDbContext db, CookHelpSecrets secrets, IMo
             .ExecuteUpdateAsync(d => d.SetProperty(x => x.State, CookHelpDraftEntity.Failed).SetProperty(x => x.Problem, CookHelpWords.MayBeDone), ct);
     }
 
-    /// <summary>Counts one more question, unless they've had enough. In one go, so several at once can't all be the last.</summary>
-    public async Task<bool> TakeAsync(Guid person, DateOnly day, CancellationToken ct) => await db.Database.ExecuteSqlAsync(
-        $"INSERT INTO cook_help_uses AS u (person_id, day, asked) VALUES ({person}, {day}, 1) ON CONFLICT (person_id, day) DO UPDATE SET asked = u.asked + 1 WHERE u.asked < {settings.Get(MiseSettings.CookQuestions)}", ct) == 1;
+    /// <summary>Counts one more question, unless they've had enough. The limit is checked as it's added to, so several at once can't all be the last.</summary>
+    public async Task<bool> TakeAsync(Guid person, DateOnly day, CancellationToken ct)
+    {
+        var most = settings.Get(MiseSettings.CookQuestions);
+        await db.InsertMissingAsync(new CookHelpUseEntity { PersonId = person, Day = day }, ct);
+        return await db.CookHelpUses.Where(u => u.PersonId == person && u.Day == day && u.Asked < most).ExecuteUpdateAsync(u => u.SetProperty(x => x.Asked, x => x.Asked + 1), ct) == 1;
+    }
 
     public Task GiveBackAsync(Guid person, DateOnly day, CancellationToken ct) => db.CookHelpUses.Where(u => u.PersonId == person && u.Day == day && u.Asked > 0).ExecuteUpdateAsync(u => u.SetProperty(x => x.Asked, x => x.Asked - 1), ct);
 

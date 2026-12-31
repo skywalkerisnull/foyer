@@ -12,6 +12,7 @@ public sealed partial class RawSqlTests
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
         ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "LISTEN and NOTIFY, on a connection kept open to hear them",
         ["Modules/Feeding.Module/Api/Kept.cs"] = "how much room the tables take is known only to PostgreSQL",
+        ["Modules/Mise/Plans/WeekStartGrpcService.cs"] = "how long to wait for a lock is PostgreSQL's setting",
     };
 
     // Written before ADR-0021, and to be moved to EF Core. Only ever shorter.
@@ -44,20 +45,6 @@ public sealed partial class RawSqlTests
         "Foyer.Host/Notifications/VapidKeys.cs",
         "Foyer.Host/Parts/PartsStore.cs",
         "Foyer.Host/Weather/WeatherStore.cs",
-
-        "Modules/Mise/Coles/ProductCache.cs",
-        "Modules/Mise/Cooking/CookSessionStore.cs",
-        "Modules/Mise/Cooking/Help/CookHelpGrpcService.cs",
-        "Modules/Mise/Cooking/Help/CookHelpStore.cs",
-        "Modules/Mise/Cooking/KitchenTimerGrpcService.cs",
-        "Modules/Mise/Cooking/KitchenTimerNews.cs",
-        "Modules/Mise/Household/PeopleGrpcService.cs",
-        "Modules/Mise/Household/PersonDirectory.cs",
-        "Modules/Mise/Plans/MealPlanGrpcService.cs",
-        "Modules/Mise/Plans/MealServings.cs",
-        "Modules/Mise/Plans/WeekRule.cs",
-        "Modules/Mise/Plans/WeekStartGrpcService.cs",
-        "Modules/Mise/Products/ProductLinkGrpcService.cs",
 
         "Modules/Prospera/Accounts/AccountGrpcService.cs",
         "Modules/Prospera/Assistant/AssistantAgreements.cs",

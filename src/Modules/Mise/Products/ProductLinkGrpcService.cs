@@ -53,7 +53,7 @@ public sealed class ProductLinkGrpcService(MiseDbContext db, TimeProvider clock,
         var other = IngredientNames.Plain((await FindAsync(request.LinkId, ct)).Ingredient);
         if (request.NotSame)
         {
-            await db.Database.ExecuteSqlAsync($"INSERT INTO products_not_same (ingredient, other) VALUES ({ingredient}, {other}) ON CONFLICT DO NOTHING", ct);
+            await db.InsertMissingAsync(new ProductNotSameEntity { Ingredient = ingredient, Other = other }, ct);
         }
         else
         {

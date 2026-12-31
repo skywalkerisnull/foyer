@@ -124,19 +124,23 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
     private async Task ReconcileAsync(List<MealEntryEntity> entries, CancellationToken ct)
     {
         if (entries.Count == 0) return;
-        var eating = await ResolveAsync(entries, ct);
         // Batches locked in one order, so two changes at once can't deadlock or both take the last portion.
-        var batchIds = entries.Select(e => e.FreezerBatchId!.Value).Distinct().Order().ToList();
-        var left = new Dictionary<Guid, int>();
-        foreach (var batchId in batchIds)
+        // A batch that's gone has nothing left to give, and nowhere to put portions back.
+        var batchIds = entries.Select(e => e.FreezerBatchId!.Value).Distinct().ToList();
+        var left = await db.FreezerBatches.Where(b => batchIds.Contains(b.Id)).OrderBy(b => b.Id).ForUpdate()
+            .Select(b => new { b.Id, b.Portions }).ToDictionaryAsync(b => b.Id, b => b.Portions, ct);
+
+        // Another change of who's eating may have had them until now, so what each meal holds and who's there are as they are once they're held.
+        var ids = entries.Select(e => e.Id).ToList();
+        var now = await AdjustableFreezerMeals().AsNoTracking().Where(m => ids.Contains(m.Id)).Select(m => new { m.Id, m.FreezerBatchId, m.PortionsTaken }).ToDictionaryAsync(m => m.Id, ct);
+        entries = [.. entries.Where(e => now.TryGetValue(e.Id, out var its) && its.FreezerBatchId == e.FreezerBatchId)];
+        foreach (var entry in entries)
         {
-            var portions = await db.Database
-                .SqlQuery<int>($"SELECT portions AS \"Value\" FROM freezer_batches WHERE id = {batchId} FOR UPDATE")
-                .ToListAsync(ct);
-            // A batch that's gone has nothing left to give, and nowhere to put portions back.
-            if (portions.Count == 1) left[batchId] = portions[0];
+            var portions = db.Entry(entry).Property(e => e.PortionsTaken);
+            portions.OriginalValue = portions.CurrentValue = now[entry.Id].PortionsTaken;
         }
 
+        var eating = await ResolveAsync(entries, ct);
         var moved = false;
         foreach (var entry in entries.OrderBy(e => e.Date).ThenBy(e => e.Slot).ThenBy(e => e.CreatedAt).ThenBy(e => e.Id))
         {

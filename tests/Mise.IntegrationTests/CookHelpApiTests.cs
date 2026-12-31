@@ -288,6 +288,25 @@ public sealed class CookHelpApiTests(MiseFixture fixture) : IClassFixture<MiseFi
     }
 
     [Fact]
+    [Setting("mise.cook_questions")]
+    public async Task Many_asked_at_once_stop_at_the_number_a_day()
+    {
+        await SetAsync("mise.cook_questions", "3");
+        using var eager = await ClientAsync("parent", "Asker of many");
+        await OkAsync(await AskAsync(eager, await CookAsync(), "Too wet?"));
+        using var scope = host.Services.CreateScope();
+        var person = await scope.ServiceProvider.GetRequiredService<MiseDbContext>().People.Where(p => p.SubjectName == "Asker of many").Select(p => p.Id).SingleAsync(Ct);
+        // A day with no row yet, so they're all adding the first too.
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(2);
+        var let = await Task.WhenAll(Enumerable.Range(0, 12).Select(async _ =>
+        {
+            using var own = host.Services.CreateScope();
+            return await own.ServiceProvider.GetRequiredService<CookHelpStore>().TakeAsync(person, day, Ct);
+        }));
+        Assert.Equal(3, let.Count(x => x));
+    }
+
+    [Fact]
     [Setting("mise.cook_help_daily")]
     public async Task The_home_has_a_number_a_day_too()
     {

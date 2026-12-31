@@ -17,7 +17,6 @@ public sealed partial class ProductCache(MiseDbContext db, IProductSearch search
     /// usually kept only a day, in case the search was having a bad one.
     /// </summary>
     private TimeSpan Fresh(bool found) => TimeSpan.FromDays(settings.Get(found ? MiseSettings.ProductsKept : MiseSettings.NothingKept, Whom.Platform));
-    private const long SaveLock = 0x4d69_7365_5072_6f64; // "MiseProd"
 
     public async Task<IReadOnlyList<FoundProduct>> SearchAsync(string words, CancellationToken ct)
     {
@@ -55,7 +54,7 @@ public sealed partial class ProductCache(MiseDbContext db, IProductSearch search
         const short store = (short)Store.Coles;
         var now = clock.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({SaveLock})", ct); // two searches can find the same new product
+        await db.TakeTurnAsync("mise.products-found", ct); // two searches can find the same new product
         await db.ProductSearches.Where(s => s.Words == key).ExecuteDeleteAsync(ct);
 
         var codes = found.Select(p => p.Stockcode).ToList();
