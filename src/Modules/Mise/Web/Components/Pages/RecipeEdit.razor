@@ -173,6 +173,8 @@ else
     private string? importError;
     private string? saveError;
     private string? photoError;
+    /// <summary>The recipe as it's saved now; null for a new one.</summary>
+    private Recipe? existing;
     private IReadOnlyList<RecipePhoto> photos = [];
     private IReadOnlyDictionary<string, string> fieldErrors = new Dictionary<string, string>();
     private IReadOnlyList<RoastProfile> roastProfiles = [];
@@ -186,7 +188,7 @@ else
     {
         Import ??= new();
         roastProfiles = await Api.ListRoastProfilesAsync();
-        var existing = IsNew ? null : await Api.GetRecipeAsync(Id!);
+        existing = IsNew ? null : await Api.GetRecipeAsync(Id!);
         photos = existing?.Photos ?? [];
         if (Form is null)
         {
@@ -233,7 +235,7 @@ else
     /// </summary>
     private async Task<bool> KeepPhotosAsync()
     {
-        if (IsNew || !HttpContext.Request.HasFormContentType) return true;
+        if (existing is null || !HttpContext.Request.HasFormContentType) return true;
         var posted = await HttpContext.Request.ReadFormAsync(HttpContext.RequestAborted);
         for (var i = 0; i < Form!.Steps.Count; i++)
         {
@@ -245,17 +247,10 @@ else
                 photoError = await RecipePhotoEndpoints.TryAsync(async () =>
                 {
                     var content = await RecipePhotoEndpoints.ReadAsync(file, HttpContext.RequestAborted);
-                    RecipePhoto photo;
-                    try
-                    {
-                        photo = await Api.AddRecipePhotoAsync(Id!, row.Was, "", id, content);
-                    }
-                    catch (ApiValidationException e) when (row.Was > 0 && e.Fields.ContainsKey("step_number"))
-                    {
-                        // Somebody took that step out meanwhile. It's this row's once the form is saved.
-                        photo = await Api.AddRecipePhotoAsync(Id!, 0, "", id, content);
-                    }
-
+                    // Of the step whose row it was chosen in, wherever that row is by now, or of none: never of another.
+                    var step = row.In(existing) ?? throw new ApiValidationException(row.Was == 0 ? StepsEditor.SaveFirst
+                        : "Somebody else has changed this recipe, so its photo wasn't added. Open the recipe again and add it there.", new Dictionary<string, string>());
+                    var photo = await Api.AddRecipePhotoAsync(Id!, step, "", id, content);
                     if (!row.PhotoIds.Contains(photo.Id)) row.PhotoIds.Add(photo.Id);
                     photos = [.. photos.Where(p => p.Id != photo.Id), photo];
                 }) is { } why ? $"Step {i + 1}: {why}" : photoError;

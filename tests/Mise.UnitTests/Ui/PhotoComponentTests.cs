@@ -114,7 +114,10 @@ public class PhotoComponentTests
         var root = await UiRenderer.RenderAsync<StepsEditor>(new Dictionary<string, object?> { ["Form"] = form, ["TakesPhotos"] = true, ["Photos"] = new[] { Photo("s", 2) } });
         Assert.Equal("s", root.QuerySelector("input[name='Form.Steps[1].PhotoIds[0]']")!.GetAttribute("value"));
         Assert.Equal("2", root.QuerySelector("input[name='Form.Steps[1].Was']")!.GetAttribute("value"));
-        Assert.Equal(2, root.QuerySelectorAll("input[type=file][name='Form.Steps[1].NewPhoto']").Length);
+        Assert.Equal("Add a photo of step 2", Assert.Single(root.QuerySelectorAll("input[type=file][name='Form.Steps[1].NewPhoto']")).GetAttribute("aria-label"));
+        // Not at the new row at the end, which says why once.
+        Assert.Equal(2, root.QuerySelectorAll("input[type=file]").Length);
+        Assert.Equal(1, root.TextContent.Split("Save the recipe first to add photos to new steps.").Length - 1);
         Assert.Equal("/mise/recipe-photos/s/small", Assert.Single(root.QuerySelectorAll("img")).GetAttribute("src"));
 
         form.Command = "delete:1";

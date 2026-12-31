@@ -90,8 +90,10 @@ public class RecipePhotoJourneyTests(E2eFixture fixture)
         await ShootAsync(page, $"add-{at}");
 
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
-        await page.Locator("#steps-editor").ScrollIntoViewIfNeededAsync();
+        await page.Locator("#steps-editor").EvaluateAsync("e => e.scrollIntoView({ block: 'start' })");
         await NotSidewaysAsync(page);
+        var press = (await page.Locator("label:has(#step-1-photo)").BoundingBoxAsync())!;
+        Assert.True(press.Height >= 44 && press.Width >= 44, $"\"Add photo\" is {press.Width} by {press.Height}.");
         await ShootAsync(page, $"editor-{at}");
     }
 
@@ -192,7 +194,7 @@ public class RecipePhotoJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey");
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
         await page.FillAsync("#title", title + " typed");
-        await page.SetInputFilesAsync("#step-2-choose", Photo);
+        await page.SetInputFilesAsync("#step-2-photo", Photo);
         await Expect(page.Locator("li.steps-editor__row:nth-child(2) img[data-photo]")).ToHaveCountAsync(1);
         await Expect(page.Locator("#title")).ToHaveValueAsync(title + " typed");
 
@@ -209,6 +211,75 @@ public class RecipePhotoJourneyTests(E2eFixture fixture)
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator(".recipe-photos__main img")).ToBeVisibleAsync();
         await Expect(page.Locator(".alert", new() { HasTextString = "with the photos of the dish now" })).ToBeVisibleAsync();
+    }
+
+    /// <summary>Steps added, moved and removed and not saved yet: a photo is still of the step it was pressed at.</summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_photo_is_of_the_step_it_was_pressed_at_whatever_was_moved_before_saving(bool javaScript, bool saved)
+    {
+        var (id, title) = await RecipeAsync();
+        var page = await fixture.SignInAsync("aubrey", javaScript: javaScript, width: 320, height: 640);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
+        await page.FillAsync("#step-4", "Eat it hot.");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Move step 4 up" }).ClickAsync();
+        await Expect(page.Locator("#step-3")).ToHaveValueAsync("Eat it hot.");
+        // Not in the recipe yet, so there's nothing for a photo to be of.
+        await Expect(page.Locator("#step-3-photo")).ToHaveCountAsync(0);
+        await Expect(page.GetByText("Save the recipe first to add photos to new steps.")).ToHaveCountAsync(1);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Delete step 1" }).ClickAsync();
+        await Expect(page.Locator("#step-1")).ToHaveValueAsync("Rest the dough until it has doubled.");
+        await Expect(page.Locator("#step-3")).ToHaveValueAsync("Cook it in a hot pan.");
+
+        await page.SetInputFilesAsync("#step-3-photo", Photo);
+        if (!javaScript) await page.ClickAsync("#step-3-send");
+        await Expect(page.Locator("li.steps-editor__row:nth-child(3) img[data-photo]")).ToHaveCountAsync(1);
+        await Expect(page.Locator("#steps-editor img[data-photo]")).ToHaveCountAsync(1);
+        await NotSidewaysAsync(page);
+        if (javaScript) await page.Locator("#steps-editor").EvaluateAsync("e => e.scrollIntoView({ block: 'start' })"); else await page.Locator("#step-3").HoverAsync();
+        // The chips and the buttons beside each other, never one on another.
+        foreach (var row in await page.Locator("li.steps-editor__row").AllAsync())
+        {
+            var actions = (await row.Locator(".steps-editor__actions").BoundingBoxAsync())!;
+            foreach (var chip in await row.Locator(".rule:visible").AllAsync())
+            {
+                var box = (await chip.BoundingBoxAsync())!;
+                Assert.True(box.Y + box.Height <= actions.Y || box.X + box.Width <= actions.X, "A chip is under the buttons.");
+                Assert.InRange(box.Height, 1, 36);
+            }
+        }
+
+        await ShootAsync(page, $"editor-moved-320x640-{(javaScript ? "script" : "without-script")}");
+        if (saved)
+        {
+            await page.ClickAsync("button:has-text('Save recipe')");
+            await Expect(page.Locator("h1")).ToHaveTextAsync(title);
+        }
+
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
+        await Expect(page.Locator("li:has(a.photo-link)", new() { HasTextString = "Cook it in a hot pan." })).ToHaveCountAsync(1);
+        await Expect(page.Locator("a.photo-link")).ToHaveCountAsync(1);
+        await Expect(page.Locator(".recipe-photos")).ToHaveCountAsync(0);
+    }
+
+    [Fact]
+    public async Task Somebody_elses_change_never_puts_a_photo_on_another_step()
+    {
+        var (id, title) = await RecipeAsync();
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
+        using var api = await fixture.ApiClientAsync("parent");
+        (await api.PutAsJsonAsync($"/mise/v1/recipes/{id}", new { title, servings = 4, method = new[] { new { text = "Weigh it all out." }, new { text = "Mix the flour and water." }, new { text = "Cook it on a griddle." } } }, Ct)).EnsureSuccessStatusCode();
+        await page.SetInputFilesAsync("#step-3-photo", Photo);
+        await Expect(page.Locator("#step-photo-error")).ToContainTextAsync("Somebody else has changed this recipe");
+        await page.SetInputFilesAsync("#step-1-photo", Photo);
+        await Expect(page.Locator("li.steps-editor__row:nth-child(1) img[data-photo]")).ToHaveCountAsync(1);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}");
+        await Expect(page.Locator("li:has(a.photo-link)", new() { HasTextString = "Mix the flour and water." })).ToHaveCountAsync(1);
+        await Expect(page.Locator("a.photo-link, .recipe-photos")).ToHaveCountAsync(1);
     }
 
     [Fact]
@@ -249,7 +320,7 @@ public class RecipePhotoJourneyTests(E2eFixture fixture)
 
         // For a step, from the editor.
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{id}/edit");
-        await page.SetInputFilesAsync("#step-1-choose", Photo);
+        await page.SetInputFilesAsync("#step-1-photo", Photo);
         await page.ClickAsync("#step-1-send");
         await Expect(page.Locator("li.steps-editor__row:nth-child(1) img[data-photo]")).ToHaveCountAsync(1);
         await page.ClickAsync("button:has-text('Save recipe')");

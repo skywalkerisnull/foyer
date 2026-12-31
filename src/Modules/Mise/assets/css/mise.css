@@ -635,11 +635,12 @@ dialog.panel-dialog { overflow: hidden; }
 .steps-editor__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); }
 .steps-editor__head > .t-h2 { margin: 0; }
 .steps-editor__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.steps-editor__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "num text text" ". rule actions";
+.steps-editor__row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "num text text" "rule rule rule" "photos photos actions";
   align-items: center; gap: var(--s2) var(--s3); padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
 .steps-editor__row > .method__num { grid-area: num; }
 .steps-editor__text { grid-area: text; }
-.steps-editor__row > .rule-picker { grid-area: rule; }
+.steps-editor__rules { grid-area: rule; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); min-width: 0; }
+.steps-editor__add-photo { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s2); min-width: 0; }
 .steps-editor__actions { grid-area: actions; display: flex; gap: var(--s1); justify-content: flex-end; }
 .steps-editor__add { align-self: flex-start; }
 /* "Sounds like it waits 2 to 3 days in the fridge": offered under a step, never done by itself. */
@@ -683,6 +684,7 @@ dialog.panel-dialog { overflow: hidden; }
 }
 @media (min-width: 64rem) {
   .steps-editor__row { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "num text rule actions"; }
+  .steps-editor__row > .steps-editor__photos { grid-area: auto / 2 / auto / -1; }
   .rule-picker { position: relative; }
   .rule-picker[open] > .rule-picker__body { position: absolute; top: 100%; right: 0; width: 24rem; margin-top: var(--s1); padding: var(--s4);
     border: 1.5px solid var(--border); border-radius: var(--r-md); }
@@ -1335,10 +1337,11 @@ a.board__day:hover { background: var(--surface); } a.board__day--today:hover { b
 .photo-file { position: relative; }
 .photo-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 .photo-file:has(input:focus-visible) { outline: 3px solid var(--outline); outline-offset: 2px; }
+.photo-file--quiet { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; border-radius: var(--r-pill); }
 .photo-busy { display: none; margin: 0; font-weight: 680; }
 :is(.is-busy, .htmx-request) > .photo-busy { display: block; }
 .is-busy .photo-file { opacity: .55; pointer-events: none; }
-.steps-editor__photos { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+.steps-editor__photos { grid-area: photos; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
 .steps-editor__photos .photo-link img { height: 56px; }
 /* A camera to take one with is on a phone or a tablet. */
 @media not (pointer: coarse) { .photo-file--camera { display: none; } }

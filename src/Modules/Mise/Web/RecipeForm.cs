@@ -220,9 +220,23 @@ public sealed class StepRow
 {
     public string Text { get; set; } = "";
     /// <summary>The photos of the step: they go where it goes.</summary>
-    public List<string> PhotoIds { get; set; } = [];
+    public List<string> PhotoIds { get; set => field = value ?? []; } = []; // the form says null for a list it wasn't sent
     /// <summary>Which step of the recipe as it's saved this was when the form was opened, from 1; 0 for a new one. A photo added here is of that step until the form is saved.</summary>
     public int Was { get; set; }
+    /// <summary>What that step said, to know it by if somebody else has changed the recipe meanwhile.</summary>
+    public string WasText { get; set => field = value ?? ""; } = "";
+
+    /// <summary>Whether a photo can be added to it here: it has words and is in the recipe as it's saved.</summary>
+    public bool TakesPhotos => Was > 0 && !string.IsNullOrWhiteSpace(Text);
+
+    /// <summary>Which step of <paramref name="saved"/> this is, from 1; null when that can't be told, or it isn't there.</summary>
+    public int? In(Recipe saved)
+    {
+        if (Was < 1) return null;
+        static string Words(string text) => text.ReplaceLineEndings("\n").Trim();
+        var same = Enumerable.Range(1, saved.Method.Count).Where(n => Words(saved.Method[n - 1].Text) == Words(WasText)).ToList();
+        return same.Contains(Was) ? Was : same.Count == 1 ? same[0] : null;
+    }
     public StepTimingKind Rule { get; set; } = StepTimingKind.None;
     /// <summary>Fixed: the timer's minutes. Blank is sent as 0, which the API refuses with the step's number.</summary>
     public int? Minutes { get; set; }
@@ -255,6 +269,7 @@ public sealed class StepRow
             Text = step.Text,
             PhotoIds = [.. step.PhotoIds],
             Was = was,
+            WasText = step.Text,
             Appliance = step.Appliance,
             Celsius = step.Appliance != Appliance.Unspecified && step.Celsius > 0 ? step.Celsius : null,
         };

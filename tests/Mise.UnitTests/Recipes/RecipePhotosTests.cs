@@ -129,6 +129,33 @@ public class RecipePhotosTests
         Assert.Equal([1, 0], form.Steps.Select(s => s.Was));
     }
 
+    /// <summary>The form's binding gives a list or words it wasn't sent as null.</summary>
+    [Fact]
+    public void A_row_posted_without_photos_has_none()
+    {
+        var row = new StepRow { Text = "Mix.", PhotoIds = null!, WasText = null! };
+        Assert.Empty(row.PhotoIds);
+        Assert.Equal("", row.WasText);
+        Assert.Empty(row.ToStep().PhotoIds);
+    }
+
+    [Fact]
+    public void A_photo_is_of_the_step_its_row_was_whatever_became_of_either()
+    {
+        static Recipe Said(params string[] steps) => new() { Method = { steps.Select(text => new RecipeStep { Text = text }) } };
+        var row = new StepRow { Text = "Rest it somewhere warm.", Was = 2, WasText = "Rest." };
+        Assert.Equal(2, row.In(Said("Mix.", "Rest.")));
+        // Somebody else has put one before it, reworded it, taken it out, or there are two of it.
+        Assert.Equal(3, row.In(Said("Warm the bowl.", "Mix.", "Rest.")));
+        Assert.Null(row.In(Said("Mix.", "Rest overnight.")));
+        Assert.Null(row.In(Said("Mix.")));
+        Assert.Null(row.In(Said("Rest.", "Mix.", "Rest.")));
+        Assert.Equal(2, row.In(Said("Rest.", "Rest.")));
+        // New, or with no words: not offered one.
+        Assert.Null(new StepRow { Text = "Rest.", WasText = "Rest." }.In(Said("Rest.")));
+        Assert.Equal([true, false, false], new[] { row, new StepRow { Text = "Rest." }, new StepRow { Text = " ", Was = 1 } }.Select(r => r.TakesPhotos));
+    }
+
     [Theory]
     [InlineData("/mise/cook/sessions/0190b0a0-0000-7000-8000-000000000001?step=3", true)]
     [InlineData("/mise/cook/sessions/0190b0a0-0000-7000-8000-000000000001/finish?step=3", true)]

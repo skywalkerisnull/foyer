@@ -162,7 +162,8 @@
       if (to && to !== "false" && new URL(to, location.href).href !== location.href) location.assign(to); else location.reload();
       return;
     }
-    if (d.elt && (d.elt.id === "cook-live" || d.elt.matches("[data-photo-form]"))) kept = keepFinishForm(d.target);
+    // Whoever asked: the finish page's photo sheet answers here too, and d.elt is then the sheet's own place.
+    kept = keepFinishForm(d.target);
     if (root()) keepScroll(root());
   });
 

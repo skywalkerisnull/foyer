@@ -23,10 +23,22 @@
                 <div class="steps-editor__text field">
                     <label class="sr-only" for="@($"step-{n}")">Step @n</label>
                     <input type="hidden" name="@($"Form.Steps[{index}].Was")" value="@row.Was" />
+                    <input type="hidden" name="@($"Form.Steps[{index}].WasText")" value="@row.WasText" />
                     @for (var p = 0; p < row.PhotoIds.Count; p++) { <input type="hidden" name="@($"Form.Steps[{index}].PhotoIds[{p}]")" value="@row.PhotoIds[p]" /> }
                     <input id="@($"step-{n}")" class="input" type="text" name="@($"Form.Steps[{index}].Text")" value="@row.Text" maxlength="4000" />
                 </div>
-                <RulePicker Index="index" Row="row" Profile="Profile" HasGuide="HasGuide" />
+                <div class="steps-editor__rules">
+                    <RulePicker Index="index" Row="row" Profile="Profile" HasGuide="HasGuide" />
+                    @if (TakesPhotos && row.TakesPhotos)
+                    {
+                        <div class="steps-editor__add-photo" data-step-photos data-photo-side="@Settings.Get(MiseSettings.RecipePhotoSide)">
+                            <input type="hidden" name="@NewPhotoId(index)" value="@Guid.CreateVersion7()" />
+                            <label class="photo-file photo-file--quiet"><span class="rule rule--add"><Icon Name="IconName.Camera" Size="14" />Add photo</span><input type="file" name="@NewPhoto(index)" id="@($"step-{n}-photo")" aria-label="@($"Add a photo of step {n}")" accept="@CookHelpBody.Accepts" /></label>
+                            <button type="submit" class="btn btn--ghost btn--sm photo-send" name="Form.Command" value="@($"photo:{index}")" formnovalidate id="@($"step-{n}-send")" @attributes="Htmx">Add it</button>
+                            <span class="photo-busy t-small" role="status">Sending your photo…</span>
+                        </div>
+                    }
+                </div>
                 <div class="steps-editor__actions">
                     @if (index > 0)
                     {
@@ -38,18 +50,13 @@
                     }
                     <IconButton Icon="IconName.Trash" Label="@($"Delete step {n}")" Small="true" name="Form.Command" value="@($"delete:{index}")" formnovalidate @attributes="Htmx" />
                 </div>
-                @if (TakesPhotos)
+                @if (Photos.Where(p => row.PhotoIds.Contains(p.Id)).ToList() is { Count: > 0 } its)
                 {
-                    <div class="steps-editor__photos" data-step-photos data-photo-side="@Settings.Get(MiseSettings.RecipePhotoSide)">
-                        @foreach (var photo in Photos.Where(p => row.PhotoIds.Contains(p.Id)))
+                    <div class="steps-editor__photos">
+                        @foreach (var photo in its)
                         {
                             <span class="photo-link" data-photo-box><img src="@PhotoLinks.Small(photo)" width="@photo.SmallWidth" height="@photo.SmallHeight" alt="@(photo.Caption.Length > 0 ? photo.Caption : $"Photo of step {n}")" loading="lazy" decoding="async" data-photo /></span>
                         }
-                        <input type="hidden" name="@NewPhotoId(index)" value="@Guid.CreateVersion7()" />
-                        <PhotoFile Name="@NewPhoto(index)" Id="@($"step-{n}-take")" Text="@($"Take a photo of step {n}")" Camera="true" Small="true" />
-                        <PhotoFile Name="@NewPhoto(index)" Id="@($"step-{n}-choose")" Text="@($"Add a photo of step {n}")" Small="true" />
-                        <button type="submit" class="btn btn--ghost btn--sm photo-send" name="Form.Command" value="@($"photo:{index}")" formnovalidate id="@($"step-{n}-send")" @attributes="Htmx">Add it</button>
-                        <span class="photo-busy t-small" role="status">Sending your photo…</span>
                     </div>
                 }
                 @if (row.Rule is StepTimingKind.None or StepTimingKind.Fixed && LongWaitPhrases.In(row.Text) is { } wait)
@@ -63,7 +70,7 @@
         }
     </ol>
     <p class="t-small muted">Timer rules: None; Fixed (a set number of minutes); Per kg (minutes per kg plus extra, from the weight entered at Start cooking); Roast guide (the recipe's roast guide works out every stage); Long wait (hours or days with nothing to do, so the plan spreads the recipe over its days).</p>
-    <p class="t-small muted">@(TakesPhotos ? "A photo is kept as soon as it's added. To change or remove one, open it from the recipe." : "Once the recipe is saved, its steps can have photos.")</p>
+    <p class="t-small muted">@if (Form.Steps.Any(s => s.TakesPhotos)) { <text>A photo is kept as soon as it's added. To change or remove one, open it from the recipe. </text> }@if (Form.Steps.Any(s => s.Was == 0)) { <text>@SaveFirst</text> }</p>
     <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="add" formnovalidate class="steps-editor__add" @attributes="Htmx">Add a step</Button>
     <StepAmounts Ingredients="IngredientParser.ParseLines(RecipeForm.Lines(Form.IngredientsText))" StepCount="Form.Steps.Count" Step="Form.AmountStep ?? 0" />
 </section>
@@ -83,6 +90,9 @@
     [Parameter] public IReadOnlyList<RecipePhoto> Photos { get; set; } = [];
     /// <summary>Why a photo couldn't be kept.</summary>
     [Parameter] public string? PhotoError { get; set; }
+
+    /// <summary>A step that isn't in the recipe yet has nothing a photo could be of.</summary>
+    internal const string SaveFirst = "Save the recipe first to add photos to new steps.";
 
     /// <summary>What a step's photo is posted as, and the id it's to be kept under, so one sent twice is kept once.</summary>
     internal static string NewPhoto(int index) => $"Form.Steps[{index}].NewPhoto";
