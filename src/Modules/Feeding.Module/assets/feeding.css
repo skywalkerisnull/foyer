@@ -274,7 +274,6 @@
 .app:has(>header>.kid-who[data-colour=blue]){--kid:light-dark(#1271e3,#8eb9fe)}.app:has(>header>.kid-who[data-colour=pink]){--kid:light-dark(#cc359b,#fb8bbe)}.app:has(>header>.kid-who[data-colour=green]){--kid:light-dark(#128107,#0d9317)}.app:has(>header>.kid-who[data-colour=plum]){--kid:light-dark(#86248f,#c74dce)}
 .app:has(>header>.kid-who[data-colour=teal]){--kid:light-dark(#004c57,#62fae1)}.app:has(>header>.kid-who[data-colour=olive]){--kid:light-dark(#4d4300,#a9b42a)}.app:has(>header>.kid-who[data-colour=navy]){--kid:light-dark(#0f3cc6,#048cff)}.app:has(>header>.kid-who[data-colour=slate]){--kid:light-dark(#626970,#7e8288)}
 .app:has(>header>.kid-who[data-colour]){--ground:color-mix(in srgb,var(--kid) 12%,light-dark(#f3f5f4,#0f1211));--surface:color-mix(in srgb,var(--kid) 4%,light-dark(#fff,#191d1b));--kid-bar:color-mix(in srgb,var(--kid) 22%,light-dark(#f3f5f4,#0f1211))}
-.app:has(>header>.kid-who[data-colour])>header>:is(.menu,.tools,.kid-who){position:relative}
 .app:has(>header>.kid-who[data-colour])::before{content:"";grid-area:1/1/2/-1;background:var(--kid-bar)}
 .app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current]){color:var(--ink)}
 /* The name stands where the part's did; its picture still opens the other parts. */
