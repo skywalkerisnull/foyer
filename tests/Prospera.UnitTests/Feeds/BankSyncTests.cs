@@ -59,7 +59,16 @@ public sealed class BankSyncTests
         var read = await new BankSyncProvider(bank, TimeProvider.System, heard).ReadAsync(Access, Account, From, To, Ct);
 
         Assert.Equal(8, read.Rows.Count);
+        Assert.Equal(["ZQFOOD", "ZQFOOD", "ZQFUEL", null, null, null, null, null], read.Rows.OrderByDescending(r => r.AmountCents).Select(r => r.Category));
         Assert.Equal(["BankSync gave 8 payments, 3 of them in one of 2 categories of its own, and 2 with a category that isn't a word."], heard.Said);
+    }
+
+    [Fact]
+    public async Task A_payment_on_two_pages_is_one_whatever_kind_each_page_says_it_is()
+    {
+        const string Known = "\"pending\":false,\"currency\":\"AUD\"";
+        var read = await ReadAsync(Row("t1", "2026-11-05", "-1", more: Known + ",\"category\":\"ZQFOOD\""), Row("t1", "2026-11-05", "-1", more: Known + ",\"category\":\"ZQFUEL\""));
+        Assert.Single(read.Rows);
     }
 
     private sealed class Heard : Microsoft.Extensions.Logging.ILogger<BankSyncProvider>

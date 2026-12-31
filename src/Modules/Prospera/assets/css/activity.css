@@ -48,7 +48,7 @@
 .tx-list .tx-desc::after { content: ""; position: absolute; inset: 0; }   /* the row is the target; what can be pressed in it is above */
 .tx-list .tx-desc:focus-visible { outline: 0; }
 .tx-list .tx-desc:focus-visible::after { outline: 3px solid var(--c-focus); outline-offset: -1px; border-radius: var(--r-mark); }
-.tx-list :is(.tx-pick, .tx-cat, .tx-rule, .tx-for) { position: relative; z-index: 1; }
+.tx-list :is(.tx-pick, .tx-cat, .tx-may, .tx-rule, .tx-for) { position: relative; z-index: 1; }
 .tx-list .tx-amount { padding-top: var(--s-1); line-height: 1.3; }
 .tx-line { grid-area: line; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); min-height: var(--tap); min-width: 0; }
 .tx-list .tx-meta { align-items: center; gap: 0 var(--s-2); }
@@ -79,6 +79,10 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 .tx-choices > button { min-height: var(--tap); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; font-weight: var(--fw-medium); line-height: 1.2; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .tx-choices > button:hover { background: var(--c-sunken); }
 .tx-choices > button[aria-current] { background: var(--c-in-wash); color: var(--c-in); font-weight: var(--fw-bold); }
+.tx-may { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin: 0; padding: 0; }
+.tx-may > button { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap); padding: 0 var(--s-2); border: 1px solid var(--c-line); border-radius: var(--r-control); background: none; color: inherit; font: inherit; font-weight: var(--fw-medium); }
+.tx-may > button:hover { background: var(--c-sunken); }
+.tx-may .icon { width: 1rem; height: 1rem; }
 .tx-others { position: sticky; bottom: calc(-1 * var(--s-2)); display: flex; flex-wrap: wrap; margin: var(--s-1) calc(-1 * var(--s-2)) calc(-1 * var(--s-2)); padding: 0 var(--s-1); border-top: 1px solid var(--c-line); background: var(--c-raised); }
 .tx-others a { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap); padding: 0 var(--s-2); font-weight: var(--fw-medium); }
 .tx-others .icon { width: 1rem; height: 1rem; }

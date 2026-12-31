@@ -16,7 +16,7 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230120631_RuleCounts";
+    public override string LastMigrationId => "20261231095746_FeedCategories";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1226,6 +1226,11 @@ partial class ProsperaDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(96)
                     .HasColumnType("character varying(96)")
                     .HasColumnName("feed_id");
+
+                b.Property<string>("BankCategory")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)")
+                    .HasColumnName("bank_category");
 
                 b.Property<long?>("BankCents")
                     .HasColumnType("bigint")

@@ -67,7 +67,7 @@ internal sealed class BankSyncRows(DateOnly from, DateOnly to) : ProviderRows(Ba
         }
 
         var cents = Cents(row, "amount");
-        Take(id, Day(Text(row, "date")), cents, Words(row), IsDisputed(row, cents));
+        Take(id, Day(Text(row, "date")), cents, Words(row), IsDisputed(row, cents), Text(row, "category"));
     }
 
     private void CountCategory(JsonElement row)

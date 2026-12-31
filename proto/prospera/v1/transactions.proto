@@ -334,6 +334,9 @@ message Transaction {
   string may_be_transfer_with_account_id = 30;
   // Whether a bank feed brought it, and not a file. It can then be deleted by itself.
   bool is_fetched = 31;
+  // The id of the category it may belong in, going by the bank feed's own word for it. Only while it has no category, no rule chooses one and
+  // the household wants suggestions; otherwise empty. Nothing counts it: giving the transaction that category is a person's choice.
+  string suggested_category_id = 32;
 }
 
 // What decided which budget a purchase is for.

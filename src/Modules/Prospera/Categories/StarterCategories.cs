@@ -12,7 +12,7 @@ internal static class StarterCategories
         (CategoryKind.Income, "Income", ["Salary", "Interest", "Dividends", "Other income"]),
         (CategoryKind.Spending, "Home", ["Rent", "Rates", "Insurance", "Repairs"]),
         (CategoryKind.Spending, "Utilities", ["Electricity and gas", "Water", "Internet and phone"]),
-        (CategoryKind.Spending, "Food", ["Groceries", "Eating out"]),
+        (CategoryKind.Spending, "Food", ["Groceries", "Eating out", "Alcohol"]),
         (CategoryKind.Spending, "Transport", ["Fuel", "Public transport", "Tolls", "Registration and servicing"]),
         (CategoryKind.Spending, "Health", ["Medical", "Health insurance", "Fitness"]),
         (CategoryKind.Spending, "Personal", ["Clothing", "Personal grooming", "Hobbies", "Gifts"]),
