@@ -6,7 +6,8 @@ namespace Mise.Server.Recipes;
 
 internal static class RecipeMapping
 {
-    public static Recipe ToContract(this RecipeEntity e, bool includeDetail = true)
+    /// <param name="inches">Whether the home says pizza sizes in inches, for a dough whose steps say <c>{size}</c>.</param>
+    public static Recipe ToContract(this RecipeEntity e, bool includeDetail = true, bool inches = false)
     {
         var r = new Recipe
         {
@@ -27,6 +28,8 @@ internal static class RecipeMapping
             ShownAmounts = Batches.Shown((RecipeAmounts)e.Amounts, e.MakesQuantity),
             Equipment = (Equipment)e.Equipment,
             ShownEquipment = RecipeEquipment.Shown(e),
+            Bases = e.Bases,
+            BaseMm = e.BaseMm,
             OffersSides = Sides.Offered((SidesOffer)e.SidesOffer, (Course)e.Course, e.Tags),
             CreateTime = Timestamp.FromDateTimeOffset(e.CreatedAt),
             UpdateTime = Timestamp.FromDateTimeOffset(e.UpdatedAt),
@@ -43,7 +46,7 @@ internal static class RecipeMapping
             }));
             foreach (var step in e.Steps.OrderBy(s => s.Position))
             {
-                var shown = StepText.Show(step.Text, r.Ingredients);
+                var shown = StepText.Show(step.Text, r.Ingredients, size: e.BaseMm > 0 ? Plans.PizzaSize.Text(e.BaseMm, inches) : null, count: e.Bases);
                 r.Method.Add(new RecipeStep { Text = step.Text, ShownText = shown, Timing = ToTiming(step), Appliance = (Appliance)step.Appliance, Celsius = step.Appliance == 0 ? 0 : step.Celsius });
                 r.Steps.Add(shown);
             }
@@ -106,6 +109,7 @@ internal static class RecipeMapping
         e.MakesQuantity = Math.Round((decimal)r.MakesQuantity, 2);
         e.MakesUnit = r.MakesUnit.Trim();
         e.Amounts = (short)r.Amounts;
+        (e.Bases, e.BaseMm) = (r.Bases, r.BaseMm);
         e.Tags = r.Tags.Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().ToArray();
         e.Ingredients = r.Ingredients.Select((i, n) => new RecipeIngredientEntity
         {

@@ -11,5 +11,5 @@
     [Parameter, EditorRequired] public StartCookingModel Model { get; set; } = null!;
     [Parameter] public bool Open { get; set; }
 
-    private string Subtitle => $"{Model.Recipe.Title} · base recipe serves {Model.Recipe.Servings}";
+    private string Subtitle => Model.Pizza is not null ? $"{Model.Title} · {Model.Recipe.Title}" : $"{Model.Recipe.Title} · base recipe serves {Model.Recipe.Servings}";
 }

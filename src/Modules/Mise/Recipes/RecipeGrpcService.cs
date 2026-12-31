@@ -31,6 +31,8 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
                 || r.Ingredients.Any(i => EF.Functions.ILike(i.Name, pattern)));
         }
 
+        if (request.Doughs) query = query.Where(r => r.Bases > 0);
+
         var page = await query
             .OrderByDescending(r => r.UpdatedAt).ThenBy(r => r.Id)
             .Skip(offset).Take(pageSize + 1)
@@ -49,7 +51,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
     public override async Task<GetRecipeResponse> GetRecipe(GetRecipeRequest request, ServerCallContext context)
     {
         var entity = await LoadAsync(request.Id, tracking: false, context.CancellationToken);
-        return new GetRecipeResponse { Recipe = entity.ToContract() };
+        return new GetRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]
@@ -63,7 +65,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         entity.Apply(recipe);
         db.Recipes.Add(entity);
         await db.SaveChangesAsync(context.CancellationToken);
-        return new CreateRecipeResponse { Recipe = entity.ToContract() };
+        return new CreateRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]
@@ -85,7 +87,7 @@ public sealed partial class RecipeGrpcService(MiseDbContext db, RecipeImporter i
         entity.Apply(recipe, previousSteps);
         entity.UpdatedAt = clock.GetUtcNow();
         await db.SaveChangesAsync(context.CancellationToken);
-        return new UpdateRecipeResponse { Recipe = entity.ToContract() };
+        return new UpdateRecipeResponse { Recipe = entity.ToContract(inches: settings.Inches()) };
     }
 
     [Authorize(Policy = MisePolicies.Recipes)]

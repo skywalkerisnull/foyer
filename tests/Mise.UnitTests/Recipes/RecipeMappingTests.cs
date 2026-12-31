@@ -17,7 +17,7 @@ public class RecipeMappingTests
         {
             Title = "Pancakes", Description = "Fluffy", Servings = 3, PrepMinutes = 5, CookMinutes = 20, SourceUrl = "https://example.com/pancakes",
             RoastProfileId = Guid.NewGuid().ToString(), Batchable = true, Course = Course.Side, SidesOffer = SidesOffer.Yes, MakesQuantity = 12, MakesUnit = "pancakes",
-            Equipment = Equipment.FryingPan, Amounts = RecipeAmounts.Eaters,
+            Equipment = Equipment.FryingPan, Amounts = RecipeAmounts.Eaters, Bases = 4, BaseMm = 300,
             Ingredients = { new Ingredient { Name = "flour", Quantity = 2, Unit = "cup" } }, Tags = { "breakfast" },
             Method = { new RecipeStep { Text = "Whisk." } }, Steps = { "Whisk." },
         };

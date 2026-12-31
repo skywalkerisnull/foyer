@@ -3,6 +3,7 @@
 @inject NavigationManager Nav
 @inject TimeProvider Clock
 @inject IZones Zones
+@inject ISettings Settings
 
 @if (recipe is null)
 {
@@ -84,6 +85,7 @@ else
                     <noscript><Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button></noscript>
                 </form>
                 <div id="ingredients">
+                    @if (PizzaText.Bases(recipe, Factor, Settings.Inches()) is { } bases) { <p class="recipe__makes"><b>@bases</b></p> }
                     @if (MakesText.Of(recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
                     <IngredientList Ingredients="recipe.Ingredients" Factor="Factor" Warnings="eatersWarnings" Grouped="true" />
                 </div>
@@ -95,7 +97,7 @@ else
                 }
             </section>
 
-            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" />
+            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" Size="@(recipe.BaseMm > 0 ? PizzaSize.Text(recipe.BaseMm, Settings.Inches()) : null)" Bases="recipe.Bases" />
         </div>
 
         @* Phone (m-recipe): the sticky action bar above the tabs. *@

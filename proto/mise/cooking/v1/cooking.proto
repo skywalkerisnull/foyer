@@ -272,6 +272,8 @@ message GetCookPlanRequest {
   // (CookPlanPart.number); the ones before it are taken as done. 0 means the first the meal hasn't had done. start_time
   // is then when that part starts, and serve_time may be given with it, unless it's the last part.
   int32 start_part = 12;
+  // Leaves out the meal's dishes, as StartCookSession's own does. What the meal itself is (its pizzas, its picks) still counts.
+  bool only_this_recipe = 60;
 }
 
 // A recipe cooked alongside the main one that isn't a planned dish of its meal (GetCookPlan and
@@ -356,6 +358,26 @@ message CookPlan {
   // What cooking this leaves over and which recipes use it: the whites when only the yolks go in, or the yolks. Only
   // from GetCookPlan.
   repeated Leftover leftovers = 19;
+  // For a pizza meal, each kind with its toppings, which come after the dough's own ingredients. Empty otherwise. scale is
+  // then the dough's, by area, and servings says nothing about the amounts.
+  repeated CookPlanPizza pizzas = 20;
+  // For a pizza meal, how big each pizza is, in millimetres.
+  int32 pizza_mm = 21;
+  // That size as the home says it, with the other measure beside it: 30 cm (12").
+  string pizza_size = 22;
+}
+
+// One kind of pizza in a plan.
+message CookPlanPizza {
+  // What it's called.
+  string name = 1;
+  // How many of it.
+  int32 count = 2;
+  // Its toppings among the plan's ingredients, for all of them: the first (0-based), and how many lines there are.
+  int32 first_ingredient = 3;
+  int32 ingredient_count = 4;
+  // What goes on one, at the size being made.
+  repeated mise.recipes.v1.Ingredient each = 5;
 }
 
 // Something a cook leaves over, counted at the amounts being cooked.
@@ -475,4 +497,16 @@ message CookStep {
   int32 part = 14;
   // For a long wait, when it's over: the start of its dish's next part, or the serve time. minutes is 0, as it has no timer.
   google.protobuf.Timestamp wait_end_time = 15;
+  // For a pizza meal: what the step has to do with its toppings.
+  PizzaStep pizza_step = 16;
+}
+
+// What a pizza meal's step does with its toppings.
+enum PizzaStep {
+  // Nothing.
+  PIZZA_STEP_UNSPECIFIED = 0;
+  // "Get the toppings ready": the step Mise adds, whose ingredients are every pizza's toppings.
+  PIZZA_STEP_GET_READY = 1;
+  // The pizzas are topped in it, so each one's own list is wanted there.
+  PIZZA_STEP_TOP = 2;
 }

@@ -14,7 +14,7 @@ public class LayoutSweepTests(E2eFixture fixture, LayoutSweepTests.SweepRecipe r
     [
         "/mise/plan", "/mise/recipes", "/mise/recipes/new", "/mise/recipes/{id}", "/mise/recipes/{warned}", "/mise/recipes/{id}/edit", "/mise/recipes/{id}/prep",
         "/mise/recipes/{id}/prep?kg=2&start=1", "/mise/recipes/{id}/prep?when=now&kg=2&start=1", "/mise/cook", "/mise/what-can-we-make",
-        "/mise/pantry", "/mise/products", "/mise/products/new", "/mise/recipes/{id}/products", "/mise/freezer", "/mise/takeaway", "/mise/takeaway/new", "/mise/people", "/mise/people/new", "/mise/plan/{week}/add?date={today}&slot=3", "/mise/plan/{week}/day/{today}", "/mise/plan/{week}/out?date={today}&slot=3",
+        "/mise/pantry", "/mise/products", "/mise/products/new", "/mise/recipes/{id}/products", "/mise/freezer", "/mise/takeaway", "/mise/takeaway/new", "/mise/pizzas", "/mise/pizzas/new", "/mise/plan/{week}/pizza?date={today}&slot=3", "/mise/people", "/mise/people/new", "/mise/plan/{week}/add?date={today}&slot=3", "/mise/plan/{week}/day/{today}", "/mise/plan/{week}/out?date={today}&slot=3",
         "/mise/plan/entries/{entry}/didnt-happen?week={week}", "{session}", "{session}/steps", "{session}/ingredients", "{session}/finish", "{session}/timeline", "/mise/shopping", "/mise/roasts", "/mise/roasts/new", "/mise/more", "/denied", "/not-found",
     ];
 

@@ -221,6 +221,9 @@ button.row, .check-row { border: 0; font: inherit; text-align: left; width: 100%
 .switch { margin: 6px 0; }
 .switch-tap { display: inline-flex; align-items: center; min-height: 44px; }
 .kind-picker { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--s2); }
+/* With pizza there are six: one row where they fit, and two of three on a phone. */
+.kind-picker:has(> :nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (max-width: 479px) { .kind-picker:has(> :nth-child(6)) { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kind-picker:has(> :nth-child(6)) a { min-height: 64px; } }
 .kind-picker button { height: 84px; border-radius: var(--r-lg); border: 2px solid transparent; background: var(--surface); color: var(--ink);
   font: inherit; font-size: 14px; font-weight: 680; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
 .kind-picker button[aria-checked="true"] { background: var(--card); border-color: var(--outline); }
@@ -1197,6 +1200,37 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 .start-sheet__with-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .start-sheet__with-add { display: flex; align-items: flex-end; gap: var(--s3); flex-wrap: wrap; }
 .start-sheet__with-add > .field { flex: 1 1 220px; }
+/* A pizza night (ADR-0016): its page, its part of the day sheet, and its toppings while cooking. */
+.pizza-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pizza-list li { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; } .pizza-list .muted { font-size: 14px; }
+.pizza-section { display: flex; flex-direction: column; gap: var(--s3); align-items: flex-start; } .pizza-section > * { margin: 0; }
+.pizza-section > :is(.alert, .pizza-more, .pizza-list) { align-self: stretch; }
+.pizza-more > summary, .pizza-card__on > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; cursor: pointer; }
+.pizza-more > summary { font-weight: 680; } .pizza-more > .plan-form { padding-top: var(--s2); }
+.pizza-card__on > summary span { text-decoration: underline; text-underline-offset: 3px; min-width: 0; overflow-wrap: anywhere; }
+.pizza-form { max-width: 44rem; }
+.pizza-make, .pizza-give, .pizza-first, .pizza-shares { display: flex; flex-direction: column; gap: var(--s4); }
+.pizza-dough { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.pizza-much { align-items: start; grid-template-columns: minmax(0, 1fr) auto; } .pizza-much .field--stepper { flex-direction: column; align-items: flex-start; gap: 6px; }
+.pizza-kinds__head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s2); } .pizza-kinds__head > * { margin: 0; }
+.pizza-chosen { font-variant-numeric: tabular-nums; } .pizza-chosen--not { color: var(--danger); font-weight: 680; }
+.pizza-card { gap: var(--s2); }
+.pizza-card__head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2); }
+.pizza-card__on[open] > summary { margin-bottom: var(--s2); } .pizza-card__on .btn { margin-top: var(--s2); }
+.pizza-left { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); }
+.pizza-later { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s3); align-items: end; }
+.pizza-later > .field--stepper { grid-column: 1; flex-direction: column; align-items: flex-start; gap: 6px; } .pizza-later > .btn-icon { justify-self: end; }
+.kind-picker__pizza { margin: 0; }
+.cook-pizza__title { margin: var(--s2) 0 0; font-size: 15px; font-weight: 680; }
+.cook-pizzas { display: flex; flex-direction: column; gap: var(--s2); }
+.cook-pizzas__list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: var(--s2); }
+.cook-pizza { padding: var(--s3); border-radius: var(--r-md); background: var(--surface); overflow-wrap: anywhere; }
+.pizza-do { flex-direction: column; }
+@media (min-width: 62.5rem) {
+  .pizza-form { max-width: 88rem; display: grid; grid-template-columns: minmax(0, 1fr) 26rem; align-items: start; gap: var(--s4) var(--s6); }
+  .pizza-form > .alert { grid-column: 1 / -1; }
+  .pizza-make { grid-column: 1; } .pizza-give { grid-column: 2; position: sticky; top: 22px; }
+}
 .saved-dish { display: grid; grid-template-columns: minmax(0, 1fr) 10rem auto; align-items: center; gap: var(--s2) var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
 .saved-dish .check-line { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; }
 .saved-dish .check-line input { width: 22px; height: 22px; accent-color: var(--ink); }

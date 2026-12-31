@@ -1,0 +1,46 @@
+@* A pizza meal on the day sheet: its pizzas, who gets how many, and what's left over with a day to plan it for. Nothing is shown for
+   any other meal. Changing the pizzas is a page of its own (PlanPizza). *@
+@if (Entry.Pizza is { } meal)
+{
+    <section class="pizza-section" data-pizza="@Entry.Id" aria-label="Pizzas">
+        <PizzaList Meal="meal" />
+        <p class="t-small muted">@PizzaText.Made(meal): @PizzaText.Shared(meal). Dough: @(meal.DoughTitle.Length > 0 ? meal.DoughTitle : "its recipe is gone, so only the toppings are bought").</p>
+        @if (PizzaText.Short(meal) is { } tooFew) { <Alert Tone="AlertTone.Warn">@tooFew</Alert> }
+        @if (CanPlan && !Entry.Cooked)
+        {
+            <Button Href="@PizzaText.EditUrl(Entry)" Variant="ButtonVariant.Secondary" Icon="IconName.Edit">Change pizzas</Button>
+        }
+        @if (CanPlan && meal.Spare > 0 && Entry.Status == MealEntryStatus.Planned)
+        {
+            <details class="pizza-more">
+                <summary><Icon Name="IconName.Leftovers" Size="16" /><span>@(Entry.Leftovers.Count == 0 ? $"Plan the {(meal.Spare == meal.Made ? "" : "other ")}{meal.Spare}" : $"Plan the last {meal.Spare}")</span></summary>
+                <PlanForm Action="@($"/mise/plan/entries/{Entry.Id}/pizza-later")" Date="Date" class="form-stack">
+                    <div class="field-row">
+                        <SelectField Id="@($"pl-on-{Entry.Id}")" Name="on" Label="Day" Options="Days" />
+                        <SelectField Id="@($"pl-slot-{Entry.Id}")" Name="slot" Label="Meal" Options="Slots" Value="@(((int)MealSlot.Dinner).ToString())" />
+                    </div>
+                    @if (meal.Pizzas.Count(p => p.Left > 0) > 1)
+                    {
+                        <SelectField Id="@($"pl-which-{Entry.Id}")" Name="which" Label="Which" Options="Which(meal)" />
+                    }
+                    <InputStepper Id="@($"pl-count-{Entry.Id}")" Name="count" Label="How many" Value="meal.Spare" Min="1" Max="meal.Spare" DecreaseLabel="One fewer to reheat" IncreaseLabel="One more to reheat" />
+                    <div class="form-actions"><Button Variant="ButtonVariant.Secondary">Plan leftovers</Button></div>
+                </PlanForm>
+            </details>
+        }
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public MealEntry Entry { get; set; } = null!;
+    [Parameter, EditorRequired] public DateOnly Date { get; set; }
+    [Parameter] public PlanWays Ways { get; set; } = PlanWays.Usual;
+    [Parameter] public bool CanPlan { get; set; }
+
+    /// <summary>A day past the fridge's window says so, as in the add sheet.</summary>
+    private IReadOnlyList<SelectOption> Days => [.. Enumerable.Range(1, Ways.LeftoversLatest).Select(n => new SelectOption(Weeks.ToText(Date.AddDays(n)), MealText.DayAndDate(Date.AddDays(n)) + (n > Ways.Keeps ? " (freeze it when you plate up)" : "")))];
+
+    private static readonly IReadOnlyList<SelectOption> Slots = [.. PlanView.Slots.Select(s => new SelectOption(((int)s.Slot).ToString(System.Globalization.CultureInfo.InvariantCulture), s.Name))];
+
+    private static IReadOnlyList<SelectOption> Which(MealPizza meal) => [new("", "Any of them"), .. meal.Pizzas.Where(p => p.Left > 0).Select(p => new SelectOption(p.Name, $"{p.Name} ({p.Left} left)"))];
+}

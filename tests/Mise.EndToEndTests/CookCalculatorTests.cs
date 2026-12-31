@@ -372,6 +372,95 @@ public class CookCalculatorTests(E2eFixture fixture)
         await page.Context.CloseAsync();
     }
 
+    /// <summary>Pizza (ADR-0016): dough by area, the toppings' step where the server puts it, and sizes as the home says them.</summary>
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task The_phone_cooks_pizza_as_the_server_does(bool inches)
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        const int day = 1440;
+        Recipe Dough(int bases, int mm, params RecipeStep[] steps)
+        {
+            var dough = Recipe("", 0, 0, steps);
+            (dough.Title, dough.Bases, dough.BaseMm) = ("Slow dough", bases, mm);
+            return dough;
+        }
+
+        var doughs = new[]
+        {
+            Dough(4, 300, Step("Mix the {bread flour} and {yeast}.", StepTimingKind.Fixed, 20), Wait("Into the fridge.", 3 * day, 2 * day, 3 * day, "Make the dough"), Step("Divide into {count}, roll each to {size}.", StepTimingKind.Fixed, 20),
+                Step("Add the toppings."), Heat(Step("Bake.", StepTimingKind.Fixed, 10), Appliance.Oven, 250)),
+            Dough(3, 250, Step("Knead, and divide into {count} equal pieces.", StepTimingKind.Fixed, 10), Heat(Step("Bake the bases.", StepTimingKind.Fixed, 5), Appliance.Oven, 220), Heat(Step("Top each and bake again.", StepTimingKind.Fixed, 8), Appliance.Oven, 250), Step("Serve.")),
+            Dough(2, 330, Step("Stretch it out on a tray.", StepTimingKind.Fixed, 5), Step("Cook until golden."), Step("Rest.")),
+            Dough(0, 0, Step("Mix."), Step("Finish.")),
+            Dough(6, 230, Step("Mix and divide into {count}.", StepTimingKind.Fixed, 5), Wait("Leave it.", day, 0, 0, "Dough")),
+        };
+        // An ingredient of just that name keeps it.
+        doughs[2].Method.Insert(0, Step("Add {count}, then roll to {size}."));
+        doughs[2].Ingredients.Add(Line(2, "cup", "count"));
+        Ingredient[] toppings = [Line(80, "g", "tomato passata"), Line(1.0 / 3, "cup", "cherry tomatoes"), Line(1, "tbsp", 20, "ml", "olive oil"), Line(null, "", "basil")];
+        var kinds = new[]
+        {
+            new[] { new PizzaKind("Margherita", 2, 300, toppings), new PizzaKind("Plain", 1, 300, []), new PizzaKind("Small", 3, 205, toppings[..2]) },
+            [new PizzaKind("Only one", 1, 280, toppings[1..])],
+            [new PizzaKind("Plain", 7, 300, [])],
+        };
+        var salad = Recipe("", 5, 0, Step("Chop the onion.", StepTimingKind.Fixed, 15));
+        (salad.Id, salad.Title) = ("salad", "Salad");
+        var cases = (from dough in doughs from some in kinds from size in new[] { 230, 300, 356 } from dish in new[] { false, true } from serve in new[] { 0, 6 * 60, 5 * day }
+            select (Input: new CookPlanInput(dough, null, 0, 0, Doneness.Unspecified, serve == 0 ? null : Now.AddMinutes(serve), serve == 0 ? Now : null, Now)
+            {
+                Inches = inches, Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) },
+            }, Size: size, Kinds: some, Dish: dish)).ToList();
+
+        JsonObject Asked(CookPlanInput c) => new()
+        {
+            ["recipe"] = JsonNode.Parse(Json.Format(c.Recipe)), ["servings"] = 0, ["serve"] = c.ServeTime?.ToUnixTimeMilliseconds(), ["start"] = c.StartTime?.ToUnixTimeMilliseconds(), ["now"] = c.Now.ToUnixTimeMilliseconds(), ["earlyAt"] = "18:00",
+        };
+        var asked = new JsonArray([.. cases.Select(c => new JsonObject
+        {
+            ["main"] = Asked(c.Input), ["dish"] = c.Dish ? Asked(c.Input with { Recipe = salad }) : null,
+            ["pizza"] = new JsonObject
+            {
+                ["sizeMm"] = c.Size,
+                ["pizzas"] = new JsonArray([.. c.Kinds.Select(k => JsonNode.Parse(Json.Format(new Contracts.Plans.V1.Pizza { Name = k.Name, Count = k.Count, WrittenMm = k.WrittenMm, Toppings = { k.Toppings } })))]),
+            },
+        })]);
+        var ways = JsonNode.Parse(Ways(HeatingUp.Usual))!;
+        ways["inches"] = inches;
+        var answered = JsonDocument.Parse(await page.EvaluateAsync<string>(
+            """
+            ([asked, ways]) => {
+              const c = window.miseCalc;
+              c.use(JSON.parse(ways));
+              return JSON.stringify(JSON.parse(asked).map((x) => {
+                const p = c.together(c.pizza(x.main, x.pizza), x.dish ? [x.dish] : []);
+                return { plan: p, scale: c.scaleText(p), scales: p.ingredients.map((_, i) => String(c.scaleOf(p, i))) };
+              }));
+            }
+            """, new object[] { asked.ToJsonString(), ways.ToJsonString() })).RootElement;
+
+        for (var i = 0; i < cases.Count; i++)
+        {
+            var (input, size, some, dish) = cases[i];
+            var mine = CookPlanner.Together(PizzaCook.Of(input, size, some), dish ? [input with { Recipe = salad }] : []);
+            var phone = JsonParser.Default.Parse<CookPlan>(answered[i].GetProperty("plan").GetRawText());
+            Assert.True(mine.Equals(phone), $"case {i}: {size} of {input.Recipe.Bases} at {input.ServeTime}\nserver {mine}\nphone  {phone}");
+            Assert.Equal(CookPlanText.Scale(mine), answered[i].GetProperty("scale").GetString());
+            Assert.Equal(mine.Ingredients.Select((_, n) => CookText.ScaleOf(mine, n).ToString("R", System.Globalization.CultureInfo.InvariantCulture)), Texts(answered[i], "scales"));
+        }
+
+        // A dough by itself: its own size, and as many bases as the servings come to.
+        var alone = (from dough in doughs from servings in new[] { 0, 1, 3, 4, 7, 10 }
+            select new CookPlanInput(dough, null, servings, 0, Doneness.Unspecified, Now.AddMinutes(5 * day), null, Now) { Inches = inches, Days = new OverDays { Zone = Zone, EarlyAt = new(18, 0) } }).ToList();
+        var said = JsonDocument.Parse(await page.EvaluateAsync<string>("asked => JSON.stringify(JSON.parse(asked).map(x => window.miseCalc.plan(x).steps.map(s => s.text)))",
+            new JsonArray([.. alone.Select(c => { var ask = Asked(c); ask["servings"] = c.Servings; return ask; })]).ToJsonString())).RootElement;
+        for (var i = 0; i < alone.Count; i++)
+            Assert.Equal(CookPlanner.Plan(alone[i]).Steps.Select(s => s.Text), said[i].EnumerateArray().Select(t => t.GetString()));
+
+        await page.Context.CloseAsync();
+    }
+
     /// <summary>Every size an amount can be, in units that change with it and units that don't.</summary>
     [Fact]
     public async Task Typed_batches_are_read_the_same()

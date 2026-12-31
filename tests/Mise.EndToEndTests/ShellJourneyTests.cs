@@ -60,9 +60,9 @@ public partial class ShellJourneyTests(E2eFixture fixture)
         await page.GotoAsync(fixture.BaseUrl + "/mise/more");
 
         var colours = await page.EvaluateAsync<string[]>("[...document.querySelectorAll('main .mag')].map(m => getComputedStyle(m).backgroundColor)");
-        // The six places, and Notifications.
-        Assert.Equal(7, colours.Length);
-        Assert.Equal(7, colours.Distinct().Count());
+        // The seven places, and Notifications.
+        Assert.Equal(8, colours.Length);
+        Assert.Equal(8, colours.Distinct().Count());
         await page.Context.CloseAsync();
     }
 

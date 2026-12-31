@@ -20,14 +20,14 @@
     }
     else if (Start == 1 && model.Plan is not null && model.Errors.Count == 0 && model.Running is null)
     {
-        <PageTitle>Ready to start @model.Recipe.Title · Mise</PageTitle>
-        <PageHeader Title="@model.Recipe.Title" BackHref="@model.Url(start: false)" BackLabel="Back to the start sheet" />
+        <PageTitle>Ready to start @model.Title · Mise</PageTitle>
+        <PageHeader Title="@model.Title" BackHref="@model.Url(start: false)" BackLabel="Back to the start sheet" />
         <StartConfirm Model="model" />
     }
     else
     {
-        <PageTitle>Start cooking @model.Recipe.Title · Mise</PageTitle>
-        <PageHeader Title="@model.Recipe.Title" BackHref="@($"/mise/recipes/{model.Recipe.Id}")" BackLabel="Back to the recipe">
+        <PageTitle>Start cooking @model.Title · Mise</PageTitle>
+        <PageHeader Title="@model.Title" BackHref="@($"/mise/recipes/{model.Recipe.Id}")" BackLabel="Back to the recipe">
             <Actions>
                 <Button Href="@($"/mise/recipes/{model.Recipe.Id}")" Variant="ButtonVariant.Secondary" class="only-desktop">Back to the recipe</Button>
             </Actions>

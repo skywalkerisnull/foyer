@@ -37,6 +37,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<SentChangeEntity> SentChanges => Set<SentChangeEntity>();
     public DbSet<MealEntryCookEntity> MealEntryCooks => Set<MealEntryCookEntity>();
     public DbSet<MealEntryPartEntity> MealEntryParts => Set<MealEntryPartEntity>();
+    public DbSet<PizzaEntity> Pizzas => Set<PizzaEntity>();
+    public DbSet<PizzaToppingEntity> PizzaToppings => Set<PizzaToppingEntity>();
     public DbSet<WeekChangeEntity> WeekChanges => Set<WeekChangeEntity>();
     public DbSet<WeekChangeMealEntity> WeekChangeMeals => Set<WeekChangeMealEntity>();
 
@@ -68,6 +70,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(r => r.Amounts).HasColumnName("amounts").HasDefaultValue((short)0);
             e.Property(r => r.Equipment).HasColumnName("equipment").HasDefaultValue((short)0);
             e.Property(r => r.EquipmentFound).HasColumnName("equipment_found");
+            e.Property(r => r.Bases).HasColumnName("bases").HasDefaultValue(0);
+            e.Property(r => r.BaseMm).HasColumnName("base_mm").HasDefaultValue(0);
             // Deleting a roasting profile just removes the recipe's timer.
             e.HasOne<RoastProfileEntity>().WithMany().HasForeignKey(r => r.RoastProfileId).OnDelete(DeleteBehavior.SetNull);
             e.Property(r => r.CreatedAt).HasColumnName("created_at");
@@ -80,6 +84,7 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
                 t.HasCheckConstraint("ck_recipes_equipment", "equipment BETWEEN 0 AND 100 AND equipment_found BETWEEN 0 AND 100");
                 t.HasCheckConstraint("ck_recipes_amounts", "amounts BETWEEN 0 AND 2");
                 t.HasCheckConstraint("ck_recipes_sides_offer", "sides_offer BETWEEN 0 AND 2");
+                t.HasCheckConstraint("ck_recipes_bases", "(bases = 0 AND base_mm = 0) OR (bases BETWEEN 1 AND 50 AND base_mm BETWEEN 100 AND 600)");
             });
 
             e.HasMany(r => r.Ingredients).WithOne().HasForeignKey(i => i.RecipeId).OnDelete(DeleteBehavior.Cascade);
@@ -148,6 +153,11 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(m => m.ServeTime).HasColumnName("serve_time").HasColumnType("time");
             e.Property(m => m.WeightGrams).HasColumnName("weight_grams");
             e.Property(m => m.Doneness).HasColumnName("doneness");
+            e.Property(m => m.PizzaMm).HasColumnName("pizza_mm");
+            e.Property(m => m.PizzasTonight).HasColumnName("pizzas_tonight");
+            e.ToTable(t => t.HasCheckConstraint("ck_meal_entries_pizza",
+                "(pizza_mm IS NULL AND pizzas_tonight IS NULL) OR (kind = 1 AND with_entry_id IS NULL AND NOT freezer_cook AND pizza_mm BETWEEN 100 AND 600 AND (pizzas_tonight IS NULL OR pizzas_tonight BETWEEN 0 AND 40))"));
+            e.HasMany(m => m.Pizzas).WithOne().HasForeignKey(p => p.EntryId).OnDelete(DeleteBehavior.Cascade);
             e.ToTable(t => t.HasCheckConstraint("ck_meal_entries_roast",
                 "(weight_grams IS NULL OR weight_grams BETWEEN 100 AND 15000) AND (doneness IS NULL OR doneness BETWEEN 0 AND 5)"));
             e.Property(m => m.PortionsTaken).HasColumnName("portions_taken").HasDefaultValue(0);
@@ -230,6 +240,43 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(m => m.UpdatedAt).HasColumnName("updated_at");
             e.HasIndex(m => m.NameKey).IsUnique();
             e.HasMany(m => m.Dishes).WithOne().HasForeignKey(d => d.SavedMealId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PizzaEntity>(e =>
+        {
+            e.ToTable("pizzas", t => t.HasCheckConstraint("ck_pizzas",
+                "NOT (entry_id IS NOT NULL AND session_id IS NOT NULL) AND count BETWEEN 1 AND 40 AND (written_mm = 0 OR written_mm BETWEEN 100 AND 600)"));
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id");
+            e.Property(p => p.EntryId).HasColumnName("entry_id");
+            e.Property(p => p.SessionId).HasColumnName("session_id");
+            e.Property(p => p.Position).HasColumnName("position");
+            e.Property(p => p.Name).HasColumnName("name").HasMaxLength(80).IsRequired();
+            e.Property(p => p.NameKey).HasColumnName("name_key").HasMaxLength(80).IsRequired();
+            e.Property(p => p.Count).HasColumnName("count");
+            e.Property(p => p.WrittenMm).HasColumnName("written_mm");
+            e.Property(p => p.CreatedAt).HasColumnName("created_at");
+            e.HasIndex(p => p.EntryId);
+            e.HasIndex(p => p.SessionId);
+            // Those kept to use again belong to nothing, and each has a name of its own.
+            e.HasIndex(p => p.NameKey).IsUnique().HasFilter("entry_id IS NULL AND session_id IS NULL").HasDatabaseName("ux_pizzas_kept_name");
+            e.HasMany(p => p.Toppings).WithOne().HasForeignKey(t => t.PizzaId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<PizzaToppingEntity>(e =>
+        {
+            e.ToTable("pizza_toppings", t => t.HasCheckConstraint("ck_pizza_toppings_second",
+                "(second_quantity IS NULL AND second_unit = '') OR (second_quantity > 0 AND second_unit <> '' AND quantity IS NOT NULL)"));
+            e.HasKey(t => new { t.PizzaId, t.Position });
+            e.Property(t => t.PizzaId).HasColumnName("pizza_id");
+            e.Property(t => t.Position).HasColumnName("position");
+            e.Property(t => t.Quantity).HasColumnName("quantity").HasPrecision(12, 4);
+            e.Property(t => t.Unit).HasColumnName("unit").HasMaxLength(32).IsRequired();
+            e.Property(t => t.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
+            e.Property(t => t.Note).HasColumnName("note").HasMaxLength(500).IsRequired();
+            e.Property(t => t.OriginalText).HasColumnName("original_text").HasMaxLength(500).IsRequired();
+            e.Property(t => t.SecondQuantity).HasColumnName("second_quantity").HasPrecision(12, 4);
+            e.Property(t => t.SecondUnit).HasColumnName("second_unit").HasMaxLength(32).IsRequired().HasDefaultValue("");
         });
 
         model.Entity<SavedMealDishEntity>(e =>
@@ -503,6 +550,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.StartTime).HasColumnName("start_time");
             e.Property(s => s.OvenHeats).HasColumnName("oven_heats");
             e.Property(s => s.AirFryerHeats).HasColumnName("air_fryer_heats");
+            e.Property(s => s.PizzaMm).HasColumnName("pizza_mm");
+            e.HasMany(s => s.Pizzas).WithOne().HasForeignKey(p => p.SessionId).OnDelete(DeleteBehavior.Cascade);
             e.Property(s => s.StartPart).HasColumnName("start_part").HasDefaultValue((short)1);
             e.Property(s => s.PartStartedAt).HasColumnName("part_started_at");
             e.Property(s => s.State).HasColumnName("state");

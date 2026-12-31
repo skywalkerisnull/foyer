@@ -9,7 +9,7 @@
 <Card Variant="CardVariant.Plain" class="start-confirm" aria-labelledby="start-confirm-title">
     <h2 class="t-h2" id="start-confirm-title">Ready to start</h2>
     <ul class="start-confirm__lines">
-        <li>Serves @Model.ServesText</li>
+        <li>@(Model.Pizza is null ? "Serves " : "")@Model.ServesText</li>
         @if (plan.Dishes.Count > 0) { <li>Cooking @HomeText.JoinAnd(plan.Dishes.Select(d => d.Title))</li> }
         <li>@CookPlanText.Summary(plan, Model.Zone, Model.Today)</li>
         @if (Model.Parts.FirstOrDefault(p => p.Number == Model.StartsAt) is { } part) { <li>Starting at: @StartCookingModel.PartLabel(part)</li> }

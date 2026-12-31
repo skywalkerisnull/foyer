@@ -1,9 +1,12 @@
 @* htmx's answer to other servings on the recipe page: the ingredients, and the method for the amounts in its steps. *@
+@if (PizzaText.Bases(Recipe, Factor, Inches) is { } bases) { <p class="recipe__makes"><b>@bases</b></p> }
 @if (MakesText.Of(Recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
 <IngredientList Ingredients="Recipe.Ingredients" Factor="Factor" Warnings="Warnings" Grouped="true" />
-<MethodList Steps="Recipe.Method" Ingredients="Recipe.Ingredients" Factor="Factor" Profile="Profile" HasGuide="@(Profile is not null)" Oob="true" />
+<MethodList Steps="Recipe.Method" Ingredients="Recipe.Ingredients" Factor="Factor" Profile="Profile" HasGuide="@(Profile is not null)" Size="@(Recipe.BaseMm > 0 ? PizzaSize.Text(Recipe.BaseMm, Inches) : null)" Bases="Recipe.Bases" Oob="true" />
 
 @code {
+    /// <summary>Whether this home says pizza sizes in inches.</summary>
+    [Parameter] public bool Inches { get; set; }
     [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
     [Parameter] public double Factor { get; set; } = 1;
     [Parameter] public IReadOnlyList<FoodWarning> Warnings { get; set; } = [];

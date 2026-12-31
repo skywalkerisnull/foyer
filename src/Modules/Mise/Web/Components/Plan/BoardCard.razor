@@ -70,7 +70,7 @@
         }
         else
         {
-            <Button Href="@($"/mise/recipes/{StartCookingModel.CookRecipeId(Entry)}")" Size="UiSize.Sm" Variant="ButtonVariant.Secondary">Recipe</Button>
+            <Button Href="@($"/mise/recipes/{StartCookingModel.CookRecipeId(Entry)}")" Size="UiSize.Sm" Variant="ButtonVariant.Secondary">@MealText.RecipeWord(Entry)</Button>
         }
     }
 </div>

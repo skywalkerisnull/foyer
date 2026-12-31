@@ -26,6 +26,10 @@ public sealed class RecipeEntity
     public short Equipment { get; set; }
     /// <summary>What <c>RecipeEquipment</c> works out, kept as plans don't load the steps. Null until it has been.</summary>
     public short? EquipmentFound { get; set; }
+    /// <summary>For a pizza dough, how many bases it makes; 0 for any other recipe.</summary>
+    public int Bases { get; set; }
+    /// <summary>How big each of <see cref="Bases"/> is across, in millimetres.</summary>
+    public int BaseMm { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public List<RecipeIngredientEntity> Ingredients { get; set; } = [];

@@ -31,19 +31,32 @@ public sealed class MealCooking(MiseDbContext db, TimeProvider clock, MealServin
         // Any planned meal can be had; only cooking a recipe with extra makes a freezer batch.
         if (entry.Kind != (short)MealKind.Recipe) return null;
         // Worked out before anything is changed: it reads what's saved.
-        var later = freezeLater ? (await servings.LaterAsync([entry.Id], ct))[entry.Id].Where(m => m is { PastFridge: true, Had: false, Servings: > 0 }).ToList() : [];
+        var later = freezeLater ? (await servings.LaterAsync([entry.Id], ct))[entry.Id].Where(m => m is { PastFridge: true, Had: false, Portions: > 0 }).ToList() : [];
         if (freezePortions <= 0 && later.Count == 0) return null;
-        var batch = await FreezeAsync(entry.Recipe?.Title ?? entry.Title, entry.RecipeId, Math.Max(freezePortions, 0), frozenOn, ct);
+        var batch = await FreezeAsync(PizzaRules.TitleOf(entry), entry.RecipeId, Math.Max(freezePortions, 0), frozenOn, ct);
         foreach (var meal in later)
         {
             var frozen = await db.MealEntries.FirstAsync(m => m.Id == meal.EntryId, ct);
             (frozen.Kind, frozen.LeftoversOfEntryId, frozen.LeftoversOf) = ((short)MealKind.Freezer, null, null);
-            (frozen.FreezerBatchId, frozen.FreezerBatch, frozen.PortionsTaken, frozen.Title) = (batch.Id, batch, meal.Servings, batch.Name);
+            (frozen.FreezerBatchId, frozen.FreezerBatch, frozen.PortionsTaken, frozen.Title) = (batch.Id, batch, meal.Portions, batch.Name);
+            if (meal.Pizzas is not null) await FreezePizzasAsync(entry, frozen, meal.Portions, ct);
         }
 
         // Bought for with this meal, as they were while they were its leftovers.
-        entry.ExtraToFreeze = Math.Min(100, entry.ExtraToFreeze + later.Sum(m => m.Servings));
+        entry.ExtraToFreeze = Math.Min(100, entry.ExtraToFreeze + later.Sum(m => m.Portions));
         return batch;
+    }
+
+    // Its toppings go with it, as it isn't that meal's leftovers any more; and it's so many pizzas, however many eat them.
+    private async Task FreezePizzasAsync(MealEntryEntity entry, MealEntryEntity frozen, int count, CancellationToken ct)
+    {
+        frozen.ServingsOverride = count;
+        var made = await db.Pizzas.AsNoTracking().Include(p => p.Toppings).Where(p => p.EntryId == entry.Id).OrderBy(p => p.Position).ToListAsync(ct);
+        foreach (var row in await db.Pizzas.Include(p => p.Toppings).Where(p => p.EntryId == frozen.Id).ToListAsync(ct))
+        {
+            var toppings = made.Where(p => row.NameKey.Length == 0 || p.NameKey == row.NameKey).SelectMany(p => PizzaRules.ToToppings(p));
+            row.Toppings = [.. PizzaRules.ToEntity(row.Name, row.Count, toppings, row.WrittenMm, row.WrittenMm, row.Position, row.CreatedAt).Toppings];
+        }
     }
 
     /// <summary>
