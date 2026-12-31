@@ -96,7 +96,6 @@
                     <div class="btns">
                         <a class="btn" href="@SettingsPlace.At(SettingsPlace.Apps, "part-" + its.Id)">Who can open it</a>
                         @if (mine.Count(s => s.Part == its.Id) is > 0 and var own) { <a class="btn" href="@SettingsPlace.At(SettingsPlace.Yours, SettingsPlace.OwnOf(its.Id))">Yours: @own</a> }
-                        @if (models?.Parts.Any(m => m.Id == its.Id) == true) { <a class="btn" href="@SettingsPlace.At(SettingsPlace.Shared, "models-" + its.Id)">Its AI models</a> }
                     </div>
                 }
                 @if (its.Changes.Count > 0)
@@ -107,8 +106,20 @@
                         </ul>
                     </details>
                 }
-                @if (its.On && laid.Open.Count + laid.Sections.Count + laid.Used.Count == 0 && !hidden.Contains(its.Id)) { <p class="n">There's nothing to set here.</p> }
+                @if (its.On && laid.Open.Count + laid.Sections.Count + laid.Used.Count == 0 && !hidden.Contains(its.Id) && models?.Parts.Any(m => m.Id == its.Id) != true) { <p class="n">There's nothing to set here.</p> }
             </section>
+            @if (its.On && models is not null)
+            {
+                <section class="models">
+                    @if (models.Parts.FirstOrDefault(m => m.Id == its.Id) is { } ai)
+                    {
+                        @if (Saved == "models-" + its.Id) { <p role="status">Saved.</p> }
+                        @if (!models.On) { <p class="note">AI is off for every app, in <a href="@SettingsPlace.At(SettingsPlace.Shared, "home.lumen")">Shared</a>. Nothing is sent.</p> }
+                        <AppAi Part="ai" Models="models" View="view" OwnPage="true" />
+                    }
+                    else { <p class="n" id="@("models-" + its.Id)">Lumen can't look in @its.Name yet.</p> }
+                </section>
+            }
             @if (its.On && laid.Open.Count + laid.Sections.Count + laid.Used.Count + hidden[its.Id].Count() > 0) { <section>@Laying(its.Id)</section> }
         }
         else
@@ -217,6 +228,8 @@
         Page("/time-zone", "Your time zone", "What time it is for you, wherever you are.", (await Api.TimeZoneAsync(ct)).Chosen.Length > 0);
         Page("/notifications", "Your notifications", "What you're told about, and on which phones.", (await Api.KindsAsync(ct)).Any(k => k.Enabled != k.DefaultEnabled));
         if (adult) await HomesAsync(ct);
+        // One use of an app's has no row: its app's is where that's chosen.
+        if (models is not null && ModelSettings.RowOf(At, models) is var row && row != At) (At, view) = (row, view with { At = row });
         if (App is not null && app is null)
         {
             Nav.NavigateTo(SettingsPlace.Apps);
@@ -227,7 +240,7 @@
         {
             SettingsPlace.Yours => mine.Select(s => YourSettingRow.IdOf(s.Id)).Concat(mine.Select(s => SettingsPlace.OwnOf(s.Part))).Concat(hiddenMine.Select(h => SettingsPlace.OwnOf(h.Key))),
             SettingsPlace.Apps => parts.Select(p => "part-" + p.Id),
-            _ => laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Concat(laid.Used).SelectMany(IdsOf).Concat(page == SettingsPlace.Shared ? [SettingsPlace.Weather, .. models is null ? Array.Empty<string>() : [SettingsPlace.Models, .. models.Parts.Select(m => "models-" + m.Id)]] : []),
+            _ => laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Concat(laid.Used).SelectMany(IdsOf).Concat(page == SettingsPlace.Shared ? [SettingsPlace.Weather, .. models is null ? Array.Empty<string>() : [SettingsPlace.Models, .. ModelSettings.IdsOf(models)]] : models is null || app is null ? [] : ["models-" + app.Id, "model-" + app.Id]),
         }];
         if (At is { Length: > 0 } && !shown.Contains(At) && view.IsAll)
         {
@@ -261,7 +274,13 @@
         {
             models = asked;
             changed += SettingsLook.Changes(asked);
-            if (!view.IsAll && SettingsLook.Shown(view, SettingsLook.Changes(asked) > 0, SettingsLook.Says(asked))) found.Add(new(SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models), "AI models", "", "Shared"));
+            if (!view.IsAll && SettingsLook.Shown(view, SettingsLook.Changes(asked) > 0, SettingsLook.Says(asked))) found.Add(new(SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models), "Lumen and AI", "", "Shared"));
+            // Each app by itself too, those it can't look in as well: that's an answer to whoever is looking for the switch.
+            foreach (var p in parts.Where(p => p.On))
+            {
+                var ai = asked.Parts.FirstOrDefault(m => m.Id == p.Id);
+                if (view.Search is not null && SettingsLook.Shown(view, false, [$"Lumen in {p.Name}", "AI", "assistant"])) found.Add(new(SettingsPlace.At(SettingsPlace.App(p.Id), "models-" + p.Id), $"Lumen in {p.Name}", ai is null ? "Not available" : ai.Recipients.Any(r => r.Agreed) ? "On" : "Off", p.Name));
+            }
         }
 
         // Theirs alone to know of, and counted on their own page.
@@ -281,7 +300,7 @@
     {
         SettingsPlace.Yours => mine.Any(s => YourSettingRow.IdOf(s.Id) == At),
         SettingsPlace.Apps => parts.Any(p => "part-" + p.Id == At),
-        _ => laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Concat(laid.Used).SelectMany(SettingRowForm.IdsOf).Contains(At) || page == SettingsPlace.Shared && models is not null && ModelSettings.IdsOf(models).Contains(At),
+        _ => laid.Open.Concat(laid.Sections.SelectMany(s => s.Settings)).Concat(laid.Used).SelectMany(SettingRowForm.IdsOf).Contains(At) || models is not null && At is not null && ModelSettings.IdsOf(models).Contains(At) && (page == SettingsPlace.Shared || At == "models-" + app?.Id || At == "model-" + app?.Id),
     };
     private bool Opens(IEnumerable<Contracts.Home.V1.Setting> settings) => settings.SelectMany(IdsOf).Any(id => id == At || id == Saved);
     private bool Opens(IEnumerable<YourSetting> settings) => settings.Select(s => YourSettingRow.IdOf(s.Id)).Any(id => id == At || id == Saved);

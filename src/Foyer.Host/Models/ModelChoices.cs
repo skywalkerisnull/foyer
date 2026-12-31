@@ -17,7 +17,15 @@ internal static class ModelList
     private const int Most = 200;
 
     /// <summary>One that doesn't say who receives it isn't offered. Nor is one said to be two companies': nobody could tell which is so.</summary>
-    public static IReadOnlyList<Model> Offered(IConfiguration configuration) =>
+    public static IReadOnlyList<Model> Offered(IConfiguration configuration)
+    {
+        // One without a title goes by the company: "DeepSeek" of "DeepSeek, in China". Not where another would be called the same.
+        var all = Sure(configuration);
+        string Called(Model m) => m.Title == m.Alias && m.SentTo.Split(',')[0].Trim() is { Length: > 0 } company ? company : m.Title;
+        return [.. all.Select(m => all.Count(o => string.Equals(Called(o), Called(m), StringComparison.OrdinalIgnoreCase)) == 1 ? m with { Title = Called(m) } : m)];
+    }
+
+    private static List<Model> Sure(IConfiguration configuration) =>
         [.. Listed(configuration).GroupBy(m => m.Alias, StringComparer.Ordinal).Where(g => !IsTwo(g)).Select(g => g.First()).Where(m => m.SentTo.Length > 0 && !m.SentTo.Any(char.IsControl) && m.SentTo.Length <= Most)];
 
     /// <summary>The aliases said to be two companies', for the log: they're missing from Settings, and nothing else says why.</summary>

@@ -169,9 +169,22 @@ internal static class HomeEndpoints
             }
         }
 
-        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.ChooseModelAsync(of, model ?? "", ct), SettingsPlace.Shared, "model-" + of)).RequireAuthorization(Policies.Adult);
+        // For an app it's for everything it does: what a use had of its own is let go. The apps that would have gone with Home's stay as they are.
+        app.MapPost("/settings/model", ([FromForm] string of, [FromForm] string? model, [FromForm] string? was, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, AiSaved(form), async () =>
+        {
+            if (string.IsNullOrEmpty(model)) throw new ApiValidationException("Choose a model.", new Dictionary<string, string>());
+            if (of == ModuleSet.Home && !string.IsNullOrEmpty(was)) foreach (var part in form["keep"].OfType<string>()) await api.ChooseModelAsync(part, was, ct);
+            await api.ChooseModelAsync(of, model, ct);
+            foreach (var use in form["uses"].OfType<string>()) await api.ChooseModelAsync(use, "", ct);
+        }, AiPage(form), "model-" + of)).RequireAuthorization(Policies.Adult);
         // What's said is who and what the page named, so a yes is never to somebody else, nor to something that wasn't there yet.
-        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) => SavedAsync(form, "models", () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct), SettingsPlace.Shared, "models-" + part)).RequireAuthorization(Policies.Adult);
+        app.MapPost("/settings/agree", ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+            SavedAsync(form, AiSaved(form), () => api.AgreeToRecipientAsync(part, to, form["agreed"].LastOrDefault() == "true", form["uses"].OfType<string>(), ct), AiPage(form), "models-" + part)).RequireAuthorization(Policies.Adult);
+
+        // The same row is on Shared and on the app's own page, and goes back to whichever it was.
+        string? AiApp(IFormCollection form) => app.Services.GetRequiredService<ModuleSet>().Known.FirstOrDefault(m => m.Id == form["app"].ToString())?.Id;
+        string AiSaved(IFormCollection form) => AiApp(form) is { } its ? "models-" + its : "models";
+        string AiPage(IFormCollection form) => AiApp(form) is { } its ? SettingsPlace.App(its) : SettingsPlace.Shared;
 
         // One day of a month, when it's chosen: only that day is asked of the parts.
         app.MapGet("/calendar/day", (string? day) => new RazorComponentResult<Components.CalendarPiece>(new { Day = day })).RequireAuthorization(Policies.Member);
