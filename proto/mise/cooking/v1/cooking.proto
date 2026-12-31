@@ -4,6 +4,7 @@ package mise.cooking.v1;
 
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
+import "mise/recipes/v1/recipe_photos.proto";
 import "mise/recipes/v1/recipes.proto";
 
 option csharp_namespace = "Mise.Contracts.Cooking.V1";
@@ -475,4 +476,9 @@ message CookStep {
   int32 part = 14;
   // For a long wait, when it's over: the start of its dish's next part, or the serve time. minutes is 0, as it has no timer.
   google.protobuf.Timestamp wait_end_time = 15;
+  // The recipe the step is from, and which of its steps it is, counted from 1.
+  string recipe_id = 16;
+  int32 recipe_step_number = 17;
+  // The recipe's photos of the step, without the pictures (RecipePhotoService).
+  repeated mise.recipes.v1.RecipePhoto photos = 18;
 }

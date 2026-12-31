@@ -1,0 +1,130 @@
+syntax = "proto3";
+
+package mise.recipes.v1;
+
+import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
+import "google/protobuf/timestamp.proto";
+
+option csharp_namespace = "Mise.Contracts.Recipes.V1";
+
+// Photos of a recipe: the finished dish, and how a step should look. Whoever can read recipes can see them; adding, changing and
+// removing them needs the recipes permission. What a recipe has is on the recipe (Recipe.photos), so there's no list of its own.
+service RecipePhotoService {
+  // Adds a photo to a recipe, after those it has: a JPEG, PNG or WebP. It's made again on the way in, so nothing else that was in the
+  // file (where and when it was taken, what took it) is kept. How large a file is taken, how large a photo is kept and how many a
+  // recipe can have are settings.
+  rpc AddRecipePhoto(AddRecipePhotoRequest) returns (AddRecipePhotoResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipes/{recipe_id}/photos"
+      body: "*"
+      response_body: "photo"
+    };
+  }
+
+  // The picture itself, a JPEG. Over HTTP the answer is the file, not JSON. It never changes under its id, so it can be kept.
+  // Only an answer that is an HttpBody is sent as it is, so this one has no message of its own.
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc GetRecipePhotoFile(GetRecipePhotoFileRequest) returns (google.api.HttpBody) {
+    option (google.api.http) = {get: "/v1/recipe-photos/{id}/file"};
+  }
+
+  // Changes what a photo is of, or its caption. What isn't given stays.
+  rpc UpdateRecipePhoto(UpdateRecipePhotoRequest) returns (UpdateRecipePhotoResponse) {
+    option (google.api.http) = {
+      patch: "/v1/recipe-photos/{id}"
+      body: "*"
+      response_body: "photo"
+    };
+  }
+
+  // Puts a recipe's photos in order. The first that isn't of a step is the main one, so putting one first chooses it.
+  rpc OrderRecipePhotos(OrderRecipePhotosRequest) returns (OrderRecipePhotosResponse) {
+    option (google.api.http) = {
+      post: "/v1/recipes/{recipe_id}/photos:order"
+      body: "*"
+    };
+  }
+
+  // Removes a photo. It can't be undone.
+  rpc DeleteRecipePhoto(DeleteRecipePhotoRequest) returns (DeleteRecipePhotoResponse) {
+    option (google.api.http) = {delete: "/v1/recipe-photos/{id}"};
+  }
+}
+
+// What there is to know of a photo without the picture itself (RecipePhotoService.GetRecipePhotoFile).
+message RecipePhoto {
+  string id = 1;
+  // The step it's of, counted from 1. 0 for one of the dish.
+  int32 step_number = 2;
+  // At most 200 characters.
+  string caption = 3;
+  // The large picture's size in pixels.
+  int32 width = 4;
+  int32 height = 5;
+  // The small one's.
+  int32 small_width = 6;
+  int32 small_height = 7;
+  // The large one's, in bytes.
+  int32 size_bytes = 8;
+  google.protobuf.Timestamp create_time = 9;
+}
+
+// Which of the two pictures kept of a photo.
+enum RecipePhotoSize {
+  // The large one.
+  RECIPE_PHOTO_SIZE_UNSPECIFIED = 0;
+  // To look at.
+  RECIPE_PHOTO_SIZE_LARGE = 1;
+  // For lists.
+  RECIPE_PHOTO_SIZE_SMALL = 2;
+}
+
+message AddRecipePhotoRequest {
+  string recipe_id = 1;
+  // The file as it was taken. Base64 in JSON.
+  bytes content = 2;
+  // The step it's of, counted from 1. 0 for one of the dish.
+  int32 step_number = 3;
+  // At most 200 characters.
+  string caption = 4;
+  // Empty, or a UUID of the client's own, so that sending the same photo twice keeps it once.
+  string id = 5;
+}
+
+message AddRecipePhotoResponse {
+  RecipePhoto photo = 1;
+}
+
+message GetRecipePhotoFileRequest {
+  string id = 1;
+  RecipePhotoSize size = 2;
+}
+
+message UpdateRecipePhotoRequest {
+  string id = 1;
+  // The step it's of, counted from 1. 0 makes it one of the dish.
+  optional int32 step_number = 2;
+  // At most 200 characters. Empty takes it off.
+  optional string caption = 3;
+}
+
+message UpdateRecipePhotoResponse {
+  RecipePhoto photo = 1;
+}
+
+message OrderRecipePhotosRequest {
+  string recipe_id = 1;
+  // Its photos in their new order. Any left out come after, in the order they were.
+  repeated string photo_ids = 2;
+}
+
+message OrderRecipePhotosResponse {
+  repeated RecipePhoto photos = 1;
+}
+
+message DeleteRecipePhotoRequest {
+  string id = 1;
+}
+
+message DeleteRecipePhotoResponse {}
