@@ -69,16 +69,10 @@ else
             <section class="ingredients" aria-labelledby="ingredients-heading">
                 <h2 class="t-h2" id="ingredients-heading">Ingredients</h2>
                 <form method="get" action="/mise/recipes/@recipe.Id" class="scale"
-                      hx-get="/mise/recipes/@recipe.Id/_ingredients" hx-target="#ingredients" hx-trigger="change, submit">
+                      hx-get="/mise/recipes/@recipe.Id/_ingredients" hx-target="#ingredients" hx-trigger="change, submit, input delay:500ms" hx-sync="this:replace">
                     @if (Batches.Only(recipe))
                     {
-                        var shown = Batches.Count(ShownServings, recipe.Servings);
-                        <div class="segmented segmented--radios" role="radiogroup" aria-label="How much">
-                            @foreach (var n in BatchText.Choices(recipe, shown))
-                            {
-                                <label><input type="radio" name="servings" value="@(n * recipe.Servings)" checked="@(n == shown)" />@BatchText.Count(n)</label>
-                            }
-                        </div>
+                        <BatchPicker Prefix="page-" Recipe="recipe" Batches="Batches.Of(ShownServings, recipe.Servings)" Text="@(Makes == BatchText.Other ? Typed : null)" />
                     }
                     else
                     {
@@ -86,7 +80,8 @@ else
                                    Value="@ShownServings.ToString(System.Globalization.CultureInfo.InvariantCulture)" min="1" max="100" />
                     }
                     @if (Eaters is not null) { <input type="hidden" name="eaters" value="@Eaters" /> }
-                    <Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button>
+                    @* htmx rescales as it's changed. *@
+                    <noscript><Button Variant="ButtonVariant.Secondary" Size="UiSize.Sm">Scale</Button></noscript>
                 </form>
                 <div id="ingredients">
                     @if (MakesText.Of(recipe, Factor) is { } makes) { <p class="recipe__makes"><b>@makes</b></p> }
@@ -109,7 +104,7 @@ else
                 <Button Href="@AddToPlanCard.Href(recipe.Id, recipe.Title, today)" Variant="ButtonVariant.Secondary">Add to plan</Button>
             </AuthorizeView>
             <Button Href="@PrepHref" Size="UiSize.Lg" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(recipe.ShownEquipment)"
-                    data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+                    data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-include="@PrepTakes" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </div>
     </article>
 
@@ -119,7 +114,7 @@ else
             <h2 class="t-h2" id="cook-it-heading">Cook it</h2>
             <p class="t-small muted">Pick who's eating, the servings and a serve time, then cook step by step together.</p>
             <Button Href="@PrepHref" Size="UiSize.Lg" Block="true" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(recipe.ShownEquipment)"
-                    data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
+                    data-panel hx-get="@($"/mise/recipes/{recipe.Id}/_prep")" hx-include="@PrepTakes" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         </Card>
         <AuthorizeView Policy="@MisePolicies.Plan">
             <AddToPlanCard RecipeId="@recipe.Id" RecipeTitle="@recipe.Title" Today="today" />
@@ -132,6 +127,9 @@ else
 @code {
     [Parameter] public string Id { get; set; } = "";
     [SupplyParameterFromQuery(Name = "servings")] public int? Servings { get; set; }
+    /// <summary>For a recipe made only in batches: how many, or "other" for the size typed (<see cref="Typed"/>).</summary>
+    [SupplyParameterFromQuery(Name = "makes")] public string? Makes { get; set; }
+    [SupplyParameterFromQuery(Name = "batches")] public string? Typed { get; set; }
     /// <summary>Who's eating ("id,id"; "none" for nobody); absent means everyone in the household.</summary>
     [SupplyParameterFromQuery(Name = "eaters")] public string? Eaters { get; set; }
     private Recipe? recipe;
@@ -144,8 +142,10 @@ else
     /// <summary>The warnings for who's eating: the alerts and ingredient chips.</summary>
     private IReadOnlyList<FoodWarning> eatersWarnings = [];
 
-    private int ShownServings => recipe is null ? 1 : RecipeEatersQuery.Shown(recipe, Servings, people, eating);
-    private string PrepHref => $"/mise/recipes/{recipe!.Id}/prep";
+    private int ShownServings => recipe is null ? 1 : RecipeEatersQuery.Shown(recipe, Servings, people, eating, Makes, Typed);
+    // The batches asked for go along to the start sheet: in the address, and as they are on the page when it opens over it.
+    private string PrepHref => $"/mise/recipes/{recipe!.Id}/prep{(Batches.Only(recipe) && ShownServings != recipe.Servings ? "?makes=" + Batches.Of(ShownServings, recipe.Servings).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) : "")}";
+    private string? PrepTakes => Batches.Only(recipe!) ? "form.scale" : null;
     private double Factor => recipe is null || recipe.Servings < 1 ? 1 : (double)ShownServings / recipe.Servings;
 
     protected override async Task OnInitializedAsync()

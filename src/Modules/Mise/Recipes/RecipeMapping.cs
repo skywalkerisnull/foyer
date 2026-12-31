@@ -102,6 +102,7 @@ internal static class RecipeMapping
         e.Batchable = r.Batchable;
         e.Course = (short)r.Course;
         e.SidesOffer = (short)r.SidesOffer;
+        e.Equipment = (short)r.Equipment;
         e.MakesQuantity = Math.Round((decimal)r.MakesQuantity, 2);
         e.MakesUnit = r.MakesUnit.Trim();
         e.Amounts = (short)r.Amounts;

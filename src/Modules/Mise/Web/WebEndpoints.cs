@@ -30,13 +30,13 @@ internal static class WebEndpoints
             new RazorComponentResult<RecipeResults>(new { Recipes = (await api.ListRecipesAsync(q, ct)).Recipes, Query = q }));
 
         // htmx: ingredients rescaled to a different number of servings.
-        app.MapGet("/recipes/{id}/_ingredients", async Task<IResult> (string id, int? servings, string? eaters, MiseApiClient api, CancellationToken ct) =>
+        app.MapGet("/recipes/{id}/_ingredients", async Task<IResult> (string id, int? servings, string? eaters, string? makes, string? batches, MiseApiClient api, CancellationToken ct) =>
         {
             var recipe = await api.GetRecipeAsync(id, ct);
             if (recipe is null) return Results.NotFound();
             var people = await api.ListPeopleAsync(ct);
             var eating = RecipeEatersQuery.Parse(eaters, people);
-            var shown = RecipeEatersQuery.Shown(recipe, servings, people, eating);
+            var shown = RecipeEatersQuery.Shown(recipe, servings, people, eating, makes, batches);
             var factor = recipe.Servings < 1 ? 1d : (double)shown / recipe.Servings;
             IReadOnlyList<FoodWarning> warnings = people.Count == 0 || eating.Count == 0 ? [] : await api.ListFoodWarningsAsync([recipe.Id], eating, ct);
             var roast = recipe.RoastProfileId.Length > 0 ? await api.GetRoastProfileAsync(recipe.RoastProfileId, ct) : null;

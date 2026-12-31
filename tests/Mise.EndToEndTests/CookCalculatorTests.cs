@@ -374,6 +374,19 @@ public class CookCalculatorTests(E2eFixture fixture)
 
     /// <summary>Every size an amount can be, in units that change with it and units that don't.</summary>
     [Fact]
+    public async Task Typed_batches_are_read_the_same()
+    {
+        var page = await fixture.SignInAsync("aubrey");
+        await page.GotoAsync(fixture.BaseUrl + "/mise/_assets/offline-cook.html");
+        string[] typed = ["½", "1½", "1 ½", "1/2", "1 1/2", "0.75", "0,75", "2", "0.3", "0.01", "99999", "⅔", "a few", "-1", "0", "", "1/0"];
+        foreach (var serves in new[] { 4, 5, 8, 60 })
+        {
+            var theirs = JsonDocument.Parse(await page.EvaluateAsync<string>("([typed, serves]) => JSON.stringify(typed.map((t) => window.miseCalc.batchServings(t, { servings: serves })))", new object[] { typed, serves })).RootElement;
+            Assert.Equal(typed.Select(t => $"{t}: {Batches.Asked(Batches.Other, t, serves) ?? 0}"), typed.Zip(theirs.EnumerateArray(), (t, n) => $"{t}: {n.GetInt32()}"));
+        }
+    }
+
+    [Fact]
     public async Task Amounts_are_said_the_same()
     {
         var page = await fixture.SignInAsync("aubrey");

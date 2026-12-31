@@ -204,8 +204,10 @@
       };
       // Made only in whole batches: how many, starting at enough for the meal.
       if (calc.byBatch(recipe)) {
-        var asked = /^\d+$/.test(query('makes') || '') ? Number(query('makes')) : 0;
-        sheet.batches = calc.batches(asked ? asked * recipe.servings : entry ? (entry.kind === 'MEAL_KIND_FREEZER' ? entry.servingsNeeded : entry.servings) || 1 : 1, recipe);
+        var one = Math.max(recipe.servings, 1), other = query('makes') === 'other';
+        sheet.batches = (calc.batchServings(other ? query('batches') : query('makes'), recipe)
+          || calc.wholeBatches(recipe, entry ? (entry.kind === 'MEAL_KIND_FREEZER' ? entry.servingsNeeded : entry.servings) || 1 : 1)) / one;
+        sheet.batchesText = other ? query('batches') : batchChoices().indexOf(sheet.batches) < 0 ? calc.quantity(sheet.batches) : null;
         sheet.makes = 'recipe';
       }
       // Each dish's pick groups: ticked on the sheet (dpick "{entry id}:{name}" for those in dpicks_posted); else its own picks.
@@ -232,7 +234,7 @@
 
   // The same rule as StartCookingModel.Resolve: what the recipe makes, or enough for who's eating.
   function ownServings() {
-    if (sheet.batches) return sheet.batches * Math.max(sheet.recipe.servings, 1);
+    if (sheet.batches) return Math.round(sheet.batches * Math.max(sheet.recipe.servings, 1));
     return sheet.makes === 'recipe' ? Math.max(sheet.recipe.servings, 1) : eatersServings();
   }
   function eatersServings() {
@@ -315,8 +317,10 @@
     groups.forEach(function (g, gi) { html += pickFieldset('oc-pick-' + gi, g.name, g.lines, 'pick', '', s.picks); });
     s.hasPicks = groups.length > 0;
     if (s.batches) {
-      html += '<div class="field"><span class="field__label" id="oc-makes">How much</span><div class="segmented segmented--radios" role="radiogroup" aria-labelledby="oc-makes">'
-        + batchChoices().map(function (n) { return radio('makes', n, n === 1 ? '1 batch' : n + ' batches', n === s.batches); }).join('') + '</div><span class="field__hint" id="oc-batches"></span></div>';
+      html += '<div class="field"><div class="batches"><span class="field__label" id="oc-makes">How many batches</span><div class="segmented segmented--radios" role="radiogroup" aria-labelledby="oc-makes">'
+        + batchChoices().map(function (n) { return radio('makes', n, n, s.batchesText === null && n === s.batches); }).join('') + radio('makes', 'other', 'Other', s.batchesText !== null) + '</div>'
+        + '<div class="batches__other"><label for="oc-typed">Batches</label><input id="oc-typed" class="input t-num" type="text" name="batches" autocomplete="off" maxlength="12" value="' + esc(s.batchesText === null ? '½' : s.batchesText) + '" aria-describedby="oc-typed-hint" /><span class="field__hint" id="oc-typed-hint">Like ½, 1½ or 0.75</span></div></div>'
+        + '<span class="field__hint" id="oc-batches"></span></div>';
       if (s.extra) html += '<div class="start-sheet__servings">' + number('extra', 'Extra to freeze', s.extra, 0, '') + '</div>';
     } else {
       html += '<div class="field"><span class="field__label" id="oc-makes">How much</span><div class="segmented segmented--radios" role="radiogroup" aria-labelledby="oc-makes">'
@@ -344,10 +348,8 @@
     draw(html);
     preview();
   }
-  // As BatchText.Choices: 1, 2 and 3, and however many are chosen when that's more.
-  function batchChoices() {
-    return [1, 2, 3, sheet.batches].filter(function (n, i, all) { return all.indexOf(n) === i && n <= calc.batches(100, sheet.recipe); });
-  }
+  // As BatchText.Choices: 1, 2 and 3; anything else is typed.
+  function batchChoices() { return [1, 2, 3].filter(function (n) { return n <= calc.batches(100, sheet.recipe); }); }
   // A recipe's pick groups in its order (IngredientPicking.Groups).
   function pickGroups(recipe) {
     var groups = [];
@@ -383,7 +385,7 @@
     var s = sheet, now = Date.now(), result = work(now), html = '', eating = data.people.filter(function (p) { return s.eating.indexOf(p.id) >= 0; });
     var typed = document.getElementById('oc-servings'), extraHint = document.getElementById('oc-extra-hint');
     if (typed) typed.placeholder = ownServings();
-    if (s.batches) document.getElementById('oc-batches').textContent = 'Serves ' + ownServings() + ". It's only made in whole batches.";
+    if (s.batches) document.getElementById('oc-batches').textContent = 'Serves ' + ownServings() + '.';
     var eaters = document.getElementById('oc-eaters');
     if (eaters) eaters.hidden = s.makes === 'recipe';
     if (typed) document.getElementById('oc-servings-hint').textContent = s.makes === 'recipe' ? (s.servings ? 'The recipe makes ' + s.recipe.servings + '. You changed it to ' + s.servings + '.' : 'As the recipe is written.') : eating.length ? (s.servings ? 'You changed it to ' + s.servings + '.' : 'From who\'s eating and their portions.') : 'The recipe serves ' + s.recipe.servings + '.';
@@ -441,7 +443,10 @@
 
   function readSheet(event) {
     var form = document.getElementById('oc-sheet'), f = new FormData(form), s = sheet, typed = Number(f.get('servings')), extra = Number(f.get('extra'));
-    if (s.batches) s.batches = Number(f.get('makes')) || 1; else s.eating = f.getAll('eater');
+    if (s.batches) {
+      s.batchesText = f.get('makes') === 'other' ? f.get('batches') : null;
+      s.batches = (calc.batchServings(s.batchesText === null ? f.get('makes') : s.batchesText, s.recipe) || Math.max(s.recipe.servings, 1)) / Math.max(s.recipe.servings, 1);
+    } else s.eating = f.getAll('eater');
     if (s.hasPicks) s.picks = { names: f.getAll('pick') };
     s.makes = s.batches ? 'recipe' : f.get('makes') || 'recipe';
     s.servings = typed >= 1 && typed <= 100 ? Math.round(typed) : null;
@@ -467,7 +472,7 @@
   function sheetUrl() {
     var s = sheet, q = new URLSearchParams();
     if (data.people.length > 0) { q.append('eaters_posted', '1'); s.eating.forEach(function (id) { q.append('eater', id); }); }
-    if (s.batches) q.append('makes', s.batches); else if ((s.makes === 'recipe') !== !s.entry) q.append('makes', s.makes);
+    if (s.batches) q.append('makes', Number(s.batches.toFixed(4))); else if ((s.makes === 'recipe') !== !s.entry) q.append('makes', s.makes);
     if (s.hasPicks && s.picks) { q.append('picks_posted', '1'); s.picks.names.forEach(function (n) { q.append('pick', n); }); }
     if (s.servings) q.append('servings', s.servings);
     if (s.kg) q.append('kg', s.kg);

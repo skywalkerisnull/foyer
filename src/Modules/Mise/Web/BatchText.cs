@@ -3,20 +3,19 @@ using Mise.Server.Recipes;
 
 namespace Mise.Server.Web;
 
-/// <summary>How many whole batches to make, for a recipe made only so (<see cref="Batches"/>). Mirrored in <c>offline-cook.js</c>.</summary>
+/// <summary>How many batches to make, for a recipe made only so (<see cref="Batches"/>). Mirrored in <c>offline-cook.js</c>.</summary>
 public static class BatchText
 {
-    /// <summary>1, 2 and 3, and however many are chosen when that's more.</summary>
-    public static IReadOnlyList<int> Choices(Recipe recipe, int chosen) =>
-        [.. Enumerable.Range(1, 3).Append(chosen).Where(n => n >= 1 && n <= Batches.Most(recipe.Servings)).Distinct().Order()];
+    /// <summary>What's chosen for any other size, which is then typed.</summary>
+    public const string Other = Batches.Other;
 
-    /// <summary>"1 batch", "2 batches".</summary>
-    public static string Count(int batches) => batches == 1 ? "1 batch" : $"{batches} batches";
+    /// <summary>1, 2 and 3, as far as there can be; anything else is typed.</summary>
+    public static IReadOnlyList<int> Choices(Recipe recipe) => [.. Enumerable.Range(1, 3).Where(n => n <= Batches.Most(recipe.Servings))];
 
-    /// <summary>"Makes 3½ large tubs, serves 16. It's only made in whole batches."</summary>
-    public static string Comes(Recipe recipe, int batches)
+    /// <summary>"Makes 3½ large tubs, serves 8."</summary>
+    public static string Comes(Recipe recipe, decimal batches)
     {
-        var serves = $"erves {batches * Math.Max(recipe.Servings, 1)}. It's only made in whole batches.";
-        return MakesText.Of(recipe, batches) is { } makes ? $"{makes}, s{serves}" : $"S{serves}";
+        var serves = $"erves {Math.Round(batches * Math.Max(recipe.Servings, 1))}.";
+        return MakesText.Of(recipe, (double)batches) is { } makes ? $"{makes}, s{serves}" : $"S{serves}";
     }
 }

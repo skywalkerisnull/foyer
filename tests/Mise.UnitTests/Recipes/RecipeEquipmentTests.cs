@@ -21,6 +21,8 @@ public class RecipeEquipmentTests
     [InlineData("Boil the pasta.|Bake for 20 minutes.", Equipment.Oven)]
     [InlineData("Fry the onion.|Simmer for an hour.", Equipment.FryingPan)]
     [InlineData("Put it all in the blender.", Equipment.Blender)]
+    [InlineData("Heat a stainless-steel pan on a medium heat.|Keep warm in a low oven.", Equipment.FryingPan)]
+    [InlineData("Put the roasting pan in the oven.", Equipment.Oven)]
     [InlineData("Mix with the baking powder.", Equipment.Unspecified)]
     public void The_most_telling_thing_in_its_steps(string steps, Equipment equipment) => Assert.Equal(equipment, RecipeEquipment.Find(Of(steps.Split('|'))));
 

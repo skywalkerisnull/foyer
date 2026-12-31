@@ -41,6 +41,10 @@ nav.tabs:empty{display:none}
 .tab[aria-current]{color:var(--ink);font-weight:720}.tab[aria-current] span{background:var(--k);color:var(--on-tile)}
 .tab.plus{color:var(--ink)}.tab.plus span{width:46px;height:46px;margin-top:-20px;padding:0;place-items:center;border-radius:15px;background:var(--k);color:var(--on-tile);box-shadow:0 0 0 4px var(--surface),0 8px 18px color-mix(in srgb,var(--k) 45%,transparent)}
 main{overflow:auto;padding:8px 12px 32px;overscroll-behavior:contain}
+/* A page's link back, down again on scrolling up (js/foyer.js). */
+.way-back{grid-area:3/1/4/-1;align-self:start;z-index:2;background:var(--ground);border-bottom:1px solid var(--line);padding:2px 12px}
+.way-back a{display:flex;text-decoration:none;align-items:center;gap:8px;min-height:48px;font-weight:720;font-size:17px}.way-back span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){.way-back{animation:way-back .16s ease-out}@keyframes way-back{from{transform:translateY(-100%);opacity:0}}}
 .wrap{max-width:1120px;margin:auto;display:grid;gap:16px}
 .pop{position:absolute;z-index:5;background:var(--raised);border-radius:20px;box-shadow:var(--shadow);border:1px solid var(--line);padding:8px;width:min(330px,calc(100% - 24px))}
 .pop.l{top:64px;left:12px}.pop.r{top:64px;right:12px}

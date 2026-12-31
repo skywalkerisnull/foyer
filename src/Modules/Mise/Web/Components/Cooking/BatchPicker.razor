@@ -1,0 +1,28 @@
+@* How many batches of a recipe made only in batches: 1, 2, 3 or any other size, typed ("½", "1.5"). Mirrored in offline-cook.js. *@
+<div class="@Css.Join("batches", Class)">
+    <span class="field__label" id="@(Prefix)makes-label">How many batches</span>
+    <div class="segmented segmented--radios" role="radiogroup" aria-labelledby="@(Prefix)makes-label">
+        @foreach (var n in BatchText.Choices(Recipe))
+        {
+            <label><input type="radio" id="@(Prefix)makes-@n" name="makes" value="@n" checked="@(!Other && n == Batches)" />@n</label>
+        }
+        <label><input type="radio" id="@(Prefix)makes-other" name="makes" value="@BatchText.Other" checked="@Other" />Other</label>
+    </div>
+    <div class="batches__other">
+        <label for="@(Prefix)batches">Batches</label>
+        <input id="@(Prefix)batches" class="input t-num" type="text" name="batches" inputmode="text" autocomplete="off" maxlength="12" value="@(Text ?? (Other ? QuantityFormatter.Format((double)Batches) : "½"))" aria-describedby="@(Prefix)batches-hint" />
+        <span class="field__hint" id="@(Prefix)batches-hint">Like ½, 1½ or 0.75</span>
+    </div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter, EditorRequired] public decimal Batches { get; set; }
+    /// <summary>What was typed, as it was.</summary>
+    [Parameter] public string? Text { get; set; }
+    /// <summary>For its fields' ids: the start sheet opens over the recipe page, which has a picker too.</summary>
+    [Parameter] public string Prefix { get; set; } = "";
+    [Parameter] public string? Class { get; set; }
+
+    private bool Other => Text is not null || !BatchText.Choices(Recipe).Contains((int)Batches) || Batches != Math.Floor(Batches);
+}

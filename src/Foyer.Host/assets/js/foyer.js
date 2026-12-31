@@ -399,6 +399,41 @@
   setInterval(passing, 30000);
   document.addEventListener('visibilitychange', passing);
 
+  // ---- The way back ----
+
+  // A page's own link back (data-back, or class back) scrolls away with its top. Scrolling up a little brings it down again, wherever on the page that is.
+  // Clamped, as an iPhone's bounce at either end would otherwise read as turning round.
+  const wayBack = { bar: null, turn: 0, was: 0 };
+  const hideBar = () => { if (wayBack.bar) wayBack.bar.hidden = true; };
+  document.addEventListener('foyer:page', () => { wayBack.bar?.remove(); wayBack.bar = null; wayBack.turn = wayBack.was = 0; });
+  document.addEventListener('scroll', e => {
+    const main = e.target, w = wayBack;
+    if (main.id !== 'main' || !app()) return;
+    const at = Math.max(0, Math.min(main.scrollTop, main.scrollHeight - main.clientHeight)), down = at > w.was;
+    if (at === w.was) return;
+    // Where they turned round: the furthest down since last going up, or the furthest up since last going down.
+    if (down !== w.down) w.turn = w.was;
+    w.down = down; w.was = at;
+    const link = [...main.querySelectorAll('[data-back], a.back')].find(a => a.getClientRects().length);
+    if (!link || link.getBoundingClientRect().bottom > main.getBoundingClientRect().top) return hideBar();
+    if (Math.abs(at - w.turn) < 24) return;
+    if (down) return hideBar();
+    if (!w.bar?.isConnected) {
+      w.bar = document.createElement('div');
+      w.bar.className = 'way-back';
+      const again = document.createElement('a'), title = document.createElement('span');
+      again.href = link.href;
+      again.setAttribute('aria-label', link.getAttribute('aria-label') || link.textContent.trim());
+      again.innerHTML = '<svg class="i" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>';
+      title.textContent = main.querySelector('h1')?.innerText.trim() || link.textContent.trim();
+      again.append(title);
+      w.bar.append(again);
+      main.after(w.bar);
+      htmx.process(w.bar);
+    }
+    w.bar.hidden = false;
+  }, { capture: true, passive: true });
+
   // After the parts' scripts, which have things to add. A deferred script runs with the page already 'interactive'.
   const start = () => { arrived(); foyer.start(); };
   if (document.readyState === 'complete') start(); else document.addEventListener('DOMContentLoaded', start);

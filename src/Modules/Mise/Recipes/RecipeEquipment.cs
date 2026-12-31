@@ -80,10 +80,10 @@ public static partial class RecipeEquipment
     private static partial Regex AirFryer();
 
     // Not "before baking", which may be days off, nor "baking powder".
-    [GeneratedRegex(@"\boven\b|\bbake\b", Any)]
+    [GeneratedRegex(@"(?<!\b(?:low|warm) )\boven\b|\bbake\b", Any)]
     private static partial Regex Oven();
 
-    [GeneratedRegex(@"\b(?:frying[- ]?pan|frypan|skillet|wok|pan[- ]?fry|stir[- ]?fry|fry|saut[ée])\b", Any)]
+    [GeneratedRegex(@"\b(?:frying[- ]?pan|frypan|skillet|wok|pan[- ]?fry|stir[- ]?fry|fry|saut[ée])\b|\b(?:stainless[- ]steel|non[- ]?stick|cast[- ]iron|heavy[- ]based) pan\b|\bpan (?:on|over) (?:a |the )?(?:low|medium|high|heat)", Any)]
     private static partial Regex Pan();
 
     [GeneratedRegex(@"\b(?:saucepan|stockpot|pot|simmer|boil)\b", Any)]
