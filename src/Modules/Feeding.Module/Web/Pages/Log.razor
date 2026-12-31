@@ -52,7 +52,9 @@ else if (nobodys is not null)
     /// <summary>The form that was sent, when it doesn't say whose it is and there are several.</summary>
     private string? nobodys;
     private bool basic, food;
-    private string Title => food ? "Food and milk" : LogForm.TitleOf(Kind);
+    /// <summary>Said after what it is: "Log a feed for Wren".</summary>
+    private string whom = "";
+    private string Title => (food ? "Food and milk" : LogForm.TitleOf(Kind)) + whom;
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
 
     protected override async Task OnInitializedAsync()
@@ -63,6 +65,7 @@ else if (nobodys is not null)
         var sent = Context.Request.HasFormContentType ? Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted)) : null;
         if (sent is not null && await Api.WhoseAsync() is null) nobodys = sent.Form is { Length: > 0 } form ? form : $"log-{Kind}";
         else posted = sent ?? await Book.FreshAsync(Food, Date, Time, Meal);
+        if (nobodys is null && Kind is not ("food" or "recipe" or "medicine") && await Kid.OfAsync(Api, Ways) is { Name.Length: > 0 } kid) whom = $" for {kid.Name}";
         if (Kind == "nappy") basic = Ways.Nappies(await Api.WhoseAsync()) == Ways.Basic;
         if (Kind == "solids" && On[Switches.Feeds]) food = Ways.Feeds(await Api.WhoseAsync(), On[Switches.Solids]) == Ways.WithFood;
     }

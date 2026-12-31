@@ -8,6 +8,20 @@
     <Field Name="birth_weight_g" Label="Weight at birth, g" Unit="g" Max="8" />
     <Field Name="birth_length_cm" Label="Length at birth, cm" Unit="cm" Max="8" />
     <Field Name="notes" Label="Allergies, conditions and notes" Long="true" Max="2000" />
+    @if (!Of.Adding)
+    {
+        <fieldset class="kid-colours">
+            <legend>Colour</legend>
+            @foreach (var (id, name) in ChildColours.All)
+            {
+                <label data-colour="@id"><input type="radio" name="colour" value="@id" checked="@(Of.Posted["colour"] == id)" /><span class="kid-av" aria-hidden="true"></span>@name</label>
+            }
+        </fieldset>
+        @if (shared.Count > 0)
+        {
+            <p class="n" role="status">@Words.And(shared) @(shared.Count == 1 ? "has" : "have") this colour too.</p>
+        }
+    }
     @if (milks is { Milks.Count: > 0 })
     {
         <div class="field">
@@ -29,10 +43,17 @@
 @code {
     [CascadingParameter] private LogForm Of { get; set; } = null!;
     private ListMilksResponse? milks;
+    /// <summary>The others with the same colour as this one has now.</summary>
+    private IReadOnlyList<string> shared = [];
 
-    /// <summary>Only where other milk is offered.</summary>
     protected override async Task OnInitializedAsync()
     {
+        if (!Of.Adding && await Api.WhoseAsync() is { } whose && await Api.BabiesAsync() is var all && all.FirstOrDefault(b => b.Id == whose) is { Colour.Length: > 0 } self)
+        {
+            shared = [.. all.Where(b => b.Id != whose && !b.PutAway && b.Colour == self.Colour).Select(b => Words.Name(all, b))];
+        }
+
+        // Only where other milk is offered.
         if (Of.Adding || !Of.On[Switches.OtherMilk] || !Of.On[Switches.Feeds]) return;
         try
         {

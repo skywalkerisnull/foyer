@@ -125,6 +125,9 @@ public interface IHasCard
 /// </summary>
 public interface IHasAround
 {
+    /// <summary>In the top bar beside the way to the other parts: who or what these pages are about. Its links and its own <c>details</c> only.</summary>
+    Type? Named => null;
+
     /// <summary>One row above the page, 44 points high on a phone.</summary>
     Type? Above => null;
 

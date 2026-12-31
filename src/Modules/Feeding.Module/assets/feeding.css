@@ -266,3 +266,38 @@
 /* What's chosen is a tick, a tint and an edge, and not a block of ink. */
 .fd :is(.seg,.chips) :is(a,span){border-width:1px;border-color:var(--edge)}.fd .seg:not(.one) a[aria-current],.fd .seg input:checked+span,.fd .spans .btn[aria-pressed=true]{background:color-mix(in srgb,var(--here) 14%,var(--surface));color:var(--ink);border-color:var(--here)}.fd .seg.one a{border-color:transparent;border-width:3px}.fd .seg :is(a[aria-current],input:checked+span) svg{color:var(--here)}
 .fd .dot.c4{border-radius:0;transform:rotate(45deg)}.fd .chips .dot4{border-radius:0;transform:rotate(45deg)}
+/* Which child (RoundWho, WhosePage). One colour each, never red, amber or violet; FeedingColourTests keeps them readable and apart. */
+[data-colour=blue]{--kid:light-dark(#1271e3,#8eb9fe)}[data-colour=pink]{--kid:light-dark(#cc359b,#fb8bbe)}[data-colour=green]{--kid:light-dark(#128107,#0d9317)}[data-colour=plum]{--kid:light-dark(#86248f,#c74dce)}
+[data-colour=teal]{--kid:light-dark(#004c57,#62fae1)}[data-colour=olive]{--kid:light-dark(#4d4300,#a9b42a)}[data-colour=navy]{--kid:light-dark(#0f3cc6,#048cff)}[data-colour=slate]{--kid:light-dark(#626970,#7e8288)}
+[data-colour]{--on-kid:light-dark(#fff,#101318)}
+/* The wash: the page a little, the bars more, cards hardly. */
+.app:has(>header>.kid-who[data-colour=blue]){--kid:light-dark(#1271e3,#8eb9fe)}.app:has(>header>.kid-who[data-colour=pink]){--kid:light-dark(#cc359b,#fb8bbe)}.app:has(>header>.kid-who[data-colour=green]){--kid:light-dark(#128107,#0d9317)}.app:has(>header>.kid-who[data-colour=plum]){--kid:light-dark(#86248f,#c74dce)}
+.app:has(>header>.kid-who[data-colour=teal]){--kid:light-dark(#004c57,#62fae1)}.app:has(>header>.kid-who[data-colour=olive]){--kid:light-dark(#4d4300,#a9b42a)}.app:has(>header>.kid-who[data-colour=navy]){--kid:light-dark(#0f3cc6,#048cff)}.app:has(>header>.kid-who[data-colour=slate]){--kid:light-dark(#626970,#7e8288)}
+.app:has(>header>.kid-who[data-colour]){--ground:color-mix(in srgb,var(--kid) 12%,light-dark(#f3f5f4,#0f1211));--surface:color-mix(in srgb,var(--kid) 4%,light-dark(#fff,#191d1b));--kid-bar:color-mix(in srgb,var(--kid) 22%,light-dark(#f3f5f4,#0f1211))}
+.app:has(>header>.kid-who[data-colour])>header>:is(.menu,.tools,.kid-who){position:relative}
+.app:has(>header>.kid-who[data-colour])::before{content:"";grid-area:1/1/2/-1;background:var(--kid-bar)}
+.app:has(>header>.kid-who[data-colour]) nav.tabs{background:var(--kid-bar)}.app:has(>header>.kid-who[data-colour]) nav.tabs .tab:not([aria-current]){color:var(--ink)}
+/* The name stands where the part's did; its picture still opens the other parts. */
+.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>span:not(.tile),.app:has(>header>.kid-who .kid-now) header :is(.menu,a)>.sw>svg,.app:has(>header>.kid-who .kid-now) header>a.sw>span:not(.tile){display:none}
+.app:has(>header>.kid-who) header .sw{padding-right:6px}
+header>.kid-who{grid-area:1/1;justify-self:start;align-self:center;margin-left:66px;max-width:calc(100% - 66px);z-index:4;display:flex}
+header>.kid-who .kid-menu{position:static;min-width:0;margin:0}
+.kid-now{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;min-height:48px;margin:0;padding:2px 6px;border-radius:14px}summary.kid-now{cursor:pointer;list-style:none}summary.kid-now::-webkit-details-marker{display:none}
+.kid-now>svg.i{flex:none;width:18px}.kid-said{min-width:0;line-height:1.15}.kid-said b,.kid-said small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.kid-said b{font-size:18px;font-weight:740}.kid-said small{font-size:13px;color:var(--ink)}
+.kid-av{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink));font-weight:750;font-size:15px}
+.kid-menu .row strong{overflow-wrap:anywhere}
+.kid-tabs{display:none}
+@container app (max-width:379px){header>.kid-who .kid-now>.kid-av{display:none}.app:has(>header>.kid-who .kid-now) .tools{gap:2px;padding-right:6px}header>.kid-who{margin-left:60px;max-width:calc(100% - 60px)}}
+@container app (min-width:800px){header>.kid-who{margin-left:84px;max-width:150px}.app:has(>header>.kid-who .kid-now){--after-switcher:242px}}
+/* Every child a tab, where there's room for them beside the pages' links; four or more stay a list. */
+@container app (min-width:1100px){header>.kid-who[data-kids="2"]{max-width:none}header>.kid-who[data-kids="2"] .kid-menu{display:none}header>.kid-who[data-kids="2"] .kid-tabs{display:flex}.app:has(>header>.kid-who[data-kids="2"]){--after-switcher:348px}}
+@container app (min-width:1240px){header>.kid-who[data-kids="3"]{max-width:none}header>.kid-who[data-kids="3"] .kid-menu{display:none}header>.kid-who[data-kids="3"] .kid-tabs{display:flex}.app:has(>header>.kid-who[data-kids="3"]){--after-switcher:474px}}
+.kid-tabs{gap:6px}.kid-tabs a{display:flex;align-items:center;gap:6px;width:120px;min-height:44px;padding:0 10px 0 7px;border-radius:99px;text-decoration:none;color:var(--ink);background:color-mix(in srgb,var(--kid,var(--ink)) 12%,var(--surface))}
+.kid-tabs b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:640}.kid-tabs a[aria-current]{background:var(--kid,var(--sunken));color:var(--on-kid,var(--ink))}.kid-tabs a[aria-current] .kid-av{background:var(--surface);color:var(--ink)}
+/* The page's own row of children is in the top bar now. It stays for the swipe between them (children.js). */
+.app:has(>header>.kid-who .kid-go) .fd nav.kids{display:none}
+/* A form's or sheet's heading, and its button. */
+.fd .kid-band,p.kid-band{display:flex;align-items:center;gap:10px;font-weight:720}
+p.kid-band[data-colour]{padding:8px 12px;border-radius:14px;background:color-mix(in srgb,var(--kid) 22%,light-dark(#fff,#191d1b));color:var(--ink)}
+.fd form[data-colour] .btn.p.saves{background:var(--kid);border-color:var(--kid);color:var(--on-kid)}
+.fd .kid-colours{border:0;padding:0;margin:0;display:flex;flex-wrap:wrap;gap:8px}.fd .kid-colours label{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px 0 8px;border-radius:12px;border:1.5px solid var(--line)}.fd .kid-colours label:has(:checked){border-color:var(--ink)}.fd .kid-colours .kid-av{width:22px;height:22px}

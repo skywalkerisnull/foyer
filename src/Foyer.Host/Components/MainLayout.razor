@@ -35,6 +35,10 @@
                     </nav>
                 </details>
             }
+            @if (named is { } who)
+            {
+                @who
+            }
             <div class="tools">
             @if (Context.User.IsMember())
             {
@@ -146,7 +150,7 @@
     private Tab? current;
     private Me me = null!;
     private string theme = "";
-    private MarkupString? above, beside;
+    private MarkupString? named, above, beside;
     private IReadOnlyList<Under> under = [];
     private Under? at;
 
@@ -175,7 +179,7 @@
         {
             under = [.. (current?.Under ?? []).Where(u => Shown(u.Needs, u.Feature))];
             at = under.Where(u => path.StartsWithSegments(u.Path)).MaxBy(u => u.Path.Length);
-            (above, beside) = await Around.OfAsync(here.Info.Id, Context, Context.RequestAborted);
+            (named, above, beside) = await Around.OfAsync(here.Info.Id, Context, Context.RequestAborted);
         }
 
         areas = open;

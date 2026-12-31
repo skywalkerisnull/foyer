@@ -28,6 +28,7 @@ public class FeedingSettingsTests(Containers containers)
     [Theory]
     [InlineData("feeding.nappy_logging", "full")]
     [InlineData("feeding.feeds_logged", "full")]
+    [InlineData("feeding.child_colour", "always")]
     [InlineData("feeding.quick_tiles", "feed,nappy,sleep,solids,dose,measurement,event,reaction")]
     [InlineData("feeding.card_button", "feed")]
     [InlineData("feeding.still_feeding", "180")]
@@ -133,6 +134,13 @@ public class FeedingSettingsTests(Containers containers)
         public bool On(string feature) => !off.Contains(feature);
         public bool On(string feature, string subject) => On(feature);
     }
+
+    [Theory, Setting("feeding.child_colour")]
+    [InlineData("always", 1, true), InlineData("always", 3, true)]
+    [InlineData("several", 1, false), InlineData("several", 2, true)]
+    [InlineData("never", 1, false), InlineData("never", 2, false)]
+    public void A_childs_colour_is_shown_always_with_several_or_never(string chosen, int children, bool shown) =>
+        Assert.Equal(shown, With(new Chosen().With(FeedingSettings.ChildColour, chosen)).ShowsColour(children));
 
     [Theory, Setting("feeding.breakfast_ends"), Setting("feeding.lunch_ends"), Setting("feeding.snack_ends")]
     [InlineData("00:00", MealType.Breakfast, MealType.Breakfast)]

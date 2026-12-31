@@ -4,7 +4,7 @@
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
 @if (Panel && !Editing)
 {
-    <h2 tabindex="-1">@(food ? "Food and milk" : TitleOf(Kind))</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind, basic)" />
+    <h2 tabindex="-1">@Named(food ? "Food and milk" : TitleOf(Kind))</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind, basic)" />
     @if (Kind == "reaction")
     {
         <PhoneFirst />
@@ -65,6 +65,9 @@
     public bool Adding => Action?.Split('?')[0].EndsWith("/new", StringComparison.Ordinal) == true;
     /// <summary>What's on for its child.</summary>
     public Used On => on!;
+    /// <summary>The child it writes about, when they've a name to say. A food, a recipe and a medicine are everyone's.</summary>
+    public Kid? For { get; private set; }
+    public string Named(string title) => For is null ? title : $"{title} for {For.Name}";
     private Used? on;
     private string? off;
     /// <summary>A new nappy where they're no longer logged. One already recorded is still changed.</summary>
@@ -73,6 +76,7 @@
     protected override async Task OnInitializedAsync()
     {
         on = await Uses.OfAsync();
+        if (Kind is not ("food" or "recipe" or "medicine") && await Kid.OfAsync(Api, Ways) is { Name.Length: > 0 } kid) For = kid;
         off = on.Kind(Kind) ? null : Switches.OfKind(Kind);
         if (Kind == "solids" && !Editing && on[Switches.Feeds]) food = Ways.Feeds(await Api.WhoseAsync(), on[Switches.Solids]) == Ways.WithFood;
         if (Kind != "nappy") return;
@@ -92,7 +96,7 @@
     };
 
     /// <summary>What Save saves. With the script, a measurement says which (feeding.js).</summary>
-    public string Saves => Kind switch
+    public string Saves => For is not null ? (Editing && !Adding ? "Save changes for " : "Save for ") + For.Name : Kind switch
     {
         "plan" => "Save plan", "baby" or "formula" => "Save",
         _ when Editing && !Adding => "Save changes",

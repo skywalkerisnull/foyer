@@ -1,9 +1,15 @@
 @using System.Text.Json
 @inject FeedingClient Api
 @inject Uses Uses
+@inject Ways Ways
 @* Whose page or form this is, when there's more than one child it could be, and the way to the same page for another. With one there's nothing to say.
    data-children is for a phone to know them by when there's no connection (waits.js). *@
-@if (Name && name.Length > 0 || shown.Count == 1)
+@if (Name && kid is { Name.Length: > 0 } of)
+{
+    @* A form's or a sheet's heading: whose it is, in their colour. *@
+    <p class="lead kid-band" data-colour="@of.Colour" data-children="@(shown.Count > 0 ? names : null)"><span class="kid-av" aria-hidden="true">@of.Initial</span>@(name.Length > 0 ? name : of.Name)</p>
+}
+else if (shown.Count == 1)
 {
     <p class="lead" data-children="@names">@name</p>
 }
@@ -27,12 +33,12 @@ else if (shown.Count > 1)
     private string name = "", names = "";
     private IReadOnlyList<(int Id, string Name, bool Away)> shown = [];
 
-    /// <summary>To today, when what this page is of is off for them: they haven't got this one.</summary>
-    private string To(int id) => Context.GetEndpoint()?.Metadata is { } says && Uses.Of(id).OffIn(says, (Context.Request.RouteValues["kind"] ?? Context.Request.RouteValues["name"])?.ToString()) is not null
-        ? SamePage.For(id, Context.Request, "/feeding/today") : SamePage.For(id, Context.Request, List);
+    private Kid? kid;
+    private string To(int id) => SamePage.For(id, Context, Uses, List);
 
     protected override async Task OnInitializedAsync()
     {
+        if (Name) kid = await Kid.OfAsync(Api, Ways);
         if (await Api.OneOfSeveralAsync() is not { } id) return;
         var all = await Api.BabiesAsync();
         (current, name) = (id, await Api.NameAsync());
