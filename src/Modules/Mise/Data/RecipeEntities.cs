@@ -20,6 +20,12 @@ public sealed class RecipeEntity
     /// <summary>How many of <see cref="MakesUnit"/> it makes at its own servings; 0 when nobody has said.</summary>
     public decimal MakesQuantity { get; set; }
     public string MakesUnit { get; set; } = "";
+    /// <summary>The <c>RecipeAmounts</c>; 0 goes by whether it says what it makes.</summary>
+    public short Amounts { get; set; }
+    /// <summary>The <c>Equipment</c> someone said it's mainly made with; 0 when nobody has.</summary>
+    public short Equipment { get; set; }
+    /// <summary>What <c>RecipeEquipment</c> works out, kept as plans don't load the steps. Null until it has been.</summary>
+    public short? EquipmentFound { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
     public List<RecipeIngredientEntity> Ingredients { get; set; } = [];

@@ -107,6 +107,8 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   `/mise/what-can-we-make`.
 - **Step timing rules** — `Recipe.method` (`RecipeStep` + `StepTiming`) stored as `recipe_steps.timing_*`: none /
   fixed / per kg / roast guide stage (bench, oven, rest). `steps` stays a read/write text mirror for old clients.
+  "Start cooking" is `ButtonVariant.Start` (yellow) with the icon of what the recipe is mainly made with (`EquipmentText.Icon(shown_equipment)`): what someone said (`equipment`), else what
+  `RecipeEquipment.Find` reads in its steps, kept in `equipment_found` as plans don't load steps (null = worked out at the next start: a new rule needs a migration that clears it).
   A step may name an `appliance` (oven, air fryer) and `celsius` (0 = as it is). `CookPlanner.Heat` follows each appliance through a
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
@@ -126,6 +128,11 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
 - **Amounts in steps** — ADR-0010. `Dissolve the {yeast}.` reads "Dissolve the 3 g (1 tsp) yeast." (`StepText`). `RecipeStep.text` is as written, for the editor; **show people** `shown_text`, a plan's
   `CookStep.text` (scaled) or `StepText.Show`, never `text`. An unknown or unclear name is refused on save; one that goes missing later reads as the name.
 - **Reading old lines again** — `dotnet run --project tools/Mise.ReadAgain` takes lines, or a COPY of what's stored, on stdin and lists what would read differently. It changes nothing; how to feed it is at the top of its `Program.cs`.
+- **How much can be made** — `Recipe.amounts` (`Batches`, mirrored in `cook-calc.js`): for who's eating, or whole batches only; left alone, one that says what it makes is whole batches.
+  The start sheet and recipe page then ask how many batches and no people (`BatchText`), and `MealServings` takes a planned meal up to whole batches unless its servings were typed.
+  In the editor, what most recipes never need (makes, amounts, equipment, sides, roast timer) is under **Advanced**, closed, with `RecipeForm.AdvancedText` on its line.
+- **Starter recipes** — `Recipes/starter-recipes.json` (`StarterRecipes`): a dozen that show what a recipe can do, with their Coles products and a saved meal. `/recipes/starters` copies the ticked ones into
+  the household's own (`:add`), never by itself, never over a recipe of the same title or a product already chosen. In our own words: nothing copied from a site, no photos (they load from Coles by stockcode).
 - **Reading a line** — `IngredientParser` keeps the line as written; `IngredientPreparation` puts what the cook does in the note ("chopped almonds" is almonds, chopped) and leaves forms it's bought in (ground, shredded, roasted, canned).
 - **Pick from these** — an ingredient line may sit in a `pick_group` (`picked_by_default` or offered); in the ingredients box a
   `Pick from Vegetables:` line starts a group and `?` marks one offered. `Pick one from Chicken:` (`pick_one`) is one thing or another: exactly one is used, the usual unless another is picked (picks that don't mention the group still buy it; boxes marked `data-pick-one` untick each other). `IngredientChoices` spots "thighs or breast" lines and the editor offers "Make this a choice", never by itself. `IngredientPicking` is the one rule (mirrored in `cook-calc.js`):

@@ -42,6 +42,7 @@ public class CookFinishJourneyTests(E2eFixture fixture) : IAsyncLifetime
         await page.FillAsync("#servings", "4");
         await page.FillAsync("#ingredients", roast ? "2 kg rolled rib eye\n1 tbsp olive oil" : "500 g beef mince\n400 g spaghetti");
         await StepsUi.FillAsync(page, "Brown the mince.", "Simmer the sauce.", "Cook the spaghetti.");
+        if (roast) await page.Locator(".recipe-advanced > summary").ClickAsync();
         if (roast) await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = "Beef: rolled rib eye / scotch fillet roast" });
         await page.ClickAsync("button:has-text('Save recipe')");
         await Expect(page.Locator("h1")).ToHaveTextAsync(title);

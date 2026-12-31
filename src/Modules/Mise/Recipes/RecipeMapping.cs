@@ -23,6 +23,10 @@ internal static class RecipeMapping
             SidesOffer = (SidesOffer)e.SidesOffer,
             MakesQuantity = (double)e.MakesQuantity,
             MakesUnit = e.MakesUnit,
+            Amounts = (RecipeAmounts)e.Amounts,
+            ShownAmounts = Batches.Shown((RecipeAmounts)e.Amounts, e.MakesQuantity),
+            Equipment = (Equipment)e.Equipment,
+            ShownEquipment = RecipeEquipment.Shown(e),
             OffersSides = Sides.Offered((SidesOffer)e.SidesOffer, (Course)e.Course, e.Tags),
             CreateTime = Timestamp.FromDateTimeOffset(e.CreatedAt),
             UpdateTime = Timestamp.FromDateTimeOffset(e.UpdatedAt),
@@ -100,6 +104,7 @@ internal static class RecipeMapping
         e.SidesOffer = (short)r.SidesOffer;
         e.MakesQuantity = Math.Round((decimal)r.MakesQuantity, 2);
         e.MakesUnit = r.MakesUnit.Trim();
+        e.Amounts = (short)r.Amounts;
         e.Tags = r.Tags.Select(t => t.Trim().ToLowerInvariant()).Where(t => t.Length > 0).Distinct().ToArray();
         e.Ingredients = r.Ingredients.Select((i, n) => new RecipeIngredientEntity
         {
@@ -143,6 +148,8 @@ internal static class RecipeMapping
                 return step;
             }).ToList();
         }
+
+        e.EquipmentFound = (short)RecipeEquipment.Find(e);
     }
 
     /// <summary>Stores a validated step's appliance and temperature; no appliance keeps no temperature.</summary>

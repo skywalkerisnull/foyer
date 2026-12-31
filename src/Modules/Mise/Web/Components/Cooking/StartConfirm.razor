@@ -34,7 +34,7 @@
         {
             <input type="hidden" name="@field.Key" value="@field.Value" />
         }
-        <Button Size="UiSize.Lg" Icon="IconName.Flame">Start cooking</Button>
+        <Button Size="UiSize.Lg" Variant="ButtonVariant.Start" Icon="EquipmentText.Icon(Model.Recipe.ShownEquipment)">Start cooking</Button>
         <Button Href="@Model.Url(start: false)" Variant="ButtonVariant.Secondary" Size="UiSize.Lg">Change</Button>
     </form>
 </Card>

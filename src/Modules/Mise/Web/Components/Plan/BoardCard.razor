@@ -65,7 +65,7 @@
         }
         else if (StartCooking)
         {
-            <Button Href="@StartCookingModel.PrepUrl(Entry)" Size="UiSize.Sm" Variant="ButtonVariant.Secondary"
+            <Button Href="@StartCookingModel.PrepUrl(Entry)" Size="UiSize.Sm" Variant="ButtonVariant.Start"
                     data-panel hx-get="@StartCookingModel.PrepUrl(Entry, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
         }
         else

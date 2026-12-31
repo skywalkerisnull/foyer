@@ -1,0 +1,59 @@
+@page "/mise/recipes/starters"
+@attribute [Authorize(Policy = MisePolicies.Recipes)]
+@inject MiseApiClient Api
+
+<PageTitle>Starter recipes · Mise</PageTitle>
+<PageHeader Title="Starter recipes" BackHref="/mise/recipes" BackLabel="Back to recipes" />
+
+@if (starters is null)
+{
+    @* Still loading: static SSR renders once more when OnInitializedAsync completes. *@
+}
+else
+{
+    <p class="muted">A few recipes that show what Mise can do. Tick the ones you want: they become your own, to change however you like.</p>
+    <form method="post" action="/mise/recipes/starters" class="form-stack starters">
+        <AntiforgeryToken />
+        <ul class="list list--divided">
+            @foreach (var s in starters.Starters)
+            {
+                <li>
+                    <label class="row check-line" for="starter-@s.StarterId">
+                        <input type="checkbox" id="starter-@s.StarterId" name="starter" value="@s.StarterId" disabled="@s.Added" />
+                        <span class="row__body">
+                            <span class="row__title">@s.Recipe.Title</span>
+                            <span class="row__sub">@s.Shows</span>
+                            <span class="meta">
+                                @if (s.Added) { <span><Icon Name="IconName.Check" Size="14" />You have this one</span> }
+                                <span><Icon Name="IconName.People" Size="14" />Serves @s.Recipe.Servings</span>
+                                @if (EquipmentText.Name(s.Recipe.ShownEquipment) is { } made) { <span><Icon Name="EquipmentText.Icon(s.Recipe.ShownEquipment)" Size="14" />@made</span> }
+                            </span>
+                        </span>
+                    </label>
+                </li>
+            }
+        </ul>
+        @if (starters.Starters.Any(s => !s.Added))
+        {
+            @foreach (var meal in starters.Meals)
+            {
+                <p class="t-small muted">Tick @Joined(meal) and you also get “@meal.Name” as a saved meal, cooked together and ready at one time.</p>
+            }
+            <label class="check-line" for="starter-products"><input type="checkbox" id="starter-products" name="products" value="1" checked /><span><b>With what to buy at Coles</b><span class="field__hint">A product for each ingredient that has none yet. Yours stay as they are.</span></span></label>
+            <div class="form-actions"><Button>Add to our recipes</Button><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">Cancel</Button></div>
+        }
+    </form>
+}
+
+@code {
+    private ListStarterRecipesResponse? starters;
+
+    protected override async Task OnInitializedAsync() => starters = await Api.ListStarterRecipesAsync();
+
+    /// <summary>"Rib eye roast, Mashed potatoes and Roasted bread".</summary>
+    private string Joined(StarterMeal meal)
+    {
+        var titles = meal.StarterIds.Select(id => starters!.Starters.First(s => s.StarterId == id).Recipe.Title.ToLowerInvariant()).ToList();
+        return $"{string.Join(", ", titles[..^1])} and {titles[^1]}";
+    }
+}

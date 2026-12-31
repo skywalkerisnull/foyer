@@ -1,4 +1,6 @@
 using Mise.Contracts.Household.V1;
+using Mise.Contracts.Recipes.V1;
+using Mise.Server.Recipes;
 
 namespace Mise.Server.Web;
 
@@ -14,6 +16,14 @@ public static class RecipeEatersQuery
         if (eaters is null) return people.Select(p => p.Id).ToList();
         var ids = eaters.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
         return people.Where(p => ids.Contains(p.Id)).Select(p => p.Id).ToList();
+    }
+
+    /// <summary>The servings the recipe's page shows: those asked for, else for who's eating; in whole batches (one, unless asked) when it's made only so.</summary>
+    public static int Shown(Recipe recipe, int? asked, IReadOnlyList<Person> people, IReadOnlyCollection<string> eating)
+    {
+        var typed = asked is >= 1 and <= 100 ? asked : null;
+        if (Batches.Only(recipe)) return Batches.Whole(typed ?? 1, recipe.Servings);
+        return typed ?? (people.Count > 0 ? Serves(people, eating, recipe.Servings) : recipe.Servings);
     }
 
     /// <summary>What the recipe serves for <paramref name="eating"/>: their portions rounded up, or the recipe's own servings with nobody.</summary>

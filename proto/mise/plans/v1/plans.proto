@@ -395,6 +395,8 @@ message MealPart {
   string meal_title = 17;
   // The recipe cooked: the meal's own, or the one that finishes a freezer meal.
   string recipe_id = 18;
+  // What the recipe is mainly made in or with.
+  mise.recipes.v1.Equipment equipment = 19;
 }
 
 // A meal placed on a day's slot: a recipe, a freezer meal, leftovers or takeaway.
@@ -542,6 +544,8 @@ message MealEntry {
   // When the waits can't be done by its day: the soonest day it could be ready, as YYYY-MM-DD. Empty when there's time.
   // A warning, never a refusal. Output only.
   string ready_from = 47;
+  // What the recipe is mainly made in or with; the one that finishes it, for a freezer meal. Output only.
+  mise.recipes.v1.Equipment equipment = 48;
 }
 
 // A planned leftovers meal made from a cooked meal.

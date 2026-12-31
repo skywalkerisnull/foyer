@@ -57,6 +57,23 @@ service RecipeService {
     };
   }
 
+  // The recipes that come with Mise, to start a kitchen with or to see what a recipe can do.
+  // They aren't the household's until they're added.
+  rpc ListStarterRecipes(ListStarterRecipesRequest) returns (ListStarterRecipesResponse) {
+    option (google.api.http) = {get: "/v1/starter-recipes"};
+  }
+
+  // Copies starter recipes into the household's own, to change like any other. One whose title
+  // the household already has is left alone. Needs the recipes permission; a caller who may also
+  // plan gets a saved meal once all its recipes are there, and one who may shop gets the products
+  // their ingredients are bought as, for ingredients with none yet.
+  rpc AddStarterRecipes(AddStarterRecipesRequest) returns (AddStarterRecipesResponse) {
+    option (google.api.http) = {
+      post: "/v1/starter-recipes:add"
+      body: "*"
+    };
+  }
+
   // "What can we make": ranks recipes by how many of the given ingredients they use,
   // then by how few other ingredients we'd need that aren't on hand (see PantryService).
   // An ingredient matches when all its words appear in a recipe ingredient's name,
@@ -86,6 +103,17 @@ enum Course {
   COURSE_DESSERT = 5;
 }
 
+// How much of a recipe can be made.
+enum RecipeAmounts {
+  // Nobody has said: whole batches when the recipe says what it makes (makes_quantity), else
+  // for who's eating.
+  RECIPE_AMOUNTS_UNSPECIFIED = 0;
+  // Any number of servings, so it can be made for whoever is eating.
+  RECIPE_AMOUNTS_EATERS = 1;
+  // Once, twice, three times the recipe and nothing between: ice cream can't be churned for two.
+  RECIPE_AMOUNTS_BATCHES = 2;
+}
+
 // Whether starting to cook a recipe offers adding a side to cook with it.
 enum SidesOffer {
   // Goes by course: offered for a main or entrée, not for a sauce, side or dessert. With no
@@ -93,6 +121,35 @@ enum SidesOffer {
   SIDES_OFFER_UNSPECIFIED = 0;
   SIDES_OFFER_YES = 1;
   SIDES_OFFER_NO = 2;
+}
+
+// What a recipe is mainly made in or with. Its icon is on "Start cooking".
+enum Equipment {
+  // On input: work it out from the recipe. On output: it can't be told.
+  EQUIPMENT_UNSPECIFIED = 0;
+  // A pot or saucepan.
+  EQUIPMENT_POT = 1;
+  // A frying pan or wok.
+  EQUIPMENT_FRYING_PAN = 2;
+  EQUIPMENT_OVEN = 3;
+  EQUIPMENT_PIZZA_OVEN = 4;
+  EQUIPMENT_AIR_FRYER = 5;
+  EQUIPMENT_BARBECUE = 6;
+  EQUIPMENT_SMOKER = 7;
+  EQUIPMENT_SLOW_COOKER = 8;
+  EQUIPMENT_PRESSURE_COOKER = 9;
+  EQUIPMENT_RICE_COOKER = 10;
+  EQUIPMENT_MICROWAVE = 11;
+  // A blender or food processor.
+  EQUIPMENT_BLENDER = 12;
+  // A stand or hand mixer.
+  EQUIPMENT_MIXER = 13;
+  // An ice cream maker, such as a Ninja Creami.
+  EQUIPMENT_ICE_CREAM_MAKER = 14;
+  // For a sauce or gravy.
+  EQUIPMENT_GRAVY_BOAT = 15;
+  // Nothing is cooked.
+  EQUIPMENT_MIXING_BOWL = 16;
 }
 
 // A recipe in the family book.
@@ -147,6 +204,17 @@ message Recipe {
   double makes_quantity = 19;
   // What makes_quantity counts, in the plural, at most 100 characters. Both or neither.
   string makes_unit = 20;
+  // What it's mainly made in or with, when someone has said. Unspecified works it out from the
+  // recipe: what its steps cook in, their words, and gravy boat for a sauce.
+  Equipment equipment = 21;
+  // Output only: equipment, or else what was worked out.
+  Equipment shown_equipment = 22;
+  // How much of it can be made: for who's eating, or only whole batches. A planned meal of a
+  // recipe made in batches is bought and cooked for the fewest batches that feed everyone,
+  // unless its servings were typed.
+  RecipeAmounts amounts = 23;
+  // Output only: what amounts comes to for this recipe.
+  RecipeAmounts shown_amounts = 24;
 }
 
 // One step of a recipe's method.
@@ -403,4 +471,49 @@ message RecipeMatch {
   repeated string missing = 4;
   // How many ingredient lines the recipe has.
   int32 ingredient_count = 5;
+}
+
+// A recipe that comes with Mise.
+message StarterRecipe {
+  // What add_starter_recipes calls it: "chocolate-gelato".
+  string starter_id = 1;
+  // The recipe as it would be added. It has no id of its own yet.
+  Recipe recipe = 2;
+  // What it's a good example of, in a sentence.
+  string shows = 3;
+  // Whether the household has a recipe of this title.
+  bool added = 4;
+}
+
+// A meal some of the starter recipes make together.
+message StarterMeal {
+  // The saved meal's name.
+  string name = 1;
+  // The starter recipes in it, the main first.
+  repeated string starter_ids = 2;
+}
+
+message ListStarterRecipesRequest {}
+
+message ListStarterRecipesResponse {
+  // The starter recipes, in the order they're best shown.
+  repeated StarterRecipe starters = 1;
+  // The meals they make.
+  repeated StarterMeal meals = 2;
+}
+
+message AddStarterRecipesRequest {
+  // The starter recipes to add, by starter_id. At least one.
+  repeated string starter_ids = 1;
+  // Leave the products out: only the recipes and their meals.
+  bool without_products = 2;
+}
+
+message AddStarterRecipesResponse {
+  // The household's new recipes, without their lines. Those it already had aren't here.
+  repeated Recipe recipes = 1;
+  // How many ingredients were given a product.
+  int32 products_added = 2;
+  // The saved meals made.
+  repeated string meals_added = 3;
 }

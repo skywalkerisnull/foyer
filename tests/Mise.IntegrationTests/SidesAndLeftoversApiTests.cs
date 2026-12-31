@@ -67,4 +67,23 @@ public class SidesAndLeftoversApiTests(MiseFixture fixture)
         var both = await ReadAsync(await parent.PostAsJsonAsync($"/mise/v1/recipes/{gelato}/cook-plan", new { servings = 8, extraDishes = new[] { new { recipeId = meringue, servings = 4 } } }, Ct));
         Assert.Empty(both["leftovers"]?.AsArray() ?? []);
     }
+
+    [Fact]
+    public async Task A_planned_meal_of_a_recipe_made_in_batches_is_bought_and_cooked_whole()
+    {
+        var parent = await fixture.ApiClientAsync("parent");
+        async Task<string> MakeAsync(string amounts, double makes) => (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
+        {
+            title = $"Tubs {Guid.NewGuid():N}", servings = 40, amounts, makesQuantity = makes, makesUnit = makes > 0 ? "tubs" : "",
+            ingredients = new[] { new { name = $"cream{Guid.NewGuid():N}", quantity = 40.0, unit = "ml" } }, method = new object[] { new { text = "Churn." } },
+        }, Ct)))["id"]!.GetValue<string>();
+        async Task<JsonNode> PlanAsync(string recipeId, string date) =>
+            await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/meal-entries", new { date, slot = "MEAL_SLOT_SUPPER", recipeId, status = "MEAL_ENTRY_STATUS_PLANNED" }, Ct));
+
+        var whole = await PlanAsync(await MakeAsync("RECIPE_AMOUNTS_UNSPECIFIED", 2), "2031-03-04");
+        Assert.Equal(40, whole["servings"]!.GetValue<int>());
+        Assert.False(whole["servingsFixed"]?.GetValue<bool>() ?? false);
+        var eaters = await PlanAsync(await MakeAsync("RECIPE_AMOUNTS_EATERS", 2), "2031-03-05");
+        Assert.NotEqual(40, eaters["servings"]!.GetValue<int>());
+    }
 }

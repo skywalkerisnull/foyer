@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Mise.Contracts.Plans.V1;
 using Mise.Server.Data;
 using Mise.Server.Household;
+using Mise.Server.Recipes;
 
 namespace Mise.Server.Plans;
 
@@ -37,6 +38,7 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
                 {
                     m.Id, m.Date, m.Slot, m.Status, m.Kind, m.ServingsOverride, m.PortionsTaken, m.PlacedAt, m.CreatedAt, m.FreezerCook, m.WithEntryId,
                     RecipeServings = m.Recipe != null ? (int?)m.Recipe.Servings : null,
+                    Amounts = m.Recipe != null ? m.Recipe.Amounts : (short)0, Makes = m.Recipe != null ? m.Recipe.MakesQuantity : 0m,
                     BatchPortions = m.FreezerBatch != null ? (int?)m.FreezerBatch.Portions : null,
                 })
                 .ToListAsync(ct))
@@ -76,7 +78,12 @@ public sealed class MealServings(MiseDbContext db, TimeProvider clock, IZones zo
                 }, r.FreezerCook, r.WithEntryId)).ToList();
             foreach (var (id, eating) in WhoIsEating.Resolve(meals, household, away[slot.Key].ToHashSet()))
             {
-                if (ids.Contains(id)) result[id] = eating;
+                if (!ids.Contains(id)) continue;
+                // Ice cream for two is still a whole batch: bought and cooked so, unless someone typed the servings.
+                var row = rows.First(r => r.Id == id);
+                var whole = row.Kind == RecipeKind && !eating.Fixed && row.RecipeServings is not null
+                    && Batches.Shown((Contracts.Recipes.V1.RecipeAmounts)row.Amounts, row.Makes) == Contracts.Recipes.V1.RecipeAmounts.Batches;
+                result[id] = whole ? eating with { Servings = Batches.Whole(eating.Servings, row.RecipeServings!.Value) } : eating;
             }
         }
 

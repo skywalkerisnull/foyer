@@ -4,7 +4,7 @@
 {
     <section class="ahead" aria-label="@part.Title">
         <span class="ahead__what"><span class="t-h3">@part.Title</span><span class="t-small muted">@WaitText.PartLine(part, Zones.Home)</span></span>
-        <Button Href="@StartCookingModel.PrepUrl(part)" Icon="IconName.Flame" Variant="ButtonVariant.Secondary" aria-label="@($"Start cooking: {part.Title}")"
+        <Button Href="@StartCookingModel.PrepUrl(part)" Icon="EquipmentText.Icon(part.Equipment)" Variant="ButtonVariant.Start" aria-label="@($"Start cooking: {part.Title}")"
                 data-panel hx-get="@StartCookingModel.PrepUrl(part, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML">Start cooking</Button>
     </section>
 }

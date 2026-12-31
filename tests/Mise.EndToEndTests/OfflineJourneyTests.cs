@@ -829,6 +829,7 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
         await page.FillAsync("#title", title);
         await page.FillAsync("#servings", "6");
         await page.FillAsync("#ingredients", "2.6 kg rib eye");
+        await page.Locator(".recipe-advanced > summary").ClickAsync();
         await page.Locator("#roast").SelectOptionAsync(new SelectOptionValue { Label = "Beef: rolled rib eye / scotch fillet roast" });
         await StepsUi.FillAsync(page, "Rub the rib eye with salt.", "Make the gravy.");
         await page.ClickAsync("button:has-text('Save recipe')");

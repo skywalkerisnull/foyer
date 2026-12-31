@@ -92,7 +92,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
         }
 
         // A long name and what's in it go onto more lines, never off the side of the phone.
-        Assert.True(await page.EvaluateAsync<bool>("() => [...document.querySelectorAll('.start-sheet button, .start-sheet label')].every(e => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)"));
+        Assert.Equal("", await page.EvaluateAsync<string>("() => [...document.querySelectorAll('.start-sheet button, .start-sheet label')].filter(e => !(e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1)).map(e => e.outerHTML.slice(0, 200)).slice(0, 3).join(' ')"));
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } wide) await page.ScreenshotAsync(new() { Path = Path.Combine(wide, $"start-sheet-with-{javaScript}.png"), FullPage = true });
 
         await sheet.Locator("#kg").FillAsync("2");
@@ -198,7 +198,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
             method = new object[]
             {
                 new { text = "Freeze for 24 hours.", timing = new { kind = "STEP_TIMING_KIND_LONG_WAIT", waitMinutes = 1440, shortestMinutes = 1440, longestMinutes = 20160, waitPlace = "WAIT_PLACE_FREEZER", partName = "Fill the tubs" } },
-                new { text = "Process it." },
+                new { text = "Process it in the Ninja Creami." },
             },
         });
         var meringue = await RecipeAsync(new
@@ -210,9 +210,22 @@ public class CookWithJourneyTests(E2eFixture fixture)
         var page = await fixture.SignInAsync("aubrey-eggs", width: 390, height: 844);
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}?servings=8");
         await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 4 large tubs (709 ml)");
+        await Expect(page.Locator(".recipe-eaters")).ToHaveCountAsync(0);
+        await page.Locator("form.scale").GetByText("3 batches").ClickAsync();
+        await Expect(page.Locator("#ingredients")).ToContainTextAsync("Makes 6 large tubs (709 ml)");
+        // Start cooking is yellow, with a picture of what it's made in: read from the steps.
+        await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Ice cream maker");
+        await Expect(page.Locator(".actionbar a.btn--start")).ToHaveCSSAsync("background-color", "rgb(255, 211, 78)");
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } recipe) await page.ScreenshotAsync(new() { Path = Path.Combine(recipe, "recipe-start.png") });
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/prep?makes=recipe");
         var sheet = page.Locator("form.start-sheet");
         await Expect(sheet.Locator("#with-add, .start-sheet__with")).ToHaveCountAsync(0);
+        // It says what it makes, so it's whole batches: no people to tick, and two batches is twice everything.
+        await Expect(sheet.Locator("[name=eater], #servings")).ToHaveCountAsync(0);
+        await sheet.GetByText("2 batches", new() { Exact = true }).ClickAsync();
+        await Expect(sheet).ToContainTextAsync("Makes 4 large tubs (709 ml), serves 8.");
+        await Expect(sheet.Locator(".start-sheet__left")).ToContainTextAsync("You'll have 14 egg whites left");
+        await sheet.GetByText("1 batch", new() { Exact = true }).ClickAsync();
         await Expect(sheet.Locator("#prep-preview")).ToContainTextAsync("Makes 2 large tubs (709 ml)");
         var left = sheet.Locator(".start-sheet__left");
         await Expect(left).ToContainTextAsync("You'll have 7 egg whites left");
@@ -223,6 +236,7 @@ public class CookWithJourneyTests(E2eFixture fixture)
         await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/{gelato}/edit");
         await Expect(page.Locator("#makes")).ToHaveValueAsync("2");
         if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } edit) await page.ScreenshotAsync(new() { Path = Path.Combine(edit, "recipe-edit-sides.png"), FullPage = true });
+        await page.Locator(".recipe-advanced > summary").ClickAsync();
         await page.Locator("#sides").SelectOptionAsync("1");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save recipe" }).ClickAsync();
         await page.WaitForURLAsync($"**/mise/recipes/{gelato}");
@@ -231,5 +245,24 @@ public class CookWithJourneyTests(E2eFixture fixture)
 
         await page.Locator(".start-sheet__left a", new() { HasTextString = $"Meringue {tag}" }).ClickAsync();
         await page.WaitForURLAsync($"**/mise/recipes/{meringue}");
+    }
+
+    [Fact]
+    public async Task Starter_recipes_are_ticked_and_become_our_own()
+    {
+        var page = await fixture.SignInAsync("aubrey-starters", width: 390, height: 844);
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/new");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Or start with some of ours" }).ClickAsync();
+        await page.WaitForURLAsync("**/mise/recipes/starters");
+        await Expect(page.Locator("#starter-chocolate-gelato")).ToBeVisibleAsync();
+        if (Environment.GetEnvironmentVariable("MISE_SHOTS") is { Length: > 0 } shots) await page.ScreenshotAsync(new() { Path = Path.Combine(shots, "starters.png"), FullPage = true });
+        Assert.True(await page.EvaluateAsync<bool>("() => document.documentElement.scrollWidth <= innerWidth"));
+        await page.Locator("label[for=starter-strawberry-sorbet]").ClickAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Add to our recipes" }).ClickAsync();
+        await page.WaitForURLAsync("**/mise/recipes");
+        await page.GetByRole(AriaRole.Link, new() { NameString = "Strawberry sorbet" }).First.ClickAsync();
+        await Expect(page.Locator(".recipe__equipment")).ToHaveTextAsync("Ice cream maker");
+        await page.GotoAsync($"{fixture.BaseUrl}/mise/recipes/starters");
+        await Expect(page.Locator("#starter-strawberry-sorbet")).ToBeDisabledAsync();
     }
 }

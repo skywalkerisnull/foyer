@@ -60,6 +60,8 @@ html:has(.mise dialog:modal) main { overflow: hidden; }
 .btn--ghost { background: var(--raised); color: var(--ink); }
 .btn--danger { background: var(--danger); color: var(--bg); }
 .btn--accent { background: var(--outline); color: var(--outline-ink); }
+/* Start cooking, wherever it is: Mise's yellow, and nothing else on the page is. */
+.btn--start, :scope a.btn--start { background: var(--t-mise); color: var(--on-tile); }
 .btn--danger-secondary { background: transparent; border-color: var(--danger); color: var(--danger); }
 .btn--sm { min-height: 36px; padding: 0 var(--s3); border-radius: var(--r-sm); font-size: 14px; }
 .btn--lg { min-height: 56px; font-size: 16px; border-radius: 16px; }
@@ -197,6 +199,7 @@ button.row, .check-row { border: 0; font: inherit; text-align: left; width: 100%
   background: var(--card); border: 2px solid var(--outline); border-radius: var(--r-md); }
 .search-select__options { max-height: 18rem; overflow-y: auto; overscroll-behavior: contain; position: relative; }
 .search-select__option { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); min-height: 44px; padding: 0 var(--s3); border-radius: var(--r-sm); cursor: pointer; position: relative; }
+.search-select__option > span:not(.check) { min-width: 0; overflow-wrap: anywhere; }
 .search-select__option:hover, .search-select__option:has(input:checked) { background: var(--raised); }
 .search-select__option:has(input:focus-visible) { outline: 3px solid var(--outline); outline-offset: -3px; }
 .search-select__option .check { visibility: hidden; background: transparent; border-color: transparent; color: var(--ink); }
@@ -610,7 +613,7 @@ dialog.panel-dialog { overflow: hidden; }
 /* Where the sheets open, over everything: no gap for it below the bar. */
 .recipe-page + #panel-host { position: absolute; }
 .actionbar > .btn { flex: 1; }
-.actionbar > .btn--primary { flex: 1.4; }
+.actionbar > .btn--primary, .actionbar > .btn--start { flex: 1.4; }
 .add-to-plan__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
 @media (min-width: 64rem) {
   .recipe-page { display: flex; gap: 20px; align-items: flex-start; }
@@ -640,6 +643,11 @@ dialog.panel-dialog { overflow: hidden; }
 .step-amounts > p { margin: 0 0 var(--s2); }
 .step-amounts__pick { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s2) var(--s3); align-items: end; }
 .step-amounts__pick > .btn { grid-column: 1 / -1; justify-self: start; }
+.recipe-advanced { border: 1px solid var(--border); border-radius: var(--r-md); padding: 0 var(--s4); }
+.recipe-advanced > summary { cursor: pointer; min-height: 48px; padding: var(--s3) 0; }
+.recipe-advanced > summary > .t-small { display: block; margin-top: 2px; }
+.recipe-advanced > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-md); }
+.recipe-advanced > .form-stack { padding: var(--s2) 0 var(--s4); }
 .rule-picker > summary { list-style: none; cursor: pointer; min-height: 44px; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
 .rule-picker > summary::-webkit-details-marker { display: none; }
 .rule-picker > summary:focus-visible { outline: 3px solid var(--outline); outline-offset: 2px; border-radius: var(--r-pill); }
@@ -1056,6 +1064,9 @@ form:is(.is-busy, .htmx-request) > .cook-help__busy { display: block; flex-basis
 /* The start sheet's "pick from these" groups (StartCookingSheet). */
 .start-sheet__picks { border: 0; margin: 0; padding: 0; min-width: 0; }
 .start-sheet__pick-list { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); }
+.starters .check-line { display: flex; align-items: flex-start; gap: var(--s3); min-height: 44px; cursor: pointer; }
+.starters .check-line input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--ink); }
+.starters .check-line .field__hint { display: block; }
 .start-sheet__pick-list .check-line { display: flex; align-items: center; gap: var(--s2); min-height: 44px; cursor: pointer; }
 .start-sheet__pick-list input { width: 22px; height: 22px; flex: none; accent-color: var(--ink); }
 .start-sheet__dishes { display: flex; align-items: flex-start; gap: var(--s3); min-height: 44px; cursor: pointer; }

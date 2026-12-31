@@ -246,7 +246,7 @@ public class CookingComponentTests
         Assert.Equal(["18:30"], Values("serve"));
         Assert.Empty(Values("start"));
         Assert.NotNull(form.QuerySelector("input[name=__RequestVerificationToken]"));
-        Assert.Equal("Start cooking", form.QuerySelector("button.btn--primary.btn--lg[type=submit]")!.TextContent.Trim());
+        Assert.Equal("Start cooking", form.QuerySelector("button.btn--start.btn--lg[type=submit]")!.TextContent.Trim());
         var change = card.QuerySelector("a.btn")!;
         Assert.Equal("Change", card.QuerySelectorAll("a.btn").Single().TextContent.Trim());
         Assert.DoesNotContain("start=1", change.GetAttribute("href"));

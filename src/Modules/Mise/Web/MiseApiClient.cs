@@ -46,6 +46,12 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
+    public Task<ListStarterRecipesResponse> ListStarterRecipesAsync(CancellationToken ct = default) =>
+        SendAsync<ListStarterRecipesResponse>(HttpMethod.Get, "mise/v1/starter-recipes", null, ct);
+
+    public Task<AddStarterRecipesResponse> AddStarterRecipesAsync(AddStarterRecipesRequest request, CancellationToken ct = default) =>
+        SendAsync<AddStarterRecipesResponse>(HttpMethod.Post, "mise/v1/starter-recipes:add", request, ct);
+
     public Task<Recipe> CreateRecipeAsync(Recipe recipe, CancellationToken ct = default) =>
         SendAsync<Recipe>(HttpMethod.Post, "mise/v1/recipes", recipe, ct);
 
