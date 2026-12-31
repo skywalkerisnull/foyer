@@ -235,30 +235,32 @@ public partial class _20261227105346_Garden : Migration
             unique: true);
 
         // What a new garden starts with, once: from then on every value is the family's.
+        // The plants alone. Their first figures came from a calendar that gives no leave to reuse them, and were taken out of here and of the two migrations
+        // that knew them by: `Figures` fills in what may be used. A garden made before that keeps what it had.
         migrationBuilder.Sql("""
             INSERT INTO potager.plants (id, name, name_key, chosen, start, sow_from, sow_to, days_from, days_to, spacing_from_cm, spacing_to_cm, note, source, updated_at) VALUES
-            ('018f0000-0000-7000-8000-000000000001', 'Basil', 'basil', false, 2, 8, 2, 60, 90, 20, 25, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000002', 'Beans', 'beans', false, 1, 8, 3, 60, 90, 10, 20, 'These figures are for climbing beans. Seedlings can go in until April.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000003', 'Beetroot', 'beetroot', false, 1, 1, 12, 60, NULL, 20, 30, '', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000004', 'Broccoli', 'broccoli', false, 2, 2, 3, 60, 120, 35, 50, 'Seedlings can go in until May.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000005', 'Capsicums', 'capsicums', false, 2, 8, 1, 60, 90, 20, 50, 'Seedlings can go in until February.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000006', 'Carrots', 'carrots', false, 1, 2, 11, 90, 120, 5, 30, '', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000007', 'Coriander', 'coriander', false, 1, 4, 5, 60, NULL, 45, NULL, 'It can be sown again in August.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000008', 'Cucumbers', 'cucumbers', false, 2, 8, 2, 60, NULL, 40, 60, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000009', 'Garlic', 'garlic', false, 4, 3, 6, 120, 180, 10, 12, '', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000010', 'Lettuce', 'lettuce', false, 2, 1, 12, 56, NULL, 20, 30, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000011', 'Mint', 'mint', false, 2, 7, 11, 60, 90, 30, NULL, 'Seedlings can go in until December.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000012', 'Parsley', 'parsley', false, 2, 3, 5, 60, 150, 20, 30, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000013', 'Potatoes', 'potatoes', false, 4, 5, 9, 120, 150, 30, 40, '', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000014', 'Pumpkins', 'pumpkins', false, 1, 8, 2, 120, 150, 90, 120, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000015', 'Radishes', 'radishes', false, 1, 1, 12, 42, NULL, 10, NULL, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000016', 'Silverbeet', 'silverbeet', false, 2, 1, 12, 60, 90, 15, 30, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000017', 'Snow peas', 'snow peas', false, 1, 4, 7, 90, NULL, 8, 10, 'Seedlings can go in until August.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000018', 'Strawberries', 'strawberries', false, 3, 4, 8, 90, NULL, 30, 100, '', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000019', 'Sweet corn', 'sweet corn', false, 1, 8, 2, 90, NULL, 20, 30, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000020', 'Sweet potatoes', 'sweet potatoes', false, 4, 11, 12, 180, NULL, 40, 60, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000021', 'Tomatoes', 'tomatoes', false, 2, 1, 12, 90, 120, 40, 60, '', 'Health and Wellbeing Queensland, school veggie gardens factsheet, and Gardenate, sub-tropical Australia', now()),
-            ('018f0000-0000-7000-8000-000000000022', 'Zucchini', 'zucchini', false, 2, 8, 2, 60, NULL, 50, 90, 'Seedlings can go in until March.', 'Gardenate, sub-tropical Australia', now());
+            ('018f0000-0000-7000-8000-000000000001', 'Basil', 'basil', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000002', 'Beans', 'beans', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, 'These figures are for climbing beans.', '', now()),
+            ('018f0000-0000-7000-8000-000000000003', 'Beetroot', 'beetroot', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000004', 'Broccoli', 'broccoli', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000005', 'Capsicums', 'capsicums', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000006', 'Carrots', 'carrots', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000007', 'Coriander', 'coriander', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000008', 'Cucumbers', 'cucumbers', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000009', 'Garlic', 'garlic', false, 4, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000010', 'Lettuce', 'lettuce', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000011', 'Mint', 'mint', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000012', 'Parsley', 'parsley', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000013', 'Potatoes', 'potatoes', false, 4, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000014', 'Pumpkins', 'pumpkins', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000015', 'Radishes', 'radishes', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000016', 'Silverbeet', 'silverbeet', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000017', 'Snow peas', 'snow peas', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000018', 'Strawberries', 'strawberries', false, 3, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000019', 'Sweet corn', 'sweet corn', false, 1, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000020', 'Sweet potatoes', 'sweet potatoes', false, 4, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000021', 'Tomatoes', 'tomatoes', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now()),
+            ('018f0000-0000-7000-8000-000000000022', 'Zucchini', 'zucchini', false, 2, NULL, NULL, NULL, NULL, NULL, NULL, '', '', now());
             """);
     }
 

@@ -12,6 +12,7 @@ public sealed class RecipeImportException(string message) : Exception(message);
 public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logger, ISettings settings)
 {
     public const string HttpClientName = "recipe-import";
+    private static readonly TimeSpan LongestPage = TimeSpan.FromMinutes(2);
 
     public async Task<Recipe> ImportAsync(string url, CancellationToken ct)
     {
@@ -30,13 +31,14 @@ public sealed class RecipeImporter(HttpClient http, ILogger<RecipeImporter> logg
             using var waiting = CancellationTokenSource.CreateLinkedTokenSource(ct);
             waiting.CancelAfter(settings.Get(MiseSettings.ImportWait, Whom.Platform));
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, waiting.Token);
-            waiting.CancelAfter(Timeout.InfiniteTimeSpan);
+            // Answering: it has longer to finish, but not for ever.
+            waiting.CancelAfter(LongestPage);
             if (!response.IsSuccessStatusCode)
             {
                 throw new RecipeImportException($"The page returned {(int)response.StatusCode}.");
             }
 
-            html = await ReadCappedAsync(response, settings.Get(MiseSettings.ImportSize, Whom.Platform), ct);
+            html = await ReadCappedAsync(response, settings.Get(MiseSettings.ImportSize, Whom.Platform), waiting.Token);
         }
         catch (HttpRequestException ex)
         {

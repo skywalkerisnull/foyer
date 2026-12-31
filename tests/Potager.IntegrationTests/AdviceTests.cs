@@ -342,7 +342,7 @@ public sealed partial class AdviceTests(Services services)
         await db.Database.ExecuteSqlRawAsync("CREATE SCHEMA home; CREATE TABLE home.people (id uuid PRIMARY KEY)", Ct);
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261228070603_Families", Ct);
-        await db.Database.ExecuteSqlRawAsync("UPDATE potager.plants SET name = 'Passionfruit', name_key = 'passionfruit' WHERE name_key = 'tomatoes'; UPDATE potager.plants SET sow_from = 10 WHERE name_key = 'beans'", Ct);
+        await db.Database.ExecuteSqlRawAsync("UPDATE potager.plants SET name = 'Passionfruit', name_key = 'passionfruit' WHERE name_key = 'tomatoes'; UPDATE potager.plants SET sow_from = 10, sow_to = 3 WHERE name_key = 'beans'", Ct);
         await migrator.MigrateAsync(cancellationToken: Ct);
         var plants = await db.Plants.AsNoTracking().ToDictionaryAsync(p => p.NameKey, Ct);
         Assert.Equal((null, (short)0, null), (plants["passionfruit"].Key, plants["passionfruit"].Frost, plants["passionfruit"].MinSoilC));

@@ -207,6 +207,7 @@ internal sealed class RecipeTools(MiseApiClient api)
     public async Task<string> Delete(string recipeId, CancellationToken ct) => await api.DeleteRecipeAsync(recipeId, ct) ? "Deleted." : "It was already gone.";
 
     [Rpc("ImportRecipe")]
+    [AsksFirst(Says = nameof(SaysImport))]
     [McpServerTool(Name = "read_recipe_from_web", Title = "Read a recipe from the web", ReadOnly = true, OpenWorld = true)]
     [Description("Reads the recipe on a public web page. Nothing is saved: show it, then use create_recipe.")]
     public async Task<string> Import([Description("The page's full address.")] string url, CancellationToken ct) => McpJson.Of(await api.ImportRecipeAsync(url, ct));
@@ -255,6 +256,14 @@ internal sealed class RecipeTools(MiseApiClient api)
         result.Celsius = step.CooksIn is null && step.Celsius == 0 && same is not null ? same.Celsius
             : result.Appliance == Appliance.Unspecified && step.CooksIn is not null ? 0 : step.Celsius;
         return result;
+    }
+
+    /// <summary>An address can carry words out of the house, whoever wrote them, so it's shown as it would be sent. Null for what's no address: that's refused anyway.</summary>
+    private static Task<string?> SaysImport(IReadOnlyDictionary<string, JsonElement> call, CancellationToken ct)
+    {
+        if (!call.TryGetValue("url", out var url) || url.ValueKind != JsonValueKind.String || !Uri.TryCreate(url.GetString()!.Trim(), UriKind.Absolute, out var uri)) return Task.FromResult<string?>(null);
+        var whole = new UriBuilder(uri) { Host = uri.IdnHost }.Uri.AbsoluteUri;
+        return Task.FromResult<string?>($"Open this page on the web and read the recipe on it: {(whole.Length > 300 ? $"{whole[..300]}… and {whole.Length - 300} characters more" : whole)}");
     }
 
     [Rpc("GetRecipe", "ListMealEntries")]

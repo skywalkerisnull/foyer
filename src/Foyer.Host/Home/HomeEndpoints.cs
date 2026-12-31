@@ -64,13 +64,13 @@ internal static class HomeEndpoints
             if ((await api.HouseWeatherAsync(ct)) is not { Place: { } home } said) return Results.LocalRedirect("/weather/place?error=" + Uri.EscapeDataString("Home Assistant couldn't say where home is."));
             await api.SetWeatherPlaceAsync(new() { Town = home.Name, Latitude = home.Latitude, Longitude = home.Longitude, ElevationM = home.ElevationM }, ct);
             return Results.LocalRedirect("/weather/place?saved=1");
-        }).RequireAuthorization(Policies.Adult);
+        }).RequireAuthorization(Policies.Adult).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         app.MapPost("/weather/place/stop", async (HomeClient api, CancellationToken ct) =>
         {
             await api.ClearWeatherPlaceAsync(ct);
             return Results.LocalRedirect("/weather/place");
-        }).RequireAuthorization(Policies.Adult);
+        }).RequireAuthorization(Policies.Adult).WithMetadata(new Microsoft.AspNetCore.Antiforgery.RequireAntiforgeryTokenAttribute());
 
         // js/foyer.js says when the device is somewhere new. Answers with what to tell them, if what they see changes.
         app.MapPost("/time-zone/device", async ([FromForm] string zone, HomeClient api, CancellationToken ct) =>

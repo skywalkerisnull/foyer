@@ -139,6 +139,6 @@ Foyer sends no figures about you to its makers. It does ask outside for some thi
 
 Foyer is source available, under [PolyForm Noncommercial 1.0.0](LICENSE). In plain words: run it for your own home, read it, change it and share it, for free. You may not make money from it, such as by hosting it for others. The licence itself is what counts, not this summary.
 
-The parts Foyer is built on, and the public figures it quotes, keep their own licences.
+The parts Foyer is built on, and the public figures it quotes, keep [their own licences](THIRD-PARTY-NOTICES.md). Found a security problem? [Tell us privately](SECURITY.md).
 
 Town list: [GeoNames](https://www.geonames.org/) (CC BY 4.0). Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0).
