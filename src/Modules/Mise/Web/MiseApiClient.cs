@@ -71,6 +71,52 @@ public sealed class MiseApiClient(HttpClient http)
         }
     }
 
+    /// <param name="step">The step it's of, from 1; 0 for the dish.</param>
+    /// <param name="id">A UUID of the form's own, so one sent twice is kept once.</param>
+    public Task<RecipePhoto> AddRecipePhotoAsync(string recipeId, int step, string caption, string id, byte[] content, CancellationToken ct = default) =>
+        SendAsync<RecipePhoto>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos",
+            new AddRecipePhotoRequest { RecipeId = recipeId, StepNumber = step, Caption = caption, Id = id, Content = UnsafeByteOperations.UnsafeWrap(content) }, ct);
+
+    /// <summary>The JPEG; null when it isn't there.</summary>
+    public async Task<byte[]?> GetRecipePhotoFileAsync(string id, RecipePhotoSize size, CancellationToken ct = default)
+    {
+        using var response = await http.GetAsync($"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(int)size}", ct);
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.NotFound: return null;
+            case HttpStatusCode.Unauthorized: throw new ApiUnauthorizedException();
+            case HttpStatusCode.Forbidden: throw new ApiForbiddenException();
+        }
+
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
+    /// <summary>What's null stays as it is.</summary>
+    public Task<RecipePhoto> UpdateRecipePhotoAsync(string id, int? step, string? caption, CancellationToken ct = default)
+    {
+        var request = new UpdateRecipePhotoRequest { Id = id };
+        if (step is { } n) request.StepNumber = n;
+        if (caption is not null) request.Caption = caption;
+        return SendAsync<RecipePhoto>(HttpMethod.Patch, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}", request, ct);
+    }
+
+    /// <summary>Those named come first, in that order; the rest follow as they were.</summary>
+    public async Task<IReadOnlyList<RecipePhoto>> OrderRecipePhotosAsync(string recipeId, IEnumerable<string> photoIds, CancellationToken ct = default) =>
+        (await SendAsync<OrderRecipePhotosResponse>(HttpMethod.Post, $"mise/v1/recipes/{Uri.EscapeDataString(recipeId)}/photos:order", new OrderRecipePhotosRequest { RecipeId = recipeId, PhotoIds = { photoIds } }, ct)).Photos;
+
+    public async Task DeleteRecipePhotoAsync(string id, CancellationToken ct = default)
+    {
+        try
+        {
+            await SendAsync<DeleteRecipePhotoResponse>(HttpMethod.Delete, $"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}", null, ct);
+        }
+        catch (ApiNotFoundException)
+        {
+            // Already gone: the outcome the caller wanted.
+        }
+    }
+
     public async Task<Recipe> ImportRecipeAsync(string url, CancellationToken ct = default) =>
         (await SendAsync<ImportRecipeResponse>(HttpMethod.Post, "mise/v1/recipes:import", new ImportRecipeRequest { Url = url }, ct)).Draft;
 

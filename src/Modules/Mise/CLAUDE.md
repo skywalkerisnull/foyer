@@ -119,7 +119,7 @@ A part of Foyer. The shell, sign-in, theme, offline support and error pages are 
   meal's steps (one shared oven) into `CookPlan.heat` (on early enough to heat, up/down, off) and `clashes`; a roast's own steps already
   say on and down, so those aren't repeated, and a roast alone gets no "off". Mirrored in `cook-calc.js`.
 - **Asking Lumen** — ADR-0012, `Cooking/Help`, `CookHelpService` (`cook_help.proto`), `Web/CookHelp*`. Lumen in cook mode's bar (no card on the step): words or a photo, asked through `IModels` (`mise.cook_help`).
-  What's sent is only what `CookHelpContext` names; photos are made again by `CookPhotos`; words and photos are kept encrypted, for the asker alone, and go with the cook. Never let a model say meat, poultry, seafood, eggs or reheated food is done or
+  What's sent is only what `CookHelpContext` names; photos are made again by `PhotoMaker`; words and photos are kept encrypted, for the asker alone, and go with the cook. Never let a model say meat, poultry, seafood, eggs or reheated food is done or
   safe: `FoodSafety` answers or replaces it. The sheet is in `#panel-host` beside `#cook-live`, never in it. Tests use `MockGateway` and `TestPhotos`, never a real model or photo.
 - **Over several days** — ADR-0011. A `LONG_WAIT` step (up to 28 days, with a range) splits a recipe into hands-on parts; `PartSchedule` (pure, clock time in the home's
   zone) places them back from the serve time and `CookPlannerOverDays` plans the steps, mirrored in `cook-calc.js`. Parts are worked out on read (`MealParts`): only "moved to" and

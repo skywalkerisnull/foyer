@@ -30,6 +30,8 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
     public DbSet<CookSessionTickEntity> CookSessionTicks => Set<CookSessionTickEntity>();
     public DbSet<CookSessionTimerEntity> CookSessionTimers => Set<CookSessionTimerEntity>();
     public DbSet<CookHelpMessageEntity> CookHelpMessages => Set<CookHelpMessageEntity>();
+    public DbSet<RecipePhotoEntity> RecipePhotos => Set<RecipePhotoEntity>();
+    public DbSet<RecipePhotoFileEntity> RecipePhotoFiles => Set<RecipePhotoFileEntity>();
     public DbSet<CookHelpPhotoEntity> CookHelpPhotos => Set<CookHelpPhotoEntity>();
     public DbSet<CookHelpDraftEntity> CookHelpDrafts => Set<CookHelpDraftEntity>();
     public DbSet<CookHelpUseEntity> CookHelpUses => Set<CookHelpUseEntity>();
@@ -133,6 +135,35 @@ public sealed class MiseDbContext(DbContextOptions<MiseDbContext> options) : DbC
             e.Property(s => s.Celsius).HasColumnName("celsius").HasDefaultValue(0);
             e.ToTable(t => t.HasCheckConstraint("ck_recipe_steps_heat",
                 "appliance BETWEEN 0 AND 2 AND (celsius = 0 OR (appliance > 0 AND celsius BETWEEN 30 AND 300))"));
+        });
+
+        model.Entity<RecipePhotoEntity>(e =>
+        {
+            e.ToTable("recipe_photos");
+            e.HasKey(p => p.Id);
+            e.Property(p => p.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(p => p.RecipeId).HasColumnName("recipe_id");
+            e.Property(p => p.Position).HasColumnName("position");
+            e.Property(p => p.StepPosition).HasColumnName("step_position");
+            e.Property(p => p.Caption).HasColumnName("caption").HasMaxLength(200).IsRequired();
+            e.Property(p => p.Width).HasColumnName("width");
+            e.Property(p => p.Height).HasColumnName("height");
+            e.Property(p => p.SmallWidth).HasColumnName("small_width");
+            e.Property(p => p.SmallHeight).HasColumnName("small_height");
+            e.Property(p => p.SizeBytes).HasColumnName("size_bytes");
+            e.Property(p => p.AddedAt).HasColumnName("added_at");
+            e.HasIndex(p => new { p.RecipeId, p.Position });
+            e.HasOne<RecipeEntity>().WithMany(r => r.Photos).HasForeignKey(p => p.RecipeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        model.Entity<RecipePhotoFileEntity>(e =>
+        {
+            e.ToTable("recipe_photo_files");
+            e.HasKey(f => f.PhotoId);
+            e.Property(f => f.PhotoId).HasColumnName("photo_id").ValueGeneratedNever();
+            e.Property(f => f.Large).HasColumnName("large").IsRequired();
+            e.Property(f => f.Small).HasColumnName("small").IsRequired();
+            e.HasOne<RecipePhotoEntity>().WithOne().HasForeignKey<RecipePhotoFileEntity>(f => f.PhotoId).OnDelete(DeleteBehavior.Cascade);
         });
 
         model.Entity<MealEntryEntity>(e =>

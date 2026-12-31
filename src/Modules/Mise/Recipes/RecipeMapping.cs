@@ -32,6 +32,7 @@ internal static class RecipeMapping
             UpdateTime = Timestamp.FromDateTimeOffset(e.UpdatedAt),
         };
         r.Tags.AddRange(e.Tags);
+        r.Photos.AddRange(RecipePhotos.InOrder(e.Photos).Select(p => p.ToContract()));
         if (includeDetail)
         {
             r.Ingredients.AddRange(e.Ingredients.OrderBy(i => i.Position).Select(i =>
@@ -44,7 +45,11 @@ internal static class RecipeMapping
             foreach (var step in e.Steps.OrderBy(s => s.Position))
             {
                 var shown = StepText.Show(step.Text, r.Ingredients);
-                r.Method.Add(new RecipeStep { Text = step.Text, ShownText = shown, Timing = ToTiming(step), Appliance = (Appliance)step.Appliance, Celsius = step.Appliance == 0 ? 0 : step.Celsius });
+                r.Method.Add(new RecipeStep
+                {
+                    Text = step.Text, ShownText = shown, Timing = ToTiming(step), Appliance = (Appliance)step.Appliance, Celsius = step.Appliance == 0 ? 0 : step.Celsius,
+                    PhotoIds = { r.Photos.Where(p => p.StepNumber == step.Position + 1).Select(p => p.Id) },
+                });
                 r.Steps.Add(shown);
             }
         }

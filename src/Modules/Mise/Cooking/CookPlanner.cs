@@ -294,7 +294,7 @@ public static partial class CookPlanner
         var profile = recipe.RoastProfileId.Length > 0 ? input.Profile : null;
         var roast = profile is null ? null : RoastCalculator.Plan(profile, grams, input.Doneness, serve, input.Heats);
 
-        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks), profile, roast, grams)).ToList();
+        var steps = recipe.Method.Select((s, i) => Time(i + 1, s, StepText.Show(s.Text, recipe.Ingredients, scale, input.Picks), recipe, profile, roast, grams)).ToList();
 
         // Walk back from the serve time, last step first.
         var cursor = serve;
@@ -369,10 +369,14 @@ public static partial class CookPlanner
 
     private sealed record Timed(CookStep Step, DateTimeOffset? Pinned);
 
-    private static Timed Time(int number, RecipeStep source, string text, RoastProfile? profile, RoastPlan? roast, int grams)
+    private static Timed Time(int number, RecipeStep source, string text, Recipe recipe, RoastProfile? profile, RoastPlan? roast, int grams)
     {
         var timing = source.Timing ?? new StepTiming { Kind = StepTimingKind.None };
-        var step = new CookStep { Number = number, Text = text, Timing = timing, Appliance = source.Appliance, Celsius = source.Celsius };
+        var step = new CookStep
+        {
+            Number = number, Text = text, Timing = timing, Appliance = source.Appliance, Celsius = source.Celsius, RecipeId = recipe.Id, RecipeStepNumber = number,
+            Photos = { recipe.Photos.Where(p => p.StepNumber == number) },
+        };
         switch (timing.Kind)
         {
             case StepTimingKind.Fixed:

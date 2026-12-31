@@ -1,0 +1,37 @@
+@page "/mise/recipes/{Id}/photos/add"
+@attribute [Authorize(Policy = MisePolicies.Recipes)]
+@inject MiseApiClient Api
+
+@* "Add a photo" without JavaScript. *@
+<PageTitle>Add a photo · Mise</PageTitle>
+@if (recipe is not null)
+{
+    <PageHeader Title="@(step > 0 ? "A photo of this step" : "A photo of the dish")" Sub="@PhotoAddForm.Of(recipe, step)" BackHref="@back" BackLabel="Back" />
+    <Card Variant="CardVariant.Plain"><PhotoAddForm Recipe="recipe" Step="step" Back="@back" Error="@Error" /></Card>
+    <p><a class="text-link" href="@back">Not now</a></p>
+    <div id="panel-host"></div>
+}
+else if (loaded)
+{
+    <EmptyState Title="Recipe not found" Icon="IconName.Book" IsPageTitle="true"><Actions><Button Href="/mise/recipes" Variant="ButtonVariant.Secondary">Back to the recipes</Button></Actions></EmptyState>
+}
+
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "step")] public int? Step { get; set; }
+    [SupplyParameterFromQuery(Name = "back")] public string? Asked { get; set; }
+    [SupplyParameterFromQuery(Name = "error")] public string? Error { get; set; }
+    private Recipe? recipe;
+    private int step;
+    private string back = "";
+    private bool loaded;
+
+    protected override async Task OnInitializedAsync()
+    {
+        back = PhotoLinks.Back(Id, Asked);
+        if (Error is { Length: > 300 }) Error = Error[..300];
+        var found = await Api.GetRecipeAsync(Id);
+        if (found is not null) step = RecipePhotoEndpoints.StepOf(found, Step);
+        (recipe, loaded) = (found, true);
+    }
+}

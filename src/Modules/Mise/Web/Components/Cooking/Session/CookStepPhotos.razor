@@ -1,0 +1,20 @@
+@* How this step should look, under it: small, opening large. Whoever may change recipes can add one, out of the way. *@
+@if (Step.RecipeId.Length > 0 && (Model.CanAddPhotos || Step.Photos.Count > 0))
+{
+    <div class="cook-photos">
+        @foreach (var photo in Step.Photos)
+        {
+            <PhotoLink RecipeId="@Step.RecipeId" Photo="photo" Back="@Model.StepUrl(Step.Number)" Id="@($"{Prefix}photo-{photo.Id}")" />
+        }
+        @if (Model.CanAddPhotos)
+        {
+            <PhotoAdd RecipeId="@Step.RecipeId" Step="Step.RecipeStepNumber" Back="@Model.StepUrl(Step.Number)" Class="t-small" Text="@(Step.Photos.Count == 0 ? "Add a photo" : "Add another")" Id="@($"{Prefix}add-photo")" />
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public CookSessionModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public CookStep Step { get; set; } = null!;
+    [Parameter] public string Prefix { get; set; } = "";
+}

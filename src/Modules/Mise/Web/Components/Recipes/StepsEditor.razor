@@ -2,8 +2,11 @@
    (RulePicker) and Move up / Move down / Delete buttons. Every button is a submit button carrying Form.Command, so it
    works as a plain form post; htmx re-posts the same form and swaps in only #steps-editor. Rendered inside the
    recipe EditForm: the fields are named Form.Steps[i].… for its form binding. *@
+@inject ISettings Settings
 <section id="steps-editor" class="steps-editor" aria-labelledby="steps-heading">
     @if (Error is not null) { <Alert Tone="AlertTone.Error" data-about>@Error</Alert> }
+    @if (PhotoError is not null) { <Alert Tone="AlertTone.Error" data-about id="step-photo-error">@PhotoError</Alert> }
+    @if (Form.PhotosLoose > 0) { <Alert Tone="AlertTone.Info" id="step-photo-stays">@(Form.PhotosLoose == 1 ? "That step's photo stays with the recipe, as one of the dish." : "That step's photos stay with the recipe, as ones of the dish.")</Alert> }
     <div class="steps-editor__head">
         <h2 class="t-h2" id="steps-heading">Steps</h2>
         <span class="t-small muted only-phone">Tap a timer to change it</span>
@@ -19,6 +22,8 @@
                 <span class="method__num" aria-hidden="true">@n</span>
                 <div class="steps-editor__text field">
                     <label class="sr-only" for="@($"step-{n}")">Step @n</label>
+                    <input type="hidden" name="@($"Form.Steps[{index}].Was")" value="@row.Was" />
+                    @for (var p = 0; p < row.PhotoIds.Count; p++) { <input type="hidden" name="@($"Form.Steps[{index}].PhotoIds[{p}]")" value="@row.PhotoIds[p]" /> }
                     <input id="@($"step-{n}")" class="input" type="text" name="@($"Form.Steps[{index}].Text")" value="@row.Text" maxlength="4000" />
                 </div>
                 <RulePicker Index="index" Row="row" Profile="Profile" HasGuide="HasGuide" />
@@ -33,6 +38,20 @@
                     }
                     <IconButton Icon="IconName.Trash" Label="@($"Delete step {n}")" Small="true" name="Form.Command" value="@($"delete:{index}")" formnovalidate @attributes="Htmx" />
                 </div>
+                @if (TakesPhotos)
+                {
+                    <div class="steps-editor__photos" data-step-photos data-photo-side="@Settings.Get(MiseSettings.RecipePhotoSide)">
+                        @foreach (var photo in Photos.Where(p => row.PhotoIds.Contains(p.Id)))
+                        {
+                            <span class="photo-link" data-photo-box><img src="@PhotoLinks.Small(photo)" width="@photo.SmallWidth" height="@photo.SmallHeight" alt="@(photo.Caption.Length > 0 ? photo.Caption : $"Photo of step {n}")" loading="lazy" decoding="async" data-photo /></span>
+                        }
+                        <input type="hidden" name="@NewPhotoId(index)" value="@Guid.CreateVersion7()" />
+                        <PhotoFile Name="@NewPhoto(index)" Id="@($"step-{n}-take")" Text="@($"Take a photo of step {n}")" Camera="true" Small="true" />
+                        <PhotoFile Name="@NewPhoto(index)" Id="@($"step-{n}-choose")" Text="@($"Add a photo of step {n}")" Small="true" />
+                        <button type="submit" class="btn btn--ghost btn--sm photo-send" name="Form.Command" value="@($"photo:{index}")" formnovalidate id="@($"step-{n}-send")" @attributes="Htmx">Add it</button>
+                        <span class="photo-busy t-small" role="status">Sending your photo…</span>
+                    </div>
+                }
                 @if (row.Rule is StepTimingKind.None or StepTimingKind.Fixed && LongWaitPhrases.In(row.Text) is { } wait)
                 {
                     <div class="steps-editor__offer t-small">
@@ -44,6 +63,7 @@
         }
     </ol>
     <p class="t-small muted">Timer rules: None; Fixed (a set number of minutes); Per kg (minutes per kg plus extra, from the weight entered at Start cooking); Roast guide (the recipe's roast guide works out every stage); Long wait (hours or days with nothing to do, so the plan spreads the recipe over its days).</p>
+    <p class="t-small muted">@(TakesPhotos ? "A photo is kept as soon as it's added. To change or remove one, open it from the recipe." : "Once the recipe is saved, its steps can have photos.")</p>
     <Button Variant="ButtonVariant.Ghost" Icon="IconName.Plus" name="Form.Command" value="add" formnovalidate class="steps-editor__add" @attributes="Htmx">Add a step</Button>
     <StepAmounts Ingredients="IngredientParser.ParseLines(RecipeForm.Lines(Form.IngredientsText))" StepCount="Form.Steps.Count" Step="Form.AmountStep ?? 0" />
 </section>
@@ -57,11 +77,24 @@
     /// <summary>The API's method error ("Step 3: give the timer 1 to 1440 minutes."), shown at the top.</summary>
     [Parameter] public string? Error { get; set; }
 
+    /// <summary>The recipe is saved, so it can have photos.</summary>
+    [Parameter] public bool TakesPhotos { get; set; }
+    /// <summary>The recipe's photos, to show each step's.</summary>
+    [Parameter] public IReadOnlyList<RecipePhoto> Photos { get; set; } = [];
+    /// <summary>Why a photo couldn't be kept.</summary>
+    [Parameter] public string? PhotoError { get; set; }
+
+    /// <summary>What a step's photo is posted as, and the id it's to be kept under, so one sent twice is kept once.</summary>
+    internal static string NewPhoto(int index) => $"Form.Steps[{index}].NewPhoto";
+    internal static string NewPhotoId(int index) => $"Form.Steps[{index}].NewPhotoId";
+
     /// <summary>Re-post the whole form and swap in only this section, so typed text elsewhere is kept.</summary>
     internal static readonly Dictionary<string, object> Htmx = new()
     {
         ["hx-post"] = "",
         ["hx-include"] = "closest form",
+        // A photo chosen and not yet added goes with whatever is pressed.
+        ["hx-encoding"] = "multipart/form-data",
         ["hx-select"] = "#steps-editor",
         ["hx-target"] = "#steps-editor",
         ["hx-swap"] = "outerHTML",

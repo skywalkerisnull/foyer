@@ -47,7 +47,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     {
         var me = Caller(context).Subject;
         var entries = await db.MealEntries.AsNoTracking()
-            .Include(m => m.Recipe)
+            .Include(m => m.Recipe).ThenInclude(r => r!.Photos)
             .Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe)
             .Include(m => m.TakeawayPlace)
             .Include(m => m.LeftoversOf)
@@ -1297,7 +1297,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
     private const string NoSuchMeal = "That meal doesn't exist.";
 
     private async Task<MealEntryEntity> LoadAsync(Guid id, CancellationToken ct) =>
-        await db.MealEntries.Include(m => m.Recipe).Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).Include(m => m.TakeawayPlace).Include(m => m.LeftoversOf).Include(m => m.With).ThenInclude(w => w!.Cooks)
+        await db.MealEntries.Include(m => m.Recipe).ThenInclude(r => r!.Photos).Include(m => m.FreezerBatch).ThenInclude(b => b!.FinishRecipe).Include(m => m.TakeawayPlace).Include(m => m.LeftoversOf).Include(m => m.With).ThenInclude(w => w!.Cooks)
             .Include(m => m.Votes).ThenInclude(v => v.Person)
             .Include(m => m.Eaters).Include(m => m.Cooks)
             .AsSplitQuery()
@@ -1375,6 +1375,7 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
             FinishRecipeId = e.FreezerBatch?.FinishRecipeId?.ToString() ?? "",
             FinishRecipeTitle = e.FreezerBatch?.FinishRecipe?.Title ?? "",
             Equipment = (e.Recipe ?? e.FreezerBatch?.FinishRecipe) is { } made ? RecipeEquipment.Shown(made) : Contracts.Recipes.V1.Equipment.Unspecified,
+            Photo = e.Recipe?.Main(),
             WithEntryId = e.WithEntryId?.ToString() ?? "",
             WithTitle = e.With?.Title ?? "",
             Course = (Contracts.Recipes.V1.Course)e.Course,

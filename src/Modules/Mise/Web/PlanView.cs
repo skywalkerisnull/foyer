@@ -150,6 +150,9 @@ public static class PlanView
 public sealed record AddChoice(string Pick, string Title, string Sub, string? Note = null, string? Warn = null, string? Day = null, int? Servings = null,
     bool Batchable = false, int? Portions = null, Course Course = Course.Unspecified)
 {
+    /// <summary>For recipes: the main photo, when there is one.</summary>
+    public Contracts.Recipes.V1.RecipePhoto? Photo { get; init; }
+
     /// <summary>A saved meal (<c>s:{id}</c>): several dishes planned in one go.</summary>
     public bool IsSaved => Pick.StartsWith(AddMealChoices.SavedPrefix, StringComparison.Ordinal);
 
@@ -273,7 +276,7 @@ public static class AddMealChoices
     public static IReadOnlyList<AddChoice> Recipes(IEnumerable<Contracts.Recipes.V1.Recipe> recipes) =>
         recipes.OrderBy(r => r.Title, StringComparer.OrdinalIgnoreCase)
             .Select(r => new AddChoice("r:" + r.Id, r.Title, r.Batchable ? $"Serves {r.Servings} · good for batch cooking" : $"Serves {r.Servings}",
-                Servings: r.Servings, Batchable: r.Batchable, Course: r.Course))
+                Servings: r.Servings, Batchable: r.Batchable, Course: r.Course) { Photo = r.Main() })
             .ToList();
 
     public const string SavedPrefix = "s:";

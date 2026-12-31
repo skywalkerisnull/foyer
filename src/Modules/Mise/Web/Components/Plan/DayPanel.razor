@@ -106,6 +106,7 @@
         <div class="card card--plain entry planned">
             <div class="entry__head">
                 <Magnet Icon="MealText.Icon(e)" Kind="MealText.Tone(e)" Size="UiSize.Lg" />
+                <PhotoThumb Photo="e.Photo" />
                 <div class="entry__title">
                     <h3 class="t-h3">@if (e.RecipeId.Length > 0) { <a href="/mise/recipes/@e.RecipeId">@e.RecipeTitle</a> } else { @e.RecipeTitle }</h3>
                     <span class="tags">

@@ -24,6 +24,10 @@ else
             </Actions>
         </PageHeader>
 
+        @if (Loose > 0) { <Alert Tone="AlertTone.Info">@(Loose == 1 ? "A photo of a step that's gone is with the photos of the dish now." : "Photos of steps that are gone are with the photos of the dish now.")</Alert> }
+
+        <RecipeHero Recipe="recipe" />
+
         @if (!string.IsNullOrWhiteSpace(recipe.Description))
         {
             <p class="muted">@recipe.Description</p>
@@ -48,6 +52,7 @@ else
             {
                 <div class="tags">@foreach (var t in recipe.Tags) { <Chip Element="ChipElement.Link" Href="@($"/mise/recipes?q={Uri.EscapeDataString(t)}")">@t</Chip> }</div>
             }
+            <AuthorizeView Policy="@MisePolicies.Recipes"><PhotoAdd RecipeId="@recipe.Id" Id="add-photo" /></AuthorizeView>
         </div>
 
         <FoodAlerts Warnings="eatersWarnings" />
@@ -95,7 +100,7 @@ else
                 }
             </section>
 
-            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" />
+            <MethodList Steps="recipe.Method" Ingredients="recipe.Ingredients" Factor="Factor" Profile="roast" HasGuide="@(roast is not null)" Photos="recipe.Photos" RecipeId="@recipe.Id" />
         </div>
 
         @* Phone (m-recipe): the sticky action bar above the tabs. *@
@@ -132,6 +137,8 @@ else
     [SupplyParameterFromQuery(Name = "batches")] public string? Typed { get; set; }
     /// <summary>Who's eating ("id,id"; "none" for nobody); absent means everyone in the household.</summary>
     [SupplyParameterFromQuery(Name = "eaters")] public string? Eaters { get; set; }
+    /// <summary>How many photos of steps the last save left without theirs.</summary>
+    [SupplyParameterFromQuery(Name = "loose")] public int? Loose { get; set; }
     private Recipe? recipe;
     private DateOnly today;
     private RoastProfile? roast;

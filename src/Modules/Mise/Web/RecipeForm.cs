@@ -46,8 +46,11 @@ public sealed class RecipeForm
     /// <summary>What it's mainly made with (<c>Equipment</c>'s number); 0 works it out.</summary>
     public int Equipment { get; set; }
 
-    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}" or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
+    /// <summary>A step command from the button pressed: "add", "up:{i}", "down:{i}", "delete:{i}", "photo:{i}" (the page has kept it by then) or "wait:{i}" (0-based; the long wait its words describe), <see cref="AmountCommand"/>, or <see cref="ChoiceCommand"/> and an ingredient line. Null on Save.</summary>
     public string? Command { get; set; }
+
+    /// <summary>How many photos the step just deleted had: said once, as they stay with the recipe. Never posted.</summary>
+    internal int PhotosLoose { get; private set; }
 
     /// <summary>"Make this a choice": followed by the ingredient line to write as a "Pick one from" group.</summary>
     public const string ChoiceCommand = "choice:";
@@ -100,7 +103,7 @@ public sealed class RecipeForm
         };
         // An imported draft (or an old client's recipe) has only the steps strings: they become untimed rows.
         form.Steps.AddRange(r.Method.Count > 0
-            ? r.Method.Select(StepRow.From)
+            ? r.Method.Select((step, i) => StepRow.From(step, i + 1))
             : r.Steps.Select(text => new StepRow { Text = text }));
         form.Steps.Add(new StepRow());
         return form;
@@ -161,7 +164,7 @@ public sealed class RecipeForm
         var colon = command.IndexOf(':');
         if (colon < 0) return false;
         var verb = command[..colon];
-        if (verb is not ("up" or "down" or "delete" or "wait")) return false;
+        if (verb is not ("up" or "down" or "delete" or "wait" or "photo")) return false;
         if (!int.TryParse(command[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var i) || i >= Steps.Count) return true;
 
         switch (verb)
@@ -176,6 +179,7 @@ public sealed class RecipeForm
                 Steps[i].Take(wait);
                 break;
             case "delete":
+                PhotosLoose = Steps[i].PhotoIds.Count;
                 Steps.RemoveAt(i);
                 if (Steps.Count == 0) Steps.Add(new StepRow());
                 break;
@@ -215,6 +219,10 @@ public sealed class RecipeForm
 public sealed class StepRow
 {
     public string Text { get; set; } = "";
+    /// <summary>The photos of the step: they go where it goes.</summary>
+    public List<string> PhotoIds { get; set; } = [];
+    /// <summary>Which step of the recipe as it's saved this was when the form was opened, from 1; 0 for a new one. A photo added here is of that step until the form is saved.</summary>
+    public int Was { get; set; }
     public StepTimingKind Rule { get; set; } = StepTimingKind.None;
     /// <summary>Fixed: the timer's minutes. Blank is sent as 0, which the API refuses with the step's number.</summary>
     public int? Minutes { get; set; }
@@ -239,12 +247,14 @@ public sealed class StepRow
     /// <summary>The appliance's °C for the step. Blank is 0: whatever it is already at. Dropped on save with no appliance.</summary>
     public int? Celsius { get; set; }
 
-    public static StepRow From(RecipeStep step)
+    public static StepRow From(RecipeStep step, int was = 0)
     {
         var t = step.Timing ?? new StepTiming();
         var row = new StepRow
         {
             Text = step.Text,
+            PhotoIds = [.. step.PhotoIds],
+            Was = was,
             Appliance = step.Appliance,
             Celsius = step.Appliance != Appliance.Unspecified && step.Celsius > 0 ? step.Celsius : null,
         };
@@ -287,6 +297,7 @@ public sealed class StepRow
     public RecipeStep ToStep() => new()
     {
         Text = Text.Trim(),
+        PhotoIds = { PhotoIds.Where(id => !string.IsNullOrEmpty(id)) },
         Timing = ToTiming(),
         Appliance = Appliance,
         Celsius = Appliance == Appliance.Unspecified ? 0 : Celsius ?? 0,

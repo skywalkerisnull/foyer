@@ -8,7 +8,7 @@ namespace Mise.UnitTests.Recipes;
 public class RecipeMappingTests
 {
     /// <summary>What saving doesn't take from the caller: worked out, or kept by the server.</summary>
-    private static readonly string[] Ours = ["id", "create_time", "update_time", "offers_sides", "shown_equipment", "shown_amounts"];
+    private static readonly string[] Ours = ["id", "photos", "create_time", "update_time", "offers_sides", "shown_equipment", "shown_amounts"];
 
     [Fact]
     public void Everything_that_can_be_set_on_a_recipe_is_kept()

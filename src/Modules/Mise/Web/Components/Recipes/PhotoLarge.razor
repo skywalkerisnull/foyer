@@ -1,0 +1,45 @@
+@* A photo to look at, and for who may change recipes: what it shows, which step it's of, making it the main one, and removing it, which asks first. *@
+<figure class="photo-large" data-photo-box>
+    <img src="@PhotoLinks.Large(Photo)" width="@Photo.Width" height="@Photo.Height" alt="@PhotoLinks.Alt(Photo, Recipe.Title)" data-photo />
+    @if (Photo.Caption.Length > 0) { <figcaption>@Photo.Caption</figcaption> }
+</figure>
+<p class="photo-gone muted" hidden>This photo can't be shown without a connection.</p>
+@if (CanChange)
+{
+    <form method="post" action="@At" class="form-stack">
+        <AntiforgeryToken />
+        <TextField Id="photo-caption" Name="caption" Label="What it shows" Hint="Optional." Value="@Photo.Caption" maxlength="@RecipePhotos.MostCaption" autocomplete="off" />
+        <SelectField Id="photo-step" Label="It's of">
+            <select id="photo-step" name="step" class="select">
+                <option value="0" selected="@(Photo.StepNumber == 0)">The dish</option>
+                @for (var i = 1; i <= Recipe.Method.Count; i++) { <option value="@i" selected="@(Photo.StepNumber == i)">Step @i: @Short(Recipe.Method[i - 1].ShownText)</option> }
+            </select>
+        </SelectField>
+        <div class="form-actions"><Button>Save</Button></div>
+    </form>
+    <div class="photo-large__more">
+        @if (Photo.StepNumber == 0 && Recipe.Main()?.Id != Photo.Id)
+        {
+            <form method="post" action="@At/main"><AntiforgeryToken /><Button Variant="ButtonVariant.Secondary">Make it the main photo</Button></form>
+        }
+        <details class="photo-remove">
+            <summary class="btn btn--ghost"><Icon Name="IconName.Trash" Size="18" />Remove this photo</summary>
+            <form method="post" action="@At/delete" class="form-stack">
+                <AntiforgeryToken />
+                <input type="hidden" name="confirm" value="yes" />
+                <p>Remove it for everyone? It can't be brought back.</p>
+                <Button Variant="ButtonVariant.Danger">Yes, remove it</Button>
+            </form>
+        </details>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter, EditorRequired] public RecipePhoto Photo { get; set; } = null!;
+    [Parameter] public bool CanChange { get; set; }
+
+    private string At => PhotoLinks.Open(Recipe.Id, Photo);
+
+    private static string Short(string text) => text.Length <= 60 ? text : text[..57].TrimEnd() + "…";
+}

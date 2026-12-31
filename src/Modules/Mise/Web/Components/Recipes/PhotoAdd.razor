@@ -1,0 +1,12 @@
+@* "Add a photo": the sheet to take or choose one in, or its page without JavaScript. Whoever puts it on a page asks first whether they may change recipes. *@
+<a class="@Css.Join("text-link", "photo-add", Class)" href="@PhotoLinks.Add(RecipeId, Step, Back)" id="@Id" data-add-photo data-panel hx-get="@PhotoLinks.Add(RecipeId, Step, Back, fragment: true)" hx-target="#panel-host" hx-swap="innerHTML"><Icon Name="IconName.Camera" Size="18" />@Text</a>
+
+@code {
+    [Parameter, EditorRequired] public string RecipeId { get; set; } = "";
+    /// <summary>The recipe's step it would be of, from 1; 0 for the dish.</summary>
+    [Parameter] public int Step { get; set; }
+    [Parameter] public string? Back { get; set; }
+    [Parameter] public string Text { get; set; } = "Add a photo";
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Id { get; set; }
+}

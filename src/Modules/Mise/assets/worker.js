@@ -20,7 +20,7 @@
 
   self.part({
     files: ['/mise/_assets/offline-cook.html', '/mise/_assets/css/mise.css',
-      ...['waits', 'cook-calc', 'offline-cook', 'cook-sound', 'kitchen-timers', 'roast-timer', 'panel', 'search-select', 'board', 'find-product'].map(js)],
+      ...['waits', 'cook-calc', 'offline-cook', 'cook-sound', 'kitchen-timers', 'roast-timer', 'panel', 'search-select', 'photos', 'board', 'find-product'].map(js)],
     data: '/mise/offline/data',
     told: (data) => { first = data.ways?.weekStarts ?? 6; },
     asData: (url) => /^\/mise\/offline\/recipes\//.test(url.pathname),

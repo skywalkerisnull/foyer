@@ -20,6 +20,7 @@
             @for (var i = 0; i < Steps.Count; i++)
             {
                 var step = Steps[i];
+                var n = i + 1;
                 var pill = StepTimingText.Pill(step.Timing, Profile, HasGuide);
                 var heat = StepTimingText.Heat(step);
                 <li class="method__step">
@@ -38,6 +39,10 @@
                         {
                             <span class="rule rule--heat"><Icon Name="IconName.Flame" Size="14" />@heat</span>
                         }
+                        @if (Photos.Where(p => p.StepNumber == n).ToList() is { Count: > 0 } photos)
+                        {
+                            <span class="photo-row">@foreach (var photo in photos) { <PhotoLink RecipeId="@RecipeId" Photo="photo" /> }</span>
+                        }
                     </div>
                 </li>
             }
@@ -52,6 +57,9 @@
     [Parameter] public double Factor { get; set; } = 1;
     /// <summary>The steps as a cook's plan already reads them, amounts and all.</summary>
     [Parameter] public IReadOnlyList<string>? Texts { get; set; }
+    /// <summary>The recipe's photos: each step's are shown under it.</summary>
+    [Parameter] public IReadOnlyList<RecipePhoto> Photos { get; set; } = [];
+    [Parameter] public string RecipeId { get; set; } = "";
     /// <summary>Swapped in beside what htmx asked for.</summary>
     [Parameter] public bool Oob { get; set; }
     /// <summary>The recipe's roast guide, for the bench and rest minutes on the pills.</summary>

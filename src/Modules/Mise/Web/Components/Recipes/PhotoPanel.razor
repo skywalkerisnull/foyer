@@ -1,0 +1,10 @@
+@* A photo, large, over the page it was pressed on. RecipePhotoPage is its page. *@
+<Overlay Kind="OverlayKind.Panel" Id="photo-panel" Title="@PhotoLinks.Heading(Photo, Recipe.Title)" class="photo-dialog">
+    <PhotoLarge Recipe="Recipe" Photo="Photo" CanChange="CanChange" />
+</Overlay>
+
+@code {
+    [Parameter, EditorRequired] public Recipe Recipe { get; set; } = null!;
+    [Parameter, EditorRequired] public RecipePhoto Photo { get; set; } = null!;
+    [Parameter] public bool CanChange { get; set; }
+}
