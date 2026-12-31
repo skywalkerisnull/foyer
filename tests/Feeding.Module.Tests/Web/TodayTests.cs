@@ -270,7 +270,7 @@ public class TodayTests(Containers containers)
         var html = await browser.PageAsync("/feeding/today");
         var words = Browsing.Words(html);
         html = Browsing.Inside(html);
-        string[] order = ["Last feed", "Last nappy", "Log", "So far today", "Allergens", "Medicines", "Solids", "Recent activity"];
+        string[] order = ["Last feed", "Last nappy", "Log", "So far today", "Allergens", "Solids", "Medicines", "Recent activity"];
         Assert.Equal(order, order.OrderBy(o => System.Text.RegularExpressions.Regex.Match(html, $">{o}</(h2|span)>") is { Success: true } at ? at.Index : throw new InvalidOperationException(o + " isn't there")));
         // How long it's been, in words as well as a colour.
         Assert.Matches("Last feed.{0,60}Over 3h", words);

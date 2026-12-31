@@ -277,7 +277,7 @@ public class FeedingSettingsTests(Containers containers)
 
         async Task<(string, string)> BothAsync(string path, Func<string, string> of) => (of(await alex.PageAsync(path)), of(await sam.PageAsync(path)));
         // The first six over each page, and all of them on Today.
-        Assert.Equal(("feed nappy sleep solids dose measurement", "event reaction dose measurement solids sleep"), await BothAsync("/feeding/more", page => Logs(Between(page, "class=\"six\"", "</nav>"))));
+        Assert.Equal(("feed nappy sleep solids dose measurement event reaction", "event reaction dose measurement solids sleep nappy feed"), await BothAsync("/feeding/more", page => Logs(Between(page, "class=\"six\"", "</nav>"))));
         Assert.Equal(("feed nappy sleep solids dose measurement event reaction", "event reaction dose measurement solids sleep nappy feed"), await BothAsync("/feeding/today", page => Logs(Between(page, "class=\"quick kinds\"", "</div>"))));
         Assert.Equal(("Log a feed", "Log a nappy"), await BothAsync("/", page => Browsing.Words(Regex.Match(page, "<a class=\"btn\" href=\"/feeding/log/[^\"]*\">.*?</a>", RegexOptions.Singleline).Value).Trim()));
         // Off, there's no button for it.

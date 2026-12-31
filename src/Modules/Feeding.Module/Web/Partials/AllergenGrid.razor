@@ -2,12 +2,16 @@
 @inject Household Home
 @* Every allergen at a glance, and what's been given of each when it's opened. *@
 <section>
-    <div class="sh"><h2>Allergens</h2><a href="@Api.To("/feeding/solids")">Solids</a></div>
+    <div class="sh"><h2><Icon Name="check" />Allergens</h2><a href="@Api.To("/feeding/solids")">All solids</a></div>
+    @if (Overdue.Count > 0)
+    {
+        <a class="late-foods" href="@Api.To("/feeding/solids")"><Icon Name="bell" /><strong>@Overdue.Count</strong><FoodStateLine Is="FoodState.Overdue" /><span>@Words.And(Overdue)</span></a>
+    }
     <div class="als">
         @foreach (var a in Of)
         {
             <details class="al" id="allergen-@a.FoodId" name="allergen" data-state="@((Unsure(a) ? FoodState.Reacted : a.State).ToString().ToLowerInvariant())">
-                <summary><strong>@a.Name</strong><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(a.State, Unsure(a))" /></svg><span class="unseen">@FoodStateLine.Say(a.State, a.NamedReacted, a.WithinReacted). In 7 days: </span>×@a.TimesThisWeek</span></summary>
+                <summary><strong>@a.Name</strong><span><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="@FoodStateLine.ShapeOf(a.State, Unsure(a))" /></svg><span class="unseen">@FoodStateLine.Say(a.State, a.NamedReacted, a.WithinReacted). In 7 days: </span><span class="times">×@a.TimesThisWeek</span></span></summary>
                 <p>@FoodStateLine.Say(a.State, a.NamedReacted, a.WithinReacted)@(Unsure(a) ? ". Ask your doctor before giving it." : a.State == FoodState.Reacted ? ". Ask your doctor before giving it again." : a.LastGiven.Length > 0 ? $". Last had {Day(a.LastGiven)}." : ".")</p>
                 @if (a.Foods.Count(f => f.Id != a.FoodId) > 0)
                 {
@@ -38,6 +42,8 @@
 @code {
     private static readonly FoodState[] States = [FoodState.Overdue, FoodState.Due, FoodState.DueSoon, FoodState.Fine, FoodState.NotYet, FoodState.Reacted];
     [Parameter, EditorRequired] public IReadOnlyList<Allergen> Of { get; set; } = [];
+    /// <summary>By name, every food that is.</summary>
+    [Parameter] public IReadOnlyList<string> Overdue { get; set; } = [];
     /// <summary>Nobody said it was reacted to, and it might be.</summary>
     private static bool Unsure(Allergen a) => a.State != FoodState.Reacted && (a.NamedReacted || a.WithinReacted);
     private string Day(string date) => Home.Day(DateOnly.ParseExact(date, "yyyy-MM-dd")) is { Length: > 0 } day ? day : "today";

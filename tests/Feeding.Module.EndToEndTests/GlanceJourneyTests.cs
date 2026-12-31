@@ -206,7 +206,7 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await Expect(page.Locator("#main [data-medicine]")).ToBeVisibleAsync();
     }
 
-    /// <summary>As short as today's app has it: the day in one row of figures, and the allergens five across.</summary>
+    /// <summary>Short: the day in one row of figures on a phone, and the allergens as wide as their names, several to a row.</summary>
     [Theory, MemberData(nameof(Ways))]
     public async Task Today_is_short_with_a_day_of_records(bool script, int width, bool dark)
     {
@@ -227,8 +227,14 @@ public class GlanceJourneyTests(Containers containers, Browsers browsers) : Jour
         await using var visit = await Visit.StartAsync(Browsers, app, script, width, dark);
         var page = visit.Page;
         var sums = await page.Locator("#live-now > section").First.BoundingBoxAsync();
-        Assert.InRange(sums!.Height, 40, 170);
-        if (width == 390) Assert.Equal(5, await page.EvaluateAsync<int>("() => { const all = [...document.querySelectorAll('.al')].map(e => Math.round(e.getBoundingClientRect().top)); return all.filter(t => t === all[0]).length; }"));
+        Assert.InRange(sums!.Height, 40, width == 390 ? 185 : 270);
+        if (width == 390) Assert.InRange(await page.EvaluateAsync<int>("() => new Set([...document.querySelectorAll('.al')].map(e => Math.round(e.getBoundingClientRect().top))).size"), 2, 7);
+        // On a phone the day's last: what's due, and what may be given, come first. Beside it on anything wider.
+        async Task<float> TopAsync(string heading) => (await page.GetByRole(AriaRole.Heading, new() { Name = heading, Exact = true }).BoundingBoxAsync())!.Y;
+        float[] tops = [await TopAsync("So far today"), await TopAsync("Allergens"), await TopAsync("Solids"), await TopAsync("Medicines")];
+        Assert.Equal(tops.Order(), tops);
+        var recent = await TopAsync("Recent activity");
+        if (width == 390) Assert.True(recent > tops[^1]); else Assert.InRange(recent, tops[0] - 4, tops[0] + 4);
         await visit.LooksRightAsync(Named("today-full", script, width));
         await page.Locator("#live-day").ScrollIntoViewIfNeededAsync();
         await visit.LooksRightAsync(Named("today-latest", script, width));

@@ -45,7 +45,7 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
 
         // Log it from today, with something else and something new.
         await page.GotoAsync(app.Address + "feeding/today");
-        await Expect(page.Locator("#live-day")).ToContainTextAsync("Today, dinner");
+        await Expect(page.Locator("#live-now")).ToContainTextAsync("Today, dinner");
         await visit.LooksRightAsync(Named("today-planned", script, width));
         await OpenAsync(page, "Solids");
         await Expect(Food(page, "Banana")).ToBeVisibleAsync();
@@ -74,8 +74,8 @@ public class SolidsJourneyTests(Containers containers, Browsers browsers) : Jour
         await visit.LooksRightAsync(Named("solids-log", script, width));
         await Button(page, "Save").ClickAsync();
         if (script) await Expect(page.Locator("#said")).ToContainTextAsync("and Kiwi recorded");
-        await Expect(page.Locator("#live-day")).ToContainTextAsync("Kiwi");
-        await Expect(page.Locator("#live-day")).Not.ToContainTextAsync("Today, dinner");
+        await Expect(page.Locator("#live-now")).ToContainTextAsync("Kiwi");
+        await Expect(page.Locator("#live-now")).Not.ToContainTextAsync("Today, dinner");
 
         await page.GotoAsync(app.Address + "feeding/solids");
         await Expect(page.Locator("#live-week")).ToContainTextAsync("Kiwi");

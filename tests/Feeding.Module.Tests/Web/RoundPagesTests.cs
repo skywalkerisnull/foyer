@@ -22,7 +22,7 @@ public class RoundPagesTests(Containers containers)
         foreach (var path in (string[])["today", "timeline", "charts", "charts/sleep", "more", "solids", "foods", "medicines", "formula", "events", "files", "log"])
         {
             var page = await browser.PageAsync("/feeding/" + path);
-            Assert.Equal(["feed", "nappy", "sleep", "solids", "dose", "measurement"], Kinds(Above(page)));
+            Assert.Equal(["feed", "nappy", "sleep", "solids", "dose", "measurement", "event", "reaction"], Kinds(Above(page)));
             Assert.Matches("Last feed.*2h", Browsing.Words(Above(page)));
             Assert.Matches(@"Robin.*3 months, \d+ days old", Browsing.Words(Beside(page)));
             // The charts are listed while one of them, or the page of them, is open.
@@ -54,7 +54,7 @@ public class RoundPagesTests(Containers containers)
             await using var hold = new Npgsql.NpgsqlCommand("LOCK TABLE \"FeedingEntries\" IN ACCESS EXCLUSIVE MODE", db, held);
             await hold.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
             var above = Above(await browser.PageAsync("/feeding/formula"));
-            Assert.Equal(6, Kinds(above).Count);
+            Assert.Equal(8, Kinds(above).Count);
             Assert.DoesNotContain("No feeds yet", Browsing.Words(above));
             Assert.Contains("id=\"live-round\"", above);
         }
