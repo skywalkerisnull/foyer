@@ -12,7 +12,7 @@ using Contract = Foyer.Contracts.Home.V1.Setting;
 namespace Foyer.Host.Home;
 
 [Authorize(Policy = Policies.Adult)]
-internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HouseholdFeatures features, HomeDbContext db, Npgsql.NpgsqlDataSource data, TimeProvider clock, IConfiguration configuration) : SettingsService.SettingsServiceBase
+internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsReader reader, ModuleSet modules, LettingIn letting, Models.ModelChoices choices, PartsStore parts, PartsGateway gateway, HouseholdFeatures features, HomeDbContext db, TimeProvider clock, IConfiguration configuration) : SettingsService.SettingsServiceBase
 {
     /// <summary>The parts closed to whoever is asking, once <see cref="InstalledAsync"/> has looked.</summary>
     private IReadOnlySet<string> closed = new HashSet<string>();
@@ -151,7 +151,7 @@ internal sealed class SettingsGrpcService(HouseholdSettings settings, SettingsRe
     {
         var (user, ct) = (context.GetHttpContext().User, context.CancellationToken);
         closed = await letting.ClosedToAsync(user, ct);
-        var changes = await SettingChanges.ReadAsync(data, modules, choices, SettingChanges.Theirs(modules, closed, Theirs(modules, closed, configuration)), request.Id, ct);
+        var changes = await SettingChanges.ReadAsync(db, modules, choices, SettingChanges.Theirs(modules, closed, Theirs(modules, closed, configuration)), request.Id, ct);
         // A child's name is its part's to say, and only to whom it's open.
         var names = changes.Any(c => c.Subject.Length > 0)
             ? (await gateway.SubjectsAsync(user, ct)).SelectMany(p => (p.Answer?.Of ?? []).Select(s => (Key: (p.Part.Id, s.Id), s.Name))).ToDictionary(s => s.Key, s => s.Name) : [];

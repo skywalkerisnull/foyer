@@ -47,11 +47,8 @@ internal sealed class ConnectionStore(IServiceScopeFactory scopes, IDataProtecti
     public Task SaveAsync(string service, Guid? person, string account, string? address, string secret, CancellationToken ct)
     {
         var (id, now, called, kept) = (Guid.CreateVersion7(), clock.GetUtcNow(), account.Length > 200 ? account[..200] : account, protector.Protect(secret));
-        return AskAsync(db => db.Database.ExecuteSqlAsync($"""
-            INSERT INTO home.connections (id, service, person_id, account, address, secret, state, connected_at, worked_at) VALUES ({id}, {service}, {person}, {called}, {address}, {kept}, {ConnectionEntity.Working}, {now}, {now})
-            ON CONFLICT (service, person_id) DO UPDATE SET id = excluded.id, account = excluded.account, address = excluded.address, secret = excluded.secret, state = excluded.state,
-                connected_at = excluded.connected_at, worked_at = excluded.worked_at
-            """, ct));
+        return AskAsync(db => db.UpsertAsync(new ConnectionEntity { Id = id, Service = service, PersonId = person, Account = called, Address = address, Secret = kept, State = ConnectionEntity.Working, ConnectedAt = now, WorkedAt = now }, ct,
+            on: c => new { c.Service, c.PersonId }, change: c => new { c.Id, c.Account, c.Address, c.Secret, c.State, c.ConnectedAt, c.WorkedAt }));
     }
 
     public Task ReplaceSecretAsync(Guid id, string secret, CancellationToken ct)

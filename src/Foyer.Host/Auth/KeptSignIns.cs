@@ -5,11 +5,13 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Foyer.Host.Connections;
+using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -22,7 +24,7 @@ namespace Foyer.Host.Auth;
 /// hour whether they may, and who they are: one it has shut out is out by then, and a role that was taken away is gone. What it's asked with, the refresh token, stays in <c>home.kept_sign_ins</c>;
 /// the browser has only the row's id and the tokens of the hour. Signing out deletes the row.
 /// </summary>
-internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
+internal sealed class KeptSignIns(IDataProtectionProvider keys, ISettings settings, IOptionsMonitor<OpenIdConnectOptions> oidc, AccessTokens credentials,
     IOptions<FoyerAuthOptions> auth, IServiceScopeFactory scopes, TimeProvider clock, ILogger<KeptSignIns> log)
 {
     private const string IdItem = "foyer.kept", AskItem = "foyer.kept.ask", GoodItem = "foyer.kept.good";
@@ -65,13 +67,10 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
         var before = context.Options.CookieManager.GetRequestCookie(context.HttpContext, context.Options.Cookie.Name!) is { } old && context.Options.TicketDataFormat.Unprotect(old)?.Properties is { } was ? IdOf(was) : Guid.Empty;
         try
         {
-            await using var connection = await data.OpenConnectionAsync(CancellationToken.None);
-            await using (var tidy = new NpgsqlCommand("DELETE FROM home.kept_sign_ins WHERE ends_at <= @now OR id = @before", connection) { Parameters = { new("now", now), new("before", before) } }) await tidy.ExecuteNonQueryAsync(CancellationToken.None);
-            await using var insert = new NpgsqlCommand("INSERT INTO home.kept_sign_ins (id, subject, tokens, ask_at, good_until, started_at, used_at, ends_at) VALUES (@id, @subject, @tokens, @ask, @good, @now, @now, @ends)", connection)
-            {
-                Parameters = { new("id", key), new("subject", subject), new("tokens", Close(new(refresh, id, access, accessEnds))), new("ask", askAt), new("good", goodUntil), new("now", now), new("ends", until) },
-            };
-            await insert.ExecuteNonQueryAsync(CancellationToken.None);
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+            await db.KeptSignIns.Where(s => s.EndsAt <= now || s.Id == before).ExecuteDeleteAsync(CancellationToken.None);
+            await db.BulkInsertAsync([new KeptSignInEntity { Id = key, Subject = subject, Tokens = Close(new(refresh, id, access, accessEnds)), AskAt = askAt, GoodUntil = goodUntil, StartedAt = now, UsedAt = now, EndsAt = until }], CancellationToken.None);
         }
         catch (Exception e) when (e is NpgsqlException or TimeoutException)
         {
@@ -128,8 +127,8 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
         context.Response.Cookies.Append(OutCookie, key.ToString(), new CookieOptions { MaxAge = auth.Value.AskedAgainAfter + TimeSpan.FromMinutes(1), HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax });
         try
         {
-            await using var connection = await data.OpenConnectionAsync(CancellationToken.None);
-            await DeleteAsync(connection, null, key, CancellationToken.None);
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<HomeDbContext>().KeptSignIns.Where(s => s.Id == key).ExecuteDeleteAsync(CancellationToken.None);
         }
         catch (Exception e) when (e is NpgsqlException or TimeoutException)
         {
@@ -210,21 +209,17 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
 
     private async Task<Answer> RenewAsync(Guid key, string subject, CancellationToken ct)
     {
-        await using var connection = await data.OpenConnectionAsync(ct);
-        await using var transaction = await connection.BeginTransactionAsync(ct);
-        string closed;
-        DateTimeOffset askAt, goodUntil, started, used;
-        await using (var read = new NpgsqlCommand("SELECT tokens, ask_at, good_until, started_at, used_at FROM home.kept_sign_ins WHERE id = @id AND subject = @subject FOR UPDATE", connection, transaction) { Parameters = { new("id", key), new("subject", subject) } })
-        await using (var row = await read.ExecuteReaderAsync(ct))
-        {
-            // Signed out, here or in a copy of this browser.
-            if (!await row.ReadAsync(ct)) return new(Ended: true);
-            (closed, askAt, goodUntil, started, used) = (row.GetString(0), row.GetFieldValue<DateTimeOffset>(1), row.GetFieldValue<DateTimeOffset>(2), row.GetFieldValue<DateTimeOffset>(3), row.GetFieldValue<DateTimeOffset>(4));
-        }
-
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Held while the provider is asked: a refresh token is good for one question.
+        var row = await db.KeptSignIns.AsNoTracking().Where(s => s.Id == key && s.Subject == subject).ForUpdate().FirstOrDefaultAsync(ct);
+        // Signed out, here or in a copy of this browser.
+        if (row is null) return new(Ended: true);
+        var (askAt, goodUntil, started, used) = (row.AskAt, row.GoodUntil, row.StartedAt, row.UsedAt);
         var now = clock.GetUtcNow();
         // By what's set now, which may be less than when it began.
-        if (EndsAt(started, used) <= now || Open(closed) is not { } kept) return await EndedAsync();
+        if (EndsAt(started, used) <= now || Open(row.Tokens) is not { } kept) return await EndedAsync();
 
         // Another container has asked already.
         if (now < askAt) return await IdentityAsync(kept.Id, subject, ct) is { } same ? new(false, same, kept, askAt, goodUntil, EndsAt(started, used)) : await EndedAsync();
@@ -233,23 +228,17 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
         if (refused) return await EndedAsync();
         if (next is null || await IdentityAsync(next.Id, subject, ct) is not { } who) return await EndedAsync();
         (askAt, goodUntil) = Times(now, new DateTimeOffset(new JsonWebToken(next.Id).ValidTo, TimeSpan.Zero), next.AccessEnds);
-        var ends = EndsAt(started, now);
-        await using (var write = new NpgsqlCommand("UPDATE home.kept_sign_ins SET tokens = @tokens, ask_at = @ask, good_until = @good, used_at = @now, ends_at = @ends WHERE id = @id", connection, transaction)
-        {
-            Parameters = { new("tokens", Close(next)), new("ask", askAt), new("good", goodUntil), new("now", now), new("ends", ends), new("id", key) },
-        })
-        {
-            await write.ExecuteNonQueryAsync(CancellationToken.None);
-        }
-
+        var (ends, tokens) = (EndsAt(started, now), Close(next));
+        await db.KeptSignIns.Where(s => s.Id == key).ExecuteUpdateAsync(s => s.SetProperty(x => x.Tokens, tokens).SetProperty(x => x.AskAt, askAt).SetProperty(x => x.GoodUntil, goodUntil)
+            .SetProperty(x => x.UsedAt, now).SetProperty(x => x.EndsAt, ends), CancellationToken.None);
         await transaction.CommitAsync(CancellationToken.None);
         // As at a sign-in: what a changed role takes away is taken away.
-        await using (var scope = scopes.CreateAsyncScope()) await PersonDirectory.ClaimAsync(scope.ServiceProvider, new ClaimsPrincipal(who), CancellationToken.None);
+        await using (var after = scopes.CreateAsyncScope()) await PersonDirectory.ClaimAsync(after.ServiceProvider, new ClaimsPrincipal(who), CancellationToken.None);
         return new(false, who, next, askAt, goodUntil, ends);
 
         async Task<Answer> EndedAsync()
         {
-            await DeleteAsync(connection, transaction, key, CancellationToken.None);
+            await db.KeptSignIns.Where(s => s.Id == key).ExecuteDeleteAsync(CancellationToken.None);
             await transaction.CommitAsync(CancellationToken.None);
             return new(Ended: true);
         }
@@ -322,12 +311,6 @@ internal sealed class KeptSignIns(NpgsqlDataSource data, IDataProtectionProvider
         {
             return null;
         }
-    }
-
-    private static async Task DeleteAsync(NpgsqlConnection connection, NpgsqlTransaction? transaction, Guid key, CancellationToken ct)
-    {
-        await using var delete = new NpgsqlCommand("DELETE FROM home.kept_sign_ins WHERE id = @id", connection, transaction) { Parameters = { new("id", key) } };
-        await delete.ExecuteNonQueryAsync(ct);
     }
 
     private static string? Text(JsonElement of, string name) => of.ValueKind == JsonValueKind.Object && of.TryGetProperty(name, out var said) && said.ValueKind == JsonValueKind.String && said.GetString() is { Length: > 0 } text ? text : null;

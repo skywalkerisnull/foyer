@@ -23,7 +23,7 @@ public sealed class LettingIn(HomeDbContext db, ModuleSet modules, PartsStore pa
 
     /// <summary>Notes that someone was let in or put out, for everyone who's in to see. Saved with the change itself.</summary>
     public Task NoteAsync(string part, string who, string by, bool allowed, DateTimeOffset at, CancellationToken ct) =>
-        db.Database.ExecuteSqlAsync($"INSERT INTO home.access_changes (part, who, by_whom, allowed, at) VALUES ({part}, {who}, {by}, {allowed}, {at})", ct);
+        db.BulkInsertAsync([new AccessChangeEntity { Part = part, Who = who, ByWhom = by, Allowed = allowed, At = at }], ct);
 
     public async Task<IReadOnlyList<AccessChangeEntity>> ChangesAsync(string part, CancellationToken ct) =>
         await db.AccessChanges.AsNoTracking().Where(c => c.Part == part).OrderByDescending(c => c.Id).Take(20).ToListAsync(ct);
@@ -49,7 +49,7 @@ public sealed class LettingIn(HomeDbContext db, ModuleSet modules, PartsStore pa
     /// </summary>
     public async Task<string?> RemovalStoppedByAsync(Guid person, string? asking, CancellationToken ct)
     {
-        var closed = await db.Database.SqlQuery<string>($"SELECT id FROM home.parts WHERE let_in_only ORDER BY id FOR UPDATE").ToListAsync(ct);
+        var closed = await db.Parts.Where(p => p.LetInOnly).OrderBy(p => p.Id).ForUpdate().Select(p => p.Id).ToListAsync(ct);
         var stopped = await db.PersonAccess.Where(a => a.PersonId == person && closed.Contains(a.What)
             && !db.PersonAccess.Any(mine => mine.What == a.What && mine.Allowed && db.People.Any(p => p.Id == mine.PersonId && p.Subject == asking))).Select(a => a.What).FirstOrDefaultAsync(ct);
         return stopped is null ? null : modules.Known.FirstOrDefault(m => m.Id == stopped)?.Name ?? stopped;

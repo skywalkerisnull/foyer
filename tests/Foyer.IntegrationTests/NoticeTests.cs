@@ -124,6 +124,32 @@ public sealed class NoticeTests(Services services)
         Assert.Equal("0", await SqlAsync(foyer, "SELECT count(*) FROM home.heard_back"));
     }
 
+    /// <summary>As when two containers run the part for a moment: each thing is told by one of them, and what was done to one thing in the order it was done.</summary>
+    [Fact]
+    public async Task Many_readers_tell_the_part_each_thing_once_and_in_order()
+    {
+        var board = new Delta.Board();
+        await using var foyer = await StartAsync(split: false, board);
+        using var alex = await foyer.ApiAsync("parent");
+        await ComeInAsync(alex);
+        for (var i = 0; i < 6; i++) await TellAsync(foyer, Dose with { Tag = $"dose-{i}", About = $"dose:{i}" }, $"n{i}");
+        var keys = (await ListAsync(alex)).Select(a => a.Key).ToArray();
+        Assert.Equal(6, keys.Length);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var readers = Enumerable.Range(0, 4).Select(_ => ActivatorUtilities.CreateInstance<HeardBackReader>(foyer.Front.Services)).Select(r => Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested) if (!await r.NextAsync("delta", Ct)) await Task.Delay(5, Ct);
+        }, Ct)).ToList();
+        foreach (var verb in new[] { "clear", "putBack", "clear", "putBack" }) await PostAsync(alex, verb, new { keys });
+        await HeardAsync(board, 24);
+        await Task.Delay(300, Ct);
+        await stop.CancelAsync();
+        await Task.WhenAll(readers);
+        Assert.Equal(24, board.Heard.Count);
+        Assert.All(board.Heard.GroupBy(h => h.About), of => Assert.Equal([Did.Cleared, Did.PutBack, Did.Cleared, Did.PutBack], of.Select(h => h.What)));
+        Assert.All(board.Heard, h => Assert.Equal("due", h.Kind));
+    }
+
     [Theory, MemberData(nameof(Both))]
     public async Task A_part_that_fails_hears_it_later_and_in_order_and_the_press_is_done_at_once(bool split)
     {

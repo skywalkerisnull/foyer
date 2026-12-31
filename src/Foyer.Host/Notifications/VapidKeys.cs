@@ -49,8 +49,7 @@ internal sealed class VapidKeys(IServiceScopeFactory scopes, IConfiguration conf
         var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         var made = Create();
         // Two instances starting together both try: the first one in wins, and both read it back.
-        await db.Database.ExecuteSqlAsync(
-            $"INSERT INTO home.vapid_keys (id, public_key, private_key, created_at) VALUES (1, {made.PublicKey}, {made.PrivateKey}, {clock.GetUtcNow()}) ON CONFLICT (id) DO NOTHING", ct);
+        await db.InsertMissingAsync(new VapidKeyEntity { PublicKey = made.PublicKey, PrivateKey = made.PrivateKey, CreatedAt = clock.GetUtcNow() }, ct);
         var stored = await db.VapidKeys.AsNoTracking().SingleAsync(k => k.Id == 1, ct);
         return new VapidKeyPair(stored.PublicKey, stored.PrivateKey, Subject);
     }

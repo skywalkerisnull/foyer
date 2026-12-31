@@ -83,11 +83,14 @@ internal sealed class AfterQuiet(IServiceScopeFactory scopes, TimeProvider clock
             if (QuietHours.IsNow(settings, person.Id, now, await zones.OfAsync(person.Subject!, ct))) continue;
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             // The mark is taken off first, as every notification is claimed before it's sent. So it's said once, and what's held after this is counted apart. Whatever fails before it's sent leaves the marks.
-            var all = await db.Database.SqlQuery<Held>($"""UPDATE home.notifications_sent SET held = false WHERE person_id = {person.Id} AND held RETURNING kind AS "Kind", item AS "Item" """).ToListAsync(ct);
+            var marked = await db.NotificationsSent.Where(n => n.PersonId == person.Id && n.Held).OrderBy(n => n.DueAt).ThenBy(n => n.Kind).ThenBy(n => n.About).ForUpdate().ToListAsync(ct);
+            // Off these and no others: one that's held meanwhile hasn't been counted.
+            foreach (var n in marked) n.Held = false;
+            await db.SaveChangesAsync(ct);
             var listed = await db.Notices.AsNoTracking().Where(n => n.PersonId == person.Id && n.Until > now).Select(n => n.Item).ToListAsync(ct);
             var letIn = await db.PersonAccess.AsNoTracking().Where(a => a.PersonId == person.Id).ToDictionaryAsync(a => a.What, a => a.Allowed, ct);
             // What they opened or cleared, and what was withdrawn or replaced, had its mark taken off then. So one that's no longer listed only ran out of time, and is named as one that never was.
-            var held = all.Where(h => kinds.TryGetValue(h.Kind, out var of)
+            var held = marked.Select(n => new Held(n.Kind, n.Item)).Where(h => kinds.TryGetValue(h.Kind, out var of)
                     && parts.GetValueOrDefault(of.Part) is { On: true } part && Notifier.MayOpen(part, person.SignedInAsAdult, letIn.TryGetValue(part.Id, out var allowed) ? allowed : null)
                     && (of.Kind.Feature is not { } needs || features.On(needs)) && settings.Get(NotificationSettings.IsOn(h.Kind, of.Kind), person.Id))
                 .Select(h => h.Item is { } item && listed.Contains(item) ? h : h with { Item = null }).ToList();

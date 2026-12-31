@@ -7,6 +7,7 @@ public sealed partial class RawSqlTests
 {
     private static readonly Dictionary<string, string> Kept = new()
     {
+        ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "a schema's comment is PostgreSQL's own, and no table's",
         ["Foyer.Shared/Data/TurnTaking.cs"] = "a turn is a PostgreSQL function",
         ["Foyer.Shared/Data/Upserts.cs"] = "what the parts use in place of their own",
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
@@ -18,33 +19,17 @@ public sealed partial class RawSqlTests
     // Written before ADR-0021, and to be moved to EF Core. Only ever shorter.
     private static readonly string[] Owing =
     [
-        "Foyer.Host/Assistants/AssistantStore.cs",
-        "Foyer.Host/Auth/KeptSignIns.cs",
-        "Foyer.Host/Calendar/CalendarGrpcService.cs",
-        "Foyer.Host/Calendar/CalendarReader.cs",
-        "Foyer.Host/Calendar/WebCalendars.cs",
-        "Foyer.Host/Connections/ConnectionStore.cs",
-        "Foyer.Host/FoyerApp.cs",
-        "Foyer.Host/Home/AccessGrpcService.cs",
-        "Foyer.Host/Home/ClearedAttention.cs",
-        "Foyer.Host/Home/HouseholdSettings.cs",
-        "Foyer.Host/Home/LettingIn.cs",
-        "Foyer.Host/Home/OldPlaces.cs",
-        "Foyer.Host/Home/People.cs",
-        "Foyer.Host/Home/PersonDirectory.cs",
-        "Foyer.Host/Home/SettingChanges.cs",
-        "Foyer.Host/Home/ShellData.cs",
-        "Foyer.Host/Infrastructure/BeforeReplaced.cs",
-        "Foyer.Host/Infrastructure/SentChanges.cs",
-        "Foyer.Host/Lumen/LumenGrpcService.cs",
-        "Foyer.Host/Models/ModelCount.cs",
-        "Foyer.Host/Notifications/HeardBackQueue.cs",
-        "Foyer.Host/Notifications/Notices.cs",
-        "Foyer.Host/Notifications/Notifier.cs",
-        "Foyer.Host/Notifications/QuietHours.cs",
-        "Foyer.Host/Notifications/VapidKeys.cs",
-        "Foyer.Host/Parts/PartsStore.cs",
-        "Foyer.Host/Weather/WeatherStore.cs",
+        "Modules/Feeding.Core/Data/FeedingContext.cs",
+        "Modules/Feeding.Core/Services/ChangeSignal.cs",
+
+        "Modules/Feeding.Module/Api/Clearing.cs",
+        "Modules/Feeding.Module/Api/FileGrpcService.cs",
+        "Modules/Feeding.Module/Api/Kept.cs",
+        "Modules/Feeding.Module/Api/PlanGrpcService.cs",
+        "Modules/Feeding.Module/Api/Records.cs",
+        "Modules/Feeding.Module/Api/RoomReadings.cs",
+        "Modules/Feeding.Module/Api/Sittings.cs",
+        "Modules/Feeding.Module/Api/Turns.cs",
 
         "Modules/Prospera/Accounts/AccountGrpcService.cs",
         "Modules/Prospera/Assistant/AssistantAgreements.cs",

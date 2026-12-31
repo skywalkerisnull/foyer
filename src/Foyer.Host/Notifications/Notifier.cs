@@ -59,20 +59,37 @@ internal sealed class Notifier(HomeDbContext db, PartsStore parts, IFeatures fea
         // "Off" is off the phone. In quiet hours it's marked as held, and AfterQuiet says that there was something.
         var push = settings.Get(NotificationSettings.IsOn(choice, kind), person.Id);
         var held = push && !kind.AnyHour && await IsQuietAsync(person.Id, ct);
-        // Claimed and kept as one: a container that stops here has done both or neither.
-        var claimed = key is null
-            ? await db.Database.ExecuteSqlAsync($"INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}) ON CONFLICT DO NOTHING", ct)
-            : await db.Database.ExecuteSqlAsync($"""
-                WITH replaced AS (UPDATE home.notifications_sent s SET held = false FROM home.notices n
-                        WHERE n.person_id = {person.Id} AND n.part = {module} AND n.tag = {Short(notice.Tag)} AND s.person_id = n.person_id AND s.item = n.item AND s.held),
-                    claimed AS (INSERT INTO home.notifications_sent (person_id, kind, about, due_at, sent_at, held, item) VALUES ({person.Id}, {choice}, {Short(about)}, {at}, {now}, {held}, {key.Item}) ON CONFLICT DO NOTHING RETURNING person_id)
-                INSERT INTO home.notices (id, person_id, part, kind, tag, item, about, occasion, words, at, until)
-                SELECT {Guid.CreateVersion7()}, person_id, {module}, {kind.Id}, {Short(notice.Tag)}, {key.Item}, {notice.About}::text, {notice.Occasion}::text, {notices.Close(notice)}, {now}, {now + kind.Listed} FROM claimed
-                ON CONFLICT (person_id, part, tag) DO UPDATE SET id = EXCLUDED.id, kind = EXCLUDED.kind, item = EXCLUDED.item, about = EXCLUDED.about, occasion = EXCLUDED.occasion, words = EXCLUDED.words, at = EXCLUDED.at, until = EXCLUDED.until
-                """, ct);
-        if (claimed == 0) return false;
+        var claim = new NotificationSentEntity { PersonId = person.Id, Kind = choice, About = Short(about), DueAt = at, SentAt = now, Held = held, Item = key?.Item };
+        if (!(key is null ? await db.InsertMissingAsync(claim, ct) == 1 : await ClaimListedAsync(claim, key))) return false;
         if (push && !held) await SendAsync(person.Id, module, kind, notice, key, part.NoChildren || part.AdultsOnly && person.LetIn is null, ct);
         return true;
+
+        // Claimed and kept as one: a container that stops here has done both or neither.
+        async Task<bool> ClaimListedAsync(NotificationSentEntity claim, AttentionKey key)
+        {
+            var tag = Short(notice.Tag);
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            // Which it takes the place of on their list, looked at before this one is on it.
+            var was = await db.Notices.Where(n => n.PersonId == claim.PersonId && n.Part == module && n.Tag == tag).Select(n => n.Item).FirstOrDefaultAsync(ct);
+            var got = await db.InsertMissingAsync(claim, ct) == 1;
+            if (got)
+            {
+                await db.UpsertAsync(new NoticeEntity
+                {
+                    Id = Guid.CreateVersion7(), PersonId = claim.PersonId, Part = module, Kind = kind.Id, Tag = tag, Item = key.Item, About = notice.About, Occasion = notice.Occasion, Words = notices.Close(notice), At = now, Until = now + kind.Listed,
+                }, ct, on: n => new { n.PersonId, n.Part, n.Tag }, change: n => new { n.Id, n.Kind, n.Item, n.About, n.Occasion, n.Words, n.At, n.Until });
+            }
+
+            // What was replaced is no longer among what they're told of after quiet hours. The one just claimed can be about the same thing, and keeps its own mark.
+            if (got && was is not null)
+            {
+                await db.NotificationsSent.Where(s => s.Held && s.PersonId == claim.PersonId && s.Item == was && !(s.Kind == claim.Kind && s.About == claim.About && s.DueAt == claim.DueAt))
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.Held, false), ct);
+            }
+
+            await transaction.CommitAsync(ct);
+            return got;
+        }
 
         static string Short(string id) => id.Length > Notice.LongestAbout ? id[..Notice.LongestAbout] : id;
     }

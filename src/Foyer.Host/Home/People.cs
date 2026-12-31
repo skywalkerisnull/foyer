@@ -2,12 +2,13 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using Npgsql;
+using Foyer.Host.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Home;
 
 /// <summary>Reads <c>home</c> itself, in whichever container it's asked, so a part answers alike whole and split.</summary>
-internal sealed class People(NpgsqlDataSource data) : IPeople
+internal sealed class People(IServiceScopeFactory scopes) : IPeople
 {
     private (HomePeople People, IReadOnlyDictionary<string, Guid> BySubject)? read;
 
@@ -24,18 +25,18 @@ internal sealed class People(NpgsqlDataSource data) : IPeople
     {
         if (read is { } already) return already;
         var (everyone, bySubject) = (new List<HomePerson>(), new Dictionary<string, Guid>(StringComparer.Ordinal));
+        // On a connection of its own: a page's pieces may each ask something at once.
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<HomeDbContext>();
         // The version before may be adding people still, without a membership.
-        await using var command = data.CreateCommand("""
-            SELECT p.id, p.name, p.colour, coalesce(m.kind, CASE p.signed_in_as_adult WHEN true THEN 1 WHEN false THEN 2 ELSE p.role END)::int2, p.birth_year, p.subject
-            FROM home.people p LEFT JOIN home.memberships m ON m.person_id = p.id ORDER BY p.role, p.created_at, p.id
-            """);
-        await using var rows = await command.ExecuteReaderAsync(ct);
-        while (await rows.ReadAsync(ct))
+        var rows = await (from p in db.People
+                          from m in db.Memberships.Where(m => m.PersonId == p.Id).DefaultIfEmpty()
+                          orderby p.Role, p.CreatedAt, p.Id
+                          select new { p.Id, p.Name, p.Colour, p.BirthYear, p.Subject, p.SignedInAsAdult, p.Role, Kind = (short?)m!.Kind }).ToListAsync(ct);
+        foreach (var p in rows)
         {
-            var id = rows.GetGuid(0);
-            var subject = rows.IsDBNull(5) ? null : rows.GetString(5);
-            everyone.Add(new(id, rows.GetString(1), rows.GetInt16(2), (PersonKind)rows.GetInt16(3), rows.IsDBNull(4) ? null : rows.GetInt16(4), subject is not null));
-            if (subject is not null) bySubject[subject] = id;
+            everyone.Add(new(p.Id, p.Name, p.Colour, (PersonKind)(p.Kind ?? p.SignedInAsAdult switch { true => MembershipEntity.Adult, false => MembershipEntity.Child, null => p.Role }), p.BirthYear, p.Subject is not null));
+            if (p.Subject is not null) bySubject[p.Subject] = p.Id;
         }
 
         var all = (new HomePeople(everyone, VersionOf(everyone)), bySubject);

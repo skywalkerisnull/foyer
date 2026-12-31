@@ -174,7 +174,10 @@ public sealed class HomeSettingsTests(Services services)
 
         async Task OverAsync(double minutes) => await AfterQuiet.RunAsync(scope.ServiceProvider, DateTimeOffset.UtcNow.AddMinutes(minutes), Ct);
         async Task<string> KeyOfAsync(string title) => (await parent.GetFromJsonAsync<JsonElement>("/v1/attention", Ct)).GetProperty("items").EnumerateArray().Single(i => i.GetProperty("title").GetString() == title).GetProperty("key").GetString()!;
-        await TellAsync(waits, "soup");
+        // Worked out twice, as when two containers run, it's one thing and still to be told.
+        var due = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 2; i++)
+            foreach (var to in await notifier.ListenersAsync("alpha", waits, Ct)) Assert.Equal(i == 0, await notifier.SendOnceAsync("alpha", waits, to.Subject, "soup", due, new("soup", "", "/alpha/plan", "soup"), Ct));
         await TellAsync(waits, "pie");
         await TellAsync(waits, "stew");
         // Never on the list, and not lost for that.
@@ -220,6 +223,19 @@ public sealed class HomeSettingsTests(Services services)
         await OverAsync(0);
         Assert.Equal($"{Alpha.Dinner.Title}.", foyer.Pushes.Sent.Last().Notice.Body);
         Assert.Equal(4, foyer.Pushes.Sent.Count);
+
+        // Every container looks at the same moment, and one of them says it.
+        await MineAsync(parent, "home.quiet", "true");
+        await TellAsync(waits, "bread");
+        await TellAsync(waits, "cake");
+        await MineAsync(parent, "home.quiet", "false");
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
+        {
+            await using var each = foyer.Front.Services.CreateAsyncScope();
+            await AfterQuiet.RunAsync(each.ServiceProvider, DateTimeOffset.UtcNow, Ct);
+        }));
+        Assert.Equal("There are 2 things to see.", foyer.Pushes.Sent.Last().Notice.Body);
+        Assert.Equal(5, foyer.Pushes.Sent.Count);
     }
 
     [Fact]
