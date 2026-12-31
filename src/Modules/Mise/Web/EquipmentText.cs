@@ -16,6 +16,9 @@ public static class EquipmentText
         (Equipment.GravyBoat, "Gravy boat"), (Equipment.MixingBowl, "Mixing bowl, nothing cooked"),
     ];
 
+    /// <summary>The flame, then each one's, for the Cook tab.</summary>
+    public static IReadOnlyList<string> Shapes { get; } = [Icons.Markup(IconName.Flame), .. All.Select(e => Icons.Markup(Icon(e.Value)))];
+
     /// <summary>Null when it isn't known.</summary>
     public static string? Name(Equipment equipment) => All.FirstOrDefault(e => e.Value == equipment).Name;
 

@@ -15,6 +15,7 @@ public class TabSwapJourneyTests(E2eFixture fixture)
         await page.EvaluateAsync("window.kept = 1");
         var tabs = page.Locator("nav.tabs");
 
+        await Expect(tabs.Locator("a[href='/mise/cook'] svg[viewBox] > *").First).ToBeAttachedAsync();
         await tabs.GetByRole(AriaRole.Link, new() { Name = "Recipes" }).ClickAsync();
         await page.WaitForURLAsync("**/recipes");
         await Expect(page.Locator("h1")).ToHaveTextAsync("Recipes");
