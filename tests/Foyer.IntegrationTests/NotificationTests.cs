@@ -82,6 +82,22 @@ public class NotificationTests(Services services)
         Assert.Equal([adults], foyer.Pushes.Sent.Where(s => s.Notice.Body == "pie").Select(s => s.Endpoint));
     }
 
+    /// <summary>Containers that work it out at the same moment: one of them says it. The same on the list, and for what's only for phones.</summary>
+    [Fact]
+    public async Task Said_by_many_at_once_it_goes_once()
+    {
+        await using var foyer = await Arrangement.StartAsync(services, split: false);
+        using var adult = await foyer.ApiAsync("parent");
+        await SignUpAsync(adult);
+        var due = new DateTimeOffset(2026, 12, 27, 7, 0, 0, TimeSpan.Zero);
+        foreach (var kind in new[] { Alpha.Dinner, Alpha.Dinner with { ListedFor = TimeSpan.Zero } })
+        {
+            var about = kind.Listed > TimeSpan.Zero ? "listed" : "phone";
+            Assert.Equal(1, (await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => TellAsync(foyer, "alpha", kind, about, due)))).Sum());
+            Assert.Single(foyer.Pushes.Sent, s => s.Notice.Body == about);
+        }
+    }
+
     /// <summary>A part only those let in may open says nothing to anyone else, an adult nobody has said a word about among them.</summary>
     [Theory]
     [MemberData(nameof(Both))]

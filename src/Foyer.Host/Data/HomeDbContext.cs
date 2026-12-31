@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Foyer.Host.Data;
 
@@ -40,9 +41,16 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
     public DbSet<WeatherDayEntity> WeatherDays => Set<WeatherDayEntity>();
     public DbSet<ClimateMonthEntity> ClimateMonths => Set<ClimateMonthEntity>();
 
+    /// <summary>PostgreSQL's own, for a query: what's long is compared without being sent.</summary>
+    public static string Md5(string said) => throw new NotSupportedException("Only in a query.");
+
+    // Npgsql's own wraps a database that's away in an InvalidOperationException, which nothing that makes do without it would know.
+    protected override void OnConfiguring(DbContextOptionsBuilder options) => options.UseNpgsql(n => n.ExecutionStrategy(d => new NonRetryingExecutionStrategy(d)));
+
     protected override void OnModelCreating(ModelBuilder model)
     {
         model.HasDefaultSchema(Schema);
+        model.HasDbFunction(() => Md5("")).HasName("md5").IsBuiltIn();
         model.Entity<PersonEntity>(e =>
         {
             e.ToTable("people", t => t.HasCheckConstraint("ck_people_role", "role IN (1, 2)"));

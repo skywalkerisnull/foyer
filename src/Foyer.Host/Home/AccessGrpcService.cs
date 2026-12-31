@@ -45,10 +45,7 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
                 continue;
             }
 
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO home.person_access (person_id, what, allowed, updated_at) VALUES ({person.Id}, {what}, {allowed}, {clock.GetUtcNow()})
-                ON CONFLICT (person_id, what) DO UPDATE SET allowed = excluded.allowed, updated_at = excluded.updated_at
-                """, ct);
+            await db.UpsertAsync(new PersonAccessEntity { PersonId = person.Id, What = what, Allowed = allowed, UpdatedAt = clock.GetUtcNow() }, ct);
         }
 
         await transaction.CommitAsync(ct);
@@ -62,7 +59,7 @@ public sealed class AccessGrpcService(HomeDbContext db, PersonDirectory people, 
         var ct = context.CancellationToken;
         foreach (var id in changes.Keys.Select(w => w.Split('.')[0]).Distinct().Order(StringComparer.Ordinal))
         {
-            if (!await db.Database.SqlQuery<bool>($"""SELECT let_in_only AS "Value" FROM home.parts WHERE id = {id} FOR UPDATE""").AsAsyncEnumerable().FirstOrDefaultAsync(ct)) continue;
+            if (!await db.Parts.Where(p => p.Id == id).ForUpdate().Select(p => p.LetInOnly).FirstOrDefaultAsync(ct)) continue;
             var name = modules.Known.First(m => m.Id == id).Name;
             var adults = await letting.AdultsInAsync(id, ct);
             var opens = changes.TryGetValue(id, out var said) ? said : (bool?)null;

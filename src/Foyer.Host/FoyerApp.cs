@@ -12,6 +12,7 @@ using Foyer.Host.Parts;
 using Foyer.Host.Weather;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Foyer.Host;
@@ -239,14 +240,13 @@ public static class FoyerApp
     }
 
     /// <summary>Ready means the database answers. It says nothing else: Foyer is on the internet.</summary>
-    private sealed class DatabaseCheck(NpgsqlDataSource data) : IHealthCheck
+    private sealed class DatabaseCheck(HomeDbContext db) : IHealthCheck
     {
         public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken ct = default)
         {
             try
             {
-                await using var command = data.CreateCommand("SELECT 1");
-                await command.ExecuteScalarAsync(ct);
+                await db.Parts.AnyAsync(ct);
                 return HealthCheckResult.Healthy();
             }
             catch (NpgsqlException)

@@ -84,15 +84,13 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await StillConnectedAsync(connection, ct)) return;
-        foreach (var c in found.OrderBy(f => f.Id, StringComparer.Ordinal))
+        // One listed twice is one, as it was said last.
+        await db.UpsertAllAsync(found.GroupBy(f => f.Id).Select(f => f.Last()).OrderBy(f => f.Id, StringComparer.Ordinal).Select(c => new CalendarEntity
         {
+            Id = Guid.CreateVersion7(), PersonId = person, SourceId = c.Id, Name = c.Name, IsMain = c.Main, IsListed = true,
             // Whose it is can't be told: nothing of it, until they say.
-            var begins = c.Main || (c.Owner is not null && main.Owner is not null) ? CalendarEntity.Busy : CalendarEntity.NotShared;
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO home.calendars (id, person_id, source_id, name, is_main, sharing, is_listed) VALUES ({Guid.CreateVersion7()}, {person}, {c.Id}, {c.Name}, {c.Main}, {begins}, true)
-                ON CONFLICT (person_id, source_id) DO UPDATE SET name = excluded.name, is_main = excluded.is_main, is_listed = true
-                """, ct);
-        }
+            Sharing = c.Main || (c.Owner is not null && main.Owner is not null) ? CalendarEntity.Busy : CalendarEntity.NotShared,
+        }), ct, on: c => new { c.PersonId, c.SourceId }, change: c => new { c.Name, c.IsMain, c.IsListed });
 
         var ids = found.Select(f => f.Id).ToList();
         await db.CalendarEvents.Where(e => db.Calendars.Any(c => c.Id == e.CalendarId && c.PersonId == person && c.Address == null && !ids.Contains(c.SourceId))).ExecuteDeleteAsync(ct);
@@ -115,7 +113,7 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await StillConnectedAsync(connection, ct)) return;
         // They may have chosen to share less while it was being read: then this isn't for keeping.
-        var held = await db.Calendars.FromSql($"SELECT * FROM home.calendars WHERE id = {calendar.Id} FOR UPDATE").AsNoTracking().ToListAsync(ct);
+        var held = await db.Calendars.AsNoTracking().Where(c => c.Id == calendar.Id).ForUpdate().ToListAsync(ct);
         if (held is not [{ IsListed: true } asNow] || asNow.Sharing != calendar.Sharing) return;
         await db.CalendarEvents.Where(e => e.CalendarId == calendar.Id).ExecuteDeleteAsync(ct);
         db.CalendarEvents.AddRange(events);
@@ -142,7 +140,7 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
 
     /// <summary>Held until this is kept, so one being disconnected takes this with it.</summary>
     private async Task<bool> StillConnectedAsync(ConnectionEntity connection, CancellationToken ct) =>
-        await db.Database.SqlQuery<Guid>($"SELECT id AS \"Value\" FROM home.connections WHERE id = {connection.Id} FOR SHARE").ToListAsync(ct) is [_];
+        await db.Connections.Where(c => c.Id == connection.Id).ForShare().Select(c => c.Id).ToListAsync(ct) is [_];
 
     private async IAsyncEnumerable<JsonElement> AllAsync(ConnectionEntity connection, string path, bool one, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {

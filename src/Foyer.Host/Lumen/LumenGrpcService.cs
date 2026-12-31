@@ -99,10 +99,12 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             var (day, now) = (await TodayAsync(context), clock.GetUtcNow());
             await using (var transaction = await db.Database.BeginTransactionAsync(ct))
             {
-                // Counted as it's asked, in one go, so several at once can't all be the last.
-                if (await db.Database.ExecuteSqlAsync($"INSERT INTO home.lumen_use AS u (person_id, day, answers, tokens_sent, tokens_written) VALUES ({me}, {day}, 1, 0, 0) ON CONFLICT (person_id, day) DO UPDATE SET answers = u.answers + 1 WHERE u.answers < {ADay}", ct) == 0)
+                // Counted as it's asked, only while there's one left, so several at once can't all be the last.
+                var most = ADay;
+                await db.InsertMissingAsync(new LumenUseEntity { PersonId = me, Day = day }, ct);
+                if (await db.LumenUse.Where(u => u.PersonId == me && u.Day == day && u.Answers < most).ExecuteUpdateAsync(u => u.SetProperty(x => x.Answers, x => x.Answers + 1), ct) == 0)
                 {
-                    throw RpcErrors.FailedPrecondition(LumenSays.Enough(ADay));
+                    throw RpcErrors.FailedPrecondition(LumenSays.Enough(most));
                 }
 
                 if (request.ConversationId.Length == 0) db.LumenConversations.Add(talk);

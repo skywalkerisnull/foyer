@@ -1,4 +1,6 @@
+using Foyer.Host.Data;
 using Foyer.Host.Parts;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace Foyer.UnitTests;
@@ -46,6 +48,15 @@ public class KeptAnswerTests
     private readonly KeptAnswer<string> kept;
 
     public KeptAnswerTests() => kept = new(clock, () => TimeSpan.FromSeconds(1), () => TimeSpan.FromSeconds(30), database.ReadAsync);
+
+    /// <summary>What makes do without the database knows it's away by this, whoever asked: Npgsql's own way of running queries would call it an InvalidOperationException.</summary>
+    [Fact]
+    public async Task A_database_thats_away_is_said_to_be()
+    {
+        await using var db = new HomeDbContext(new DbContextOptionsBuilder<HomeDbContext>().UseNpgsql("Host=127.0.0.1;Port=1;Timeout=2").Options);
+        await Assert.ThrowsAsync<NpgsqlException>(() => db.Parts.AnyAsync(Ct));
+        await Assert.ThrowsAsync<NpgsqlException>(() => db.Parts.ExecuteDeleteAsync(Ct));
+    }
 
     [Fact]
     public async Task An_answer_is_as_old_as_when_it_was_asked_for()

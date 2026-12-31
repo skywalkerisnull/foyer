@@ -220,6 +220,19 @@ public sealed class HomeSettingsTests(Services services)
         await OverAsync(0);
         Assert.Equal($"{Alpha.Dinner.Title}.", foyer.Pushes.Sent.Last().Notice.Body);
         Assert.Equal(4, foyer.Pushes.Sent.Count);
+
+        // Every container looks at the same moment, and one of them says it.
+        await MineAsync(parent, "home.quiet", "true");
+        await TellAsync(waits, "bread");
+        await TellAsync(waits, "cake");
+        await MineAsync(parent, "home.quiet", "false");
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
+        {
+            await using var each = foyer.Front.Services.CreateAsyncScope();
+            await AfterQuiet.RunAsync(each.ServiceProvider, DateTimeOffset.UtcNow, Ct);
+        }));
+        Assert.Equal("There are 2 things to see.", foyer.Pushes.Sent.Last().Notice.Body);
+        Assert.Equal(5, foyer.Pushes.Sent.Count);
     }
 
     [Fact]

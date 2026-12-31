@@ -119,7 +119,7 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
         bool changed, fromWeb;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
-            var held = await db.Calendars.FromSql($"SELECT * FROM home.calendars WHERE id = {id} AND person_id = {me} AND is_listed FOR UPDATE").AsNoTracking().ToListAsync(ct);
+            var held = await db.Calendars.AsNoTracking().Where(c => c.Id == id && c.PersonId == me && c.IsListed).ForUpdate().ToListAsync(ct);
             if (held is not [{ } calendar]) throw RpcErrors.NotFound("Calendar");
             (changed, fromWeb) = (calendar.Sharing != sharing, calendar.Address is not null);
             if (changed)

@@ -48,7 +48,7 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Two adults at once: one, then the other.
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('foyer.weather-place'))", ct);
+        await db.TakeTurnAsync("home.weather-place", ct);
         var now = clock.GetUtcNow();
         said.UpdatedAt = now;
         var had = await db.WeatherPlace.FirstOrDefaultAsync(ct);
@@ -73,8 +73,8 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
     public async Task<bool> SetSourceAsync(WeatherPlaceEntity from, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtext('foyer.weather-place'))", ct);
-        if ((await db.WeatherPlace.FromSql($"SELECT * FROM home.weather_place FOR UPDATE").ToListAsync(ct)).SingleOrDefault() is not { } place) return false;
+        await db.TakeTurnAsync("home.weather-place", ct);
+        if ((await db.WeatherPlace.ForUpdate().ToListAsync(ct)).SingleOrDefault() is not { } place) return false;
         var now = clock.GetUtcNow();
         if ((place.Source, place.HouseWeather, place.FillIn) != (from.Source, from.HouseWeather, from.FillIn))
         {
@@ -119,7 +119,13 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
         // Not on the hour with everyone else.
         var aside = TimeSpan.FromSeconds(Random.Shared.Next(600));
         var (next, soon) = (now + settings.Get(ServerSettings.WeatherRefresh) + aside, now + settings.Get(ServerSettings.HouseWeatherRefresh) + aside);
-        return (await db.WeatherPlace.FromSql($"UPDATE home.weather_place SET next_fetch_at = CASE WHEN source = {WeatherPlaceEntity.HomeAssistant} THEN {soon} ELSE {next} END, last_tried_at = {now} WHERE next_fetch_at <= {now} AND source <> {WeatherPlaceEntity.NotChosen} RETURNING *").AsNoTracking().ToListAsync(ct)).SingleOrDefault();
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await db.WeatherPlace.Where(p => p.NextFetchAt <= now && p.Source != WeatherPlaceEntity.NotChosen)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.NextFetchAt, x => x.Source == WeatherPlaceEntity.HomeAssistant ? soon : next).SetProperty(x => x.LastTriedAt, now), ct) == 0) return null;
+        // As it was claimed: it's held until it's been read.
+        var place = await db.WeatherPlace.AsNoTracking().SingleAsync(ct);
+        await transaction.CommitAsync(ct);
+        return place;
     }
 
     /// <summary>Tried again sooner than the next ordinary time, unless it was told to ask less.</summary>
@@ -189,5 +195,5 @@ internal sealed class WeatherStore(HomeDbContext db, IZones zones, ISettings set
 
     /// <summary>Whether home is still where it was when this was asked for, held until it's kept.</summary>
     private async Task<bool> StillAsync(WeatherPlaceEntity place, CancellationToken ct) =>
-        (await db.WeatherPlace.FromSql($"SELECT * FROM home.weather_place WHERE set_at = {place.SetAt} FOR UPDATE").AsNoTracking().ToListAsync(ct)).Count > 0;
+        (await db.WeatherPlace.Where(p => p.SetAt == place.SetAt).ForUpdate().Select(p => p.Id).ToListAsync(ct)).Count > 0;
 }

@@ -1,14 +1,15 @@
 using System.Security.Claims;
+using Foyer.Host.Data;
 using Foyer.Host.Home;
 using Foyer.Host.Infrastructure;
-using Npgsql;
+using Microsoft.EntityFrameworkCore;
 
 namespace Foyer.Host.Parts;
 
 /// <summary>Reads and writes <c>home.parts</c>, and reads what adults have said of each person. One short query, kept for a second, answers every "is it there?" and "may they?" on a page.</summary>
 public sealed class PartsStore : IParts
 {
-    private readonly NpgsqlDataSource data;
+    private readonly IServiceScopeFactory scopes;
     private readonly ModuleSet modules;
     private readonly Assets assets;
     private readonly ISettings settings;
@@ -18,9 +19,9 @@ public sealed class PartsStore : IParts
     private readonly Guid instance = Guid.NewGuid();
     private DateTimeOffset? started;
 
-    public PartsStore(NpgsqlDataSource data, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock)
+    public PartsStore(IServiceScopeFactory scopes, ModuleSet modules, Assets assets, ISettings settings, TimeProvider clock)
     {
-        (this.data, this.modules, this.assets, this.settings, this.clock) = (data, modules, assets, settings, clock);
+        (this.scopes, this.modules, this.assets, this.settings, this.clock) = (scopes, modules, assets, settings, clock);
         kept = new(clock, () => LagOf(settings), () => settings.Get(ServerSettings.PartsMakeDo), ReadAsync);
         silence = new(clock, longerIsSafe: true);
     }
@@ -73,95 +74,109 @@ public sealed class PartsStore : IParts
 
     private Task<Known> KnownAsync(CancellationToken ct) => kept.GetAsync(ct);
 
-    private async Task<Known> ReadAsync(CancellationToken ct)
+    private Task<Known> ReadAsync(CancellationToken ct) => AskAsync(async db =>
     {
         var now = clock.GetUtcNow();
-        var parts = new Dictionary<string, PartStatus>();
-        // How long ago, by the database's clock: containers' own may differ.
-        await using var command = data.CreateCommand("""
-            SELECT id, is_on, adults_only, features, extract(epoch FROM now() - seen_at)::float8, files, let_in_only FROM home.parts WHERE is_installed;
-            SELECT p.subject, a.what, a.allowed FROM home.person_access a JOIN home.people p ON p.id = a.person_id WHERE p.subject IS NOT NULL;
-            SELECT subject, device_zone FROM home.people WHERE subject IS NOT NULL AND device_zone IS NOT NULL
-            """);
-        await using var rows = await command.ExecuteReaderAsync(ct);
-        while (await rows.ReadAsync(ct))
-        {
-            parts[rows.GetString(0)] = new PartStatus(rows.GetString(0), rows.GetBoolean(1), rows.GetBoolean(2),
-                rows.IsDBNull(4) ? null : now - TimeSpan.FromSeconds(rows.GetDouble(4)), rows.GetFieldValue<string[]>(3).ToHashSet(), rows.GetString(5), rows.GetBoolean(6), modules.Known.Any(m => m.NoChildren && m.Id == rows.GetString(0)));
-        }
-
-        var said = new Dictionary<string, Dictionary<string, bool>>(StringComparer.Ordinal);
-        await rows.NextResultAsync(ct);
-        while (await rows.ReadAsync(ct))
-        {
-            if (!said.TryGetValue(rows.GetString(0), out var of)) said[rows.GetString(0)] = of = new(StringComparer.Ordinal);
-            of[rows.GetString(1)] = rows.GetBoolean(2);
-        }
-
-        var zones = new Dictionary<string, string>(StringComparer.Ordinal);
-        await rows.NextResultAsync(ct);
-        while (await rows.ReadAsync(ct)) zones[rows.GetString(0)] = rows.GetString(1);
-        return new Known(parts, said, zones);
-    }
+        // All three in one question, as every page waits for it: which parts there are, then what's been said of each person, then where their devices are.
+        var rows = await db.Parts.Where(p => p.IsInstalled).Select(p => new
+            {
+                // How long ago, by the database's clock: containers' own may differ.
+                Kind = 1, Of = (string?)p.Id, What = (string?)p.Files, Yes = p.IsOn, p.AdultsOnly, p.LetInOnly, Features = (string[]?)p.Features, Ago = (TimeSpan?)(DateTimeOffset.UtcNow - p.SeenAt),
+            })
+            .Concat(db.PersonAccess.Join(db.People.Where(p => p.Subject != null), a => a.PersonId, p => p.Id, (a, p) => new
+            {
+                Kind = 2, Of = p.Subject, What = (string?)a.What, Yes = a.Allowed, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null,
+            }))
+            .Concat(db.People.Where(p => p.Subject != null && p.DeviceZone != null).Select(p => new
+            {
+                Kind = 3, Of = p.Subject, What = p.DeviceZone, Yes = false, AdultsOnly = false, LetInOnly = false, Features = (string[]?)null, Ago = (TimeSpan?)null,
+            }))
+            .ToListAsync(ct);
+        var parts = rows.Where(r => r.Kind == 1).ToDictionary(r => r.Of!, r => new PartStatus(r.Of!, r.Yes, r.AdultsOnly, now - r.Ago, r.Features!.ToHashSet(), r.What!, r.LetInOnly, modules.Known.Any(m => m.NoChildren && m.Id == r.Of)));
+        var said = rows.Where(r => r.Kind == 2).GroupBy(r => r.Of!, StringComparer.Ordinal).ToDictionary(of => of.Key, of => of.ToDictionary(r => r.What!, r => r.Yes, StringComparer.Ordinal), StringComparer.Ordinal);
+        return new Known(parts, said, rows.Where(r => r.Kind == 3).ToDictionary(r => r.Of!, r => r.What!, StringComparer.Ordinal));
+    });
 
     /// <summary>The front says which parts there are. Those no longer in its settings keep their row and their data.</summary>
-    public async Task InstallAsync(CancellationToken ct)
+    public Task InstallAsync(CancellationToken ct) => AskAsync(async db =>
     {
-        foreach (var part in modules.Known.Where(m => modules.IsInstalled(m.Id)))
-        {
-            await RunAsync("INSERT INTO home.parts (id, adults_only, let_in_only) VALUES ($1, $2, $3) ON CONFLICT (id) DO UPDATE SET is_installed = true", ct, part.Id, part.AdultsOnly, part.StartsClosed);
-        }
+        var installed = modules.Known.Where(m => modules.IsInstalled(m.Id)).ToList();
+        await db.UpsertAllAsync(installed.Select(RowOf), ct, change: p => p.IsInstalled);
+        var ids = installed.Select(p => p.Id).ToList();
+        return await db.Parts.Where(p => !ids.Contains(p.Id)).ExecuteUpdateAsync(p => p.SetProperty(x => x.IsInstalled, false), ct);
+    });
 
-        await RunAsync("UPDATE home.parts SET is_installed = false WHERE NOT id = ANY($1)", ct, (object)modules.Known.Select(m => m.Id).Where(modules.IsInstalled).ToArray());
-    }
+    /// <summary>One that's new here, as it starts.</summary>
+    private static PartEntity RowOf(ModuleInfo part) => new() { Id = part.Id, AdultsOnly = part.AdultsOnly, LetInOnly = part.StartsClosed };
 
     /// <summary>The parts running here are running. While an older container finishes, the newer one's word stands.</summary>
-    public async Task BeatAsync(CancellationToken ct)
+    public Task BeatAsync(CancellationToken ct) => AskAsync(async db =>
     {
+        var here = modules.Here.Select(m => m.Info).ToList();
+        if (here.Count == 0) return 0;
         if (started is null)
         {
-            await using var command = data.CreateCommand("SELECT now()");
-            started = new DateTimeOffset((DateTime)(await command.ExecuteScalarAsync(ct))!);
+            await db.InsertAllMissingAsync(here.Select(RowOf), ct);
+            started = await db.Parts.OrderBy(p => p.Id).Select(_ => DateTimeOffset.UtcNow).FirstAsync(ct);
         }
 
-        foreach (var part in modules.Here.Select(m => m.Info))
+        var (began, quiet) = (started.Value, Silence);
+        foreach (var part in here)
         {
-            await RunAsync("""
-                INSERT INTO home.parts AS p (id, adults_only, features, instance, started_at, files, seen_at, let_in_only) VALUES ($1, $2, $3, $4, $5, $6, now(), $7)
-                ON CONFLICT (id) DO UPDATE SET features = excluded.features, instance = excluded.instance, started_at = excluded.started_at, files = excluded.files, seen_at = excluded.seen_at
-                WHERE p.instance IS NULL OR p.instance = excluded.instance OR p.started_at <= excluded.started_at OR p.seen_at < now() - $8::interval
-                """, ct, part.Id, part.AdultsOnly, part.Features.ToArray(), instance, started, assets.PartHash(part), part.StartsClosed, Silence);
+            // Its row is nearly always there. One that isn't says nothing yet, so it's this one's to say.
+            if (await SayAsync(part) == 0 && await db.InsertMissingAsync(RowOf(part), ct) == 1) await SayAsync(part);
         }
-    }
+
+        return here.Count;
+
+        Task<int> SayAsync(ModuleInfo part)
+        {
+            var (features, files) = (part.Features.ToArray(), assets.PartHash(part));
+            return db.Parts.Where(p => p.Id == part.Id && (p.Instance == null || p.Instance == instance || p.StartedAt <= began || p.SeenAt < DateTimeOffset.UtcNow - quiet))
+                .ExecuteUpdateAsync(p => p.SetProperty(x => x.Features, features).SetProperty(x => x.Instance, instance).SetProperty(x => x.StartedAt, began).SetProperty(x => x.Files, files).SetProperty(x => x.SeenAt, _ => DateTimeOffset.UtcNow), ct);
+        }
+    });
 
     /// <summary>They're stopping: say so now rather than leave others to notice.</summary>
-    public Task StopAsync(CancellationToken ct) => RunAsync("UPDATE home.parts SET instance = NULL, seen_at = NULL WHERE instance = $1", ct, instance);
+    public Task StopAsync(CancellationToken ct) => AskAsync(db => db.Parts.Where(p => p.Instance == instance).ExecuteUpdateAsync(p => p.SetProperty(x => x.Instance, (Guid?)null).SetProperty(x => x.SeenAt, (DateTimeOffset?)null), ct));
 
     /// <summary>An adult's choice, and a line in the home's history; null leaves that as it is. False when there's no such part.</summary>
     public async Task<bool> SetAsync(string id, bool? on, bool? adultsOnly, bool? letInOnly, Guid by, CancellationToken ct)
     {
-        // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who
-        // has never signed in doesn't count. Opened wider, adults' yeses go: they'd outlast their being adults.
-        var changed = await RunAsync("""
-            WITH was AS (SELECT id, is_on, adults_only, let_in_only FROM home.parts WHERE id = $1 AND is_installed FOR UPDATE),
-            said AS (SELECT CASE WHEN is_on THEN 'on' ELSE 'off' END || CASE WHEN let_in_only THEN ', for those let in' WHEN adults_only THEN ', for adults' ELSE ', for everyone' END AS was,
-                CASE WHEN coalesce($2::boolean, is_on) THEN 'on' ELSE 'off' END || CASE WHEN coalesce($4::boolean, let_in_only) THEN ', for those let in' WHEN coalesce($3::boolean, adults_only) THEN ', for adults' ELSE ', for everyone' END AS now FROM was),
-            noted AS (INSERT INTO home.setting_changes (setting, level, subject, value_before, value, locked, changed_by, at) SELECT $7, $8, '', was, now, false, $6, $5 FROM said WHERE was <> now),
-            kept AS (INSERT INTO home.person_access (person_id, what, allowed, updated_at)
-                SELECT p.id, $1, true, $5 FROM home.people p, was WHERE $4::boolean AND NOT was.let_in_only AND p.subject IS NOT NULL AND p.signed_in_as_adult ON CONFLICT DO NOTHING),
-            dropped AS (DELETE FROM home.person_access a USING home.people p, was WHERE a.person_id = p.id AND a.what = $1 AND a.allowed
-                AND (($4::boolean AND NOT was.let_in_only AND p.signed_in_as_adult IS NULL) OR (NOT $4::boolean AND was.let_in_only AND p.signed_in_as_adult)))
-            UPDATE home.parts p SET is_on = coalesce($2::boolean, p.is_on), adults_only = coalesce($3::boolean, p.adults_only), let_in_only = coalesce($4::boolean, p.let_in_only) FROM was WHERE p.id = was.id
-            """, ct, id, on, adultsOnly, letInOnly, clock.GetUtcNow(), by, SettingChanges.OfPart + id, (short)From.Household);
+        var changed = await AskAsync(async db =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (await db.Parts.AsNoTracking().Where(p => p.Id == id && p.IsInstalled).ForUpdate().FirstOrDefaultAsync(ct) is not { } was) return false;
+            var (at, isOn, adults, letIn) = (clock.GetUtcNow(), on ?? was.IsOn, adultsOnly ?? was.AdultsOnly, letInOnly ?? was.LetInOnly);
+            var (before, now) = (Says(was.IsOn, was.AdultsOnly, was.LetInOnly), Says(isOn, adults, letIn));
+            if (before != now) await db.BulkInsertAsync([new SettingChangeEntity { Setting = SettingChanges.OfPart + id, Level = (short)From.Household, ValueBefore = before, Value = now, ChangedBy = by, At = at }], ct);
+            if (letIn && !was.LetInOnly)
+            {
+                // Closed to all but those let in, it keeps the adults who can open it now: nobody takes it from the others, and what was said of someone who has never signed in doesn't count.
+                var keep = await db.People.Where(p => p.Subject != null && p.SignedInAsAdult == true).OrderBy(p => p.Id).Select(p => p.Id).ToListAsync(ct);
+                await db.InsertAllMissingAsync(keep.Select(p => new PersonAccessEntity { PersonId = p, What = id, Allowed = true, UpdatedAt = at }), ct);
+                await db.PersonAccess.Where(a => a.What == id && a.Allowed && db.People.Any(p => p.Id == a.PersonId && p.SignedInAsAdult == null)).ExecuteDeleteAsync(ct);
+            }
+            else if (!letIn && was.LetInOnly)
+            {
+                // Opened wider, adults' yeses go: they'd outlast their being adults.
+                await db.PersonAccess.Where(a => a.What == id && a.Allowed && db.People.Any(p => p.Id == a.PersonId && p.SignedInAsAdult == true)).ExecuteDeleteAsync(ct);
+            }
+
+            await db.Parts.Where(p => p.Id == id).ExecuteUpdateAsync(p => p.SetProperty(x => x.IsOn, isOn).SetProperty(x => x.AdultsOnly, adults).SetProperty(x => x.LetInOnly, letIn), ct);
+            await transaction.CommitAsync(ct);
+            return true;
+        });
         Forget();
-        return changed > 0;
+        return changed;
+
+        static string Says(bool on, bool adultsOnly, bool letInOnly) => (on ? "on" : "off") + (letInOnly ? ", for those let in" : adultsOnly ? ", for adults" : ", for everyone");
     }
 
-    private async Task<int> RunAsync(string sql, CancellationToken ct, params object?[] values)
+    private async Task<T> AskAsync<T>(Func<HomeDbContext, Task<T>> ask)
     {
-        await using var command = data.CreateCommand(sql);
-        foreach (var value in values) command.Parameters.Add(new NpgsqlParameter { Value = value ?? DBNull.Value });
-        return await command.ExecuteNonQueryAsync(ct);
+        await using var scope = scopes.CreateAsyncScope();
+        return await ask(scope.ServiceProvider.GetRequiredService<HomeDbContext>());
     }
 }
 
