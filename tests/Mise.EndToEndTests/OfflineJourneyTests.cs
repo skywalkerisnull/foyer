@@ -520,6 +520,50 @@ public sealed class OfflineJourneyTests(E2eFixture fixture) : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_later_nights_portions_are_cooked_and_frozen_away_from_home_too()
+    {
+        var page = await SignInAsync();
+        var (title, mince, _) = await PlanTonightAsync(page);
+        using var api = await fixture.ApiClientAsync("parent");
+        var (today, ct) = (PlanUi.Today(), TestContext.Current.CancellationToken);
+        async Task<System.Text.Json.JsonElement> EntryAsync(string date, string has) =>
+            (await api.GetFromJsonAsync<System.Text.Json.JsonElement>("mise/v1/weeks/" + date, ct)).GetProperty("entries").EnumerateArray().Single(e => e.ToString().Contains(has));
+        var tonight = (await EntryAsync(today, title)).GetProperty("id").GetString();
+        // More days on than the fridge keeps it, so it's to be frozen.
+        var on = DateOnly.Parse(today).AddDays(4).ToString("yyyy-MM-dd");
+        var made = await api.PostAsJsonAsync("mise/v1/meal-entries", new { date = on, slot = "MEAL_SLOT_LUNCH", leftoversOfEntryId = tonight, servings = 3 }, ct);
+        made.EnsureSuccessStatusCode();
+        var later = (await made.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("id").GetString()!;
+        try
+        {
+            await page.ReloadAsync();
+            await SavedAsync(page, "/mise/offline/data", later);
+            var id = RecipeIdOf(await page.EvaluateAsync<string>(
+                "async (title) => JSON.parse(await (await (await caches.open('foyer-pages-v1')).match('/mise/offline/data')).text()).recipes.find(r => r.title === title).id", title));
+            await SavedAsync(page, "/mise/offline/recipes/" + id);
+            await AwayAsync(page);
+
+            await page.GotoAsync(fixture.BaseUrl + "/mise/cook");
+            await page.Locator(".tonight__actions a[href*='" + id + "']").ClickAsync();
+            await page.Locator("label", new() { HasText = "Start now" }).ClickAsync();
+            await page.FillAsync("#oc-servings", "5");
+            await page.FillAsync("#oc-extra", "0");
+            await Expect(page.Locator("#oc-later")).ToHaveTextAsync("Plus 3 for later, cooked with it.");
+            await Expect(page.Locator("#oc-preview .ing", new() { HasText = mince })).ToContainTextAsync("800 g"); // 400 g serves 4, and it's for 5 + 3
+            await page.ClickAsync("#oc-start");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Next", Exact = true }).ClickAsync();
+            await Expect(page.Locator(".cook-freeze-now")).ToContainTextAsync($"3 portions of {title} for ");
+            await HomeAsync(page);
+        }
+        finally
+        {
+            await api.DeleteAsync("mise/v1/meal-entries/" + later, ct);
+        }
+
+        await page.Context.CloseAsync();
+    }
+
+    [Fact]
     public async Task A_dishs_vegetables_changed_on_the_offline_start_sheet_are_cooked_and_saved_to_the_plan_on_return()
     {
         var ct = TestContext.Current.CancellationToken;
