@@ -285,6 +285,12 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     /// <summary>Whether <see cref="Running"/> was started by the signed-in person.</summary>
     public bool RunningIsMine => Running is not null && People.Any(p => p.IsMe && p.Id == Running.StartedByPersonId);
 
+    /// <summary>The planned meal's pizzas, when it's a pizza meal; null otherwise.</summary>
+    public MealPizza? Pizza => Entry?.Pizza;
+
+    /// <summary>What's being cooked: "Pizza", or the recipe's title.</summary>
+    public string Title => Pizza is null ? Recipe.Title : Plans.PizzaRules.Title;
+
     /// <summary>"5 + 4 to freeze", "5 + 4 for later", or "5".</summary>
     public string ServesText => CookText.Serves(Choices.Servings, Choices.Extra, Choices.Later);
 
@@ -458,7 +464,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
     public static string FreezerName(MealEntry entry) => entry.FrozenPart.Length > 0 ? $"{entry.RecipeTitle} ({entry.FrozenPart})" : entry.RecipeTitle;
 
     /// <summary>What the meal's planned leftovers on later days add to a cook of <paramref name="others"/>, as the API counts them when it starts.</summary>
-    public static int LaterServings(MealEntry? entry, int others) => entry is null ? 0 : Math.Clamp(100 - others, 0, entry.Leftovers.Sum(l => l.Servings));
+    public static int LaterServings(MealEntry? entry, int others) => entry is null or { Pizza: not null } ? 0 : Math.Clamp(100 - others, 0, entry.Leftovers.Sum(l => l.Servings));
 
     /// <summary>The client side of <see cref="CookPlanner.NeedsWeight"/>: the sheet asks for a weight by the same rule.</summary>
     public static bool NeedsWeight(Recipe recipe) => CookPlanner.NeedsWeight(recipe);
@@ -490,7 +496,7 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
         var typed = int.TryParse(q.Servings?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n is >= 1 and <= 100 ? n : (int?)null;
         // Made only in batches: the sheet asks how many, starting at enough for the meal it's cooked for.
         var batches = 0m;
-        if (Batches.Only(recipe))
+        if (Batches.Only(recipe) && entry?.Pizza is null)
         {
             auto = Batches.Asked(q.Makes, q.Batches, recipe.Servings) ?? Batches.Whole(Math.Max(mealServings, 1), recipe.Servings);
             batches = Batches.Of(auto, recipe.Servings);
@@ -512,6 +518,8 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             else errors["extra"] = ExtraError;
         }
 
+        // Made for the pizzas on the plan: there's no more or less of it to say here.
+        if (entry?.Pizza is not null) (servings, extra) = (auto, 0);
         var later = LaterServings(entry, servings + extra);
         var needsWeight = NeedsWeight(recipe);
         // The address wins; else the weight the planned meal keeps (MealEntry.weight_grams).
@@ -790,12 +798,12 @@ public sealed record StartCookingModel(Recipe Recipe, RoastProfile? Profile, IRe
             {
                 // Extra to freeze scales the whole recipe (the plan is for servings + extra), and so do its leftovers on later days.
                 Task<CookPlan> PlanAsync(int part) => api.GetCookPlanAsync(recipe.Id, r.Servings + r.Extra + r.Later, r.WeightGrams, r.Doneness, r.ServeTime, r.StartTime, ct,
-                    choices.OnlyThis ? null : choices.EntryId, r.Servings, choices.Picks, choices.OnlyThis ? null : PicksFor(dishPicks),
-                    [.. with.Select(d => d.Request())], part);
+                    choices.OnlyThis && entry?.Pizza is null ? null : choices.EntryId, r.Servings, choices.Picks, choices.OnlyThis ? null : PicksFor(dishPicks),
+                    [.. with.Select(d => d.Request())], part, choices.OnlyThis && entry?.Pizza is not null);
                 plan = await PlanAsync(choices.Part);
                 // Tapped on the plan: its own number there is its place among this recipe's parts in the whole meal's.
                 if (choices.Part == 0 && int.TryParse(q.Early, NumberStyles.None, CultureInfo.InvariantCulture, out var early) && early > 0
-                    && plan.Parts.Where(p => p.WaitEndTime is not null && (p.Dish.Length == 0 || p.Dish == recipe.Title)).ElementAtOrDefault(early - 1) is { } tapped)
+                    && plan.Parts.Where(p => p.WaitEndTime is not null && (p.Dish.Length == 0 || p.Dish == (entry?.Pizza is null ? recipe.Title : Plans.PizzaRules.Title))).ElementAtOrDefault(early - 1) is { } tapped)
                 {
                     choices = choices with { Part = tapped.Number };
                     plan = await PlanAsync(tapped.Number);

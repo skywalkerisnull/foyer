@@ -600,6 +600,8 @@ public sealed class MealPlanGrpcService(MiseDbContext db, TimeProvider clock, IZ
         if (request.HasExtraToFreeze)
         {
             if (request.ExtraToFreeze is < 0 or > 100) throw RpcErrors.Invalid("extra_to_freeze", "Extra to freeze must be between 0 and 100.");
+            if (entry.PizzaMm is not null && request.ExtraToFreeze > 0 && (await PizzasLeftAsync(entry.Id, ct)).Spare is var spare && request.ExtraToFreeze > spare)
+                throw RpcErrors.Invalid("extra_to_freeze", spare == 0 ? "There's no pizza left over to freeze." : $"Only {PizzaRules.Pizzas(spare)} left over.");
             if (entry.Kind == (short)MealKind.Recipe) entry.ExtraToFreeze = request.ExtraToFreeze;
         }
 

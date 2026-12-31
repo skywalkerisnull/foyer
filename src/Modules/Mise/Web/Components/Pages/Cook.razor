@@ -147,7 +147,7 @@
                 <Magnet Icon="IconName.Recipe" Kind="KindTone.Recipe" Size="UiSize.Lg" />
                 <span class="cook-now__title">
                     <span class="t-h3">@session.Title</span>
-                    <span class="t-small muted">@CookText.Started(CookText.StarterName(session, people), session.Servings, session.ExtraToFreeze, session.LaterServings)</span>
+                    <span class="t-small muted">@CookText.StartedBy(session, people)</span>
                 </span>
             </div>
             <div class="cook-now__progress">

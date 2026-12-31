@@ -272,6 +272,8 @@ message GetCookPlanRequest {
   // (CookPlanPart.number); the ones before it are taken as done. 0 means the first the meal hasn't had done. start_time
   // is then when that part starts, and serve_time may be given with it, unless it's the last part.
   int32 start_part = 12;
+  // Leaves out the meal's dishes, as StartCookSession's own does. What the meal itself is (its pizzas, its picks) still counts.
+  bool only_this_recipe = 60;
 }
 
 // A recipe cooked alongside the main one that isn't a planned dish of its meal (GetCookPlan and

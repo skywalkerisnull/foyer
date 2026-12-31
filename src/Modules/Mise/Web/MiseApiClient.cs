@@ -363,14 +363,14 @@ public sealed class MiseApiClient(HttpClient http)
 
     public Task<CookPlan> GetCookPlanAsync(string recipeId, int servings, int weightGrams, Doneness doneness,
         DateTimeOffset? serveTime, DateTimeOffset? startTime, CancellationToken ct = default, string? mealEntryId = null, int dishServings = 0,
-        IngredientPicks? picks = null, IReadOnlyList<DishPicks>? dishPicks = null, IReadOnlyList<AdHocDish>? extraDishes = null, int startPart = 0)
+        IngredientPicks? picks = null, IReadOnlyList<DishPicks>? dishPicks = null, IReadOnlyList<AdHocDish>? extraDishes = null, int startPart = 0, bool onlyThis = false)
     {
         // Picks for the meal's dishes, and dishes cooked with it, can't ride in a query string: the same call as a POST.
         if ((dishPicks is { Count: > 0 } && !string.IsNullOrEmpty(mealEntryId)) || extraDishes is { Count: > 0 })
         {
             var body = new GetCookPlanRequest
             {
-                RecipeId = recipeId, Servings = servings, WeightGrams = weightGrams, Doneness = doneness, MealEntryId = mealEntryId ?? "", DishServings = dishServings, Picks = picks, StartPart = startPart,
+                RecipeId = recipeId, Servings = servings, WeightGrams = weightGrams, Doneness = doneness, MealEntryId = mealEntryId ?? "", DishServings = dishServings, Picks = picks, StartPart = startPart, OnlyThisRecipe = onlyThis,
                 ServeTime = serveTime is { } s ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(s) : null,
                 StartTime = startTime is { } t ? Google.Protobuf.WellKnownTypes.Timestamp.FromDateTimeOffset(t) : null,
             };
@@ -386,6 +386,7 @@ public sealed class MiseApiClient(HttpClient http)
         if (startTime is { } start) url += "&startTime=" + Rfc3339(start);
         if (!string.IsNullOrEmpty(mealEntryId)) url += $"&mealEntryId={Uri.EscapeDataString(mealEntryId)}&dishServings={dishServings}";
         if (startPart > 0) url += $"&startPart={startPart}";
+        if (onlyThis) url += "&onlyThisRecipe=true";
         // Nothing picked still has to say so: one blank name, which matches no line.
         if (picks is not null) url += string.Concat((picks.Names.Count == 0 ? [""] : picks.Names).Select(n => "&picks.names=" + Uri.EscapeDataString(n)));
         return SendAsync<CookPlan>(HttpMethod.Get, url, null, ct);

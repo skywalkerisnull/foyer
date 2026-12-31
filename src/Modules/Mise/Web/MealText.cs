@@ -87,7 +87,15 @@ public static class MealText
     public static string Detail(MealEntry entry, int people = 0)
     {
         if (entry.FreezerCook) return $"Freezer cook · {(entry.ExtraToFreeze == 1 ? "1 portion" : $"{entry.ExtraToFreeze} portions")}";
+        // Made for its pizzas, whoever's home.
+        if (entry.Pizza is { } pizza) return $"Recipe · {PizzaText.Made(pizza)}";
         if (people > 0 && entry.Servings == 0) return $"{Word(entry.Kind)} · nobody's home";
+        if (PizzaText.Reheated(entry) is { } reheated)
+        {
+            var which = PizzaText.Which(entry.LeftoverPizzas) is { Length: > 0 } named ? $" · {named}" : "";
+            return entry.Kind == MealKind.Leftovers && Weeks.TryParse(entry.LeftoversSourceDate, out var night) ? $"Leftovers from {DayName(night)} · {reheated}{which}" : $"{Word(entry.Kind)} · {reheated}{which}";
+        }
+
         // Only part of the meal may be in the freezer, so say which: the rest still has to be made.
         var part = entry.FrozenPart.Length > 0 ? $" · {entry.FrozenPart}" : "";
         switch (entry.Kind)
