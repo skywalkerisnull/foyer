@@ -30,6 +30,7 @@ Recipes, the week's meals, the shopping list, and cooking.
 - The shopping list is made from the plan, less what's in the pantry. It knows who is home, how much they eat, and what they can't.
 - Freezer meals, leftovers and takeaway nights are part of the plan.
 - It reads a recipe from a web page that marks its recipe up in the usual way.
+- A recipe can have photos of the dish and of its steps, shown beside the step as you cook. They stay in Foyer.
 
 | ![The shopping list, made from the plan](docs/screenshots/mise-shopping-phone.webp) | ![A recipe, with its timed steps](docs/screenshots/mise-recipe-desktop.webp) |
 |---|---|
