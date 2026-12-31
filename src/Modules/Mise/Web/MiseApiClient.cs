@@ -80,7 +80,7 @@ public sealed class MiseApiClient(HttpClient http)
     /// <summary>The JPEG; null when it isn't there.</summary>
     public async Task<byte[]?> GetRecipePhotoFileAsync(string id, RecipePhotoSize size, CancellationToken ct = default)
     {
-        using var response = await http.GetAsync($"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(int)size}", ct);
+        using var response = await http.GetAsync($"mise/v1/recipe-photos/{Uri.EscapeDataString(id)}/file?size={(size == RecipePhotoSize.Small ? "RECIPE_PHOTO_SIZE_SMALL" : "RECIPE_PHOTO_SIZE_LARGE")}", ct);
         switch (response.StatusCode)
         {
             case HttpStatusCode.NotFound: return null;
