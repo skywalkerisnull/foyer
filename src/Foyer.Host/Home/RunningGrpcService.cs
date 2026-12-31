@@ -27,7 +27,7 @@ internal sealed class RunningGrpcService(HouseholdSettings settings, SettingsRea
             Files =
             {
                 (await db.FilesLookedAt.AsNoTracking().OrderBy(f => f.Part).ToListAsync(context.CancellationToken)).Where(f => modules.IsInstalled(f.Part))
-                    .Select(f => new PartsFiles { Part = f.Part, Store = f.Store, Wrong = f.Wrong, Missing = f.Missing }),
+                    .Select(f => new PartsFiles { Part = f.Part, Store = f.Store, Wrong = f.Wrong, Missing = f.Missing, Others = f.Others }),
             },
         };
     }

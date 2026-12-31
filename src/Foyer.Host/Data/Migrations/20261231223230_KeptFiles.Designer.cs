@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Foyer.Host.Data.Migrations;
 
 [DbContext(typeof(HomeDbContext))]
-[Migration("20261231220500_KeptFiles")]
-partial class _20261231220500_KeptFiles
+[Migration("20261231223230_KeptFiles")]
+partial class _20261231223230_KeptFiles
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -512,6 +512,10 @@ partial class _20261231220500_KeptFiles
                     .HasColumnType("integer")
                     .HasColumnName("missing");
 
+                b.Property<bool>("Others")
+                    .HasColumnType("boolean")
+                    .HasColumnName("others");
+
                 b.Property<string>("Store")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -527,6 +531,24 @@ partial class _20261231220500_KeptFiles
                 b.HasKey("Part");
 
                 b.ToTable("files_looked_at", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FilesMarkEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("Mark")
+                    .HasColumnType("uuid")
+                    .HasColumnName("mark");
+
+                b.HasKey("Id");
+
+                b.ToTable("files_mark", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_files_mark_one", "id = 1");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>

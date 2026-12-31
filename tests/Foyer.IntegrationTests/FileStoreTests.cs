@@ -8,7 +8,7 @@ using Npgsql;
 namespace Foyer.Tests;
 
 /// <summary>What every store must do, whichever is chosen (ADR-0024): the same cases for each of the four, so that files can be moved from one to another and nothing changes.</summary>
-public abstract class FileStoreTests
+public abstract class FileStoreTests(Services services)
 {
     protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -134,7 +134,7 @@ public abstract class FileStoreTests
     {
         var store = await NewAsync();
         var chosen = Chosen(store);
-        var (alpha, beta) = (new PartFiles("alpha", chosen, new Chosen()), new PartFiles("beta", chosen, new Chosen()));
+        var (alpha, beta) = (new PartFiles("alpha", chosen, new Chosen(), Ours), new PartFiles("beta", chosen, new Chosen(), Ours));
         await alpha.PutAsync("one.txt", Of("alpha's"), "text/plain", Ct);
         Assert.Null(await beta.OpenAsync("one.txt", Ct));
         Assert.Null(await beta.OpenAsync("alpha/one.txt", Ct));
@@ -148,8 +148,84 @@ public abstract class FileStoreTests
         Assert.Equal(["alpha/one.txt", "alphabet/one.txt", "beta/one.txt"], await NamesAsync(store));
     }
 
+    /// <summary>A second Foyer, or one started on a new database, is given a store that's in use: to it no file there is named by anything.</summary>
+    [Fact]
+    public async Task On_a_new_database_nothing_in_a_store_thats_in_use_is_ever_removed()
+    {
+        var store = await NewAsync();
+        await using var first = await FilesHome.NewAsync(services, store);
+        await first.KeepAsync("one.jpg");
+        await first.KeepAsync("two.jpg");
+        var well = await first.TidyAsync();
+        Assert.Equal((false, "", 0), (well.Others, well.Wrong, well.Missing));
+
+        await using var second = await FilesHome.NewAsync(services, store);
+        var told = await second.TidyAsync(days: 31);
+        Assert.True(told.Others);
+        Assert.Contains("another Foyer\u2019s files", told.Wrong);
+        Assert.Equal(0, await second.ToGoAsync());
+        // Nor may it put one there, which the first would remove, or remove one by name. It may look.
+        await Assert.ThrowsAsync<FilesAwayException>(() => second.Files.PutAsync("three.jpg", new MemoryStream([1]), "image/jpeg", Ct));
+        await Assert.ThrowsAsync<FilesAwayException>(() => second.Files.RemoveAsync("one.jpg", Ct));
+        await using (var seen = await second.Files.OpenAsync("one.jpg", Ct)) Assert.NotNull(seen);
+        Assert.Equal(["alpha/one.jpg", "alpha/two.jpg", StoreMark.Name], await NamesAsync(store));
+
+        // The first goes on as before, and its own that's let go does go.
+        await first.LetGoAsync("two.jpg");
+        Assert.False((await first.TidyAsync(days: 31)).Others);
+        Assert.Equal(["alpha/one.jpg", StoreMark.Name], await NamesAsync(store));
+
+        // Once somebody says the files are the second's, the first keeps its hands off, from what it has let go too.
+        await first.LetGoAsync("one.jpg");
+        await StoreMark.WriteAsync(store, await second.MarkAsync(), Ct);
+        Assert.True((await first.TidyAsync(days: 31)).Others);
+        Assert.Equal((["alpha/one.jpg", StoreMark.Name], 1), (await NamesAsync(store), await first.ToGoAsync()));
+        Assert.Equal(1, (await second.TidyAsync(days: 29)).Others ? 0 : await second.ToGoAsync());
+        await second.TidyAsync(days: 2);
+        Assert.Equal([StoreMark.Name], await NamesAsync(store));
+    }
+
+    [Fact]
+    public async Task Files_without_a_mark_are_ours_when_our_rows_name_one_and_let_be_when_they_name_none()
+    {
+        var store = await NewAsync();
+        await store.PutAsync("alpha/one.jpg", Of("1"), "image/jpeg", Ct);
+        await store.PutAsync("alpha/before.jpg", Of("2"), "image/jpeg", Ct);
+        await using (var stranger = await FilesHome.NewAsync(services, store))
+        {
+            var told = await stranger.TidyAsync(days: 31);
+            Assert.True(told.Others);
+            Assert.Contains("doesn\u2019t know", told.Wrong);
+            Assert.Equal(0, await stranger.ToGoAsync());
+            await Assert.ThrowsAsync<FilesAwayException>(() => stranger.Files.PutAsync("two.jpg", Of("2"), "image/jpeg", Ct));
+            Assert.Equal(["alpha/before.jpg", "alpha/one.jpg"], await NamesAsync(store));
+        }
+
+        // As just after a copy.
+        await using var home = await FilesHome.NewAsync(services, store);
+        await home.KeepAsync("one.jpg", file: false);
+        Assert.False((await home.TidyAsync()).Others);
+        Assert.Equal(await home.MarkAsync(), await StoreMark.ReadAsync(store, Ct));
+        Assert.Equal(1, await home.ToGoAsync());
+        await home.TidyAsync(days: 31);
+        Assert.Equal(["alpha/one.jpg", StoreMark.Name], await NamesAsync(store));
+    }
+
+    [Fact]
+    public async Task An_empty_store_is_marked_by_the_first_file_and_a_spoilt_mark_is_anothers()
+    {
+        var store = await NewAsync();
+        await using var home = await FilesHome.NewAsync(services, store);
+        await home.KeepAsync("one.jpg");
+        Assert.Equal((Whose.Ours, await home.MarkAsync()), (await home.WhoseAsync(), await StoreMark.ReadAsync(store, Ct)));
+        await StoreMark.WriteAsync(store, "", Ct);
+        Assert.Equal(Whose.Anothers, await home.WhoseAsync());
+    }
+
     /// <summary>As the host makes it, but of a store that's there already.</summary>
     private protected static ChosenStore Chosen(FileStore store) => new(store);
+
+    private protected static Task<bool> Ours(CancellationToken ct) => Task.FromResult(true);
 
     private sealed class OnceOnly(byte[] bytes) : MemoryStream(bytes)
     {
@@ -158,7 +234,7 @@ public abstract class FileStoreTests
     }
 }
 
-public sealed class VolumeStoreTests : FileStoreTests, IDisposable
+public sealed class VolumeStoreTests(Services services) : FileStoreTests(services), IDisposable
 {
     private readonly string folder = Directory.CreateTempSubdirectory("foyer-files-").FullName;
 
@@ -193,7 +269,7 @@ public sealed class VolumeStoreTests : FileStoreTests, IDisposable
     }
 }
 
-public sealed class S3StoreTests : FileStoreTests
+public sealed class S3StoreTests(Services services) : FileStoreTests(services)
 {
     private protected override async Task<FileStore> NewAsync() => FileServers.S3At(await FileServers.S3);
 
@@ -227,7 +303,7 @@ public sealed class S3StoreTests : FileStoreTests
     {
         await using var weed = await FileServers.StartS3Async();
         using var store = FileServers.S3At(FileServers.Of(weed));
-        var files = new PartFiles("alpha", Chosen(store), new Chosen().With(Foyer.Host.Home.ServerSettings.FilesWait, TimeSpan.FromSeconds(5)));
+        var files = new PartFiles("alpha", Chosen(store), new Chosen().With(Foyer.Host.Home.ServerSettings.FilesWait, TimeSpan.FromSeconds(5)), Ours);
         // Its first file, just after it starts, takes it a few seconds.
         await store.PutAsync("alpha/one.jpg", new MemoryStream([1]), "image/jpeg", Ct);
         // Still there, and saying nothing.
@@ -243,7 +319,7 @@ public sealed class S3StoreTests : FileStoreTests
     }
 }
 
-public sealed class AzureStoreTests : FileStoreTests
+public sealed class AzureStoreTests(Services services) : FileStoreTests(services)
 {
     private protected override async Task<FileStore> NewAsync() => Make(("Files:Account", (await FileServers.Azure).AbsoluteUri), ("Files:AccountKey", FileServers.AzuriteKey), ("Files:Container", "t" + Guid.NewGuid().ToString("N")));
 
@@ -272,9 +348,11 @@ public sealed class AzureStoreTests : FileStoreTests
     }
 }
 
-public sealed class DatabaseStoreTests(Services services) : FileStoreTests
+public sealed class DatabaseStoreTests(Services services) : FileStoreTests(services)
 {
-    private protected override async Task<FileStore> NewAsync() => new DatabaseStore((await HomeAsync(services)).GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
+    private readonly Services containers = services;
+
+    private protected override async Task<FileStore> NewAsync() => new DatabaseStore((await HomeAsync(containers)).GetRequiredService<IServiceScopeFactory>(), TimeProvider.System);
 
     internal static async Task<ServiceProvider> HomeAsync(Services services)
     {
@@ -292,6 +370,32 @@ public sealed class FilesCopyTests(Services services) : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public void Dispose() => Directory.Delete(folder, recursive: true);
+
+    [Fact]
+    public async Task Never_in_among_anothers_files_and_they_are_ours_only_once_we_say_so()
+    {
+        await using var home = await DatabaseStoreTests.HomeAsync(services);
+        await using var other = await DatabaseStoreTests.HomeAsync(services);
+        var settings = FileServers.Settings(("Files:Folder", folder));
+        FileStore Store(string kind, IServiceProvider of) => ChosenStore.TryMake(kind, settings, of, out var store, out var doubt) ? store : throw new InvalidOperationException(doubt);
+        async Task<string> SayAsync(int code, Func<StringWriter, Task<int>> what)
+        {
+            var say = new StringWriter();
+            Assert.Equal(code, await what(say));
+            return say.ToString();
+        }
+
+        await Store("database", home).PutAsync("alpha/one.jpg", new MemoryStream([1]), "image/jpeg", Ct);
+        await Store("volume", home).PutAsync("alpha/theirs.jpg", new MemoryStream([2]), "image/jpeg", Ct);
+        // Files nobody has marked, and not from here: a copy that stopped half way would only have what's here.
+        Assert.Contains("holds files that aren't in database", await SayAsync(2, say => FilesCommand.CopyAsync("database", "volume", settings, home, say, Ct)));
+        Assert.Contains("with 1 files, is this Foyer's now", await SayAsync(0, say => FilesCommand.ClaimAsync(settings, other, say, Ct)));
+        Assert.Contains("already", await SayAsync(0, say => FilesCommand.ClaimAsync(settings, other, say, Ct)));
+        Assert.Contains("holds another Foyer's files", await SayAsync(2, say => FilesCommand.CopyAsync("database", "volume", settings, home, say, Ct)));
+        Assert.Null(await Store("volume", home).OpenAsync("alpha/one.jpg", Ct));
+        Assert.Contains("It was another's", await SayAsync(0, say => FilesCommand.ClaimAsync(settings, home, say, Ct)));
+        Assert.Contains("1 files copied to volume", await SayAsync(0, say => FilesCommand.CopyAsync("database", "volume", settings, home, say, Ct)));
+    }
 
     [Fact]
     public async Task From_each_to_the_next_and_again_after_stopping_half_way()
@@ -325,6 +429,12 @@ public sealed class FilesCopyTests(Services services) : IDisposable
         Assert.Contains("FOYER_FILES_STORE=database", await CopyAsync("azure", "database"));
         Assert.Contains("Nothing was copied", await CopyAsync("s3", "s3", 2));
         Assert.Contains("Files__Store isn't one of", await CopyAsync("s3", "tape", 2));
+
+        // Each is this home's from the copy on, and the mark isn't counted as a file.
+        await using var scope = home.CreateAsyncScope();
+        var mark = await StoreMark.OfHomeAsync(scope.ServiceProvider.GetRequiredService<HomeDbContext>(), Ct);
+        foreach (var kind in new[] { "s3", "azure", "database" }) Assert.Equal(mark, await StoreMark.ReadAsync(Store(kind), Ct));
+        Assert.Null(await StoreMark.ReadAsync(first, Ct));
 
         await foreach (var file in first.ListAsync(null, Ct))
         {

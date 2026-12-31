@@ -16,7 +16,7 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261231220500_KeptFiles";
+    public override string LastMigrationId => "20261231223230_KeptFiles";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -514,6 +514,10 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("integer")
                     .HasColumnName("missing");
 
+                b.Property<bool>("Others")
+                    .HasColumnType("boolean")
+                    .HasColumnName("others");
+
                 b.Property<string>("Store")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -529,6 +533,24 @@ partial class HomeDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Part");
 
                 b.ToTable("files_looked_at", "home");
+            });
+
+        modelBuilder.Entity("Foyer.Host.Data.FilesMarkEntity", b =>
+            {
+                b.Property<int>("Id")
+                    .HasColumnType("integer")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("Mark")
+                    .HasColumnType("uuid")
+                    .HasColumnName("mark");
+
+                b.HasKey("Id");
+
+                b.ToTable("files_mark", "home", t =>
+                    {
+                        t.HasCheckConstraint("ck_files_mark_one", "id = 1");
+                    });
             });
 
         modelBuilder.Entity("Foyer.Host.Data.HeardBackEntity", b =>

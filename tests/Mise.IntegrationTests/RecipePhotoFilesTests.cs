@@ -171,7 +171,7 @@ public sealed class RecipePhotoFilesTests(MiseFixture fixture) : IAsyncLifetime
         var put = new List<string>();
         var (_, client) = await WithAsync(s =>
         {
-            s.AddKeyedSingleton<IFiles>("mise", (sp, _) => new Meanwhile(new PartFiles("mise", sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>()), async name =>
+            s.AddKeyedSingleton<IFiles>("mise", (sp, _) => new Meanwhile(new PartFiles("mise", sp.GetRequiredService<ChosenStore>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<StoreMark>().IsOursAsync), async name =>
             {
                 put.Add(name);
                 if (put.Count == 2) await OkAsync(await parent.DeleteAsync($"/mise/v1/recipes/{recipe}", Ct));

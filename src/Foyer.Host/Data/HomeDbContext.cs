@@ -38,6 +38,7 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
 
     public DbSet<FileEntity> Files => Set<FileEntity>();
     public DbSet<FilesLookedAtEntity> FilesLookedAt => Set<FilesLookedAtEntity>();
+    public DbSet<FilesMarkEntity> FilesMark => Set<FilesMarkEntity>();
 
     public DbSet<WeatherPlaceEntity> WeatherPlace => Set<WeatherPlaceEntity>();
     public DbSet<WeatherHourEntity> WeatherHours => Set<WeatherHourEntity>();
@@ -581,6 +582,14 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.Property(f => f.Store).HasColumnName("store").HasMaxLength(20);
             e.Property(f => f.Wrong).HasColumnName("wrong").HasMaxLength(400);
             e.Property(f => f.Missing).HasColumnName("missing");
+            e.Property(f => f.Others).HasColumnName("others");
+        });
+        model.Entity<FilesMarkEntity>(e =>
+        {
+            e.ToTable("files_mark", t => t.HasCheckConstraint("ck_files_mark_one", "id = 1"));
+            e.HasKey(m => m.Id);
+            e.Property(m => m.Id).HasColumnName("id").ValueGeneratedNever();
+            e.Property(m => m.Mark).HasColumnName("mark");
         });
         model.Entity<HeardBackEntity>(e =>
         {

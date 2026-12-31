@@ -24,4 +24,15 @@ public sealed class FilesLookedAtEntity
 
     /// <summary>How many files its rows name that aren't there.</summary>
     public int Missing { get; set; }
+
+    /// <summary>The store answers, and isn't this Foyer's or can't be told to be.</summary>
+    public bool Others { get; set; }
+}
+
+/// <summary>The one id this home marks its store with (<c>Files/StoreMark</c>). Made once, and in every backup.</summary>
+public sealed class FilesMarkEntity
+{
+    public const int Only = 1;
+    public int Id { get; set; }
+    public Guid Mark { get; set; }
 }

@@ -6,12 +6,13 @@ namespace Foyer.Host.Files;
 
 /// <summary>
 /// Looks after the files of the parts that run here (ADR-0024). Each minute: whether the store answers, for the Running Foyer page. A few times a day: what the parts' rows name is held against what's there. What's named and isn't
-/// there is counted; what's there and isn't named is written down, and removed once it has been for as long as removed files are kept.
+/// there is counted; what's there and isn't named is written down, and removed once it has been for as long as removed files are kept. Neither is done in a store that isn't this Foyer's (<see cref="StoreMark"/>).
 /// </summary>
-internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, ISettings settings, TimeProvider clock, ILogger<FilesWatch> log) : BackgroundService
+internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, StoreMark mark, ISettings settings, TimeProvider clock, ILogger<FilesWatch> log) : BackgroundService
 {
     private static readonly TimeSpan Look = TimeSpan.FromMinutes(1), Between = TimeSpan.FromHours(6);
-    private readonly Dictionary<string, (string Store, string Wrong, int Missing)> said = [];
+    private static readonly TimeSpan LookThrough = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<string, (string Store, string Wrong, int Missing, bool Others)> said = [];
     private readonly Dictionary<string, int> missing = [];
     private DateTimeOffset? tidied;
 
@@ -44,10 +45,10 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
         while (await timer.WaitForNextTickAsync(ct));
     }
 
-    /// <summary>Whether the store answers, written down for the front when it's not as it was. True when it does.</summary>
+    /// <summary>Whether the store answers and is ours, written down for the front when it's not as it was. True when it is.</summary>
     internal async Task<bool> LookAsync(CancellationToken ct)
     {
-        var wrong = chosen.Doubt ?? "";
+        var (wrong, others) = (chosen.Doubt ?? "", false);
         if (chosen.Store is { } store)
         {
             using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -55,6 +56,10 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
             try
             {
                 await store.CheckAsync(limited.Token);
+                // It answers. A store with no mark yet may have a long list to go through.
+                limited.CancelAfter(LookThrough);
+                var whose = await mark.LookAsync(limited.Token);
+                (wrong, others) = (StoreMark.Words(whose, store.Kind), whose != Whose.Ours);
             }
             catch (FilesAwayException e)
             {
@@ -69,11 +74,11 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
         await using var scope = services.CreateAsyncScope();
         foreach (var part in scope.ServiceProvider.GetServices<IFilesInUse>().Select(f => f.Part))
         {
-            var now = (chosen.Store?.Kind ?? "", wrong, missing.GetValueOrDefault(part));
+            var now = (chosen.Store?.Kind ?? "", wrong, missing.GetValueOrDefault(part), others);
             if (said.TryGetValue(part, out var before) && before == now) continue;
-            await scope.ServiceProvider.GetRequiredService<HomeDbContext>().UpsertAsync(new FilesLookedAtEntity { Part = part, Store = now.Item1, Wrong = now.wrong, Missing = now.Item3 }, ct);
+            await scope.ServiceProvider.GetRequiredService<HomeDbContext>().UpsertAsync(new FilesLookedAtEntity { Part = part, Store = now.Item1, Wrong = now.wrong, Missing = now.Item3, Others = others }, ct);
             said[part] = now;
-            if (wrong.Length > 0 && chosen.Store is not null) log.LogWarning("{Part}'s files can't be reached: {Wrong}", part, wrong);
+            if (wrong.Length > 0 && chosen.Store is not null) log.LogWarning("{Part}'s files can't be kept: {Wrong}", part, wrong);
         }
 
         return wrong.Length == 0;
@@ -81,7 +86,8 @@ internal sealed class FilesWatch(IServiceProvider services, ChosenStore chosen, 
 
     internal async Task TidyAsync(CancellationToken ct)
     {
-        if (chosen.Store is not { } store) return;
+        // The mark is read again each time: the store may have been given to another Foyer since.
+        if (chosen.Store is not { } store || await mark.LookAsync(ct) != Whose.Ours) return;
         await using var scope = services.CreateAsyncScope();
         foreach (var inUse in scope.ServiceProvider.GetServices<IFilesInUse>())
             await Telemetry.RoundAsync(inUse.Part, "look after files", () => TidyAsync(store, inUse, services.GetRequiredKeyedService<IFiles>(inUse.Part), ct));

@@ -17,8 +17,15 @@ internal static class RunningLook
     /// <summary>What whoever runs Foyer has to see to about the files parts keep; nothing when all is well. What's wrong with the store is the same for every part, so it's said once.</summary>
     public static IEnumerable<(string Words, string? Command)> OfFiles(IReadOnlyCollection<PartsFiles> files)
     {
-        foreach (var wrong in files.Where(f => f.Wrong.Length > 0).Select(f => (f.Store, f.Wrong)).Distinct())
+        foreach (var wrong in files.Where(f => f.Wrong.Length > 0).Select(f => (f.Store, f.Wrong, f.Others)).Distinct())
         {
+            if (wrong.Others)
+            {
+                yield return ($"Photos can\u2019t be added. {wrong.Wrong} Give this Foyer a bucket or folder of its own in the server\u2019s files. If the files there are its own, say so with the command below: any that nothing here names are then removed after a while.",
+                    "docker compose run --rm foyer files claim");
+                continue;
+            }
+
             yield return wrong.Store.Length == 0
                 ? ($"Photos aren\u2019t offered, as there\u2019s nowhere to keep them. {wrong.Wrong} It\u2019s set in the server\u2019s files, and used once Foyer starts again: docs/getting-started.md says how.", null)
                 : ($"Photos can\u2019t be added, and those there may not be seen. {wrong.Wrong} Everything else works.", null);

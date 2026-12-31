@@ -136,6 +136,8 @@ message PartsFiles {
   string wrong = 3;
   // How many files the part should have that aren't in the store.
   int32 missing = 4;
+  // The store holds another Foyer's files, or files nobody can tell to be this one's. Nothing is put in it or removed.
+  bool others = 5;
 }
 
 message ListRunningSettingsRequest {}

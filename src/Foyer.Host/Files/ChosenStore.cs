@@ -99,13 +99,19 @@ internal sealed class ChosenStore
 }
 
 /// <summary>One part's files: under its own id, and never waited for longer than whoever runs Foyer says.</summary>
-internal sealed class PartFiles(string part, ChosenStore chosen, ISettings settings) : IFiles
+/// <param name="isOurs">Whether the store is this Foyer's (<see cref="StoreMark"/>). In another's, files are only looked at.</param>
+internal sealed class PartFiles(string part, ChosenStore chosen, ISettings settings, Func<CancellationToken, Task<bool>> isOurs) : IFiles
 {
     public bool AreKept => chosen.Store is not null;
 
-    public Task PutAsync(string name, Stream content, string type, CancellationToken ct) => AskAsync<object?>(name, async (store, at, limited) => { await store.PutAsync(at, content, type, limited); return null; }, ct);
+    public Task PutAsync(string name, Stream content, string type, CancellationToken ct) => AskAsync<object?>(name, async (store, at, limited) => { await OursAsync(limited); await store.PutAsync(at, content, type, limited); return null; }, ct);
     public Task<KeptFile?> OpenAsync(string name, CancellationToken ct) => AskAsync(name, (store, at, limited) => store.OpenAsync(at, limited), ct);
-    public Task RemoveAsync(string name, CancellationToken ct) => AskAsync<object?>(name, async (store, at, limited) => { await store.RemoveAsync(at, limited); return null; }, ct);
+    public Task RemoveAsync(string name, CancellationToken ct) => AskAsync<object?>(name, async (store, at, limited) => { await OursAsync(limited); await store.RemoveAsync(at, limited); return null; }, ct);
+
+    private async Task OursAsync(CancellationToken ct)
+    {
+        if (!await isOurs(ct)) throw new FilesAwayException("The store holds files that aren't this Foyer's.");
+    }
 
     private async Task<T> AskAsync<T>(string name, Func<FileStore, string, CancellationToken, Task<T>> ask, CancellationToken ct)
     {
