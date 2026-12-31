@@ -4,6 +4,7 @@
 @inject Assets Files
 @inject IFeatures Features
 @inject Around Around
+@inject TimeProvider Time
 @inject Foyer.Host.Lumen.LumenParts Lumen
 @if (areas is not null)
 {
@@ -89,7 +90,7 @@
                 }
                 @foreach (var tab in tabs)
                 {
-                    <a class="@(tab.Plus ? "tab plus" : tab.GivesWay || stands && tab == last ? "tab gives-way" : "tab")" href="@tab.Path" data-panel="@tab.Plus" aria-current="@(tab == current ? "page" : null)"><span><Icon Name="@tab.Icon" /></span>@tab.Name@if (tab.Badge is not null && here.Answering){<em hx-get="@tab.Badge" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></em>}</a>
+                    <a class="@(tab.Plus ? "tab plus" : tab.GivesWay || stands && tab == last ? "tab gives-way" : "tab")" href="@tab.Path" data-panel="@tab.Plus" aria-current="@(tab == current ? "page" : null)"><span>@Picture(tab)</span>@tab.Name@if (tab.Badge is not null && here.Answering){<em hx-get="@tab.Badge" hx-trigger="load" hx-target="this" hx-select="unset" hx-swap="innerHTML"></em>}</a>
                 }
                 @if (stands)
                 {
@@ -153,6 +154,10 @@
     private string TabColours => $"--k:{here.Info.Colour}{(here.Info.Id == ShellData.HomeArea.Id ? ";--on-tile:var(--on-ink)" : "")}";
     private bool Own => here.Info.OwnStyles && Failed is null && Context.Request.Path.StartsWithSegments("/" + here.Info.Id);
     private PathString? Failed => Context.Items[Pipeline.FailedPath] as PathString?;
+
+    private RenderFragment Picture(Tab tab) => tab.Turning?.Shape(Reader, Whom.Asking(Context), Time.GetUtcNow()) is { } shape
+        ? b => b.AddMarkupContent(0, $"<svg class=\"i\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">{shape}</svg>")
+        : @<Icon Name="@tab.Icon" />;
 
     private bool Shown(string? needs, string? feature) => (needs is null || Context.User.May(needs)) && (feature is null || Features.On(feature));
 
