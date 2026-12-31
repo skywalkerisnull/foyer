@@ -133,7 +133,7 @@
 .fd .pick input{flex:none}.fd .clash h2{margin-bottom:8px}.fd .finds+.n{margin-bottom:18px}.fd .sh+.n{padding-bottom:10px}
 .fd .cam{display:block;width:100%;aspect-ratio:16/9;border-radius:12px;background:#000;object-fit:contain}
 /* A conversation with Lumen: what was asked is in a box of its own, and what was answered runs the width. */
-.fd .say{margin:0 0 18px}.fd .say .by{font-size:14px;color:var(--soft);margin:0 0 4px}.fd .say.asked{background:var(--ground);border-radius:16px;padding:12px 14px}.fd .say.asked .lines{margin:0;overflow-wrap:anywhere}
+.fd .say{margin:0 0 18px}.fd .say .by{font-size:14px;color:var(--soft);margin:0 0 4px}.fd .say:not(.asked){border-left:3px solid var(--lumen);padding-left:14px}.fd .say.asked{background:var(--ground);border-radius:16px;padding:12px 14px}.fd .say.asked .lines{margin:0;overflow-wrap:anywhere}
 .fd .md{overflow-wrap:anywhere}.fd .md>:first-child{margin-top:0}.fd .md p,.fd .md ul,.fd .md ol{margin:0 0 12px}.fd .md ul,.fd .md ol,.fd .say ol,.fd .sent{padding-left:22px;list-style:disc}.fd .md ol,.fd .say ol{list-style:decimal}.fd textarea.box{font:inherit;padding-top:10px;padding-bottom:10px}.fd .md li{padding:2px 0}.fd .md table{display:block;overflow-x:auto;margin:0 0 12px}.fd .md h3,.fd .md h4,.fd .md h5,.fd .md h6{margin:16px 0 6px;font-size:16px;font-weight:680}.fd .md pre{overflow-x:auto}
 .fd .draft{border:1.5px solid var(--strong);border-radius:16px;padding:14px;margin:0 0 18px}.fd .draft h2{margin-bottom:8px}.fd .draft .pick{margin:0;padding:8px 0;align-items:flex-start}.fd .sent{margin:10px 0 0;font-variant-numeric:tabular-nums}.fd .sent li{padding:3px 0}
 

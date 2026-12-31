@@ -5,8 +5,10 @@
 --ink:light-dark(#13211b,#eef2f0);--soft:light-dark(#4b5852,#abb5b0);--on-ink:light-dark(#fff,#0f1211);
 --good:light-dark(#17663f,#7fd3a6);--warn:light-dark(#6f5200,#f0cb5c);--warn-wash:light-dark(#fbefc4,#37300f);--bar:light-dark(#1f7a50,#63c492);
 --t-home:light-dark(#13211b,#eef2f0);--t-mise:#ffd34e;--t-prospera:light-dark(#9fdcb9,#63c492);--t-feeding:light-dark(#ffb9a0,#ff9d7d);--t-tablinum:light-dark(#a9d5f5,#6fbcf0);--on-tile:#13211b;
+/* Lumen's own, in every part: its mark, the edge of what it says and the button that asks it. Nothing else is this colour, and never a warning. */
+--lumen:light-dark(#6d3fd1,#b9a0ff);--on-lumen:light-dark(#fff,#0f1211);
 --rec:#ffd34e;--left:#ffb38a;--frz:#9fd3f5;--take:#c9b6ff;
---p1:light-dark(#2f5fd0,#6f9cf0);--p2:light-dark(#bd5518,#dc863d);--p3:light-dark(#0c7b60,#2bb1a3);--p4:light-dark(#7a4bc2,#b48cf0);--p5:light-dark(#b8336a,#ee7fa8);--on-p:light-dark(#fff,#0f1211);--bad:light-dark(#a8261b,#ff9c8f);
+--p1:light-dark(#2f5fd0,#6f9cf0);--p2:light-dark(#bd5518,#dc863d);--p3:light-dark(#0c7b60,#2bb1a3);--p4:light-dark(#8f3492,#d788dc);--p5:light-dark(#b8336a,#ee7fa8);--on-p:light-dark(#fff,#0f1211);--bad:light-dark(#a8261b,#ff9c8f);
 --shadow:0 18px 48px light-dark(rgb(17 32 26/.22),rgb(0 0 0/.6))}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 /* A part that still brings its own look (ModuleInfo.OwnStyles) is a page these stop at: only the tokens above reach into it. */
@@ -109,6 +111,7 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 /* Lumen (docs/adr/0011). */
 @scope (:root) to (main[data-own]>*){
 .asked{justify-self:end;max-width:88%;background:var(--sunken);border-radius:20px 20px 6px 20px;padding:12px 16px;white-space:pre-line;overflow-wrap:anywhere}
+a.ib[href^="/lumen"]{color:var(--lumen)}.lumen .btn.p{background:var(--lumen);color:var(--on-lumen);border-color:var(--lumen)}.said-by{border-left:3px solid var(--lumen);padding-left:14px}
 .lumen textarea.box{padding:12px 14px;line-height:1.4;resize:vertical;font-family:inherit}.lumen .or{margin:24px 0 0}.lumen .link{border:0;font-weight:560;margin-top:10px}
 .md{overflow-wrap:anywhere}.md>*{margin:0}.md>*+*{margin-top:10px}.md :is(h3,h4,h5,h6){font-size:17px;font-weight:700}.md :is(ul,ol){padding-left:22px}.md ul{list-style:disc}.md li+li{margin-top:4px}.md table{display:block;overflow-x:auto;border-collapse:collapse}.md :is(th,td){text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:normal;min-width:80px}.md pre{overflow-x:auto}
 .said-by>*+*{margin-top:14px}.draft{border:1.5px solid var(--strong);border-radius:16px;padding:14px 16px}.draft h3{font-size:17px;font-weight:700}.draft .says{white-space:pre-line;overflow-wrap:anywhere;margin-top:6px}.draft .came{font-weight:640;margin-top:12px}.sure summary{min-height:44px;display:inline-flex;align-items:center}

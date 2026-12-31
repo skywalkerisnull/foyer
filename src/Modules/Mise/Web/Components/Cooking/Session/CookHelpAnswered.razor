@@ -27,7 +27,7 @@ else if (Question.State == CookQuestionState.Failed)
 }
 else if (Question.Answer is { } answer)
 {
-    <article class="cook-help__answer">
+    <article class="@Css.Join("cook-help__answer", answer.FromFoyer ? null : "cook-help__answer--lumen")">
         <h3 class="@Css.Join("cook-help__verdict", answer.Safety.Length > 0 || answer.FromFoyer ? "cook-help__verdict--care" : null)">@answer.Verdict</h3>
         @if (answer.Why.Length > 0){<p>@answer.Why</p>}
         @if (answer.Steps.Count > 0)
@@ -43,7 +43,7 @@ else if (Question.Answer is { } answer)
     var drafts = answer.Drafts.Where(d => d.State != CookDraftState.PutAside).ToList();
     @if (drafts.Count > 0)
     {
-        <section class="cook-help__drafts" aria-label="Lumen suggests">
+        <section class="@Css.Join("cook-help__drafts", answer.FromFoyer ? null : "cook-help__drafts--lumen")" aria-label="Lumen suggests">
             <span class="t-label">@(answer.FromFoyer ? "You could" : "Lumen suggests")</span>
             @foreach (var d in drafts)
             {

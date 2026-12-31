@@ -49,7 +49,10 @@ public class LumenJourneyTests(Services services, Browser browser)
             _ => new("**Nothing yet.** Shall I add it to [the plan](/alpha/plan)? <b>x</b> ![p](https://evil.example/p.png)", Until: last.Task),
         };
         await page.GotoAsync(foyer.Address + "alpha/plan");
+        const string Violet = "rgb(109, 63, 209)";
+        await Expect(ask).ToHaveCSSAsync("color", Violet);
         await ask.ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true })).ToHaveCSSAsync("background-color", Violet);
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "What's for dinner?" })).ToBeVisibleAsync();
         await Expect(page.Locator("main")).ToContainTextAsync("is sent to Nobody Pty Ltd");
         // Nothing said, nothing asked.
@@ -88,6 +91,8 @@ public class LumenJourneyTests(Services services, Browser browser)
         await Expect(page.Locator("#answer strong")).ToHaveTextAsync("Nothing yet.");
         await Expect(page.Locator("#answer .md")).ToContainTextAsync("<b>x</b>");
         Assert.Equal(0, await page.Locator("#answer img").CountAsync());
+
+        await Expect(page.Locator("#answer .said-by")).ToHaveCSSAsync("border-left-color", Violet);
 
         // The change is theirs to make.
         await Expect(page.Locator(".draft")).ToContainTextAsync("Text: “Roast at six”");
