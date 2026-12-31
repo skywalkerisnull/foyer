@@ -60,7 +60,6 @@ public sealed class BankFeedJourneyTests(E2eFixture fixture)
         // What the bank feed calls the fare is offered, and one tap takes it. A rule sorts the shop, so nothing is said of that.
         await page.GotoAsync(scene.Host.BaseUrl + "/prospera/transactions");
         await Assertions.Expect(page.Locator(".tx-may")).ToHaveCountAsync(1);
-        if (Environment.GetEnvironmentVariable("PROSPERA_SHOT") is { } shot) await page.ScreenshotAsync(new() { Path = $"{shot}-{javaScript}.png" });
         Assert.False(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth > document.documentElement.clientWidth"));
         Assert.True((await page.Locator(".tx-may button").BoundingBoxAsync())!.Height >= 44);
         await page.GetByRole(AriaRole.Button, new() { Name = "Put Bus in Public transport" }).ClickAsync();

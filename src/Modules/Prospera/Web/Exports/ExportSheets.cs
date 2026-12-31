@@ -23,7 +23,7 @@ internal static class ExportSheets
             notes.Add("A transaction split between categories has a row for each part." + (filter.CategoryId.Length > 0 ? " Only the parts in this category are here." : ""));
         }
 
-        var sheet = book.AddSheet("Transactions", "Transactions", notes, new("Date"), new("Account"), new("Owners"), new("Description"), new("Category"), new("Category group"),
+        var sheet = book.AddSheet("Transactions", "Transactions", notes, new("Date"), new("Account"), new("Owners"), new("Description"), new("Category"), new("Category group"), new("Money back"),
             new("Amount", Total: true), new("Transfer to or from"), new("Part"), new("Whole transaction"), new("Note"), new("For"), new("Settled by"));
         foreach (var row in transactions)
         {
@@ -40,7 +40,7 @@ internal static class ExportSheets
         {
             var (account, category) = (names.Account(row.AccountId), names.Category(categoryId));
             sheet.AddRow(Day(row.Date), Cell.Text(names.AccountName(row.AccountId)), Cell.Text(account is null ? "" : AccountText.Owners(account, names.People)), Cell.Text(row.Description),
-                Cell.Text(category?.Name), Cell.Text(category?.Group), Cell.Money(cents), Cell.Text(row.StraightThrough ? TransferText.StraightThrough : row.TransferAccountId.Length > 0 ? names.AccountName(row.TransferAccountId) : ""),
+                Cell.Text(category?.Name), Cell.Text(category?.Group), Cell.Text(MoneyBackText.Name(row.MoneyBack)), Cell.Money(cents), Cell.Text(row.StraightThrough ? TransferText.StraightThrough : row.TransferAccountId.Length > 0 ? names.AccountName(row.TransferAccountId) : ""),
                 Cell.Text(part), Cell.Money(part.Length > 0 ? row.AmountCents : null), Cell.Text(note), Cell.Text(forId.Length > 0 ? SharingText.For(forId, names) : ""),
                 Cell.Text(SettlingText.PaidFrom(row, names) ?? ""));
         }

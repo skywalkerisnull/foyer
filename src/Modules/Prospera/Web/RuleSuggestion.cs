@@ -18,9 +18,9 @@ public sealed record RuleSuggestion(Transaction Row, string CategoryName, string
         if (names.Category(row.CategoryId) is not { Archived: false } category) return null;
         var description = MatchText.From(row.Description);
         var text = RuleText.Suggest(row.Description);
-        var (rules, found) = (api.ListRulesAsync(ct), api.ListTransactionsAsync(new() { Uncategorised = true, RuleText = text }, ct));
+        var (rules, found) = (api.ListRulesAsync(ct), api.ListTransactionsAsync(new() { Uncategorised = true, RuleText = text, RuleMoneyBack = row.MoneyBack }, ct));
         await Task.WhenAll(rules, found);
-        if ((await rules).Any(r => r.CategoryId == row.CategoryId && (r.AccountId.Length == 0 || r.AccountId == row.AccountId)
+        if ((await rules).Any(r => r.CategoryId == row.CategoryId && r.MoneyBack == row.MoneyBack && (r.AccountId.Length == 0 || r.AccountId == row.AccountId)
             && description.Contains(MatchText.From(r.Text), StringComparison.Ordinal))) return null;
 
         return new(row, category.Name, names.AccountName(row.AccountId), text, (await found).TotalCount);

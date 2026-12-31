@@ -25,7 +25,7 @@ public sealed partial class TransactionGrpcService
         foreach (var its in words)
         {
             var row = open[its.Key];
-            if (RuleMatcher.First(row.MatchText, row.AccountId, rules) is not null) continue;
+            if (RuleMatcher.First(row.MatchText, row.AccountId, row.AmountCents, rules) is not null) continue;
             if (its.Select(w => ProviderCategories.Suggest(w, row.AmountCents, known)).Distinct().ToList() is [{ } only]) found[row.Id] = only;
         }
 

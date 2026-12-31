@@ -12,8 +12,8 @@
         @if (CanCategorise)
         {
             <button class="@("tx-cat" + (category is null ? " tx-cat--none" : ""))" popovertarget="@Pop" autofocus="@Focus" aria-label="@(category is null ? "Choose category" : null)">
-                <span>@if (category is null) { <text>Choose</text> } else { @category.Name }@if (Row.CategorisedByRule) { <span class="visually-hidden"> by a rule</span> }@if (Row.CategorisedByBank) { <span class="visually-hidden"> by the bank’s word</span> }</span>
-            </button><div class="@(Row.AmountCents > 0 ? "pop tx-pop tx-pop--in" : "pop tx-pop")" id="@Pop" popover hx-get="@($"{Panel}/choices{Query}")" hx-trigger="toggle once"><a href="@(Panel + Query)">Choose on its own page</a></div>
+                <span>@if (category is null) { <text>Choose</text> } else { @Sorted }@if (Row.CategorisedByRule) { <span class="visually-hidden"> by a rule</span> }@if (Row.CategorisedByBank) { <span class="visually-hidden"> by the bank’s word</span> }</span>
+            </button><div class="pop tx-pop" id="@Pop" popover hx-get="@($"{Panel}/choices{Query}")" hx-trigger="toggle once"><a href="@(Panel + Query)">Choose on its own page</a></div>
             @if (suggested is not null)
             {
                 <form class="tx-may" method="post" action="@Accept" hx-post="@Accept" hx-target="@("#tx-" + Row.Id)" hx-select="@("#tx-" + Row.Id)" hx-swap="outerHTML">
@@ -38,7 +38,7 @@
         }
         else
         {
-            <span class="tx-is">@(category?.Name ?? "No category")@(IsOpen ? "" : " (closed account)")</span>
+            <span class="tx-is">@(Sorted ?? "No category")@(IsOpen ? "" : " (closed account)")</span>
         }
         @if (error is not null) { <p class="field-error" role="alert"><Icon Name="alert" />@error</p> }
         @if (Offer is not null)
@@ -84,6 +84,8 @@
     private bool IsTransfer => Row.TransferAccountId.Length > 0;
     /// <summary>The bank says something with it, such as a new interest rate or that an account was added as an offset, and no money moved: nothing to sort.</summary>
     private bool IsNote => Row.AmountCents == 0 && Row.CategoryId.Length == 0;
+    /// <summary>Its category, with whether it is money back on it.</summary>
+    private string? Sorted => category is null ? null : MoneyBackText.Before(Row.MoneyBack, category.Name);
     private string Panel => "/prospera/transactions/" + Row.Id;
     /// <summary>The end of the id is the random part, and enough for one page.</summary>
     private string Pop => "cat-" + Row.Id[^12..];

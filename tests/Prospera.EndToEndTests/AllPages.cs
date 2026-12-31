@@ -69,6 +69,8 @@ internal static class AllPages
             ["/prospera/transactions/{id:guid}/unsplit"] = transaction + "/unsplit",
             ["/prospera/transactions/{id:guid}/transfer"] = transaction + "/transfer",
             ["/prospera/transactions/{id:guid}/unlink"] = transaction + "/unlink",
+            ["/prospera/transactions/{id:guid}/refund"] = transaction + "/refund",
+            ["/prospera/transactions/{id:guid}/rebate"] = transaction + "/rebate",
             ["/prospera/transactions/{id:guid}/rule"] = transaction + "/rule",
             ["/prospera/transactions/{id:guid}/delete"] = transaction + "/delete",
             ["/prospera/transactions/value/{accountId:guid}"] = "/prospera/transactions/value/" + holding.Split("/prospera/shares/")[1].Split('/')[0],

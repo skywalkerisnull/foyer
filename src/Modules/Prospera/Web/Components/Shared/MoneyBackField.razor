@@ -1,0 +1,16 @@
+@* Whether money in is money back on its category, in a PostForm. *@
+<Field Name="money_back" Label="Money back" Value="@MoneyBackText.Slug(Kind)" Hint="@Hint" Context="f">
+    <select class="select" @attributes="f.Attributes">
+        <option value="">No</option>
+        @foreach (var kind in MoneyBackText.Kinds)
+        {
+            <option value="@MoneyBackText.Slug(kind)" selected="@(MoneyBackText.Slug(kind) == f.Value)">@MoneyBackText.Name(kind): @MoneyBackText.Meaning(kind)</option>
+        }
+    </select>
+</Field>
+
+@code {
+    /// <summary>What is saved.</summary>
+    [Parameter] public MoneyBack Kind { get; set; }
+    [Parameter] public string Hint { get; set; } = "Then it is less spent in its category, and not income.";
+}

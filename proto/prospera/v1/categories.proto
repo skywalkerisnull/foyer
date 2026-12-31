@@ -127,6 +127,16 @@ enum CategoryKind {
   CATEGORY_KIND_SPENDING = 2;
 }
 
+// What money in is when it gives back some of what was spent. It counts in the spending category it is of, as that much less spent, and never as income.
+enum MoneyBack {
+  // It isn't money back.
+  MONEY_BACK_UNSPECIFIED = 0;
+  // Who was paid gave it back, such as a shop.
+  MONEY_BACK_REFUND = 1;
+  // Somebody else paid part of it, such as a health fund. It may come before what it is for is paid.
+  MONEY_BACK_REBATE = 2;
+}
+
 // What some money is earned from or spent on.
 message Category {
   // The category's id, a UUID.
@@ -159,6 +169,8 @@ message CategoryRule {
   uint32 version = 5;
   // The id of the budget what it matches is for; empty when the rule doesn't say.
   string for_budget_id = 6;
+  // What the money it matches is, when that is money back on the category it chooses. The rule then matches only money in.
+  MoneyBack money_back = 7;
 }
 
 // Asks for the categories.
@@ -265,6 +277,8 @@ message CreateRuleRequest {
   string category_id = 3;
   // The id of the budget what it matches is for. Empty to leave that to the category and the account.
   string for_budget_id = 4;
+  // Set for a rule that is only for money in, and says it is money back on the category, which must then be a spending one.
+  MoneyBack money_back = 5;
 }
 
 // The rule added.
@@ -299,6 +313,9 @@ message UpdateRuleRequest {
   string category_id = 5;
   // The id of the budget what it matches is for; empty for none. Not sent, it stays as it is.
   optional string for_budget_id = 6;
+  // Whether what it matches is money back on the category, which must then be a spending one; unspecified when it isn't. Not sent, it stays as it is
+  // while the category does, and is taken off when that changes.
+  optional MoneyBack money_back = 7;
 }
 
 // The rule after the change.

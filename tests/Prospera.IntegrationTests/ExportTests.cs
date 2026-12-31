@@ -102,8 +102,9 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
     public async Task Splits_transfers_and_what_looks_like_a_formula()
     {
         const string formula = "=HYPERLINK(\"https://example.com\",\"Refund\")";
-        var (food, fun) = (await Home.AddCategoryAsync(), await Home.AddCategoryAsync());
-        await Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 3), 1_234, formula);
+        var (food, fun, clothes) = (await Home.AddCategoryAsync(), await Home.AddCategoryAsync(), await Home.AddCategoryAsync());
+        var back = await Home.SpendAsync(scene.AlexEveryday, Day(2026, 12, 3), 1_234, formula);
+        await Api.UpdateTransactionAsync(new() { Id = back.Id, Version = back.Version, CategoryId = clothes.Id, MoneyBack = MoneyBack.Refund }, Ct);
         var whole = await Home.SpendAsync(scene.Everyday, Day(2026, 12, 2), -10_000, "Market");
         await Api.SplitTransactionAsync(new()
         {
@@ -116,6 +117,7 @@ public sealed class ExportTests(ProsperaFixture fixture) : IClassFixture<Prosper
 
         Assert.Equal(5, sheet.Rows.Count);
         Assert.Equal((formula, true, null, 1_234), (sheet.Rows[0]["Description"].Text, sheet.Rows[0]["Description"].IsText, sheet.Rows[0]["Description"].Formula, sheet.Rows[0]["Amount"].Cents));
+        Assert.Equal((clothes.Name, "Refund", ""), (sheet.Rows[0]["Category"].Text, sheet.Rows[0]["Money back"].Text, sheet.Rows[1]["Money back"].Text));
         Assert.Equal((-7_001, food.Name, "1 of 2", -10_000, "+vegetables"),
             (sheet.Rows[1]["Amount"].Cents, sheet.Rows[1]["Category"].Text, sheet.Rows[1]["Part"].Text, sheet.Rows[1]["Whole transaction"].Cents, sheet.Rows[1]["Note"].Text));
         Assert.Equal((-2_999, fun.Name, "2 of 2"), (sheet.Rows[2]["Amount"].Cents, sheet.Rows[2]["Category"].Text, sheet.Rows[2]["Part"].Text));

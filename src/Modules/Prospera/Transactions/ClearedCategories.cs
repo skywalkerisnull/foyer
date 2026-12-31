@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
+using Prospera.Server.Categories;
 using Prospera.Server.Data;
 
 namespace Prospera.Server.Transactions;
@@ -21,8 +22,9 @@ internal static class ClearedCategories
         foreach (var row in sorted)
         {
             var id = row.CategoryId!.Value;
-            changes.Record(RecordTypes.Transaction, row.Id, Cleared, [new("category", names[id], null), new(IdField, id.ToString(), null), new(SourceField, row.CategorisedBy.ToString(), null)]);
-            (row.CategoryId, row.CategorisedBy) = (null, CategorySource.None);
+            changes.Record(RecordTypes.Transaction, row.Id, Cleared, [new("category", names[id], null), new(IdField, id.ToString(), null), new(SourceField, row.CategorisedBy.ToString(), null),
+                .. row.MoneyBack.Recorded() is { } back ? [new FieldChange(MoneyBackKinds.Field, back, null)] : Array.Empty<FieldChange>()]);
+            (row.CategoryId, row.CategorisedBy, row.MoneyBack) = (null, CategorySource.None, MoneyBackKind.None);
         }
     }
 
@@ -43,7 +45,10 @@ internal static class ClearedCategories
         {
             var id = taken[row.Id];
             (row.CategoryId, row.CategorisedBy) = (id, Enum.Parse<CategorySource>(last[row.Id].Fields.Single(f => f.Field == SourceField).Old!));
-            changes.Record(RecordTypes.Transaction, row.Id, Restored, [new("category", null, names[id])]);
+            // Records from before there was money back don't have it.
+            row.MoneyBack = row.AmountCents > 0 && Enum.TryParse<MoneyBackKind>(last[row.Id].Fields.FirstOrDefault(f => f.Field == MoneyBackKinds.Field)?.Old, out var back) ? back : MoneyBackKind.None;
+            changes.Record(RecordTypes.Transaction, row.Id, Restored, [new("category", null, names[id]),
+                .. row.MoneyBack.Recorded() is { } given ? [new FieldChange(MoneyBackKinds.Field, null, given)] : Array.Empty<FieldChange>()]);
         }
     }
 

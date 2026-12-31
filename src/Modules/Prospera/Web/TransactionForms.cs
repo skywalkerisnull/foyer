@@ -37,9 +37,12 @@ internal static class TransactionForms
 
         // One row's category. The version is the one shown, so it isn't chosen over someone else's choice.
         app.MapForm("/prospera/transactions/{id}/categorise", Page, async Task<IResult> (HttpContext context, string id, [FromForm] uint version,
-            [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
+            [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "money_back")] string? back, ProsperaApiClient api, CancellationToken ct) =>
         {
-            var saved = await api.UpdateTransactionAsync(new() { Id = id, Version = version, CategoryId = Chosen(categoryId) }, ct);
+            var request = new UpdateTransactionRequest { Id = id, Version = version, CategoryId = Chosen(categoryId) };
+            // The menu's second step says which it is. The first says nothing of it.
+            if (MoneyBackText.Of(back) is not MoneyBack.Unspecified and var kind) request.MoneyBack = kind;
+            var saved = await api.UpdateTransactionAsync(request, ct);
             var filter = TransactionFilter.Of(context.Request.Query);
             if (!context.Request.IsHtmx()) return Back(context, ("offer", id));
 
@@ -48,6 +51,17 @@ internal static class TransactionForms
             await Task.WhenAll(offer, left);
             return new RazorComponentResult<TransactionSaved>(new { Row = saved, Names = names, Filter = filter, Uncategorised = (await left).UncategorisedCount, Offer = await offer });
         });
+
+        // The menu's second step as a panel of its own: what a refund or a rebate is of.
+        foreach (var kind in MoneyBackText.Kinds)
+        {
+            app.MapForm($"/prospera/transactions/{{id}}/{MoneyBackText.Slug(kind)}", Page, async (HttpContext context, string id, [FromForm] uint version,
+                [FromForm(Name = "category_id")] string? categoryId, ProsperaApiClient api, CancellationToken ct) =>
+            {
+                await api.UpdateTransactionAsync(new() { Id = id, Version = version, CategoryId = Chosen(categoryId), MoneyBack = kind }, ct);
+                return Back(context, ("offer", id));
+            });
+        }
 
         // The categories a row's button opens, for htmx. Anything else goes to the transaction's own page, which has them too.
         app.MapGet(ProsperaAddress.Within("/prospera/transactions/{id:guid}/choices"), async Task<IResult> (HttpContext context, Guid id, ProsperaApiClient api, CancellationToken ct) =>
@@ -96,6 +110,8 @@ internal static class TransactionForms
             if (form.ContainsKey("description")) request.Description = description ?? "";
             if (form.ContainsKey("category_id")) request.CategoryId = categoryId ?? "";
             if (form.ContainsKey("note")) request.Note = note ?? "";
+            // Changed to money out, it is none, whatever the form still says.
+            if (form.ContainsKey("money_back") && !(request.HasAmountCents && request.AmountCents < 0)) request.MoneyBack = MoneyBackText.Of(form["money_back"]);
             typed.ThrowIfWrong();
             var before = await api.GetTransactionAsync(id, ct);
             var saved = await api.UpdateTransactionAsync(request, ct);
@@ -115,10 +131,10 @@ internal static class TransactionForms
         });
 
         app.MapForm("/prospera/transactions/{id}/rule", Page, async (HttpContext context, string id, [FromForm] string? text,
-            [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm] bool? run,
+            [FromForm(Name = "account_id")] string? accountId, [FromForm(Name = "category_id")] string? categoryId, [FromForm(Name = "money_back")] string? back, [FromForm] bool? run,
             ProsperaApiClient api, CancellationToken ct) =>
         {
-            await api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "" }, ct);
+            await api.CreateRuleAsync(new() { Text = text ?? "", AccountId = accountId ?? "", CategoryId = categoryId ?? "", MoneyBack = MoneyBackText.Of(back) }, ct);
             var ran = run == true ? await api.ApplyRulesAsync(ct) : -1;
             context.Say(RuleAdded(ran));
             return Back(context, ("ran", Number(ran)));

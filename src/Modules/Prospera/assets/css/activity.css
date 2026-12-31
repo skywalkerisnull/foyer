@@ -68,17 +68,22 @@ button.tx-cat { display: inline-grid; align-items: center; min-height: var(--tap
 @media (max-width: 47.99rem) { .tx--offer .tx-meta { display: none; } }   /* the offer takes its line, so the list under it stays where it was */
 
 /* the categories: one size whatever is in it, so it doesn't move when they arrive */
-.tx-pop { width: min(23rem, 100vw - 1rem); max-width: none; height: min(28rem, 46vh); padding: var(--s-2); overflow-y: auto; overscroll-behavior: contain; }
+.tx-pop { width: min(23rem, 100vw - 1rem); max-width: none; height: min(28rem, 46vh); padding: var(--s-2); overflow-y: auto; overscroll-behavior: contain; scroll-padding-block: var(--tap); }   /* what has the focus isn't under what sticks to an edge */
 /* As wide as a phone, so it goes across the page rather than from its button: then it fits, and opens upward near the bottom. */
 @media (max-width: 47.99rem) { @supports (position-area: block-end) { .tx-pop:not(.is-placed) { position-area: block-end span-all; position-try-fallbacks: flip-block; } } }
-.tx-pop--in { height: min(15rem, 44vh); }
 .tx-choose { gap: 0; padding: 0; }
 .tx-choices { display: grid; grid-template-columns: 5.5rem repeat(2, minmax(0, 1fr)); gap: 0; }
 .tx-choices + .tx-choices { border-top: 1px solid var(--c-line); }
+.tx-choose + .tx-choices { border-top: 1px solid var(--c-line); }
+.tx-step { position: sticky; top: calc(-1 * var(--s-2)); display: flex; align-items: center; gap: var(--s-2); margin: calc(-1 * var(--s-2)) calc(-1 * var(--s-2)) 0; padding: 0 var(--s-2); border-bottom: 1px solid var(--c-line); background: var(--c-raised); }
+.tx-step > a { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap); padding-right: var(--s-2); font-weight: var(--fw-medium); }
+.tx-step .icon { width: 1rem; height: 1rem; }
 .tx-choices > span { grid-row: 1 / span 20; padding: .7rem 0 0 var(--s-1); line-height: 1.2; }
-.tx-choices > button { min-height: var(--tap); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; font-weight: var(--fw-medium); line-height: 1.2; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
-.tx-choices > button:hover { background: var(--c-sunken); }
-.tx-choices > button[aria-current] { background: var(--c-in-wash); color: var(--c-in); font-weight: var(--fw-bold); }
+.tx-choices > :is(button, a) { min-height: var(--tap); padding: var(--s-1) var(--s-2); border: 0; border-radius: var(--r-control); background: none; color: inherit; font: inherit; font-weight: var(--fw-medium); line-height: 1.2; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.tx-choices > a { text-decoration: none; }
+.tx-choices > a > small { display: block; font-weight: 400; }
+.tx-choices > :is(button, a):hover { background: var(--c-sunken); }
+.tx-choices > :is(button, a)[aria-current] { background: var(--c-in-wash); color: var(--c-in); font-weight: var(--fw-bold); }
 .tx-may { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); margin: 0; padding: 0; }
 .tx-may > button { display: inline-flex; align-items: center; gap: var(--s-1); min-height: var(--tap); padding: 0 var(--s-2); border: 1px solid var(--c-line); border-radius: var(--r-control); background: none; color: inherit; font: inherit; font-weight: var(--fw-medium); }
 .tx-may > button:hover { background: var(--c-sunken); }

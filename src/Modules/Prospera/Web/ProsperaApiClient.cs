@@ -152,6 +152,7 @@ public sealed partial class ProsperaApiClient(HttpClient http, ISettings? settin
             ("person_id", request.PersonId), ("account_id", request.AccountId), ("category_id", request.CategoryId),
             ("uncategorised", request.Uncategorised ? "true" : ""), .. Day("from", request.From), .. Day("to", request.To),
             ("text", request.Text), ("search", request.Search), ("page_token", request.PageToken), ("rule_text", request.RuleText),
+            ("rule_money_back", request.RuleMoneyBack == MoneyBack.Unspecified ? "" : Number((int)request.RuleMoneyBack)),
             ("page_size", request.PageSize == 0 ? "" : Number(request.PageSize)), ("oldest_first", request.OldestFirst ? "true" : ""),
         ]), null, ct);
 

@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Prospera.Contracts.V1;
 using Prospera.Server.Auth;
 using Prospera.Server.Budgets;
+using Prospera.Server.Categories;
 using Prospera.Server.Data;
 using Prospera.Server.Imports;
 using Prospera.Server.Infrastructure;
@@ -45,7 +46,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         query = query.Matching(SearchTerms.Parse(request.Search));
         if (MatchText.From(request.RuleText) is { Length: > 0 } ruleText)
         {
-            query = query.Where(t => t.MatchText.Contains(ruleText) && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
+            query = query.Where(t => t.MatchText.Contains(ruleText) && (request.RuleMoneyBack == MoneyBack.Unspecified || t.AmountCents > 0) && db.Accounts.Any(a => a.Id == t.AccountId && a.ClosedOn == null));
         }
 
         // Both counts are of every page, so before the page token.
@@ -137,6 +138,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         var newDescription = request.HasDescription ? ReadDescription(read, request.Description) : null;
         var newCategoryId = request.HasCategoryId ? read.OptionalId("category_id", request.CategoryId) : null;
         var newNote = request.HasNote ? ReadNote(read, request.Note) : null;
+        var newBack = request.HasMoneyBack ? MoneyBackKinds.Read(read, request.MoneyBack) : (MoneyBackKind?)null;
         read.ThrowIfInvalid();
         await current.RequireAsync(ct);
 
@@ -164,6 +166,8 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
 
         // The category already there stays as it is, even when it is archived or a rule chose it.
         if (request.HasCategoryId && newCategoryId != row.CategoryId) await CategoriseAsync([row], newCategoryId, ct);
+        if (newBack is { } back) await SayMoneyBackAsync(row, back, ct);
+        else if (row.AmountCents <= 0) row.MoneyBack = MoneyBackKind.None;
         row.Note = newNote ?? row.Note;
 
         // Only manual transactions are recorded, and never their category.
@@ -248,8 +252,23 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
         {
             if (categoryId is not null && row.IsTransfer) throw RpcErrors.Precondition("A transfer has no category. Unlink it first.");
             if (categoryId is not null && row.IsSplit) throw AlreadySplit();
+            // It was money back on the category it had.
+            if (categoryId != row.CategoryId) row.MoneyBack = MoneyBackKind.None;
             (row.CategoryId, row.CategorisedBy) = (categoryId, categoryId is null ? CategorySource.None : CategorySource.Person);
         }
+    }
+
+    /// <summary>Says what money in is, or that it is no money back. A person who says so means its category too, so no rule changes it afterwards.</summary>
+    private async Task SayMoneyBackAsync(TransactionEntity row, MoneyBackKind back, CancellationToken ct)
+    {
+        if (back != MoneyBackKind.None)
+        {
+            if (row.AmountCents <= 0) throw RpcErrors.Invalid(MoneyBackKinds.Field, "Only money that came in can be a refund or a rebate.");
+            if (!await db.Categories.AnyAsync(c => c.Id == row.CategoryId && c.Kind == CategoryKind.Spending, ct)) throw RpcErrors.Invalid(MoneyBackKinds.Field, MoneyBackKinds.NeedsSpending);
+            row.CategorisedBy = back == row.MoneyBack ? row.CategorisedBy : CategorySource.Person;
+        }
+
+        row.MoneyBack = back;
     }
 
     private async Task RequireActiveCategoryAsync(Guid? id, CancellationToken ct)
@@ -353,6 +372,7 @@ public sealed partial class TransactionGrpcService(ProsperaDbContext db, Current
                 Description = row.Description,
                 CategoryId = row.CategoryId?.ToString() ?? "",
                 SuggestedCategoryId = suggested.TryGetValue(row.Id, out var may) ? may.ToString() : "",
+                MoneyBack = row.MoneyBack.ToProto(),
                 CategorisedByRule = row.CategorisedBy == CategorySource.Rule,
                 CategorisedByBank = row.CategorisedBy == CategorySource.Bank,
                 Note = row.Note,

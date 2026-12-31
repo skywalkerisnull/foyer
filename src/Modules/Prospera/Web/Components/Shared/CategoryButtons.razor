@@ -1,0 +1,18 @@
+@* Categories as buttons of the form around them, by group. One press chooses. *@
+@foreach (var group in Categories.GroupBy(c => (c.Kind, c.Group)))
+{
+    <div class="tx-choices" role="group" aria-label="@group.Key.Group">
+        <span class="small soft" aria-hidden="true">@group.Key.Group</span>
+        @foreach (var choice in group)
+        {
+            <button type="submit" name="category_id" value="@choice.Id" aria-current="@(choice.Id == Selected ? "true" : null)">@choice.Name</button>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Those to choose from, in the order ListCategoriesAsync gives.</summary>
+    [Parameter, EditorRequired] public IEnumerable<Category> Categories { get; set; } = [];
+    /// <summary>The id of the one it has now; empty for none.</summary>
+    [Parameter] public string Selected { get; set; } = "";
+}

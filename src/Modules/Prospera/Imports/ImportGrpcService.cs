@@ -692,6 +692,7 @@ public sealed partial class ImportGrpcService(
                               select (DateOnly?)r.StatementDate).SingleOrDefaultAsync(ct)) is { } on && row.Date <= on ? on : (DateOnly?)null;
         if (wrote.Date >= account.OpeningDate && (account.ClosedOn is null || wrote.Date <= account.ClosedOn) && (statement is null || wrote.Date <= statement)) row.Date = wrote.Date;
         row.AmountCents = wrote.AmountCents ?? row.AmountCents;
+        if (row.AmountCents <= 0) row.MoneyBack = MoneyBackKind.None;
         row.Description = wrote.Description;
         row.MatchText = MatchText.From(wrote.Description);
         row.BankId = wrote.BankId is not null && !await db.Transactions.AnyAsync(t => t.AccountId == row.AccountId && t.BankId == wrote.BankId && t.Id != id, ct)
@@ -872,7 +873,7 @@ public sealed partial class ImportGrpcService(
     private static TransactionEntity ToTransaction(PlannedRow planned, ImportEntity import, IReadOnlyList<Rule> rules, IReadOnlyDictionary<string, Guid> words)
     {
         var matchText = MatchText.From(planned.Row.Description);
-        var rule = RuleMatcher.First(matchText, import.AccountId!.Value, rules);
+        var rule = RuleMatcher.First(matchText, import.AccountId!.Value, planned.Row.AmountCents, rules);
         // The bank's word sorts only what no rule does.
         var bank = rule is null && planned.Row.BankCategory is { } word && words.TryGetValue(BankWords.Key(word), out var meant) ? meant : (Guid?)null;
         var categoryId = rule?.CategoryId ?? bank;
@@ -886,6 +887,7 @@ public sealed partial class ImportGrpcService(
             MatchText = matchText,
             CategoryId = categoryId,
             CategorisedBy = categoryId is null ? CategorySource.None : bank is null ? CategorySource.Rule : CategorySource.Bank,
+            MoneyBack = rule?.MoneyBack ?? MoneyBackKind.None,
             ForBudgetId = rule?.ForBudgetId,
             ForChosenBy = rule?.ForBudgetId is null ? ForSource.None : ForSource.Rule,
             ImportId = import.Id,

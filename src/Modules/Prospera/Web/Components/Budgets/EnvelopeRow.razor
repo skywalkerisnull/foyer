@@ -11,7 +11,7 @@
     @if (Line.Kind != EnvelopeKind.SetAside)
     {
         <EnvelopeBar Line="Line" Pace="Pace" />
-        <span class="visually-hidden">Spent @MoneyText.Format(Line.SpentCents)@(EnvelopeBar.Held(Line) is >= 0 and var held ? $" of {MoneyText.Format(held)}" : "")</span>
+        <span class="visually-hidden">@BudgetText.Spent(Line.SpentCents)@(Line.SpentCents < 0 ? "" : EnvelopeBar.Held(Line) is >= 0 and var held ? $" of {MoneyText.Format(held)}" : "")</span>
     }
     @if (Line.Shortfall is { } shortfall)
     {

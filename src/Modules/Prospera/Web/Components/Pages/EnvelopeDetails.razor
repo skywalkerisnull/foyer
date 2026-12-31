@@ -27,7 +27,7 @@
             <dt>@(at.IsMonth ? "The month's budget" : at.IsNow ? "This week's budget" : "The week's budget")</dt><dd><Money Cents="figures.BudgetCents" /></dd>
             @if (figures.CarriedInCents != 0) { <dt>Carried in</dt><dd><Money Cents="figures.CarriedInCents" /></dd> }
             @if (figures.MovedCents != 0) { <dt>@Capital(BudgetText.Moved(figures, moves, called))</dt><dd><Money Cents="figures.MovedCents" /></dd> }
-            <dt>Spent</dt><dd><Money Cents="-figures.SpentCents" /></dd>
+            <dt>@(figures.SpentCents < 0 ? "More came back than was spent" : "Spent")</dt><dd><Money Cents="-figures.SpentCents" Flow="figures.SpentCents < 0" /></dd>
             <dt class="sums-total">Left</dt><dd class="sums-total"><Money Cents="figures.LeftCents" /></dd>
         </dl>
         @if (ahead.NextBills.Count > 0)

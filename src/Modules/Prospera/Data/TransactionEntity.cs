@@ -71,6 +71,8 @@ public sealed class TransactionEntity
     public required string MatchText { get; set; }
     public Guid? CategoryId { get; set; }
     public CategorySource CategorisedBy { get; set; }
+    /// <summary>What it is, when it is money back on its category; only on money in with a spending category.</summary>
+    public MoneyBackKind MoneyBack { get; set; }
     public string Note { get; set; } = "";
     /// <summary>The import it came from, which fixes its date, amount and description; null when it was added by hand.</summary>
     public Guid? ImportId { get; set; }
@@ -125,6 +127,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
         e.Property(t => t.MatchText).HasColumnName("match_text").HasMaxLength(TransactionEntity.DescriptionMax);
         e.Property(t => t.CategoryId).HasColumnName("category_id");
         e.Property(t => t.CategorisedBy).HasColumnName("categorised_by").HasConversion<string>().HasMaxLength(20);
+        e.Property(t => t.MoneyBack).HasColumnName("money_back").HasConversion<string>().HasMaxLength(20).HasDefaultValue(MoneyBackKind.None);
         e.Property(t => t.Note).HasColumnName("note").HasMaxLength(TransactionEntity.NoteMax);
         e.Property(t => t.ImportId).HasColumnName("import_id");
         e.Property(t => t.BankId).HasColumnName("bank_id").HasMaxLength(255);

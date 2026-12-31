@@ -38,6 +38,8 @@ public sealed class CategoryRuleEntity
     public CategoryEntity Category { get; set; } = null!;
     /// <summary>The budget what it matches is for; null when the rule doesn't say.</summary>
     public Guid? ForBudgetId { get; set; }
+    /// <summary>What the money it matches is, when that is money back on the category. It then matches only money in.</summary>
+    public MoneyBackKind MoneyBack { get; set; }
     public int Position { get; set; }
     /// <summary>PostgreSQL's xmin: changes on every save, so a save made from an older copy is refused.</summary>
     public uint Version { get; set; }
@@ -70,6 +72,7 @@ internal sealed class CategoryRuleConfiguration : IEntityTypeConfiguration<Categ
         e.Property(r => r.MatchText).HasColumnName("match_text").HasMaxLength(CategoryRuleEntity.TextMax);
         e.Property(r => r.AccountId).HasColumnName("account_id");
         e.Property(r => r.CategoryId).HasColumnName("category_id");
+        e.Property(r => r.MoneyBack).HasColumnName("money_back").HasConversion<string>().HasMaxLength(20).HasDefaultValue(MoneyBackKind.None);
         e.Property(r => r.Position).HasColumnName("position");
         e.Property(r => r.ForBudgetId).HasColumnName("for_budget_id");
         e.Property(r => r.Version).IsRowVersion();

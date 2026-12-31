@@ -3,7 +3,7 @@
 @attribute [Panel]
 @inherits TransactionPanelBase
 @if (Row is null) { return; } @* still loading *@
-<PanelPage Title="Make a rule" Subtitle="@(offer is null ? What : $"Others like {Row.Description} become {offer.CategoryName}.")" Back="@Page">
+<PanelPage Title="Make a rule" Subtitle="@(offer is null ? What : $"Others like {Row.Description} become {MoneyBackText.After(offer.CategoryName, Row.MoneyBack)}.")" Back="@Page">
     @if (offer is null)
     {
         <p>@(Row.CategoryId.Length == 0 ? "Give it a category first." : "A rule does this already.")</p>
@@ -13,6 +13,7 @@
     {
         <PostForm Action="@(Self + "/rule")" Submit="Add rule">
             <input type="hidden" name="category_id" value="@Row.CategoryId" />
+            <input type="hidden" name="money_back" value="@MoneyBackText.Slug(Row.MoneyBack)" />
             <Field Name="text" Label="Description contains" Value="@offer.Text" Hint="Keep the part that is the same each time." autocomplete="off" />
             <Field Name="account_id" Label="Only in this account" Context="f">
                 <select class="select" @attributes="f.Attributes">

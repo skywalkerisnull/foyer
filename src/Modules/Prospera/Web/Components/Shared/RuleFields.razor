@@ -16,6 +16,7 @@
             <CategoryOptions Categories="Names.Categories" Selected="@f.Value" />
         </select>
     </Field>
+    <MoneyBackField Kind="@(Rule?.MoneyBack ?? MoneyBack.Unspecified)" Hint="A refund or a rebate is only for money that comes in, and is less spent." />
     <Field Name="for_budget_id" Label="And it is for" Value="@Rule?.ForBudgetId" Hint="Counts while shared spending is on." Context="f">
         <select class="select" @attributes="f.Attributes"><ForOptions Names="Names" None="Go by the category and account" Selected="@f.Value" /></select>
     </Field>
