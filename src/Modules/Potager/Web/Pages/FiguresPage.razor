@@ -23,16 +23,14 @@
                         <label class="pick"><input type="checkbox" name="plant" value="@f.Plant.Id" checked="@(!Posted || Chosen.Contains(f.Plant.Id))" /><span class="grow"><strong>@f.Plant.Name</strong>
                             @if (f.Days) { <small>@Says("Ready in", f.NewDaysFrom, f.NewDaysTo, f.Plant.DaysFrom, f.Plant.DaysTo, "days")</small> }
                             @if (f.Spacing) { <small>@Says("Apart", f.NewSpacingFromCm, f.NewSpacingToCm, f.Plant.SpacingFromCm, f.Plant.SpacingToCm, "cm")</small> }
-                            @if (f.Source != usual) { <small>From @f.Source</small> }</span></label>
+                            @if (f.Source != usual && f.Source != PlantFigures.None) { <small>From @f.Source</small> }</span></label>
                     }
                     @if (usual is not null) { <p class="n foot">@GardenText.From(usual, found.All(f => f.Source == usual))</p> }
                 </section>
                 <div class="btns"><button class="btn p">Use these figures</button><a class="btn" href="/potager/plants">Cancel</a></div>
             </form>
         }
-        <p class="n">© <a href="https://hw.qld.gov.au/wp-content/uploads/2026/07/HWQld_Pick_of_the_Crop_Factsheet-Qld-School-Veggie-Gardens-Oct-2023.pdf" rel="noreferrer">The State of Queensland</a>, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>;
-            <a href="https://pressbooks.lib.vt.edu/emgtraining/chapter/9/" rel="noreferrer">Virginia Cooperative Extension</a>, <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" rel="noreferrer">CC BY-NC-SA 4.0</a>; converted and rounded.
-            What climbs, and how tall tomatoes grow: <a href="https://www.pubs.ext.vt.edu/HORT/HORT-189/HORT-189.html" rel="noreferrer">Katie Settlage and Alex Hessler</a>, Virginia Cooperative Extension, Virginia Tech, and Virginia State University.</p>
+        <p class="n">© <a href="https://hw.qld.gov.au/wp-content/uploads/2026/07/HWQld_Pick_of_the_Crop_Factsheet-Qld-School-Veggie-Gardens-Oct-2023.pdf" rel="noreferrer">The State of Queensland</a>, <a href="https://creativecommons.org/licenses/by/4.0/" rel="noreferrer">CC BY 4.0</a>; converted and rounded.</p>
     </div>
 }
 
@@ -51,7 +49,7 @@
     protected override async Task OnInitializedAsync()
     {
         var figures = await Api.FiguresAsync(Context.RequestAborted);
-        usual = GardenText.Usual(figures.Select(f => f.Source));
+        usual = GardenText.Usual(figures.Select(f => f.Source).Where(s => s != PlantFigures.None));
         found = figures;
     }
 

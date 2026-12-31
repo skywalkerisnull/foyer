@@ -56,31 +56,32 @@ public partial class _20261228185012_Figures : Migration
                 table.CheckConstraint("ck_plant_figures", "days_from > 0 AND days_to >= days_from AND spacing_from_cm > 0 AND spacing_to_cm >= spacing_from_cm");
             });
 
-        // Null is where there's none.
+        // Null is where there's none. Since this first ran, what came from a source for
+        // non-commercial use alone was taken out here: the one exception to never editing a migration in use. A garden that already has them keeps them.
         migrationBuilder.Sql("""
             INSERT INTO potager.plant_figures (plant_key, days_from, days_to, spacing_from_cm, spacing_to_cm, source) VALUES
-                ('basil', NULL, NULL, 30, NULL, 'Virginia Cooperative Extension'),
-                ('beans', 60, 90, 15, 30, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('beetroot', 60, 90, 5, 10, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('broccoli', 60, 90, 30, 45, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('capsicums', 90, 120, 30, 38, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('carrots', 60, 90, 5, 8, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('coriander', NULL, NULL, 45, NULL, 'Virginia Cooperative Extension'),
-                ('cucumbers', 60, 90, 30, 45, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('garlic', NULL, NULL, 8, 10, 'Virginia Cooperative Extension'),
-                ('lettuce', 56, NULL, 25, 30, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('mint', NULL, NULL, 45, NULL, 'Virginia Cooperative Extension'),
-                ('parsley', 70, 84, 15, NULL, 'Virginia Cooperative Extension'),
-                ('potatoes', 90, 120, 25, 30, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('pumpkins', 90, 120, 60, 90, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
+                ('basil', NULL, NULL, NULL, NULL, 'none found'),
+                ('beans', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('beetroot', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('broccoli', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('capsicums', 90, 120, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('carrots', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('coriander', NULL, NULL, NULL, NULL, 'none found'),
+                ('cucumbers', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('garlic', NULL, NULL, NULL, NULL, 'none found'),
+                ('lettuce', 56, NULL, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('mint', NULL, NULL, NULL, NULL, 'none found'),
+                ('parsley', NULL, NULL, NULL, NULL, 'none found'),
+                ('potatoes', 90, 120, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('pumpkins', 90, 120, NULL, NULL, 'Health and Wellbeing Queensland'),
                 ('radishes', 42, NULL, 10, NULL, 'Health and Wellbeing Queensland'),
-                ('silverbeet', 60, 90, 15, 23, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('snow peas', NULL, NULL, 5, 10, 'Virginia Cooperative Extension'),
-                ('strawberries', NULL, NULL, 30, NULL, 'Virginia Cooperative Extension'),
-                ('sweet corn', 90, 120, 38, 46, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('sweet potatoes', 180, NULL, 23, 30, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('tomatoes', 60, 90, 45, 60, 'Health and Wellbeing Queensland and Virginia Cooperative Extension'),
-                ('zucchini', 60, 90, 45, 60, 'Health and Wellbeing Queensland and Virginia Cooperative Extension');
+                ('silverbeet', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('snow peas', NULL, NULL, NULL, NULL, 'none found'),
+                ('strawberries', NULL, NULL, NULL, NULL, 'none found'),
+                ('sweet corn', 90, 120, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('sweet potatoes', 180, NULL, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('tomatoes', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland'),
+                ('zucchini', 60, 90, NULL, NULL, 'Health and Wellbeing Queensland');
             INSERT INTO potager.plant_months (plant_key, climate, sow_from, sow_to, source, note) VALUES
                 ('basil', 2, 8, 2, 'Health and Wellbeing Queensland, school veggie gardens factsheet', ''),
                 ('lettuce', 2, 1, 12, 'Health and Wellbeing Queensland, school veggie gardens factsheet', ''),

@@ -44,9 +44,11 @@ public sealed partial class FiguresTests(Services services)
         await using var foyer = await Garden.StartAsync(services, false, ["potager"]);
         using var api = await foyer.ApiAsync("parent");
         var plants = await PlantsAsync(api);
-        Assert.Equal((60, 90, 15, 30), (Of(plants["Beans"], "daysFrom"), Of(plants["Beans"], "daysTo"), Of(plants["Beans"], "spacingFromCm"), Of(plants["Beans"], "spacingToCm")));
+        Assert.Equal((60, 90, 0, 0), (Of(plants["Beans"], "daysFrom"), Of(plants["Beans"], "daysTo"), Of(plants["Beans"], "spacingFromCm"), Of(plants["Beans"], "spacingToCm")));
         Assert.All(plants.Values, p => Assert.DoesNotContain("Gardenate", (string)p["source"]!, StringComparison.Ordinal));
-        Assert.Equal(["Basil", "Coriander", "Garlic", "Mint", "Snow peas", "Strawberries"], plants.Where(p => Of(p.Value, "daysFrom") == 0).Select(p => p.Key).Order());
+        // How far apart is only given where its source lets anyone use it.
+        Assert.Equal(["Radishes"], plants.Where(p => Of(p.Value, "spacingFromCm") > 0).Select(p => p.Key));
+        Assert.Equal(["Basil", "Coriander", "Garlic", "Mint", "Parsley", "Snow peas", "Strawberries"], plants.Where(p => Of(p.Value, "daysFrom") == 0).Select(p => p.Key).Order());
         Assert.Equal(["Beans", "Beetroot", "Broccoli", "Carrots", "Coriander", "Garlic", "Mint", "Potatoes", "Snow peas", "Strawberries"], plants.Where(p => Of(p.Value, "sowFrom") == 0).Select(p => p.Key).Order());
         Assert.Equal((10, 12, "Its months are from a chart of October to December, so others may do too."), (Of(plants["Pumpkins"], "sowFrom"), Of(plants["Pumpkins"], "sowTo"), (string)plants["Pumpkins"]["note"]!));
         Assert.Equal("These figures are for climbing beans.", (string)plants["Beans"]["note"]!);
@@ -70,7 +72,9 @@ public sealed partial class FiguresTests(Services services)
         Assert.StartsWith("We couldn't check these months", (string)plants["Beans"]["monthsSays"]!, StringComparison.Ordinal);
         var offered = (await api.ReadAsync(Figures)).All("plants").ToDictionary(p => (string)p!["plant"]!["name"]!, p => p!);
         Assert.DoesNotContain("Radishes", offered.Keys);
-        Assert.Equal((false, true), ((bool?)offered["Capsicums"]["days"] ?? false, (bool?)offered["Capsicums"]["spacing"] ?? false));
+        // Its days are the family's, and an empty distance is no better than the one it has.
+        Assert.DoesNotContain("Capsicums", offered.Keys);
+        Assert.All(offered.Values, f => Assert.False((bool?)f["spacing"] ?? false));
         Assert.Equal((true, 0), ((bool?)offered["Mint"]["days"] ?? false, Of(offered["Mint"], "newDaysFrom")));
         Assert.Equal(offered.Count, (int)(await api.ReadAsync("/potager/v1/planting-guide"))["figuresToChange"]!);
 
@@ -83,25 +87,27 @@ public sealed partial class FiguresTests(Services services)
         // Changed since by the family, so it's theirs.
         plants["Carrots"]["spacingFromCm"] = 6;
         (await api.PutAsJsonAsync("/potager/v1/plants/" + Id("Carrots"), plants["Carrots"], Ct)).EnsureSuccessStatusCode();
-        var used = (await api.AddAsync(Use, new { plantIds = new[] { Id("Beans"), Id("Capsicums"), Id("Carrots"), Id("Mint") } })).All("plants").ToDictionary(p => (string)p!["name"]!, p => p!);
-        Assert.Equal((60, 90, 15, 30, 8, 3), (Of(used["Beans"], "daysFrom"), Of(used["Beans"], "daysTo"), Of(used["Beans"], "spacingFromCm"), Of(used["Beans"], "spacingToCm"), Of(used["Beans"], "sowFrom"), Of(used["Beans"], "sowTo")));
-        Assert.Equal((100, 0, 30, 38), (Of(used["Capsicums"], "daysFrom"), Of(used["Capsicums"], "daysTo"), Of(used["Capsicums"], "spacingFromCm"), Of(used["Capsicums"], "spacingToCm")));
+        var used = (await api.AddAsync(Use, new { plantIds = new[] { Id("Beans"), Id("Broccoli"), Id("Capsicums"), Id("Carrots"), Id("Mint") } })).All("plants").ToDictionary(p => (string)p!["name"]!, p => p!);
+        // The beans' days are what they were, so there was nothing to use.
+        Assert.DoesNotContain("Beans", used.Keys);
+        Assert.Equal((60, 90, 35, 50), (Of(used["Broccoli"], "daysFrom"), Of(used["Broccoli"], "daysTo"), Of(used["Broccoli"], "spacingFromCm"), Of(used["Broccoli"], "spacingToCm")));
+        Assert.DoesNotContain("Capsicums", used.Keys);
         Assert.Equal((60, 6), (Of(used["Carrots"], "daysFrom"), Of(used["Carrots"], "spacingFromCm")));
-        Assert.Equal((0, 45), (Of(used["Mint"], "daysFrom"), Of(used["Mint"], "spacingFromCm")));
+        Assert.Equal((0, 30), (Of(used["Mint"], "daysFrom"), Of(used["Mint"], "spacingFromCm")));
         // Its months are still the ones it came with.
-        Assert.Equal("Months: Gardenate, sub-tropical Australia. Other figures: Health and Wellbeing Queensland and Virginia Cooperative Extension", (string)used["Beans"]["source"]!);
-        Assert.Empty((await api.AddAsync(Use, new { plantIds = new[] { Id("Beans") } })).All("plants"));
+        Assert.Equal("Months: Gardenate, sub-tropical Australia. Other figures: Health and Wellbeing Queensland", (string)used["Broccoli"]["source"]!);
+        Assert.Empty((await api.AddAsync(Use, new { plantIds = new[] { Id("Broccoli") } })).All("plants"));
 
         // The rest from the page, as a plain form.
         using var robin = await foyer.SignInAsync("robin");
         Assert.Contains("/potager/plants/figures", await robin.GetStringAsync("/potager/plants", Ct), StringComparison.Ordinal);
         var page = await robin.GetStringAsync("/potager/plants/figures", Ct);
         Assert.Contains("Ready in: left empty, as we found nothing to go by, instead of 60 days", page, StringComparison.Ordinal);
-        Assert.Contains("creativecommons.org/licenses/by-nc-sa/4.0/", page, StringComparison.Ordinal);
+        Assert.Contains("creativecommons.org/licenses/by/4.0/", page, StringComparison.Ordinal);
         var fields = new Dictionary<string, string> { ["plant"] = Id("Tomatoes"), ["__RequestVerificationToken"] = WebUtility.HtmlDecode(Token().Match(page).Groups[1].Value), ["_handler"] = Handler().Match(page).Groups[1].Value };
         using var answer = await robin.PostAsync("/potager/plants/figures", new FormUrlEncodedContent(fields), Ct);
         Assert.Equal(HttpStatusCode.Redirect, answer.StatusCode);
-        Assert.Equal((60, 45), (Of((await PlantsAsync(api))["Tomatoes"], "daysFrom"), Of((await PlantsAsync(api))["Tomatoes"], "spacingFromCm")));
+        Assert.Equal((60, 40), (Of((await PlantsAsync(api))["Tomatoes"], "daysFrom"), Of((await PlantsAsync(api))["Tomatoes"], "spacingFromCm")));
     }
 
     [Fact]
@@ -123,11 +129,11 @@ public sealed partial class FiguresTests(Services services)
         var again = await answer.Content.ReadAsStringAsync(Ct);
         Assert.Contains("Someone changed this while you had it open", again, StringComparison.Ordinal);
         fields = Fields(again);
-        Assert.Equal(("60", "45", "By the shed"), (fields["Form.Days"], fields["Form.Space"], fields["Form.Note"]));
+        Assert.Equal(("60", "40", "By the shed"), (fields["Form.Days"], fields["Form.Space"], fields["Form.Note"]));
         using var saved = await robin.PostAsync(one, new FormUrlEncodedContent(fields), Ct);
         Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
         plant = (await PlantsAsync(api))["Tomatoes"];
-        Assert.Equal((60, 45, "By the shed"), (Of(plant, "daysFrom"), Of(plant, "spacingFromCm"), (string)plant["note"]!));
+        Assert.Equal((60, 40, "By the shed"), (Of(plant, "daysFrom"), Of(plant, "spacingFromCm"), (string)plant["note"]!));
         Assert.EndsWith("; spacing from Nan", (string)plant["source"]!, StringComparison.Ordinal);
         // Without one, it's whatever's there, as before.
         plant["revision"] = "";
@@ -150,7 +156,7 @@ public sealed partial class FiguresTests(Services services)
         await saving.CommitAsync(Ct);
         await use;
         var now = (await PlantsAsync(api))["Tomatoes"];
-        Assert.Equal((75, 0, 45), (Of(now, "daysFrom"), Of(now, "daysTo"), Of(now, "spacingFromCm")));
+        Assert.Equal((75, 0, 40), (Of(now, "daysFrom"), Of(now, "daysTo"), Of(now, "spacingFromCm")));
     }
 
     /// <summary>The plant form as a browser without JavaScript would send it.</summary>
