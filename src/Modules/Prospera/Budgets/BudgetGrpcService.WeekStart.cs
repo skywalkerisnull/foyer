@@ -15,7 +15,7 @@ namespace Prospera.Server.Budgets;
 public sealed partial class BudgetGrpcService
 {
     /// <summary>How long a change waits for whoever is saving something in a budget, as PostgreSQL has it.</summary>
-    private const string WaitForWriters = "5s";
+    private static readonly TimeSpan WaitForWriters = TimeSpan.FromSeconds(5);
 
     public override async Task<GetWeekStartResponse> GetWeekStart(GetWeekStartRequest request, ServerCallContext context) =>
         new() { WeekStart = await WeekStartMessageAsync(context.CancellationToken) };
@@ -56,9 +56,7 @@ public sealed partial class BudgetGrpcService
         try
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-#pragma warning disable EF1002 // It takes no parameters, and the time is written above.
-            await db.Database.ExecuteSqlRawAsync($"SET LOCAL lock_timeout = '{WaitForWriters}'", ct);
-#pragma warning restore EF1002
+            await db.WaitAtMostAsync(WaitForWriters, ct);
             var now = await weekRule.TakeAsync(ct);
             if (now.Number != request.Number) throw RpcErrors.Precondition("Somebody has just changed this. Look at what would change now, then choose again.");
             if (now.Starts == then) throw RpcErrors.Invalid("starts", $"Your weeks already start on {then}.");

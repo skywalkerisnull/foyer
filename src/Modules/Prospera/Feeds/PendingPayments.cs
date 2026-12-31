@@ -25,8 +25,8 @@ public sealed class PendingPayments(ProsperaDbContext db, ImportSecrets secrets,
         var prints = await secrets.FeedPrintsAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var now = time.GetUtcNow();
-        if ((await db.Database.SqlQuery<int>($"SELECT 1 AS \"Value\" FROM feed_turns WHERE claimed_by = {claim} FOR UPDATE").ToListAsync(ct)).Count == 0) return;
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM feed_accounts WHERE id = {feedAccount} FOR NO KEY UPDATE", ct);
+        if ((await db.FeedTurns.Where(t => t.ClaimedBy == claim).ForUpdate().Select(t => t.ConnectionId).ToListAsync(ct)).Count == 0) return;
+        await db.FeedAccounts.Where(x => x.Id == feedAccount).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
         var isRead = await db.FeedAccounts.Where(f => f.Id == feedAccount && f.AccountId != null && (f.State == FeedAccountState.First || f.State == FeedAccountState.On))
             .ExecuteUpdateAsync(set => set.SetProperty(f => f.PendingReadAt, now), ct) > 0;
         if (!isRead) return;

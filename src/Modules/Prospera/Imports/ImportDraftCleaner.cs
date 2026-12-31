@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Prospera.Contracts.V1;
 using Prospera.Server.Data;
 using Prospera.Server.Infrastructure;
 
@@ -40,22 +41,25 @@ internal sealed class ImportDraftCleaner(IServiceProvider services, TimeProvider
     {
         await using var scope = services.CreateAsyncScope();
         var expiry = Expiry(scope.ServiceProvider.GetRequiredService<TimeProvider>(), scope.ServiceProvider.GetRequiredService<ISettings>());
+        var db = scope.ServiceProvider.GetRequiredService<ProsperaDbContext>();
         // What a bank feed fetched waits for as long as it takes: the next fetch takes its place.
         // One that is locked is being confirmed, discarded or deleted: waiting for it could deadlock, and the next round comes soon.
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
-            $"""
-            UPDATE imports SET state = 'Discarded', content = NULL
-            WHERE id IN (SELECT id FROM imports WHERE state = 'Draft' AND format <> 'Feed' AND created_at <= {expiry} FOR UPDATE SKIP LOCKED)
-            """, ct);
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
-            $"""
-            UPDATE share_reports SET state = 'Discarded', content = NULL
-            WHERE id IN (SELECT id FROM share_reports WHERE state = 'Draft' AND created_at <= {expiry} FOR UPDATE SKIP LOCKED)
-            """, ct);
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
-            $"DELETE FROM share_report_numbers n USING share_reports r WHERE r.id = n.share_report_id AND r.state = 'Discarded'", ct);
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var old = await db.Imports.Where(i => i.State == ImportState.Draft && i.Format != ImportFormat.Feed && i.CreatedAt <= expiry).ForUpdateSkippingHeld().Select(i => i.Id).ToListAsync(ct);
+            if (old.Count > 0) await db.Imports.Where(i => old.Contains(i.Id)).ExecuteUpdateAsync(set => set.SetProperty(i => i.State, ImportState.Discarded).SetProperty(i => i.Content, (byte[]?)null), ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var old = await db.ShareReports.Where(r => r.State == ImportState.Draft && r.CreatedAt <= expiry).ForUpdateSkippingHeld().Select(r => r.Id).ToListAsync(ct);
+            if (old.Count > 0) await db.ShareReports.Where(r => old.Contains(r.Id)).ExecuteUpdateAsync(set => set.SetProperty(r => r.State, ImportState.Discarded).SetProperty(r => r.Content, (byte[]?)null), ct);
+            await transaction.CommitAsync(ct);
+        }
+
+        await db.ShareReportNumbers.Where(n => db.ShareReports.Any(r => r.Id == n.ShareReportId && r.State == ImportState.Discarded)).ExecuteDeleteAsync(ct);
         // A file several drafts read goes once none of them is left.
-        await scope.ServiceProvider.GetRequiredService<ProsperaDbContext>().Database.ExecuteSqlAsync(
-            $"DELETE FROM import_files WHERE NOT EXISTS (SELECT 1 FROM imports WHERE imports.group_id = import_files.id AND imports.state = 'Draft')", ct);
+        await db.ImportFiles.Where(f => !db.Imports.Any(i => i.GroupId == f.Id && i.State == ImportState.Draft)).ExecuteDeleteAsync(ct);
     }
 }

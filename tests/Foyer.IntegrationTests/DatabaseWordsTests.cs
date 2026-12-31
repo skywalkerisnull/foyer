@@ -165,4 +165,31 @@ public sealed class DatabaseWordsTests(Services services)
         await b.CommitAsync(Ct);
         await alone;
     }
+
+    [Fact]
+    public async Task A_table_that_is_held_is_read_and_not_written_and_a_wait_has_an_end()
+    {
+        var database = await MadeAsync();
+        await using var one = new Ticks(database);
+        await using var two = new Ticks(database);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => one.HoldTableAsync<Tick>(Ct));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => one.WaitAtMostAsync(TimeSpan.FromSeconds(1), Ct));
+        await using var a = await one.Database.BeginTransactionAsync(Ct);
+        await one.HoldTableAsync<Tick>(Ct);
+        await using (await two.Database.BeginTransactionAsync(Ct))
+        {
+            await two.WaitAtMostAsync(TimeSpan.FromMilliseconds(200), Ct);
+            Assert.Empty(await two.Set<Tick>().ToListAsync(Ct));
+            var over = await Record.ExceptionAsync(() => two.HoldTableAsync<Tick>(Ct));
+            Assert.Equal(PostgresErrorCodes.LockNotAvailable, Assert.IsType<PostgresException>(over).SqlState);
+        }
+
+        // The wait was that transaction's, and what was held is let go with its own.
+        await using var b = await two.Database.BeginTransactionAsync(Ct);
+        var held = two.HoldTableAsync<Tick>(Ct);
+        await Task.Delay(400, Ct);
+        Assert.False(held.IsCompleted);
+        await a.CommitAsync(Ct);
+        await held;
+    }
 }

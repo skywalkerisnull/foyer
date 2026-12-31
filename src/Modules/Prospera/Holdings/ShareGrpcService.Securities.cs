@@ -298,7 +298,7 @@ public sealed partial class ShareGrpcService
 
     private async Task<SecurityEntity> LockSecurityAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM securities WHERE id = {id} FOR UPDATE", ct);
+        await db.Securities.Where(x => x.Id == id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.Securities.SingleOrDefaultAsync(s => s.Id == id, ct) ?? throw RpcErrors.NotFound("Security");
     }
 

@@ -248,7 +248,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         read.ThrowIfInvalid();
 
         // One at a time, so two people adding the same name at once don't both find it free.
-        await db.Database.ExecuteSqlAsync($"LOCK TABLE categories IN SHARE ROW EXCLUSIVE MODE", ct);
+        await db.HoldTableAsync<CategoryEntity>(ct);
         if (await db.Categories.AnyAsync(c => c.Id != category.Id && c.Kind == kind && c.Group.ToUpper() == group.ToUpper() && c.Name.ToUpper() == name.ToUpper(), ct))
         {
             throw RpcErrors.Invalid("name", "This group already has a category with this name. It may be archived.");
@@ -257,7 +257,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
         if (category.Version != 0 && category.Kind != kind)
         {
             // Whatever is being saved with it finishes first, so that it is seen here.
-            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM categories WHERE id = {category.Id} FOR UPDATE", ct);
+            await db.Categories.Where(x => x.Id == category.Id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
             if (await IsInUseAsync(category.Id, ct)) throw RpcErrors.Invalid("kind", "This category is in use, so its kind can't change. Make a new category instead.");
         }
 
@@ -265,7 +265,7 @@ public sealed class CategoryGrpcService(ProsperaDbContext db, CurrentPerson curr
     }
 
     /// <summary>One change to the rules' order at a time.</summary>
-    private Task LockRulesAsync(CancellationToken ct) => db.Database.ExecuteSqlAsync($"LOCK TABLE category_rules IN SHARE ROW EXCLUSIVE MODE", ct);
+    private Task LockRulesAsync(CancellationToken ct) => db.HoldTableAsync<CategoryRuleEntity>(ct);
 
     private Task<List<CategoryRuleEntity>> OrderedRulesAsync(CancellationToken ct) => db.CategoryRules.OrderBy(r => r.Position).ThenBy(r => r.Id).ToListAsync(ct);
 

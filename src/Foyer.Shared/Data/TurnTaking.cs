@@ -1,4 +1,7 @@
+using System.Globalization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Foyer;
 
@@ -16,6 +19,27 @@ public static class TurnTaking
     {
         Started(db);
         return db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared(hashtextextended({name}, 0))", ct);
+    }
+
+    /// <summary>Holds a whole table until the transaction ends: others still read it, and nobody writes to it. For a rule about every row, where the row that would break it isn't there yet to hold.</summary>
+    public static Task HoldTableAsync<T>(this DbContext db, CancellationToken ct) where T : class
+    {
+        Started(db);
+        var type = db.Model.FindEntityType(typeof(T)) ?? throw new InvalidOperationException($"{typeof(T).Name} isn't in {db.GetType().Name}.");
+        var table = db.GetService<ISqlGenerationHelper>().DelimitIdentifier(type.GetTableName() ?? throw new NotSupportedException($"{typeof(T).Name} isn't a table."), type.GetSchema());
+#pragma warning disable EF1002 // The table's name, from the model.
+        return db.Database.ExecuteSqlRawAsync($"LOCK TABLE {table} IN SHARE ROW EXCLUSIVE MODE", ct);
+#pragma warning restore EF1002
+    }
+
+    /// <summary>The longest it waits for any row, table or turn, until the transaction ends. After that PostgreSQL gives up with <c>LockNotAvailable</c>.</summary>
+    public static Task WaitAtMostAsync(this DbContext db, TimeSpan longest, CancellationToken ct)
+    {
+        Started(db);
+        // Nought would be for ever.
+        ArgumentOutOfRangeException.ThrowIfLessThan(longest, TimeSpan.FromMilliseconds(1));
+        var wait = ((int)longest.TotalMilliseconds).ToString(CultureInfo.InvariantCulture);
+        return db.Database.ExecuteSqlAsync($"SELECT set_config('lock_timeout', {wait}, true)", ct);
     }
 
     private static void Started(DbContext db)

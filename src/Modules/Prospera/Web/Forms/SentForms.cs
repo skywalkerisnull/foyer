@@ -78,7 +78,7 @@ internal sealed class SentForms(IServiceScopeFactory scopes, TimeProvider clock,
 
             // Nothing changes when another server got there first. Not given up once begun: it would look like work that was cut short.
             var claimed = before is null
-                ? await db.Database.ExecuteSqlAsync($"INSERT INTO sent_forms (person_id, id, content, is_done, at) VALUES ({person}, {id}, {content}, false, {now}) ON CONFLICT DO NOTHING", CancellationToken.None)
+                ? await db.InsertMissingAsync(new SentFormEntity { PersonId = person, Id = id, Content = content, At = now }, CancellationToken.None)
                 : await db.SentForms.Where(s => s.PersonId == person && s.Id == id && s.Content == before.Content && s.IsDone == before.IsDone)
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.Content, content).SetProperty(x => x.IsDone, false).SetProperty(x => x.At, now), CancellationToken.None);
             claim.IsUnsure = claimed == 0;

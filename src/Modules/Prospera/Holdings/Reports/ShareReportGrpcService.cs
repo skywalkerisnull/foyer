@@ -128,11 +128,7 @@ public sealed partial class ShareReportGrpcService(
 
         read.ThrowIfInvalid();
         // In one order, so two people who answer at once don't wait for each other.
-        foreach (var (word, meaning) in request.Answers.Select(a => (a.Word.ToUpperInvariant(), a.Kind.ToString())).OrderBy(a => a.Item1, StringComparer.Ordinal))
-        {
-            await db.Database.ExecuteSqlAsync($"INSERT INTO movement_words (word, meaning) VALUES ({word}, {meaning}) ON CONFLICT (word) DO UPDATE SET meaning = EXCLUDED.meaning", ct);
-        }
-
+        await db.UpsertAllAsync(request.Answers.Select(a => new MovementWordEntity { Word = a.Word.ToUpperInvariant(), Meaning = a.Kind }).OrderBy(w => w.Word, StringComparer.Ordinal), ct);
         await transaction.CommitAsync(ct);
         return new();
     }
@@ -154,7 +150,7 @@ public sealed partial class ShareReportGrpcService(
         // Planned again once nobody else can change the account or these securities.
         var file = await ReadAsync(report, ct);
         var locked = await MatchedAsync(file, ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM securities WHERE id = ANY({locked}) ORDER BY id FOR UPDATE", ct);
+        await db.Securities.Where(x => locked.Contains(x.Id)).OrderBy(x => x.Id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
         var (shares, message) = await PlanAsync(report, ct);
         if (request.PlanToken != message.PlanToken || shares.Any(s => s.Id is { } known && !locked.Contains(known))) throw RpcErrors.Stale();
         if (ReportAnswer.Refusal(shares, request, message.IsOtherBrokerAccount) is var (field, why)) throw RpcErrors.Invalid(field, why);
@@ -222,24 +218,17 @@ public sealed partial class ShareReportGrpcService(
         var me = await current.RequireAsync(ct);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         // Those that may be handed something are locked with it, in one order, before the account.
-        var locked = await db.Database.SqlQuery<Guid>(
-            $"""
-            SELECT id AS "Value" FROM share_reports
-            WHERE id = {id} OR (state = 'Confirmed' AND id IN (
-                SELECT r.share_report_id FROM share_report_recognised r
-                LEFT JOIN holding_entries e ON e.id = r.entry_id
-                LEFT JOIN security_prices p ON p.security_id = r.security_id AND p.date = r.price_date
-                LEFT JOIN securities s ON s.id = r.security_id
-                WHERE e.share_report_id = {id} OR p.share_report_id = {id} OR s.share_report_id = {id}))
-            ORDER BY id FOR NO KEY UPDATE
-            """).ToListAsync(ct);
+        var locked = await db.ShareReports.Where(r => r.Id == id || (r.State == ImportState.Confirmed && db.ShareReportRecognised.Any(k => k.ShareReportId == r.Id
+                && (db.HoldingEntries.Any(e => e.Id == k.EntryId && e.ShareReportId == id) || db.SecurityPrices.Any(p => p.SecurityId == k.SecurityId && p.Date == k.PriceDate && p.ShareReportId == id)
+                    || db.Securities.Any(s => s.Id == k.SecurityId && s.ShareReportId == id)))))
+            .OrderBy(r => r.Id).ForNoKeyUpdate().Select(r => r.Id).ToListAsync(ct);
         var report = await LockAsync(id, ct);
         if (report.State == ImportState.Undone) return new() { Report = ToMessage(report) };
         if (report.State != ImportState.Confirmed) throw RpcErrors.Precondition("Only a report that was brought in can be taken out.");
         var account = (await db.LockAccountAsync(report.AccountId!.Value, ct)).RequireOpen();
         var ids = await db.HoldingEntries.Where(e => e.ShareReportId == id).Select(e => e.SecurityId)
             .Union(db.SecurityPrices.Where(p => p.ShareReportId == id).Select(p => p.SecurityId)).Union(db.Securities.Where(s => s.ShareReportId == id).Select(s => s.Id)).ToArrayAsync(ct);
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM securities WHERE id = ANY({ids}) ORDER BY id FOR UPDATE", ct);
+        await db.Securities.Where(x => ids.Contains(x.Id)).OrderBy(x => x.Id).ForUpdate().Select(x => x.Id).ToListAsync(ct);
 
         var (removals, shared) = await RemovalsAsync(id, ids, ct);
         // One confirmed between the two locks isn't held. None can be from here on.
@@ -317,7 +306,7 @@ public sealed partial class ShareReportGrpcService(
     /// <summary>Locks and loads a report until the transaction ends. NOT_FOUND when it doesn't exist.</summary>
     private async Task<ShareReportEntity> LockAsync(Guid id, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM share_reports WHERE id = {id} FOR NO KEY UPDATE", ct);
+        await db.ShareReports.Where(x => x.Id == id).ForNoKeyUpdate().Select(x => x.Id).ToListAsync(ct);
         return await db.ShareReports.SingleOrDefaultAsync(r => r.Id == id, ct) ?? throw RpcErrors.NotFound("Report");
     }
 

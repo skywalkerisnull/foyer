@@ -57,7 +57,7 @@ public sealed class WeekStartGrpcService(MiseDbContext db, WeekRule rule, TimePr
         try
         {
             await using var tx = await db.Database.BeginTransactionAsync(ct);
-            await db.Database.ExecuteSqlAsync($"SET LOCAL lock_timeout = '5s'", ct);
+            await db.WaitAtMostAsync(TimeSpan.FromSeconds(5), ct);
             var now = await rule.TakeAsync(db, ct);
             if (now.Number != request.Number) throw RpcErrors.FailedPrecondition("Somebody has just changed this. Look at what would happen now, then choose again.");
             var work = await WorkAsync(now, to, ct);

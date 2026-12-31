@@ -8,53 +8,17 @@ public sealed partial class RawSqlTests
     private static readonly Dictionary<string, string> Kept = new()
     {
         ["Foyer.Host/Infrastructure/BeforeReplaced.cs"] = "a schema's comment is PostgreSQL's own, and no table's",
-        ["Foyer.Shared/Data/TurnTaking.cs"] = "a turn is a PostgreSQL function",
+        ["Foyer.Shared/Data/TurnTaking.cs"] = "turns, whole tables and waits are PostgreSQL's",
         ["Foyer.Shared/Data/Upserts.cs"] = "what the parts use in place of their own",
         ["Foyer.Shared/ModuleDatabase.cs"] = "schemas and the migrations' turn come before any model",
         ["Modules/Feeding.Core/Services/ChangeSignal.cs"] = "LISTEN and NOTIFY, on a connection kept open to hear them",
         ["Modules/Feeding.Module/Api/Kept.cs"] = "how much room the tables take is known only to PostgreSQL",
-        ["Modules/Mise/Plans/WeekStartGrpcService.cs"] = "how long to wait for a lock is PostgreSQL's setting",
+        ["Modules/Prospera/Data/HouseholdVersion.cs"] = "triggers, and which database this is",
+        ["Modules/Prospera/Data/ProsperaDatabase.cs"] = "an extension comes before the model that needs it",
+        ["Modules/Prospera/StartAgain/KeptCopies.cs"] = "copies whole tables, whatever they are, to a schema of their own",
+        ["Modules/Prospera/Transactions/StraightThrough.cs"] = "a window over the rows takes 0.05 s for 60,000 payments; as LINQ it was over a minute",
+        ["Modules/Prospera/Transactions/TransferCandidates.cs"] = "a window over the rows takes 0.1 s for 60,000 payments; as LINQ it was 1 to 40 s",
     };
-
-    // Written before ADR-0021, and to be moved to EF Core. Only ever shorter.
-    private static readonly string[] Owing =
-    [
-        "Modules/Prospera/Accounts/AccountGrpcService.cs",
-        "Modules/Prospera/Assistant/AssistantAgreements.cs",
-        "Modules/Prospera/Auth/RuleQuestion.cs",
-        "Modules/Prospera/Budgets/BudgetGrpcService.WeekStart.cs",
-        "Modules/Prospera/Budgets/BudgetGrpcService.cs",
-        "Modules/Prospera/Budgets/BudgetSetup.cs",
-        "Modules/Prospera/Budgets/WeekRule.cs",
-        "Modules/Prospera/Categories/CategoryGrpcService.cs",
-        "Modules/Prospera/Categories/StarterCategories.cs",
-        "Modules/Prospera/Data/AccountLocks.cs",
-        "Modules/Prospera/Data/HouseholdVersion.cs",
-        "Modules/Prospera/Data/ProsperaDatabase.cs",
-        "Modules/Prospera/Feeds/BankFeedGrpcService.cs",
-        "Modules/Prospera/Feeds/FeedPace.cs",
-        "Modules/Prospera/Feeds/FeedRounds.cs",
-        "Modules/Prospera/Feeds/PendingPayments.cs",
-        "Modules/Prospera/Forecasts/ForecastGrpcService.Details.cs",
-        "Modules/Prospera/Forecasts/ScenarioGrpcService.cs",
-        "Modules/Prospera/Goals/GoalGrpcService.cs",
-        "Modules/Prospera/Holdings/Reports/ShareReportGrpcService.cs",
-        "Modules/Prospera/Holdings/ShareGrpcService.Securities.cs",
-        "Modules/Prospera/Imports/ImportDraftCleaner.cs",
-        "Modules/Prospera/Imports/ImportGrpcService.Feeds.cs",
-        "Modules/Prospera/Imports/ImportGrpcService.Together.cs",
-        "Modules/Prospera/Imports/ImportGrpcService.cs",
-        "Modules/Prospera/Imports/ImportSecrets.cs",
-        "Modules/Prospera/Imports/MovedOpenings.cs",
-        "Modules/Prospera/Recurring/BillReminders.cs",
-        "Modules/Prospera/Recurring/RecurringGrpcService.cs",
-        "Modules/Prospera/StartAgain/KeptCopies.cs",
-        "Modules/Prospera/Transactions/PaymentLinker.cs",
-        "Modules/Prospera/Transactions/StraightThrough.cs",
-        "Modules/Prospera/Transactions/TransactionGrpcService.Learnt.cs",
-        "Modules/Prospera/Transactions/TransferCandidates.cs",
-        "Modules/Prospera/Web/Forms/SentForms.cs",
-    ];
 
     [Fact]
     public void A_part_has_no_sql_of_its_own()
@@ -62,9 +26,9 @@ public sealed partial class RawSqlTests
         var src = Path.Combine(Root(), "src");
         var with = Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(src, f).Replace('\\', '/'))
             .Where(f => !f.Split('/').Any(d => d is "obj" or "bin" or "Migrations") && Sql().IsMatch(File.ReadAllText(Path.Combine(src, f)))).Order(StringComparer.Ordinal).ToList();
-        Assert.Empty(with.Except(Kept.Keys).Except(Owing));
+        Assert.Empty(with.Except(Kept.Keys));
         // One that has none now comes off the list.
-        Assert.Empty(Kept.Keys.Concat(Owing).Except(with));
+        Assert.Empty(Kept.Keys.Except(with));
     }
 
     private static string Root()
