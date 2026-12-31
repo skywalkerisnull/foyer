@@ -419,8 +419,9 @@
     if (Math.abs(at - w.turn) < 24) return;
     if (down) return hideBar();
     if (!w.bar?.isConnected) {
-      w.bar = document.createElement('div');
+      w.bar = document.createElement('nav');
       w.bar.className = 'way-back';
+      w.bar.setAttribute('aria-label', 'Back');
       const again = document.createElement('a'), title = document.createElement('span');
       again.href = link.href;
       again.setAttribute('aria-label', link.getAttribute('aria-label') || link.textContent.trim());
