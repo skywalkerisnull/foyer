@@ -72,9 +72,9 @@ public class SidesAndLeftoversApiTests(MiseFixture fixture)
     public async Task A_planned_meal_of_a_recipe_made_in_batches_is_bought_and_cooked_whole()
     {
         var parent = await fixture.ApiClientAsync("parent");
-        async Task<string> MakeAsync(string amounts, double makes) => (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
+        async Task<string> MakeAsync(string amounts, double makes, int serves = 40) => (await ReadAsync(await parent.PostAsJsonAsync("/mise/v1/recipes", new
         {
-            title = $"Tubs {Guid.NewGuid():N}", servings = 40, amounts, makesQuantity = makes, makesUnit = makes > 0 ? "tubs" : "",
+            title = $"Tubs {Guid.NewGuid():N}", servings = serves, amounts, makesQuantity = makes, makesUnit = makes > 0 ? "tubs" : "",
             ingredients = new[] { new { name = $"cream{Guid.NewGuid():N}", quantity = 40.0, unit = "ml" } }, method = new object[] { new { text = "Churn." } },
         }, Ct)))["id"]!.GetValue<string>();
         async Task<JsonNode> PlanAsync(string recipeId, string date) =>
@@ -85,7 +85,9 @@ public class SidesAndLeftoversApiTests(MiseFixture fixture)
         var whole = await PlanAsync(await MakeAsync("RECIPE_AMOUNTS_UNSPECIFIED", 2), "2031-03-04");
         Assert.Equal(40, whole["servings"]!.GetValue<int>());
         Assert.False(whole["servingsFixed"]?.GetValue<bool>() ?? false);
+        // For who's eating it's the same whatever the recipe serves. How many they are depends on what other tests have added, so 40 is possible.
         var eaters = await PlanAsync(await MakeAsync("RECIPE_AMOUNTS_EATERS", 2), "2031-03-05");
-        Assert.NotEqual(40, eaters["servings"]!.GetValue<int>());
+        var others = await PlanAsync(await MakeAsync("RECIPE_AMOUNTS_EATERS", 2, serves: 90), "2031-03-06");
+        Assert.Equal(eaters["servings"]!.GetValue<int>(), others["servings"]!.GetValue<int>());
     }
 }
