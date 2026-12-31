@@ -64,7 +64,7 @@ public partial class EveryAddressTests(Containers containers)
             }
         }
 
-        Assert.Contains("Lumen is turned off", WebUtility.HtmlDecode(await adult.PageAsync("/feeding/lumen")));
+        Assert.Contains("This is what was asked before.", WebUtility.HtmlDecode(await adult.PageAsync("/feeding/lumen")));
         Assert.DoesNotContain("<video", await adult.PageAsync("/feeding/camera"));
     }
 

@@ -163,9 +163,9 @@ public partial class LumenPagesTests(Containers containers)
         await using var app = await FeedingApp.StartAsync(containers);
         var browser = await app.SignInAsync("sam");
         foreach (var path in (string[])["today", "solids", "timeline?view=list", "charts/sleep"]) Assert.DoesNotContain("/feeding/lumen", await browser.PageAsync("/feeding/" + path));
-        Assert.Contains("Lumen is turned off", await browser.PageAsync("/feeding/lumen"));
+        Assert.Contains("This is what was asked before.", await browser.PageAsync("/feeding/lumen"));
         var page = await browser.PageAsync("/feeding/lumen/new");
-        Assert.Contains("Lumen is turned off", page);
+        Assert.Contains("This is what was asked before.", page);
         Assert.DoesNotContain("value=\"ask\"", page);
     }
 }

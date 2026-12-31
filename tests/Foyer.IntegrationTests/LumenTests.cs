@@ -986,6 +986,6 @@ public class LumenTests(Services services)
 
         Assert.NotEqual("", Seal(page));
         // A part with nothing for Lumen says so.
-        Assert.Contains("can't look in Beta", await alex.GetStringAsync("/lumen?from=beta", Ct));
+        Assert.Contains("can't look in Beta", WebUtility.HtmlDecode(await alex.GetStringAsync("/lumen?from=beta", Ct)));
     }
 }
