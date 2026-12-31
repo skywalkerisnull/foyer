@@ -1,0 +1,71 @@
+<Project>
+  <!-- Lists every package that goes out with Foyer, from what each package says of itself, for the About page. One whose licence has no text in About/licences stops the build:
+       that folder is what's been agreed to. Before adding to it, see that the licence allows selling. -->
+  <UsingTask TaskName="ListPackages" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Assets ParameterType="System.String" Required="true" />
+      <Licences ParameterType="System.String" Required="true" />
+      <To ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Runtime.Serialization.Json" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Using Namespace="System.Xml" />
+      <Using Namespace="System.Xml.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        XElement all;
+        using (var reader = JsonReaderWriterFactory.CreateJsonReader(File.ReadAllBytes(Assets), XmlDictionaryReaderQuotas.Max)) all = XElement.Load(reader);
+        // A name that can't be an element's is kept beside it.
+        Func<XElement, string> name = e => (string)e.Attribute("item") ?? e.Name.LocalName;
+        Func<XElement, string, XElement> of = (e, key) => e == null ? null : e.Elements().FirstOrDefault(c => name(c) == key);
+
+        var resolved = of(all, "targets").Elements().First().Elements().ToDictionary(e => name(e).Split('/')[0], e => e, StringComparer.OrdinalIgnoreCase);
+        var framework = of(of(all, "project"), "frameworks").Elements().First();
+        // What's only for building (PrivateAssets="all") doesn't go out, nor does what only that brought.
+        var next = new Queue<string>((of(framework, "dependencies")?.Elements() ?? Enumerable.Empty<XElement>()).Where(d => (string)of(d, "suppressParent") != "All").Select(name)
+            .Concat(resolved.Where(r => (string)of(r.Value, "type") == "project").Select(r => r.Key)));
+        var goes = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (next.Count > 0)
+        {
+            var id = next.Dequeue();
+            if (!seen.Add(id) || !resolved.TryGetValue(id, out var found)) continue;
+            // By its own spelling: another package may ask for it in other capitals.
+            // One that gives the program nothing and brings nothing is for building too.
+            var gives = new[] { "runtime", "native", "runtimeTargets", "dependencies" }.Any(k => of(found, k)?.Elements().Any(e => !name(e).EndsWith("_._")) == true);
+            if (gives && (string)of(found, "type") == "package") goes[name(found).Split('/')[0]] = name(found).Split('/')[1];
+            foreach (var d in of(found, "dependencies")?.Elements() ?? Enumerable.Empty<XElement>()) next.Enqueue(name(d));
+        }
+
+        var folders = of(all, "packageFolders").Elements().Select(name).ToList();
+        var agreed = new HashSet<string>(Directory.GetFiles(Licences, "*.txt").Select(Path.GetFileNameWithoutExtension));
+        var lines = new List<string>();
+        foreach (var one in goes)
+        {
+            var path = (string)of(of(of(all, "libraries"), one.Key + "/" + one.Value), "path");
+            var nuspec = folders.Select(f => Path.Combine(f, path)).Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.nuspec")).FirstOrDefault();
+            if (nuspec == null) { Log.LogError("{0} {1} has no .nuspec to read its licence from.", one.Key, one.Value); continue; }
+            var said = XDocument.Load(nuspec).Root.Elements().First(e => e.Name.LocalName == "metadata").Elements().GroupBy(e => e.Name.LocalName).ToDictionary(g => g.Key, g => g.First());
+            Func<string, string> says = key => said.TryGetValue(key, out var e) ? Regex.Replace(e.Value, @"\s+", " ").Trim() : "";
+            var licence = said.TryGetValue("license", out var l) && (string)l.Attribute("type") == "expression" ? says("license") : "";
+            if (!agreed.Contains(licence))
+            {
+                Log.LogError("{0} {1} is under {2}, which nobody has agreed to. If it allows selling, put its words in src/Foyer.Host/About/licences.", one.Key, one.Value, licence.Length > 0 ? licence : says("licenseUrl").Length > 0 ? says("licenseUrl") : "a licence it doesn't name");
+                continue;
+            }
+            lines.Add(string.Join("\t", one.Key, one.Value, licence, says("copyright").Length > 0 ? says("copyright") : says("authors"), says("projectUrl")));
+        }
+        if (Log.HasLoggedErrors) return false;
+        var text = string.Join("\n", lines) + "\n";
+        if (!File.Exists(To) || File.ReadAllText(To) != text) File.WriteAllText(To, text);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="ListPackages" BeforeTargets="AssignTargetPaths" DependsOnTargets="ResolvePackageAssets" Condition="'$(DesignTimeBuild)' != 'true'">
+    <ListPackages Assets="$(ProjectAssetsFile)" Licences="$(MSBuildThisFileDirectory)licences" To="$(IntermediateOutputPath)packages.tsv" />
+    <ItemGroup><EmbeddedResource Include="$(IntermediateOutputPath)packages.tsv" LogicalName="packages.tsv" /></ItemGroup>
+  </Target>
+</Project>

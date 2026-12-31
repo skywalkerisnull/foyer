@@ -52,4 +52,5 @@
     <InternalsVisibleTo Include="Mise.UnitTests" />
     <InternalsVisibleTo Include="Mise.IntegrationTests" />
   </ItemGroup>
+  <Import Project="About/Packages.targets" />
 </Project>

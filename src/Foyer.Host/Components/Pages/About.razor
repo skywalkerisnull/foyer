@@ -25,10 +25,21 @@
     <section>
         <h2>Built with</h2>
         <p class="n">Other people's work, shared with everyone. Thank you.</p>
-        <h3>On the server</h3>
-        @foreach (var one in Libraries.Server) { @Row(one) }
-        <h3>On the page</h3>
-        @foreach (var one in Libraries.Pages) { @Row(one) }
+        @foreach (var one in Libraries.Others)
+        {
+            <a class="li" href="@one.Address" rel="noopener noreferrer" target="_blank"><span class="grow"><strong>@one.Name</strong><small>@one.UsedFor</small></span><span class="its">@if (one.Name == ".NET") { <small>@Environment.Version</small> }<small>@one.Licence</small></span></a>
+        }
+        <h3>The @Libraries.Packages.Count packages in the program</h3>
+        <p class="n">Each as it describes itself. Foyer isn't built with one whose licence hasn't been agreed to.</p>
+        @foreach (var (its, packages) in Libraries.Grouped)
+        {
+            <details>
+                <summary><span class="grow"><strong>@its.Name</strong><small>@its.UsedFor</small></span><span class="its"><small>@packages.Count @(packages.Count == 1 ? "package" : "packages")</small><small>@string.Join(", ", packages.Select(p => p.Licence).Distinct())</small></span></summary>
+                <ul>
+                    @foreach (var p in packages) { <li>@if (p.Address.StartsWith("https://", StringComparison.Ordinal)) { <a href="@p.Address" rel="noopener noreferrer" target="_blank">@p.Name</a> } else { @p.Name } @p.Version<small>@p.Holder</small></li> }
+                </ul>
+            </details>
+        }
         <p class="n">Growing figures name their source beside each plant.</p>
         <div class="btns"><a class="btn" href="/about/licences">Read their licences</a></div>
     </section>
@@ -37,8 +48,4 @@
 @code {
     private const string Source = "https://github.com/skywalkerisnull/foyer";
     private static readonly (string Release, string From) running = Libraries.Running();
-
-    private static RenderFragment Row(Library of) => @<a class="li" href="@of.Address" rel="noopener noreferrer" target="_blank">
-        <span class="grow"><strong>@of.Name</strong><small>@of.UsedFor</small></span>
-        <span class="its"><small>@Libraries.Version(of)</small><small>@of.Licence</small></span></a>;
 }
