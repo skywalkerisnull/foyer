@@ -4,6 +4,7 @@ using Feeding.Models.Events;
 using Feeding.Models.Measurements;
 using Feeding.Models.Medications;
 using Feeding.Models.Solids;
+using Foyer;
 using Microsoft.EntityFrameworkCore;
 
 namespace Feeding.Module.Api;
@@ -75,11 +76,8 @@ internal sealed class Clearing(FeedingContext db, DateTime before, int only = 0)
 
         async Task<List<int>> EveryOldAsync<T>() where T : class, IRecord
         {
-            if (!hold) return await All<T>().Where(r => r.IsDeleted && EF.Property<DateTime?>(r, "DeletedAt") < before).Select(r => r.Id).ToListAsync(ct);
-            var table = db.Model.FindEntityType(typeof(T))!.GetTableName();
-#pragma warning disable EF1002 // The table's name is from the model, never from a request; the time is a parameter.
-            return await db.Database.SqlQueryRaw<int>($$"""SELECT "Id" AS "Value" FROM "{{table}}" WHERE "IsDeleted" AND "DeletedAt" < {0} ORDER BY "Id" FOR UPDATE""", before).ToListAsync(ct);
-#pragma warning restore EF1002
+            var old = All<T>().Where(r => r.IsDeleted && EF.Property<DateTime?>(r, "DeletedAt") < before);
+            return await (hold ? old.OrderBy(r => r.Id).ForUpdate() : old).Select(r => r.Id).ToListAsync(ct);
         }
     }
 

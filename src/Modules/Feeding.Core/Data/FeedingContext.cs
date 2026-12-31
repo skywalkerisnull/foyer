@@ -1,3 +1,4 @@
+using Foyer;
 using Microsoft.EntityFrameworkCore;
 using Feeding.Models;
 using Feeding.Models.Measurements;
@@ -19,6 +20,8 @@ public class FeedingContext : DbContext
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
     {
         base.OnConfiguring(optionsBuilder);
+        // Here and not where it's registered, so that no context of this kind, however it was made, asks for a lock and goes without.
+        optionsBuilder.AddInterceptors(RowLockInterceptor.Instance);
         optionsBuilder.ConfigureWarnings(w => 
             w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
     }
@@ -129,7 +132,7 @@ public class FeedingContext : DbContext
     private List<int> NewOf() => [.. ChangeTracker.Entries<IOfABaby>().Where(e => e.State == EntityState.Added).Select(e => e.Entity.BabyId).Distinct()];
 
     /// <summary>The child, if they're not deleted, and kept so until the record is saved: deleting one waits for this, or this for it. The foreign key doesn't see to it, as the row stays.</summary>
-    private IQueryable<int> Held(int baby) => Database.SqlQuery<int>($"SELECT \"Id\" AS \"Value\" FROM \"Babies\" WHERE \"Id\" = {baby} AND NOT \"IsDeleted\" FOR KEY SHARE");
+    private IQueryable<int> Held(int baby) => Babies.IgnoreQueryFilters([FeedingContext.Deleted]).Where(b => b.Id == baby && !b.IsDeleted).ForKeyShare().Select(b => b.Id);
 
     /// <summary>A new record is the child's whom this work is about. One of another child is neither made, changed nor taken away, and none changes hands.</summary>
     private void Stamp()
