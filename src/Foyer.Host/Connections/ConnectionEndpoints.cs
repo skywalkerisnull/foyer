@@ -45,7 +45,7 @@ internal static class ConnectionEndpoints
         {
             var handshake = http.Request.Cookies[Cookie] ?? "";
             var answer = error is not null ? Results.LocalRedirect(Page + (error == "access_denied" ? "" : "?error=" + Uri.EscapeDataString($"{company} didn't connect it. Try again.")))
-                : await SayAsync(service, () => finish(api, handshake, state ?? "", code ?? "", ct));
+                : await SayAsync(service, () => finish(api, handshake, state ?? "", code ?? "", ct), there: "/calendar/calendars");
             // Only now: had the session run out, they come back here after signing in, and still need it.
             http.Response.Cookies.Delete(Cookie, Options());
             return answer;
@@ -54,12 +54,13 @@ internal static class ConnectionEndpoints
 
     private static CookieOptions Options() => new() { HttpOnly = true, Secure = true, SameSite = SameSiteMode.Lax, Path = Page, MaxAge = TimeSpan.FromMinutes(15) };
 
-    private static async Task<IResult> SayAsync(string id, Func<Task> ask, string done = "connected", string? typed = null)
+    /// <param name="there">Where to go when it went well, rather than back to the connections.</param>
+    private static async Task<IResult> SayAsync(string id, Func<Task> ask, string done = "connected", string? typed = null, string there = Page)
     {
         try
         {
             await ask();
-            return Results.LocalRedirect($"{Page}?done={done}&which={Uri.EscapeDataString(id)}");
+            return Results.LocalRedirect($"{there}?done={done}&which={Uri.EscapeDataString(id)}");
         }
         catch (ApiValidationException ex)
         {

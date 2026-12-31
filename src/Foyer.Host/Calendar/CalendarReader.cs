@@ -80,9 +80,19 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
         }
     }
 
+    /// <summary>What a calendar of theirs starts as.</summary>
+    internal static short SharingOf(ISettings settings, string? signIn) => (signIn is null ? HomeSettings.NewCalendarSharing.Of(HomeSettings.NewCalendarSharing.Usual) : settings.Get(HomeSettings.NewCalendarSharing, Whom.Person(signIn))) switch
+    {
+        "everything" => CalendarEntity.Full,
+        "nothing" => CalendarEntity.NotShared,
+        _ => CalendarEntity.Busy,
+    };
+
     private async Task ListAsync(CalendarLink link, Guid person, ConnectionEntity connection, CancellationToken ct)
     {
         var found = (await link.CalendarsAsync(connection, ct)).Select(c => c with { Id = link.Prefix + c.Id }).ToList();
+
+        var chosen = SharingOf(settings, await db.People.Where(p => p.Id == person).Select(p => p.Subject).FirstOrDefaultAsync(ct));
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await StillConnectedAsync(connection, ct)) return;
@@ -90,8 +100,8 @@ internal sealed class CalendarReader(HomeDbContext db, ConnectionStore connectio
         await db.UpsertAllAsync(found.GroupBy(f => f.Id).Select(f => f.Last()).OrderBy(f => f.Id, StringComparer.Ordinal).Select(c => new CalendarEntity
         {
             Id = Guid.CreateVersion7(), PersonId = person, SourceId = c.Id, Name = c.Name, IsMain = c.Main, IsListed = true,
-            // Whose it is can't be told: nothing of it, until they say.
-            Sharing = c.Theirs ? CalendarEntity.Busy : CalendarEntity.NotShared,
+            // As they've said a new one starts; one whose it can't be told, nothing of it until they say. Those there keep their choice.
+            Sharing = c.Theirs ? chosen : CalendarEntity.NotShared,
         }), ct, on: c => new { c.PersonId, c.SourceId }, change: c => new { c.Name, c.IsMain, c.IsListed });
 
         var ids = found.Select(f => f.Id).ToList();

@@ -34,7 +34,9 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
                           join p in db.People on c.PersonId equals p.Id
                           // Only while they're connected, so what they can no longer see to is never on show.
                           where e.StartsAt < to && e.EndsAt >= @from && c.IsListed
-                          select new { Event = e, p.Id, p.Name, Calendar = c.Address != null ? c.Name : "" }).ToListAsync(ct);
+                          select new { Event = e, p.Id, p.Name, Calendar = c.Address != null ? c.Name : "", c.Sharing, c.ReadAt, c.SourceId, Web = c.Address != null, CalendarId = c.Id }).ToListAsync(ct);
+        // Why one says only "Busy" is for whose it is, and nobody else.
+        var me = await MeAsync(context);
         var entries = new List<(int Kind, TimeOnly At, CalendarEntry Entry)>();
         foreach (var k in kept)
         {
@@ -43,11 +45,19 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
             var firstDay = DateOnly.FromDateTime(starts);
             var lastDay = DateOnly.FromDateTime(ends > starts ? ends.AddTicks(-1) : ends);
             if (lastDay < first || firstDay > last) continue;
-            entries.Add((k.Event.AllDay ? 0 : 1, TimeOnly.FromDateTime(starts), new()
+            var entry = new CalendarEntry
             {
                 FirstDay = Say(firstDay), LastDay = Say(lastDay), Title = k.Event.Title ?? "", Detail = k.Event.Place ?? "", PersonId = k.Id.ToString(), PersonName = k.Name, CalendarName = k.Calendar,
                 StartTime = k.Event.AllDay ? null : k.Event.StartsAt.ToTimestamp(), EndTime = k.Event.AllDay ? null : k.Event.EndsAt.ToTimestamp(),
-            }));
+            };
+            if (k.Id == me && Hidden(k.Sharing, k.ReadAt, k.Event.Title) is not CalendarHidden.Unspecified and var why)
+            {
+                entry.Hidden = why;
+                if (why == CalendarHidden.ByChoice) entry.CalendarId = k.CalendarId.ToString();
+                else entry.PrivateIn = k.Web ? "" : k.SourceId.StartsWith(ConnectionStore.GooglePrefix, StringComparison.Ordinal) ? "Google" : "Outlook";
+            }
+
+            entries.Add((k.Event.AllDay ? 0 : 1, TimeOnly.FromDateTime(starts), entry));
         }
 
         var parts = await asked;
@@ -179,6 +189,11 @@ internal sealed class CalendarGrpcService(HomeDbContext db, ConnectionStore conn
 
     private async Task<Guid?> MeAsync(ServerCallContext context) => PeopleRules.Read(context.GetHttpContext().User) is { } signIn
         ? await db.People.Where(p => p.Subject == signIn.Subject).Select(p => (Guid?)p.Id).FirstOrDefaultAsync(context.CancellationToken) : null;
+
+    /// <summary>Shared in full and read as it is now, only something marked private has no title. Until it's been read again, nothing is said.</summary>
+    internal static CalendarHidden Hidden(short sharing, DateTimeOffset? readAt, string? title) => title is not null ? CalendarHidden.Unspecified
+        : sharing == CalendarEntity.Busy ? CalendarHidden.ByChoice
+        : sharing == CalendarEntity.Full && readAt is not null ? CalendarHidden.Private : CalendarHidden.Unspecified;
 
     private static string? Of(CalendarEntity c) => c.Address is not null ? null : c.SourceId.StartsWith(ConnectionStore.GooglePrefix, StringComparison.Ordinal) ? ConnectionStore.Google : ConnectionStore.Microsoft365;
 

@@ -24,6 +24,9 @@ Meals, bills and jobs belong beside appointments, school and work, in one place.
   declined and cancelled events are left out. Their source ids begin `google:`, which tells the two services' apart without a column. When Google says to slow down, the
   connection is left alone for longer each time.
 
+- **"Busy" says why to its owner, and to nobody else** (1 January 2027): by their choice, with a link to change it, or marked private where it's kept. Connecting a service
+  lands on that choice, and what a new calendar starts as is each person's setting, "Only when I'm busy" unless they say otherwise.
+
 ### Calendars by their address
 
 A school, a club, Google and Apple give a calendar an address on the web (iCalendar), and Foyer reads it. Anyone may add their own, ten at most.

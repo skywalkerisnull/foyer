@@ -11,7 +11,7 @@
         {
             <span class="av sm" style="--c:var(--k);@one.Colours" aria-hidden="true">@(CalendarLook.Whose(e) is { Length: > 0 } n ? char.ToUpperInvariant(n[0]) : "")</span>
         }
-        <span class="grow"><strong>@CalendarLook.Name(e)</strong><small>@string.Join(" · ", new[] { CalendarLook.When(one, Day), CalendarLook.Whose(e), e.Detail }.Where(s => s.Length > 0))</small></span>
+        <span class="grow"><strong>@CalendarLook.Name(e)</strong><small>@string.Join(" · ", new[] { CalendarLook.When(one, Day), CalendarLook.Whose(e), e.Detail }.Where(s => s.Length > 0))</small><CalendarWhy Of="e" /></span>
         @if (e.Path.StartsWith('/'))
         {
             <a href="@e.Path" aria-label="Look: @e.Title">Look</a>

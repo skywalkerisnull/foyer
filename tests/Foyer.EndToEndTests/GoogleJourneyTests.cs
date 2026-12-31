@@ -49,10 +49,13 @@ public class GoogleJourneyTests(Services services, Browser browser)
         await using var _ = foyer;
         await page.GotoAsync(foyer.Address + "connections");
         await page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" }).ClickAsync();
-        await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("Google Calendar is connected.");
-        await Expect(page.GetByText("alex@example.com")).ToBeVisibleAsync();
+        // Straight to the choice, with it ready.
+        await Expect(page.GetByText("Google Calendar is connected.")).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToBeFocusedAsync();
 
-        await page.GotoAsync(foyer.Address + "calendar/calendars");
+        // Left at busy, the calendar says why, and leads back to the choice.
+        await page.GotoAsync(foyer.Address + "calendar?view=list");
+        await page.GetByRole(AriaRole.Link, new() { Name = "Only you can change this: show what's on" }).First.ClickAsync();
         await page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" }).SelectOptionAsync("Everything");
         await page.GetByRole(AriaRole.Button, new() { Name = "Save Calendar" }).ClickAsync();
         await Expect(page.GetByRole(AriaRole.Combobox, new() { Name = "Calendar" })).ToHaveValueAsync("3");
@@ -86,10 +89,10 @@ public class GoogleJourneyTests(Services services, Browser browser)
                 await page.GotoAsync(foyer.Address + "connections");
                 await TakeAsync("connections");
                 await page.GetByRole(AriaRole.Button, new() { Name = "Connect Google Calendar" }).ClickAsync();
-                await Expect(page.GetByRole(AriaRole.Status)).ToContainTextAsync("is connected");
-                await TakeAsync("connections-connected");
-                await page.GotoAsync(foyer.Address + "calendar/calendars");
+                await Expect(page.GetByText("Google Calendar is connected.")).ToBeVisibleAsync();
                 await TakeAsync("your-calendars");
+                await page.GotoAsync(foyer.Address + "calendar?view=list");
+                await TakeAsync("calendar-busy");
                 await page.GotoAsync(foyer.Address + "calendar");
                 await TakeAsync("calendar");
                 await page.Context.CloseAsync();

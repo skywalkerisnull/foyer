@@ -89,6 +89,20 @@ message CalendarEntry {
   string path = 10;
   // The calendar's name, for one added by its address: a school's isn't anybody's in particular. Empty for others.
   string calendar_name = 11;
+  // Why it says only that they're busy, told only to whose it is. Unspecified for everyone else, and when there's nothing to say.
+  CalendarHidden hidden = 12;
+  // Their calendar it's in, when it was their choice: where they can change it.
+  string calendar_id = 13;
+  // Where it was marked private, like "Outlook" or "Google". Empty for one from the web.
+  string private_in = 14;
+}
+
+enum CalendarHidden {
+  CALENDAR_HIDDEN_UNSPECIFIED = 0;
+  // They share only when they're busy from that calendar.
+  CALENDAR_HIDDEN_BY_CHOICE = 1;
+  // It was marked private where it's kept, so it stays busy whatever is chosen.
+  CALENDAR_HIDDEN_PRIVATE = 2;
 }
 
 // Someone with a calendar that hasn't been read lately: what's shown of theirs is as it was then, or isn't all there yet.
