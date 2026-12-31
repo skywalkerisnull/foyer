@@ -84,7 +84,8 @@ internal sealed class ChartGrpcService(Records records, BabyProfileService profi
             day.Feeds++;
             day.EbmMl += ebm ?? 0;
             day.FormulaMl += formula ?? 0;
-            if (odd.Length + strange.Length > 0) day.UnreadableFeeds++; else if (ebm is null || formula is null) day.UnmeasuredFeeds++;
+            if (e.OtherMilkFoodId != null) (day.OtherMilkFeeds, day.OtherMilkMl) = (day.OtherMilkFeeds + 1, day.OtherMilkMl + (e.OtherMilkMl ?? 0));
+            if (odd.Length + strange.Length > 0) day.UnreadableFeeds++; else if (ebm is null || formula is null || e.OtherMilkFoodId != null && e.OtherMilkMl is null) day.UnmeasuredFeeds++;
             if (e.IsBF) day.BreastFeeds++;
             if (e.IsEBM) day.EbmFeeds++;
             if (e.IsIF) day.FormulaFeeds++;

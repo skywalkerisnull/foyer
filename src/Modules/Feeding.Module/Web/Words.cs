@@ -11,7 +11,8 @@ internal static class Words
     public static string Of(Feed f) => List(
         f.Breast ? f.HasBreastMinutes ? $"Breast {f.BreastMinutes} min" : "Breast" : "",
         f.Ebm ? $"Expressed {Amount(f.HasEbmMl ? f.EbmMl : null, f.EbmNote)}".TrimEnd() : "",
-        f.Formula ? $"Formula {Amount(f.HasFormulaMl ? f.FormulaMl : null, f.FormulaNote)}".TrimEnd() : "");
+        f.Formula ? $"Formula {Amount(f.HasFormulaMl ? f.FormulaMl : null, f.FormulaNote)}".TrimEnd() : "",
+        f.HasOtherMilkFoodId ? $"{(f.OtherMilk.Length > 0 ? f.OtherMilk : "Other milk")} {Amount(f.HasOtherMilkMl ? f.OtherMilkMl : null, "")}".TrimEnd() : "");
 
     public static string Of(Nappy n) => List(n.Wet == NappySize.Unspecified ? "" : $"Wet {Size(n.Wet)}".TrimEnd(), n.Dirty == NappySize.Unspecified ? "" : $"Dirty {Size(n.Dirty)}".TrimEnd());
 

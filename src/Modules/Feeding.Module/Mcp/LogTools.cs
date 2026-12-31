@@ -25,13 +25,15 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [Rpc("CreateFeed", "GetDoseCheck", "ListBabies")]
     [McpServerTool(Name = "log_feed", Title = "Log a feed", Destructive = false, OpenWorld = false)]
     [AsksFirst(Says = nameof(SaysFeed))]
-    [Description("Logs a feed: breast, expressed milk (ebm), formula, or more than one. An amount or minutes is enough to say which. Vitamin D is ticked on the feed it was given with, and asks first when it was too soon for the medicine of that name. One in the last five minutes also ends a sleep that's under way.")]
+    [Description("Logs a feed: breast, expressed milk (ebm), formula, another milk (a food from list_milks), or more than one. Which of these a home offers, and whether it asks for minutes, is its choice: a refusal says so. Never guess an amount or minutes. An amount or minutes is enough to say which. Vitamin D is ticked on the feed it was given with, and asks first when it was too soon for the medicine of that name. One in the last five minutes also ends a sleep that's under way.")]
     public async Task<string> Feed(int? breastMinutes = null, int? ebmMl = null, int? formulaMl = null, [Description("For a breastfeed without minutes.")] bool breast = false, [Description("For expressed milk without an amount.")] bool ebm = false,
-        [Description("For formula without an amount.")] bool formula = false, bool vitaminD = false, [Description(Attached)] string? attachment = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+        [Description("For formula without an amount.")] bool formula = false, bool vitaminD = false, [Description(Attached)] string? attachment = null, string? notes = null, [Description(When), NowIfLeftOut] string? time = null, [Description(Telling.Once)] string? clientId = null, [Description(Telling.Child)] string? child = null,
+        [Description(OtherMilk)] int? otherMilkFoodId = null, int? otherMilkMl = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));
         var feed = new Feed { ClientId = Telling.IdOr(clientId), Time = tell.At(time), Breast = breast, Ebm = ebm, Formula = formula, VitaminD = vitaminD };
         Fill(feed, breastMinutes, ebmMl, formulaMl, attachment, notes);
+        Pour(feed, otherMilkFoodId, otherMilkMl);
         return tell.Of(await api.AddAsync(feed, ct, onlyIfDue: vitaminD && (await api.VitaminDCheckAsync(feed.Time?.ToDateTime(), ct)).Fine));
     }
 
@@ -50,7 +52,8 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     [AsksFirst(Says = nameof(SaysChangeFeed))]
     [Description("Changes a feed. Vitamin D ticked now, or moved with it, asks first when that's too soon for the medicine of that name. Only what's given changes.")]
     public async Task<string> ChangeFeed([Description(Id)] int id, int? breastMinutes = null, int? ebmMl = null, int? formulaMl = null, bool? breast = null, bool? ebm = null, bool? formula = null, bool? vitaminD = null,
-        [Description(Attached)] string? attachment = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, [Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+        [Description(Attached)] string? attachment = null, [Description(Notes)] string? notes = null, [Description(NewWhen)] string? time = null, [Description(Telling.Child)] string? child = null,
+        [Description(OtherMilk)] int? otherMilkFoodId = null, int? otherMilkMl = null, [Description("False takes the other milk off it.")] bool? otherMilk = null, CancellationToken ct = default)
     {
         using var whose = tell.Only(await tell.ChildAsync(child));
         return tell.Of(await tell.ChangeAsync<Feed>("feed", id, f =>
@@ -66,7 +69,14 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
 
             if (ebm == false) f.ClearEbmMl();
             if (formula == false) f.ClearFormulaMl();
+            if (otherMilk == false)
+            {
+                f.ClearOtherMilkFoodId();
+                f.ClearOtherMilkMl();
+            }
+
             Fill(f, breastMinutes, ebmMl, formulaMl, attachment, notes);
+            Pour(f, otherMilkFoodId, otherMilkMl);
         }, ct));
     }
 
@@ -84,6 +94,14 @@ internal sealed class LogTools(FeedingClient api, Telling tell)
     {
         var check = await api.VitaminDCheckAsync(time.ToDateTime(), ct, but: id);
         return check.Fine ? null : tell.Say($"Change a {what} to one with vitamin D, given at {tell.Said(time)}. {tell.Against(check)}");
+    }
+
+    private const string OtherMilk = "The food of a milk that isn't breast milk or formula, from list_milks. It counts as having that food.";
+
+    private static void Pour(Feed f, int? food, int? ml)
+    {
+        if (food is { } milk) f.OtherMilkFoodId = milk;
+        if (ml is { } poured) f.OtherMilkMl = poured;
     }
 
     private static void Fill(Feed f, int? breastMinutes, int? ebmMl, int? formulaMl, string? attachment, string? notes)

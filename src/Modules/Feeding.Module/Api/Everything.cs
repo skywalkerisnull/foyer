@@ -116,7 +116,11 @@ internal static class Everything
     };
 
     /// <summary>What a file has, each with how to tell whether it's there already.</summary>
-    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut, IReadOnlyList<ImportProblem> Problems, IReadOnlyList<string> Warnings);
+    public sealed record Contents(IReadOnlyList<FeedingEntry> Feeds, IReadOnlyList<BaseMeasurement> Measurements, IReadOnlyList<SleepSession> Sleeps, IReadOnlyList<BabyEvent> Events, IReadOnlyList<Had> Medicines, IReadOnlyList<string> LeftOut, IReadOnlyList<ImportProblem> Problems, IReadOnlyList<string> Warnings)
+    {
+        /// <summary>What the file calls the food of each other milk, by the file's own number for it.</summary>
+        public IReadOnlyDictionary<int, string> Milks { get; init; } = new Dictionary<int, string>();
+    }
 
     /// <summary>What's said of a medicine for the child, which is known here by its name: its number is the other household's.</summary>
     public sealed record Had(string Medicine, MedicineForBaby Row);
@@ -169,11 +173,15 @@ internal static class Everything
         var events = Rows<BabyEvent>("events", "Events", e => e.OccurredAt, (e, t) => e.OccurredAt = t, e => string.IsNullOrWhiteSpace(e.Title) ? "It has no title" : e.Title.Length > 160 || e.Notes?.Length > 2000 ? "It has too many words" : null).ToList();
         var leftOut = LeftOut.Where(l => root.TryGetProperty(l.Key, out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() > 0).Select(l => l.Value).ToList();
         var medicines = Medicines();
+
+        Dictionary<int, string> Milks() => !root.TryGetProperty("foods", out var all) || all.ValueKind != JsonValueKind.Array ? []
+            : all.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.Object).Select(f => (Id: Said(f, "id"), Name: Said(f, "name")))
+                .Where(f => f.Id is { ValueKind: JsonValueKind.Number } && f.Name is { ValueKind: JsonValueKind.String }).GroupBy(f => f.Id!.Value.GetInt32()).ToDictionary(g => g.Key, g => g.First().Name!.Value.GetString()!);
         if (others > 0) leftOut.Add($"{others} {(others == 1 ? "record" : "records")} of another child");
         if (sleeps.RemoveAll(s => s.EndTime is null) is > 0 and var open) leftOut.Add(open == 1 ? "1 sleep that hasn't ended" : $"{open} sleeps that haven't ended");
         List<string> warnings = unsure is null ? [] : [unsure];
         if (rooms.Count > 0) warnings.Add($"The room can't have been as {(rooms.Count == 1 ? $"row {rooms[0]}" : $"rows {Web.Words.And([.. rooms.Select(n => $"{n}")])}")} of the temperatures {(rooms.Count == 1 ? "says" : "say")}. The baby's own is brought in without it, so put the room's right in the file first, or on the timeline afterwards.");
-        return new(feeds, measurements, sleeps, events, medicines, leftOut, bad, warnings);
+        return new(feeds, measurements, sleeps, events, medicines, leftOut, bad, warnings) { Milks = Milks() };
 
         // Null when it's all of one child.
         int? Theirs()

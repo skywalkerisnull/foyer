@@ -88,6 +88,8 @@ message Baby {
   bool details_lost = 12;
   // Output only.
   bool deleted = 13;
+  // The food of the other milk this child is usually given. Left out when updating: as it was. 0: none chosen.
+  optional int32 usual_milk_food_id = 14;
 }
 
 message GetBabyRequest { int32 baby_id = 1; }

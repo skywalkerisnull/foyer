@@ -1,3 +1,5 @@
+@inject FeedingClient Api
+@inject Uses Uses
 <LogShell Name="baby" Cancel="false">
     <Field Name="name" Label="Name" Max="60" />
     <Field Name="birth_date" Label="Date of birth" Type="date" Hint="Ages, the formula guide and the growth curves come from it." />
@@ -6,4 +8,38 @@
     <Field Name="birth_weight_g" Label="Weight at birth, g" Unit="g" Max="8" />
     <Field Name="birth_length_cm" Label="Length at birth, cm" Unit="cm" Max="8" />
     <Field Name="notes" Label="Allergies, conditions and notes" Long="true" Max="2000" />
+    @if (milks is { Milks.Count: > 0 })
+    {
+        <div class="field">
+            <label for="usual_milk_food_id">Usual other milk</label>
+            <select class="box" id="usual_milk_food_id" name="usual_milk_food_id">
+                @foreach (var milk in milks.Milks)
+                {
+                    <option value="@milk.FoodId" selected="@(Of.Posted["usual_milk_food_id"] == $"{milk.FoodId}" || Of.Posted["usual_milk_food_id"].Length == 0 && milk.FoodId == milks.UsualFoodId)">@milk.Name@(milk.Warning.Length > 0 ? $" ({milk.Warning})" : "")</option>
+                }
+            </select>
+            @if (milks.UnderOne)
+            {
+                <p class="n">Health advice is not to give cow's milk as the main drink before 12 months.</p>
+            }
+        </div>
+    }
 </LogShell>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    private ListMilksResponse? milks;
+
+    /// <summary>Only where other milk is offered.</summary>
+    protected override async Task OnInitializedAsync()
+    {
+        if (Of.Adding || !Of.On[Switches.OtherMilk] || !Of.On[Switches.Feeds]) return;
+        try
+        {
+            milks = await Api.MilksAsync(default);
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiValidationException)
+        {
+        }
+    }
+}

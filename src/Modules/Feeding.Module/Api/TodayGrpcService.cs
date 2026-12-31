@@ -45,11 +45,13 @@ internal sealed class TodayGrpcService(Records records, MedicationService medici
         };
         if (feeding)
         {
-            answer.LastFeed = lastFeed is null ? null : FeedGrpcService.ToContract(lastFeed);
+            answer.LastFeed = lastFeed is null ? null : (await FeedGrpcService.NamedAsync(db, [FeedGrpcService.ToContract(lastFeed)], ct))[0];
             answer.Feeds = feeds.Count;
             answer.BreastMinutes = feeds.Where(e => e.IsBF).Sum(e => e.BFDurationMinutes ?? 0);
             answer.EbmMl = feeds.Sum(e => Amounts.Read(e.AmountEBM).Ml ?? 0);
             answer.FormulaMl = feeds.Sum(e => Amounts.Read(e.AmountFormula).Ml ?? 0);
+            answer.OtherMilkMl = feeds.Sum(e => e.OtherMilkMl ?? 0);
+            answer.UnmeasuredFeeds = feeds.Count(e => e.IsEBM && Amounts.Read(e.AmountEBM).Ml is null || e.IsIF && Amounts.Read(e.AmountFormula).Ml is null || e.OtherMilkFoodId != null && e.OtherMilkMl is null);
         }
 
         if (changing)

@@ -89,6 +89,8 @@ public sealed class GetFeedsTool : LumenToolBase
             bfMinutes = x.BFDurationMinutes,
             ebmMl = ParseMl(x.AmountEBM),
             formulaMl = ParseMl(x.AmountFormula),
+            otherMilk = x.OtherMilkFoodId is null ? null : x.MilkName,
+            otherMilkMl = x.OtherMilkMl,
             vitaminD = x.VitaminDAdministered,
             wetNappySize = NappySize(x.WetNappies),
             dirtyNappySize = NappySize(x.DirtyNappies),

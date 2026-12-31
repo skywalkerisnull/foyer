@@ -137,7 +137,22 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             answer.Warnings.Add(sent.Warnings);
             answer.Problems.Add(sent.Problems.Take(MostSaid));
             answer.ProblemCount = sent.Problems.Count;
-            await PutAsync("Feeds and nappies", sent.Feeds, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
+            // Another milk is a food, known here by its name: its number is the other household's.
+            var foods = await Names.ReadAsync(db, ct);
+            List<FeedingEntry> visits = [];
+            foreach (var feed in sent.Feeds)
+            {
+                if (feed.OtherMilkFoodId is { } theirs && (feed.OtherMilkFoodId = sent.Milks.TryGetValue(theirs, out var called) ? foods.Food(called)?.Id : null) is null)
+                {
+                    answer.LeftOut.Add($"which milk one feed was of, as there's no food called {(sent.Milks.GetValueOrDefault(theirs) ?? "that")} here");
+                    if (!FeedGrpcService.IsFeed(feed) && !NappyGrpcService.IsNappy(feed)) continue;
+                }
+
+                feed.MilkDay = LocalTimes.DayOf(feed.DateTime, zone);
+                visits.Add(feed);
+            }
+
+            await PutAsync("Feeds and nappies", visits, e => (e.DateTime, e.IsBF, e.IsEBM, e.IsIF, e.OtherMilkFoodId, e.WetNappies is not null, e.DirtyNappies is not null));
             await PutAsync("Measurements", sent.Measurements, m => (m.DateTime, m.MeasurementType));
             await PutAsync("Sleeps", sent.Sleeps, s => s.StartTime);
             await PutAsync("Events", sent.Events, e => (e.OccurredAt, e.Title));
@@ -157,9 +172,10 @@ internal sealed class FileGrpcService(Records records, IDbContextFactory<Feeding
             if (others.Count > 0) table.Warnings.Insert(0, $"This file is about {string.Join(", ", others)}, and nobody here is called that. It would be brought in for {mine}.");
             else if (babies.Count > 1 && !table.EveryRowSays) table.Warnings.Insert(0, $"This file doesn't say whose records these are. They'd be brought in for {mine}.");
             var told = table.Told;
+            foreach (var feed in table.Feeds) feed.MilkDay = LocalTimes.DayOf(feed.DateTime, zone);
             await PutAsync("Feeds and nappies", table.Visits, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF, e.WetNappies is not null, e.DirtyNappies is not null));
             // A feed with a nappy is one record here and a row in each of the tables.
-            await PutAsync("Feeds", table.Feeds, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF), FeedGrpcService.IsFeed);
+            await PutAsync("Feeds", table.Feeds, e => (told(e.DateTime), e.IsBF, e.IsEBM, e.IsIF, e.OtherMilkFoodId), FeedGrpcService.IsFeed);
             await PutAsync("Nappies", table.Nappies, e => (told(e.DateTime), e.WetNappies is not null, e.DirtyNappies is not null), NappyGrpcService.IsNappy);
             await PutAsync("Measurements", table.Measurements, m => (told(m.DateTime), m.MeasurementType));
             await PutAsync("Sleeps", table.Sleeps, s => told(s.StartTime));

@@ -13,23 +13,22 @@
             <button class="btn p" name="ended" value="true">End feed, save <Since At="began" /></button>
         </div>
     }
-    <fieldset aria-describedby="breast-error">
-        <legend>What</legend>
-        <div class="seg">
-            @foreach (var (name, label) in new[] { ("breast", "Breast"), ("ebm", "Expressed"), ("formula", "Formula") }.Where(w => w.Item1 != "formula" || Formula))
-            {
-                <label><input type="checkbox" name="@name" value="true" checked="@Of.Posted.Ticked(name)" /><span><Icon Name="check" />@label</span></label>
-            }
-        </div>
-        <p class="wrong" id="breast-error">@Of.Error("breast")</p>
-    </fieldset>
-    <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
-    <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
-    <Field Name="ebm_ml" Label="Expressed milk, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" Class="if-ebm" Hint="@(Noted("ebm_note") ?? expressed)" Suggest="suggestedExpressed" />
-    @if (Formula)
+    <MilkPicks />
+    @if (Basic)
     {
-    <Field Name="formula_ml" Label="Formula, mL" Step="@Ways.Get(FeedingSettings.AmountStep)" Number="true" Max="4" Class="if-formula" Hint="@(Noted("formula_note") ?? guide)" Suggest="suggested" />
+        <input type="hidden" name="basic" value="1" />
+        @* What a fuller one has that there's no box for: saving leaves it be. *@
+        @if (Kept is { Length: > 0 } kept)
+        {
+            <p class="n">Also recorded: @kept. Saving keeps it, unless its tick is taken off.</p>
+        }
     }
+    else
+    {
+        <Field Name="breast_minutes" Label="Minutes at the breast" Number="true" Max="3" Class="if-breast" Step="1" From="@(began is null ? null : Home.MinutesSince(began).ToString(System.Globalization.CultureInfo.InvariantCulture))" />
+        <Choice Name="attachment" Label="Attachment" Class="if-breast" Options="Attachments" />
+    }
+    <MilkAmounts Guide="@guide" Suggested="suggested" Expressed="@expressed" SuggestedExpressed="suggestedExpressed" />
     @if (VitaminD)
     {
     <div class="vit"><label><input type="checkbox" name="vitamin_d" value="true" checked="@Of.Posted.Ticked("vitamin_d")" aria-describedby="@(given is null ? null : "vitamin-d-now")" /><Icon Name="drop" /><span>Vitamin D given</span></label>
@@ -50,11 +49,20 @@
 
 @code {
     private static readonly IReadOnlyList<(string, string)> Attachments = [("", "Not said"), ("A", "A, good"), ("B", "B, none"), ("C", "C, no suck"), ("D", "D, uncoordinated"), ("E", "E, good rhythm")];
-    /// <summary>Some older amounts are words, and stay unless a number takes their place.</summary>
-    private string? Noted(string field) => Of.Posted[field] is { Length: > 0 } note ? $"Recorded as “{note}”" : null;
     [CascadingParameter] private LogForm Of { get; set; } = null!;
-    /// <summary>Off, it isn't offered. On a feed that has it already it's still shown, so that changing something else doesn't take it off.</summary>
-    private bool Formula => Of.On[Switches.Formula] || Of.Posted.Ticked("formula");
+    private bool Formula => Of.On[Switches.Formula];
+    private bool Basic;
+
+    /// <summary>Read of what it was opened with, as a form that's drawn again has only what it sent.</summary>
+    private string? Kept
+    {
+        get
+        {
+            var was = Of.Posted["breast_minutes"].Length + Of.Posted["attachment"].Length > 0 ? Of.Posted : Of.Posted.Before();
+            return Web.Words.List(was["breast_minutes"] is { Length: > 0 } minutes ? $"{minutes} min at the breast" : "", was["attachment"] is { Length: > 0 } code ? $"attachment {code}" : "");
+        }
+    }
+
     private bool VitaminD => Of.On[Switches.VitaminD] || Of.Posted.Ticked("vitamin_d");
     private string? guide, expressed;
     private int? suggested, suggestedExpressed;
@@ -63,8 +71,26 @@
     /// <summary>When a breastfeed that's still going began.</summary>
     private Timestamp? began;
 
+    private async Task VitaminDAsync()
+    {
+        if (!Of.On[Switches.VitaminD]) return;
+        try
+        {
+            var vitaminD = await Api.VitaminDAsync(Home.Zone.Id, default);
+            given = vitaminD.FeedsToday + vitaminD.DosesToday;
+        }
+        catch (Exception e) when (e is HttpRequestException or ApiValidationException)
+        {
+            // Never in the way of logging a feed.
+        }
+    }
+
     protected override async Task OnInitializedAsync()
     {
+        Basic = Ways.Feeds(await Api.WhoseAsync(), Of.On[Switches.Solids]) != Ways.Full;
+        if (Basic && !Of.Editing) await VitaminDAsync();
+        // Nothing is suggested, and nothing is still going, in the basic one.
+        if (Basic) return;
         if (Of.Editing)
         {
             if (Of.Posted.Ticked("breast") && Of.Posted["breast_minutes"].Length == 0 && Home.Instant(Of.Posted, "date", "time", []) is { } at && Home.MinutesSince(at) is > 0 and <= 600) began = at;
@@ -73,12 +99,7 @@
 
         try
         {
-            if (Of.On[Switches.VitaminD])
-            {
-                var vitaminD = await Api.VitaminDAsync(Home.Zone.Id, default);
-                given = vitaminD.FeedsToday + vitaminD.DosesToday;
-            }
-
+            await VitaminDAsync();
             if (Of.On[Switches.Formula] && await Api.FormulaAsync(null, null, Home.Zone.Id, default) is { State: FormulaGuideState.Ready, Settings.Suggest: true, WeighedTime: { } weighed } found && Home.MinutesSince(weighed) <= 28 * 1440)
                 (guide, suggested, expressed, suggestedExpressed) = ($"The guide is {found.MlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.MlPerFeed, $"The formula guide is {found.ExpressedMlPerFeed} mL a feed, for {Words.Figure(found.WeightKg)} kg", found.ExpressedMlPerFeed);
         }

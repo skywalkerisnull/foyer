@@ -165,13 +165,13 @@ internal sealed partial class ServingGrpcService
         var (isMeal, row) = Parse(id);
         return (isMeal
             ? await db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.Id == row).Select(l => new Moment(l.LoggedAt, l.LogDate, l.MealType, l.IsDeleted ? l.DeletedAt : null)).SingleOrDefaultAsync(ct)
-            : await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.Id == row && l.MealLogId == null).Select(l => new Moment(l.LoggedAt, l.LogDate, l.MealType, l.IsDeleted ? l.DeletedAt : null)).SingleOrDefaultAsync(ct))
+            : await db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Where(l => l.Id == row && l.MealLogId == null && l.OfFeedId == null).Select(l => new Moment(l.LoggedAt, l.LogDate, l.MealType, l.IsDeleted ? l.DeletedAt : null)).SingleOrDefaultAsync(ct))
             ?? throw Problems.NotFound(Whole);
     }
 
     /// <summary>What's there now, or with <paramref name="gone"/> what was deleted at that moment.</summary>
     private static IQueryable<SolidFoodLog> Foods(FeedingContext db, Moment at, DateTime? gone) => db.SolidFoodLogs.IgnoreQueryFilters([FeedingContext.Deleted])
-        .Where(l => l.MealLogId == null && l.LoggedAt == at.Time && l.LogDate == at.Date && l.MealType == at.Meal && ((gone == null && !l.IsDeleted) || (gone != null && l.IsDeleted && l.DeletedAt == gone)));
+        .Where(l => l.MealLogId == null && l.OfFeedId == null && l.LoggedAt == at.Time && l.LogDate == at.Date && l.MealType == at.Meal && ((gone == null && !l.IsDeleted) || (gone != null && l.IsDeleted && l.DeletedAt == gone)));
 
     /// <summary>With the foods in each, but not one that was taken out of it before.</summary>
     private static IQueryable<MealLog> Meals(FeedingContext db, Moment at, DateTime? gone) => db.MealLogs.IgnoreQueryFilters([FeedingContext.Deleted]).Include(l => l.ComponentLogs.Where(c => !c.IsDeleted || c.DeletedAt == gone))

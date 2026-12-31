@@ -27,6 +27,7 @@ else
     {
         var on = await Uses.OfAsync();
         var whose = await Api.WhoseAsync();
-        (kinds, name) = ([.. Ways.ToLog.Where(k => on.Kind(k.Kind) && Ways.Logs(k.Kind, whose))], await Api.NameAsync());
+        var food = Ways.Feeds(whose, on[Switches.Solids]) == Ways.WithFood;
+        (kinds, name) = ([.. Ways.ToLog.Where(k => on.Kind(k.Kind) && Ways.Offers(k.Kind, whose, on)).Select(k => food && k.Kind == "solids" ? (k.Kind, "Food and milk", k.Icon) : k)], await Api.NameAsync());
     }
 }

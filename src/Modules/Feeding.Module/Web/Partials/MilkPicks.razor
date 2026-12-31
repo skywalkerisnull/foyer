@@ -1,0 +1,26 @@
+@inject FeedingClient Api
+@* Which milk. Only those offered, and any a record already has. With one there's no question, so it's ticked and out of sight. *@
+<fieldset aria-describedby="breast-error" hidden="@(One && Of.Error("breast") is null)">
+    <legend>@Legend</legend>
+    <div class="seg">
+        @foreach (var (milk, name, _) in Shown)
+        {
+            <label><input type="checkbox" name="@milk" value="true" checked="@(Of.Posted.Ticked(milk) || milk == Chosen)" /><span><Icon Name="check" />@name</span></label>
+        }
+    </div>
+    <p class="wrong" id="breast-error">@Of.Error("breast")</p>
+</fieldset>
+
+@code {
+    [CascadingParameter] private LogForm Of { get; set; } = null!;
+    [Parameter] public string Legend { get; set; } = "What";
+    /// <summary>A new feed starts with a milk ticked. The line on the food form doesn't: there may have been none.</summary>
+    [Parameter] public bool Starts { get; set; } = true;
+
+    private IReadOnlyList<(string Milk, string Name, string Switch)> Shown => [.. Milks.All.Where(m => Milks.Offered(Of.On).Contains(m.Milk) || Of.Posted.Ticked(m.Milk))];
+    private bool One => Starts && Shown.Count == 1;
+
+    /// <summary>Ticked though nobody has: breast on a new one, or the first offered where that isn't.</summary>
+    private string? Chosen => !Starts || Of.Editing || Of.Errors.Count > 0 || Milks.All.Any(m => m.Milk != Milks.Breast && Of.Posted.Ticked(m.Milk)) || Milks.Offered(Of.On).Contains(Milks.Breast) && Of.Posted.Ticked(Milks.Breast)
+        ? null : Shown[0].Milk;
+}

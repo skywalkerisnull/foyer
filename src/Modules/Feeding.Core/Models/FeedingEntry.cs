@@ -21,7 +21,12 @@ public class FeedingEntry : IMadeOnce, IOfABaby
     public int? OtherMilkMl { get; set; }
 
     /// <summary>The day it was where the family is, for the food's record. Not stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public DateOnly? MilkDay { get; set; }
+
+    /// <summary>What the other milk's food is called, where it's been looked up. Not stored.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? MilkName { get; set; }
 
     public string? SuckingCode { get; set; }
     

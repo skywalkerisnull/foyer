@@ -384,7 +384,7 @@ public sealed partial class ChartMaker(FeedingClient api, Household home, Ways w
         if (allergens.Count > 0)
         {
             foreach (var (start, end) in Askings(first, all[^1].AddDays(6), 91))
-                foreach (var s in await api.ServingsAsync(start, end, ct))
+                foreach (var s in await api.ServingsAsync(start, end, ct, withMilk: true))
                     given[Week(Day(s.Date))] = given.GetValueOrDefault(Week(Day(s.Date))) + s.Foods.Count(f => allergens.Contains(f.FoodId));
         }
 

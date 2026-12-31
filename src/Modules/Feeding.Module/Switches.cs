@@ -10,18 +10,22 @@ namespace Feeding.Module;
 public static class Switches
 {
     public const string Feeds = "feeding.feeds", Nappies = "feeding.nappies", Sleep = "feeding.sleep", Medicines = "feeding.medicines", VitaminD = "feeding.vitamin_d", Measurements = "feeding.measurements",
-        Solids = "feeding.solids", Formula = "feeding.formula", Events = "feeding.events", Room = "feeding.room", Camera = "feeding.camera";
+        Solids = "feeding.solids", Formula = "feeding.formula", Breast = "feeding.breast", Expressed = "feeding.expressed", OtherMilk = "feeding.other_milk", Events = "feeding.events", Room = "feeding.room", Camera = "feeding.camera";
 
     public static IReadOnlyList<Feature> All { get; } =
     [
-        new(Feeds, "Feeds", "Breast and bottle, when the last one was, and their charts.", ForEach: true),
+        new(Feeds, "Feeds", "Breast and bottle, when the last one was, and their charts. Which milks are offered is chosen below.", ForEach: true),
+        // Which milks a new feed offers, one beside the other. Off only stops it being offered: what was given stays seen, counted, charted and corrected.
+        new(Breast, "Breast", "Offered on a feed, with minutes and attachment. Off, past ones are still seen. With every milk off, breast and expressed are offered: to stop feeds, turn Feeds off.", ForEach: true),
+        new(Expressed, "Expressed milk", "Offered on a feed. Off, past ones are still seen.", ForEach: true),
+        new(Formula, "Formula", "Formula on a feed, and the guide to how much, which says it for expressed milk too. What's been given still counts in a feed's amounts.", ForEach: true),
+        new(OtherMilk, "Other milk", "Cow's, soy, oat, goat or another, on a feed. It counts as having that food. Off, past ones are still seen. Health advice is not to give cow's milk as the main drink before 12 months.", On: false, ForEach: true),
         new(Nappies, "Nappies", "Wet and dirty ones, and when the last was. Off, past ones are hidden too. To stop logging them and still see past ones, leave this on and choose under How nappies are logged.", ForEach: true),
         new(Sleep, "Sleep", "Asleep and awake, and the charts of it. A sleep under way isn't ended by turning this off: the next feed or nappy logged ends it, or you can when it's on again.", ForEach: true),
         new(Medicines, "Medicines", "Which there are, how often each may be given, and every dose. You won't see when a dose is due or was last given.", ForEach: true),
         new(VitaminD, "Vitamin D", "Ticked with a feed, and whether it's been given today. You won't be reminded of it.", ForEach: true),
         new(Measurements, "Measurements", "Weight, length, head and temperature, and growth beside the World Health Organization's standards.", ForEach: true),
         new(Solids, "Solids", "Foods, meals, allergens, the plan and reactions. You won't see warnings about foods there's been a reaction to.", ForEach: true),
-        new(Formula, "Formula", "Formula on a feed, and the guide to how much, which says it for expressed milk too. What's been given still counts in a feed's amounts.", ForEach: true),
         new(Events, "Events", "Firsts, falls, illnesses and appointments.", ForEach: true),
         new(Room, "The baby's room", "How warm it is there. You won't see when it's too warm or too cold, and no readings are kept."),
         new(Camera, "Camera", "The baby's room, live. Who may watch is for each person's own page."),

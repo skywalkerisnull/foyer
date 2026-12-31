@@ -98,7 +98,7 @@ public sealed class TimelineDataService
         // Standalone food logs only — meal-component logs are collapsed under
         // their parent MealLog entry below so the timeline shows one row per
         // meal instead of one per ingredient.
-        var logs = await _solids.GetLogsInRangeAsync(fromDate, toDate, includeDeleted, excludeMealComponents: true);
+        var logs = await _solids.GetLogsInRangeAsync(fromDate, toDate, includeDeleted, excludeMealComponents: true, milk: false);
         foreach (var sl in logs)
         {
             entries.Add(new TimelineEntry(

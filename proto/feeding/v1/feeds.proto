@@ -54,13 +54,18 @@ service FeedService {
       response_body: "feed"
     };
   }
+
+  // The foods that are milks, to choose another milk from, and which this child is usually given.
+  rpc ListMilks(ListMilksRequest) returns (ListMilksResponse) {
+    option (google.api.http) = {get: "/v1/milks"};
+  }
 }
 
 message Feed {
   // Set by the server.
   int32 id = 1;
   google.protobuf.Timestamp time = 2;
-  // At least one of these three.
+  // At least one of these three, or another milk below.
   bool breast = 3;
   bool ebm = 4;
   bool formula = 5;
@@ -81,6 +86,12 @@ message Feed {
   string client_id = 16;
   // Read only.
   bool deleted = 17;
+  // A milk that isn't breast milk or formula, such as cow's or soy: one of the foods there are. Having it counts as having that food, for allergens, when it was
+  // last had, first tries and reactions. Its amount is its own, and never counts as formula or expressed milk.
+  optional int32 other_milk_food_id = 18;
+  optional int32 other_milk_ml = 19;
+  // Read only: what that food is called.
+  string other_milk = 20;
 }
 
 message ListFeedsRequest {
@@ -122,3 +133,17 @@ message DeleteFeedRequest { int32 id = 1; int32 baby_id = 2; }
 message DeleteFeedResponse {}
 message RestoreFeedRequest { int32 id = 1; int32 baby_id = 2; }
 message RestoreFeedResponse { Feed feed = 1; }
+message ListMilksRequest { int32 baby_id = 1; }
+message Milk {
+  int32 food_id = 1;
+  string name = 2;
+  // What's been reacted to about it, in words. Empty for nothing, and while Solids is off.
+  string warning = 3;
+}
+message ListMilksResponse {
+  repeated Milk milks = 1;
+  // Of those, the one that's chosen for this child, or cow's milk. 0 without any.
+  int32 usual_food_id = 2;
+  // The child is younger than 12 months, when cow's milk isn't to be the main drink.
+  bool under_one = 3;
+}

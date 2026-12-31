@@ -89,6 +89,16 @@ internal sealed class LookTools(FeedingClient api, Telling tell)
         return string.IsNullOrWhiteSpace(words) ? throw new McpException("Say what to look for.") : tell.List("events", await api.EventsAsync(words.Trim(), ct));
     }
 
+    [NeedsFeature(Switches.Feeds)]
+    [Rpc("ListMilks", "ListBabies")]
+    [McpServerTool(Name = "list_milks", Title = "Other milks", ReadOnly = true, OpenWorld = false)]
+    [Description("The foods that are milks, such as cow's or soy, for a feed's otherMilkFoodId, the one this child is usually given, and what's been reacted to about any of them.")]
+    public async Task<string> Milks([Description(Telling.Child)] string? child = null, CancellationToken ct = default)
+    {
+        using var whose = tell.Only(await tell.ChildAsync(child));
+        return tell.Of(await api.MilksAsync(ct));
+    }
+
     [NeedsFeature(Switches.Room)]
     [Rpc("GetRoom")]
     [McpServerTool(Name = "get_room", Title = "The baby's room now", ReadOnly = true, OpenWorld = false)]

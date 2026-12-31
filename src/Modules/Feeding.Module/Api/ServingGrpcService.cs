@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using Feeding.Contracts.V1;
 using Feeding.Module.Auth;
 using Feeding.Data;
+using Feeding.Models;
 using Feeding.Models.Solids;
 using Feeding.Services;
 using Foyer;
@@ -17,7 +18,7 @@ namespace Feeding.Module.Api;
 
 /// <summary>What was eaten. A food on its own is one kind of row and a meal another, so an id says which.</summary>
 [Authorize(Policy = Policies.Member), NeedsFeature(Switches.Solids)]
-internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features, Ways ways) : ServingService.ServingServiceBase
+internal sealed partial class ServingGrpcService(Records records, IDbContextFactory<FeedingContext> contexts, IRealTimeService changes, IFeatures features, Ways ways, IZones zones) : ServingService.ServingServiceBase
 {
     private const string What = "Serving";
     private const int Most = 40;
@@ -31,7 +32,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
             Servings =
             {
                 await ReadAsync(db.SolidFoodLogs.Where(l => l.LogDate >= first && l.LogDate <= last && (request.ShowDeleted || !l.IsDeleted)),
-                    db.MealLogs.Where(l => l.LogDate >= first && l.LogDate <= last && (request.ShowDeleted || !l.IsDeleted)), context.CancellationToken),
+                    db.MealLogs.Where(l => l.LogDate >= first && l.LogDate <= last && (request.ShowDeleted || !l.IsDeleted)), context.CancellationToken, request.WithMilk),
             },
         };
     }
@@ -56,13 +57,25 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
             {
                 if (left.Count > 0)
                     foreach (var (child, servings) in await MakeAsync(request, id, left, left.Count == children.Count, ct)) made[child] = servings;
-                return new() { Servings = { made[children[0].Id] }, Also = { children.Skip(1).Select(c => new ServingsOfChild { BabyId = c.Id, Servings = { made[c.Id] } }) } };
+                return new() { Milk = await MilkAsync(id, ct), Servings = { made[children[0].Id] }, Also = { children.Skip(1).Select(c => new ServingsOfChild { BabyId = c.Id, Servings = { made[c.Id] } }) } };
             }
             catch (DbUpdateException e) when (again && id is not null && e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
             {
                 // The same one arrived twice at once: what the other made is there now.
             }
         }
+    }
+
+    /// <summary>Which of the rows made from an id is the feed: more than there can be of foods.</summary>
+    private const int MilkRow = 1000;
+
+    private async Task<Feed?> MilkAsync(Guid? id, CancellationToken ct)
+    {
+        if (id is null) return null;
+        var its = (Guid?)Nth(id.Value, MilkRow);
+        await using var db = await contexts.CreateDbContextAsync(ct);
+        var entry = await db.FeedingEntries.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().SingleOrDefaultAsync(e => e.ClientId == its, ct);
+        return entry is null ? null : (await FeedGrpcService.NamedAsync(db, [FeedGrpcService.ToContract(entry)], ct))[0];
     }
 
     /// <summary>What this id made for one child the last time it was sent, deleted since or not.</summary>
@@ -109,6 +122,7 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         var added = Called(request.NewFoods, problems);
         problems.Unless(foodIds.Count + mealIds.Count + added.Count > 0, "food_ids", "Choose what was eaten.");
         problems.Unless(foodIds.Count + mealIds.Count + added.Count <= Most, "food_ids", $"Choose {Most} or fewer.");
+        var milk = await MilkOfAsync(db, request.Milk, at, problems, ct);
         problems.ThrowIfAny();
 
         var others = children.Where(c => c.Id != WhoseRecords.Baby).ToList();
@@ -132,6 +146,12 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
                 var had = meals.Select(m => Given(m, Next(), at, date, meal, notes, now)).ToList();
                 db.AddRange(given);
                 db.AddRange(had);
+                if (milk is not null && child.Id == WhoseRecords.Baby)
+                {
+                    milk.ClientId = id is { } from_ ? Nth(from_, MilkRow) : null;
+                    db.Add(milk);
+                }
+
                 await db.SaveChangesAsync(ct);
                 rows[child.Id] = (given, had);
 
@@ -301,6 +321,19 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
         return (await ReadAsync(db.SolidFoodLogs.Where(l => !isMeal && l.Id == row && (evenDeleted || !l.IsDeleted)), db.MealLogs.Where(l => isMeal && l.Id == row && (evenDeleted || !l.IsDeleted)), ct)).SingleOrDefault() ?? throw Problems.NotFound(What);
     }
 
+    /// <summary>The feed sent with the food, checked as one sent by itself is. Its vitamin D isn't taken here: that has a turn of its own to wait for.</summary>
+    private async Task<FeedingEntry?> MilkOfAsync(FeedingContext db, Feed? feed, DateTime at, Problems problems, CancellationToken ct)
+    {
+        if (feed is null) return null;
+        problems.Unless(features.Here()[Switches.Feeds], "milk", Switches.Says(Switches.Feeds));
+        problems.Unless(!feed.VitaminD, "vitamin_d", "Log vitamin D with a feed by itself, or as a medicine.");
+        problems.Unless(!feed.HasOtherMilkFoodId || await db.SolidFoods.AnyAsync(f => f.Id == feed.OtherMilkFoodId, ct), "other_milk_food_id", "Choose from the foods there are.");
+        var entry = new FeedingEntry { BabyId = WhoseRecords.Baby, DateTime = at, MilkDay = LocalTimes.DayOf(at, zones.Home), CreatedAt = records.Now };
+        FeedGrpcService.RefuseOff(features, entry, feed, problems);
+        FeedGrpcService.Apply(entry, feed, problems);
+        return entry;
+    }
+
     private static (bool IsMeal, int Id) Parse(string id)
     {
         var isMeal = id.StartsWith("meal-", StringComparison.Ordinal);
@@ -317,9 +350,9 @@ internal sealed partial class ServingGrpcService(Records records, IDbContextFact
     }
 
     /// <summary>Whatever is asked for, deleted or not, with the names of foods and meals deleted since.</summary>
-    private static async Task<List<Serving>> ReadAsync(IQueryable<SolidFoodLog> foods, IQueryable<MealLog> meals, CancellationToken ct)
+    private static async Task<List<Serving>> ReadAsync(IQueryable<SolidFoodLog> foods, IQueryable<MealLog> meals, CancellationToken ct, bool withMilk = false)
     {
-        var alone = await foods.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Include(l => l.Food).Where(l => l.MealLogId == null).ToListAsync(ct);
+        var alone = await foods.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Include(l => l.Food).Where(l => l.MealLogId == null && (withMilk || l.OfFeedId == null)).ToListAsync(ct);
         var whole = await meals.IgnoreQueryFilters([FeedingContext.Deleted]).AsNoTracking().Include(l => l.Meal).Include(l => l.ComponentLogs).ThenInclude(c => c.Food).ToListAsync(ct);
         return
         [

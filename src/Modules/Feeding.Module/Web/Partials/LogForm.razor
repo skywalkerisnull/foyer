@@ -4,7 +4,7 @@
 @* The form for logging something: on a page of its own, or in the sheet over any page. *@
 @if (Panel && !Editing)
 {
-    <h2 tabindex="-1">@TitleOf(Kind)</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind, basic)" />
+    <h2 tabindex="-1">@(food ? "Food and milk" : TitleOf(Kind))</h2><WhosePage Name="true" /><Lead Says="@LeadOf(Kind, basic)" />
     @if (Kind == "reaction")
     {
         <PhoneFirst />
@@ -68,12 +68,13 @@
     private Used? on;
     private string? off;
     /// <summary>A new nappy where they're no longer logged. One already recorded is still changed.</summary>
-    private bool stopped, basic;
+    private bool stopped, basic, food;
 
     protected override async Task OnInitializedAsync()
     {
         on = await Uses.OfAsync();
         off = on.Kind(Kind) ? null : Switches.OfKind(Kind);
+        if (Kind == "solids" && !Editing && on[Switches.Feeds]) food = Ways.Feeds(await Api.WhoseAsync(), on[Switches.Solids]) == Ways.WithFood;
         if (Kind != "nappy") return;
         var whose = await Api.WhoseAsync();
         (stopped, basic) = (!Editing && !Ways.Logs(Kind, whose), Ways.Nappies(whose) == Ways.Basic);
@@ -95,6 +96,7 @@
     {
         "plan" => "Save plan", "baby" or "formula" => "Save",
         _ when Editing && !Adding => "Save changes",
+        "solids" when food => "Save",
         "recipe" => "Save meal", "solids" or "meal" or Sittings.Kind => "Save solids", _ => $"Save {Kind}",
     };
 

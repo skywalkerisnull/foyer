@@ -165,7 +165,8 @@ internal sealed class TableFile(Names names, TimeZoneInfo home, DateTime now)
                     DateTime = line.Time("When"), IsBF = line.Yes("Breast"), IsEBM = line.Yes("Expressed"), IsIF = line.Yes("Formula"), VitaminDAdministered = line.Yes("Vitamin D"), BFDurationMinutes = line.Whole("Minutes", 0, 1440),
                     SuckingCode = line.Words("Attachment", 50), ClinicalComments = line.Words("Notes", 4000), CreatedAt = now,
                 };
-                if (!FeedGrpcService.IsFeed(feed)) throw new NotRight("it doesn't say breast, expressed milk or formula");
+                if (line.Words("Other milk", 1000) is { } milk) (feed.OtherMilkFoodId, feed.OtherMilkMl) = (names.Food(milk)?.Id ?? throw new NotRight($"there's no food called {milk} here. Add it first"), line.Whole("Other milk mL", 1, 1000));
+                if (!FeedGrpcService.IsFeed(feed)) throw new NotRight("it doesn't say breast, expressed milk, formula or another milk");
                 (feed.AmountEBM, feed.AmountFormula) = (Amount("Expressed mL", feed.IsEBM), Amount("Formula mL", feed.IsIF));
                 Feeds.Add(feed);
                 break;

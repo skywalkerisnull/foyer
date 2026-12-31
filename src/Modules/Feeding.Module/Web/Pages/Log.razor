@@ -7,11 +7,11 @@
 @inject NavigationManager Nav
 @inject Rights Rights
 @inject Uses Uses
-<PageTitle>@LogForm.TitleOf(Kind)</PageTitle>
+<PageTitle>@Title</PageTitle>
 @if (posted is not null)
 {
     <div class="wrap narrow fd" data-zone="@Home.Zone.Id">
-        <div class="head"><h1>@LogForm.TitleOf(Kind)</h1><WhosePage /></div>
+        <div class="head"><h1>@Title</h1><WhosePage /></div>
         <Lead Says="@(LogForm.LeadOf(Kind, basic))" />
         @if (children.Count > 0)
         {
@@ -51,7 +51,8 @@ else if (nobodys is not null)
     private Posted? posted;
     /// <summary>The form that was sent, when it doesn't say whose it is and there are several.</summary>
     private string? nobodys;
-    private bool basic;
+    private bool basic, food;
+    private string Title => food ? "Food and milk" : LogForm.TitleOf(Kind);
     private IReadOnlyDictionary<string, string> errors = Logbook.NoErrors;
 
     protected override async Task OnInitializedAsync()
@@ -63,6 +64,7 @@ else if (nobodys is not null)
         if (sent is not null && await Api.WhoseAsync() is null) nobodys = sent.Form is { Length: > 0 } form ? form : $"log-{Kind}";
         else posted = sent ?? await Book.FreshAsync(Food, Date, Time, Meal);
         if (Kind == "nappy") basic = Ways.Nappies(await Api.WhoseAsync()) == Ways.Basic;
+        if (Kind == "solids" && On[Switches.Feeds]) food = Ways.Feeds(await Api.WhoseAsync(), On[Switches.Solids]) == Ways.WithFood;
     }
 
     private async Task SaveAsync()

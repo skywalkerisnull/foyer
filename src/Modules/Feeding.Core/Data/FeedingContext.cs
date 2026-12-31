@@ -428,7 +428,7 @@ public class FeedingContext : DbContext
                   .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<FeedingEntry>().Ignore(e => e.MilkDay);
+        modelBuilder.Entity<FeedingEntry>().Ignore(e => e.MilkDay).Ignore(e => e.MilkName);
         modelBuilder.Entity<SolidFoodLog>(entity =>
         {
             entity.HasOne(l => l.OfFeed).WithMany().HasForeignKey(l => l.OfFeedId).OnDelete(DeleteBehavior.Cascade);

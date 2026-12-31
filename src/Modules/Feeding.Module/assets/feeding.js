@@ -344,13 +344,15 @@
   // How many kinds one feed is of. Only more than one needs saying on the button.
   const kinds = () => {
     for (const first of document.querySelectorAll('.fd form [name=breast]')) {
-      const on = ['breast', 'ebm', 'formula'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
+      const on = ['breast', 'ebm', 'formula', 'other'].filter(name => first.form.elements[name]?.checked).length, legend = first.closest('fieldset').querySelector('legend'), save = first.form.querySelector('.btns .btn.p');
+      // The food form's milk line keeps its own words.
+      if (first.form.elements._handler?.value !== 'log-feed' && !first.form.elements.breast_minutes && first.form.elements.food_ids) continue;
       legend.textContent = on ? `What \u00b7 ${on} selected` : 'What';
       // One that's changed still says so.
       if (save) { save.dataset.was ??= save.textContent; save.textContent = on > 1 && !/changes/.test(save.dataset.was) ? 'Save combo feed' : save.dataset.was; }
     }
   };
-  document.addEventListener('change', event => { if (['breast', 'ebm', 'formula'].includes(event.target.name)) kinds(); });
+  document.addEventListener('change', event => { if (['breast', 'ebm', 'formula', 'other'].includes(event.target.name)) kinds(); });
 
   // What's being measured is chosen first, so that Save is in sight. What isn't shown isn't sent. A temperature goes by itself.
   const only = (form, on) => {

@@ -17,6 +17,12 @@ public static class FeedingSettings
 
     // Today and Home
 
+    // What's logged of the child. These are first, together.
+
+    public static readonly Setting<string> FeedsLogged = EachChilds(Setting.Choice("feeding.feeds_logged", "Feeding:FeedsLogged", "How feeds are logged",
+        "Full asks minutes, attachment and amounts. Basic asks which milk, how much if you know, and notes. With food puts milk on the food form instead of a feed button; it needs Solids on, and without it is as Basic.",
+        Ways.Full, [(Ways.Full, "Full"), (Ways.Basic, "Basic"), (Ways.WithFood, "With food")])) with { Group = Today, Everyday = true, Feature = Module.Switches.Feeds };
+
     /// <summary>Not the switch of the same part, <see cref="Module.Switches.Nappies"/>, which hides past ones too: this only says what a new one asks, and whether there are new ones.</summary>
     public static readonly Setting<string> NappyLogging = EachChilds(Setting.Choice("feeding.nappy_logging", "Feeding:NappyLogging", "How nappies are logged",
         "Full asks size, bowels and colour. Basic asks only wet, poo and notes. Not logged any more offers no new ones, and past ones are still seen and can be changed. Turning Nappies off instead hides past ones too.",
@@ -161,7 +167,7 @@ public static class FeedingSettings
 
     public static IReadOnlyList<Setting> All { get; } =
     [
-        NappyLogging, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
+        FeedsLogged, NappyLogging, QuickTiles, CardButton, StillFeeding, LatestShown, LatestDays, NewFoodsShown, PlannedShown,
         ExpressedStarts, FormulaStarts, AmountStep, TimeStep, TimeLeap, BreakfastEnds, LunchEnds, SnackEnds,
         DueSoon, LatelyDays, LatelyFoods, PickerOpens, FoodsView, FoodsSort, ReactionFoods, PlanDays,
         NightStarts, NightEnds, SleepDays, TimelineView, TimelineDays, ChartDays, VitaminDDays, ObservationDays, DosesListed,
@@ -195,14 +201,20 @@ public sealed class Ways(ISettings settings, IHttpContextAccessor http)
     /// <summary>Whether this child has a value of their own for anything.</summary>
     public bool Differ(int baby)
     {
-        return Has(FeedingSettings.NappyLogging) || Has(FeedingSettings.StillFeeding) || Has(FeedingSettings.ExpressedStarts) || Has(FeedingSettings.FormulaStarts) || Has(FeedingSettings.NightStarts) || Has(FeedingSettings.NightEnds);
+        return Has(FeedingSettings.FeedsLogged) || Has(FeedingSettings.NappyLogging) || Has(FeedingSettings.StillFeeding) || Has(FeedingSettings.ExpressedStarts) || Has(FeedingSettings.FormulaStarts) || Has(FeedingSettings.NightStarts) || Has(FeedingSettings.NightEnds);
         bool Has<T>(Setting<T> setting) where T : notnull => !Of(setting, baby).Equals(Get(setting));
     }
 
     /// <summary>What <see cref="FeedingSettings.NappyLogging"/> is kept as.</summary>
-    public const string Full = "full", Basic = "basic", NotLogged = "none";
+    public const string Full = "full", Basic = "basic", NotLogged = "none", WithFood = "food";
 
     public string Nappies(int? baby) => Of(FeedingSettings.NappyLogging, baby);
+
+    /// <summary>With food needs Solids: without, it's as Basic.</summary>
+    public string Feeds(int? baby, bool solids) => Of(FeedingSettings.FeedsLogged, baby) is var chosen && chosen == WithFood && !solids ? Basic : chosen;
+
+    /// <summary>Whether there's a button for a new one. With food, a feed has none of its own.</summary>
+    public bool Offers(string kind, int? baby, Used on) => Logs(kind, baby) && (kind != "feed" || Feeds(baby, on[Module.Switches.Solids]) != WithFood);
 
     /// <summary>Whether a new one of this kind is offered for this child, besides its switch.</summary>
     public bool Logs(string kind, int? baby) => kind != "nappy" || Nappies(baby) != NotLogged;

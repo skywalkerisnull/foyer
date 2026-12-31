@@ -44,7 +44,8 @@
         }
 
         var on = Uses.Of(baby);
-        six = [.. Ways.ToLog.Where(k => on.Kind(k.Kind) && Ways.Logs(k.Kind, baby))];
+        var food = Ways.Feeds(baby, on[Switches.Solids]) == Ways.WithFood;
+        six = [.. Ways.ToLog.Where(k => on.Kind(k.Kind) && Ways.Offers(k.Kind, baby, on)).Select(k => food && k.Kind == "solids" ? (k.Kind, "Food and milk", k.Icon) : k)];
         left = left > began.Elapsed ? left - began.Elapsed : TimeSpan.Zero;
         asked = true;
     }
