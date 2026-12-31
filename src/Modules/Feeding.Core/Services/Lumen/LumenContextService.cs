@@ -17,7 +17,14 @@ public sealed record LumenContext(
     DateTime ToUtc,
     IReadOnlyList<(string Key, int Value)> Stats,
     IReadOnlyList<string> PreviewLines,
-    string SeedText);
+    string SeedText)
+{
+    /// <summary>How many records there were beyond those in <see cref="PreviewLines"/>.</summary>
+    public int More { get; init; }
+}
+
+/// <summary>Which kinds of record go in it: none of what's turned off, and for a chart only its own.</summary>
+public sealed record LumenKinds(bool Feeds = true, bool Nappies = true, bool Sleep = true, bool Medicines = true, bool VitaminD = true, bool Measurements = true, bool Solids = true, bool Events = true);
 
 /// <summary>
 /// Builds the read-only data context for a Lumen conversation from the existing
@@ -78,6 +85,13 @@ public sealed class LumenContextService
             return (startUtc, endUtc, $"Timeline · {localDay:dd/MM/yyyy}", rangeKey!);
         }
 
+        // The first and last of some days somebody chose.
+        if (kind == LumenSourceKind.TimelineDay && rangeKey?.Split("..") is [var first, var last]
+            && DateTime.TryParse(first, out var from) && DateTime.TryParse(last, out var to))
+        {
+            return (_tz.ConvertUserLocalToUtc(from.Date), _tz.ConvertUserLocalToUtc(to.Date.AddDays(1)), $"{from:dd/MM/yyyy} to {to:dd/MM/yyyy}", rangeKey);
+        }
+
         if (rangeKey == "Today" || (kind == LumenSourceKind.Today && rangeKey is not ("Last7Days" or "Last30Days" or "Last90Days" or "AllTime")))
         {
             return (_tz.ConvertUserLocalToUtc(_tz.ConvertUtcToUserLocal(nowUtc).Date), nowUtc, "today so far", "Today");
@@ -94,34 +108,36 @@ public sealed class LumenContextService
         return (nowUtc.AddDays(-days), nowUtc, label, key);
     }
 
-    public async Task<LumenContext> BuildAsync(LumenSourceKind kind, string? rangeKey, CancellationToken ct = default)
+    public async Task<LumenContext> BuildAsync(LumenSourceKind kind, string? rangeKey, CancellationToken ct = default, LumenKinds? of = null)
     {
+        of ??= new();
         var (fromUtc, toUtc, label, key) = ResolveWindow(kind, rangeKey);
 
-        var feeds = await _feeds.GetEntriesInRangeAsync(fromUtc, toUtc);
-        var sleeps = await _sleep.GetSleepSessionsInRangeAsync(fromUtc, toUtc);
-        var doses = await _meds.GetDosesInRangeAsync(fromUtc, toUtc);
-        var temps = await _meas.GetTemperatureMeasurementsAsync(fromUtc, toUtc);
+        // A feed and a nappy are one row, so each is told of by itself.
+        var feeds = (await _feeds.GetEntriesInRangeAsync(fromUtc, toUtc)).Where(f => DescribeFeed(f, of) is not "logged" || (of.Feeds && of.Nappies)).ToList();
+        var sleeps = of.Sleep ? await _sleep.GetSleepSessionsInRangeAsync(fromUtc, toUtc) : [];
+        var doses = of.Medicines ? await _meds.GetDosesInRangeAsync(fromUtc, toUtc) : [];
+        var temps = of.Measurements ? await _meas.GetTemperatureMeasurementsAsync(fromUtc, toUtc) : [];
         var weights = (await _meas.GetEveryWeightAsync())
-            .Where(m => m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
+            .Where(m => of.Measurements && m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
         var heights = (await _meas.GetEveryHeightAsync())
-            .Where(m => m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
+            .Where(m => of.Measurements && m.DateTime >= fromUtc && m.DateTime <= toUtc).ToList();
         var fromDate = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(fromUtc));
         var toDate = DateOnly.FromDateTime(_tz.ConvertUtcToUserLocal(toUtc));
-        var solids = await _solids.GetLogsInRangeAsync(fromDate, toDate);
-        var reactions = await _reactions.GetReactionsInRangeAsync(fromDate, toDate);
-        var events = await _events.GetEventsInRangeAsync(fromUtc, toUtc);
+        var solids = of.Solids ? await _solids.GetLogsInRangeAsync(fromDate, toDate) : [];
+        var reactions = of.Solids ? await _reactions.GetReactionsInRangeAsync(fromDate, toDate) : [];
+        var events = of.Events ? await _events.GetEventsInRangeAsync(fromUtc, toUtc) : [];
 
         // ── Stats ────────────────────────────────────────────────────────────
-        var bfCount = feeds.Count(f => f.IsBF);
-        var bottleMl = feeds.Sum(f => ParseMl(f.AmountFormula) + ParseMl(f.AmountEBM));
-        var wet = feeds.Count(f => IsLogged(f.WetNappies));
-        var dirty = feeds.Count(f => IsLogged(f.DirtyNappies));
+        var bfCount = feeds.Count(f => of.Feeds && f.IsBF);
+        var bottleMl = !of.Feeds ? 0 : feeds.Sum(f => ParseMl(f.AmountFormula) + ParseMl(f.AmountEBM));
+        var wet = feeds.Count(f => of.Nappies && IsLogged(f.WetNappies));
+        var dirty = feeds.Count(f => of.Nappies && IsLogged(f.DirtyNappies));
         var sleepMins = sleeps.Sum(s => SessionMinutes(s));
 
         var stats = new List<(string, int)>
         {
-            ("feeds", feeds.Count),
+            ("feeds", of.Feeds ? feeds.Count : 0),
             ("breastfeeds", bfCount),
             ("bottle mL", bottleMl),
             ("wet nappies", wet),
@@ -136,22 +152,25 @@ public sealed class LumenContextService
         };
 
         // ── Preview rows (the exact lines that will be sent) ──────────────────
+        // Over more than a day a time alone could be any of them.
+        var days = (toUtc - fromUtc).TotalHours > 25;
+        string When(DateTime utc) => days ? $"{LocalDate(utc)} {LocalTime(utc)}" : LocalTime(utc);
         var rows = new List<(DateTime WhenUtc, string Line)>();
-        foreach (var f in feeds) rows.Add((f.DateTime, $"{LocalTime(f.DateTime)} — Feed: {DescribeFeed(f)}"));
+        foreach (var f in feeds) rows.Add((f.DateTime, $"{When(f.DateTime)} — {(of.Feeds ? "Feed" : "Nappy")}: {DescribeFeed(f, of)}"));
         foreach (var s in sleeps)
         {
             var dur = SessionMinutes(s);
             var endLabel = s.EndTime.HasValue ? LocalTime(s.EndTime.Value) : "ongoing";
-            rows.Add((s.StartTime, $"{LocalTime(s.StartTime)}–{endLabel} — Sleep: {FmtDuration(dur)}"));
+            rows.Add((s.StartTime, $"{When(s.StartTime)}–{endLabel} — Sleep: {FmtDuration(dur)}"));
         }
         foreach (var d in doses)
-            rows.Add((d.AdministeredAt, $"{LocalTime(d.AdministeredAt)} — Med: {d.Medicine?.Name ?? "medication"}"));
+            rows.Add((d.AdministeredAt, $"{When(d.AdministeredAt)} — Med: {d.Medicine?.Name ?? "medication"}"));
         foreach (var m in weights)
-            rows.Add((m.DateTime, $"{LocalTime(m.DateTime)} — Weight: {Math.Round(m.WeightGrams / 1000m, 2)} kg"));
+            rows.Add((m.DateTime, $"{When(m.DateTime)} — Weight: {Math.Round(m.WeightGrams / 1000m, 2)} kg"));
         foreach (var m in heights)
-            rows.Add((m.DateTime, $"{LocalTime(m.DateTime)} — Height: {m.HeightCentimetres} cm"));
+            rows.Add((m.DateTime, $"{When(m.DateTime)} — Height: {m.HeightCentimetres} cm"));
         foreach (var m in temps)
-            rows.Add((m.DateTime, $"{LocalTime(m.DateTime)} — Temp: {Math.Round(m.TemperatureCelsius, 1)}°C"));
+            rows.Add((m.DateTime, $"{When(m.DateTime)} — Temp: {Math.Round(m.TemperatureCelsius, 1)}°C"));
         // Group a meal's components (shared MealLogId) into one row with the food
         // names; standalone foods stay individual. Avoids ten duplicate "Breakfast"
         // rows and tells the model WHAT was actually eaten.
@@ -162,12 +181,12 @@ public sealed class LumenContextService
             var foods = string.Join(", ", g.Select(x => x.Food?.Name)
                 .Where(n => !string.IsNullOrWhiteSpace(n)).Distinct());
             rows.Add((first.LoggedAt,
-                $"{LocalTime(first.LoggedAt)} — Solids ({meal}): {(foods.Length > 0 ? foods : "logged")}"));
+                $"{When(first.LoggedAt)} — Solids ({meal}): {(foods.Length > 0 ? foods : "logged")}"));
         }
         foreach (var r in reactions)
-            rows.Add((r.ObservedAt, $"{LocalTime(r.ObservedAt)} — Reaction: {r.Severity.InWords()}: {ClampText(r.Description)}"));
+            rows.Add((r.ObservedAt, $"{When(r.ObservedAt)} — Reaction: {r.Severity.InWords()}: {ClampText(r.Description)}"));
         foreach (var ev in events)
-            rows.Add((ev.OccurredAt, $"{LocalTime(ev.OccurredAt)} — Event ({ev.Category}): {ev.Title}"
+            rows.Add((ev.OccurredAt, $"{When(ev.OccurredAt)} — Event ({ev.Category}): {ev.Title}"
                 + (string.IsNullOrWhiteSpace(ev.Notes) ? "" : $" — {ClampText(ev.Notes, 60)}")));
 
         var previewLines = rows
@@ -188,7 +207,7 @@ public sealed class LumenContextService
                 ? "Entries (newest first):\n" + string.Join("\n", previewLines)
                 : "No individual entries in this window.");
 
-        return new LumenContext(label, key, fromUtc, toUtc, stats, previewLines, seed);
+        return new LumenContext(label, key, fromUtc, toUtc, stats, previewLines, seed) { More = rows.Count - previewLines.Count };
     }
 
     // ── helpers ───────────────────────────────────────────────────────────────
@@ -317,19 +336,19 @@ public sealed class LumenContextService
         return mins < 0 ? 0 : mins;
     }
 
-    private static string DescribeFeed(FeedingEntry f)
+    private static string DescribeFeed(FeedingEntry f, LumenKinds of)
     {
         var parts = new List<string>();
-        if (f.IsBF) parts.Add(f.BFDurationMinutes is > 0 ? $"breast {f.BFDurationMinutes}m" : "breast");
+        if (of.Feeds && f.IsBF) parts.Add(f.BFDurationMinutes is > 0 ? $"breast {f.BFDurationMinutes}m" : "breast");
         var ebm = ParseMl(f.AmountEBM);
-        if (ebm > 0) parts.Add($"EBM {ebm} mL");
+        if (of.Feeds && ebm > 0) parts.Add($"EBM {ebm} mL");
         var formula = ParseMl(f.AmountFormula);
-        if (formula > 0) parts.Add($"formula {formula} mL");
-        if (f.VitaminDAdministered) parts.Add("vitamin D");
+        if (of.Feeds && formula > 0) parts.Add($"formula {formula} mL");
+        if (of.VitaminD && f.VitaminDAdministered) parts.Add("vitamin D");
         // Colour + bowels describe the stool → attach to the dirty nappy when present,
         // otherwise to the wet one, so no detail is silently dropped.
-        var dirty = IsLogged(f.DirtyNappies);
-        if (IsLogged(f.WetNappies))
+        var dirty = of.Nappies && IsLogged(f.DirtyNappies);
+        if (of.Nappies && IsLogged(f.WetNappies))
             parts.Add(DescribeNappy("wet nappy", f.WetNappies, dirty ? null : f.NappiesColour, dirty ? null : f.Bowels));
         if (dirty)
             parts.Add(DescribeNappy("dirty nappy", f.DirtyNappies, f.NappiesColour, f.Bowels));

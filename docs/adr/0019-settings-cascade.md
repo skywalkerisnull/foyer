@@ -143,7 +143,7 @@ A setting named in the server's `Foyer:Fixed` can't be changed from any page.
 ## What a person sees
 
 - **Settings** is the home's and their own. **Running Foyer** is the platform's, for the named few. A link sits beside the thing itself: "Meal plan weeks start on", from the calendar.
-- **Several pages, as tabs** (29 December 2026; it was one, and had grown too long to use): **Yours** (`/settings`), **Shared** (`/settings/shared`: Foyer's own, the weather's place, AI models),
+- **Several pages, as tabs** (29 December 2026; it was one, and had grown too long to use): **Yours** (`/settings`), **Shared** (`/settings/shared`: Foyer's own, the weather's place, Lumen and AI),
   **Apps** (`/settings/apps`: on or off, and who can open each) with a page for each app (`/settings/apps/mise`), and **Running Foyer** (`/running`), whose tab only those named in `Foyer:RunBy` see.
   A child has Yours, and no tabs. Which page a setting is on comes from its part alone (`SettingsPlace`): nothing is written for one app.
 - **Each value has one editor.** Search and "Changed (n)" look in every page and list links to where each lives. The home's value and a person's own are different values: each says which it is and leads to the other.
@@ -358,7 +358,7 @@ seen in the preview first. It is never done for them.
    - **`Needs` is asked of the part the permission is in**, whichever address the change comes to, as a request to Foyer's own API is in no part.
 3. **The Settings page from declarations.** Where a value came from, "Put back", history, search, "Changed", "More". *Built*, and in building it:
    - **"More" is only for a part with more than eight.** One with fewer shows them all. Of one with more, those marked `Everyday` show, or the first eight when none is.
-   - **Search and "Changed" cover the whole page**: parts, where home is, AI models, and the pages of their own for a time zone and notifications.
+   - **Search and "Changed" cover the whole page**: parts, where home is, Lumen and AI, and the pages of their own for a time zone and notifications.
    - **"Put back" is for the choice the page showed.** If somebody has chosen something else since, it's refused.
    - **The page is everyone's.** "Yours" is what each may choose for themselves. A child sees only that.
    - **One somebody may not change is told and not offered**, with why: it's fixed, or it needs a permission, by its name on a person's page. Sent all the same, the page says nothing was changed.

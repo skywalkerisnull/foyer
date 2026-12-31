@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 namespace Feeding.Module;
 
 /// <summary>
-/// What Feeding's own Lumen may do: nothing, until it moves to Foyer's (ADR-0013). It knows nothing of the switch over all AI models, nor of who the household has agreed may receive its records, so it
+/// What the Lumen Feeding had of its own may do: nothing. Foyer's answers here now (FeedingLumen.cs, Foyer's ADR-0022). It knows nothing of the switch over all AI models, nor of who the household has agreed may receive its records, so it
 /// doesn't start whatever is set, and has no switches. What was said before can still be read.
 /// </summary>
 /// <param name="starts">Only its own tests say so.</param>
@@ -13,7 +13,7 @@ public sealed class LumenSettings(IConfiguration configuration, bool starts = fa
     private const string Section = "Feeding:Lumen:";
 
     /// <summary>Why it can't be asked, or null when it can.</summary>
-    public string? Off => !starts || !Is("Enabled", false) ? "Lumen is turned off in Feeding until it moves to the one Foyer has." : string.IsNullOrWhiteSpace(configuration["Lumen:LiteLlm:BaseUrl"]) ? "Lumen has no language model to ask yet." : null;
+    public string? Off => !starts || !Is("Enabled", false) ? "This is what was asked before. Lumen is Foyer's now: the button at the top asks it about these records." : string.IsNullOrWhiteSpace(configuration["Lumen:LiteLlm:BaseUrl"]) ? "Lumen has no language model to ask yet." : null;
     public bool On => Off is null;
     /// <summary>It answers as well without it. A name someone typed in a note still goes with the note.</summary>
     public bool NamesTheBaby => false;

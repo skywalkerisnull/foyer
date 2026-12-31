@@ -25,6 +25,11 @@ service ChartService {
     option (google.api.http) = {get: "/v1/charts/growth"};
   }
 
+  // When the next feed and sleep are likely, by this baby's own last days. A pattern and not advice.
+  rpc GetForecast(GetForecastRequest) returns (GetForecastResponse) {
+    option (google.api.http) = {get: "/v1/charts/forecast"};
+  }
+
   // Solid food by week, from the day the home's weeks start on.
   rpc ListSolidsWeeks(ListSolidsWeeksRequest) returns (ListSolidsWeeksResponse) {
     option (google.api.http) = {get: "/v1/charts/solids"};
@@ -211,4 +216,35 @@ message ListRoomTemperaturesResponse {
   // 5 for up to 2 days, 15 for up to 7, 60 for up to 30, then 180.
   int32 minutes_each = 2;
   repeated RoomTemperature temperatures = 3;
+}
+
+message GetForecastRequest {
+  string time_zone = 1;
+  int32 baby_id = 2;
+}
+
+message GetForecastResponse {
+  repeated Forecast forecasts = 1;
+}
+
+message Forecast {
+  // "next_feed", "sleep_duration", "next_sleep" or "bedtime".
+  string kind = 1;
+  // False when too little has been recorded: then only samples, note and usual_for_age are there.
+  bool enough = 2;
+  // When it's likely, where the family is: "27/12 14:20", or "18:45" for bedtime.
+  string expected = 3;
+  // Half of them fell between these.
+  string earliest = 4;
+  string latest = 5;
+  // The middle one of those it goes by: the time between feeds, a sleep's length, or the time awake.
+  int32 typical_minutes = 6;
+  // "due now", "asleep".
+  string status = 7;
+  // How many it goes by, over how many days.
+  int32 samples = 8;
+  int32 days = 9;
+  string note = 10;
+  // General guidance for the age, and not this baby's own.
+  string usual_for_age = 11;
 }

@@ -1,0 +1,17 @@
+@* What goes with a question: all of it, and in the words that are sent (LumenSubjects). *@
+<section class="sees" aria-labelledby="lumen-sees">
+    <h2 id="lumen-sees">@(Would ? "Lumen would see" : "Lumen will see")</h2>
+    @if (Of.Totals.Count == 0) { <p>Nothing recorded.</p> }
+    else { <ul class="counts">@foreach (var t in Of.Totals) { <li><strong>@t.Amount.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)</strong> @t.Name</li> }</ul> }
+    @foreach (var note in Of.Notes) { <p class="n">@note</p> }
+    @if (Of.Lines.Count > 0)
+    {
+        <details><summary>Review @(Of.Lines.Count == 1 ? "1 entry" : $"{Of.Lines.Count} entries")</summary><ul class="lines">@foreach (var line in Of.Lines) { <li>@line</li> }</ul></details>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public LumenSubject Of { get; set; } = null!;
+    /// <summary>It isn't turned on yet.</summary>
+    [Parameter] public bool Would { get; set; }
+}

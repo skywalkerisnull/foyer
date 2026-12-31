@@ -162,43 +162,21 @@
             </section>
             }
             <section>
-                <div class="sh"><h2>Latest</h2><a href="@Api.To("/feeding/timeline")">Timeline</a></div>
-                @if (latest.Count == 0)
+                <div class="sh"><h2>Recent activity</h2><a href="@Api.To("/feeding/timeline")">Full timeline</a></div>
+                @if (latest.Count == 0 || before)
                 {
-                    <p class="n">Nothing in the last @Words.Count(Back, "day", "days").</p>
+                    <p class="n">Nothing in the last @Words.Count(Back, "day", "days"). @(before ? "The latest before that:" : "What's logged is listed here.")</p>
                 }
-                @foreach (var together in latest)
+                @foreach (var day in latest.GroupBy(together => DateOnly.FromDateTime(Home.Local(together[0].Time))))
                 {
-                    var e = together[0];
-                    var said = Marks.Tag(e);
-                    <div class="li"><small class="fig at">@Home.When(e.Time)</small><span class="tile s" style="@Marks.Colour(e)"><Icon Name="@Marks.IconOf(e)" /></span><span class="grow">
-                        @if (together.Count > 1)
-                        {
-                            <strong>@(Meal(e) is { Length: > 0 } meal ? meal : "Solids"): @string.Join(", ", together.Select(Eaten))</strong>
-                            if (Rights.Log)
-                            {
-                                <span class="tags">@foreach (var t in together)
-                                {
-                                    <a href="@Api.To($"/feeding/timeline/{Marks.Id(t)}/{t.Id}?back=today")">@Eaten(t)</a>
-                                }<a href="@Api.To(Sittings.Address($"{(e.Kind == EntryKind.Meal ? "meal" : "food")}-{e.Id}"))">Change all</a></span>
-                            }
-                        }
-                        else if (Rights.Log && Corrections.Kinds.Contains(Marks.Id(e)))
-                        {
-                            <a class="over-row" href="@Api.To($"/feeding/timeline/{Marks.Id(e)}/{e.Id}?back=today")">@e.Title</a>
-                        }
-                        else
-                        {
-                            <strong>@e.Title</strong>
-                        }
-                        @if (together.Count == 1 && Marks.Detail(e).Length > 0)
-                        {
-                            <small>@Marks.Detail(e)</small>
-                        }</span>
-                        @if (together.Count == 1 && said.Length > 0)
-                        {
-                            <span class="pill" style="@Marks.Colour(e)">@said</span>
-                        }</div>
+                    @if (Home.Day(day.Key) is { Length: > 0 } name)
+                    {
+                        <h3>@char.ToUpperInvariant(name[0])@name[1..]</h3>
+                    }
+                    @foreach (var together in day)
+                    {
+                        <EntryRow Of="together" At="here" Time="@Home.Time(together[0].Time)" />
+                    }
                 }
             </section>
         </div>
@@ -208,7 +186,7 @@
 @code {
     /// <summary>What was just done, when an entry here was opened and changed.</summary>
     [Parameter] public string? Done { get; set; }
-    /// <summary>How many days the latest goes back.</summary>
+    /// <summary>How many days the recent activity goes back.</summary>
     private int Back => Ways.Get(FeedingSettings.LatestDays);
     private static readonly MealOfDay[] Order = [MealOfDay.Breakfast, MealOfDay.Lunch, MealOfDay.Snack, MealOfDay.Dinner];
     private GetTodayResponse? today;
@@ -217,6 +195,9 @@
     private int tiles, sums;
     private string version = "";
     private IReadOnlyList<IReadOnlyList<TimelineEntry>> latest = [];
+    private TimelineAt here = null!;
+    /// <summary>None is recent, so they're of longer ago.</summary>
+    private bool before;
     private IReadOnlyList<Allergen> allergens = [];
     private IReadOnlyList<PlannedMeal> planned = [];
     private IReadOnlyList<Food> introduced = [];
@@ -246,7 +227,18 @@
         sittings = [.. (await eaten).GroupBy(s => (s.Time, s.MealOfDay)).Select(g => g.Key.MealOfDay)];
         // All of today's, as one that was missed may still be given, and not those that have been. Three at least, if there are.
         planned = [.. (await plan).Where(m => m.Items.Any(i => !i.Given)).OrderBy(m => m.Date, StringComparer.Ordinal).ThenBy(m => Array.IndexOf(Order, m.MealOfDay)).TakeWhile((m, n) => n < Ways.Get(FeedingSettings.PlannedShown) || m.Date == day)];
-        latest = [.. (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromDays(Back)).GroupBy(e => e.Kind is EntryKind.Solids or EntryKind.Meal ? $"{e.Time} {Meal(e)}" : $"{e.Kind} {e.Id}").Select(g => (IReadOnlyList<TimelineEntry>)[.. g]).Take(Ways.Get(FeedingSettings.LatestShown))];
+        var recent = (await entries).Where(e => Home.UtcNow - e.Time.ToDateTime() <= TimeSpan.FromDays(Back)).ToList();
+        // After a time away, what there was before it: a blank list looks as if it had been lost.
+        before = false;
+        if (recent.Count == 0 && new[] { answer.LastFeed?.Time, answer.LastNappy?.Time, answer.AwakeSince }.Max() is { } last)
+        {
+            var then = DateOnly.FromDateTime(Home.Local(last));
+            recent = [.. await Api.TimelineAsync(then.AddDays(-Back), then, Home.Zone.Id, false, default)];
+            before = recent.Count > 0;
+        }
+
+        latest = [.. Marks.Together(recent).Take(Ways.Get(FeedingSettings.LatestShown))];
+        here = TimelineAt.FromPage("today", Api.OneOfSeveral);
         (today, on) = (answer, used);
 
         async Task<IReadOnlyList<T>> If<T>(Func<Task<IReadOnlyList<T>>> ask)
@@ -262,8 +254,4 @@
             }
         }
     }
-
-    /// <summary>"Lunch · Egg", as the timeline has it: which meal, and what of.</summary>
-    private static string Meal(TimelineEntry e) => e.Title.Split(" · ", 2) is [var meal, _] ? meal : "";
-    private static string Eaten(TimelineEntry e) => e.Title.Split(" · ", 2)[^1];
 }

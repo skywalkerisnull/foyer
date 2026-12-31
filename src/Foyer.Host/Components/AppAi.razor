@@ -1,0 +1,90 @@
+@* One app's use of AI: whether it may, who receives it, and which model when there are several (ADR-0013). The same on Shared and on the app's own page, and Lumen asks for the same yes (LumenOff). *@
+@using ModelUse = Foyer.Contracts.Home.V1.ModelUse
+<div class="ai" id="@("models-" + Part.Id)" tabindex="@(View.At == "models-" + Part.Id ? -1 : null)" data-land="@View.Lands("models-" + Part.Id)">
+    @if (View.WrongAt("models-" + Part.Id) is { } wrong) { <Refused Id="@("models-" + Part.Id)" Says="@wrong" /> }
+    @if (rows.Count == 0) { <div class="li part"><span class="grow"><strong>@Name</strong><small>@Does([.. Part.Uses])</small><small>No model answers here.</small></span></div> }
+    @foreach (var (to, i, first) in rows)
+    {
+        var id = $"agree-{Part.Id}-{i}";
+        <form class="li part now" id="@id" method="post" action="/settings/agree">
+            @ModelSettings.Named(Part, to.SentTo)@Here<input type="hidden" name="agreed" value="false" />
+            <span class="grow"><strong id="@(id + "-title")">@(first ? Name : Also(to))</strong>
+                <span id="@(id + "-about")">@if (first) { <small>@Does([.. Part.Uses])</small> }<small>@Sends(to, first)</small></span></span>
+            <label class="onoff"><input class="sw2" id="@(id + "-on")" type="checkbox" role="switch" name="agreed" value="true" checked="@to.Agreed" aria-labelledby="@(id + "-title")" aria-describedby="@(id + "-about")" /></label>
+            <button class="btn save" aria-label="@($"Save whether {Part.Name} sends to {to.SentTo}")">Save</button>
+        </form>
+        @if (first && !to.Agreed && Part.Recipients.Any(r => r.Agreed)) { <p class="note">Nothing goes to @to.SentTo until you allow it: turn it on to use @Title(now!) in @Part.Name.</p> }
+        @if (to.Added.Count > 0)
+        {
+            <form class="li part" id="@($"again-{Part.Id}-{i}")" method="post" action="/settings/agree">
+                @ModelSettings.Named(Part, to.SentTo)@Here<input type="hidden" name="agreed" value="true" />
+                <span class="grow"><strong>New in @Part.Name</strong><small>@ModelSettings.New(Part, to)</small></span>
+                <button class="btn" aria-label="@($"Agree again that {Part.Name} may send to {to.SentTo}, with what's new")">Agree again</button>
+            </form>
+        }
+    }
+    @if (now is not null && ModelSettings.Choices(Models).Count > 1)
+    {
+        <form class="li part setting now" id="@("model-" + Part.Id)" method="post" action="/settings/model">
+            <AntiforgeryToken />@Here<input type="hidden" name="of" value="@Part.Id" />@foreach (var use in Part.Uses.Where(u => u.Chosen.Length > 0)) { <input type="hidden" name="uses" value="@use.Id" /> }
+            <span class="grow"><strong id="@($"model-{Part.Id}-title")">Model</strong><small id="@($"model-{Part.Id}-about")" class="unseen">For @Part.Name</small></span>
+            @if (View.WrongAt("model-" + Part.Id) is { } said) { <Refused Id="@("model-" + Part.Id)" Says="@said" /> }
+            @ModelSettings.Pick(Models, View, Part.Id, now.Model)
+            <button class="btn save" aria-label="@($"Save the model for {Part.Name}")">Save</button>
+        </form>
+        @if (others.Count > 0)
+        {
+            <form class="li part" method="post" action="/settings/model">
+                <AntiforgeryToken />@Here<input type="hidden" name="of" value="@Part.Id" /><input type="hidden" name="model" value="@now.Model" />@foreach (var use in Part.Uses.Where(u => u.Chosen.Length > 0)) { <input type="hidden" name="uses" value="@use.Id" /> }
+                <span class="grow"><small>@string.Join(". ", others.Select(u => $"{u.Title} uses {Title(u)}")).</small></span>
+                <button class="btn">Use one for all of @Part.Name</button>
+            </form>
+        }
+    }
+    <details class="sent"><summary>What's sent<span class="unseen"> from @Part.Name</span></summary>
+        <ul>@foreach (var use in Part.Uses) { <li><strong>@use.Title</strong>: @use.Description@(use.Background ? " It's sent by itself, with nobody asking." : "")</li> }</ul>
+        @if (Part.LeftOut.Where(p => p.SentTo.Count > 0).ToList() is { Count: > 0 } closed) { <p class="n">Asked from @Part.Name, Lumen can't look in @ModelSettings.NotIn(closed).</p> }
+    </details>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public PartModels Part { get; set; } = null!;
+    [Parameter, EditorRequired] public ListModelsResponse Models { get; set; } = null!;
+    [Parameter] public SettingsView View { get; set; } = SettingsView.All;
+    /// <summary>It's on the app's own page, to come back to, where the app needn't be named.</summary>
+    [Parameter] public bool OwnPage { get; set; }
+    private List<(ModelRecipient To, int At, bool First)> rows = [];
+    private List<ModelUse> others = [];
+    /// <summary>The use its row goes by: Lumen, or the first that hasn't a model of its own.</summary>
+    private ModelUse? now;
+    private string Name => OwnPage ? "Lumen and AI" : Part.Name;
+
+    protected override void OnParametersSet()
+    {
+        var answered = Part.Uses.Where(u => u.Model.Length > 0).ToList();
+        now = answered.FirstOrDefault(u => u.Id == Part.Id + ModuleSet.Chat) ?? answered.FirstOrDefault(u => u.Chosen.Length == 0) ?? answered.FirstOrDefault();
+        others = [.. answered.Where(u => u.Model != now!.Model)];
+        // Who receives it by the model it goes by, then anyone else something goes to or may.
+        rows = [.. Part.Recipients.Select((r, i) => (To: r, At: i, First: r.SentTo == now?.SentTo)).Where(r => r.First || r.To.Agreed || r.To.Uses.Count > 0).OrderByDescending(r => r.First)];
+    }
+
+    private RenderFragment? Here => OwnPage ? @<input type="hidden" name="app" value="@Part.Id" /> : null;
+
+    private string Title(ModelUse use) => Models.Models.FirstOrDefault(m => m.Alias == use.Model)?.Title ?? use.Model;
+
+    /// <summary>"Lumen, and help while cooking".</summary>
+    internal static string Does(IReadOnlyList<ModelUse> uses)
+    {
+        var names = uses.Select((u, i) => (i == 0 ? u.Title : char.ToLowerInvariant(u.Title[0]) + u.Title[1..]) + (u.Background ? " (by itself, with nobody asking)" : "")).ToList();
+        return names.Count < 2 ? string.Concat(names) : $"{names[0]}, and {ModelSettings.Listed([.. names.Skip(1)])}";
+    }
+
+    private string Also(ModelRecipient to)
+    {
+        var its = Part.Uses.Where(u => to.Uses.Contains(u.Id)).ToList();
+        return its.Count == 0 ? $"{Part.Name}, to {to.SentTo}" : its is [{ } chat] && chat.Id == Part.Id + ModuleSet.Chat ? $"{Part.Name}, asked from {ModelSettings.Listed(to.From)}" : $"{Part.Name}: {ModelSettings.Listed([.. its.Select(u => u.Title)])}";
+    }
+
+    // One may be asked from an app this adult isn't in, which isn't theirs to know: so it's only said of what they can see.
+    private static string Sends(ModelRecipient to, bool first) => first || to.Uses.Count > 0 ? $"Sends to {to.SentTo}" : $"May still send to {to.SentTo}. Nothing you can see here goes there now.";
+}

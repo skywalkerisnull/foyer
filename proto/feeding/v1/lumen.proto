@@ -86,6 +86,10 @@ message LumenSubject {
   string day = 2;
   // Where it was asked from, such as "Sleep chart". Lumen is told. At most 120 characters.
   string label = 3;
+  // With day, the last of the days from it: YYYY-MM-DD.
+  string until = 4;
+  // Only the records of one chart's kind: "sleep". All of them when left out.
+  string chart = 5;
 }
 
 message GetLumenRequest {}
@@ -116,6 +120,10 @@ message GetLumenPreviewResponse {
   repeated Total totals = 2;
   // The latest 40 at most, each as it's sent.
   repeated string lines = 3;
+  // How many records there are besides those.
+  int32 more = 4;
+  // What has to be known whatever is asked: what's turned off and so left out, and the foods a reaction on record may have been to.
+  repeated string notes = 5;
 }
 
 message ConversationSummary {

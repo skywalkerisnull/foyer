@@ -32,6 +32,10 @@
                 </form>
             </section>
         }
+        else if (Rights.Lumen)
+        {
+            <div class="btns"><AskLumen Part="@FeedingModule.Id" About="@LumenAbout.Before(Id, baby)">Go on from this</AskLumen></div>
+        }
         <p class="n">Lumen offers guidance, not medical advice. Talk to your doctor or child health nurse about any worry. In an emergency phone @Settings.Get(HouseSettings.Emergency).</p>
         <div class="btns"><a class="btn" href="/feeding/lumen">All conversations</a>
             @if (Rights.Lumen)
@@ -47,6 +51,7 @@
     [Parameter] public int Id { get; set; }
     [CascadingParameter] private HttpContext Context { get; set; } = null!;
     [SupplyParameterFromQuery(Name = "said")] private string? Code { get; set; }
+    private int? baby;
     private Conversation? all;
     private IReadOnlyList<LumenMessage> before = [];
     private Posted? posted;
@@ -57,6 +62,7 @@
     {
         if (!HttpMethods.IsGet(Context.Request.Method)) Rights.NeedLumen();
         if (Context.Request.HasFormContentType) posted = Posted.From(await Context.Request.ReadFormAsync(Context.RequestAborted));
+        baby = await Api.OneOfSeveralAsync();
         all = await Api.ConversationAsync(Id, Home.Zone.Id, Context.RequestAborted);
         // What came of the last question is a part of its own, as it can still be on its way.
         before = all.Messages.LastOrDefault() is { Question: false } ? [.. all.Messages.SkipLast(1)] : all.Messages;

@@ -153,7 +153,7 @@ internal static class SettingsLook
 
     /// <summary>What that section can be found by.</summary>
     public static IEnumerable<string> Says(ListModelsResponse models) =>
-        ["AI models", "Which model answers, and who may be sent what", .. models.Models.SelectMany(m => new[] { m.Title, m.SentTo }), .. models.Parts.SelectMany(p => p.Uses.SelectMany(u => new[] { u.Title, u.Description }).Prepend(p.Name))];
+        ["Lumen and AI", "AI models", "assistant", "Which model answers, and who may be sent what", .. models.Models.SelectMany(m => new[] { m.Title, m.SentTo }), .. models.Parts.SelectMany(p => p.Uses.SelectMany(u => new[] { u.Title, u.Description }).Prepend(p.Name))];
 
     /// <summary>Every word looked for is somewhere in what the page says of it.</summary>
     public static bool Shown(SettingsView view, bool changed, IEnumerable<string> says) => (!view.Changed || changed)

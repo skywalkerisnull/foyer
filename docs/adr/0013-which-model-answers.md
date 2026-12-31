@@ -22,9 +22,12 @@ part, and some parts want more than one. Different models belong to different co
 - **A conversation is with one recipient.** Only parts that may send to that recipient are in it, each by its own yes: no tools, guide, search results or "Needs a look" from the others, and Lumen names them and says why.
   A part may send to more than one, so that conversations begun elsewhere can look in it.
 - **What was said to one recipient isn't sent to another**, looked up or not. Each message keeps who it went to beside what was hidden (`Kept`), and an earlier one goes again only when both are the same.
+- **Settings shows none of that order** (31 December 2026): nobody could tell what "the same as Mise's" meant beside "DeepSeek". "Lumen and AI" has a row for each app with its switch, and with one model there's nothing to pick. With
+  several, each app has one picker of real models by name and company, for everything the app does, and "Home" has its own. Picking for Home keeps the apps that followed it on what they had, those that adult can see. A use with its own
+  model, chosen earlier or through the API, is said in a line with a button that clears it. The order itself, the rows kept and the API are as they were.
 - **When the home's model moves to another company**, Settings lists everything that stopped, with nothing ticked, and it stays off until its part may send there.
 - **Settings says beside each part's chat which others can't be looked in from there, and why**, before anybody meets it in a conversation.
-- **One switch over all of it.** "AI models" (`home.lumen`, which was Lumen's own) stops every use of a model, so off means nothing leaves the house for one. Each part has its own besides.
+- **One switch over all of it.** "AI, for every app" (`home.lumen`, which was Lumen's own) stops every use of a model, so off means nothing leaves the house for one. Each part has its own besides.
 - **A part's own permission for Lumen holds.** Where a part has one called `{part}.lumen`, Lumen looks in it only for people who have that.
 - **An alias LiteLLM no longer has** is shown as gone, and what uses it gets no answer. Nothing else is tried. When LiteLLM can't be asked, Settings says that instead.
 - **LiteLLM changes nobody's company either.** Every request says `disable_fallbacks`, the sample configuration has none, and `deploy/lumen.md` says to add none and never to give one alias to two companies. What
@@ -40,7 +43,7 @@ part, and some parts want more than one. Different models belong to different co
   a question that never reached the gateway is given back. Logs have the use, the model,
   how long and how it went, never what was said.
 - **Adults only, in Settings or `ModelsService`.** No assistant's tool can call it.
-- **Feeding's own Lumen is kept off until it moves to the shared one** ([ADR-0011](0011-lumen-belongs-to-foyer.md)). It has its own chat and its own way to the gateway, which know nothing of "AI models" or of who was agreed to. So
+- **Feeding's own Lumen is kept off for good: Foyer's answers there since [ADR-0022](0022-lumen-over-the-page.md)** ([ADR-0011](0011-lumen-belongs-to-foyer.md)). It has its own chat and its own way to the gateway, which know nothing of "AI models" or of who was agreed to. So
   it doesn't start, whatever was set or stored: its switches aren't in Settings, its API answers as it does when off, and its old conversations can still be read. `LumenSettings` in Feeding is the one place that says so, and
   only Feeding's own tests say otherwise.
 - **Nothing a closed part has to set is shown to an adult who isn't in**, nor can they set it, whatever it's called. Nor are its features ([ADR-0012](0012-features.md)). Its permissions aren't on their own page either, only that there's a part to be let in to. Taking back an

@@ -398,6 +398,8 @@ public sealed class HomeDbContext(DbContextOptions<HomeDbContext> options) : DbC
             e.PrimitiveCollection(m => m.Kept).HasColumnName("kept");
             e.Property(m => m.CutShort).HasColumnName("cut_short");
             e.Property(m => m.Problem).HasColumnName("problem").HasMaxLength(300);
+            e.Property(m => m.About).HasColumnName("about").HasMaxLength(200);
+            e.Property(m => m.Seen).HasColumnName("seen");
             e.Property(m => m.At).HasColumnName("at");
             e.HasIndex(m => new { m.ConversationId, m.Id });
             e.HasOne<LumenConversationEntity>().WithMany().HasForeignKey(m => m.ConversationId).OnDelete(DeleteBehavior.Cascade);

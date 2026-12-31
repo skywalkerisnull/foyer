@@ -3,6 +3,7 @@
 @if (Of.Question)
 {
     <p class="asked" id="m-@Of.Id" tabindex="-1" data-land="@(Land ? "" : null)"><span class="unseen">You asked: </span>@Of.Text</p>
+    @if (Of.Seen.Length > 0) { <details class="went"><summary>With @Of.About</summary><p>@Of.Seen</p></details> }
 }
 else
 {
@@ -20,6 +21,27 @@ else
                         <AntiforgeryToken /><input type="hidden" name="id" value="@In" /><input type="hidden" name="draft" value="@d.Id" />
                         <div class="btns"><button class="btn p" name="answer" value="yes">Do it</button><button class="btn" name="answer" value="no">No</button></div>
                     </form>
+                    @if (d.Fields.Count > 0)
+                    {
+                        <details class="put"><summary>Change it first</summary>
+                            <form method="post" action="/lumen/change" hx-disabled-elt="find button">
+                                <AntiforgeryToken /><input type="hidden" name="id" value="@In" /><input type="hidden" name="draft" value="@d.Id" />
+                                @foreach (var f in d.Fields)
+                                {
+                                    var id = $"f-{d.Id}-{f.Id}";
+                                    <div class="field"><label for="@id">@f.Label</label>
+                                        @if (f.Choices.Count > 0)
+                                        {
+                                            <select class="box" id="@id" name="f-@f.Id">@foreach (var c in f.Choices) { <option value="@c" selected="@(c == f.Value)">@c</option> }</select>
+                                        }
+                                        else if (f.Value.Length > 60 || f.Id == "notes") { <textarea class="box" id="@id" name="f-@f.Id" rows="2" maxlength="@DraftFields.Longest">@f.Value</textarea> }
+                                        else { <input class="box" id="@id" name="f-@f.Id" value="@f.Value" maxlength="@DraftFields.Longest" /> }
+                                    </div>
+                                }
+                                <div class="btns"><button class="btn">Show me that</button></div>
+                            </form>
+                        </details>
+                    }
                 }
                 else
                 {
@@ -27,7 +49,7 @@ else
                 }
             </div>
         }
-        @if (Of.LookedAt.Count > 0) { <p class="n">Looked at: @string.Join(", ", Of.LookedAt)</p> }
+        @if (Of.LookedAt.Count > 0) { <details class="steps"><summary>Worked through @(Of.LookedAt.Count == 1 ? "1 step" : $"{Of.LookedAt.Count} steps")</summary><ol>@foreach (var step in Of.LookedAt) { <li>@step</li> }</ol></details> }
     </section>
 }
 

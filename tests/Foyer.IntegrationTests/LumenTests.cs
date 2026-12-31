@@ -115,7 +115,9 @@ public class LumenTests(Services services)
         using var alex = await foyer.SignInAsync("alex");
         Assert.Empty((await parent.GetFromJsonAsync<JsonElement>("/v1/lumen", Ct)).GetProperty("parts").EnumerateArray());
         using (var refused = await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "Hello" }, Ct)) Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        foreach (var page in new[] { "/", "/alpha/plan" }) Assert.DoesNotContain("Ask Lumen", await alex.GetStringAsync(page, Ct));
+        // The way to it is there, and says so when it's pressed.
+        foreach (var page in new[] { "/", "/alpha/plan" }) Assert.Contains("Ask Lumen", await alex.GetStringAsync(page, Ct));
+        Assert.Empty(foyer.Gateway.Asked);
 
         // Agreeing is to somebody by name. A part that hasn't made itself ready for Lumen has nothing to agree to.
         var models = await parent.GetFromJsonAsync<JsonElement>("/v1/models", Ct);
@@ -919,5 +921,71 @@ public class LumenTests(Services services)
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
         public bool IsEnabled(LogLevel logLevel) => true;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => Said.Add($"{formatter(state, exception)} {exception}");
+    }
+
+    private static string Seal(string page) => WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Match(page, "name=\"about\" value=\"([^\"]*)\"").Groups[1].Value);
+
+    /// <summary>ADR-0022: from off, on the page it's asked from, to an answer about what was shown.</summary>
+    [Theory]
+    [MemberData(nameof(Both))]
+    public async Task It_is_turned_on_where_its_asked_and_sends_what_was_shown(bool split)
+    {
+        await using var foyer = await StartAsync(split, on: false);
+        using var parent = await foyer.ApiAsync("parent");
+        using var alex = await foyer.SignInAsync("alex");
+        using var robin = await foyer.SignInAsync("child-robin");
+        await NoteAsync(parent, "Robin wants pancakes");
+        const string Address = "/lumen?from=alpha&about=notes&text=Pancakes%3F";
+
+        // Off: who would receive it is named, with one button. Somebody who can't agree is told who can, and shown nothing.
+        var page = await alex.GetStringAsync(Address, Ct);
+        Assert.Contains("records to Nobody Pty Ltd?", page);
+        Assert.Contains("Lumen would see", page);
+        Assert.DoesNotContain("name=\"text\" rows", page);
+        var theirs = await robin.GetStringAsync(Address, Ct);
+        Assert.Contains("Lumen is off in Alpha", theirs);
+        Assert.DoesNotContain("action=\"/lumen/agree\"", theirs);
+        Assert.DoesNotContain("wants pancakes", theirs);
+        using (var refused = await parent.GetAsync("/v1/lumen/subjects/alpha?about=nothing", Ct)) Assert.Equal(HttpStatusCode.NotFound, refused.StatusCode);
+        // Not without the page's own token.
+        using (var forged = await alex.PostAsync("/lumen/agree", new FormUrlEncodedContent([new("part", "alpha"), new("to", "Nobody Pty Ltd"), new("uses", "alpha.chat"), new("uses", "alpha.tidy")]), Ct)) Assert.Equal(HttpStatusCode.BadRequest, forged.StatusCode);
+        Assert.Empty(foyer.Gateway.Asked);
+
+        await AgreeAsync(parent, "alpha", true);
+        await Task.Delay(TimeSpan.FromSeconds(split ? 3 : 0.1), Ct);
+        page = await alex.GetStringAsync(Address, Ct);
+        Assert.Contains("Lumen will see", page);
+        Assert.Contains("Review 1 entry", page);
+        Assert.Contains("Pancakes?</textarea>", page);
+        Assert.Contains("Not a chef&#x27;s advice.", page);
+        Assert.Empty(foyer.Gateway.Asked);
+
+        // What was shown is what goes, though there's another note by now, and with no name in it.
+        var seen = await parent.GetFromJsonAsync<JsonElement>("/v1/lumen/subjects/alpha?about=notes", Ct);
+        await NoteAsync(parent, "Added since");
+        foyer.Gateway.Does = (_, _) => new("Pancakes.");
+        using (var asked = await parent.PostAsJsonAsync("/v1/lumen/questions", new { text = "What do they say?", part = "alpha", about = seen.GetProperty("seal").GetString() }, Ct))
+        {
+            Assert.True(asked.IsSuccessStatusCode, await asked.Content.ReadAsStringAsync(Ct));
+            var talk = await DoneAsync(parent, (await asked.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("conversationId").GetString()!);
+            Assert.Equal("What do they say?", talk.GetProperty("messages")[0].GetProperty("text").GetString());
+            Assert.Contains("Robin wants pancakes", talk.GetProperty("messages")[0].GetProperty("seen").GetString());
+        }
+
+        Assert.Contains("alpha-child-1 wants pancakes", foyer.Gateway.AllAsked);
+        Assert.DoesNotContain("Robin", foyer.Gateway.AllAsked);
+        Assert.DoesNotContain("Added since", foyer.Gateway.AllAsked);
+
+        // Another's, or a made up one, is refused.
+        using var child = await foyer.ApiAsync("child");
+        foreach (var seal in new[] { seen.GetProperty("seal").GetString(), "made-up" })
+        {
+            using var no = await child.PostAsJsonAsync("/v1/lumen/questions", new { text = "And?", part = "alpha", about = seal }, Ct);
+            Assert.Equal(HttpStatusCode.BadRequest, no.StatusCode);
+        }
+
+        Assert.NotEqual("", Seal(page));
+        // A part with nothing for Lumen says so.
+        Assert.Contains("can't look in Beta", WebUtility.HtmlDecode(await alex.GetStringAsync("/lumen?from=beta", Ct)));
     }
 }

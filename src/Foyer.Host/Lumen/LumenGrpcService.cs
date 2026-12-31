@@ -16,7 +16,7 @@ namespace Foyer.Host.Lumen;
 
 /// <summary>Conversations with Lumen, each its owner's alone. No tool names these methods, so no assistant can call them.</summary>
 [Authorize(Policy = Policies.Member)]
-internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, ISettings settings, IZones zones, TimeProvider clock) : LumenService.LumenServiceBase
+internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people, LumenParts parts, ModelChoices choices, LumenCalls calls, Answers answers, ToolSet tools, AssistantStore record, IReadOnlyList<IModule> catalogue, LumenSubjects subjects, ISettings settings, IZones zones, TimeProvider clock, IEnumerable<ModelContextProtocol.Server.McpServerTool> offered, IHttpContextAccessor accessor) : LumenService.LumenServiceBase
 {
     public override async Task<GetLumenResponse> GetLumen(GetLumenRequest request, ServerCallContext context)
     {
@@ -24,15 +24,35 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var day = await TodayAsync(context);
         var use = await db.LumenUse.AsNoTracking().FirstOrDefaultAsync(u => u.PersonId == me && u.Day == day, ct);
         var user = context.GetHttpContext().User;
+        var able = await parts.WithRightsAsync(user, ct);
         var from = request.ConversationId.Length > 0 ? (await TheirsAsync(request.ConversationId, me, ct)).Part : await BegunInAsync(user, request.Part, ct);
         var sentTo = choices.ForTalk(from).Model?.SentTo;
+        var here = await parts.HereAsync(user, request.ConversationId.Length > 0 ? from ?? "" : request.Part, ct);
         return new()
         {
+            Here = here is not var (its, state, to) ? null : new() { Id = its.Id, Name = its.Name, State = state, SentTo = to, Note = Of(its.Id)?.Note is { } note ? HouseSettings.WithEmergency(note, settings) : "" },
             LeftOut = { sentTo is null ? [] : (await parts.LeftOutAsync(user, sentTo, ct)).Select(p => new LumenLeftOut { Id = p.Part.Id, Name = p.Part.Name, SentTo = { p.Only } }) },
-            Parts = { (sentTo is null ? [] : await parts.ForAsync(user, sentTo, ct)).Select(p => new LumenPart { Id = p.Id, Name = p.Name, Questions = { ((ILumen)catalogue.First(m => m.Info.Id == p.Id)).Questions } }) },
+            Parts = { (sentTo is null ? [] : await parts.ForAsync(user, sentTo, ct)).Select(p => ToContract(p, able)) },
             SentTo = sentTo ?? "", AnswersToday = use?.Answers ?? 0, AnswersADay = ADay, TokensSent = use?.TokensSent ?? 0, TokensWritten = use?.TokensWritten ?? 0,
         };
     }
+
+    public override async Task<GetLumenSubjectResponse> GetLumenSubject(GetLumenSubjectRequest request, ServerCallContext context)
+    {
+        var (me, ct, http) = (await MeAsync(context), context.CancellationToken, context.GetHttpContext());
+        if (request.About.Length is 0 or > LumenSubjects.LongestCode) throw RpcErrors.Invalid("about", "Say what it's about.");
+        if (await parts.HereAsync(http.User, request.Part, ct) is not var (part, state, to) || state is not (LumenHereState.On or LumenHereState.Off) || Of(part.Id) is not { } its) throw RpcErrors.NotFound("Subject");
+        var seen = await its.SeenAsync(http.RequestServices, request.About, ct) ?? throw RpcErrors.NotFound("Subject");
+        return new() { Subject = subjects.Show(me, part.Id, to, seen) };
+    }
+
+    private LumenPart ToContract(ModuleInfo part, System.Security.Claims.ClaimsPrincipal user)
+    {
+        var starters = Of(part.Id)!.Starters(accessor.HttpContext!.RequestServices, user);
+        return new() { Id = part.Id, Name = part.Name, Questions = { starters.Where(s => !s.Fills).Select(s => s.Text) }, Starters = { starters.Where(s => s.Fills).Select(s => new Contracts.Home.V1.LumenStarter { Text = s.Text, About = s.About }) } };
+    }
+
+    private ILumen? Of(string part) => catalogue.FirstOrDefault(m => m.Info.Id == part) as ILumen;
 
     public override async Task<ListLumenConversationsResponse> ListLumenConversations(ListLumenConversationsRequest request, ServerCallContext context)
     {
@@ -61,7 +81,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             Id = talk.Id.ToString(), Title = talk.Title,
             Messages =
             {
-                messages.Select(m => new LumenMessage { Id = m.Id.ToString(CultureInfo.InvariantCulture), Question = m.Question, Text = m.Text, At = m.At.ToTimestamp(), CutShort = m.CutShort, LookedAt = { m.LookedAt }, Drafts = { drafts[m.Id].Select(ToContract) } }),
+                messages.Select(m => new LumenMessage { Id = m.Id.ToString(CultureInfo.InvariantCulture), Question = m.Question, Text = m.Text, At = m.At.ToTimestamp(), CutShort = m.CutShort, About = m.About ?? "", Seen = m.Seen ?? "", LookedAt = { m.LookedAt }, Drafts = { drafts[m.Id].Select(ToContract) } }),
             },
             State = messages.LastOrDefault() is not { Question: true } ? LumenState.Answered : live is null ? LumenState.Unfinished : LumenState.Answering,
         };
@@ -83,12 +103,21 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         if (!request.Again && text.Length == 0) throw RpcErrors.Invalid("text", "Ask something.");
         if (settings.Get(ServerSettings.LumenQuestion) is var longest && text.Length > longest) throw RpcErrors.Invalid("text", $"Keep it to {longest} characters.");
         if (request.Again && request.ConversationId.Length == 0) throw RpcErrors.Invalid("conversation_id", "Say which conversation.");
+        LumenSubjects.Sealed? about = null;
+        if (request.About.Length > 0)
+        {
+            if (request.Again || request.ConversationId.Length > 0) throw RpcErrors.Invalid("about", "Records go with the first question of a conversation.");
+            about = subjects.Open(me, request.About) ?? throw RpcErrors.FailedPrecondition(LumenSays.Older);
+        }
+
         var talk = request.ConversationId.Length > 0 ? await TheirsAsync(request.ConversationId, me, ct)
-            : new LumenConversationEntity { Id = Guid.CreateVersion7(), PersonId = me, Title = Title(text), Part = await BegunInAsync(user, request.Part, ct) };
+            : new LumenConversationEntity { Id = Guid.CreateVersion7(), PersonId = me, Title = Title(text), Part = await BegunInAsync(user, about?.Part ?? request.Part, ct) };
         if ((await parts.ForAsync(user, null, ct)).Count == 0) throw RpcErrors.FailedPrecondition(LumenSays.Off);
         if (choices.ForTalk(talk.Part).Model is not { } to) throw RpcErrors.FailedPrecondition(LumenSays.NoModel);
         var open = await parts.ForAsync(user, to.SentTo, ct);
         if (open.Count == 0) throw RpcErrors.FailedPrecondition(LumenSays.Off);
+        // A part's records go only from that part, and to who the person was told: never by Home's model because the part has been turned off meanwhile.
+        if (about is not null && (talk.Part != about.Part || to.SentTo != about.SentTo || open.All(p => p.Id != about.Part))) throw RpcErrors.FailedPrecondition(LumenSays.Older);
         if (!answers.Take(talk.Id, me, PeopleRules.Read(user)?.Subject)) throw RpcErrors.FailedPrecondition(LumenSays.Busy);
         var started = false;
         try
@@ -110,7 +139,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
                 if (request.ConversationId.Length == 0) db.LumenConversations.Add(talk);
                 else db.LumenConversations.Attach(talk);
                 talk.AskedAt = now;
-                if (question is null) db.LumenMessages.Add(question = new() { ConversationId = talk.Id, Question = true, Text = text, Kept = [Outgoing.ToOf(to.SentTo), .. open.Select(p => p.Id)], At = now });
+                if (question is null) db.LumenMessages.Add(question = new() { ConversationId = talk.Id, Question = true, Text = text, About = about?.Label, Seen = about?.Text, Kept = [Outgoing.ToOf(to.SentTo), .. open.Select(p => p.Id)], At = now });
                 else question.Problem = null;
                 await db.SaveChangesAsync(ct);
                 await transaction.CommitAsync(ct);
@@ -141,7 +170,8 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
         var mine = db.LumenDrafts.Where(d => d.Id == id && db.LumenMessages.Any(m => m.Id == d.MessageId && db.LumenConversations.Any(c => c.Id == m.ConversationId && c.PersonId == me)));
         var draft = await mine.AsNoTracking().FirstOrDefaultAsync(ct) ?? throw RpcErrors.NotFound("Draft");
         if (draft.State != LumenDraftEntity.Waiting) return new() { Draft = await AnswerAsync() };
-        if (!request.Yes) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.PutAside, null);
+        if (request.Changes.Count > 0 && draft.RunsOutAt > clock.GetUtcNow()) await ChangeAsync();
+        else if (!request.Yes) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.PutAside, null);
         else if (draft.RunsOutAt <= clock.GetUtcNow()) await EndAsync(LumenDraftEntity.Waiting, LumenDraftEntity.OutOfDate, null);
         else await DoAsync();
         return new() { Draft = await AnswerAsync() };
@@ -167,7 +197,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             if (says != draft.Says)
             {
                 // They'd be saying yes to something else: a thing renamed since, a list that has grown.
-                await ReplaceAsync(says);
+                await ReplaceAsync(says, draft.Arguments);
                 return;
             }
 
@@ -178,8 +208,29 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             await EndAsync(LumenDraftEntity.Running, worked ? LumenDraftEntity.Done : LumenDraftEntity.Failed, worked ? null : said.Length > 300 ? LumenText.Cut(LumenText.Clean(said), 299) + "…" : LumenText.Clean(said));
         }
 
+        // Their own words in it. It's put into words and checked as it was when it was suggested, and waits for a yes of its own.
+        async Task ChangeAsync()
+        {
+            if (await calls.FindAsync(draft.Tool, ct) is not var (facts, tool)) throw RpcErrors.FailedPrecondition(LumenSays.PartOff);
+            var arguments = JsonNode.Parse(draft.Arguments!)!.AsObject();
+            foreach (var field in DraftFields.Of(tool.ProtocolTool, facts, arguments))
+            {
+                if (!request.Changes.TryGetValue(field.Id, out var value)) continue;
+                value = LumenText.Clean(value).Trim();
+                if (value.Length > DraftFields.Longest || (field.Choices.Count > 0 && value.Length > 0 && !field.Choices.Contains(value))) throw RpcErrors.Invalid("changes", $"{field.Label} can't be that.");
+                if (value == field.Value) continue;
+                if (value.Length == 0) arguments.Remove(field.Id); else arguments[field.Id] = value;
+            }
+
+            var changed = facts.Filled(tool.ProtocolTool, arguments, clock.GetUtcNow(), await zones.OfAsync(context.GetHttpContext().User, ct), ownId: false);
+            var (says, reached) = await calls.NowAsync(me, facts, tool, changed, JsonSerializer.Deserialize<List<Lookup>>(draft.Lookups ?? "[]")!, ct);
+            if (!reached) throw RpcErrors.FailedPrecondition(LumenSays.CantCheck);
+            if (says == draft.Says) return;
+            await ReplaceAsync(says, changed.ToJsonString());
+        }
+
         // What it would do now is a draft of its own, so a second press of this one can't be a yes to it.
-        async Task ReplaceAsync(string? says)
+        async Task ReplaceAsync(string? says, string? arguments)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
             Guid? instead = says is null ? null : Guid.CreateVersion7();
@@ -187,7 +238,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
                 .SetProperty(x => x.Arguments, (string?)null).SetProperty(x => x.Lookups, (string?)null), ct) == 0) return;
             if (instead is { } key)
             {
-                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = draft.Arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow() + settings.Get(LumenSettings.DraftLife) });
+                db.LumenDrafts.Add(new() { Id = key, MessageId = draft.MessageId, Place = draft.Place, Part = draft.Part, Tool = draft.Tool, Arguments = arguments, Lookups = draft.Lookups, Says = says!, RunsOutAt = clock.GetUtcNow() + settings.Get(LumenSettings.DraftLife) });
                 await db.SaveChangesAsync(ct);
             }
 
@@ -218,7 +269,7 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
 
     private LumenDraft ToContract(LumenDraftEntity d) => new()
     {
-        Id = d.Id.ToString(), PartName = record.PartName(d.Part), Title = tools.Find(d.Tool)?.Title ?? d.Tool, Says = d.Says, Problem = d.Problem ?? "",
+        Id = d.Id.ToString(), PartName = record.PartName(d.Part), Title = tools.Find(d.Tool)?.Title ?? d.Tool, Says = d.Says, Problem = d.Problem ?? "", Fields = { Fields(d) },
         State = d.State switch
         {
             LumenDraftEntity.Waiting => d.RunsOutAt > clock.GetUtcNow() ? LumenDraftState.Waiting : LumenDraftState.OutOfDate,
@@ -226,6 +277,9 @@ internal sealed class LumenGrpcService(HomeDbContext db, PersonDirectory people,
             _ => (LumenDraftState)d.State,
         },
     };
+
+    private IReadOnlyList<LumenDraftField> Fields(LumenDraftEntity d) =>
+        d.State == LumenDraftEntity.Waiting && d.Arguments is { } arguments && tools.Find(d.Tool) is { } facts && offered.FirstOrDefault(t => t.ProtocolTool.Name == d.Tool) is { } tool ? DraftFields.Of(tool.ProtocolTool, facts, JsonNode.Parse(arguments)!.AsObject()) : [];
 
     /// <summary>Someone else's is as good as not there.</summary>
     private async Task<LumenConversationEntity> TheirsAsync(string id, Guid me, CancellationToken ct) =>

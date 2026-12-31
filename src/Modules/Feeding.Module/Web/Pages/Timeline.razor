@@ -9,7 +9,7 @@
     <div class="wrap fd" id="timeline" data-now="@Home.ServerTime" data-version="@version" data-baby="@Api.Baby" data-left="@Home.Left">
         <div class="tl-bar" id="tl-bar">
             <h1>Timeline</h1><WhosePage />
-            <nav class="seg mini" aria-label="View">
+            <nav class="seg mini one" aria-label="View">
                 @foreach (var (id, name) in TimelineAt.Views)
                 {
                     <a href="@((at with { View = id }).Url())" aria-current="@(at.View == id ? "page" : null)">@name</a>
@@ -44,7 +44,7 @@
                 <input type="hidden" name="day" value="@Iso(day)" />
             }
             <div class="sifts">
-                <nav class="seg mini" id="tl-days" aria-label="How many days">
+                <nav class="seg mini one" id="tl-days" aria-label="How many days">
                     @foreach (var days in at.Offered)
                     {
                         <a href="@((at with { From = null, Days = days }).Url())" aria-label="@days days" aria-current="@(at.From is null && at.Days == days ? "page" : null)">@(days)d</a>
@@ -70,6 +70,14 @@
                 </details>
                 <div class="seg mini" id="tl-more">
                     <a href="@((at with { Deleted = !at.Deleted }).Url())" aria-label="@(at.Deleted ? "Hide" : "Show") what's been deleted" title="@(at.Deleted ? "Hide" : "Show") what's been deleted" aria-current="@(at.Deleted ? "true" : null)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /></svg></a>
+                    @if (at.From is null && at.Day is null)
+                    {
+                        <LumenLink Class="asks" Label="Timeline" Range="@(at.Days switch { 7 => LumenRange.Week, 30 => LumenRange.Month, _ => LumenRange.ThreeMonths })" Text="@($"Summarise the last {at.Days} days.")"><Icon Name="lumen" /><span>Summarise<span class="unseen"> the last</span> @at.Days<span class="unseen"> days</span><span aria-hidden="true">d</span></span></LumenLink>
+                    }
+                    else
+                    {
+                        <LumenLink Class="asks" Label="Timeline" Day="first" Until="last" Text="Summarise these days."><Icon Name="lumen" /><span>Summarise<span class="unseen"> these days</span></span></LumenLink>
+                    }
                 </div>
             </div>
             @if (at.From is not null)
@@ -82,7 +90,7 @@
                 </div>
             }
         </form>
-        <div class="wrap" id="live-days" data-days="@Days" data-fresh>
+        <div class="wrap" id="live-days" data-days="@Days" data-view="@at.View" data-fresh>
         @if (kinds.Count == 0)
         {
             <section><p class="n">Everything that's recorded here is turned off.</p></section>
@@ -117,10 +125,6 @@
             @if (last < Home.Today)
             {
                 <a class="btn" href="@Moved(1)">Later</a>
-            }
-            @if (at.From is null && at.Day is null)
-            {
-                <LumenLink Label="Timeline" Range="@(at.Days switch { 7 => LumenRange.Week, 30 => LumenRange.Month, _ => LumenRange.ThreeMonths })" Text="@($"Summarise the last {at.Days} days.")">Summarise<span class="unseen"> the last @at.Days days</span></LumenLink>
             }
         </nav>
     </div>
@@ -157,6 +161,8 @@
         [
             .. from kind in Marks.Kinds
                where at.View == "ribbon" || kind.Kind == EntryKind.Event || kind.Kind == EntryKind.Measurement && warm
+               // Both are drawn alike there.
+               where kind.Kind != EntryKind.Meal || shown.All(e => e.Kind != EntryKind.Solids)
                from one in shown.Where(e => e.Kind == kind.Kind).DistinctBy(Marks.Shape).OrderBy(e => e.EventCategory).ThenByDescending(e => e.MeasurementKind == MeasurementKind.Temperature)
                select (Marks.Shape(one), one.Kind == EntryKind.Event ? $"{Marks.Of(one.EventCategory).Name}{(one.EventCategory == EventCategory.Other ? " event" : "")}" : one.MeasurementKind == MeasurementKind.Temperature ? "Temperature" : kind.Name),
         ];

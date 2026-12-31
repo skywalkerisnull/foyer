@@ -29,13 +29,21 @@ public class LumenJourneyTests(Services services, Browser browser)
         var page = await SignInAsync(foyer, script);
         var ask = page.GetByRole(AriaRole.Link, new() { Name = "Ask Lumen" });
         await page.GotoAsync(foyer.Address + "alpha/plan");
-        await Expect(ask).ToHaveCountAsync(0);
+        await Expect(ask).ToBeVisibleAsync();
 
         // An adult turns it on for one part, told who hears.
         await page.GotoAsync(foyer.Address + "settings/at/models");
-        await Expect(page.Locator("main")).ToContainTextAsync("Lets Lumen look things up in Alpha");
+        await page.Locator("#models-alpha .sent summary").ClickAsync();
+        await Expect(page.GetByText("Lets Lumen look things up in Alpha")).ToBeVisibleAsync();
+        await Expect(page.Locator("#models select")).ToHaveCountAsync(0);
+        foreach (var width in new[] { 320, 390 })
+        {
+            await page.SetViewportSizeAsync(width, 844);
+            Assert.False(await page.EvaluateAsync<bool>("document.getElementById('main').scrollWidth > document.getElementById('main').clientWidth"));
+        }
+
         var row = page.Locator("[id='agree-alpha-0']");
-        await Expect(row).ToContainTextAsync("Alpha may send to Nobody Pty Ltd");
+        await Expect(row).ToContainTextAsync("Sends to Nobody Pty Ltd");
         await row.GetByRole(AriaRole.Switch).CheckAsync();
         if (!script) await row.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Expect(row.GetByRole(AriaRole.Switch)).ToBeCheckedAsync();
@@ -51,13 +59,16 @@ public class LumenJourneyTests(Services services, Browser browser)
         await page.GotoAsync(foyer.Address + "alpha/plan");
         const string Violet = "rgb(109, 63, 209)";
         await Expect(ask).ToHaveCSSAsync("color", Violet);
-        await ask.ClickAsync();
+        // As a page of its own here. Over another page it's Opened_over_the_page_…
+        await page.GotoAsync(foyer.Address + "lumen?from=alpha");
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true })).ToHaveCSSAsync("background-color", Violet);
         await Expect(page.GetByRole(AriaRole.Button, new() { Name = "What's for dinner?" })).ToBeVisibleAsync();
-        await Expect(page.Locator("main")).ToContainTextAsync("is sent to Nobody Pty Ltd");
+        await Expect(page.Locator("main")).ToContainTextAsync("Only you can read your conversations.");
+        await page.GetByText("About Lumen").ClickAsync();
+        await Expect(page.GetByText("is sent to Nobody Pty Ltd")).ToBeVisibleAsync();
         // Nothing said, nothing asked.
         await page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
-        await Expect(page.Locator("#wrong")).ToHaveTextAsync("Ask something.");
+        await Expect(page.Locator("#lumen-wrong")).ToHaveTextAsync("Ask something.");
         await page.GetByLabel("What would you like to know?").FillAsync("Is dinner in the notes?");
         await page.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
         await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/lumen/[0-9a-f-]{36}$"));
@@ -138,5 +149,54 @@ public class LumenJourneyTests(Services services, Browser browser)
         await Expect(page).ToHaveURLAsync(foyer.Address + "lumen");
         await Expect(page.Locator("main")).Not.ToContainTextAsync("Is dinner in the notes?");
         Assert.Equal(System.Net.HttpStatusCode.NotFound, (System.Net.HttpStatusCode)(await page.GotoAsync(talk))!.Status);
+    }
+
+    /// <summary>ADR-0022: the same page, over the one they're on.</summary>
+    [Theory]
+    [InlineData(320, false)]
+    [InlineData(390, true)]
+    [InlineData(1440, false)]
+    public async Task Opened_over_the_page_its_turned_on_and_asked_there(int width, bool dark)
+    {
+        await using var foyer = await Arrangement.StartAsync(services, false, null, Arrangement.WithLumen);
+        var page = await SignInAsync(foyer, true, width);
+        if (dark) await page.EmulateMediaAsync(new() { ColorScheme = ColorScheme.Dark });
+        await page.GotoAsync(foyer.Address + "alpha/plan");
+        var ask = page.GetByRole(AriaRole.Link, new() { Name = "Ask Lumen" });
+        var over = page.GetByRole(AriaRole.Dialog, new() { Name = "Lumen" });
+        await ask.ClickAsync();
+        await Expect(over.GetByRole(AriaRole.Heading, new() { Name = "records to Nobody Pty Ltd?" })).ToBeVisibleAsync();
+        await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/plan");
+        Assert.Empty(foyer.Gateway.Asked);
+
+        // Escape, Back and Close each put them where they were.
+        await page.Keyboard.PressAsync("Escape");
+        await Expect(over).ToHaveCountAsync(0);
+        await Expect(ask).ToBeFocusedAsync();
+        await ask.ClickAsync();
+        await Expect(over).ToBeVisibleAsync();
+        await page.GoBackAsync();
+        await Expect(over).ToHaveCountAsync(0);
+        await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/plan");
+        await ask.ClickAsync();
+        await over.GetByRole(AriaRole.Button, new() { Name = "Turn it on" }).ClickAsync();
+        var box = over.GetByLabel("What would you like to know?");
+        await Expect(box).ToBeVisibleAsync();
+        await Expect(over).ToContainTextAsync("Answering from Alpha");
+
+        await over.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
+        await Expect(over.Locator("#lumen-wrong")).ToHaveTextAsync("Ask something.");
+        foyer.Gateway.Does = (_, _) => new("Roast. See [the notes](/alpha/notes).");
+        await box.FillAsync("What's on?");
+        await over.GetByRole(AriaRole.Button, new() { Name = "Ask", Exact = true }).ClickAsync();
+        await Expect(over.Locator("#answer")).ToContainTextAsync("Roast.");
+        await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/plan");
+        Assert.False(await page.EvaluateAsync<bool>("document.getElementById('lumen-over').scrollWidth > document.getElementById('lumen-over').clientWidth"));
+        // One of theirs is opened there too, and a page of a part's closes it.
+        await over.GetByRole(AriaRole.Link, new() { Name = "Conversations", Exact = true }).ClickAsync();
+        await over.GetByRole(AriaRole.Link, new() { Name = "What's on?" }).ClickAsync();
+        await over.GetByRole(AriaRole.Link, new() { Name = "the notes" }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(foyer.Address + "alpha/notes");
+        await Expect(over).ToHaveCountAsync(0);
     }
 }

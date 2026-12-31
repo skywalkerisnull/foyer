@@ -21,7 +21,7 @@ public static class FeedingPolicies
         new(Medicines, "Change medicines", "Which there are and how often they may be given, and the formula guide's settings."),
         new(Food, "Look after foods and the plan", "Foods, meals, and what's planned."),
         new(Baby, "Change the baby's details", "The name, date of birth and sex, which the formula guide and the growth curves go by, and notes on allergies and conditions."),
-        new(Lumen, "Ask Lumen", "It's off in Feeding for now, and nothing is sent. This is for what was asked before: keeping, deleting and restoring it, and saving what it drafted, which needs the permission for that too."),
+        new(Lumen, "Ask Lumen", "Ask Foyer's Lumen about these records, once an adult has turned it on here. Also to pin, delete and restore what was asked before."),
         new(Camera, "Watch the camera", "The baby's room, live, with its sound. Without this, Feeding shows no sign of a camera.", Assistants: false),
         new(Clear, "Clear out deleted records", $"Takes away for good what was deleted over {Api.Clearing.Days} days ago. It can't be undone, so nobody has this to begin with, and only an adult can use it.", Assistants: false, StartsOff: true),
     ];

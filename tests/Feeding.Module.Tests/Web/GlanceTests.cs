@@ -340,8 +340,8 @@ public class GlanceTests(Containers containers)
         // What each feed was is beside it. How long the last went on isn't known, so nothing is said of it.
         foreach (var said in (string[])["120 mL F", "90 mL EBM", "12m"]) Assert.Contains($"<span class=\"pill\" style=\"--k:var(--k-feed)\">{said}</span>", page);
         Assert.DoesNotContain(">0m</span>", page);
-        var latest = page[page.IndexOf(">Latest</h2>", StringComparison.Ordinal)..];
-        Assert.Matches("<div class=\"li\"><small class=\"fig at\">", latest);
+        var latest = page[page.IndexOf(">Recent activity</h2>", StringComparison.Ordinal)..];
+        Assert.Matches("<div class=\"li[^>]*>\\s*<small class=\"fig at\">", latest);
     }
 
     [Fact]

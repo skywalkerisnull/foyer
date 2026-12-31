@@ -13,6 +13,7 @@ internal static class LumenSetup
         services.AddSingleton(catalogue);
         services.AddSingleton<Gateway>();
         services.AddSingleton<Answers>();
+        services.AddSingleton<LumenSubjects>();
         services.AddScoped<LumenCalls>();
         services.AddScoped<LumenWriter>();
         // Straight to the one address, and nowhere it says to go next. How long it may be quiet is Gateway's to say.
@@ -25,6 +26,25 @@ internal static class LumenSetup
     public static void MapLumenEndpoints(this WebApplication app)
     {
         app.MapGet("/lumen/{id:guid}/answer", (Guid id) => new RazorComponentResult<LumenAnswer>(new { Id = id.ToString() })).RequireAuthorization(Policies.Member);
+        // The yes Settings takes, for one who's at Lumen when it's wanted: the same call, and as much told first. Then back to what they were going to ask.
+        app.MapPost("/lumen/agree", async ([FromForm] string part, [FromForm] string to, [FromForm] IFormCollection form, HomeClient api, CancellationToken ct) =>
+        {
+            var said = "";
+            try
+            {
+                await api.AgreeToRecipientAsync(part, to, true, form["uses"].OfType<string>(), ct);
+            }
+            catch (ApiValidationException)
+            {
+                said = "&said=" + LumenSays.CodeOf(LumenSays.Gone);
+            }
+            catch (Exception e) when (e is ApiForbiddenException or ApiNotFoundException)
+            {
+                said = "&said=" + LumenSays.CodeOf(LumenSays.NotYours);
+            }
+
+            return Results.LocalRedirect(AskLumen.To(part, form["about"].ToString(), form["text"].ToString()) + said);
+        }).RequireAuthorization(Policies.Adult);
         app.MapPost("/lumen/again", ([FromForm] string id, HomeClient api, CancellationToken ct) => ThenAsync(id, async () =>
         {
             await api.AskLumenAsync(new() { ConversationId = id, Again = true }, ct);
@@ -32,6 +52,8 @@ internal static class LumenSetup
         })).RequireAuthorization(Policies.Member);
         app.MapPost("/lumen/draft", ([FromForm] string id, [FromForm] string draft, [FromForm] string? answer, HomeClient api, CancellationToken ct) =>
             ThenAsync(id, async () => (await api.AnswerLumenDraftAsync(draft, answer == "yes", ct)).Instead?.Id ?? draft, draft)).RequireAuthorization(Policies.Member);
+        app.MapPost("/lumen/change", ([FromForm] string id, [FromForm] string draft, IFormCollection form, HomeClient api, CancellationToken ct) =>
+            ThenAsync(id, async () => (await api.ChangeLumenDraftAsync(draft, form.Where(f => f.Key.StartsWith("f-", StringComparison.Ordinal)).ToDictionary(f => f.Key[2..], f => f.Value.ToString()), ct)).Instead?.Id ?? draft, draft)).RequireAuthorization(Policies.Member);
         app.MapPost("/lumen/delete", async ([FromForm] string id, HomeClient api, CancellationToken ct) =>
         {
             try

@@ -74,6 +74,11 @@ public class FeedingSettingsTests(Containers containers)
     [InlineData("feeding.camera_unwatched", "150")]
     [InlineData("feeding.camera_watching", "10")]
     [InlineData("feeding.camera_wait", "10")]
+    [InlineData("feeding.lumen_patterns", "true")]
+    [InlineData("feeding.lumen_foods", "true")]
+    [InlineData("feeding.lumen_events", "true")]
+    [InlineData("feeding.lumen_catalog", "true")]
+    [InlineData("feeding.lumen_plan", "true")]
     public void Nobody_having_chosen_its_as_it_was(string id, string usual) => Assert.Equal(usual, FeedingSettings.All.Single(s => s.Id == id).Usual);
 
     [Fact]

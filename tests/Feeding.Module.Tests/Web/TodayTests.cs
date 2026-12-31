@@ -35,16 +35,33 @@ public class TodayTests(Containers containers)
     }
 
     [Fact]
-    public async Task Latest_shows_which_kind_of_event_or_measurement_it_is()
+    public async Task Recent_activity_shows_which_kind_of_event_or_measurement_it_is()
     {
         var (app, browser, api) = await OpenAsync();
         await using var _ = app;
         await api.PostAsync<Event>("events", new Event { Title = "First needle", Category = EventCategory.Medical, Time = Rest.Ago(0.2) });
         await api.PostAsync<Measurement>("measurements", new Measurement { TemperatureC = 37.2, Time = Rest.Ago(0.3) });
         var page = await browser.PageAsync("/feeding/today");
-        var latest = page[page.IndexOf(">Latest</h2>", StringComparison.Ordinal)..];
+        var latest = page[page.IndexOf(">Recent activity</h2>", StringComparison.Ordinal)..];
         Assert.Matches("--k-solids\\)\"><svg[^>]*><use href=\"#i-syringe\".*?First needle.*?<span class=\"pill\" style=\"--k:var\\(--k-solids\\)\">Medical</span>", latest.ReplaceLineEndings(" "));
         Assert.Matches("#i-thermometer\".*?Temperature.*?>37.2 °C</span>", WebUtility.HtmlDecode(latest).ReplaceLineEndings(" "));
+    }
+
+    /// <summary>A meal and what was beside it are one row, which opens all of it and comes back here.</summary>
+    [Fact]
+    public async Task What_was_eaten_at_once_is_one_row_of_recent_activity()
+    {
+        var (app, browser, api) = await OpenAsync();
+        await using var _ = app;
+        var (pear, oats) = (await api.FoodAsync("Pear"), await api.FoodAsync("Oats"));
+        var porridge = await api.PostAsync<Meal>("meals", new Meal { Name = "Porridge", Foods = { new MealFood { FoodId = oats.Id } } });
+        await api.PostAsync<CreateServingsResponse>("servings", new CreateServingsRequest { TimeZone = "Australia/Sydney", MealOfDay = MealOfDay.Breakfast, FoodIds = { pear.Id }, MealIds = { porridge.Id }, Time = Rest.Ago(0.5) });
+        var page = await browser.PageAsync("/feeding/today");
+        var row = System.Text.RegularExpressions.Regex.Match(System.Net.WebUtility.HtmlDecode(page), "<a class=\"over-row\" href=\"(/feeding/solids/sitting/meal-\\d+\\?back=today)\">Breakfast · Porridge, Pear</a>");
+        Assert.True(row.Success, page);
+        var all = await browser.PageAsync(row.Groups[1].Value);
+        using var saved = await browser.SubmitAsync(all, "sitting", ("notes", "Half"));
+        Assert.EndsWith("/feeding/today?done=saved", saved.Headers.Location!.ToString());
     }
 
     /// <summary>As today's app: what's new is the wheat, though it was bread that was given, and in what.</summary>
@@ -253,7 +270,7 @@ public class TodayTests(Containers containers)
         var html = await browser.PageAsync("/feeding/today");
         var words = Browsing.Words(html);
         html = Browsing.Inside(html);
-        string[] order = ["Last feed", "Last nappy", "Log", "So far today", "Allergens", "Medicines", "Solids", "Latest"];
+        string[] order = ["Last feed", "Last nappy", "Log", "So far today", "Allergens", "Medicines", "Solids", "Recent activity"];
         Assert.Equal(order, order.OrderBy(o => System.Text.RegularExpressions.Regex.Match(html, $">{o}</(h2|span)>") is { Success: true } at ? at.Index : throw new InvalidOperationException(o + " isn't there")));
         // How long it's been, in words as well as a colour.
         Assert.Matches("Last feed.{0,60}Over 3h", words);
@@ -263,6 +280,6 @@ public class TodayTests(Containers containers)
         Assert.Matches("1 of 4 in 24h", words);
         Assert.Matches("Meals 1", words);
         Assert.Matches("Tomorrow, dinner.{0,10}Pear", words);
-        Assert.Matches("Lunch: (Egg, Pear|Pear, Egg)", words);
+        Assert.Matches("Lunch · (Egg, Pear|Pear, Egg)", words);
     }
 }

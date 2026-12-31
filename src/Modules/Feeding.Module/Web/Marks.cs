@@ -45,7 +45,23 @@ internal static class Marks
     };
 
     /// <summary>What its tag doesn't say already.</summary>
-    public static string Detail(TimelineEntry e) => e.Kind == EntryKind.Feed || e.Kind == EntryKind.Measurement && e.MeasurementKind != MeasurementKind.WeightAndLength ? "" : e.Detail;
+    public static string Detail(TimelineEntry e) => e.UnderWay ? "Still asleep" : e.Kind == EntryKind.Feed || e.Kind == EntryKind.Measurement && e.MeasurementKind != MeasurementKind.WeightAndLength ? "" : e.Detail;
+
+    private static bool Eaten(TimelineEntry e) => e.Kind is EntryKind.Solids or EntryKind.Meal;
+
+    /// <summary>What was eaten at once is one, a meal before the foods beside it. Anything else is by itself.</summary>
+    public static IEnumerable<IReadOnlyList<TimelineEntry>> Together(IEnumerable<TimelineEntry> entries) =>
+        entries.GroupBy(e => Eaten(e) ? (e.Time.ToDateTime(), e.MealOfDay, EntryKind.Solids, 0) : (default, default, e.Kind, e.Id)).Select(g => (IReadOnlyList<TimelineEntry>)[.. g.OrderBy(e => e.Kind != EntryKind.Meal)]);
+
+    /// <summary>What one is called, or all that was eaten at once: "Lunch · Egg, Pear".</summary>
+    public static string Title(params IReadOnlyList<TimelineEntry> together)
+    {
+        var first = together[0];
+        if (!Eaten(first)) return first.Title;
+        // A food's own title says the meal already; a meal's is only its name.
+        var before = first.MealOfDay == MealOfDay.Unspecified ? "" : $"{first.MealOfDay} · ";
+        return before + string.Join(", ", together.Select(e => before.Length > 0 && e.Title.StartsWith(before, StringComparison.Ordinal) ? e.Title[before.Length..] : e.Title));
+    }
 
     /// <summary>What can be logged, in today's app's order: the tiles on Today and behind the plus.</summary>
     public static readonly IReadOnlyList<(string Kind, string Name, string Icon)> ToLog =
@@ -54,9 +70,9 @@ internal static class Marks
     /// <summary>What a button for one says, where it's by itself.</summary>
     public static string ToLogOne(string kind) => kind switch { "dose" => "Give a medicine", "solids" => "Log solids", "measurement" => "Log a measurement", "event" => "Log an event", _ => $"Log a {NameOf(kind).ToLowerInvariant()}" };
 
-    /// <summary>Each kind's own colour, as today's app has it (feeding.css). Never all that tells one from another.</summary>
     /// <summary>Which of the timeline's kinds has its colour and its icon.</summary>
     public static string LooksLike(string kind) => kind switch { "medicine" => "dose", "food" or "recipe" or "plan" or "meal" or Sittings.Kind => "solids", _ => kind };
+    /// <summary>Each kind's own colour, as today's app has it (feeding.css). Never all that tells one from another.</summary>
     public static string Colour(string kind) => $"--k:var(--k-{(kind == "meal" ? "solids" : kind)})";
 
     public static string NameOf(string kind) => kind switch { "feed" => "Feed", "nappy" => "Nappy", "sleep" => "Sleep", "dose" => "Dose", "measurement" => "Measurement", "event" => "Event", "solids" => "Solid food", "meal" => "Meal", "reaction" => "Reaction", _ => "" };

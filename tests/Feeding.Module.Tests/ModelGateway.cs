@@ -21,6 +21,9 @@ public sealed class ModelGateway : IAsyncDisposable
     /// <summary>What to start Foyer with.</summary>
     public string[] Settings => ["--Feeding:Lumen:Enabled=true", "--Lumen:LiteLlm:BaseUrl=" + Address, "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:LiteLlm:ApiKey=k"];
 
+    /// <summary>The same for Foyer's own Lumen, which names who receives things.</summary>
+    public string[] ForFoyer => ["--Lumen:LiteLlm:BaseUrl=" + Address, "--Lumen:LiteLlm:DefaultModel=deepseek", "--Lumen:LiteLlm:ApiKey=k", "--Lumen:SentTo=Nobody Pty Ltd"];
+
     public ModelGateway Says(params string[] pieces) => Then(new { content = pieces });
     public ModelGateway Uses(string tool, object arguments) => Then(new { tool, arguments = JsonSerializer.Serialize(arguments) });
     public ModelGateway Fails() => Then(500);
@@ -76,6 +79,9 @@ public sealed class ModelGateway : IAsyncDisposable
             if (said["tool"] is { } tool) await SendAsync(new { tool_calls = new[] { new { index = 0, id = "call_1", type = "function", function = new { name = (string)tool!, arguments = (string)said["arguments"]! } } } }, "tool_calls");
             else foreach (var piece in said["content"]!.AsArray()) await SendAsync(new { content = (string)piece! });
         }
+
+        // As a real one does: an answer that never says it finished was cut off, and Foyer doesn't show it as whole.
+        if (next is ValueTuple<string, Task, string> || next.GetType().GetProperty("content") is not null) await SendAsync(new { }, "stop");
 
         await http.Response.WriteAsync("data: [DONE]\n\n");
 

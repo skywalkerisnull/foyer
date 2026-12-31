@@ -20,5 +20,5 @@ else
     [Parameter, EditorRequired] public string Place { get; set; } = "";
     [Parameter, EditorRequired] public string Time { get; set; } = "";
     private bool Link => Rights.Log && !Of.Deleted && Corrections.Kinds.Contains(Marks.Id(Of));
-    private string Words => $"{Of.Title}, {Web.Words.List(Of.Kind == EntryKind.Event ? Marks.Tag(Of) : "", Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
+    private string Words => $"{Marks.Title(Of)}, {Web.Words.List(Of.Kind == EntryKind.Event ? Marks.Tag(Of) : "", Of.Detail, Time)}{(Of.Deleted ? ", deleted" : "")}";
 }

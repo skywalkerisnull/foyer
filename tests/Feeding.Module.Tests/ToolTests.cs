@@ -370,7 +370,7 @@ public class ToolTests(Containers containers)
         await ForJayAsync("change_baby", new { notes = "Eczema" }, asks: true);
         await ForJayAsync("change_formula_settings", new { feedsPerDay = 6, adjustmentPercent = 10 }, asks: true);
 
-        foreach (var tool in (string[])["get_today", "get_vitamin_d", "get_formula_guide", "get_growth", "list_medicines", "get_baby", "list_foods", "list_allergens", "list_baby_meals", "count_records"]) await ForJayAsync(tool, new { });
+        foreach (var tool in (string[])["get_today", "get_vitamin_d", "get_likely_next", "get_formula_guide", "get_growth", "list_medicines", "get_baby", "list_foods", "list_allergens", "list_baby_meals", "count_records"]) await ForJayAsync(tool, new { });
         foreach (var tool in (string[])["get_timeline", "get_daily_totals", "get_dose_totals", "get_solids_weeks", "get_solids_plan"]) await ForJayAsync(tool, new { from, to });
         await ForJayAsync("list_entries", new { kind = "Feed", from, to });
         await ForJayAsync("export_records", new { kind = "Feed", from, to });

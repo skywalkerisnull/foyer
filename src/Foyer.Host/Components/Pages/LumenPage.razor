@@ -8,7 +8,13 @@
 @if (about is not null)
 {
     <div class="wrap narrow lumen" data-talk="@talk?.Id">
-        <div class="head"><h1>@(talk?.Title ?? "Lumen")</h1>@if (talk is null) { <p class="lead">Ask about what's in Foyer.</p> }</div>
+        <div class="head">
+            <div class="top"><Icon Name="lumen" /><h1 id="lumen-title" tabindex="-1">@(talk?.Title ?? "Lumen")</h1>@if (talk is not null || subject is not null) { <a class="ib" href="@AskLumen.To(about.Here?.Id ?? "")" aria-label="Conversations"><Icon Name="list" /></a> }</div>
+            @if (talk is null && about.Here is null) { <p class="lead">Ask about what's in Foyer.</p> }
+            else if (about.Here is { } its && (talk is not null || its.State == LumenHereState.On)) { <p class="lead">Answering from @its.Name</p> }
+            @if (talk is { Messages.Count: > 0, State: not LumenState.Answering } && DateTimeOffset.UtcNow - talk.Messages[^1].At.ToDateTimeOffset() > TimeSpan.FromMinutes(30)) { <p class="n">Resumed from @When(talk.Messages[^1].At)</p> }
+            @if (subject is not null) { <p class="from"><span>From @subject.Label</span>@if (subject.Range.Length > 0) { <span>Based on @subject.Range</span> }</p> }
+        </div>
         @if (LumenSays.Of(Said, about.AnswersADay) is { } said) { <p class="note wrong" role="alert">@said</p> }
         @if (talk is not null)
         {
@@ -19,7 +25,13 @@
         {
             <p class="note">Some of this went to somebody else's model. It isn't sent to @(about.SentTo.Length > 0 ? about.SentTo : "the next one"), so Lumen won't remember it.</p>
         }
-        @if (about.SentTo.Length == 0)
+        @if (missing) { <p class="note" role="status">What that was about can't be read just now. You can still ask.</p> }
+        @if (talk is null && about.Here is { } where && where.State != LumenHereState.On)
+        {
+            <LumenOff Here="where" About="@(missing ? "" : About ?? "")" Text="@Box" Others="about.Parts.Count > 0" />
+            @if (subject is not null) { <LumenSees Of="subject" Would="true" /> }
+        }
+        else if (about.SentTo.Length == 0)
         {
             <section>
                 <h2>There's no model to answer here</h2>
@@ -37,27 +49,24 @@
         }
         else
         {
-            <section>
-                <form method="post" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
-                    <AntiforgeryToken /><input type="hidden" name="from" value="@From" />
-                    <div class="field">
-                        <label for="text">@(talk is null ? "What would you like to know?" : "Ask something else")</label>
-                        <textarea class="box" id="text" name="text" rows="3" maxlength="@Settings.Get(ServerSettings.LumenQuestion)" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="wrong">@(posted ?? (talk is { AskAfresh: true } ? talk.Messages[^1].Text : ""))</textarea>
-                        <p class="wrong" id="wrong" role="alert">@wrong</p>
-                    </div>
-                    <div class="btns"><button class="btn p">Ask</button></div>
-                </form>
-                @if (talk is null && questions.Count > 0)
-                {
-                    <h2 class="or">Or ask</h2>
+            @if (subject is not null)
+            {
+                <p class="ready" role="status"><strong>Ready when you are.</strong>Review the question and the data below, then send.</p>
+                <LumenSees Of="subject" />
+            }
+            @if (talk is null && subject is null && questions.Count + starters.Count > 0)
+            {
+                <section>
+                    <h2>Try asking</h2>
+                    @foreach (var (part, q) in starters) { <a class="link" href="@AskLumen.To(part, q.About, q.Text)"><span class="grow">@q.Text.TrimEnd(' ', ':')</span><Icon Name="right" /></a> }
                     @foreach (var q in questions)
                     {
-                        <form method="post" @formname="@($"ask-{questions.IndexOf(q)}")" @onsubmit="AskAsync" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="from" value="@From" /><button class="link" name="text" value="@q"><span class="grow">@q</span><Icon Name="right" /></button></form>
+                        <form method="post" action="@Action" @formname="@($"ask-{questions.IndexOf(q)}")" @onsubmit="AskAsync" hx-disabled-elt="find button"><AntiforgeryToken /><input type="hidden" name="from" value="@From" /><button class="link" name="text" value="@q"><span class="grow">@q</span><Icon Name="right" /></button></form>
                     }
-                }
-            </section>
+                </section>
+            }
         }
-        @if (talk is null && conversations.Conversations.Count > 0)
+        @if (talk is null && subject is null && conversations.Conversations.Count > 0)
         {
             <section>
                 <h2>Your conversations</h2>
@@ -69,14 +78,37 @@
         {
             <p class="n">From here Lumen can't look in @p.Name: its records may only go to @string.Join(" or ", p.SentTo), and this goes to @about.SentTo.@(Context.User.IsAdult() ? " Settings has both." : "")</p>
         }
-        <p class="n">Lumen looks in @(about.Parts.Count == 0 ? "no part yet" : string.Join(", ", about.Parts.Select(p => p.Name))). What you ask, and what it looks up to answer, @(about.SentTo.Length > 0 ? $"is sent to {about.SentTo}" : "is sent to nobody"). It can be wrong, and it changes nothing unless you press the button.
-            Nobody else in the house can read your conversations. Today: @about.AnswersToday of @about.AnswersADay questions sent, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+        @if (writes)
+        {
+            <div class="foot">
+                <p class="n">Answers can be wrong. Only you can read your conversations.</p>
+                <details><summary>About Lumen</summary>
+                    <p class="n">Lumen looks in @string.Join(", ", about.Parts.Select(p => p.Name)). What you ask, and what it looks up to answer, is sent to @about.SentTo. It changes nothing unless you press the button.</p>
+                    <p class="n">Today: @about.AnswersToday of @about.AnswersADay questions sent, @((about.TokensSent + about.TokensWritten).ToString("N0", System.Globalization.CultureInfo.InvariantCulture)) tokens.</p>
+                </details>
+            </div>
+        }
         @if (talk is not null)
         {
             <div class="btns"><a class="btn" href="/lumen">All conversations</a></div>
             <details class="sure"><summary class="words">Delete this conversation</summary>
                 <form method="post" action="/lumen/delete"><AntiforgeryToken /><input type="hidden" name="id" value="@talk.Id" /><p class="n">It can't be brought back.</p><div class="btns"><button class="btn danger">Delete it</button></div></form>
             </details>
+        }
+        @if (writes)
+        {
+            @* Last, and kept in view at the bottom: what goes with it scrolls above. *@
+            <section class="write">
+                <form method="post" action="@Action" @formname="ask" @onsubmit="AskAsync" novalidate hx-disabled-elt="find button">
+                    <AntiforgeryToken /><input type="hidden" name="from" value="@From" />@if (subject is not null) { <input type="hidden" name="about" value="@subject.Seal" /> }
+                    <div class="field">
+                        <label for="lumen-text">@(talk is null ? "What would you like to know?" : "Ask something else")</label>
+                        <div class="line"><textarea class="box" id="lumen-text" name="text" rows="1" maxlength="@Settings.Get(ServerSettings.LumenQuestion)" required aria-invalid="@(wrong is null ? null : "true")" aria-describedby="lumen-wrong">@Box</textarea><button class="btn p">@(subject is null ? "Ask" : "Send")</button></div>
+                        <p class="wrong" id="lumen-wrong" role="alert">@wrong</p>
+                    </div>
+                    @if (about.Here is { Note.Length: > 0 } noted) { <p class="n">@noted.Note</p> }
+                </form>
+            </section>
         }
     </div>
 }
@@ -88,13 +120,25 @@
     [SupplyParameterFromQuery(Name = "page")] private string? Page { get; set; }
     [SupplyParameterFromQuery(Name = "said")] private string? Said { get; set; }
     [SupplyParameterFromQuery(Name = "draft")] private string? Draft { get; set; }
+    /// <summary>What it's about, in its part's own code. It's looked up there, and never shown.</summary>
+    [SupplyParameterFromQuery(Name = "about")] private string? About { get; set; }
+    /// <summary>A question from an address: only ever put in the box, for them to send or not.</summary>
+    [SupplyParameterFromQuery(Name = "text")] private string? Text { get; set; }
     private GetLumenResponse? about;
+    private LumenSubject? subject;
+    private bool missing;
+    /// <summary>There's somebody to ask, and somewhere it may look.</summary>
+    private bool writes;
     private LumenConversation? talk;
     private ListLumenConversationsResponse conversations = new();
     private IReadOnlyList<LumenMessage> before = [];
     private List<string> questions = [];
+    private List<(string Part, Contracts.Home.V1.LumenStarter Of)> starters = [];
     private string? posted, wrong;
     private string From => about!.Parts.Any(p => p.Id == Part) ? Part! : "";
+    // Said in full: over another page (js/lumen.js) the address is that page's.
+    private string Action => Id is not null ? "/lumen/" + Id : Part is { Length: > 0 } ? AskLumen.To(Part, About ?? "") : "/lumen";
+    private string Box => posted ?? (talk is { AskAfresh: true } ? talk.Messages[^1].Text : talk is null ? Text is { Length: > 0 } ? LumenText.Cut(LumenText.Clean(Text), Settings.Get(ServerSettings.LumenQuestion)) : subject?.Question ?? "" : "");
     private TimeZoneInfo zone = TimeZoneInfo.Utc;
 
     protected override async Task OnInitializedAsync()
@@ -112,6 +156,20 @@
         var now = await Api.LumenAsync(Part, Id, ct);
         // The part they came from first.
         questions = [.. now.Parts.OrderByDescending(p => p.Id == Part).SelectMany(p => p.Questions).Take(5)];
+        starters = [.. now.Parts.Where(p => p.Id == Part).SelectMany(p => p.Starters.Select(q => (p.Id, q)))];
+        if (Id is null && About is { Length: > 0 and <= LumenSubjects.LongestCode } && now.Here is { State: LumenHereState.On or LumenHereState.Off } here && (here.State == LumenHereState.On || Context.User.IsAdult()))
+        {
+            try
+            {
+                subject = await Api.LumenSubjectAsync(here.Id, About, ct);
+            }
+            catch (Exception e) when (e is ApiNotFoundException or ApiValidationException or ApiForbiddenException or HttpRequestException)
+            {
+                missing = true;
+            }
+        }
+
+        writes = (Id is not null || now.Here is null || now.Here.State == LumenHereState.On) && now.SentTo.Length > 0 && now.Parts.Count > 0;
         about = now;
     }
 
@@ -121,7 +179,7 @@
         posted = form["text"].ToString();
         try
         {
-            Nav.NavigateTo("/lumen/" + await Api.AskLumenAsync(new() { ConversationId = Id ?? "", Text = posted, Part = form["from"].ToString() }, Context.RequestAborted));
+            Nav.NavigateTo("/lumen/" + await Api.AskLumenAsync(new() { ConversationId = Id ?? "", Text = posted, Part = form["from"].ToString(), About = form["about"].ToString() }, Context.RequestAborted));
         }
         catch (ApiValidationException e)
         {

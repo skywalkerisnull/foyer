@@ -415,18 +415,17 @@ public class ModelTests
         Assert.Contains(("mock", "Lumen:Models"), ModelList.InDoubt(Said()));
     }
 
-    /// <summary>Until it moves to Foyer's, which has a switch over all of it and asks who may receive things.</summary>
+    /// <summary>Foyer's answers in Feeding now, which has a switch over all of it and asks who may receive things.</summary>
     [Fact]
     public async Task Feedings_own_Lumen_doesnt_start_whatever_is_set()
     {
         var all = new[] { "Enabled", "Patterns", "Foods", "Events", "Catalog", "Plan" }.Select(f => KeyValuePair.Create("Feeding:Lumen:" + f, (string?)"true")).Append(new("Lumen:LiteLlm:BaseUrl", "http://gateway.example:4000"));
         var its = new Feeding.Module.LumenSettings(new ConfigurationBuilder().AddInMemoryCollection(all).Build());
         Assert.False(its.On);
-        Assert.StartsWith("Lumen is turned off", its.Off);
+        Assert.Contains("Lumen is Foyer's now", its.Off);
         Assert.False(its.Events || its.Food);
         Feeding.Services.FeatureFlags.IChatbotCapabilities may = its;
         foreach (var may1 in new[] { may.IsEnabledAsync(), may.CanChatAsync(), may.CanProactiveFlagsAsync(), may.CanSuggestAsync(), may.CanCreateCatalogAsync(), may.CanCreateEventsAsync(), may.CanCreatePlanAsync() }) Assert.False(await may1);
-        Assert.DoesNotContain(new Feeding.Module.FeedingModule().Info.Settings ?? [], s => s.Id.Contains("lumen", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -752,20 +751,22 @@ public class ModelTests
         Assert.Equal(NoAnswer.Off, (await models.AskAsync<Dish>("beta.tidy", Ask(), Ct)).Why);
     }
 
+    [Fact]
+    public void One_without_a_title_goes_by_its_company()
+    {
+        static string[] Titles(params (string Key, string Value)[] said) => [.. ModelList.Offered(new ConfigurationBuilder().AddInMemoryCollection(said.Select(s => KeyValuePair.Create(s.Key, (string?)s.Value))).Build()).Select(m => m.Title)];
+        Assert.Equal(["DeepSeek"], Titles(("Lumen:LiteLlm:DefaultModel", "deepseek"), ("Lumen:SentTo", "DeepSeek, in China")));
+        Assert.Equal(["Quick"], Titles(("Lumen:Models:0:Alias", "fast"), ("Lumen:Models:0:Title", "Quick"), ("Lumen:Models:0:SentTo", "Nobody, nowhere")));
+        // Two of one company's would be told apart by nothing.
+        Assert.Equal(["fast", "slow"], Titles(("Lumen:Models:0:Alias", "fast"), ("Lumen:Models:0:SentTo", "Nobody, nowhere"), ("Lumen:Models:1:Alias", "slow"), ("Lumen:Models:1:SentTo", "Nobody, nowhere")).Order());
+    }
+
     /// <summary>What's agreed to is all of it, by name. A chat may still go to them from a part this adult isn't told of, so it's never said that nothing does.</summary>
     [Fact]
     public void What_a_yes_covers_is_said_by_name()
     {
         var part = new Foyer.Contracts.Home.V1.PartModels { Id = "alpha", Name = "Alpha", Uses = { new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.chat", Title = "Lumen" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.tidy", Title = "Tidying" }, new Foyer.Contracts.Home.V1.ModelUse { Id = "alpha.nightly", Title = "Nightly look", Background = true } } };
-        Assert.Equal("For everything Alpha uses models for: Lumen, Tidying and Nightly look (by itself, with nobody asking).", Foyer.Host.Components.ModelSettings.Covers(part));
-
-        string Goes(string[] uses, params string[] from) => Foyer.Host.Components.ModelSettings.Goes(part, new() { SentTo = Ours, Agreed = true, Uses = { uses }, From = { from }, Added = { "alpha.nightly" } });
-        Assert.Equal("Goes to them now: Lumen (asked from Home and Alpha) and Tidying.", Goes(["alpha.chat", "alpha.tidy"], "Home", "Alpha"));
-        Assert.Equal("Nothing you can see here goes to them now.", Goes([]));
-        // Nor does what waits, or anything while it's off.
-        Assert.Equal("Goes to them now: Tidying.", Goes(["alpha.tidy", "alpha.nightly"]));
-        Assert.Equal("Nothing you can see here goes to them now.", Goes(["alpha.nightly"]));
-        Assert.Equal("Off, so nothing goes to them. On, this would: Tidying and Nightly look.", Foyer.Host.Components.ModelSettings.Goes(part, new() { SentTo = Ours, Uses = { "alpha.tidy", "alpha.nightly" } }));
+        Assert.Equal("Lumen, and tidying and nightly look (by itself, with nobody asking)", Foyer.Host.Components.AppAi.Does([.. part.Uses]));
 
         string New(params string[] added) => Foyer.Host.Components.ModelSettings.New(part, new() { SentTo = Ours, Agreed = true, Added = { added } });
         Assert.Equal("Added since this was agreed: Tidying, which it covers.", New("alpha.tidy"));

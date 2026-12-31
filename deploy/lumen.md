@@ -37,12 +37,12 @@ For more to choose from in Settings, three lines each, counting from 0:
 | Line | What it is |
 | --- | --- |
 | `Lumen__Models__0__Alias=claude` | Its name in `deploy/feeding/litellm.yaml` |
-| `Lumen__Models__0__Title=Claude` | What Settings calls it |
+| `Lumen__Models__0__Title=Claude` | What Settings calls it. Without one it goes by the company, the first words of `SentTo` |
 | `Lumen__Models__0__SentTo=Anthropic, in the United States` | Who receives what's sent to it. Without it, it isn't offered |
 
-If `feeding.env` already has the first three, only `Lumen__SentTo` is needed. Feeding's own Lumen, which they were for, stays off until it's part of this one.
+If `feeding.env` already has the first three, only `Lumen__SentTo` is needed. Feeding's own Lumen, which they were for, is part of this one now, and is off until an adult turns it on for Feeding.
 
-Then `docker compose up -d`. The gateway needs over 1 GB of memory. An adult then says, for each part, who it may send to under **AI models** in Settings: everything starts off. The limits are there too.
+Then `docker compose up -d`. The gateway needs over 1 GB of memory. An adult then says, for each part, who it may send to: the first time they press **Ask Lumen** there, or in Settings, under **Lumen and AI** or on the app's own page. Everything starts off. The limits are there too.
 
 To try it without a provider, use `lumen-mock` as the model (the bundled gateway's): it always says the same thing, and nothing leaves the server.
 
@@ -68,7 +68,7 @@ An adult agrees that a part may send to a recipient, by the words in `SentTo`, a
 
 ## Changing it
 
-To another model or company: add it to `litellm.yaml` and to the lines above, then choose it in Settings. What it would be used for stays off until its part may send to whoever receives it.
+To another model or company: add it to `litellm.yaml` and to the lines above, then choose it for each app in Settings, under **Lumen and AI**. What it would be used for stays off until its part may send to whoever receives it.
 
 A name said to be two companies', in `Lumen__Models` or there and in `Lumen__SentTo`, isn't offered at all, and the front's log says so as it starts. If the default model is also in the list, change both lines.
 
@@ -76,4 +76,4 @@ A name said to be two companies', in `Lumen__Models` or there and in `Lumen__Sen
 
 In separate containers, only the front needs any of this. A part that asks a model itself needs `Self__FrontUrl`, the front's address inside, and the same Data Protection keys as the front.
 
-To stop it at once: turn off **AI models** under Foyer in Settings. To remove it, delete `lumen.env` and `docker compose up -d`. Conversations stay in `home.lumen_conversations`.
+To stop it at once: turn off **AI, for every app** under Foyer in Settings. To remove it, delete `lumen.env` and `docker compose up -d`. Conversations stay in `home.lumen_conversations`.

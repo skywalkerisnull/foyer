@@ -51,7 +51,7 @@ internal static class SettingsPlace
         return id == Weather || IsOfModels(id) ? (Shared, id) : null;
     }
 
-    /// <summary>Whether it's a row of the AI models.</summary>
+    /// <summary>Whether it's a row of Lumen and AI.</summary>
     public static bool IsOfModels(string? id) => id is not null && (id == Models || ModelIds.Any(i => id.StartsWith(i, StringComparison.Ordinal)));
     private static readonly string[] ModelIds = ["models-", "model-", "agree-"];
 

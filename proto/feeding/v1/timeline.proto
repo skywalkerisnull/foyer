@@ -3,6 +3,7 @@ syntax = "proto3";
 package feeding.v1;
 
 import "feeding/v1/events.proto";
+import "feeding/v1/servings.proto";
 import "google/api/annotations.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -51,6 +52,8 @@ message TimelineEntry {
   MeasurementKind measurement_kind = 12;
   // When it was recorded, which may be long after it happened.
   google.protobuf.Timestamp create_time = 13;
+  // Which meal it was part of. Only for food, and unspecified when nobody said. Food with the same time and meal was eaten together.
+  MealOfDay meal_of_day = 14;
 }
 
 enum MeasurementKind {

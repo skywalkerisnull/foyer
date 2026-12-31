@@ -1,0 +1,51 @@
+@* Lumen where it doesn't answer: why, and for an adult the turning on, right there. The yes is the one Settings takes, told as much. *@
+<section class="off">
+    @switch (Here.State)
+    {
+        case LumenHereState.Off when yes is not null:
+            <h2>Send @Here.Name's records to @Here.SentTo?</h2>
+            <p>Lumen is off in @Here.Name. Turned on, it answers from the records there. What's asked, and what it looks up to answer, goes to @Here.SentTo.</p>
+            <ul>@foreach (var use in yes.Uses) { <li><strong>@use.Title</strong>@(use.Background ? " (by itself, with nobody asking)" : ""): @use.Description</li> }</ul>
+            <form method="post" action="/lumen/agree" hx-disabled-elt="find button">
+                @ModelSettings.Named(yes, Here.SentTo)<input type="hidden" name="about" value="@About" /><input type="hidden" name="text" value="@Text" />
+                <p class="n">It's for everyone here who may ask in @Here.Name. Turn it off at any time in Settings. Nothing is sent until somebody asks.</p>
+                <div class="btns"><button class="btn p">Turn it on</button></div>
+            </form>
+            break;
+        case LumenHereState.Off:
+            <h2>Lumen is off in @Here.Name</h2>
+            <p>An adult can turn it on, from here or in Settings.</p>
+            break;
+        case LumenHereState.NotAllowed:
+            <h2>You can't ask Lumen in @Here.Name</h2>
+            <p>An adult can allow it, on your page in People.</p>
+            break;
+        case LumenHereState.NoModel:
+            <h2>There's no model to answer here</h2>
+            <p>None has been chosen, or the one that was isn't there any more. An adult can choose one in Settings.</p>
+            @if (Context.User.IsAdult()) { <div class="btns"><a class="btn p" href="@SettingsPlace.At(SettingsPlace.Shared, SettingsPlace.Models)">Settings</a></div> }
+            break;
+        default:
+            <h2>Lumen can't look in @Here.Name</h2>
+            <p>@Here.Name gives it nothing to look with yet.</p>
+            break;
+    }
+    @if (Others) { <div class="btns"><a class="btn" href="/lumen">Ask about your other apps</a></div> }
+</section>
+
+@code {
+    [Inject] private HomeClient Api { get; set; } = null!;
+    [CascadingParameter] private HttpContext Context { get; set; } = null!;
+    [Parameter, EditorRequired] public LumenHere Here { get; set; } = null!;
+    /// <summary>What they came to ask, to go back to once it's on.</summary>
+    [Parameter] public string About { get; set; } = "";
+    [Parameter] public string Text { get; set; } = "";
+    /// <summary>Lumen would answer them from Home.</summary>
+    [Parameter] public bool Others { get; set; }
+    private PartModels? yes;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Here.State == LumenHereState.Off && Context.User.IsAdult()) yes = (await Api.ModelsAsync(Context.RequestAborted)).Parts.FirstOrDefault(p => p.Id == Here.Id);
+    }
+}
