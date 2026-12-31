@@ -4,7 +4,7 @@ name: foyer
 
 services:
   foyer:
-    image: foyer:${FOYER_TAG:?set FOYER_TAG}
+    image: ${FOYER_IMAGE:-ghcr.io/skywalkerisnull/foyer}:${FOYER_TAG:?set FOYER_TAG}
     env_file:
       # Which assistants may connect, a line each: Auth__Assistants__<client id>=<the name people see>
       - path: assistants.env

@@ -1,0 +1,44 @@
+@page "/about"
+@attribute [Authorize(Policy = Policies.Member)]
+@using Foyer.Host.About
+@inject Assets Files
+<PageTitle>About Foyer</PageTitle>
+<div class="wrap narrow about">
+    <div class="head"><h1>About Foyer</h1></div>
+    <section>
+        <h2>What's running</h2>
+        <dl class="files">
+            <dt>Version</dt><dd>@(running.Release.Length > 0 ? running.Release : "Not a release")</dd>
+            @if (running.From.Length > 0) { <dt>Built from</dt><dd><a href="@($"{Source}/commit/{running.From}")" rel="noopener noreferrer" target="_blank">@running.From</a></dd> }
+        </dl>
+        <p>Foyer is one place for a home: meals, money, the baby, the garden and the things in the house.</p>
+        <p>Anyone may run it at home, read it and change it, for free. Nobody may make money from it without asking. <a href="@Source/blob/main/LICENSE" rel="noopener noreferrer" target="_blank">The licence</a></p>
+        <div class="btns"><a class="btn" href="@Source" rel="noopener noreferrer" target="_blank">See the code</a><a class="btn" href="@Source/security" rel="noopener noreferrer" target="_blank">Report a security problem</a></div>
+    </section>
+    <section>
+        <h2>Made by</h2>
+        <a class="li maker" href="https://skywalkerconsult.com.au/" rel="noopener noreferrer" target="_blank">
+            <img src="@Files.Url("/_foyer/icons/skywalker-consulting.png")" alt="" width="56" height="56" />
+            <span class="grow"><strong>Skywalker Consulting</strong><small>Designs, builds and looks after Foyer</small><small>skywalkerconsult.com.au</small></span><Icon Name="right" />
+        </a>
+    </section>
+    <section>
+        <h2>Built with</h2>
+        <p class="n">Other people's work, shared with everyone. Thank you.</p>
+        <h3>On the server</h3>
+        @foreach (var one in Libraries.Server) { @Row(one) }
+        <h3>On the page</h3>
+        @foreach (var one in Libraries.Pages) { @Row(one) }
+        <p class="n">Growing figures name their source beside each plant.</p>
+        <div class="btns"><a class="btn" href="/about/licences">Read their licences</a></div>
+    </section>
+</div>
+
+@code {
+    private const string Source = "https://github.com/skywalkerisnull/foyer";
+    private static readonly (string Release, string From) running = Libraries.Running();
+
+    private static RenderFragment Row(Library of) => @<a class="li" href="@of.Address" rel="noopener noreferrer" target="_blank">
+        <span class="grow"><strong>@of.Name</strong><small>@of.UsedFor</small></span>
+        <span class="its"><small>@Libraries.Version(of)</small><small>@of.Licence</small></span></a>;
+}
